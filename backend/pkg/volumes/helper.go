@@ -57,11 +57,20 @@ const (
 	ToolsImageLabel = "org.opencontainers.image.source=https://github.com/getarcaneapp/tools"
 	ContainerLabel  = "com.getarcaneapp.volume-helper"
 	OwnerLabel      = "com.getarcaneapp.volume-helper.owner"
+
+	// WindowsToolsImage provides the tools image commands (sh, tar, acfs...) as Windows
+	// executables for Windows Docker hosts, where the tools image has no variant.
+	WindowsToolsImage = "ghcr.io/phb-fra/arcane-tools-windows:latest"
 )
 
 var owner atomic.Pointer[string]
 
+// Reference returns the shared Arcane tools image reference.
+// A Windows Arcane binary runs in a Windows container, so its helpers are Windows containers too.
 func (image ToolsImage) Reference() string {
+	if runtime.GOOS == "windows" {
+		return WindowsToolsImage
+	}
 	return registry.ArcaneRegistryHost(image.Registry) + "/" + toolsRepoPath + ":" + cmp.Or(image.Version, "latest")
 }
 
@@ -123,7 +132,12 @@ func ListRunningContainers(ctx context.Context, dockerClient *mobyClient.Client)
 	return slices.DeleteFunc(running.Items, IsHelperContainer), nil
 }
 
+// HostConfig builds the host config shared by volume helper containers.
+// On Windows the Linux mount paths move to the C: drive (see WindowsContainerPath).
 func HostConfig(host HelperHost) *mobyContainer.HostConfig {
+	if runtime.GOOS == "windows" {
+		host.Binds, host.Mounts = windowsMounts(host.Binds, host.Mounts)
+	}
 	var tmpfs map[string]string
 	if runtime.GOOS == "linux" {
 		if named, err := ref.ParseNormalizedNamed(strings.TrimSpace(host.Image)); err != nil || ref.Path(named) != toolsRepoPath {
