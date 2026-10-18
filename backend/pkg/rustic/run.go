@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,13 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("rustic exited with code %d: %s", e.Code, e.Message)
 }
 
+// Run executes one Rustic command in an ephemeral container built from
+// Image() and returns its trimmed stdout. It is the single Rustic
+// invocation contract, shared by the backup engine and the detached recovery
+// helper; the image must already be present. The standard RUSTIC_* variables
+// are appended to environment, and networkMode is applied verbatim ("" keeps
+// the default network); extraNetworks are joined as additional endpoints.
+// Every run mounts the shared CacheVolume.
 func Run(
 	ctx context.Context,
 	dockerClient *mobyClient.Client,
@@ -103,11 +111,14 @@ func Run(
 			slog.WarnContext(cleanupCtx, "failed to remove Rustic secrets volume", "volume", secretsVolume, "error", volumeRemoveErr)
 		}
 	}()
+	image := Image()
+	holderMounts := []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: secretsVolume, Target: "/" + secretsDir}}
+	if runtime.GOOS == "windows" {
+		_, _, holderMounts = windowsContainerPaths(nil, nil, holderMounts)
+	}
 	holder, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
-		Config: &mobyContainer.Config{Image: DefaultImage, NetworkDisabled: true, Labels: volumes.Labels()},
-		HostConfig: &mobyContainer.HostConfig{
-			Mounts: []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: secretsVolume, Target: "/" + secretsDir}},
-		},
+		Config:     &mobyContainer.Config{Image: image, NetworkDisabled: true, Labels: volumes.Labels()},
+		HostConfig: &mobyContainer.HostConfig{Mounts: holderMounts},
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to create Rustic secrets holder: %w", err)
@@ -130,16 +141,19 @@ func Run(
 		}
 		networking = &mobyNetwork.NetworkingConfig{EndpointsConfig: endpoints}
 	}
+	if runtime.GOOS == "windows" {
+		command, env, allMounts = windowsContainerPaths(command, env, allMounts)
+	}
 	created, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 		NetworkingConfig: networking,
 		Config: &mobyContainer.Config{
-			Image:  DefaultImage,
+			Image:  image,
 			Cmd:    command,
 			Env:    env,
 			Labels: volumes.Labels(),
 		},
 		HostConfig: volumes.HostConfig(volumes.HelperHost{
-			Image:       DefaultImage,
+			Image:       image,
 			Mounts:      allMounts,
 			NetworkMode: networkMode,
 			Keep:        true,
