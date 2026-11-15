@@ -37,6 +37,7 @@ import (
 type (
 	RuntimeOptions struct {
 		NetworkMode  string
+		Isolation    string
 		ContainerEnv []string
 		Mounts       []mobyMount.Mount
 	}
@@ -137,6 +138,9 @@ func BuildHostConfig(opts HostConfigOptions) *mobyContainer.HostConfig {
 
 	return &mobyContainer.HostConfig{
 		NetworkMode: mobyContainer.NetworkMode(cmp.Or(strings.TrimSpace(opts.Runtime.NetworkMode), DefaultNetworkMode)),
+		// Carry the agent's isolation (e.g. process) so a Windows daemon defaulting to
+		// hyperv does not break the named-pipe mount; empty keeps the daemon default.
+		Isolation: mobyContainer.Isolation(strings.TrimSpace(opts.Runtime.Isolation)),
 		// Kept until explicit cleanup so completion and logs are reliable across Docker variants.
 		AutoRemove:  false,
 		Mounts:      windowsMountTargets(mounts),

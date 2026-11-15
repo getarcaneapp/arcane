@@ -216,6 +216,18 @@ func TestBuildTrivyHostConfig_ExcludesResourcesWhenLimitsDisabled(t *testing.T) 
 	require.False(t, hostConfig.Privileged)
 }
 
+func TestBuildTrivyHostConfig_CarriesIsolation(t *testing.T) {
+	withIsolation := BuildHostConfig(HostConfigOptions{
+		Runtime: RuntimeOptions{NetworkMode: "nat", Isolation: "process"},
+	})
+	require.Equal(t, mobyContainer.Isolation("process"), withIsolation.Isolation)
+
+	withoutIsolation := BuildHostConfig(HostConfigOptions{
+		Runtime: RuntimeOptions{NetworkMode: "bridge"},
+	})
+	require.Equal(t, mobyContainer.Isolation(""), withoutIsolation.Isolation)
+}
+
 func TestBuildTrivyHostConfig_IncludesResourcesWhenLimitsEnabled(t *testing.T) {
 	resources := mobyContainer.Resources{
 		NanoCPUs:   int64(2_000_000_000),
