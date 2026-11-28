@@ -255,8 +255,7 @@ func applicationOptions(
 							ReadinessProbe: systemService.PingDocker,
 						}).Start(appCtx)
 						if err != nil {
-							slog.ErrorContext(appCtx, "Failed to start agent tunnel client", "error", err)
-							return nil
+							return fmt.Errorf("failed to start agent tunnel client: %w", err)
 						}
 						stop = tunnelStop
 						slog.InfoContext(appCtx, "Agent tunnel client started", "managerUrl", cfg.ManagerApiUrl)
