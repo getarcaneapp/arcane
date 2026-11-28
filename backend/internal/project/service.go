@@ -1992,6 +1992,19 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 		"projectName", proj.Name,
 		"projectPath", proj.Path)
 
+	if opts.RemoveFiles {
+		if soleErr := s.requireSoleDirectory(ctx, types.Project{
+			ID:   proj.ID,
+			Name: proj.Name,
+			Path: proj.Path,
+		},
+			"removing its files would delete other projects' files too; destroy it without removing files instead",
+			"removing its files would delete that project's files too; destroy it without removing files instead",
+		); soleErr != nil {
+			return soleErr
+		}
+	}
+
 	// Stops at the first real failure; missing Docker resources or compose file leave nothing to tear down.
 	missing := func(err error) bool {
 		return errdefs.IsNotFound(err) || errors.Is(err, common.ErrProjectComposeFileNotFound)
@@ -2024,13 +2037,6 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 	}
 
 	if opts.RemoveFiles {
-		if soleErr := s.soleDirectory(ctx, types.Project{
-			ID:   proj.ID,
-			Name: proj.Name,
-			Path: proj.Path,
-		}); soleErr != nil {
-			return soleErr
-		}
 		slog.DebugContext(ctx, "Removing project files", "path", proj.Path)
 		// An imported project can live anywhere, so removal is rooted at its parent directory.
 		if removeAllErr := (acfs.Root{Path: filepath.Dir(proj.Path)}).RemoveAll(ctx, "/"+filepath.Base(proj.Path)); removeAllErr != nil {
@@ -2097,6 +2103,13 @@ func (s *ProjectService) runsArcane(ctx context.Context, proj *Project) bool {
 }
 
 func (s *ProjectService) soleDirectory(ctx context.Context, project types.Project) error {
+	return s.requireSoleDirectory(ctx, project,
+		"restoring its files would replace other projects' files too; restore only its volumes",
+		"restoring its files would replace that project's files too; restore only its volumes",
+	)
+}
+
+func (s *ProjectService) requireSoleDirectory(ctx context.Context, project types.Project, rootReason, nestedReason string) error {
 	roots, err := s.projectsRoots(ctx)
 	if err != nil {
 		return err
@@ -2112,7 +2125,7 @@ func (s *ProjectService) soleDirectory(ctx context.Context, project types.Projec
 	for _, root := range roots {
 		if holds(root.ContainerPath) {
 			return common.Classify(common.ErrValidation, fmt.Errorf(
-				"project %s is the projects directory %s, so restoring its files would replace other projects' files too; restore only its volumes", project.Name, root.ContainerPath,
+				"project %s is the projects directory %s, so %s", project.Name, root.ContainerPath, rootReason,
 			))
 		}
 	}
@@ -2123,7 +2136,7 @@ func (s *ProjectService) soleDirectory(ctx context.Context, project types.Projec
 	for _, other := range others {
 		if holds(other.Path) {
 			return common.Classify(common.ErrValidation, fmt.Errorf(
-				"the directory of project %s holds project %s, so restoring its files would replace that project's files too; restore only its volumes", project.Name, other.Name,
+				"the directory of project %s holds project %s, so %s", project.Name, other.Name, nestedReason,
 			))
 		}
 	}
