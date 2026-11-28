@@ -127,6 +127,7 @@ func (s *TunnelServer) serveMuxTunnel(ctx context.Context, tunnel *AgentTunnel, 
 		case <-ctx.Done():
 			return nil
 		case <-session.CloseChan():
+			_ = tunnel.CloseWithReason("connection to agent lost")
 			return nil
 		case <-tunnel.done:
 			return nil

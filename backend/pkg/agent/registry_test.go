@@ -320,6 +320,62 @@ func TestTunnelRegistry_RecordsStaleCleanupDisconnect(t *testing.T) {
 	assert.False(t, history.LastDisconnectAt.IsZero())
 }
 
+func TestAgentTunnelDisconnectReason(t *testing.T) {
+	t.Run("preserves first disconnect reason", func(t *testing.T) {
+		conn := createTestConn(t)
+		defer func() { _ = conn.CloseNow() }()
+		tunnel := newWebSocketAgentTunnel("env-first-reason", conn)
+
+		require.NoError(t, tunnel.CloseWithReason("agent tunnel liveness ping failed"))
+		_ = tunnel.CloseWithReason("replaced by newer agent tunnel session")
+
+		assert.Equal(t, "agent tunnel liveness ping failed", tunnel.MetadataSnapshot().DisconnectReason)
+	})
+
+	t.Run("records connection lost when mux session drops", func(t *testing.T) {
+		agentConnCh := make(chan *websocket.Conn, 1)
+		agent := &TunnelClient{streamWindowMiB: testStreamWindowMiB, handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			agentConnCh <- conn
+			_ = agent.serveMuxSession(r.Context(), NewWebSocketTunnelConn(conn).muxConn(r.Context()), testStreamWindowMiB(), false)
+		}))
+		defer server.Close()
+
+		url := "ws" + strings.TrimPrefix(server.URL, "http")
+		conn, _, err := websocket.Dial(t.Context(), url, nil)
+		require.NoError(t, err)
+
+		tunnel := newWebSocketAgentTunnel("env-drop", conn)
+		defer func() { _ = tunnel.CloseWithReason("") }()
+		go func() {
+			_ = (&TunnelServer{registry: NewTunnelRegistry(), streamWindowMiB: testStreamWindowMiB}).serveMuxTunnel(t.Context(), tunnel, tunnel.Conn.muxConn(t.Context()))
+		}()
+
+		select {
+		case <-tunnel.mux.ready:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for mux session to start")
+		}
+
+		agentConn := <-agentConnCh
+		require.NoError(t, agentConn.CloseNow())
+
+		select {
+		case <-tunnel.done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for tunnel to close after session drop")
+		}
+
+		assert.Equal(t, "connection to agent lost", tunnel.MetadataSnapshot().DisconnectReason)
+	})
+}
+
 func BenchmarkWaitForActive(b *testing.B) {
 	previousLogger := slog.Default()
 	slog.SetDefault(slog.New(slog.DiscardHandler))

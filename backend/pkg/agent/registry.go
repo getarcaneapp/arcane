@@ -136,7 +136,7 @@ func (t *AgentTunnel) CloseWithReason(reason string) error {
 	}
 	t.mu.Lock()
 	t.State = "closed"
-	t.DisconnectErr = cmp.Or(reason, t.DisconnectErr)
+	t.DisconnectErr = cmp.Or(t.DisconnectErr, reason)
 	t.mu.Unlock()
 	t.closeOnce.Do(func() { close(t.done) })
 	t.mux.close()
