@@ -120,7 +120,7 @@ func (s *Service) Apply(
 		ProtectedFiles:   projects.ProtectedProjectFilePaths(composeFileName),
 		MaxFileSizeBytes: workspacepkg.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
 	}); applyErr != nil {
-		if restoreErr := projects.RestoreProjectUpdateBackup(ctx, projectPath, backup); restoreErr != nil {
+		if restoreErr := projects.RestoreProjectUpdateBackup(context.WithoutCancel(ctx), projectPath, backup); restoreErr != nil {
 			return errors.Join(WrapProjectWorkspaceError(applyErr), fmt.Errorf("rollback project workspace: %w", restoreErr))
 		}
 		return WrapProjectWorkspaceError(applyErr)
