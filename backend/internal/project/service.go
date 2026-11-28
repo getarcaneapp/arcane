@@ -2024,6 +2024,13 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 	}
 
 	if opts.RemoveFiles {
+		if soleErr := s.soleDirectory(ctx, types.Project{
+			ID:   proj.ID,
+			Name: proj.Name,
+			Path: proj.Path,
+		}); soleErr != nil {
+			return soleErr
+		}
 		slog.DebugContext(ctx, "Removing project files", "path", proj.Path)
 		// An imported project can live anywhere, so removal is rooted at its parent directory.
 		if removeAllErr := (acfs.Root{Path: filepath.Dir(proj.Path)}).RemoveAll(ctx, "/"+filepath.Base(proj.Path)); removeAllErr != nil {

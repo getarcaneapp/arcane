@@ -471,6 +471,37 @@ func TestProjectService_DestroyProject_RemovesFilesWhenRequested(t *testing.T) {
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupProjectDestroyTestService(t)
+
+	siblingDir := filepath.Join(projectsDir, "other-project")
+	require.NoError(t, os.MkdirAll(siblingDir, 0o755))
+	siblingFile := filepath.Join(siblingDir, "keep.txt")
+	require.NoError(t, os.WriteFile(siblingFile, []byte("do not wipe\n"), 0o644))
+
+	project := &Project{
+		ID:      "project-destroy-root",
+		Name:    "projects-root",
+		DirName: new("projects-root"),
+		Path:    projectsDir,
+		Status:  ProjectStatusStopped,
+	}
+	require.NoError(t, db.Create(project).Error)
+
+	err := svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{
+		RemoveFiles: true,
+	}, types.Actor{})
+	require.ErrorIs(t, err, common.ErrValidation)
+
+	assert.DirExists(t, projectsDir)
+	assert.FileExists(t, siblingFile)
+
+	var stored Project
+	require.NoError(t, db.First(&stored, "id = ?", project.ID).Error)
+	assert.Equal(t, project.ID, stored.ID)
+}
+
 func TestProjectService_DestroyProject_DeletesImageUpdates(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupProjectDestroyTestService(t)
