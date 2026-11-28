@@ -5,7 +5,9 @@ services:
     environment:
       - ARCANE_AGENT=true
       - ARCANE_AGENT_TOKEN=arc_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-      - ARCANE_MANAGER_API_URL=https://your-manager.example.com
+      # Deprecated: new enrollment tokens carry the manager URL. Only needed for older tokens
+      # or a manager without ARCANE_APP_URL; also works as an override.
+      # - ARCANE_MANAGER_API_URL=https://your-manager.example.com
       # Optional: run the agent as a specific host UID/GID instead of the default runtime user.
       # When using the mounted Docker socket, Arcane will map the socket group automatically.
       # - PUID=1000
