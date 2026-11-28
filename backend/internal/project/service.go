@@ -849,7 +849,7 @@ func (s *ProjectService) ComposeServiceImage(ctx context.Context, composeName, s
 	return proj.ID, service.Image, nil
 }
 
-func (s *ProjectService) EnsureProjectPathUnderRoot(ctx context.Context, proj *Project, persist bool) error {
+func (s *ProjectService) EnsureProjectPathUnderRoot(ctx context.Context, proj *Project) error {
 	roots, err := s.projectsRoots(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to get projects directory: %w", err)
@@ -863,34 +863,7 @@ func (s *ProjectService) EnsureProjectPathUnderRoot(ctx context.Context, proj *P
 		}
 	}
 
-	candidate := filepath.Join(roots[0].ContainerPath, kit.Ternary(strings.TrimSpace(kit.FromPtr(proj.DirName)) == "", projects.SanitizeProjectName(proj.Name), kit.FromPtr(proj.DirName)))
-	slog.WarnContext(ctx, "Normalizing project path to projects root", "projectId", proj.ID, "oldPath", proj.Path, "newPath", candidate, "root", roots[0].ContainerPath)
-	*proj = Project{ //exhaustruct:enforce
-		BaseModel:          proj.BaseModel,
-		Name:               proj.Name,
-		DirName:            proj.DirName,
-		Path:               candidate,
-		Status:             proj.Status,
-		StatusReason:       proj.StatusReason,
-		ServiceCount:       proj.ServiceCount,
-		RunningCount:       proj.RunningCount,
-		GitOpsManagedBy:    proj.GitOpsManagedBy,
-		ComposeProjectName: proj.ComposeProjectName,
-		ImageRefsJSON:      proj.ImageRefsJSON,
-		BuildImageRefsJSON: proj.BuildImageRefsJSON,
-		IsArchived:         proj.IsArchived,
-		ArchivedAt:         proj.ArchivedAt,
-	}
-
-	if persist {
-		if saveErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", proj.ID).Updates(map[string]any{
-			"path":       proj.Path,
-			"updated_at": time.Now(),
-		}).Error; saveErr != nil {
-			slog.WarnContext(ctx, "failed to persist normalized project path", "error", saveErr)
-		}
-	}
-	return nil
+	return common.Classify(common.ErrValidation, errors.New("project is outside the configured projects directories"))
 }
 
 func (s *ProjectService) projectPathMapper(ctx context.Context) *projects.PathMapper {
@@ -3539,7 +3512,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, na
 	if err != nil {
 		return nil, fmt.Errorf("failed to get projects directory: %w", err)
 	}
-	if ensureErr := s.EnsureProjectPathUnderRoot(ctx, proj, false); ensureErr != nil {
+	if ensureErr := s.EnsureProjectPathUnderRoot(ctx, proj); ensureErr != nil {
 		return nil, ensureErr
 	}
 	projectRoot, err := s.ProjectRootDirectory(ctx, proj.Path)
@@ -3795,7 +3768,7 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to get projects directory: %w", err)
 	}
-	if ensureErr := s.EnsureProjectPathUnderRoot(ctx, proj, false); ensureErr != nil {
+	if ensureErr := s.EnsureProjectPathUnderRoot(ctx, proj); ensureErr != nil {
 		return nil, false, ensureErr
 	}
 	projectRoot, err := s.ProjectRootDirectory(ctx, proj.Path)
@@ -4145,7 +4118,7 @@ func (s *ProjectService) GetProjectWorkspace(ctx context.Context, projectID, fol
 	if err != nil {
 		return nil, err
 	}
-	if ensureProjectPathUnderRootErr := s.EnsureProjectPathUnderRoot(ctx, proj, false); ensureProjectPathUnderRootErr != nil {
+	if ensureProjectPathUnderRootErr := s.EnsureProjectPathUnderRoot(ctx, proj); ensureProjectPathUnderRootErr != nil {
 		return nil, ensureProjectPathUnderRootErr
 	}
 	ownedPaths, ownedErr := s.gitOpsOwnedWorkspacePaths(ctx, proj)
@@ -4197,7 +4170,7 @@ func (s *ProjectService) UpdateProjectWorkspace(
 	if validateWorkspaceChangesAgainstGitOpsErr := workspace.ValidateWorkspaceChangesAgainstGitOps(manifest.FileChanges, ownedPaths); validateWorkspaceChangesAgainstGitOpsErr != nil {
 		return validateWorkspaceChangesAgainstGitOpsErr
 	}
-	if ensureProjectPathUnderRootErr := s.EnsureProjectPathUnderRoot(ctx, proj, true); ensureProjectPathUnderRootErr != nil {
+	if ensureProjectPathUnderRootErr := s.EnsureProjectPathUnderRoot(ctx, proj); ensureProjectPathUnderRootErr != nil {
 		return ensureProjectPathUnderRootErr
 	}
 
