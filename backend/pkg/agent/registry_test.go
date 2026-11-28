@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,10 @@ import (
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 )
 
 type (
@@ -373,6 +378,55 @@ func TestAgentTunnelDisconnectReason(t *testing.T) {
 		}
 
 		assert.Equal(t, "connection to agent lost", tunnel.MetadataSnapshot().DisconnectReason)
+	})
+
+	t.Run("records connection lost when grpc stream is canceled", func(t *testing.T) {
+		tunnels := NewTunnelRegistry()
+		envID := "env-grpc-cancel"
+
+		lis, grpcServer := startTestGRPCTunnelServer(tunnels, envID)
+		go func() {
+			_ = grpcServer.Serve(lis)
+		}()
+		defer grpcServer.GracefulStop()
+
+		conn, err := grpc.NewClient("passthrough:///bufnet",
+			grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+				return lis.Dial()
+			}),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		)
+		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
+
+		streamCtx, cancelStream := context.WithCancel(testGRPCOutgoingContext(t.Context(), "valid-token"))
+		defer cancelStream()
+
+		client := tunnelpb.NewTunnelServiceClient(conn)
+		stream, err := client.Connect(streamCtx)
+		require.NoError(t, err)
+
+		err = stream.Send(tunnelpb.AgentMessage_builder{
+			Register: tunnelpb.RegisterRequest_builder{
+				Capabilities: []string{tunnelCapabilityMux, TunnelCapabilityForwardedPermissions},
+			}.Build(),
+		}.Build())
+		require.NoError(t, err)
+
+		registerResp, err := stream.Recv()
+		require.NoError(t, err)
+		require.True(t, registerResp.GetRegisterResponse().GetAccepted())
+
+		cancelStream()
+
+		require.Eventually(t, func() bool {
+			history, ok := tunnels.History(envID).Get()
+			return ok && !history.LastDisconnectAt.IsZero()
+		}, 2*time.Second, 10*time.Millisecond)
+
+		history, ok := tunnels.History(envID).Get()
+		require.True(t, ok)
+		assert.Equal(t, "connection to agent lost", history.LastDisconnectReason)
 	})
 }
 
