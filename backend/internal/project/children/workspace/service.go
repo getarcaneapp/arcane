@@ -78,7 +78,7 @@ func (s *Service) File(ctx context.Context, projectPath, composeFileName, relati
 	if err != nil {
 		return nil, classifyACFSError(err, "read project workspace file")
 	}
-	if _, ok := owned[rel]; ok && file.Editable {
+	if _, ok := owned[rel]; ok {
 		// Sync-owned files stay viewable but read-only: git is their source of truth (#3634).
 		return new(workspacepkg.ReadOnlyFile(file, types.FileReadOnlyGitOpsManaged, file.MimeType)), nil
 	}
