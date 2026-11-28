@@ -300,6 +300,7 @@ test.describe('Management', () => {
 					'com.getarcaneapp.arcane.hidden': 'true'
 				}),
 				container('swarm-web', 'running', { 'com.docker.stack.namespace': 'media-stack' }),
+				container('custom-worker', 'running', { 'com.docker.compose.project': 'custom-stack' }),
 				container('external-worker', 'running', { 'com.docker.compose.project': 'external-stack' })
 			];
 			const firstPage = [
@@ -331,6 +332,12 @@ test.describe('Management', () => {
 										name: 'Media Project',
 										composeName: 'media-stack',
 										isArchived: true
+									},
+									{
+										id: 'custom-project-id',
+										name: 'Custom Project',
+										composeName: 'configured-stack',
+										runtimeServices: [{ containerId: 'container-custom-worker' }]
 									}
 								]
 							: []
@@ -368,6 +375,11 @@ test.describe('Management', () => {
 				'/swarm/stacks/media-stack?env=0'
 			);
 			await expect(swarm.getByRole('link', { name: 'swarm-web' })).toBeVisible();
+			const custom = stacks.getByRole('group', { name: 'custom-stack (Compose)' });
+			await expect(custom.getByRole('link', { name: 'custom-stack', exact: true })).toHaveAttribute(
+				'href',
+				'/projects/custom-project-id?env=0'
+			);
 			const external = stacks.getByRole('group', { name: 'external-stack (Compose)' });
 			await expect(external.getByText('Not registered in Arcane')).toBeVisible();
 			await expect(external.getByRole('link', { name: 'external-stack', exact: true })).toHaveCount(

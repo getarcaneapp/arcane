@@ -69,6 +69,18 @@
 	const projectIdsByName = $derived(
 		new Map(projectsQuery.data?.data.map(({ composeName, name, id }) => [composeName || name, id]))
 	);
+	const projectIdsByContainer = $derived.by(() => {
+		const projects = new Map<string, Set<string>>();
+		for (const project of projectsQuery.data?.data ?? []) {
+			for (const { containerId } of project.runtimeServices ?? []) {
+				if (!containerId) continue;
+				const ids = projects.get(containerId) ?? new Set<string>();
+				ids.add(project.id);
+				projects.set(containerId, ids);
+			}
+		}
+		return projects;
+	});
 	const canResolveSwarm = $derived(
 		hasPermission('swarm:read', environmentId) && hasPermission('swarm-stacks:read', environmentId)
 	);
@@ -83,13 +95,19 @@
 	const environmentParam = $derived(encodeURIComponent(environmentId));
 	const canReadContainers = $derived(hasPermission('containers:read', environmentId));
 
-	function stackHref(stack: (typeof stacks)[number][1]) {
+	function composeProjectId(stack: (typeof stacks)[number][1]): string | null | undefined {
+		if (!canResolveProjects) return;
+		const runtimeProjectIds = new Set(stack.containers.flatMap(({ id }) => [...(projectIdsByContainer.get(id) ?? [])]));
+		if (runtimeProjectIds.size > 1) return null;
+		return runtimeProjectIds.values().next().value ?? projectIdsByName.get(stack.name);
+	}
+
+	function stackHref(stack: (typeof stacks)[number][1], projectId: string | null | undefined) {
 		if (stack.kind === 'swarm') {
 			return canOpenSwarmStack
 				? resolve(`/(app)/swarm/stacks/[name]?env=${environmentParam}`, { name: encodeURIComponent(stack.name) })
 				: undefined;
 		}
-		const projectId = canResolveProjects ? projectIdsByName.get(stack.name) : undefined;
 		return projectId ? resolve(`/(app)/projects/[projectId]?env=${environmentParam}`, { projectId }) : undefined;
 	}
 </script>
@@ -109,7 +127,8 @@
 			<div class="space-y-4">
 				{#each stacks as [key, stack] (key)}
 					{@const kindLabel = stack.kind === 'compose' ? m.compose() : m.swarm()}
-					{@const href = stackHref(stack)}
+					{@const projectId = stack.kind === 'compose' ? composeProjectId(stack) : undefined}
+					{@const href = stackHref(stack, projectId)}
 					<div role="group" aria-label={`${stack.name} (${kindLabel})`} class="rounded-lg border">
 						<div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/40 px-6 py-3">
 							<h4 class="min-w-0 font-semibold break-all">
@@ -123,7 +142,7 @@
 								{/if}
 							</h4>
 							<Badge variant="secondary" size="sm">{kindLabel}</Badge>
-							{#if stack.kind === 'compose' && canResolveProjects && projectsQuery.isSuccess && !href}
+							{#if stack.kind === 'compose' && canResolveProjects && projectsQuery.isSuccess && projectId === undefined}
 								<span class="text-xs text-muted-foreground">{m.not_registered_in_arcane()}</span>
 							{/if}
 						</div>
