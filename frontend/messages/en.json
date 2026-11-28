@@ -1570,7 +1570,6 @@
   "environments_agent_disconnected_description": "The agent isn't connected, so requests to it fail until it reconnects.",
   "environments_agent_last_transport": "Last connected over {transport}.",
   "environments_agent_health_healthy": "Healthy",
-  "environments_agent_health_stale": "Heartbeat overdue",
   "environments_agent_uptime": "up {duration}",
   "environments_agent_heartbeat_ago": "last heartbeat {time}",
   "environments_agent_path_manager": "Manager",
@@ -4904,5 +4903,7 @@
   "rules_checked_against_project_volumes": "Rules are checked against each selected project's volumes at every run.",
   "all_project_volumes_description": "Include every volume of each project, including volumes added later.",
   "loading_backups": "Loading backups",
-  "loading_backups_description": "Checking stored snapshots, which can take a while for S3 destinations. The rest of the page is ready to use."
+  "loading_backups_description": "Checking stored snapshots, which can take a while for S3 destinations. The rest of the page is ready to use.",
+  "not_responding": "Not responding",
+  "agent_not_responding_description": "The agent is connected but its requests are failing. Check that Docker is running on the agent's host."
 }
