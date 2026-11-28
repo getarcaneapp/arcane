@@ -22,6 +22,9 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/backups/s3/sync", CommandName: "s3_destination.sync"},
 		{Method: http.MethodGet, PathPattern: "/api/backups/s3/{id}/usage", CommandName: "s3_destination.in_use"},
 		{Method: http.MethodPost, PathPattern: "/api/backups", CommandName: "system.backup.create"},
+		{Method: http.MethodGet, PathPattern: "/api/backups/projects/options", CommandName: "project.backup.global.options"},
+		{Method: http.MethodPut, PathPattern: "/api/backups/projects/config", CommandName: "project.backup.global.config.update"},
+		{Method: http.MethodPost, PathPattern: "/api/backups/projects/run", CommandName: "project.backup.global.run"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers", CommandName: "container.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/counts", CommandName: "container.counts"},
