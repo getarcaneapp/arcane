@@ -114,7 +114,7 @@ test.describe('Management', () => {
 		return all;
 	}
 
-	async function mockPinnedImageFlow(page: Page) {
+	async function mockPinnedImageFlow(page: Page, repoTags: string[] = []) {
 		const digest = `sha256:${'8c8ff37a'.padEnd(64, '0')}`;
 		const alternateDigest = `sha256:${'9d9aa48b'.padEnd(64, '1')}`;
 		const repository = 'registry.example.com:5000/team/syncthing';
@@ -123,7 +123,7 @@ test.describe('Management', () => {
 		const imageId = `sha256:${'abc123'.padEnd(64, '0')}`;
 		const image = {
 			id: imageId,
-			repoTags: [],
+			repoTags,
 			repoDigests: [`${repository}@${digest}`],
 			pinnedReferences: [pinnedReference, alternateReference],
 			created: 1_725_000_000,
@@ -275,6 +275,178 @@ test.describe('Management', () => {
 			await expect(page.getByText(alternateReference, { exact: true }).last()).toBeVisible();
 			await expect(page.getByRole('button', { name: 'Patch', exact: true })).toHaveCount(0);
 		});
+
+		test('shows affected stacks grouped by the image ID in the Overview', async ({ page }) => {
+			const imageTag = 'syncthing:stable';
+			const { imageId } = await mockPinnedImageFlow(page, [imageTag]);
+			const container = (
+				id: string,
+				state: string,
+				labels: Record<string, string>,
+				usedImageId = imageId
+			) => ({
+				id: `container-${id}`,
+				names: [id],
+				image: imageTag,
+				imageId: usedImageId,
+				state,
+				labels
+			});
+			const composeLabels = { 'com.docker.compose.project': 'media-stack' };
+			const matchingContainers = [
+				container('media-web', 'running', composeLabels),
+				container('media-worker', 'exited', {
+					...composeLabels,
+					'com.getarcaneapp.arcane.hidden': 'true'
+				}),
+				container('swarm-web', 'running', { 'com.docker.stack.namespace': 'media-stack' }),
+				container('external-worker', 'running', { 'com.docker.compose.project': 'external-stack' })
+			];
+			const firstPage = [
+				container('old-media-worker', 'running', composeLabels, `sha256:${'1'.repeat(64)}`),
+				container('standalone-worker', 'running', {}),
+				...Array.from({ length: 18 }, (_, index) => container(`standalone-${index}`, 'running', {}))
+			];
+			await page.route(/\/api\/agents\/0\/containers(?:\?.*)?$/, async (route) => {
+				const params = new URL(route.request().url()).searchParams;
+				const containers =
+					params.get('limit') === '-1' ? [...firstPage, ...matchingContainers] : firstPage;
+				const data =
+					params.get('includeHidden') === 'true'
+						? containers
+						: containers.filter(
+								({ labels }) => labels['com.getarcaneapp.arcane.hidden'] !== 'true'
+							);
+				await route.fulfill({ json: { data } });
+			});
+			await page.route(/\/api\/agents\/0\/projects(?:\?.*)?$/, (route) => {
+				const includeArchived =
+					new URL(route.request().url()).searchParams.get('archived') === 'all';
+				return route.fulfill({
+					json: {
+						data: includeArchived
+							? [
+									{
+										id: 'registered-project-id',
+										name: 'Media Project',
+										composeName: 'media-stack',
+										isArchived: true
+									}
+								]
+							: []
+					}
+				});
+			});
+			await page.route('**/api/agents/0/swarm/status', (route) =>
+				route.fulfill({
+					json: { success: true, data: { enabled: true, clusterId: 'test-cluster' } }
+				})
+			);
+
+			await page.goto(`/images/${imageId}?env=0`);
+			const stacks = page.getByRole('region', { name: 'Affected Stacks' });
+			const media = stacks.getByRole('group', { name: 'media-stack (Compose)' });
+			await expect(media.getByRole('link', { name: 'media-stack' })).toHaveAttribute(
+				'href',
+				'/projects/registered-project-id?env=0'
+			);
+			await expect(
+				media.getByRole('columnheader', { name: 'Container', exact: true })
+			).toBeVisible();
+			await expect(media.getByRole('columnheader', { name: 'Status', exact: true })).toBeVisible();
+			const web = media.getByRole('row', { name: 'media-web Running' });
+			const worker = media.getByRole('row', { name: 'media-worker Exited' });
+			await expect(web.getByText('Running', { exact: true })).toBeVisible();
+			await expect(web.getByRole('link', { name: 'media-web', exact: true })).toHaveAttribute(
+				'href',
+				'/containers/container-media-web?env=0'
+			);
+			await expect(worker.getByText('Exited', { exact: true })).toBeVisible();
+			const swarm = stacks.getByRole('group', { name: 'media-stack (Swarm)' });
+			await expect(swarm.getByRole('link', { name: 'media-stack' })).toHaveAttribute(
+				'href',
+				'/swarm/stacks/media-stack?env=0'
+			);
+			await expect(swarm.getByRole('link', { name: 'swarm-web' })).toBeVisible();
+			const external = stacks.getByRole('group', { name: 'external-stack (Compose)' });
+			await expect(external.getByText('Not registered in Arcane')).toBeVisible();
+			await expect(external.getByRole('link', { name: 'external-stack', exact: true })).toHaveCount(
+				0
+			);
+			await expect(stacks.getByRole('link', { name: 'old-media-worker', exact: true })).toHaveCount(
+				0
+			);
+			await expect(
+				stacks.getByRole('link', { name: 'standalone-worker', exact: true })
+			).toHaveCount(0);
+		});
+
+		test('keeps affected stacks visible when the project list is unavailable', async ({ page }) => {
+			const { imageId } = await mockPinnedImageFlow(page);
+			await page.route(/\/api\/agents\/0\/containers(?:\?.*)?$/, (route) =>
+				route.fulfill({
+					json: {
+						data: [
+							{
+								id: 'worker',
+								names: ['worker'],
+								imageId,
+								state: 'running',
+								labels: { 'com.docker.compose.project': 'test-stack' }
+							},
+							{
+								id: 'swarm-worker',
+								names: ['swarm-worker'],
+								imageId,
+								state: 'running',
+								labels: { 'com.docker.stack.namespace': 'test-stack' }
+							}
+						]
+					}
+				})
+			);
+			await page.route(/\/api\/agents\/0\/projects(?:\?.*)?$/, (route) =>
+				route.fulfill({ status: 404, json: { message: 'Project list unavailable' } })
+			);
+			await page.route('**/api/agents/0/swarm/status', (route) =>
+				route.fulfill({ json: { success: true, data: { enabled: true } } })
+			);
+
+			const failedLookup = page.waitForResponse(
+				(response) =>
+					new URL(response.url()).pathname === '/api/agents/0/projects' && response.status() === 404
+			);
+			await page.goto(`/images/${imageId}?env=0`);
+			await failedLookup;
+			const stack = page.getByRole('group', { name: 'test-stack (Compose)' });
+			await expect(stack.getByRole('link', { name: 'worker', exact: true })).toBeVisible();
+			await expect(stack.getByRole('link', { name: 'test-stack', exact: true })).toHaveCount(0);
+			await expect(stack.getByText('Not registered in Arcane')).toHaveCount(0);
+			const swarm = page.getByRole('group', { name: 'test-stack (Swarm)' });
+			await expect(swarm.getByRole('link', { name: 'swarm-worker', exact: true })).toBeVisible();
+			await expect(swarm.getByRole('link', { name: 'test-stack', exact: true })).toHaveCount(0);
+		});
+
+		for (const result of [
+			{ status: 200, json: { data: [] }, message: 'No stack containers use this image.' },
+			{
+				status: 500,
+				json: { message: 'Container inventory unavailable' },
+				message: 'Container inventory unavailable'
+			}
+		]) {
+			test(`distinguishes affected stack results for HTTP ${result.status}`, async ({ page }) => {
+				const { imageId } = await mockPinnedImageFlow(page);
+				await page.route(/\/api\/agents\/0\/containers(?:\?.*)?$/, (route) =>
+					route.fulfill({ status: result.status, json: result.json })
+				);
+
+				await page.goto(`/images/${imageId}?env=0`);
+				await expect(
+					page.getByRole('region', { name: 'Affected Stacks' }).getByText(result.message)
+				).toBeVisible();
+			});
+		}
 
 		test('should navigate to image details on inspect click', async ({ page }) => {
 			await navigateToImages(page);

@@ -1,0 +1,165 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { createQuery } from '@tanstack/svelte-query';
+
+	import { DetailSection } from '#lib/components/resource-detail/index.js';
+	import ResourceName from '#lib/components/resource-name.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { ArrowRightIcon, LayersIcon } from '#lib/icons/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
+	import { swarmStatusQuery } from '#lib/query/swarm.js';
+	import { containerService } from '#lib/services/container-service.js';
+	import type { ContainerSummary } from '#lib/types/container.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
+	import { COMPOSE_PROJECT_LABEL, getManagedByLabel } from '#lib/utils/docker.js';
+	import { environmentName } from '#lib/utils/environments.js';
+
+	import {
+		getContainerDisplayName,
+		getContainerStatusLabel,
+		getStateBadgeVariant
+	} from '../../../containers/container-table.helpers';
+
+	let { imageId, environmentId }: { imageId: string; environmentId: string } = $props();
+
+	const containersQuery = createQuery(() => {
+		const id = environmentId;
+		return {
+			queryKey: queryKeys.containers.inventory(id),
+			queryFn: ({ signal }) =>
+				containerService.getContainersForEnvironment(
+					id,
+					{ pagination: { page: 1, limit: -1 }, sort: { column: 'name', direction: 'asc' }, includeHidden: true },
+					{ signal }
+				)
+		};
+	});
+
+	const stacks = $derived.by(() => {
+		const groups = new Map<string, { name: string; kind: 'compose' | 'swarm'; containers: ContainerSummary[] }>();
+		for (const container of containersQuery.data?.data ?? []) {
+			if (container.imageId !== imageId) continue;
+			const name = getManagedByLabel(container.labels);
+			if (!name) continue;
+
+			const kind = container.labels?.[COMPOSE_PROJECT_LABEL] ? 'compose' : 'swarm';
+			const key = `${kind}:${name}`;
+			const group = groups.get(key);
+			if (group) {
+				group.containers.push(container);
+			} else {
+				groups.set(key, { name, kind, containers: [container] });
+			}
+		}
+		return [...groups.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name));
+	});
+
+	const canResolveProjects = $derived(
+		hasPermission('projects:list', environmentId) && hasPermission('projects:read', environmentId)
+	);
+	const projectsQuery = createQuery(() => ({
+		...projectListForEnvironmentQuery(environmentId, { pagination: { page: 1, limit: -1 }, filters: { archived: 'all' } }),
+		enabled: canResolveProjects && stacks.some(([, stack]) => stack.kind === 'compose')
+	}));
+	const projectIdsByName = $derived(
+		new Map(projectsQuery.data?.data.map(({ composeName, name, id }) => [composeName || name, id]))
+	);
+	const canResolveSwarm = $derived(
+		hasPermission('swarm:read', environmentId) && hasPermission('swarm-stacks:read', environmentId)
+	);
+	const swarmQuery = createQuery(() => ({
+		...swarmStatusQuery([{ id: environmentId, name: environmentName(environmentId) }]),
+		enabled: canResolveSwarm && stacks.some(([, stack]) => stack.kind === 'swarm')
+	}));
+	const canOpenSwarmStack = $derived(
+		canResolveSwarm &&
+			swarmQuery.data?.byEnvironment.some(({ environment, data }) => environment.id === environmentId && data.clusterId)
+	);
+	const environmentParam = $derived(encodeURIComponent(environmentId));
+	const canReadContainers = $derived(hasPermission('containers:read', environmentId));
+
+	function stackHref(stack: (typeof stacks)[number][1]) {
+		if (stack.kind === 'swarm') {
+			return canOpenSwarmStack
+				? resolve(`/(app)/swarm/stacks/[name]?env=${environmentParam}`, { name: encodeURIComponent(stack.name) })
+				: undefined;
+		}
+		const projectId = canResolveProjects ? projectIdsByName.get(stack.name) : undefined;
+		return projectId ? resolve(`/(app)/projects/[projectId]?env=${environmentParam}`, { projectId }) : undefined;
+	}
+</script>
+
+<section aria-label={m.affected_stacks()}>
+	<DetailSection title={m.affected_stacks()} icon={LayersIcon}>
+		{#if containersQuery.isPending}
+			<p class="flex items-center gap-2 text-sm text-muted-foreground">
+				<Spinner class="size-4" />
+				{m.common_loading()}
+			</p>
+		{:else if containersQuery.isError}
+			<p class="text-sm text-destructive">{extractApiErrorMessage(containersQuery.error)}</p>
+		{:else if stacks.length === 0}
+			<p class="text-sm text-muted-foreground">{m.no_stack_containers_use_this_image()}</p>
+		{:else}
+			<div class="space-y-4">
+				{#each stacks as [key, stack] (key)}
+					{@const kindLabel = stack.kind === 'compose' ? m.compose() : m.swarm()}
+					{@const href = stackHref(stack)}
+					<div role="group" aria-label={`${stack.name} (${kindLabel})`} class="rounded-lg border">
+						<div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/40 px-6 py-3">
+							<h4 class="min-w-0 font-semibold break-all">
+								{#if href}
+									<a {href} class="inline-flex items-center gap-1.5 text-primary-text hover:underline">
+										{stack.name}
+										<ArrowRightIcon class="size-4 shrink-0" aria-hidden="true" />
+									</a>
+								{:else}
+									{stack.name}
+								{/if}
+							</h4>
+							<Badge variant="secondary" size="sm">{kindLabel}</Badge>
+							{#if stack.kind === 'compose' && canResolveProjects && projectsQuery.isSuccess && !href}
+								<span class="text-xs text-muted-foreground">{m.not_registered_in_arcane()}</span>
+							{/if}
+						</div>
+						<Table.Root>
+							<Table.Header>
+								<Table.Row>
+									<Table.Head scope="col">{m.container()}</Table.Head>
+									<Table.Head scope="col" class="w-px text-right">{m.common_status()}</Table.Head>
+								</Table.Row>
+							</Table.Header>
+							<Table.Body>
+								{#each stack.containers as container (container.id)}
+									<Table.Row>
+										<Table.Cell class="break-all whitespace-normal">
+											{@const name = getContainerDisplayName(container)}
+											{#if canReadContainers}
+												<ResourceName
+													{name}
+													href={resolve(`/(app)/containers/[containerId]?env=${environmentParam}`, { containerId: container.id })}
+												/>
+											{:else}
+												{name}
+											{/if}
+										</Table.Cell>
+										<Table.Cell class="text-right">
+											<Badge variant={getStateBadgeVariant(container.state)} size="sm">
+												{getContainerStatusLabel(container.state)}
+											</Badge>
+										</Table.Cell>
+									</Table.Row>
+								{/each}
+							</Table.Body>
+						</Table.Root>
+					</div>
+				{/each}
+			</div>
+		{/if}
+	</DetailSection>
+</section>

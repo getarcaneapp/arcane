@@ -53,6 +53,7 @@
 	import HardenedImagePanel from './components/hardened-image-panel.svelte';
 	import ImageAttestationsPanel from './components/image-attestations-panel.svelte';
 	import ImageHistoryPanel from './components/image-history-panel.svelte';
+	import ImageStackUsagePanel from './components/image-stack-usage-panel.svelte';
 
 	let { data } = $props();
 
@@ -441,6 +442,10 @@
 								{@render kvTile(m.common_working_dir(), image.config.workingDir)}
 							{/if}
 						</div>
+
+						{#if hasPermission('containers:list', currentEnvId)}
+							<ImageStackUsagePanel imageId={image.id} environmentId={currentEnvId} />
+						{/if}
 
 						{#if hasEnv}
 							<DetailSection title={m.common_environment_variables()}>
