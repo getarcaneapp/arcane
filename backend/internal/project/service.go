@@ -1993,14 +1993,11 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 		"projectPath", proj.Path)
 
 	if opts.RemoveFiles {
-		if soleErr := s.requireSoleDirectory(ctx, types.Project{
+		if soleErr := s.soleDirectory(ctx, types.Project{
 			ID:   proj.ID,
 			Name: proj.Name,
 			Path: proj.Path,
-		},
-			"removing its files would delete other projects' files too; destroy it without removing files instead",
-			"removing its files would delete that project's files too; destroy it without removing files instead",
-		); soleErr != nil {
+		}); soleErr != nil {
 			return soleErr
 		}
 	}
@@ -2103,13 +2100,6 @@ func (s *ProjectService) runsArcane(ctx context.Context, proj *Project) bool {
 }
 
 func (s *ProjectService) soleDirectory(ctx context.Context, project types.Project) error {
-	return s.requireSoleDirectory(ctx, project,
-		"restoring its files would replace other projects' files too; restore only its volumes",
-		"restoring its files would replace that project's files too; restore only its volumes",
-	)
-}
-
-func (s *ProjectService) requireSoleDirectory(ctx context.Context, project types.Project, rootReason, nestedReason string) error {
 	roots, err := s.projectsRoots(ctx)
 	if err != nil {
 		return err
@@ -2125,7 +2115,7 @@ func (s *ProjectService) requireSoleDirectory(ctx context.Context, project types
 	for _, root := range roots {
 		if holds(root.ContainerPath) {
 			return common.Classify(common.ErrValidation, fmt.Errorf(
-				"project %s is the projects directory %s, so %s", project.Name, root.ContainerPath, rootReason,
+				"project %s is the projects directory %s, which is shared with other projects", project.Name, root.ContainerPath,
 			))
 		}
 	}
@@ -2136,7 +2126,7 @@ func (s *ProjectService) requireSoleDirectory(ctx context.Context, project types
 	for _, other := range others {
 		if holds(other.Path) {
 			return common.Classify(common.ErrValidation, fmt.Errorf(
-				"the directory of project %s holds project %s, so %s", project.Name, other.Name, nestedReason,
+				"the directory of project %s holds project %s, so its files are shared with another project", project.Name, other.Name,
 			))
 		}
 	}

@@ -496,7 +496,7 @@ func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *test
 		RemoveVolumes: true,
 	}, types.Actor{})
 	require.ErrorIs(t, err, common.ErrValidation)
-	assert.Contains(t, err.Error(), "destroy it without removing files instead")
+	assert.Contains(t, err.Error(), "is the projects directory")
 	assert.NotContains(t, err.Error(), "restore")
 
 	assert.DirExists(t, projectsDir)
