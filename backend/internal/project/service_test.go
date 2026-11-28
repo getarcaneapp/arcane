@@ -10987,19 +10987,19 @@ func TestProjectService_MultipleProjectsDirectories_SyncKeepsUnavailableRootReco
 
 func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 	extra, disabled, outside := t.TempDir(), t.TempDir(), t.TempDir()
-	svc, db, primary := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{
+	svc, db, _ := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{
 		{Path: extra, Enabled: true},
 		{Path: disabled, Enabled: false},
 	})
 
 	tests := []struct {
-		name     string
-		path     string
-		wantPath string
+		wantErr error
+		name    string
+		path    string
 	}{
-		{name: "extra root", path: filepath.Join(extra, "nested", "app"), wantPath: filepath.Join(extra, "nested", "app")},
-		{name: "disabled root", path: filepath.Join(disabled, "app"), wantPath: filepath.Join(disabled, "app")},
-		{name: "outside every root", path: filepath.Join(outside, "app"), wantPath: filepath.Join(primary, "app")},
+		{name: "extra root", path: filepath.Join(extra, "nested", "app")},
+		{name: "disabled root", path: filepath.Join(disabled, "app")},
+		{name: "outside every root", path: filepath.Join(outside, "app"), wantErr: common.ErrValidation},
 	}
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -11017,12 +11017,18 @@ func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 				Status:    ProjectStatusStopped,
 			}).Error)
 
-			require.NoError(t, svc.EnsureProjectPathUnderRoot(t.Context(), proj, true))
-			assert.Equal(t, tt.wantPath, proj.Path)
+			err := svc.EnsureProjectPathUnderRoot(t.Context(), proj)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorContains(t, err, "project is outside the configured projects directories")
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.path, proj.Path)
 
 			var stored Project
 			require.NoError(t, db.First(&stored, "id = ?", proj.ID).Error)
-			assert.Equal(t, tt.wantPath, stored.Path)
+			assert.Equal(t, tt.path, stored.Path)
 		})
 	}
 }
