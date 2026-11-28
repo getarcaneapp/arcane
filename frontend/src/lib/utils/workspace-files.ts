@@ -33,9 +33,13 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	stagedFiles: Record<string, File> = {},
 	stagedUploadedText: Record<string, string> = {}
 ): { fileChanges: T[]; files: File[] } {
-	const fileChanges = draftChanges.map(
-		({ uploadIndex: _uploadIndex, baselineIndex: _baselineIndex, ...change }) => ({ ...change }) as T
-	);
+	const fileChanges = draftChanges
+		.filter(
+			(change, index) =>
+				change.operation !== 'update_file' ||
+				workspaceFileDisplayPath(draftChanges.slice(index + 1), change.relativePath) !== null
+		)
+		.map(({ uploadIndex: _uploadIndex, baselineIndex: _baselineIndex, ...change }) => ({ ...change }) as T);
 	const files: File[] = [];
 	const changedPaths = Object.keys(fileContents).filter(
 		(relativePath) => fileContents[relativePath] !== loadedFileContents[relativePath]
@@ -348,9 +352,10 @@ export function workspaceFileServerPath(changes: WorkspaceDisplayFileChange[], r
 	return current;
 }
 
-function workspaceFileDisplayPath(changes: WorkspaceDisplayFileChange[], relativePath: string): string {
+function workspaceFileDisplayPath(changes: WorkspaceDisplayFileChange[], relativePath: string): string | null {
 	let current = relativePath;
 	for (const change of changes) {
+		if (change.operation === 'delete' && workspaceFilePathMatches(current, change.relativePath)) return null;
 		if (change.operation !== 'rename' && change.operation !== 'move') continue;
 		current = remapWorkspaceFilePath(current, change.relativePath, workspaceFileChangeTargetPath(change, change.relativePath));
 	}
