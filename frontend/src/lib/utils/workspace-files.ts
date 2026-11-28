@@ -40,6 +40,10 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	const changedPaths = Object.keys(fileContents).filter(
 		(relativePath) => fileContents[relativePath] !== loadedFileContents[relativePath]
 	);
+	const displayPaths = new Map(
+		fileChanges.map((change, index) => [change, workspaceFileDisplayPath(fileChanges.slice(index + 1), change.relativePath)])
+	);
+	const displayPath = (change: T) => displayPaths.get(change) ?? change.relativePath;
 
 	const stageText = (change: T, content: string) => {
 		change.uploadIndex = files.length;
@@ -51,11 +55,12 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	// uploads are compared against their own decoded bytes; a staged binary
 	// replacement is always authoritative.
 	const stageStagedFile = (change: T): boolean => {
-		const staged = stagedFiles[change.relativePath];
+		const relativePath = displayPath(change);
+		const staged = stagedFiles[relativePath];
 		if (!staged) return false;
-		const uploaded = stagedUploadedText[change.relativePath];
+		const uploaded = stagedUploadedText[relativePath];
 		if (uploaded !== undefined) {
-			const current = fileContents[change.relativePath];
+			const current = fileContents[relativePath];
 			if (current !== undefined && current !== uploaded) return false;
 		}
 		change.uploadIndex = files.length;
@@ -71,7 +76,7 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 
 	for (const change of fileChanges) {
 		if (change.operation === 'create_file' && change.uploadIndex === undefined) {
-			stageText(change, fileContents[change.relativePath] ?? '');
+			stageText(change, fileContents[displayPath(change)] ?? '');
 		}
 	}
 
@@ -84,7 +89,7 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 		let change = fileChanges.findLast(
 			(candidate) =>
 				(candidate.operation === 'create_file' || candidate.operation === 'update_file') &&
-				candidate.relativePath === relativePath
+				displayPath(candidate) === relativePath
 		);
 		if (!change) {
 			change = { operation: 'update_file', relativePath } as T;
@@ -100,7 +105,7 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	// Every update also carries the content the draft was based on, so the
 	// backend can reject a save that would overwrite a concurrent external
 	// edit to the same file.
-	appendWorkspaceBaselines(fileChanges, loadedFileContents, files);
+	appendWorkspaceBaselines(fileChanges, loadedFileContents, files, displayPath);
 
 	return { fileChanges, files };
 }
@@ -108,11 +113,12 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 function appendWorkspaceBaselines<T extends WorkspaceDisplayFileChange>(
 	fileChanges: T[],
 	loadedFileContents: Record<string, string>,
-	files: File[]
+	files: File[],
+	displayPath: (change: T) => string
 ) {
 	for (const change of fileChanges) {
 		if (change.operation !== 'update_file') continue;
-		const baseline = loadedFileContents[change.relativePath];
+		const baseline = loadedFileContents[displayPath(change)];
 		if (baseline === undefined) continue;
 		change.baselineIndex = files.length;
 		files.push(new File([baseline], workspaceFileBasename(change.relativePath), { type: 'text/plain' }));
@@ -348,6 +354,15 @@ export function workspaceFileServerPath(changes: WorkspaceDisplayFileChange[], r
 			change.operation === 'rename' || change.operation === 'move' ? workspaceFileChangeTargetPath(change, source) : '';
 		if (target && workspaceFilePathMatches(current, target)) current = remapWorkspaceFilePath(current, target, source);
 		else if (workspaceFilePathMatches(current, source)) return null;
+	}
+	return current;
+}
+
+function workspaceFileDisplayPath(changes: WorkspaceDisplayFileChange[], relativePath: string): string {
+	let current = relativePath;
+	for (const change of changes) {
+		if (change.operation !== 'rename' && change.operation !== 'move') continue;
+		current = remapWorkspaceFilePath(current, change.relativePath, workspaceFileChangeTargetPath(change, change.relativePath));
 	}
 	return current;
 }
