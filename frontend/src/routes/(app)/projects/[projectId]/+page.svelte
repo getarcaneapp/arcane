@@ -98,6 +98,7 @@
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 	import {
 		buildWorkspaceMultipartUpdate,
+		isWorkspaceEntryLocked,
 		isWorkspaceFileSelectionUnder,
 		planWorkspaceFileMove,
 		workspaceFileBasename,
@@ -288,13 +289,12 @@
 	const projectWorkspaceEntries = $derived.by(() =>
 		projectWorkspaceFolders.displayFiles.map((file) => {
 			const metadata = projectWorkspaceFileMetadata[file.relativePath];
-			const editable = metadata?.editable ?? file.editable;
-			return {
+			const entry = {
 				...file,
-				editable,
-				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason,
-				locked: !file.isDirectory && editable === false
+				editable: metadata?.editable ?? file.editable,
+				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason
 			};
+			return { ...entry, locked: isWorkspaceEntryLocked(entry) };
 		})
 	);
 	const projectWorkspacePaths = $derived.by(() => new Set(projectWorkspaceEntries.map((file) => file.relativePath)));
@@ -2136,7 +2136,7 @@
 	{@const includeFile = project?.includeFiles?.find((f) => f.relativePath === selectedIncludeTab)}
 	{@const workspaceEntry = projectWorkspaceEntries.find((f) => f.relativePath === selectedIncludeTab)}
 	{@const dirFile = !includeFile ? workspaceEntry : undefined}
-	{@const sourceLocked = workspaceEntry?.locked === true}
+	{@const sourceLocked = workspaceEntry?.editable === false}
 	{#if projectWorkspaceLoadErrors[selectedIncludeTab]}
 		<div class="flex h-full min-h-0 items-center justify-center rounded-lg border px-4 text-sm text-destructive">
 			{projectWorkspaceLoadErrors[selectedIncludeTab]}
