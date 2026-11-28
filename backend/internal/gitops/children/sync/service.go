@@ -838,7 +838,7 @@ func (s *Service) DirectoryProject(ctx context.Context, sync *projectpkg.GitOpsS
 			return nil, fmt.Errorf("failed to get project %s: %w", projectID, err)
 		}
 		if found {
-			if rootErr := s.projectService.EnsureProjectPathUnderRoot(ctx, project, true); rootErr != nil {
+			if rootErr := s.projectService.EnsureProjectPathUnderRoot(ctx, project); rootErr != nil {
 				return nil, rootErr
 			}
 			return project, s.projectService.EnsureGitOpsProjectLinked(ctx, sync, project)
@@ -861,7 +861,7 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSyn
 	}
 	var recovered []projectpkg.Project
 	for i := range managed {
-		if err := s.projectService.EnsureProjectPathUnderRoot(ctx, &managed[i], true); err != nil {
+		if err := s.projectService.EnsureProjectPathUnderRoot(ctx, &managed[i]); err != nil {
 			return nil, err
 		}
 		if _, err := s.projectService.ResolveProjectComposeFile(ctx, &managed[i]); err == nil {
@@ -918,7 +918,7 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSyn
 	var project projectpkg.Project
 	err = s.db.WithContext(ctx).Where("path = ?", matches[0]).First(&project).Error
 	if err == nil {
-		if ensureErr := s.projectService.EnsureProjectPathUnderRoot(ctx, &project, true); ensureErr != nil {
+		if ensureErr := s.projectService.EnsureProjectPathUnderRoot(ctx, &project); ensureErr != nil {
 			return nil, ensureErr
 		}
 		return &project, s.projectService.EnsureGitOpsProjectLinked(ctx, sync, &project)

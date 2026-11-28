@@ -697,7 +697,7 @@ func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *pr
 			if backups > 0 {
 				return common.Classify(common.ErrConflict, errors.New("project is backed up to Git; disconnect that backup before deploying it from Git"))
 			}
-			if rootErr := s.projectService.EnsureProjectPathUnderRoot(ctx, project, false); rootErr != nil {
+			if rootErr := s.projectService.EnsureProjectPathUnderRoot(ctx, project); rootErr != nil {
 				return rootErr
 			}
 			adoptedProject = project

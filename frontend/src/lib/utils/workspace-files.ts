@@ -237,6 +237,16 @@ export function workspaceReadOnlyMessage(reason: WorkspaceReadOnlyReason | undef
 	return m.workspace_readonly();
 }
 
+// Binary and oversized files are read-only in the editor but can still be renamed, moved, or deleted.
+export function isWorkspaceEntryLocked(
+	entry: Pick<WorkspaceDisplayEntry, 'isDirectory' | 'isSymlink' | 'mode' | 'editable' | 'readOnlyReason'>
+): boolean {
+	if (entry.isDirectory) return false;
+	const modeType = entry.mode?.[0];
+	if (entry.isSymlink || (!!modeType && modeType !== '-' && modeType !== 'd')) return true;
+	return entry.editable === false && entry.readOnlyReason !== 'binary' && entry.readOnlyReason !== 'too_large';
+}
+
 export function workspaceFilePathMatches(relativePath: string, rootPath: string): boolean {
 	return relativePath === rootPath || relativePath.startsWith(`${rootPath}/`);
 }
