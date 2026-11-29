@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/svelte-query';
+import { queryOptions, type QueryClient } from '@tanstack/svelte-query';
 
 import {
 	loadSwarmEnvironments,
@@ -72,6 +72,13 @@ export function swarmStackListQuery(swarm: SwarmEnvironments, requestOptions: Se
 				),
 				swarm.failedEnvironments
 			)
+	});
+}
+
+export function invalidateSwarmStackLists(queryClient: QueryClient, environmentId: string) {
+	return queryClient.invalidateQueries({
+		predicate: ({ queryKey: [domain, scope, resource] }) =>
+			domain === 'swarm' && resource === 'stacks' && typeof scope === 'string' && scope.split(',').includes(environmentId)
 	});
 }
 
