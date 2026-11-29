@@ -175,17 +175,13 @@
 	let restartPending = false;
 	// Docker's follow stream has no end-of-history marker; history arrives right after open, so a quiet connected stream means no output.
 	let noOutputYet = $state(false);
-	// isStreaming flips before the socket opens; this tracks the real open state.
-	let socketOpen = $state(false);
+	let noOutputTimer: ReturnType<typeof setTimeout> | null = null;
 
-	$effect(() => {
-		if (!socketOpen || logs.length > 0) return;
-		const timer = setTimeout(() => (noOutputYet = true), 2000);
-		return () => {
-			clearTimeout(timer);
-			noOutputYet = false;
-		};
-	});
+	function resetNoOutput() {
+		if (noOutputTimer !== null) clearTimeout(noOutputTimer);
+		noOutputTimer = null;
+		noOutputYet = false;
+	}
 
 	function streamKey() {
 		if (type === 'project') return projectId ? `${environmentId}:project:${projectId}` : null;
@@ -271,7 +267,7 @@
 			} catch {}
 			wsClient = null;
 		}
-		socketOpen = false;
+		resetNoOutput();
 
 		wsClient = new ReconnectingWebSocket<string>({
 			buildUrl: async () => {
@@ -290,7 +286,8 @@
 				if (dev) console.log(m.log_viewer_connected({ type: humanType }));
 				error = null;
 				isStreaming = true;
-				socketOpen = true;
+				resetNoOutput();
+				noOutputTimer = setTimeout(() => (noOutputYet = true), 2000);
 			},
 			onMessage: (payload) => {
 				if (sessionId !== currentStreamSession) return;
@@ -309,7 +306,7 @@
 			onClose: () => {
 				if (sessionId !== currentStreamSession) return;
 				isStreaming = false;
-				socketOpen = false;
+				resetNoOutput();
 				if (!error && shouldBeStreaming) {
 					error = m.log_stream_closed_by_server({ type: humanType });
 				}
@@ -355,7 +352,7 @@
 		}
 
 		isStreaming = false;
-		socketOpen = false;
+		resetNoOutput();
 		connecting = false;
 		if (notifyCallback) {
 			onStop?.();
@@ -380,6 +377,7 @@
 			showParsedJson = true;
 		}
 
+		resetNoOutput();
 		pending.push(entry);
 		if (pending.length > lineCap * 2) pending = pending.slice(-lineCap);
 		scheduleFlush();
