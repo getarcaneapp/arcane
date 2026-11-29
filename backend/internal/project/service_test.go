@@ -471,6 +471,42 @@ func TestProjectService_DestroyProject_RemovesFilesWhenRequested(t *testing.T) {
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupProjectDestroyTestService(t)
+	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
+
+	require.NoError(t, os.WriteFile(filepath.Join(projectsDir, "compose.yaml"), []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o644))
+	siblingDir := filepath.Join(projectsDir, "other-project")
+	require.NoError(t, os.MkdirAll(siblingDir, 0o755))
+	siblingFile := filepath.Join(siblingDir, "keep.txt")
+	require.NoError(t, os.WriteFile(siblingFile, []byte("do not wipe\n"), 0o644))
+
+	project := &Project{
+		ID:      "project-destroy-root",
+		Name:    "projects-root",
+		DirName: new("projects-root"),
+		Path:    projectsDir,
+		Status:  ProjectStatusRunning,
+	}
+	require.NoError(t, db.Create(project).Error)
+
+	err := svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{
+		RemoveFiles:   true,
+		RemoveVolumes: true,
+	}, types.Actor{})
+	require.ErrorIs(t, err, common.ErrValidation)
+	assert.Contains(t, err.Error(), "is the projects directory")
+	assert.NotContains(t, err.Error(), "restore")
+
+	assert.DirExists(t, projectsDir)
+	assert.FileExists(t, siblingFile)
+
+	var stored Project
+	require.NoError(t, db.First(&stored, "id = ?", project.ID).Error)
+	assert.Equal(t, ProjectStatusRunning, stored.Status)
+}
+
 func TestProjectService_DestroyProject_DeletesImageUpdates(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupProjectDestroyTestService(t)

@@ -1965,6 +1965,16 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 		"projectName", proj.Name,
 		"projectPath", proj.Path)
 
+	if opts.RemoveFiles {
+		if soleErr := s.soleDirectory(ctx, types.Project{
+			ID:   proj.ID,
+			Name: proj.Name,
+			Path: proj.Path,
+		}); soleErr != nil {
+			return soleErr
+		}
+	}
+
 	// Stops at the first real failure; missing Docker resources or compose file leave nothing to tear down.
 	missing := func(err error) bool {
 		return errdefs.IsNotFound(err) || errors.Is(err, common.ErrProjectComposeFileNotFound)
@@ -2078,7 +2088,7 @@ func (s *ProjectService) soleDirectory(ctx context.Context, project types.Projec
 	for _, root := range roots {
 		if holds(root.ContainerPath) {
 			return common.Classify(common.ErrValidation, fmt.Errorf(
-				"project %s is the projects directory %s, so restoring its files would replace other projects' files too; restore only its volumes", project.Name, root.ContainerPath,
+				"project %s is the projects directory %s, which is shared with other projects", project.Name, root.ContainerPath,
 			))
 		}
 	}
@@ -2089,7 +2099,7 @@ func (s *ProjectService) soleDirectory(ctx context.Context, project types.Projec
 	for _, other := range others {
 		if holds(other.Path) {
 			return common.Classify(common.ErrValidation, fmt.Errorf(
-				"the directory of project %s holds project %s, so restoring its files would replace that project's files too; restore only its volumes", project.Name, other.Name,
+				"the directory of project %s holds project %s, so its files are shared with another project", project.Name, other.Name,
 			))
 		}
 	}
