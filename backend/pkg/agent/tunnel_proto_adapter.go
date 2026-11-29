@@ -25,8 +25,6 @@ func tunnelMessageToManagerProto(msg *TunnelMessage) (*tunnelpb.ManagerMessage, 
 			SessionId:     msg.SessionID,
 			SecurityMode:  msg.SecurityMode,
 			Capabilities:  slices.Clone(msg.Capabilities),
-			DrainPrevious: msg.DrainPrevious,
-			Id:            msg.ID,
 		}.Build(),
 	}.Build(), nil
 }
@@ -40,7 +38,6 @@ func managerProtoToTunnelMessage(msg *tunnelpb.ManagerMessage) (*TunnelMessage, 
 	case tunnelpb.ManagerMessage_RegisterResponse_case:
 		resp := msg.GetRegisterResponse()
 		return &TunnelMessage{
-			ID:            resp.GetId(),
 			Type:          MessageTypeRegisterResponse,
 			Accepted:      resp.GetAccepted(),
 			EnvironmentID: resp.GetEnvironmentId(),
@@ -48,7 +45,6 @@ func managerProtoToTunnelMessage(msg *tunnelpb.ManagerMessage) (*TunnelMessage, 
 			SessionID:     resp.GetSessionId(),
 			SecurityMode:  resp.GetSecurityMode(),
 			Capabilities:  slices.Clone(resp.GetCapabilities()),
-			DrainPrevious: resp.GetDrainPrevious(),
 		}, nil
 	default:
 		return nil, fmt.Errorf("manager payload %v: %w", msg.WhichPayload(), errUnknownTunnelPayload)
@@ -67,7 +63,6 @@ func tunnelMessageToAgentProto(msg *TunnelMessage) (*tunnelpb.AgentMessage, erro
 			AgentToken:      msg.AgentToken,
 			AgentInstanceId: msg.AgentInstance,
 			Capabilities:    slices.Clone(msg.Capabilities),
-			ResumeSessionId: msg.ResumeSession,
 			Host:            agentHostInfoToProto(msg.Host),
 		}.Build(),
 	}.Build(), nil
@@ -86,7 +81,6 @@ func agentProtoToTunnelMessage(msg *tunnelpb.AgentMessage) (*TunnelMessage, erro
 			AgentToken:    req.GetAgentToken(),
 			AgentInstance: req.GetAgentInstanceId(),
 			Capabilities:  slices.Clone(req.GetCapabilities()),
-			ResumeSession: req.GetResumeSessionId(),
 			Host:          protoToAgentHostInfo(req.GetHost()),
 		}, nil
 	default:

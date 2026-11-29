@@ -3,12 +3,15 @@ package agent
 import (
 	"context"
 	"encoding/json/v2"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -139,13 +142,11 @@ func TestTunnelClient_GRPC_EndToEnd(t *testing.T) {
 		AgentReconnectInterval: 1,
 	}
 
-	errCh := make(chan error, 4)
 	client := NewTunnelClient(TunnelClientConfig{
 		StreamWindowMiB: testStreamWindowMiB,
 		ReadinessProbe:  testReadinessProbe,
 		Config:          cfg,
 		Handler:         localHandler,
-		Errors:          errCh,
 	})
 	go client.run(ctx)
 
@@ -167,12 +168,6 @@ func TestTunnelClient_GRPC_EndToEnd(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "text/plain", resp.Headers["Content-Type"])
 	assert.Equal(t, "ok-from-agent", string(resp.Body))
-
-	select {
-	case clientErr := <-errCh:
-		require.NoError(t, clientErr)
-	default:
-	}
 }
 
 func TestTunnelClientStart_GRPCValidation(t *testing.T) {
@@ -238,41 +233,60 @@ func TestTunnelClientStart_GRPCValidation(t *testing.T) {
 }
 
 func TestTunnelClient_Run_RetriesMTLSEnrollmentEachAttempt(t *testing.T) {
-	errCh := make(chan error, 1)
+	attempts := make(chan struct{}, 4)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case attempts <- struct{}{}:
+		default:
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(server.Close)
+
+	caPath := filepath.Join(t.TempDir(), "manager.crt")
+	require.NoError(t, os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{
+		Type:  "CERTIFICATE",
+		Bytes: server.Certificate().Raw,
+	}), 0o600))
+
 	client := NewTunnelClient(TunnelClientConfig{
 		StreamWindowMiB: testStreamWindowMiB,
 		ReadinessProbe:  testReadinessProbe,
 		Config: &Config{
 			MTLS: NewMTLS(MTLSConfig{
 				Mode:       MTLSModeRequired,
+				CAFile:     caPath,
 				AssetsDir:  t.TempDir(),
-				ManagerURL: "https://127.0.0.1:1/api",
+				ManagerURL: server.URL + "/api",
 			}),
 			AgentEnabled:   true,
 			AgentTransport: TransportGRPC,
 			AgentToken:     "token",
 		},
 		Handler: http.NotFoundHandler(),
-		Errors:  errCh,
 	})
 	client.reconnectInterval = 10 * time.Millisecond
 
 	ctx, cancel := context.WithCancel(t.Context())
-	go client.run(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		client.run(ctx)
+	}()
 
 	for range 2 {
 		select {
-		case err := <-errCh:
-			require.ErrorContains(t, err, "agent mTLS enrollment request failed")
+		case <-attempts:
 		case <-time.After(5 * time.Second):
 			t.Fatal("timed out waiting for an mTLS enrollment attempt")
 		}
 	}
 	cancel()
-	require.Eventually(t, func() bool {
-		_, open := <-errCh
-		return !open
-	}, 5*time.Second, 10*time.Millisecond)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for tunnel client to stop")
+	}
 }
 
 func TestTunnelClient_connectAndServeGRPC_EmptyManagerAddress(t *testing.T) {
@@ -1001,7 +1015,6 @@ func TestConnectAndServeWebSocket_CancelUnblocksMessageLoop(t *testing.T) {
 		Config:          cfg,
 		Handler:         http.NotFoundHandler(),
 	})
-	client.managerURL = "ws" + strings.TrimPrefix(managerServer.URL, "http")
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

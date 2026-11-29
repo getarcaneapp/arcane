@@ -358,7 +358,6 @@ func (s *TunnelServer) serveConnectedTunnel(ctx context.Context, tunnel *AgentTu
 		Capabilities: kit.Ternary(slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease),
 			[]string{tunnelCapabilityMuxGrant, tunnelCapabilityReadinessLease},
 			[]string{tunnelCapabilityMuxGrant}),
-		DrainPrevious: registration.DrainPrevious,
 	}); sendErr != nil {
 		slog.WarnContext(ctx, "Failed to send register response", "environmentId", envID, "error", sendErr)
 		_ = tunnel.CloseWithReason("")

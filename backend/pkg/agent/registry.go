@@ -58,9 +58,8 @@ type (
 	}
 
 	RegisterResult struct {
-		Reason        string
-		Accepted      bool
-		DrainPrevious bool
+		Reason   string
+		Accepted bool
 	}
 
 	registerSessionResult struct {
@@ -293,10 +292,9 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 
 		tunnels[envID] = tunnel
 		return registerSessionResult{
-			Accepted:      true,
-			DrainPrevious: sameAgentInstance,
-			previous:      existing,
-			stored:        true,
+			Accepted: true,
+			previous: existing,
+			stored:   true,
 		}, true, nil
 	})
 	if err != nil {
