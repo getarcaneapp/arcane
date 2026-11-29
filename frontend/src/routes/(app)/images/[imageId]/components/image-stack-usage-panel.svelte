@@ -112,8 +112,8 @@
 	}
 </script>
 
-<section aria-label={m.affected_stacks()}>
-	<DetailSection title={m.affected_stacks()} icon={LayersIcon}>
+<section aria-label={m.affected_projects_and_swarm_stacks()}>
+	<DetailSection title={m.affected_projects_and_swarm_stacks()} icon={LayersIcon}>
 		{#if containersQuery.isPending}
 			<p class="flex items-center gap-2 text-sm text-muted-foreground">
 				<Spinner class="size-4" />
@@ -122,7 +122,7 @@
 		{:else if containersQuery.isError}
 			<p class="text-sm text-destructive">{extractApiErrorMessage(containersQuery.error)}</p>
 		{:else if stacks.length === 0}
-			<p class="text-sm text-muted-foreground">{m.no_stack_containers_use_this_image()}</p>
+			<p class="text-sm text-muted-foreground">{m.no_projects_or_swarm_stacks_use_this_image()}</p>
 		{:else}
 			<div class="space-y-4">
 				{#each stacks as [key, stack] (key)}

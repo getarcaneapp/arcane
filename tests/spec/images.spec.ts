@@ -351,7 +351,7 @@ test.describe('Management', () => {
 			);
 
 			await page.goto(`/images/${imageId}?env=0`);
-			const stacks = page.getByRole('region', { name: 'Affected Stacks' });
+			const stacks = page.getByRole('region', { name: 'Affected Projects and Swarm Stacks' });
 			const media = stacks.getByRole('group', { name: 'media-stack (Compose)' });
 			await expect(media.getByRole('link', { name: 'media-stack' })).toHaveAttribute(
 				'href',
@@ -440,7 +440,7 @@ test.describe('Management', () => {
 		});
 
 		for (const result of [
-			{ status: 200, json: { data: [] }, message: 'No stack containers use this image.' },
+			{ status: 200, json: { data: [] }, message: 'No projects or Swarm stacks use this image.' },
 			{
 				status: 500,
 				json: { message: 'Container inventory unavailable' },
@@ -455,7 +455,9 @@ test.describe('Management', () => {
 
 				await page.goto(`/images/${imageId}?env=0`);
 				await expect(
-					page.getByRole('region', { name: 'Affected Stacks' }).getByText(result.message)
+					page
+						.getByRole('region', { name: 'Affected Projects and Swarm Stacks' })
+						.getByText(result.message)
 				).toBeVisible();
 			});
 		}

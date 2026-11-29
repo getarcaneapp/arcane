@@ -4918,7 +4918,7 @@
   "no_matching_systems": "No matching systems.",
   "not_responding": "Not responding",
   "agent_not_responding_description": "The agent is connected but its requests are failing. Check that Docker is running on the agent's host.",
-  "affected_stacks": "Affected Stacks",
-  "no_stack_containers_use_this_image": "No stack containers use this image.",
+  "affected_projects_and_swarm_stacks": "Affected Projects and Swarm Stacks",
+  "no_projects_or_swarm_stacks_use_this_image": "No projects or Swarm stacks use this image.",
   "not_registered_in_arcane": "Not registered in Arcane"
 }
