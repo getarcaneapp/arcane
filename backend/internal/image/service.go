@@ -1095,16 +1095,19 @@ func (s *ImageService) CheckImageAccess(ctx context.Context, envID, perm, imageR
 	if !ok || ps.AllowsResource(perm, envID, authz.ResourceTypeImage, imageRef) {
 		return nil
 	}
-	detail, err := s.GetImageDetail(ctx, imageRef)
+	inspected, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		return dockerClient.ImageInspect(ctx, imageRef)
+	})
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
+	repoTags, repoDigests := imageref.SplitRepositoryReferences(inspected.RepoTags, inspected.RepoDigests)
 	return middleware.RequireImagePermission(ctx, s.db, middleware.ImageAccessInput{
 		EnvID:       envID,
 		Permission:  perm,
-		ImageID:     detail.ID,
-		RepoTags:    detail.RepoTags,
-		RepoDigests: detail.RepoDigests,
+		ImageID:     inspected.ID,
+		RepoTags:    repoTags,
+		RepoDigests: repoDigests,
 	})
 }
 

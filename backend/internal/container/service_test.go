@@ -194,7 +194,7 @@ func TestContainerSummaryIconsAppliedAfterGrouping(t *testing.T) {
 		pagination.QueryParams{Start: 0, Limit: 20},
 	)
 	for gi := range groups {
-		service.ApplySummaryIcons(t.Context(), groups[gi].Items, map[string]projects.ArcaneComposeMetadata{})
+		applyPageEnrichment(t.Context(), groups[gi].Items, map[string]projects.ArcaneComposeMetadata{}, nil)
 	}
 	flattened := flattenContainerProjectGroups(groups)
 

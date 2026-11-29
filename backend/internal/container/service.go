@@ -32,7 +32,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
@@ -69,6 +68,7 @@ import (
 
 type (
 	ContainerService struct {
+		db              *database.DB
 		dockerService   *dockerInternal.DockerClientService
 		eventService    *event.EventService
 		imageService    *image.ImageService
@@ -76,7 +76,6 @@ type (
 		projectService  *project.ProjectService
 		kvService       *kv.KVService
 		podmanService   *podman.Service
-		iconMetaCache   *cache.Cache[string, projects.ArcaneComposeMetadata]
 		stats           *stats.Service
 		// opLock serializes mutating operations on the same container.
 		opLock concurrency.KeyedMutex
@@ -130,6 +129,7 @@ type (
 	ContainerServiceParams struct {
 		fx.In
 
+		DB              *database.DB
 		EventService    *event.EventService
 		DockerService   *dockerInternal.DockerClientService
 		ImageService    *image.ImageService
@@ -159,11 +159,10 @@ type (
 const (
 	AutoShell = "auto"
 
-	containerGroupByProject  = "project"
-	containerNoProjectGroup  = "No Project"
-	containerIconMetadataTTL = 5 * time.Second
-	leaseWaitTimeout         = 30 * time.Second
-	rollbackTimeout          = 2 * timeouts.DefaultDockerAPI
+	containerGroupByProject = "project"
+	containerNoProjectGroup = "No Project"
+	leaseWaitTimeout        = 30 * time.Second
+	rollbackTimeout         = 2 * timeouts.DefaultDockerAPI
 	// redeployBackupInfix joins a container's name and a Unix timestamp to name the original kept during a redeploy.
 	redeployBackupInfix = "-arcane-redeploy-"
 
@@ -181,6 +180,7 @@ var (
 
 func NewContainerService(p ContainerServiceParams) *ContainerService {
 	return &ContainerService{
+		db:              p.DB,
 		eventService:    p.EventService,
 		dockerService:   p.DockerService,
 		imageService:    p.ImageService,
@@ -188,11 +188,6 @@ func NewContainerService(p ContainerServiceParams) *ContainerService {
 		projectService:  p.ProjectService,
 		kvService:       p.KVService,
 		podmanService:   p.PodmanService,
-		iconMetaCache: &cache.Cache[string, projects.ArcaneComposeMetadata]{
-			Capacity:        1024,
-			TTL:             containerIconMetadataTTL,
-			JanitorInterval: containerIconMetadataTTL,
-		},
 		stats: stats.New(stats.Params{
 			GetClient:  p.DockerService.GetClient,
 			DockerHost: p.DockerService.DockerHost,
@@ -1634,7 +1629,7 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to inspect container image", "imageId", details.ImageID, "error", err)
 	}
-	resolvedIcon := s.resolveContainerIcon(ctx, details.Labels, map[string]projects.ArcaneComposeMetadata{})
+	resolvedIcon := resolveContainerIcon(ctx, details.Labels, s.projectIconMetadata(ctx, []map[string]string{details.Labels}))
 	autoUpdatePolicy := s.settingsService.AutoUpdatePolicy(ctx)
 
 	return types.ContainerDetails{ //exhaustruct:enforce
@@ -1991,49 +1986,25 @@ func (s *ContainerService) SampleResources(ctx context.Context, ids []string, ma
 	return s.stats.Collect(ctx, matched, maxAge, false)
 }
 
-func (s *ContainerService) allowedComposeProjects(ctx context.Context, envID, perm string) (map[string]struct{}, bool) {
-	ps, ok := middleware.PermissionsFromContext(ctx)
-	if !ok || ps.Allows(perm, envID) {
-		return nil, true
-	}
-	projectIDs := ps.ResourceIDs(perm, envID, authz.ResourceTypeProject)
-	allowed := make(map[string]struct{}, len(projectIDs))
-	if s.projectService == nil {
-		return allowed, false
-	}
-	for _, projectID := range projectIDs {
-		proj, err := s.projectService.GetProjectFromDatabaseByID(ctx, projectID)
-		if err != nil || proj == nil {
-			continue
-		}
-		canonical := cmp.Or(
-			strings.TrimSpace(kit.FromPtr(proj.ComposeProjectName)),
-			projects.NormalizeProjectName(strings.TrimSpace(kit.FromPtr(proj.DirName))),
-			strings.TrimSpace(proj.Name),
-		)
-		if name := strings.ToLower(canonical); name != "" {
-			allowed[name] = struct{}{}
-		}
-	}
-	return allowed, false
-}
-
 func (s *ContainerService) CheckContainerAccess(ctx context.Context, envID, perm, containerID string) error {
 	ps, ok := middleware.PermissionsFromContext(ctx)
 	if !ok || ps.Allows(perm, envID) {
 		return nil
 	}
-	details, err := s.GetContainerDetails(ctx, containerID)
+	inspected, err := s.GetContainerByReference(ctx, containerID)
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
-	allowedCompose, _ := s.allowedComposeProjects(ctx, envID, perm)
+	allowedCompose, _, err := middleware.AllowedComposeProjects(ctx, s.db, envID, perm)
+	if err != nil {
+		return err
+	}
 	if !middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
 		EnvID:          envID,
 		Permission:     perm,
-		ContainerID:    details.ID,
-		Names:          []string{details.Name},
-		Labels:         details.Labels,
+		ContainerID:    inspected.ID,
+		Names:          []string{inspected.Name},
+		Labels:         kit.FromPtr(inspected.Config).Labels,
 		AllowedCompose: allowedCompose,
 	}) {
 		return huma.Error403Forbidden("permission denied: " + perm)
@@ -2064,7 +2035,9 @@ func (s *ContainerService) ListContainersPaginated(
 	}
 
 	dockerContainers = FilterExcludedContainers(dockerContainers, includeInternal, includeHidden)
-	if allowedCompose, unrestricted := s.allowedComposeProjects(ctx, types.LocalDockerEnvironmentID, authz.PermContainersList); !unrestricted {
+	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermContainersList); permErr != nil {
+		return ContainerListResult{}, permErr
+	} else if !unrestricted {
 		ps, _ := middleware.PermissionsFromContext(ctx)
 		dockerContainers = slices.DeleteFunc(slices.Clone(dockerContainers), func(dc mobyContainer.Summary) bool {
 			return !middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
@@ -2077,10 +2050,11 @@ func (s *ContainerService) ListContainersPaginated(
 			})
 		})
 	}
-	// Update lookup failures degrade to missing status rather than a failed list.
-	updateInfoMap, err := s.imageService.GetUpdateInfoByContainers(ctx, dockerContainers)
-	if err != nil {
-		slog.WarnContext(ctx, "Failed to fetch container update info", "error", err)
+	// Only the updates filter needs update info for every row; otherwise only the returned page loads it.
+	filterByUpdates := strings.TrimSpace(params.Filters["updates"]) != ""
+	var updateInfoMap map[string]*types.ImageUpdateInfo
+	if filterByUpdates {
+		updateInfoMap = s.updateInfo(ctx, dockerContainers)
 	}
 	currentContainerID, currentContainerErr := cgroup.CurrentContainerID()
 	items := s.BuildSummaries(ctx, dockerContainers, updateInfoMap, currentContainerID, currentContainerErr)
@@ -2097,11 +2071,11 @@ func (s *ContainerService) ListContainersPaginated(
 		})
 		groups, paginationResp := paginateContainerProjectGroups(result, params)
 
-		// Icons must be resolved before flattening: groups hold value copies,
-		// so the flattened items only carry icons applied to the groups first.
-		metadataByProject := map[string]projects.ArcaneComposeMetadata{}
+		// Enrich before flattening: groups hold value copies,
+		// so the flattened items only carry what was applied to the groups first.
+		metadataByProject, pageUpdates := s.pageEnrichment(ctx, flattenContainerProjectGroups(groups), !filterByUpdates)
 		for gi := range groups {
-			s.ApplySummaryIcons(ctx, groups[gi].Items, metadataByProject)
+			applyPageEnrichment(ctx, groups[gi].Items, metadataByProject, pageUpdates)
 		}
 
 		return ContainerListResult{
@@ -2155,7 +2129,8 @@ func (s *ContainerService) ListContainersPaginated(
 		}
 
 		page := config.OrderAndPaginate(sampled, params)
-		s.ApplySummaryIcons(ctx, page, nil)
+		metadataByProject, pageUpdates := s.pageEnrichment(ctx, page, !filterByUpdates)
+		applyPageEnrichment(ctx, page, metadataByProject, pageUpdates)
 
 		return ContainerListResult{
 			Items:      page,
@@ -2165,7 +2140,8 @@ func (s *ContainerService) ListContainersPaginated(
 	}
 
 	result := config.SearchOrderAndPaginate(items, params)
-	s.ApplySummaryIcons(ctx, result.Items, nil)
+	metadataByProject, pageUpdates := s.pageEnrichment(ctx, result.Items, !filterByUpdates)
+	applyPageEnrichment(ctx, result.Items, metadataByProject, pageUpdates)
 
 	return ContainerListResult{
 		Items:      result.Items,
@@ -2453,43 +2429,61 @@ func (s *ContainerService) BuildSummaries(
 	return items
 }
 
-func (s *ContainerService) ApplySummaryIcons(ctx context.Context, summaries []types.ContainerSummary, metadataByProject map[string]projects.ArcaneComposeMetadata) {
-	if metadataByProject == nil {
-		metadataByProject = map[string]projects.ArcaneComposeMetadata{}
+// updateInfo degrades lookup failures to missing status rather than a failed list.
+func (s *ContainerService) updateInfo(ctx context.Context, containers []mobyContainer.Summary) map[string]*types.ImageUpdateInfo {
+	updates, err := s.imageService.GetUpdateInfoByContainers(ctx, containers)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to fetch container update info", "error", err)
+		return map[string]*types.ImageUpdateInfo{}
 	}
-	for i := range summaries {
-		resolvedIcon := s.resolveContainerIcon(ctx, summaries[i].Labels, metadataByProject)
-		summaries[i].IconLightURL = resolvedIcon.IconLightURL // keep: the exported API enriches caller-owned rows in place
-		summaries[i].IconDarkURL = resolvedIcon.IconDarkURL   // keep: the exported API enriches caller-owned rows in place
+	return updates
+}
+
+// pageEnrichment loads icon metadata, and update info when loadUpdateInfo is set, for one page of rows.
+func (s *ContainerService) pageEnrichment(ctx context.Context, page []types.ContainerSummary, loadUpdateInfo bool) (map[string]projects.ArcaneComposeMetadata, map[string]*types.ImageUpdateInfo) {
+	labelSets := make([]map[string]string, 0, len(page))
+	containers := make([]mobyContainer.Summary, 0, len(page))
+	for _, item := range page {
+		labelSets = append(labelSets, item.Labels)
+		containers = append(containers, mobyContainer.Summary{ID: item.ID, Image: item.Image, ImageID: item.ImageID, Labels: item.Labels})
+	}
+	if !loadUpdateInfo {
+		return s.projectIconMetadata(ctx, labelSets), nil
+	}
+	return s.projectIconMetadata(ctx, labelSets), s.updateInfo(ctx, containers)
+}
+
+// applyPageEnrichment sets icons on rows in place, and update info when updates is non-nil.
+func applyPageEnrichment(ctx context.Context, page []types.ContainerSummary, metadataByProject map[string]projects.ArcaneComposeMetadata, updates map[string]*types.ImageUpdateInfo) {
+	for i := range page {
+		resolvedIcon := resolveContainerIcon(ctx, page[i].Labels, metadataByProject)
+		page[i].IconLightURL = resolvedIcon.IconLightURL // keep: enriches caller-owned rows in place
+		page[i].IconDarkURL = resolvedIcon.IconDarkURL   // keep: enriches caller-owned rows in place
+		if updates != nil {
+			page[i].UpdateInfo = updates[page[i].ID] // keep: enriches caller-owned rows in place
+		}
 	}
 }
 
-func (s *ContainerService) resolveContainerIcon(ctx context.Context, localLabels map[string]string, metadataByProject map[string]projects.ArcaneComposeMetadata) iconcatalog.ResolvedIconSet {
+// projectIconMetadata loads compose metadata for every project whose rows have no explicit icon.
+func (s *ContainerService) projectIconMetadata(ctx context.Context, labelSets []map[string]string) map[string]projects.ArcaneComposeMetadata {
+	names := make([]string, 0, len(labelSets))
+	for _, localLabels := range labelSets {
+		if name := docker.ComposeProjectLabel(localLabels); name != "" && projects.FindArcaneIconSet(localLabels).IsEmpty() {
+			names = append(names, name)
+		}
+	}
+	return s.projectService.ComposeMetadataByName(ctx, kit.Unique(names))
+}
+
+func resolveContainerIcon(ctx context.Context, localLabels map[string]string, metadataByProject map[string]projects.ArcaneComposeMetadata) iconcatalog.ResolvedIconSet {
 	explicitIcon := projects.FindArcaneIconSet(localLabels)
 	projectName := docker.ComposeProjectLabel(localLabels)
 	if !explicitIcon.IsEmpty() || projectName == "" {
 		return iconcatalog.Resolve(project.IconCatalogForContext(ctx), explicitIcon)
 	}
 
-	meta, ok := metadataByProject[projectName]
-	if !ok {
-		meta, ok, _ = s.iconMetaCache.Get(projectName)
-	}
-	if !ok {
-		meta = func() projects.ArcaneComposeMetadata {
-			proj, err := s.projectService.GetProjectByComposeName(ctx, projectName)
-			if err != nil {
-				return projects.ArcaneComposeMetadata{ServiceIconSets: map[string]projects.IconSet{}}
-			}
-			return s.projectService.ProjectMetadata(ctx, *proj, nil)
-		}()
-		s.iconMetaCache.Set(cache.Entry[string, projects.ArcaneComposeMetadata]{
-			Key:   projectName,
-			Value: meta,
-		})
-	}
-	metadataByProject[projectName] = meta
-
+	meta := metadataByProject[projectName]
 	return iconcatalog.Resolve(project.IconCatalogForContext(ctx), cmp.Or(
 		explicitIcon,
 		meta.ServiceIconSets[docker.ComposeServiceLabel(localLabels)],
