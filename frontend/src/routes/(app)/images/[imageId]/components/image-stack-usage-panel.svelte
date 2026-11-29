@@ -60,13 +60,33 @@
 		return [...groups.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name));
 	});
 
-	const canResolveProjects = $derived(
-		hasPermission('projects:list', environmentId) && hasPermission('projects:read', environmentId)
+	const canListProjects = $derived(hasPermission('projects:list', environmentId));
+	const canResolveProjects = $derived(canListProjects && hasPermission('projects:read', environmentId));
+	const hasProjectContainerReadGrant = $derived(
+		userStore.current?.resourcePermissionsByEnv?.[environmentId]?.some(
+			(grant) => grant.type === 'project' && grant.permissions.includes('containers:read')
+		) ?? false
 	);
 	const projectsQuery = createQuery(() => ({
 		...projectListForEnvironmentQuery(environmentId, { pagination: { page: 1, limit: -1 }, filters: { archived: 'all' } }),
-		enabled: canResolveProjects && stacks.some(([, stack]) => stack.kind === 'compose')
+		enabled:
+			canListProjects &&
+			(canResolveProjects || hasProjectContainerReadGrant) &&
+			stacks.some(([, stack]) => stack.kind === 'compose')
 	}));
+	const readableContainerProjects = $derived.by(() => {
+		const names = new Set<string>();
+		if (!canListProjects || !hasProjectContainerReadGrant || !projectsQuery.isSuccess) return names;
+		for (const { id, composeName, dirName, name } of projectsQuery.data.data) {
+			if (!userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'project', id })) continue;
+			// Match AllowedComposeProjects on the server, independently of the project link's runtime match.
+			const directory = dirName?.trim().toLowerCase() ?? '';
+			const normalizedDirectory = directory.replace(/[^a-z0-9_-]/g, '').replace(/^[_-]+/, '');
+			const canonicalName = (composeName?.trim() || normalizedDirectory || directory || name.trim()).toLowerCase();
+			if (canonicalName) names.add(canonicalName);
+		}
+		return names;
+	});
 	const projectIdsByName = $derived.by(() => {
 		const idsByName = new Map<string, string | null>();
 		for (const { composeName, name, id } of projectsQuery.data?.data ?? []) {
@@ -113,9 +133,11 @@
 
 	function canReadContainer(container: ContainerSummary): boolean {
 		const name = container.names?.[0]?.trim();
+		const composeName = container.labels?.[COMPOSE_PROJECT_LABEL]?.trim().toLowerCase();
 		return (
 			userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'container', id: container.id }) ||
-			(!!name && userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'container', id: name }))
+			(!!name && userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'container', id: name })) ||
+			(!!composeName && readableContainerProjects.has(composeName))
 		);
 	}
 

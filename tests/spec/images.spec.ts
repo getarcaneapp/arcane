@@ -410,6 +410,45 @@ test.describe('Management', () => {
 			await expect(
 				stacks.getByRole('link', { name: 'standalone-worker', exact: true })
 			).toHaveCount(0);
+
+			await page.route('**/api/auth/bootstrap', async (route) => {
+				const response = await route.fetch();
+				const body = await response.json();
+				await route.fulfill({
+					response,
+					json: {
+						...body,
+						data: {
+							...body.data,
+							user: {
+								...body.data.user,
+								isGlobalAdmin: false,
+								permissionsByEnv: {
+									'0': ['images:list', 'images:read', 'containers:list', 'projects:list']
+								},
+								resourcePermissionsByEnv: {
+									'0': [
+										{
+											type: 'project',
+											id: 'registered-project-id',
+											permissions: ['containers:read']
+										},
+										{ type: 'project', id: 'custom-project-id', permissions: ['containers:read'] }
+									]
+								}
+							}
+						}
+					}
+				});
+			});
+			await page.reload();
+			await expect(media.getByRole('link', { name: 'media-web', exact: true })).toHaveAttribute(
+				'href',
+				'/containers/container-media-web?env=0'
+			);
+			await expect(media.getByRole('link', { name: 'media-stack', exact: true })).toHaveCount(0);
+			await expect(custom.getByText('custom-worker', { exact: true })).toBeVisible();
+			await expect(custom.getByRole('link', { name: 'custom-worker', exact: true })).toHaveCount(0);
 		});
 
 		test('keeps affected stacks visible when the project list is unavailable', async ({ page }) => {
