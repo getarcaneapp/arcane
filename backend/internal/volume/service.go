@@ -146,6 +146,7 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 	service.sizes = size.NewService(size.Dependencies{
 		Ctx:           p.Ctx,
 		Docker:        p.DockerService,
+		Locks:         &service.workspaceLocks,
 		AcquireHelper: service.acquireVolumeHelper,
 		RequireACFS:   service.requireVolumeHelperACFS,
 		StreamACFS:    service.streamACFS,
@@ -427,11 +428,22 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 	if err != nil {
 		return nil, fmt.Errorf("volume not found: %w", err)
 	}
-	inspected := volResult.Volume
+	usage := volResult.Volume.UsageData
 	if bytes, measured := s.GetVolumeSizes(ctx)[name]; measured {
-		inspected.UsageData = &mobyVolume.UsageData{Size: bytes}
+		usage = &mobyVolume.UsageData{Size: bytes}
 	}
-	v := types.NewVolume(inspected)
+	v := types.NewVolume(mobyVolume.Volume{ //exhaustruct:enforce
+		ClusterVolume: volResult.Volume.ClusterVolume,
+		CreatedAt:     volResult.Volume.CreatedAt,
+		Driver:        volResult.Volume.Driver,
+		Labels:        volResult.Volume.Labels,
+		Mountpoint:    volResult.Volume.Mountpoint,
+		Name:          volResult.Volume.Name,
+		Options:       volResult.Volume.Options,
+		Scope:         volResult.Volume.Scope,
+		Status:        volResult.Volume.Status,
+		UsageData:     usage,
+	})
 
 	containerIDs, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]string, error) {
 		return docker.GetContainersUsingVolume(ctx, dockerClient, name)

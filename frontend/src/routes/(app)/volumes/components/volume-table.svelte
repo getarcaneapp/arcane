@@ -151,7 +151,8 @@
 	);
 	const sizesLoading = $derived(sizesEnabled && sizesQuery.isPending && sizesQuery.isFetching);
 
-	function patchVolumeSize(item: VolumeRow, patch: Partial<VolumeSizeInfo>) {
+	async function patchVolumeSize(item: VolumeRow, patch: Partial<VolumeSizeInfo>) {
+		await queryClient.cancelQueries({ queryKey: queryKeys.volumes.sizes(scope) });
 		const matches = (row: EnvironmentRow<VolumeSizeInfo>) => row.name === item.name && row.environmentId === item.environmentId;
 		queryClient.setQueryData<EnvironmentRow<VolumeSizeInfo>[]>(queryKeys.volumes.sizes(scope), (rows = []) => {
 			if (rows.some(matches)) return rows.map((row) => (matches(row) ? { ...row, ...patch } : row));
@@ -171,7 +172,7 @@
 	}
 
 	async function refreshVolumeSize(item: VolumeRow) {
-		patchVolumeSize(item, { refreshing: true });
+		await patchVolumeSize(item, { refreshing: true });
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(volumeService.refreshVolumeSize(item.environmentId, item.name)),
 			message: m.common_refresh_failed({ resource: m.common_size() }),

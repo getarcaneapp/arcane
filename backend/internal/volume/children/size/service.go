@@ -2,6 +2,7 @@
 package size
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -16,9 +17,11 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
 
 	acfstypes "kit.getarcane.app/acfs/types"
+	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -30,6 +33,7 @@ type (
 	Dependencies struct {
 		Ctx           context.Context
 		Docker        *dockerInternal.DockerClientService
+		Locks         *concurrency.KeyedMutex
 		AcquireHelper func(ctx context.Context, volumeName string) (string, func(), error)
 		RequireACFS   func(ctx context.Context, volumeName, containerID string) (bool, error)
 		StreamACFS    func(ctx context.Context, containerID, command string, args []string, decode func(io.Reader) (bool, error)) (string, error, error)
@@ -99,14 +103,8 @@ func (s *Service) List(ctx context.Context) []types.VolumeSize {
 
 // Refresh starts measuring one volume in the background and returns its cached size.
 func (s *Service) Refresh(ctx context.Context, name string) (types.VolumeSize, error) {
-	inspected, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
-		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
-	})
-	if err == nil && inspected.Volume.Name != name {
-		err = fmt.Errorf("volume %s: %w", name, errdefs.ErrNotFound)
-	}
-	if err != nil {
-		return types.VolumeSize{}, common.ClassifyDockerError(fmt.Errorf("failed to inspect volume: %w", err))
+	if err := s.inspectVolume(ctx, name); err != nil {
+		return types.VolumeSize{}, err
 	}
 
 	s.mu.Lock()
@@ -136,8 +134,15 @@ func (s *Service) Rename(oldName, newName string) {
 	defer s.mu.Unlock()
 	if entry, known := s.entries[oldName]; known {
 		delete(s.entries, oldName)
-		entry.Name = newName
-		s.entries[newName] = entry
+		s.entries[newName] = types.VolumeSize{ //exhaustruct:enforce
+			CheckedAt:      entry.CheckedAt,
+			EnvironmentTag: entry.EnvironmentTag,
+			Name:           newName,
+			Error:          entry.Error,
+			Size:           entry.Size,
+			RefCount:       entry.RefCount,
+			Refreshing:     entry.Refreshing,
+		}
 	}
 }
 
@@ -148,8 +153,15 @@ func newEntry(name string) types.VolumeSize {
 func (s *Service) viewLocked(name string) types.VolumeSize {
 	entry := s.entries[name]
 	_, measuring := s.measuring[name]
-	entry.Refreshing = s.running != nil || measuring
-	return entry
+	return types.VolumeSize{ //exhaustruct:enforce
+		CheckedAt:      entry.CheckedAt,
+		EnvironmentTag: entry.EnvironmentTag,
+		Name:           entry.Name,
+		Error:          entry.Error,
+		Size:           entry.Size,
+		RefCount:       entry.RefCount,
+		Refreshing:     s.running != nil || measuring,
+	}
 }
 
 func (s *Service) claimScanLocked() (*scanRun, bool) {
@@ -204,8 +216,15 @@ func (s *Service) scan(run *scanRun, listed map[string]struct{}) {
 			if entry.CheckedAt != nil && entry.CheckedAt.After(startedAt) {
 				continue
 			}
-			entry.Error = err.Error()
-			s.entries[name] = entry
+			s.entries[name] = types.VolumeSize{ //exhaustruct:enforce
+				CheckedAt:      entry.CheckedAt,
+				EnvironmentTag: entry.EnvironmentTag,
+				Name:           entry.Name,
+				Error:          err.Error(),
+				Size:           entry.Size,
+				RefCount:       entry.RefCount,
+				Refreshing:     entry.Refreshing,
+			}
 		}
 		return
 	}
@@ -221,8 +240,15 @@ func (s *Service) scan(run *scanRun, listed map[string]struct{}) {
 			continue
 		}
 		if entry.Error != errVolumeNotReported.Error() {
-			entry.Error = ""
-			s.entries[name] = entry
+			s.entries[name] = types.VolumeSize{ //exhaustruct:enforce
+				CheckedAt:      entry.CheckedAt,
+				EnvironmentTag: entry.EnvironmentTag,
+				Name:           entry.Name,
+				Error:          "",
+				Size:           entry.Size,
+				RefCount:       entry.RefCount,
+				Refreshing:     entry.Refreshing,
+			}
 		}
 	}
 	for name, measured := range usage {
@@ -234,8 +260,18 @@ func (s *Service) scan(run *scanRun, listed map[string]struct{}) {
 		if current.CheckedAt != nil && current.CheckedAt.After(startedAt) {
 			continue
 		}
-		measured.CheckedAt = &checkedAt
-		s.entries[name] = measured
+		if measured.Size < 0 && current.CheckedAt != nil && current.Size >= 0 {
+			continue
+		}
+		s.entries[name] = types.VolumeSize{ //exhaustruct:enforce
+			CheckedAt:      &checkedAt,
+			EnvironmentTag: measured.EnvironmentTag,
+			Name:           measured.Name,
+			Error:          measured.Error,
+			Size:           measured.Size,
+			RefCount:       measured.RefCount,
+			Refreshing:     measured.Refreshing,
+		}
 	}
 }
 
@@ -256,7 +292,17 @@ func (s *Service) measure(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.measuring, name)
-	s.entries[name] = types.VolumeSize{CheckedAt: &checkedAt, Name: name, Size: size, RefCount: s.entries[name].RefCount}
+	if current, known := s.entries[name]; known {
+		s.entries[name] = types.VolumeSize{ //exhaustruct:enforce
+			CheckedAt:      &checkedAt,
+			EnvironmentTag: current.EnvironmentTag,
+			Name:           name,
+			Error:          "",
+			Size:           size,
+			RefCount:       current.RefCount,
+			Refreshing:     false,
+		}
+	}
 }
 
 func (s *Service) measureByScan(ctx context.Context, name string) {
@@ -274,12 +320,17 @@ func (s *Service) measureByScan(ctx context.Context, name string) {
 	if _, found := run.usage[name]; found || run.err != nil {
 		return
 	}
-	entry, known := s.entries[name]
-	if !known {
-		entry = newEntry(name)
+	if entry, known := s.entries[name]; known {
+		s.entries[name] = types.VolumeSize{ //exhaustruct:enforce
+			CheckedAt:      entry.CheckedAt,
+			EnvironmentTag: entry.EnvironmentTag,
+			Name:           entry.Name,
+			Error:          errVolumeNotReported.Error(),
+			Size:           entry.Size,
+			RefCount:       entry.RefCount,
+			Refreshing:     entry.Refreshing,
+		}
 	}
-	entry.Error = errVolumeNotReported.Error()
-	s.entries[name] = entry
 }
 
 func (s *Service) daemonUsage(ctx context.Context) (map[string]types.VolumeSize, error) {
@@ -293,18 +344,41 @@ func (s *Service) daemonUsage(ctx context.Context) (map[string]types.VolumeSize,
 	}
 	usage := make(map[string]types.VolumeSize, len(volumes))
 	for _, volume := range volumes {
-		measured := newEntry(volume.Name)
-		if volume.UsageData != nil {
-			measured.Size = volume.UsageData.Size
-			measured.RefCount = volume.UsageData.RefCount
+		measured := cmp.Or(volume.UsageData, &mobyVolume.UsageData{Size: -1, RefCount: 0})
+		usage[volume.Name] = types.VolumeSize{ //exhaustruct:enforce
+			CheckedAt:      nil,
+			EnvironmentTag: types.EnvironmentTag{EnvironmentID: "", EnvironmentName: ""},
+			Name:           volume.Name,
+			Error:          "",
+			Size:           measured.Size,
+			RefCount:       measured.RefCount,
+			Refreshing:     false,
 		}
-		usage[volume.Name] = measured
 	}
 	return usage, nil
 }
 
+func (s *Service) inspectVolume(ctx context.Context, name string) error {
+	inspected, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
+	})
+	if err == nil && inspected.Volume.Name != name {
+		err = fmt.Errorf("volume %s: %w", name, errdefs.ErrNotFound)
+	}
+	if err != nil {
+		return common.ClassifyDockerError(fmt.Errorf("failed to inspect volume: %w", err))
+	}
+	return nil
+}
+
 func (s *Service) walk(ctx context.Context, name string) (int64, error) {
+	unlock := s.deps.Locks.RLock(name)
+	if err := s.inspectVolume(ctx, name); err != nil {
+		unlock()
+		return 0, err
+	}
 	containerID, release, err := s.deps.AcquireHelper(ctx, name)
+	unlock()
 	if err != nil {
 		return 0, err
 	}
