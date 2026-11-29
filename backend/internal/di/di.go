@@ -203,7 +203,7 @@ var (
 				return podman.NewService(podman.Config{
 					Engine: localDocker.Engine,
 					ContainerLabels: func(ctx context.Context, containerRef string) (map[string]string, error) {
-						inspect, err := localDocker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+						inspect, err := localDocker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 							return dockerClient.ContainerInspect(ctx, containerRef, mobyClient.ContainerInspectOptions{})
 						})
 						if err != nil {

@@ -315,7 +315,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
-	runningUpgraders, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	runningUpgraders, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return cli.ContainerList(ctx, mobyClient.ContainerListOptions{
 			Filters: make(mobyClient.Filters).Add("label", selfcontainer.LabelArcaneUpgrader+"=true").Add("status", "running"),
 		})
@@ -335,13 +335,13 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 			}
 			return *self, nil
 		}
-		inspect, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		inspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, cli, containerID, mobyClient.ContainerInspectOptions{})
 		})
 		if inspectErr == nil {
 			return inspect.Container, nil
 		}
-		containers, listErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+		containers, listErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 			return cli.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 		})
 		if listErr != nil {
@@ -351,7 +351,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 		if idx < 0 {
 			return mobyContainer.InspectResponse{}, fmt.Errorf("inspect container: %w", common.Classify(common.ErrNotFound, errors.New("could not find Arcane container")))
 		}
-		if inspect, inspectErr = s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		if inspect, inspectErr = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, cli, containers.Items[idx].ID, mobyClient.ContainerInspectOptions{})
 		}); inspectErr != nil {
 			return mobyContainer.InspectResponse{}, fmt.Errorf("inspect container: %w", inspectErr)
@@ -501,13 +501,13 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 
 	// Inherit the security context (SELinux label, privileged) that lets Arcane reach the socket on hardened hosts.
 	securityOpt := selfcontainer.HelperSecurityOpt(ctx, prepared.current.HostConfig, func(ctx context.Context) (mobyClient.SystemInfoResult, error) {
-		return s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 			return cli.Info(ctx, mobyClient.InfoOptions{})
 		})
 	})
 
 	upgraderName := fmt.Sprintf("%s-upgrader-%d", prepared.containerName, time.Now().Unix())
-	resp, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return cli.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config: &mobyContainer.Config{
 				Image: prepared.pullImage,
@@ -535,10 +535,10 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 		return "", fmt.Errorf("create upgrader container: %w", err)
 	}
 
-	if _, containerStartErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, containerStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return cli.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
-		_, _ = s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, _ = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return cli.ContainerRemove(ctx, resp.ID, mobyClient.ContainerRemoveOptions{Force: true})
 		})
 		return "", fmt.Errorf("start upgrader container: %w", containerStartErr)

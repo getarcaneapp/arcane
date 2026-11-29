@@ -272,7 +272,7 @@ func (s *ImageService) GetImageDetail(ctx context.Context, id string) (*types.Im
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "image worker")
 
-		inspectResult, inspectImageErr := s.dockerService.Call(gctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		inspectResult, inspectImageErr := s.dockerService.Call(gctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, id)
 		})
 		if inspectImageErr != nil {
@@ -357,7 +357,7 @@ func (s *ImageService) GetImageDetail(ctx context.Context, id string) (*types.Im
 }
 
 func (s *ImageService) RemoveImage(ctx context.Context, id string, force bool, user types.Actor) error {
-	imageDetails, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	imageDetails, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, id)
 	})
 	imageName := func() string {
@@ -380,7 +380,7 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, force bool, u
 			tagReleases = append(tagReleases, s.eventService.BeginDockerResourceSuppressionWindow("image", "", tag))
 		}
 	}
-	removed, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
+	removed, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
 		return dockerClient.ImageRemove(ctx, id, mobyClient.ImageRemoveOptions{
 			Force:         force,
 			PruneChildren: true,
@@ -549,7 +549,7 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 }
 
 func (s *ImageService) ImageLastTagTime(ctx context.Context, imageName string) (time.Time, error) {
-	inspect, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageName)
 	})
 	if err != nil {
@@ -615,7 +615,7 @@ func (s *ImageService) TagImage(ctx context.Context, source string, req types.Im
 	target := kit.Ternary(tag != "", repository+":"+tag, repository)
 
 	defer s.eventService.BeginDockerResourceSuppressionWindow("image", "", target)()
-	_, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageTagResult, error) {
+	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageTagResult, error) {
 		return dockerClient.ImageTag(ctx, mobyClient.ImageTagOptions{Source: source, Target: target})
 	})
 	if err != nil {
@@ -658,7 +658,7 @@ func (s *ImageService) GetImageHistory(ctx context.Context, imageName string) ([
 		return nil, errors.New("image name is required")
 	}
 
-	result, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageHistoryResult, error) {
+	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageHistoryResult, error) {
 		return dockerClient.ImageHistory(ctx, imageName)
 	})
 	if err != nil {
@@ -685,7 +685,7 @@ func (s *ImageService) SearchImages(ctx context.Context, term string) ([]types.I
 		return nil, errors.New("search term is required")
 	}
 
-	result, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageSearchResult, error) {
+	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageSearchResult, error) {
 		return dockerClient.ImageSearch(ctx, term, mobyClient.ImageSearchOptions{})
 	})
 	if err != nil {
@@ -812,7 +812,7 @@ func (r *uploadLimitReader) Read(p []byte) (int, error) {
 }
 
 func (s *ImageService) ImageExistsLocally(ctx context.Context, imageName string) (bool, error) {
-	_, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageName)
 	})
 	if err == nil {
@@ -1095,7 +1095,7 @@ func (s *ImageService) CheckImageAccess(ctx context.Context, envID, perm, imageR
 	if !ok || ps.AllowsResource(perm, envID, authz.ResourceTypeImage, imageRef) {
 		return nil
 	}
-	inspected, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	inspected, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageRef)
 	})
 	if err != nil {

@@ -157,6 +157,14 @@ export type Settings = {
 	registryTimeout: number;
 	registryTagTimeout: number;
 	proxyRequestTimeout: number;
+	containerOperationTimeout: number;
+	imageOperationTimeout: number;
+	volumeOperationTimeout: number;
+	networkOperationTimeout: number;
+	swarmOperationTimeout: number;
+	projectOperationTimeout: number;
+	projectTransferTimeout: number;
+	gitSyncTimeout: number;
 	http2ReceiveWindowMb?: number;
 	agentTunnelStreamWindowMb?: number;
 	buildProvider: 'local' | 'depot';

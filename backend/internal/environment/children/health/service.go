@@ -32,7 +32,7 @@ func (s *Service) Probe(ctx context.Context, id string, authenticated func(conte
 		reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 
-		if _, pingErr := s.dockerService.Call(reqCtx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.PingResult, error) {
+		if _, pingErr := s.dockerService.Call(reqCtx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.PingResult, error) {
 			return cli.Ping(ctx, mobyClient.PingOptions{})
 		}); pingErr != nil {
 			return "offline", fmt.Errorf("docker ping failed: %w", pingErr)

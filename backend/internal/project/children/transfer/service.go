@@ -66,8 +66,10 @@ type (
 		CountWebhooks    func(ctx context.Context, environmentID, projectID string) (int64, error)
 		VolumeSizes      func(ctx context.Context) (map[string]volumeDomain.VolumeSizeData, error)
 		BackupStore      func(ctx context.Context) string
-		Activities       activity.MessageAppender
-		Backups          *backup.Engine
+		// Timeout bounds each transfer step.
+		Timeout    func() time.Duration
+		Activities activity.MessageAppender
+		Backups    *backup.Engine
 	}
 
 	Options struct {
@@ -134,6 +136,7 @@ type (
 		activityID string
 		input      runInput
 		state      checkpoint
+		timeout    time.Duration
 	}
 )
 
@@ -142,14 +145,13 @@ const (
 	AvailabilityOffline  Availability = "offline"
 	AvailabilityOutdated Availability = "outdated"
 
-	workflowName     = "project-transfer"
-	checkpointID     = "project-transfer"
-	admissionScope   = "project-transfer"
-	operationTimeout = 30 * time.Minute
-	maxChunkRetries  = 3
-	maxLockRetries   = 10
-	artifactFiles    = "project files"
-	artifactBundle   = "project and its volumes"
+	workflowName    = "project-transfer"
+	checkpointID    = "project-transfer"
+	admissionScope  = "project-transfer"
+	maxChunkRetries = 3
+	maxLockRetries  = 10
+	artifactFiles   = "project files"
+	artifactBundle  = "project and its volumes"
 )
 
 var (
@@ -753,6 +755,7 @@ func (s *Service) execute(ctx context.Context, t flow.Task) (any, error) {
 		target:     s.deps.Environment(input.Request.TargetEnvironmentID),
 		activityID: t.ActivityID(),
 		input:      input,
+		timeout:    s.deps.Timeout(),
 	}
 	previous, _ := jobcontext.Run(ctx)
 	for _, target := range previous.Outcome.Targets {
@@ -867,7 +870,7 @@ func (s *Service) copyProject(ctx context.Context, r *run) error {
 			return saveErr
 		}
 		s.report(ctx, r, types.ActivityMessageLevelInfo, "Stopping the source project so its volume data is consistent")
-		downCtx, cancel := context.WithTimeout(ctx, operationTimeout)
+		downCtx, cancel := context.WithTimeout(ctx, r.timeout)
 		downErr := r.source.DownProject(downCtx, r.input.ProjectID, r.input.User)
 		cancel()
 		if downErr != nil {
@@ -895,7 +898,7 @@ func (s *Service) copyProject(ctx context.Context, r *run) error {
 	for _, volume := range kit.Ternary(withVolumes, r.state.Volumes, nil) {
 		request.Volumes = append(request.Volumes, volume.Key)
 	}
-	budget := operationTimeout * time.Duration(1+len(request.Volumes))
+	budget := r.timeout * time.Duration(1+len(request.Volumes))
 	if source.ID == "" {
 		s.report(ctx, r, types.ActivityMessageLevelInfo, "Exporting the "+artifact+" on the source environment")
 		exportCtx, cancel := context.WithTimeout(ctx, budget)
@@ -955,7 +958,7 @@ func (s *Service) restartSource(ctx context.Context, r *run) error {
 		return nil
 	}
 	s.report(ctx, r, types.ActivityMessageLevelInfo, "Starting the source project again")
-	startCtx, cancel := context.WithTimeout(ctx, operationTimeout)
+	startCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	if err := r.source.DeployProject(startCtx, r.input.ProjectID, r.input.User); err != nil {
 		return fmt.Errorf("start the source project again: %w", err)
@@ -990,7 +993,7 @@ func (s *Service) deployTarget(ctx context.Context, r *run) error {
 		return saveErr
 	}
 	s.report(ctx, r, types.ActivityMessageLevelInfo, "Deploying the project on the target environment")
-	deployCtx, cancel := context.WithTimeout(ctx, operationTimeout)
+	deployCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	if deployErr := r.target.DeployProject(deployCtx, r.state.TargetProjectID, r.input.User); deployErr != nil {
 		return fmt.Errorf("deploy the project on the target environment: %w", deployErr)
@@ -1008,7 +1011,7 @@ func (s *Service) completeMove(ctx context.Context, r *run) error {
 		return err
 	}
 	s.report(ctx, r, types.ActivityMessageLevelInfo, "Stopping the source project; its files and volumes are kept")
-	downCtx, cancel := context.WithTimeout(ctx, operationTimeout)
+	downCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	err := r.source.DownProject(downCtx, r.input.ProjectID, r.input.User)
 	cancel()
 	if err != nil {
@@ -1162,7 +1165,7 @@ func (s *Service) cleanup(ctx context.Context, r *run) []string {
 	var notes []string
 	switch {
 	case r.state.SourceStopped && r.state.SourceRunning:
-		restartCtx, cancelRestart := context.WithTimeout(ctx, operationTimeout)
+		restartCtx, cancelRestart := context.WithTimeout(ctx, r.timeout)
 		err := untilUnlocked(restartCtx, func(ctx context.Context) error {
 			return r.source.DeployProject(ctx, r.input.ProjectID, r.input.User)
 		})
@@ -1179,7 +1182,7 @@ func (s *Service) cleanup(ctx context.Context, r *run) []string {
 	default:
 		notes = append(notes, "The source project was not changed.")
 	}
-	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	current := r.state.Relay
 	r.state.Relay = relay{}

@@ -17,7 +17,15 @@
 		'httpClientTimeout',
 		'registryTimeout',
 		'registryTagTimeout',
-		'proxyRequestTimeout'
+		'proxyRequestTimeout',
+		'containerOperationTimeout',
+		'imageOperationTimeout',
+		'volumeOperationTimeout',
+		'networkOperationTimeout',
+		'swarmOperationTimeout',
+		'projectOperationTimeout',
+		'projectTransferTimeout',
+		'gitSyncTimeout'
 	]}
 >
 	{#snippet content({ formInputs, mixed, lock })}

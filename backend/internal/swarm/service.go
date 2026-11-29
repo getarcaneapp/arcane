@@ -248,7 +248,7 @@ func (s *SwarmService) GetSwarmInfo(ctx context.Context) (*types.SwarmInfo, erro
 		return nil, err
 	}
 
-	infoResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInspectResult, error) {
+	infoResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInspectResult, error) {
 		return dockerClient.SwarmInspect(ctx, mobyClient.SwarmInspectOptions{})
 	})
 	if err != nil {
@@ -278,7 +278,7 @@ func (s *SwarmService) InitSwarm(ctx context.Context, req types.SwarmInitRequest
 		defaultAddrPool = append(defaultAddrPool, prefix.Masked())
 	}
 
-	initResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInitResult, error) {
+	initResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInitResult, error) {
 		return dockerClient.SwarmInit(ctx, mobyClient.SwarmInitOptions{
 			ListenAddr:       cmp.Or(strings.TrimSpace(req.ListenAddr), defaultSwarmListenAddr),
 			AdvertiseAddr:    req.AdvertiseAddr,
@@ -305,7 +305,7 @@ func (s *SwarmService) JoinSwarm(ctx context.Context, req types.SwarmJoinRequest
 	if err := s.ensureSwarmInactive(ctx); err != nil {
 		return err
 	}
-	if _, swarmJoinErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmJoinResult, error) {
+	if _, swarmJoinErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmJoinResult, error) {
 		return dockerClient.SwarmJoin(ctx, mobyClient.SwarmJoinOptions{
 			ListenAddr:    cmp.Or(strings.TrimSpace(req.ListenAddr), defaultSwarmListenAddr),
 			AdvertiseAddr: req.AdvertiseAddr,
@@ -328,7 +328,7 @@ func (s *SwarmService) LeaveSwarm(ctx context.Context, req types.SwarmLeaveReque
 		return err
 	}
 
-	if _, swarmLeaveErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmLeaveResult, error) {
+	if _, swarmLeaveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmLeaveResult, error) {
 		return dockerClient.SwarmLeave(ctx, mobyClient.SwarmLeaveOptions{Force: req.Force})
 	}); swarmLeaveErr != nil {
 		return fmt.Errorf("failed to leave swarm: %w", swarmLeaveErr)
@@ -349,7 +349,7 @@ func (s *SwarmService) UnlockSwarm(ctx context.Context, req types.SwarmUnlockReq
 		return common.Classify(common.ErrSwarmNotEnabled, errors.New("Swarm mode is not enabled")) //nolint:staticcheck // Preserve the existing error message.
 	}
 
-	if _, swarmUnlockErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmUnlockResult, error) {
+	if _, swarmUnlockErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmUnlockResult, error) {
 		return dockerClient.SwarmUnlock(ctx, mobyClient.SwarmUnlockOptions{Key: req.Key})
 	}); swarmUnlockErr != nil {
 		return fmt.Errorf("failed to unlock swarm: %w", swarmUnlockErr)
@@ -363,7 +363,7 @@ func (s *SwarmService) GetSwarmUnlockKey(ctx context.Context) (*types.SwarmUnloc
 		return nil, err
 	}
 
-	unlockResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmGetUnlockKeyResult, error) {
+	unlockResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmGetUnlockKeyResult, error) {
 		return dockerClient.SwarmGetUnlockKey(ctx)
 	})
 	if err != nil {
@@ -378,7 +378,7 @@ func (s *SwarmService) GetSwarmJoinTokens(ctx context.Context) (*types.SwarmJoin
 		return nil, err
 	}
 
-	infoResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInspectResult, error) {
+	infoResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInspectResult, error) {
 		return dockerClient.SwarmInspect(ctx, mobyClient.SwarmInspectOptions{})
 	})
 	if err != nil {
@@ -396,7 +396,7 @@ func (s *SwarmService) RotateSwarmJoinTokens(ctx context.Context, req types.Swar
 		return err
 	}
 
-	infoResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInspectResult, error) {
+	infoResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInspectResult, error) {
 		return dockerClient.SwarmInspect(ctx, mobyClient.SwarmInspectOptions{})
 	})
 	if err != nil {
@@ -410,7 +410,7 @@ func (s *SwarmService) RotateSwarmJoinTokens(ctx context.Context, req types.Swar
 		rotateManager = true
 	}
 
-	if _, swarmUpdateErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmUpdateResult, error) {
+	if _, swarmUpdateErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmUpdateResult, error) {
 		return dockerClient.SwarmUpdate(ctx, mobyClient.SwarmUpdateOptions{
 			Version:            infoResult.Swarm.Version,
 			Spec:               infoResult.Swarm.Spec,
@@ -431,7 +431,7 @@ func (s *SwarmService) UpdateSwarmSpec(ctx context.Context, req types.SwarmUpdat
 
 	version := req.Version
 	if version == 0 {
-		infoResult, swarmInspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInspectResult, error) {
+		infoResult, swarmInspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmInspectResult, error) {
 			return dockerClient.SwarmInspect(ctx, mobyClient.SwarmInspectOptions{})
 		})
 		if swarmInspectErr != nil {
@@ -445,7 +445,7 @@ func (s *SwarmService) UpdateSwarmSpec(ctx context.Context, req types.SwarmUpdat
 		return err
 	}
 
-	if _, swarmUpdateErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmUpdateResult, error) {
+	if _, swarmUpdateErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SwarmUpdateResult, error) {
 		return dockerClient.SwarmUpdate(ctx, mobyClient.SwarmUpdateOptions{
 			Version:                mobySwarm.Version{Index: version},
 			Spec:                   spec,
@@ -461,7 +461,7 @@ func (s *SwarmService) UpdateSwarmSpec(ctx context.Context, req types.SwarmUpdat
 }
 
 func (s *SwarmService) listTasksPaginatedWithFilters(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error) {
-	servicesResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
+	servicesResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
 		return dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{})
 	})
 	if err != nil {
@@ -473,7 +473,7 @@ func (s *SwarmService) listTasksPaginatedWithFilters(ctx context.Context, filter
 		serviceNameByID[service.ID] = service.Spec.Name
 	}
 
-	nodesResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
+	nodesResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
 		return dockerClient.NodeList(ctx, mobyClient.NodeListOptions{})
 	})
 	if err != nil {
@@ -488,7 +488,7 @@ func (s *SwarmService) listTasksPaginatedWithFilters(ctx context.Context, filter
 	if filters == nil {
 		filters = make(mobyClient.Filters)
 	}
-	tasksResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
+	tasksResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
 		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{Filters: filters})
 	})
 	if err != nil {
@@ -537,7 +537,7 @@ func (s *SwarmService) ensureSwarmManager(ctx context.Context) error {
 }
 
 func (s *SwarmService) ensureSwarmActive(ctx context.Context) (mobyClient.SwarmStatus, error) {
-	ping, pingErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.PingResult, error) {
+	ping, pingErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.PingResult, error) {
 		return dockerClient.Ping(ctx, mobyClient.PingOptions{})
 	})
 	status := ping.SwarmStatus
@@ -571,7 +571,7 @@ func (s *SwarmService) ensureSwarmInactive(ctx context.Context) error {
 }
 
 func (s *SwarmService) getDockerInfo(ctx context.Context) (mobySystem.Info, error) {
-	infoResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+	infoResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {
@@ -616,14 +616,14 @@ func (s *SwarmService) ObserveMetrics(meter metric.Meter) error {
 	_, err := meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		ctx, cancel := context.WithTimeout(ctx, swarmMetricsCollectTimeout)
 		defer cancel()
-		ping, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.PingResult, error) {
+		ping, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.PingResult, error) {
 			return cli.Ping(ctx, mobyClient.PingOptions{})
 		})
 		if err != nil || ping.SwarmStatus == nil || !ping.SwarmStatus.ControlAvailable {
 			return nil
 		}
 
-		if nodes, nodeErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NodeListResult, error) {
+		if nodes, nodeErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NodeListResult, error) {
 			return cli.NodeList(ctx, mobyClient.NodeListOptions{})
 		}); nodeErr != nil {
 			slog.DebugContext(ctx, "Skipping swarm node metrics", "error", nodeErr)
@@ -637,7 +637,7 @@ func (s *SwarmService) ObserveMetrics(meter metric.Meter) error {
 			}
 		}
 
-		services, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServiceListResult, error) {
+		services, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServiceListResult, error) {
 			return cli.ServiceList(ctx, mobyClient.ServiceListOptions{Status: true})
 		})
 		if err != nil {

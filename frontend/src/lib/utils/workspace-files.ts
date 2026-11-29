@@ -86,23 +86,33 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 		}
 	}
 
-	for (const relativePath of changedPaths) {
-		if (
-			fileChanges.some((change) => change.operation === 'delete' && workspaceFilePathMatches(relativePath, change.relativePath))
-		) {
-			continue;
+	const reversedDraftChanges = draftChanges.toReversed();
+	changedFiles: for (const relativePath of changedPaths) {
+		let currentPath = relativePath;
+		for (const change of reversedDraftChanges) {
+			if (change.operation === 'delete' && workspaceFilePathMatches(currentPath, change.relativePath)) {
+				continue changedFiles;
+			}
+			if (change.operation === 'create_file' && currentPath === change.relativePath) break;
+			if (change.operation === 'rename' || change.operation === 'move') {
+				const target = workspaceFileChangeTargetPath(change, change.relativePath);
+				currentPath = remapWorkspaceFilePath(currentPath, target, change.relativePath);
+			}
 		}
-		let change = fileChanges.findLast(
+		const changes = fileChanges.filter(
 			(candidate) =>
 				(candidate.operation === 'create_file' || candidate.operation === 'update_file') &&
 				displayPath(candidate) === relativePath
 		);
-		if (!change) {
-			change = { operation: 'update_file', relativePath } as T;
+		if (changes.length === 0) {
+			const change = { operation: 'update_file', relativePath } as T;
 			fileChanges.push(change);
 			displayPaths.set(change, relativePath);
+			changes.push(change);
 		}
-		if (change.uploadIndex === undefined) stageText(change, fileContents[relativePath] ?? '');
+		for (const change of changes) {
+			if (change.uploadIndex === undefined) stageText(change, fileContents[relativePath] ?? '');
+		}
 	}
 
 	for (const change of fileChanges) {
