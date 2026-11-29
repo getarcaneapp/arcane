@@ -17,6 +17,8 @@ import (
 
 	"github.com/cenkalti/backoff/v5"
 	"github.com/coder/websocket"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -42,6 +44,7 @@ const (
 var (
 	// errTunnelRegistrationTimeout marks a manager that accepted the connection but never answered registration.
 	errTunnelRegistrationTimeout     = errors.New("timed out waiting for tunnel registration response")
+	errTunnelRegistrationRejected    = errors.New("manager rejected tunnel registration")
 	errEstablishedTunnelSessionEnded = errors.New("established agent tunnel session ended")
 )
 
@@ -111,7 +114,7 @@ func (c *TunnelClient) run(ctx context.Context) {
 	// manager, resetting only once a session has stayed up long enough to count as healthy.
 	reconnectBackoff := backoff.NewExponentialBackOff()
 	reconnectBackoff.InitialInterval = c.reconnectInterval
-	reconnectBackoff.MaxInterval = maxReconnectInterval
+	reconnectBackoff.MaxInterval = max(maxReconnectInterval, c.reconnectInterval)
 	serve := func(ctx context.Context) error {
 		httpClient, err := c.cfg.MTLS.ManagerClient(ctx, ManagerClientOptions{
 			AgentToken: c.cfg.AgentToken,
@@ -175,6 +178,8 @@ func (c *TunnelClient) connectAndServeManagedTunnel(ctx context.Context, httpCli
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, errEstablishedTunnelSessionEnded) && time.Since(sessionStart) >= c.healthySessionDuration:
+		return err
+	case errors.Is(err, errTunnelRegistrationRejected) || (status.Code(err) == codes.Unauthenticated && !strings.Contains(err.Error(), errAgentTokenRequired)):
 		return err
 	}
 
@@ -253,7 +258,7 @@ func (c *TunnelClient) awaitRegistration(ctx context.Context, conn TunnelConnect
 			return nil, fmt.Errorf("unexpected first tunnel message: %s", result.msg.Type)
 		}
 		if !result.msg.Accepted {
-			return nil, fmt.Errorf("manager rejected tunnel registration: %s", result.msg.Error)
+			return nil, fmt.Errorf("%w: %s", errTunnelRegistrationRejected, result.msg.Error)
 		}
 		return result.msg, nil
 	}

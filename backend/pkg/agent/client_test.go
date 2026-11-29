@@ -921,6 +921,128 @@ func TestTunnelClient_connectAndServeManagedTunnel_AutoDoesNotFallbackWhenEstabl
 	cancel()
 }
 
+func TestTunnelClient_connectAndServeManagedTunnel_AutoDoesNotFallbackOnManagerRejection(t *testing.T) {
+	tests := []struct {
+		assertError      func(t *testing.T, err error)
+		name             string
+		token            string
+		preRegister      bool
+		expectWSFallback bool
+	}{
+		{
+			name:  "unauthenticated token",
+			token: "wrong-token",
+			assertError: func(t *testing.T, err error) {
+				t.Helper()
+				assert.Equal(t, codes.Unauthenticated, status.Code(err))
+				assert.NotContains(t, err.Error(), "websocket fallback failed")
+			},
+		},
+		{
+			name:        "explicit registration rejection",
+			token:       "valid-token",
+			preRegister: true,
+			assertError: func(t *testing.T, err error) {
+				t.Helper()
+				require.ErrorIs(t, err, errTunnelRegistrationRejected)
+				assert.NotContains(t, err.Error(), "websocket fallback failed")
+			},
+		},
+		{
+			name:             "missing auth headers still falls back to websocket",
+			token:            "",
+			expectWSFallback: true,
+			assertError: func(t *testing.T, err error) {
+				t.Helper()
+				assert.Contains(t, err.Error(), errAgentTokenRequired)
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tunnels := NewTunnelRegistry()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			envID := "env-auto-grpc-reject-" + strings.ReplaceAll(tc.name, " ", "-")
+			defer tunnels.Unregister(envID)
+
+			if tc.preRegister {
+				existing := NewAgentTunnel(AgentTunnelConfig{
+					Conn:          newBlockingRegistrationConn(),
+					EnvironmentID: envID,
+					AgentInstance: "other-agent-instance",
+				})
+				reg, err := tunnels.RegisterSession(ctx, existing)
+				require.NoError(t, err)
+				require.True(t, reg.Accepted)
+				defer func() { _ = existing.CloseWithReason("test cleanup") }()
+			}
+
+			tunnelServer := NewTunnelServer(TunnelServerOptions{
+				StreamWindowMiB: testStreamWindowMiB,
+				Registry:        tunnels,
+				Resolver: func(ctx context.Context, token string) (string, error) {
+					if token != "valid-token" {
+						return "", errors.New("invalid token")
+					}
+					return envID, nil
+				},
+				MTLS: NewMTLS(MTLSConfig{}),
+			})
+
+			grpcManagerURL, stopGRPCManager := startTestGRPCTunnelServerOnAPIPath(t, ctx, tunnelServer)
+			defer stopGRPCManager()
+
+			wsManagerURL, wsConnectedCh, stopWSManager := startTestWebSocketTunnelManager(t, ctx)
+			defer stopWSManager()
+
+			client := NewTunnelClient(TunnelClientConfig{
+				StreamWindowMiB: testStreamWindowMiB,
+				ReadinessProbe:  testReadinessProbe,
+				Config: &Config{
+					MTLS:           NewMTLS(MTLSConfig{ManagerURL: wsManagerURL}),
+					AgentTransport: TransportAuto,
+					AgentToken:     tc.token,
+				},
+				Handler: http.NotFoundHandler(),
+			})
+			grpcAddr, err := url.Parse(grpcManagerURL)
+			require.NoError(t, err)
+			client.managerGRPCAddr = grpcAddr.Host
+
+			if tc.expectWSFallback {
+				errCh := make(chan error, 1)
+				go func() {
+					errCh <- client.connectAndServeManagedTunnel(ctx, http.DefaultClient)
+				}()
+				select {
+				case <-wsConnectedCh:
+				case <-time.After(2 * time.Second):
+					require.FailNow(t, "expected websocket fallback when gRPC auth headers are missing")
+				}
+				cancel()
+				err = <-errCh
+				require.Error(t, err)
+				tc.assertError(t, err)
+				return
+			}
+
+			err = client.connectAndServeManagedTunnel(ctx, http.DefaultClient)
+			require.Error(t, err)
+			tc.assertError(t, err)
+
+			select {
+			case <-wsConnectedCh:
+				require.FailNow(t, "manager rejection over gRPC must not fall back to websocket")
+			default:
+			}
+			assert.Zero(t, kit.FromPtr(client.preference.Load()).grpcFailures)
+		})
+	}
+}
+
 func (f *fakeTunnelConn) Send(*TunnelMessage) error {
 	return f.sendErr
 }
