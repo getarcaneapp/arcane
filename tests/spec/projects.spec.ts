@@ -6,7 +6,7 @@ import {
 	fetchProjectsWithRetry
 } from '../utils/fetch.util';
 import type { Activity } from '../types/activity.type';
-import { Project, ProjectStatusCounts } from 'types/project.type';
+import { Project } from 'types/project.type';
 import { TEST_COMPOSE_YAML, TEST_ENV_FILE } from '../setup/project.data';
 import { openRowActionsMenu } from '../utils/table-actions.util';
 import { getCodeMirrorValue, setCodeMirrorValue } from '../utils/playwright.util';
@@ -311,12 +311,6 @@ async function createExitedMarkerProject(page: Page, projectName: string) {
 
 const createdProjectNames = new Set<string>();
 let realProjects: Project[] = [];
-let projectCounts: ProjectStatusCounts = {
-	runningProjects: 0,
-	stoppedProjects: 0,
-	totalProjects: 0,
-	archivedProjects: 0
-};
 
 function getRequiredGitOpsProject(): Project & { id: string } {
 	const project = realProjects.find((candidate) => candidate.gitOpsManagedBy);
@@ -330,15 +324,19 @@ test.beforeEach(async ({ page, registerCleanup }) => {
 	registerCleanup(async () => {
 		for (const name of createdProjectNames) await destroyProjectByNameViaAPI(page, name);
 	});
-	await navigateToProjects(page);
-
-	realProjects = await fetchProjectsWithRetry(page);
-	projectCounts = await fetchProjectCountsWithRetry(page);
-	expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(0);
 });
 
 test.describe('Projects Page', () => {
+	test.beforeEach(async ({ page }) => {
+		await navigateToProjects(page);
+		realProjects = await fetchProjectsWithRetry(page);
+		expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(
+			0
+		);
+	});
+
 	test('should display summary cards with correct counts', async ({ page }) => {
+		const projectCounts = await fetchProjectCountsWithRetry(page);
 		await expect(
 			page.getByText(`${projectCounts.totalProjects} Total`, {
 				exact: true
@@ -976,6 +974,13 @@ test.describe('New Compose Project Page', () => {
 });
 
 test.describe('GitOps Managed Project', () => {
+	test.beforeEach(async ({ page }) => {
+		realProjects = await fetchProjectsWithRetry(page);
+		expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(
+			0
+		);
+	});
+
 	test('should navigate back to gitops when opened from the git syncs page', async ({ page }) => {
 		const gitOpsProject = getRequiredGitOpsProject();
 
@@ -1146,6 +1151,13 @@ test.describe('GitOps Managed Project', () => {
 });
 
 test.describe('Project Detail Page', () => {
+	test.beforeEach(async ({ page }) => {
+		realProjects = await fetchProjectsWithRetry(page);
+		expect(realProjects.length, 'Project setup must provide at least one project').toBeGreaterThan(
+			0
+		);
+	});
+
 	test('should navigate back to projects by default', async ({ page }) => {
 		expect(realProjects.length, 'No projects available for back navigation test').toBeGreaterThan(
 			0

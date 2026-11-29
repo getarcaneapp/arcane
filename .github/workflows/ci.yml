@@ -179,11 +179,11 @@ jobs:
           - name: sqlite
             compose_file: setup/compose.yaml
             port: 3000
-            test_projects: --project=chromium --project=mobile-chromium --project=tablet-chromium --project=accessibility
+            test_projects: "--project='chromium*' --project=mobile-chromium --project=tablet-chromium --project=accessibility"
           - name: postgres
             compose_file: setup/compose-postgres.yaml
             port: 3001
-            test_projects: --project=chromium
+            test_projects: "--project='chromium*'"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

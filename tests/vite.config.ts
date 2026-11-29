@@ -9,9 +9,17 @@ const shared = {
 	hookTimeout: 180_000,
 	retry: ci ? 2 : 0
 };
+const chromiumContext = {
+	contextOptions: { ...devices['Desktop Chrome'], storageState: authStateFile }
+};
+// Specs grouped into later phases to avoid cross-file Docker count or global-state races.
+const group1Specs = ['spec/projects.spec.ts', 'spec/backups.spec.ts', 'spec/updates.spec.ts'];
+const group2Specs = ['spec/containers.spec.ts', 'spec/customize.spec.ts'];
+const group3Specs = ['spec/backup-restore.spec.ts'];
 const responsive = {
 	...shared,
-	include: ['spec/responsive.spec.ts']
+	include: ['spec/responsive.spec.ts'],
+	sequence: { groupOrder: 0 }
 };
 
 // fmt/lint config lives in the root vite.config.ts (Vite+ resolves them from the workspace root).
@@ -23,7 +31,8 @@ export default defineConfig({
 			'./setup/auth.setup.ts',
 			'./setup/gitops.setup.ts'
 		],
-		fileParallelism: false,
+		fileParallelism: true,
+		maxWorkers: 3,
 		allowOnly: !ci,
 		bail: ci ? 20 : 0,
 		reporters: [
@@ -47,10 +56,43 @@ export default defineConfig({
 					...shared,
 					name: 'chromium',
 					include: ['spec/*.spec.ts'],
-					exclude: ['spec/cli.spec.ts', 'spec/responsive.spec.ts', 'spec/accessibility.spec.ts'],
-					provide: {
-						contextOptions: { ...devices['Desktop Chrome'], storageState: authStateFile }
-					}
+					exclude: [
+						'spec/cli.spec.ts',
+						'spec/responsive.spec.ts',
+						'spec/accessibility.spec.ts',
+						...group1Specs,
+						...group2Specs,
+						...group3Specs
+					],
+					sequence: { groupOrder: 0 },
+					provide: chromiumContext
+				}
+			},
+			{
+				test: {
+					...shared,
+					name: 'chromium-projects',
+					include: group1Specs,
+					sequence: { groupOrder: 1 },
+					provide: chromiumContext
+				}
+			},
+			{
+				test: {
+					...shared,
+					name: 'chromium-lifecycle',
+					include: group2Specs,
+					sequence: { groupOrder: 2 },
+					provide: chromiumContext
+				}
+			},
+			{
+				test: {
+					...shared,
+					name: 'chromium-restore',
+					include: group3Specs,
+					sequence: { groupOrder: 3 },
+					provide: chromiumContext
 				}
 			},
 			{
@@ -80,6 +122,7 @@ export default defineConfig({
 					...shared,
 					name: 'accessibility',
 					include: ['spec/accessibility.spec.ts'],
+					sequence: { groupOrder: 0 },
 					provide: {
 						contextOptions: {
 							...devices['Desktop Chrome'],

@@ -84,7 +84,7 @@ async function globalSetup() {
 
 	console.log(`Waiting for server at ${baseURL}...`);
 
-	const maxAttempts = 60;
+	const maxAttempts = 480;
 	let attempts = 0;
 	while (attempts < maxAttempts) {
 		try {
@@ -99,7 +99,7 @@ async function globalSetup() {
 			// Ignore connection errors
 		}
 		attempts++;
-		await new Promise((resolve) => setTimeout(resolve, 2000));
+		await new Promise((resolve) => setTimeout(resolve, 250));
 	}
 
 	if (attempts === maxAttempts) {
