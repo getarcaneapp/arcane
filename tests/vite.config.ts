@@ -12,10 +12,11 @@ const shared = {
 const chromiumContext = {
 	contextOptions: { ...devices['Desktop Chrome'], storageState: authStateFile }
 };
-// Specs grouped into later phases to avoid cross-file Docker count or global-state races.
-const group1Specs = ['spec/projects.spec.ts', 'spec/backups.spec.ts', 'spec/updates.spec.ts'];
+// Specs grouped into later phases to avoid cross-file Docker count, remote-agent, or global-state races.
+const group1Specs = ['spec/projects.spec.ts', 'spec/backups.spec.ts'];
 const group2Specs = ['spec/containers.spec.ts', 'spec/customize.spec.ts'];
-const group3Specs = ['spec/backup-restore.spec.ts'];
+const group3Specs = ['spec/environments.spec.ts', 'spec/permissions.spec.ts'];
+const group4Specs = ['spec/backup-restore.spec.ts'];
 const responsive = {
 	...shared,
 	include: ['spec/responsive.spec.ts'],
@@ -62,7 +63,8 @@ export default defineConfig({
 						'spec/accessibility.spec.ts',
 						...group1Specs,
 						...group2Specs,
-						...group3Specs
+						...group3Specs,
+						...group4Specs
 					],
 					sequence: { groupOrder: 0 },
 					provide: chromiumContext
@@ -89,9 +91,18 @@ export default defineConfig({
 			{
 				test: {
 					...shared,
-					name: 'chromium-restore',
+					name: 'chromium-agents',
 					include: group3Specs,
 					sequence: { groupOrder: 3 },
+					provide: chromiumContext
+				}
+			},
+			{
+				test: {
+					...shared,
+					name: 'chromium-restore',
+					include: group4Specs,
+					sequence: { groupOrder: 4 },
 					provide: chromiumContext
 				}
 			},
