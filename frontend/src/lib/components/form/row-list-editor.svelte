@@ -24,7 +24,7 @@
 		<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
 			{@render children(row)}
 			<ArcaneButton
-				action="base"
+				action="remove"
 				tone="ghost"
 				size="icon"
 				onclick={() => rows.splice(index, 1)}
