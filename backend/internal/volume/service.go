@@ -453,7 +453,7 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 	if strings.TrimSpace(options.Name) == "" {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("volume name is required"))
 	}
-	dockerClient, err := s.dockerService.GetClient(ctx)
+	_, err := s.dockerService.GetClient(ctx)
 	if err != nil {
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
 			Type:          event.EventTypeVolumeError,
@@ -524,8 +524,6 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 		slog.WarnContext(ctx, "could not log volume creation action", "volume", vol.Volume.Name, "error", logErr.Error())
 	}
 
-	s.dockerService.VolumeUsage.Invalidate(dockerClient)
-
 	return new(types.NewVolume(vol.Volume)), nil
 }
 
@@ -541,7 +539,7 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 	}); inspectErr == nil && s.isInternalVolume(types.NewVolume(inspected.Volume), isBackupVolume) {
 		return common.ErrVolumeDeleteProtected
 	}
-	dockerClient, err := s.dockerService.GetClient(ctx)
+	_, err := s.dockerService.GetClient(ctx)
 	if err != nil {
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
 			Type:          event.EventTypeVolumeError,
@@ -599,7 +597,6 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 	s.takeHelperID(name)
 	s.backup.RemovePolicies(ctx, name)
 	s.sizes.Forget(name)
-	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 	return nil
 }
 
@@ -652,8 +649,6 @@ func (s *VolumeService) PruneVolumes(ctx context.Context) (*types.VolumePruneRep
 		s.backup.RemovePolicies(ctx, volumeName)
 	}
 	s.sizes.Forget(volumePruneResult.Report.VolumesDeleted...)
-
-	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 
 	return &types.VolumePruneReport{
 		VolumesDeleted: volumePruneResult.Report.VolumesDeleted,
@@ -1111,7 +1106,6 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 
 	migration, err := volumes.PlanRename(ctx, volumes.PlanRenameConfig{
 		DockerClient: dockerClient,
-		UsageCache:   s.dockerService.VolumeUsage,
 		OldName:      oldName,
 		NewName:      newName,
 		ToolsImage:   volumes.ToolsImage(s.settingsService.GetSettingsConfig().ToolsImageRegistry.Value),
@@ -1153,7 +1147,6 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 
 	s.takeHelperID(oldName)
 	s.sizes.Rename(oldName, newName)
-	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 
 	renamed, err := s.GetVolumeByName(ctx, newName)
 	if err != nil {

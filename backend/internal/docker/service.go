@@ -50,7 +50,6 @@ type (
 		settingsService *settings.SettingsService
 		engineClient    *mobyClient.Client
 		eventBus        *bus.DockerEventBus
-		VolumeUsage     *docker.VolumeUsageCache
 		streamConnected *concurrency.Signal[struct{}]
 		inventory       atomic.Pointer[dockerInventory]
 
@@ -92,7 +91,6 @@ func NewDockerClientService(ctx context.Context, db *database.DB, settingsServic
 		db:                  db,
 		settingsService:     settingsService,
 		eventBus:            bus.NewDockerEventBus(opts.EventBus),
-		VolumeUsage:         docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{}),
 		streamConnected:     concurrency.NewSignal[struct{}](),
 		localDockerDisabled: opts.LocalDockerDisabled,
 	}
@@ -109,7 +107,6 @@ func (s *DockerClientService) WithClient(dockerClient *mobyClient.Client) *Docke
 		Client:              dockerClient,
 		boundHost:           dockerClient.DaemonHost(),
 		eventBus:            s.eventBus,
-		VolumeUsage:         cmp.Or(s.VolumeUsage, docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{})),
 		streamConnected:     s.streamConnected,
 		localDockerDisabled: s.localDockerDisabled,
 	}

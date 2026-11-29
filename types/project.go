@@ -693,13 +693,12 @@ type (
 	}
 
 	ProjectRenameRecoveryOperations struct {
-		Docker                func(context.Context, bool) (*mobyClient.Client, error)
-		InvalidateVolumeUsage func(*mobyClient.Client)
-		WriteJournal          func(context.Context, *ProjectRenameJournal, string) error
-		ClearJournal          func(context.Context, string) error
-		ClearRollbackCleanup  func(context.Context, string) error
-		RestoreState          func(context.Context, *ProjectRenameJournal) error
-		WriteRollbackCleanup  func(context.Context, *ProjectRenameJournal) error
+		Docker               func(context.Context, bool) (*mobyClient.Client, error)
+		WriteJournal         func(context.Context, *ProjectRenameJournal, string) error
+		ClearJournal         func(context.Context, string) error
+		ClearRollbackCleanup func(context.Context, string) error
+		RestoreState         func(context.Context, *ProjectRenameJournal) error
+		WriteRollbackCleanup func(context.Context, *ProjectRenameJournal) error
 	}
 
 	ProjectWorkspaceUpdateManifest struct {

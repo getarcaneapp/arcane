@@ -213,9 +213,16 @@ func (s *Service) scan(run *scanRun, listed map[string]struct{}) {
 		_, reported := usage[name]
 		_, exists := listed[name]
 		_, wasKnown := startEntries[name]
-		measuredSince := entry.CheckedAt != nil && entry.CheckedAt.After(startedAt)
-		if listed != nil && wasKnown && !reported && !exists && !measuredSince {
+		if entry.CheckedAt != nil && entry.CheckedAt.After(startedAt) {
+			continue
+		}
+		if listed != nil && wasKnown && !reported && !exists {
 			delete(s.entries, name)
+			continue
+		}
+		if entry.Error != errVolumeNotReported.Error() {
+			entry.Error = ""
+			s.entries[name] = entry
 		}
 	}
 	for name, measured := range usage {
