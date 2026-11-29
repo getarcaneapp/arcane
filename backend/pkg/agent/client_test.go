@@ -923,10 +923,11 @@ func TestTunnelClient_connectAndServeManagedTunnel_AutoDoesNotFallbackWhenEstabl
 
 func TestTunnelClient_connectAndServeManagedTunnel_AutoDoesNotFallbackOnManagerRejection(t *testing.T) {
 	tests := []struct {
-		assertError func(t *testing.T, err error)
-		name        string
-		token       string
-		preRegister bool
+		assertError      func(t *testing.T, err error)
+		name             string
+		token            string
+		preRegister      bool
+		expectWSFallback bool
 	}{
 		{
 			name:  "unauthenticated token",
@@ -945,6 +946,15 @@ func TestTunnelClient_connectAndServeManagedTunnel_AutoDoesNotFallbackOnManagerR
 				t.Helper()
 				require.ErrorIs(t, err, errTunnelRegistrationRejected)
 				assert.NotContains(t, err.Error(), "websocket fallback failed")
+			},
+		},
+		{
+			name:             "missing auth headers still falls back to websocket",
+			token:            "",
+			expectWSFallback: true,
+			assertError: func(t *testing.T, err error) {
+				t.Helper()
+				assert.Contains(t, err.Error(), errAgentTokenRequired)
 			},
 		},
 	}
@@ -1001,6 +1011,23 @@ func TestTunnelClient_connectAndServeManagedTunnel_AutoDoesNotFallbackOnManagerR
 			grpcAddr, err := url.Parse(grpcManagerURL)
 			require.NoError(t, err)
 			client.managerGRPCAddr = grpcAddr.Host
+
+			if tc.expectWSFallback {
+				errCh := make(chan error, 1)
+				go func() {
+					errCh <- client.connectAndServeManagedTunnel(ctx, http.DefaultClient)
+				}()
+				select {
+				case <-wsConnectedCh:
+				case <-time.After(2 * time.Second):
+					require.FailNow(t, "expected websocket fallback when gRPC auth headers are missing")
+				}
+				cancel()
+				err = <-errCh
+				require.Error(t, err)
+				tc.assertError(t, err)
+				return
+			}
 
 			err = client.connectAndServeManagedTunnel(ctx, http.DefaultClient)
 			require.Error(t, err)

@@ -164,7 +164,7 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 		tunnel, acquireErr := m.registry.Acquire(ctx, envID, agent.AcquireOptions{Except: lost})
 		if errors.Is(acquireErr, agent.ErrAgentNotResponding) {
 			slog.WarnContext(ctx, "Agent tunnel is up but its readiness lease expired", "environmentId", envID)
-			return writeProxyError(c, http.StatusServiceUnavailable, "Agent is connected but its Docker daemon is not answering")
+			return writeProxyError(c, http.StatusServiceUnavailable, "Agent is connected, but its readiness check is not responding (its Docker daemon may be down or slow)")
 		}
 		if acquireErr != nil {
 			slog.WarnContext(ctx, "No active agent tunnel for environment", "environmentId", envID)

@@ -179,7 +179,7 @@ func (c *TunnelClient) connectAndServeManagedTunnel(ctx context.Context, httpCli
 		return ctx.Err()
 	case errors.Is(err, errEstablishedTunnelSessionEnded) && time.Since(sessionStart) >= c.healthySessionDuration:
 		return err
-	case errors.Is(err, errTunnelRegistrationRejected) || status.Code(err) == codes.Unauthenticated:
+	case errors.Is(err, errTunnelRegistrationRejected) || (status.Code(err) == codes.Unauthenticated && !strings.Contains(err.Error(), errAgentTokenRequired)):
 		return err
 	}
 
