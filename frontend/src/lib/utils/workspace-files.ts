@@ -47,7 +47,7 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	const displayPaths = new Map(
 		fileChanges.map((change, index) => [change, workspaceFileDisplayPath(fileChanges.slice(index + 1), change.relativePath)])
 	);
-	const displayPath = (change: T) => displayPaths.get(change) ?? change.relativePath;
+	const displayPath = (change: T) => displayPaths.get(change) ?? null;
 
 	const stageText = (change: T, content: string) => {
 		change.uploadIndex = files.length;
@@ -60,6 +60,7 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	// replacement is always authoritative.
 	const stageStagedFile = (change: T): boolean => {
 		const relativePath = displayPath(change);
+		if (relativePath === null) return false;
 		const staged = stagedFiles[relativePath];
 		if (!staged) return false;
 		const uploaded = stagedUploadedText[relativePath];
@@ -80,7 +81,8 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 
 	for (const change of fileChanges) {
 		if (change.operation === 'create_file' && change.uploadIndex === undefined) {
-			stageText(change, fileContents[displayPath(change)] ?? '');
+			const relativePath = displayPath(change);
+			stageText(change, relativePath === null ? '' : (fileContents[relativePath] ?? ''));
 		}
 	}
 
@@ -98,6 +100,7 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 		if (!change) {
 			change = { operation: 'update_file', relativePath } as T;
 			fileChanges.push(change);
+			displayPaths.set(change, relativePath);
 		}
 		if (change.uploadIndex === undefined) stageText(change, fileContents[relativePath] ?? '');
 	}
@@ -118,11 +121,13 @@ function appendWorkspaceBaselines<T extends WorkspaceDisplayFileChange>(
 	fileChanges: T[],
 	loadedFileContents: Record<string, string>,
 	files: File[],
-	displayPath: (change: T) => string
+	displayPath: (change: T) => string | null
 ) {
 	for (const change of fileChanges) {
 		if (change.operation !== 'update_file') continue;
-		const baseline = loadedFileContents[displayPath(change)];
+		const relativePath = displayPath(change);
+		if (relativePath === null) continue;
+		const baseline = loadedFileContents[relativePath];
 		if (baseline === undefined) continue;
 		change.baselineIndex = files.length;
 		files.push(new File([baseline], workspaceFileBasename(change.relativePath), { type: 'text/plain' }));
