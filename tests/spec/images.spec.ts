@@ -301,6 +301,10 @@ test.describe('Management', () => {
 				}),
 				container('swarm-web', 'running', { 'com.docker.stack.namespace': 'media-stack' }),
 				container('custom-worker', 'running', { 'com.docker.compose.project': 'custom-stack' }),
+				container('one-off-worker', 'running', {
+					'com.docker.compose.project': 'shared-stack',
+					'com.docker.compose.oneoff': 'True'
+				}),
 				container('external-worker', 'running', { 'com.docker.compose.project': 'external-stack' })
 			];
 			const firstPage = [
@@ -338,7 +342,9 @@ test.describe('Management', () => {
 										name: 'Custom Project',
 										composeName: 'configured-stack',
 										runtimeServices: [{ containerId: 'container-custom-worker' }]
-									}
+									},
+									{ id: 'shared-first', name: 'First Project', composeName: 'shared-stack' },
+									{ id: 'shared-second', name: 'Second Project', composeName: 'shared-stack' }
 								]
 							: []
 					}
@@ -382,6 +388,10 @@ test.describe('Management', () => {
 			);
 			const external = stacks.getByRole('group', { name: 'external-stack (Compose)' });
 			await expect(external.getByText('Not registered in Arcane')).toBeVisible();
+			const shared = stacks.getByRole('group', { name: 'shared-stack (Compose)' });
+			await expect(shared.getByRole('link', { name: 'one-off-worker' })).toBeVisible();
+			await expect(shared.getByRole('link', { name: 'shared-stack', exact: true })).toHaveCount(0);
+			await expect(shared.getByText('Not registered in Arcane')).toHaveCount(0);
 			await expect(external.getByRole('link', { name: 'external-stack', exact: true })).toHaveCount(
 				0
 			);

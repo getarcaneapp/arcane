@@ -66,9 +66,15 @@
 		...projectListForEnvironmentQuery(environmentId, { pagination: { page: 1, limit: -1 }, filters: { archived: 'all' } }),
 		enabled: canResolveProjects && stacks.some(([, stack]) => stack.kind === 'compose')
 	}));
-	const projectIdsByName = $derived(
-		new Map(projectsQuery.data?.data.map(({ composeName, name, id }) => [composeName || name, id]))
-	);
+	const projectIdsByName = $derived.by(() => {
+		const idsByName = new Map<string, string | null>();
+		for (const { composeName, name, id } of projectsQuery.data?.data ?? []) {
+			const projectName = composeName || name;
+			const previousId = idsByName.get(projectName);
+			idsByName.set(projectName, previousId === undefined || previousId === id ? id : null);
+		}
+		return idsByName;
+	});
 	const projectIdsByContainer = $derived.by(() => {
 		const projects = new Map<string, Set<string>>();
 		for (const project of projectsQuery.data?.data ?? []) {
