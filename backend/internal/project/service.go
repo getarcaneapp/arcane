@@ -3050,55 +3050,203 @@ func (s *ProjectService) CountProjectsWithPendingUpdates(ctx context.Context, al
 	return count + s.listing.CountDiscoveredUpdates(ctx, visibleContainers, known, IconCatalogForContext(ctx))
 }
 
-// ComposeMetadataByName resolves compose project names the way GetProjectByComposeName does, with one query for all names.
+// ComposeMetadataByName resolves compose project names the way GetProjectByComposeName does, loading only matched rows.
 // Names without a tracked project are omitted.
 func (s *ProjectService) ComposeMetadataByName(ctx context.Context, names []string) map[string]projects.ArcaneComposeMetadata {
 	result := make(map[string]projects.ArcaneComposeMetadata, len(names))
 	if len(names) == 0 {
 		return result
 	}
-	var all []Project
-	if err := s.db.WithContext(ctx).Order("id").Find(&all).Error; err != nil {
-		slog.WarnContext(ctx, "failed to load projects for compose metadata", "error", err)
+	matched := s.resolveProjectsByComposeNames(ctx, names)
+	if len(matched) == 0 {
 		return result
 	}
-	byName := make(map[string]int, len(all))
-	byNormalized := make(map[string]int, len(all))
-	for i := range all {
-		if _, ok := byName[all[i].Name]; !ok {
-			byName[all[i].Name] = i
-		}
-		if normalized := projects.NormalizeProjectName(all[i].Name); normalized != "" {
-			if _, ok := byNormalized[normalized]; !ok {
-				byNormalized[normalized] = i
-			}
-		}
-	}
-	matched := make(map[string]int, len(names))
-	for _, name := range names {
-		normalized := projects.NormalizeProjectName(name)
-		switch i, ok := byName[name]; {
-		case name == "":
-		case ok:
-			matched[name] = i
-		default:
-			if i, ok = byName[normalized]; !ok {
-				i, ok = byNormalized[normalized]
-			}
-			if ok {
-				matched[name] = i
-			}
-		}
-	}
 	matchedProjects := make([]Project, 0, len(matched))
-	for _, i := range matched {
-		matchedProjects = append(matchedProjects, all[i])
+	seenIDs := make(map[string]struct{}, len(matched))
+	for _, proj := range matched {
+		if _, seen := seenIDs[proj.ID]; !seen {
+			seenIDs[proj.ID] = struct{}{}
+			matchedProjects = append(matchedProjects, proj)
+		}
 	}
 	env := s.newProjectMetadataEnv(ctx, matchedProjects)
-	for name, i := range matched {
-		result[name] = s.ProjectMetadata(ctx, all[i], env)
+	for name, proj := range matched {
+		result[name] = s.ProjectMetadata(ctx, proj, env)
 	}
 	return result
+}
+
+func (s *ProjectService) resolveProjectsByComposeNames(ctx context.Context, names []string) map[string]Project {
+	matched := make(map[string]Project, len(names))
+	uniqueNames, candidates := composeNameLookupInputs(names)
+	if len(uniqueNames) == 0 {
+		return matched
+	}
+
+	var direct []Project
+	if err := s.db.WithContext(ctx).
+		Select("id", "name", "path", "gitops_managed_by").
+		Where("name IN ?", kit.Unique(candidates)).
+		Order("id").
+		Find(&direct).Error; err != nil {
+		slog.WarnContext(ctx, "failed to load projects for compose metadata", "error", err)
+		return matched
+	}
+
+	byName := make(map[string]Project, len(direct))
+	byID := make(map[string]Project, len(direct))
+	seenNormalized := make(map[string]struct{}, len(direct))
+	for _, proj := range direct {
+		byID[proj.ID] = proj
+		if _, ok := byName[proj.Name]; !ok {
+			byName[proj.Name] = proj
+		}
+		if normalized := projects.NormalizeProjectName(proj.Name); normalized != "" {
+			if _, ok := seenNormalized[normalized]; !ok {
+				seenNormalized[normalized] = struct{}{}
+				s.composeNames.put(normalized, proj.ID)
+			}
+		}
+	}
+
+	var unresolved []string
+	for _, name := range uniqueNames {
+		if proj, ok := byName[name]; ok {
+			matched[name] = proj
+			continue
+		}
+		normalized := projects.NormalizeProjectName(name)
+		if normalized == "" {
+			continue
+		}
+		if proj, ok := byName[normalized]; ok {
+			matched[name] = proj
+			continue
+		}
+		unresolved = append(unresolved, name)
+	}
+	if len(unresolved) == 0 {
+		return matched
+	}
+
+	stillUnresolved, ok := s.resolveCachedComposeNames(ctx, unresolved, byID, matched)
+	if !ok || len(stillUnresolved) == 0 {
+		return matched
+	}
+
+	s.resolveScannedComposeNames(ctx, stillUnresolved, byID, matched)
+	return matched
+}
+
+func composeNameLookupInputs(names []string) ([]string, []string) {
+	uniqueNames := make([]string, 0, len(names))
+	candidates := make([]string, 0, len(names)*2)
+	seen := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		uniqueNames = append(uniqueNames, name)
+		candidates = append(candidates, name)
+		if normalized := projects.NormalizeProjectName(name); normalized != "" && normalized != name {
+			candidates = append(candidates, normalized)
+		}
+	}
+	return uniqueNames, candidates
+}
+
+func (s *ProjectService) loadProjectsForMetadataByIDs(ctx context.Context, ids []string, byID map[string]Project) bool {
+	missing := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if _, loaded := byID[id]; !loaded {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return true
+	}
+	var loaded []Project
+	if err := s.db.WithContext(ctx).
+		Select("id", "name", "path", "gitops_managed_by").
+		Where("id IN ?", kit.Unique(missing)).
+		Find(&loaded).Error; err != nil {
+		slog.WarnContext(ctx, "failed to load projects by id for compose metadata", "error", err)
+		return false
+	}
+	for _, proj := range loaded {
+		byID[proj.ID] = proj
+	}
+	return true
+}
+
+func (s *ProjectService) resolveCachedComposeNames(ctx context.Context, unresolved []string, byID, matched map[string]Project) ([]string, bool) {
+	cachedByNormalized := make(map[string]string, len(unresolved))
+	cachedIDs := make([]string, 0, len(unresolved))
+	for _, name := range unresolved {
+		normalized := projects.NormalizeProjectName(name)
+		if projectID, ok := s.composeNames.projectID(normalized).Get(); ok {
+			cachedByNormalized[normalized] = projectID
+			cachedIDs = append(cachedIDs, projectID)
+		}
+	}
+	if !s.loadProjectsForMetadataByIDs(ctx, cachedIDs, byID) {
+		return nil, false
+	}
+
+	var stillUnresolved []string
+	for _, name := range unresolved {
+		normalized := projects.NormalizeProjectName(name)
+		projectID, ok := cachedByNormalized[normalized]
+		if !ok {
+			stillUnresolved = append(stillUnresolved, name)
+			continue
+		}
+		proj, found := byID[projectID]
+		if !found || projects.NormalizeProjectName(proj.Name) != normalized {
+			s.composeNames.invalidate(normalized)
+			stillUnresolved = append(stillUnresolved, name)
+			continue
+		}
+		matched[name] = proj
+	}
+	return stillUnresolved, true
+}
+
+func (s *ProjectService) resolveScannedComposeNames(ctx context.Context, unresolved []string, byID, matched map[string]Project) {
+	var projectModels []Project
+	if err := s.db.WithContext(ctx).Select("id", "name").Order("id").Find(&projectModels).Error; err != nil {
+		slog.WarnContext(ctx, "failed to list projects for compose metadata", "error", err)
+		return
+	}
+	byNormalized := make(map[string]string, len(projectModels))
+	for _, pm := range projectModels {
+		if normalizedName := projects.NormalizeProjectName(pm.Name); normalizedName != "" && byNormalized[normalizedName] == "" {
+			byNormalized[normalizedName] = pm.ID
+		}
+	}
+	s.composeNames.replace(byNormalized)
+
+	matchedIDs := make([]string, 0, len(unresolved))
+	for _, name := range unresolved {
+		if projectID := byNormalized[projects.NormalizeProjectName(name)]; projectID != "" {
+			matchedIDs = append(matchedIDs, projectID)
+		}
+	}
+	if !s.loadProjectsForMetadataByIDs(ctx, matchedIDs, byID) {
+		return
+	}
+	for _, name := range unresolved {
+		normalized := projects.NormalizeProjectName(name)
+		if projectID := byNormalized[normalized]; projectID != "" {
+			if proj, ok := byID[projectID]; ok && projects.NormalizeProjectName(proj.Name) == normalized {
+				matched[name] = proj
+			}
+		}
+	}
 }
 
 // ProjectMetadata is cached until a merged compose or env file changes; a nil env resolves inputs here.

@@ -834,6 +834,106 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 	})
 }
 
+func TestProjectService_ComposeMetadataByName(t *testing.T) {
+	ctx := t.Context()
+	db := setupProjectTestDB(t)
+
+	projectsDir := t.TempDir()
+	t.Setenv("ARCANE_PROJECTS_DIRECTORY", projectsDir)
+
+	settingsService, err := newSettingsServiceForTest(t, ctx, db)
+	require.NoError(t, err)
+	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
+
+	svc := NewProjectService(ProjectServiceParams{
+		DB:              db,
+		SettingsService: settingsService,
+		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		ImageService:    image.NewImageService(image.ImageServiceParams{DB: db}),
+		DockerService:   newUnreachableDockerService(t),
+		BuildService:    testBuildBuilder{},
+		Config:          loadTestConfig(t),
+		KVService:       kv.NewKVService(db),
+	})
+
+	writeCompose := func(dir, icon string) string {
+		t.Helper()
+		fullDir := filepath.Join(projectsDir, dir)
+		require.NoError(t, os.MkdirAll(fullDir, 0o755))
+		content := "x-arcane:\n  icon-light: " + icon + "\nservices:\n  web:\n    image: nginx:latest\n"
+		require.NoError(t, os.WriteFile(filepath.Join(fullDir, "compose.yaml"), []byte(content), 0o600))
+		return fullDir
+	}
+
+	exactDir := writeCompose("exact-app", "https://example.com/exact.png")
+	displayDir := writeCompose("display-app", "https://example.com/display.png")
+	unrelatedDir := writeCompose("unrelated", "https://example.com/unrelated.png")
+
+	require.NoError(t, db.Create(&Project{
+		ID:            "p-exact",
+		Name:          "exact-app",
+		Path:          exactDir,
+		ImageRefsJSON: `["nginx:latest"]`,
+	}).Error)
+	require.NoError(t, db.Create(&Project{
+		ID:            "p-display",
+		Name:          "Display App!",
+		Path:          displayDir,
+		ImageRefsJSON: `["nginx:latest"]`,
+	}).Error)
+	require.NoError(t, db.Create(&Project{
+		ID:            "p-unrelated",
+		Name:          "unrelated",
+		Path:          unrelatedDir,
+		ImageRefsJSON: `["busybox:latest"]`,
+	}).Error)
+
+	var projectQueries []string
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:record_project_queries", func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "projects" {
+			projectQueries = append(projectQueries, tx.Statement.SQL.String())
+		}
+	}))
+
+	// Exact match uses a batched name lookup without scanning or selecting image_refs_json.
+	meta := svc.ComposeMetadataByName(ctx, []string{"exact-app"})
+	require.Len(t, meta, 1)
+	assert.Equal(t, "https://example.com/exact.png", meta["exact-app"].ProjectIcon.Light)
+	require.Len(t, projectQueries, 1)
+	assert.Contains(t, projectQueries[0], "name IN")
+	assert.NotContains(t, projectQueries[0], "image_refs_json")
+	assert.NotContains(t, projectQueries[0], "*")
+
+	// Mixed exact, normalized display name, and untracked name.
+	projectQueries = nil
+	meta = svc.ComposeMetadataByName(ctx, []string{"exact-app", "displayapp", "untracked"})
+	require.Len(t, meta, 2)
+	assert.Equal(t, "https://example.com/exact.png", meta["exact-app"].ProjectIcon.Light)
+	assert.Equal(t, "https://example.com/display.png", meta["displayapp"].ProjectIcon.Light)
+	_, hasUntracked := meta["untracked"]
+	assert.False(t, hasUntracked)
+	for _, sql := range projectQueries {
+		assert.NotContains(t, sql, "image_refs_json")
+		assert.NotContains(t, sql, "*")
+	}
+
+	// Cached normalized name resolves by id without a full-table id+name scan.
+	projectQueries = nil
+	meta = svc.ComposeMetadataByName(ctx, []string{"displayapp"})
+	require.Len(t, meta, 1)
+	assert.Equal(t, "https://example.com/display.png", meta["displayapp"].ProjectIcon.Light)
+	require.Len(t, projectQueries, 2)
+	assert.Contains(t, projectQueries[0], "name IN")
+	assert.Contains(t, projectQueries[1], "id IN")
+
+	// Stale cached normalized name is invalidated after rename.
+	require.NoError(t, db.Model(&Project{}).Where("id = ?", "p-display").Update("name", "Renamed App").Error)
+	meta = svc.ComposeMetadataByName(ctx, []string{"displayapp"})
+	assert.Empty(t, meta)
+	_, cached := svc.composeNames.projectID("displayapp").Get()
+	assert.False(t, cached)
+}
+
 func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
