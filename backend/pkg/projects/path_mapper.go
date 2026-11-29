@@ -17,6 +17,7 @@ import (
 	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -509,7 +510,10 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client
 	slices.SortFunc(mounts, func(a, b HostMount) int {
 		return strings.Compare(a.Destination, b.Destination)
 	})
-	currentMountsCache.Store(&currentMounts{client: dockerCli, mounts: mounts})
+	// Unlabeled hits can be a network_mode sidecar fallback, so only a labeled Arcane container is trusted for reuse.
+	if inspect.Config != nil && strings.EqualFold(strings.TrimSpace(inspect.Config.Labels[labels.LabelArcane]), "true") {
+		currentMountsCache.Store(&currentMounts{client: dockerCli, mounts: mounts})
+	}
 	return mounts, nil
 }
 
