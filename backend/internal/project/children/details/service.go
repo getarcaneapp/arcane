@@ -11,7 +11,6 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
@@ -27,7 +26,6 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -37,19 +35,17 @@ import (
 
 type (
 	Service struct {
-		db              *database.DB
-		dockerService   *dockerInternal.DockerClientService
-		imageService    *image.ImageService
-		settingsService *settings.SettingsService
+		db            *database.DB
+		dockerService *dockerInternal.DockerClientService
+		imageService  *image.ImageService
 	}
 )
 
-func New(db *database.DB, dockerService *dockerInternal.DockerClientService, imageService *image.ImageService, settingsService *settings.SettingsService) *Service {
+func New(db *database.DB, dockerService *dockerInternal.DockerClientService, imageService *image.ImageService) *Service {
 	return &Service{
-		db:              db,
-		dockerService:   dockerService,
-		imageService:    imageService,
-		settingsService: settingsService,
+		db:            db,
+		dockerService: dockerService,
+		imageService:  imageService,
 	}
 }
 
@@ -163,15 +159,13 @@ func (s *Service) ComposeServices(
 	return services, nil
 }
 
-func (s *Service) IncludeFiles(ctx context.Context, composeFile string) []types.ProjectIncludeFile {
+func IncludeFiles(ctx context.Context, composeFile, projectsDirectory string, autoInjectEnv bool) []types.ProjectIncludeFile {
 	if strings.TrimSpace(composeFile) == "" {
 		return nil
 	}
 
 	// Loaded so include paths with ${VAR} references are expanded.
-	cfg := s.settingsService.GetSettingsConfig()
-	projectsDirectory, _ := projects.GetProjectsDirectory(ctx, strings.TrimSpace(cfg.ProjectsDirectory.Value))
-	envMap, _, _ := projects.NewEnvLoader(projectsDirectory, filepath.Dir(composeFile), kit.ParseOrDefault(cfg.AutoInjectEnv.Value, false, strconv.ParseBool)).LoadEnvironment(ctx)
+	envMap, _, _ := projects.NewEnvLoader(projectsDirectory, filepath.Dir(composeFile), autoInjectEnv).LoadEnvironment(ctx)
 
 	includes, parseErr := projects.ParseIncludes(ctx, composeFile, envMap, false)
 	if parseErr != nil {
