@@ -11,7 +11,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { swarmStackListQuery, swarmStatusQuery } from '#lib/query/swarm.js';
+	import { swarmEnvironmentsQuery, swarmStackListQuery, swarmStatusQuery, swarmTaskListQuery } from '#lib/query/swarm.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ContainerSummary } from '#lib/types/container.js';
@@ -28,6 +28,7 @@
 
 	let { imageId, environmentId }: { imageId: string; environmentId: string } = $props();
 
+	const swarmTaskLabel = 'com.docker.swarm.task.id';
 	const containersQuery = createQuery(() => {
 		const id = environmentId;
 		return {
@@ -118,15 +119,64 @@
 		...swarmStatusQuery([swarmEnvironment]),
 		enabled: canResolveSwarm && stacks.some(([, stack]) => stack.kind === 'swarm')
 	}));
-	const swarmStacksQuery = createQuery(() => ({
-		...swarmStackListQuery(
-			{ environments: [swarmEnvironment], managers: [swarmEnvironment], failedEnvironments: [], scope: environmentId },
-			{ pagination: { page: 1, limit: -1 } }
-		),
-		enabled:
-			swarmQuery.isEnabled &&
+	const localSwarmManager = $derived(
+		swarmQuery.isEnabled &&
 			swarmQuery.isSuccess &&
 			swarmQuery.data.byEnvironment.some(({ environment, data }) => environment.id === environmentId && data.clusterId)
+	);
+	const swarmTaskIds = $derived(
+		new Set(
+			stacks
+				.filter(([, stack]) => stack.kind === 'swarm')
+				.flatMap(([, stack]) => stack.containers.map((container) => container.labels?.[swarmTaskLabel]))
+				.filter((id): id is string => !!id)
+		)
+	);
+	const swarmManagersQuery = createQuery(() => ({
+		...swarmEnvironmentsQuery('swarm-stacks:list'),
+		enabled: swarmTaskIds.size > 0 && (!swarmQuery.isEnabled || !swarmQuery.isPending) && !localSwarmManager
+	}));
+	const swarmManagers = $derived(
+		swarmManagersQuery.data?.managers.filter((env) => hasPermission('swarm-stacks:read', env.id)) ?? []
+	);
+	const swarmTasksQuery = createQuery(() => ({
+		...swarmTaskListQuery(
+			{
+				environments: swarmManagers,
+				managers: swarmManagers,
+				failedEnvironments: [],
+				scope: swarmManagers.map(({ id }) => id).join(',')
+			},
+			'',
+			{ pagination: { page: 1, limit: -1 } }
+		),
+		enabled: swarmManagersQuery.isEnabled && swarmManagersQuery.isSuccess && swarmManagers.length > 0
+	}));
+	const matchingTaskIdsByManager = $derived.by(() => {
+		const matches = new Map<string, Set<string>>();
+		if (!swarmTasksQuery.isEnabled || !swarmTasksQuery.isSuccess) return matches;
+		for (const { id, environmentId: managerId } of swarmTasksQuery.data.data) {
+			if (!swarmTaskIds.has(id)) continue;
+			const taskIds = matches.get(managerId) ?? new Set<string>();
+			taskIds.add(id);
+			matches.set(managerId, taskIds);
+		}
+		return matches;
+	});
+	const stackEnvironment = $derived(
+		localSwarmManager ? swarmEnvironment : swarmManagers.find(({ id }) => matchingTaskIdsByManager.has(id))
+	);
+	const swarmStacksQuery = createQuery(() => ({
+		...swarmStackListQuery(
+			{
+				environments: stackEnvironment ? [stackEnvironment] : [],
+				managers: stackEnvironment ? [stackEnvironment] : [],
+				failedEnvironments: [],
+				scope: stackEnvironment?.id ?? ''
+			},
+			{ pagination: { page: 1, limit: -1 } }
+		),
+		enabled: !!stackEnvironment
 	}));
 	const swarmStackNames = $derived(new Set(swarmStacksQuery.isSuccess ? swarmStacksQuery.data.data.map(({ name }) => name) : []));
 	const environmentParam = $derived(encodeURIComponent(environmentId));
@@ -150,9 +200,16 @@
 
 	function stackHref(stack: (typeof stacks)[number][1], projectId: string | null | undefined) {
 		if (stack.kind === 'swarm') {
-			return swarmStacksQuery.isEnabled && swarmStackNames.has(stack.name)
-				? resolve(`/(app)/swarm/stacks/[name]?env=${environmentParam}`, { name: encodeURIComponent(stack.name) })
-				: undefined;
+			if (!stackEnvironment || !swarmStackNames.has(stack.name)) return;
+			const matchingTaskIds = matchingTaskIdsByManager.get(stackEnvironment.id);
+			if (
+				!localSwarmManager &&
+				!stack.containers.some((container) => matchingTaskIds?.has(container.labels?.[swarmTaskLabel] ?? ''))
+			)
+				return;
+			return resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(stackEnvironment.id)}`, {
+				name: encodeURIComponent(stack.name)
+			});
 		}
 		if (!projectId || !userHasPermission(userStore.current, 'projects:read', environmentId, { type: 'project', id: projectId }))
 			return;

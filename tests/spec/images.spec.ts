@@ -451,6 +451,92 @@ test.describe('Management', () => {
 			await expect(custom.getByRole('link', { name: 'custom-worker', exact: true })).toHaveCount(0);
 		});
 
+		test('links a worker stack through the manager that lists its task', async ({ page }) => {
+			const { imageId } = await mockPinnedImageFlow(page);
+			const managers = [
+				{ id: 'other-manager', name: 'A Other Manager', enabled: true, status: 'offline' },
+				{ id: 'own-manager', name: 'B Owning Manager', enabled: true, status: 'offline' }
+			];
+			await page.route('**/api/auth/bootstrap', async (route) => {
+				const response = await route.fetch();
+				const body = await response.json();
+				await route.fulfill({
+					response,
+					json: {
+						...body,
+						data: {
+							...body.data,
+							environments: {
+								...body.data.environments,
+								data: [
+									...body.data.environments.data.filter(({ id }: { id: string }) => id === '0'),
+									...managers
+								]
+							}
+						}
+					}
+				});
+			});
+			await page.route('**/api/stream?*', (route) =>
+				route.fulfill({ contentType: 'text/event-stream', body: ': keepalive\n\n' })
+			);
+			await page.route(/\/api\/agents\/[^/]+\/swarm\/status$/, (route) => {
+				const scope = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3]);
+				return route.fulfill({
+					json: {
+						data: { enabled: true },
+						...(scope.includes(',') && {
+							environments: managers.map((environment) => ({
+								environment,
+								data: { enabled: true, clusterId: environment.id }
+							}))
+						})
+					}
+				});
+			});
+			await page.route(/\/api\/agents\/0\/containers(?:\?.*)?$/, (route) =>
+				route.fulfill({
+					json: {
+						data: [
+							{
+								id: 'worker-container',
+								names: ['worker-container'],
+								imageId,
+								state: 'running',
+								labels: {
+									'com.docker.stack.namespace': 'shared-stack',
+									'com.docker.swarm.task.id': 'worker-task'
+								}
+							}
+						]
+					}
+				})
+			);
+			await page.route(/\/api\/agents\/[^/]+\/swarm\/tasks(?:\?.*)?$/, (route) =>
+				route.fulfill({
+					json: {
+						data: [
+							{ id: 'unrelated-task', environmentId: 'other-manager' },
+							{ id: 'worker-task', environmentId: 'own-manager' }
+						]
+					}
+				})
+			);
+			await page.route(/\/api\/agents\/(?:own|other)-manager\/swarm\/stacks(?:\?.*)?$/, (route) =>
+				route.fulfill({ json: { data: [{ name: 'shared-stack' }] } })
+			);
+
+			await page.goto(`/images/${imageId}?env=0`);
+			const stack = page.getByRole('group', { name: 'shared-stack (Swarm)' });
+			await expect(stack.getByRole('link', { name: 'shared-stack', exact: true })).toHaveAttribute(
+				'href',
+				'/swarm/stacks/shared-stack?env=own-manager'
+			);
+			await expect(
+				stack.getByRole('link', { name: 'worker-container', exact: true })
+			).toHaveAttribute('href', '/containers/worker-container?env=0');
+		});
+
 		test('keeps affected stacks visible when the project list is unavailable', async ({ page }) => {
 			const { imageId } = await mockPinnedImageFlow(page);
 			await page.route(/\/api\/agents\/0\/containers(?:\?.*)?$/, (route) =>
