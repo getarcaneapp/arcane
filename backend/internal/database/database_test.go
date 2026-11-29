@@ -1795,3 +1795,23 @@ func TestMigration00127_ImagePatchesPatchedRefIndexUpDown(t *testing.T) {
 	require.NoError(t, rawDB.QueryRowContext(ctx, countIndex).Scan(&count))
 	assert.Zero(t, count)
 }
+
+func TestMigration00128_SeedOperationTimeoutsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-operation-timeouts-migration.db")
+	rawDB.SetMaxOpenConns(1)
+	const seeded = `SELECT COUNT(*) FROM settings WHERE key LIKE '%OperationTimeout' AND key <> 'gitOperationTimeout' AND value = '120'`
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 127))
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES ('dockerApiTimeout', '120')`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 128))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, seeded).Scan(&count))
+	assert.Equal(t, 6, count)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 127))
+	require.NoError(t, rawDB.QueryRowContext(ctx, seeded).Scan(&count))
+	assert.Zero(t, count)
+}
