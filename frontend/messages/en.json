@@ -4942,5 +4942,6 @@
   "lifecycle_scripts": "Lifecycle Scripts",
   "branches": "Branches",
   "transfer": "Transfer",
-  "remote_environments": "Remote Environments"
+  "remote_environments": "Remote Environments",
+  "no_log_output_yet": "Connected, but no log output has been produced yet. New logs will appear here."
 }

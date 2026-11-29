@@ -173,6 +173,15 @@
 	let streamSession = 0;
 	let currentStreamSession = 0;
 	let restartPending = false;
+	// Docker's follow stream has no end-of-history marker; history arrives right after open, so a quiet connected stream means no output.
+	let noOutputYet = $state(false);
+	let noOutputTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function resetNoOutput() {
+		if (noOutputTimer !== null) clearTimeout(noOutputTimer);
+		noOutputTimer = null;
+		noOutputYet = false;
+	}
 
 	function streamKey() {
 		if (type === 'project') return projectId ? `${environmentId}:project:${projectId}` : null;
@@ -258,6 +267,7 @@
 			} catch {}
 			wsClient = null;
 		}
+		resetNoOutput();
 
 		wsClient = new ReconnectingWebSocket<string>({
 			buildUrl: async () => {
@@ -276,6 +286,8 @@
 				if (dev) console.log(m.log_viewer_connected({ type: humanType }));
 				error = null;
 				isStreaming = true;
+				resetNoOutput();
+				noOutputTimer = setTimeout(() => (noOutputYet = true), 2000);
 			},
 			onMessage: (payload) => {
 				if (sessionId !== currentStreamSession) return;
@@ -294,6 +306,7 @@
 			onClose: () => {
 				if (sessionId !== currentStreamSession) return;
 				isStreaming = false;
+				resetNoOutput();
 				if (!error && shouldBeStreaming) {
 					error = m.log_stream_closed_by_server({ type: humanType });
 				}
@@ -339,6 +352,7 @@
 		}
 
 		isStreaming = false;
+		resetNoOutput();
 		connecting = false;
 		if (notifyCallback) {
 			onStop?.();
@@ -363,6 +377,7 @@
 			showParsedJson = true;
 		}
 
+		resetNoOutput();
 		pending.push(entry);
 		if (pending.length > lineCap * 2) pending = pending.slice(-lineCap);
 		scheduleFlush();
@@ -488,6 +503,8 @@
 						{m.log_viewer_no_selection({ type: humanType })}
 					{:else if !isStreaming}
 						{m.log_viewer_no_logs_available()}
+					{:else if noOutputYet && logs.length === 0}
+						{m.no_log_output_yet()}
 					{:else}
 						{m.log_viewer_waiting_for_logs()}
 					{/if}
