@@ -459,6 +459,21 @@ func TestSettingsService_GetSettings_EnvOverride_TrivyScanTimeout(t *testing.T) 
 	require.Equal(t, 1800, settingsCfg.TrivyScanTimeout.AsInt())
 }
 
+func TestSettingsService_GetSettings_EnvDockerAPITimeoutSeedsOperationTimeouts(t *testing.T) {
+	ctx := t.Context()
+	db := setupSettingsTestDB(t)
+	t.Setenv("ARCANE_DOCKER_API_TIMEOUT", "120")
+	require.NoError(t, db.Create(&SettingVariable{Key: "imageOperationTimeout", Value: "45"}).Error)
+
+	svc, err := newSettingsServiceForTest(t, ctx, db)
+	require.NoError(t, err)
+
+	settingsCfg := svc.GetSettingsConfig()
+	require.Equal(t, 120, settingsCfg.ContainerOperationTimeout.AsInt())
+	require.Equal(t, 45, settingsCfg.ImageOperationTimeout.AsInt())
+	require.Equal(t, 300, settingsCfg.GitSyncTimeout.AsInt())
+}
+
 func TestSettingsService_GetSettings_EnvOverride_TrivyResourceLimits(t *testing.T) {
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
