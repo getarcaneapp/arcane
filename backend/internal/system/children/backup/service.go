@@ -1288,6 +1288,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 			ClusterOptions: executableMount.ClusterOptions,
 		})
 	}
+	helperHostConfig := s.recoveryHelperHostConfig(ctx, current, networkMode, mounts)
 	created, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return cli.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config: &mobyContainer.Config{
@@ -1297,13 +1298,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 				Env:    containerEnv,
 				Labels: map[string]string{"com.getarcaneapp.arcane.recovery": "true", "com.getarcaneapp.arcane": "true"},
 			},
-			HostConfig: &mobyContainer.HostConfig{
-				AutoRemove:  true,
-				Mounts:      mounts,
-				NetworkMode: networkMode,
-				SecurityOpt: slices.Clone(kit.FromPtr(current.HostConfig).SecurityOpt),
-				Privileged:  kit.FromPtr(current.HostConfig).Privileged,
-			},
+			HostConfig:       helperHostConfig,
 			NetworkingConfig: selfcontainer.UpgraderNetworking(networkMode),
 			Name:             fmt.Sprintf("%s-recovery-%d", strings.TrimPrefix(current.Name, "/"), time.Now().Unix()),
 		})
@@ -1321,6 +1316,27 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 	}
 	cleanupRequest = false
 	return nil
+}
+
+func (s *Service) recoveryHelperHostConfig(
+	ctx context.Context,
+	current *mobyContainer.InspectResponse,
+	networkMode mobyContainer.NetworkMode,
+	mounts []mobyMount.Mount,
+) *mobyContainer.HostConfig {
+	hostConfig := kit.FromPtr(current).HostConfig
+	securityOpt := selfcontainer.HelperSecurityOpt(ctx, hostConfig, func(ctx context.Context) (mobyClient.SystemInfoResult, error) {
+		return s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+			return cli.Info(ctx, mobyClient.InfoOptions{})
+		})
+	})
+	return &mobyContainer.HostConfig{
+		AutoRemove:  true,
+		Mounts:      mounts,
+		NetworkMode: networkMode,
+		SecurityOpt: securityOpt,
+		Privileged:  kit.FromPtr(hostConfig).Privileged,
+	}
 }
 
 func (s *Service) GenerateRecoveryKey() (*types.SystemBackupRecoveryKey, error) {
