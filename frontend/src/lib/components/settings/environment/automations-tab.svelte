@@ -87,7 +87,7 @@
 
 	const containersQuery = createQuery(() => ({
 		...containerListQuery(containerEnvironments.map((environment) => environment.id).join(','), containerEnvironments, {
-			pagination: { page: 1, limit: 100 }
+			pagination: { page: 1, limit: -1 }
 		}),
 		enabled: containerEnvironments.length > 0 && (!!formInputs.autoUpdate.value || !!formInputs.autoHealEnabled.value)
 	}));
