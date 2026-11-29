@@ -46,6 +46,18 @@ type (
 		Name string `json:"name" minLength:"1" doc:"New volume name"`
 	}
 
+	// VolumeSize is the last measured disk usage of a volume; Size is -1 until measured.
+	VolumeSize struct {
+		CheckedAt *time.Time `json:"checkedAt,omitempty" doc:"When the size was last measured"`
+		EnvironmentTag
+
+		Name       string `json:"name"`
+		Error      string `json:"error,omitempty" doc:"Why the last measurement failed"`
+		Size       int64  `json:"size"`
+		RefCount   int64  `json:"refCount"`
+		Refreshing bool   `json:"refreshing" doc:"Whether a measurement is running"`
+	}
+
 	VolumeBackupDestination string
 
 	CreateVolumeBackupRequest struct {

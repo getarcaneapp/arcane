@@ -42,6 +42,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/upload"
 	volumebackup "getarcane.dev/arcane/v3/internal/volume/children/backup"
+	"getarcane.dev/arcane/v3/internal/volume/children/size"
 	"getarcane.dev/arcane/v3/internal/volume/children/workspace"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -68,6 +69,7 @@ type (
 		backup          *volumebackup.Service
 		repository      *backup.VolumeRepository
 		policies        *backup.Policies
+		sizes           *size.Service
 		workspace       *workspace.Service
 		workspaceLocks  concurrency.KeyedMutex
 		helperMu        sync.Mutex
@@ -148,6 +150,12 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		Admission:        p.Admission,
 	}
 	service.backup = volumebackup.NewService(backupDeps)
+	service.sizes = size.NewService(size.Dependencies{
+		Ctx:           p.Ctx,
+		Docker:        p.DockerService,
+		AcquireHelper: service.acquireVolumeHelper,
+		RequireACFS:   service.requireVolumeHelperACFS,
+	})
 	service.workspace = workspace.NewService(workspace.Dependencies{
 		Docker:             p.DockerService,
 		Events:             p.EventService,
@@ -594,6 +602,7 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 
 	s.takeHelperID(name)
 	s.backup.RemovePolicies(ctx, name)
+	s.sizes.Forget(name)
 	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 	return nil
 }
@@ -646,6 +655,7 @@ func (s *VolumeService) PruneVolumes(ctx context.Context) (*types.VolumePruneRep
 		s.takeHelperID(volumeName)
 		s.backup.RemovePolicies(ctx, volumeName)
 	}
+	s.sizes.Forget(volumePruneResult.Report.VolumesDeleted...)
 
 	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 
@@ -940,15 +950,15 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	effectiveParams := params
 	usageCacheSnapshot := "not_requested"
 
-	// Size sorting consumes the current cache snapshot and refreshes it in the
-	// background so this list request never waits for Docker's DiskUsage call.
+	// Size sorting uses the cached sizes the table shows, so it never waits on a measurement.
 	var usageVolumes []mobyVolume.Volume
 	if params.Sort == "size" {
-		usage, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
-			return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
-		})
-		if uv, found := usage.Get(); found && (len(uv) > 0 || len(volResult.volumes) == 0) {
-			usageVolumes = uv
+		for _, measured := range s.sizes.List(ctx) {
+			if measured.CheckedAt != nil {
+				usageVolumes = append(usageVolumes, mobyVolume.Volume{Name: measured.Name, UsageData: &mobyVolume.UsageData{Size: measured.Size, RefCount: measured.RefCount}})
+			}
+		}
+		if len(usageVolumes) > 0 || len(volResult.volumes) == 0 {
 			usageCacheSnapshot = "available"
 		} else {
 			usageCacheSnapshot = "missing"
@@ -1059,13 +1069,13 @@ func (s *VolumeService) AggregateVolumeCounts(ctx context.Context) (types.ApiRes
 	})
 }
 
-func (s *VolumeService) AggregateVolumeSizes(ctx context.Context) (types.ApiResponse[[]VolumeSizeInfo], error) {
-	collection, err := httpx.CollectEnvironments[types.ApiResponse[[]VolumeSizeInfo]](ctx, nil)
+func (s *VolumeService) AggregateVolumeSizes(ctx context.Context) (types.ApiResponse[[]types.VolumeSize], error) {
+	collection, err := httpx.CollectEnvironments[types.ApiResponse[[]types.VolumeSize]](ctx, nil)
 	if err != nil {
-		return types.ApiResponse[[]VolumeSizeInfo]{}, err
+		return types.ApiResponse[[]types.VolumeSize]{}, err
 	}
 
-	sizes := make([]VolumeSizeInfo, 0)
+	sizes := make([]types.VolumeSize, 0)
 	for _, result := range collection.Results {
 		for _, size := range result.Value.Data {
 			size.SetEnvironment(result.Environment)
@@ -1073,7 +1083,7 @@ func (s *VolumeService) AggregateVolumeSizes(ctx context.Context) (types.ApiResp
 		}
 	}
 
-	return types.ApiResponse[[]VolumeSizeInfo]{Success: true, Data: sizes, FailedEnvironments: collection.Failures}, nil
+	return types.ApiResponse[[]types.VolumeSize]{Success: true, Data: sizes, FailedEnvironments: collection.Failures}, nil
 }
 
 // RenameVolume copies an unused volume to a new name and removes the source.
@@ -1159,6 +1169,7 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 	}
 
 	s.takeHelperID(oldName)
+	s.sizes.Rename(oldName, newName)
 	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 
 	renamed, err := s.GetVolumeByName(ctx, newName)

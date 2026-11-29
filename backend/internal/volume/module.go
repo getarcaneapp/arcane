@@ -172,9 +172,19 @@ func RegisterVolumes(
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/volumes/sizes",
 		Summary:     "Get volume sizes",
-		Description: "Get disk usage sizes for all volumes (slow operation)",
+		Description: "Get the cached disk usage of all volumes; a background scan starts once the cache expires",
 		Tags:        []string{"Volumes"},
 		Security:    handlerutil.DefaultOperationSecurity(),
 		Metadata:    map[string]any{authz.MetaEnvironmentAggregate: true},
 	}, authz.PermVolumesList, h.GetVolumeSizes)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "refresh-volume-size",
+		Method:      http.MethodPost,
+		Path:        "/agents/{id}/volumes/{volumeName}/size/refresh",
+		Summary:     "Refresh volume size",
+		Description: "Start measuring one volume's disk usage in the background and return its cached size",
+		Tags:        []string{"Volumes"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermVolumesRead, h.RefreshVolumeSize)
 }

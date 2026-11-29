@@ -152,6 +152,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/{volumeName}/rename", CommandName: "volume.rename"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/{volumeName}/export", CommandName: "volume.export"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/sizes", CommandName: "volume.sizes"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/{volumeName}/size/refresh", CommandName: "volume.size.refresh"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/{volumeName}/workspace", CommandName: "volume.workspace.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/{volumeName}/workspace/file", CommandName: "volume.workspace.read_file"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/{volumeName}/workspace/file/download", CommandName: "volume.workspace.download"},

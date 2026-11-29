@@ -15,9 +15,9 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ResourceName from '#lib/components/resource-name.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { TrashIcon, InspectIcon, VolumesIcon, CalendarIcon, EditIcon } from '#lib/icons/index.js';
+	import { TrashIcon, InspectIcon, VolumesIcon, CalendarIcon, EditIcon, RefreshIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { volumeBackupVolumeNamesQuery, volumeSizesQuery } from '#lib/query/volumes.js';
@@ -26,6 +26,7 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { VolumesPaginatedResponse } from '#lib/types/ui/volume.js';
 	import type { VolumeSizeInfo, Volume } from '#lib/types/volume.js';
+	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -39,14 +40,15 @@
 		rowKey,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
-	import { bytes } from '#lib/utils/formatting.js';
+	import { bytes, formatDateTimeShort, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { inUseBadge } from '#lib/utils/mobile-card-badges.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import RenameVolumeDialog from './rename-volume-dialog.svelte';
 
 	type VolumeRow = EnvironmentRow<Volume>;
+
+	const SIZE_POLL_INTERVAL_MS = 2000;
 
 	let {
 		volumes,
@@ -138,7 +140,8 @@
 			...volumeSizesQuery(queryScope, environments),
 			enabled: sizesEnabled,
 			refetchOnWindowFocus: false,
-			retry: false
+			retry: false,
+			refetchInterval: (query) => (query.state.data?.some((size) => size.refreshing) ? SIZE_POLL_INTERVAL_MS : false)
 		};
 	});
 	const sizesMap = $derived(
@@ -146,14 +149,56 @@
 			sizesEnabled ? (sizesQuery.data ?? []).map((size) => [rowKey({ ...size, id: size.name }), size]) : []
 		)
 	);
-	const sizesLoading = $derived(sizesEnabled && sizesQuery.isFetching);
+	const sizesLoading = $derived(sizesEnabled && sizesQuery.isPending && sizesQuery.isFetching);
+
+	function patchVolumeSize(item: VolumeRow, patch: Partial<VolumeSizeInfo>) {
+		const matches = (row: EnvironmentRow<VolumeSizeInfo>) => row.name === item.name && row.environmentId === item.environmentId;
+		queryClient.setQueryData<EnvironmentRow<VolumeSizeInfo>[]>(queryKeys.volumes.sizes(scope), (rows = []) => {
+			if (rows.some(matches)) return rows.map((row) => (matches(row) ? { ...row, ...patch } : row));
+			return [
+				...rows,
+				{
+					name: item.name,
+					size: -1,
+					refCount: 0,
+					environmentId: item.environmentId,
+					environmentName: item.environmentName,
+					environmentTagged: true,
+					...patch
+				}
+			];
+		});
+	}
+
+	async function refreshVolumeSize(item: VolumeRow) {
+		patchVolumeSize(item, { refreshing: true });
+		await handleApiResultWithCallbacks({
+			result: await tryCatch(volumeService.refreshVolumeSize(item.environmentId, item.name)),
+			message: m.common_refresh_failed({ resource: m.common_size() }),
+			onSuccess: (size) => patchVolumeSize(item, size),
+			onError: () => patchVolumeSize(item, { refreshing: false })
+		});
+	}
+
+	function sizeStatusTitle(sizeInfo: VolumeSizeInfo | undefined, refreshing: boolean): string {
+		if (refreshing) return m.calculating_size();
+		if (sizeInfo?.error) return m.volumes_size_calculation_failed({ error: sizeInfo.error });
+		if (sizeInfo?.checkedAt) return m.size_checked({ time: formatRelativeTime(sizeInfo.checkedAt) });
+		return m.size_not_checked();
+	}
 
 	onMount(() => {
 		const cache = queryClient.getQueryCache();
 		return cache.subscribe((event) => {
 			if (event.type !== 'updated') return;
 			if (event.query !== cache.find({ queryKey: queryKeys.volumes.sizes(scope), exact: true })) return;
-			if (event.action.type === 'success' && sizesEnabled && requestOptions?.sort?.column === 'size') {
+			const sizes = event.query.state.data as VolumeSizeInfo[] | undefined;
+			if (
+				event.action.type === 'success' &&
+				sizesEnabled &&
+				requestOptions?.sort?.column === 'size' &&
+				!sizes?.some((size) => size.refreshing)
+			) {
 				void tryCatch(
 					queryClient.invalidateQueries({ queryKey: queryKeys.volumes.listPrefix(scope) }, { throwOnError: true })
 				).then((result) =>
@@ -297,27 +342,34 @@
 
 {#snippet SizeCell({ item }: { item: VolumeRow })}
 	{@const sizeInfo = sizesMap.get(rowKey(item))}
-	{#if sizeInfo && sizeInfo.size >= 0}
-		<span class="text-sm tabular-nums">{bytes.format(sizeInfo.size, { unitSeparator: ' ' })}</span>
-	{:else if sizesLoading && sizesMap.size === 0}
-		{#if item.size > 0}
-			<span class="text-sm tabular-nums">{bytes.format(item.size, { unitSeparator: ' ' })}</span>
-		{:else}
-			<span class="flex items-center justify-end gap-1 text-sm text-muted-foreground">
-				<Spinner class="size-4" />
-			</span>
+	{@const refreshing = sizesLoading || !!sizeInfo?.refreshing}
+	{@const measured = sizeInfo !== undefined && sizeInfo.size >= 0}
+	{@const size = measured ? sizeInfo.size : item.size}
+	{@const error = sizeInfo?.error ?? (sizesQuery.isError ? extractApiErrorMessage(sizesQuery.error) : undefined)}
+	<div class="flex items-center justify-end gap-1">
+		{#if measured || size > 0}
+			<span class="text-sm tabular-nums">{bytes.format(size, { unitSeparator: ' ' })}</span>
+		{:else if error && !refreshing}
+			<span class="text-sm text-muted-foreground" title={m.volumes_size_calculation_failed({ error })}
+				>{m.common_unavailable()}</span
+			>
+		{:else if !refreshing}
+			<span class="text-sm text-muted-foreground" title={sizeInfo?.checkedAt ? m.volumes_size_not_reported() : undefined}>-</span>
 		{/if}
-	{:else if item.size > 0}
-		<span class="text-sm tabular-nums">{bytes.format(item.size, { unitSeparator: ' ' })}</span>
-	{:else if sizesEnabled && sizesQuery.isError}
-		<span
-			class="text-sm text-muted-foreground"
-			title={m.volumes_size_calculation_failed({ error: extractApiErrorMessage(sizesQuery.error) })}
-			>{m.common_unavailable()}</span
-		>
-	{:else}
-		<span class="text-sm text-muted-foreground" title={sizesEnabled ? m.volumes_size_not_reported() : undefined}>-</span>
-	{/if}
+		{#if sizesEnabled && hasPermission('volumes:read', item.environmentId)}
+			<Button
+				variant="ghost"
+				size="icon"
+				class="size-6"
+				disabled={refreshing}
+				aria-label={m.recalculate_size()}
+				title={sizeStatusTitle(sizeInfo, refreshing)}
+				onclick={() => refreshVolumeSize(item)}
+			>
+				<RefreshIcon class={cn('size-3.5', error ? 'text-warning' : 'text-muted-foreground', refreshing && 'animate-spin')} />
+			</Button>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet CreatedCell({ value }: { value: unknown })}
