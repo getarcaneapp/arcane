@@ -159,7 +159,7 @@ func TestTunnelRegistry_RegisterSessionReplacesSameAgentInstance(t *testing.T) {
 	})
 	result, err = r.RegisterSession(t.Context(), tunnel2)
 	require.NoError(t, err)
-	assert.Equal(t, RegisterResult{Accepted: true, DrainPrevious: true}, result)
+	assert.Equal(t, RegisterResult{Accepted: true}, result)
 	assert.True(t, tunnel1.Conn.IsClosed())
 
 	got, ok := r.Get(envID).Get()

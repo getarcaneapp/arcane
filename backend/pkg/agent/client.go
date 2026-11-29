@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -54,7 +53,6 @@ func NewTunnelClient(cfg TunnelClientConfig) *TunnelClient {
 
 	return &TunnelClient{
 		cfg:                    cfg.Config,
-		errCh:                  cfg.Errors,
 		handler:                cfg.Handler,
 		streamWindowMiB:        cfg.StreamWindowMiB,
 		readinessProbe:         cfg.ReadinessProbe,
@@ -96,9 +94,6 @@ func (c *TunnelClient) Start(ctx context.Context) (func(context.Context) error, 
 }
 
 func (c *TunnelClient) run(ctx context.Context) {
-	if c.errCh != nil {
-		defer close(c.errCh)
-	}
 	if parsed, err := url.Parse(httpx.ManagerBaseURL(c.cfg.MTLS.ManagerURL)); err == nil && strings.Trim(parsed.Path, "/") != "" && c.managerGRPCAddr != "" {
 		slog.WarnContext(ctx, "ARCANE_MANAGER_API_URL has a path prefix that gRPC cannot route; gRPC agent tunnel transport is unavailable", "pathPrefix", parsed.Path)
 		c.managerGRPCAddr = ""
@@ -136,10 +131,6 @@ func (c *TunnelClient) run(ctx context.Context) {
 		sessionStart := time.Now()
 		if err := serve(ctx); err != nil {
 			slog.WarnContext(ctx, "Agent tunnel disconnected", "error", err)
-			select {
-			case c.errCh <- err:
-			default:
-			}
 		}
 		var delay time.Duration
 		if time.Since(sessionStart) >= c.healthySessionDuration {
@@ -224,9 +215,9 @@ func (c *TunnelClient) managedTunnelTransports() tunnelTransports {
 func (c *TunnelClient) managerWebSocketURL() string {
 	managerBaseURL := strings.TrimRight(strings.TrimSpace(httpx.ManagerBaseURL(c.cfg.MTLS.ManagerURL)), "/")
 	if managerBaseURL == "" {
-		return strings.TrimSpace(c.managerURL)
+		return ""
 	}
-	return cmp.Or(strings.TrimSpace(c.managerURL), HTTPToWebSocketURL(managerBaseURL)+tunnelConnectPath)
+	return HTTPToWebSocketURL(managerBaseURL) + tunnelConnectPath
 }
 
 func (c *TunnelClient) awaitRegistration(ctx context.Context, conn TunnelConnection) (*TunnelMessage, error) {
@@ -264,7 +255,6 @@ func (c *TunnelClient) awaitRegistration(ctx context.Context, conn TunnelConnect
 		if !result.msg.Accepted {
 			return nil, fmt.Errorf("manager rejected tunnel registration: %s", result.msg.Error)
 		}
-		c.sessionID.Store(result.msg.SessionID)
 		return result.msg, nil
 	}
 }
@@ -281,7 +271,6 @@ func (c *TunnelClient) serveTunnelSession(ctx context.Context, conn TunnelConnec
 		c.conn.CompareAndSwap(box, nil)
 	}()
 
-	sessionID, _ := c.sessionID.Load()
 	streamWindowMiB := c.streamWindowMiB()
 	if err := conn.Send(&TunnelMessage{
 		Type:          MessageTypeRegister,
@@ -297,8 +286,7 @@ func (c *TunnelClient) serveTunnelSession(ctx context.Context, conn TunnelConnec
 			tunnelCapabilityMuxWindowPrefix + strconv.Itoa(streamWindowMiB),
 			tunnelCapabilityReadinessLease,
 		},
-		ResumeSession: sessionID,
-		Host:          &c.cfg.HostInfo,
+		Host: &c.cfg.HostInfo,
 	}); err != nil {
 		// A rejected gRPC stream can report EOF from Send; Recv carries the RPC status.
 		if conn.Transport() != TransportGRPC || !errors.Is(err, io.EOF) {
