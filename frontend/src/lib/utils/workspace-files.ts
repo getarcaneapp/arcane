@@ -86,11 +86,18 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 		}
 	}
 
-	for (const relativePath of changedPaths) {
-		if (
-			fileChanges.some((change) => change.operation === 'delete' && workspaceFilePathMatches(relativePath, change.relativePath))
-		) {
-			continue;
+	const reversedDraftChanges = draftChanges.toReversed();
+	changedFiles: for (const relativePath of changedPaths) {
+		let currentPath = relativePath;
+		for (const change of reversedDraftChanges) {
+			if (change.operation === 'delete' && workspaceFilePathMatches(currentPath, change.relativePath)) {
+				continue changedFiles;
+			}
+			if (change.operation === 'create_file' && currentPath === change.relativePath) break;
+			if (change.operation === 'rename' || change.operation === 'move') {
+				const target = workspaceFileChangeTargetPath(change, change.relativePath);
+				currentPath = remapWorkspaceFilePath(currentPath, target, change.relativePath);
+			}
 		}
 		let change = fileChanges.findLast(
 			(candidate) =>
