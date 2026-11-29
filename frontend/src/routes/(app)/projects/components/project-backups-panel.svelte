@@ -479,7 +479,7 @@
 			},
 			{
 				label: m.common_size(),
-				getValue: (item) => bytes.format(item.size, { unitSeparator: ' ' }) ?? '-',
+				getValue: (item) => bytes.format(item.size) ?? '-',
 				icon: InfoIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['size'] ?? true

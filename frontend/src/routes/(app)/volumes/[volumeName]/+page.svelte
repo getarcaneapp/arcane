@@ -757,7 +757,7 @@
 	}
 
 	function formatWorkspaceBackupLabel(backup: VolumeBackupEntry): string {
-		return `${backup.id} · ${bytes.format(backup.size, { unitSeparator: ' ' }) ?? '-'}`;
+		return `${backup.id} · ${bytes.format(backup.size) ?? '-'}`;
 	}
 
 	async function downloadVolumeWorkspaceFile(relativePath: string) {
@@ -917,7 +917,7 @@
 				</Card.Header>
 				<Card.Content>
 					<div class="flex flex-col gap-2 text-sm text-muted-foreground">
-						<p>{m.common_size()}: {bytes.format(selectedWorkspaceMetadata.size, { unitSeparator: ' ' })}</p>
+						<p>{m.common_size()}: {bytes.format(selectedWorkspaceMetadata.size)}</p>
 						{#if selectedWorkspaceMetadata.mimeType}<p>
 								{m.common_type()}: {selectedWorkspaceMetadata.mimeType}
 							</p>{/if}

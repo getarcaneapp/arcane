@@ -55,7 +55,7 @@
 							<EnvironmentCell value={container.environmentId} />
 						</span>
 						<span class="text-right text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-							{bytes.format(container.resourceSample?.memoryUsageBytes ?? 0, { unitSeparator: ' ' }) ?? '-'}
+							{bytes.format(container.resourceSample?.memoryUsageBytes ?? 0) ?? '-'}
 						</span>
 					</a>
 				</li>

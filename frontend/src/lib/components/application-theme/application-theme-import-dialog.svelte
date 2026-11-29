@@ -9,6 +9,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { THEME_TOKENS, type ThemeDefinition } from '#lib/types/ui/theme.js';
 	import type { CustomTheme, ThemePalette } from '#lib/types/user.js';
+	import { isRecord } from '#lib/utils/payload.js';
 	import { trySync } from '#lib/utils/try-catch.js';
 
 	type ThemeField = 'json' | 'id' | 'name' | 'light' | 'dark';
@@ -42,10 +43,6 @@
 		light: m.sidebar_light_mode(),
 		dark: m.sidebar_dark_mode()
 	};
-
-	function isRecord(value: unknown): value is Record<string, unknown> {
-		return typeof value === 'object' && value !== null && !Array.isArray(value);
-	}
 
 	function slugify(value: string): string {
 		return value

@@ -348,7 +348,7 @@
 	{@const error = sizeInfo?.error ?? (sizesQuery.isError ? extractApiErrorMessage(sizesQuery.error) : undefined)}
 	<div class="flex items-center justify-end gap-1">
 		{#if measured || size > 0}
-			<span class="text-sm tabular-nums">{bytes.format(size, { unitSeparator: ' ' })}</span>
+			<span class="text-sm tabular-nums">{bytes.format(size)}</span>
 		{:else if error && !refreshing}
 			<span class="text-sm text-muted-foreground" title={m.volumes_size_calculation_failed({ error })}
 				>{m.common_unavailable()}</span
