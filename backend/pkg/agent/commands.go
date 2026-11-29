@@ -3,7 +3,6 @@ package agent
 import (
 	"cmp"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/samber/mo"
@@ -318,10 +317,6 @@ var (
 
 	commandRoutesIndex = buildCommandRouteIndex(commandRoutes)
 )
-
-func CommandRoutes() []CommandRoute {
-	return slices.Clone(commandRoutes)
-}
 
 func ResolveCommandName(method, requestPath string, stream bool) mo.Option[string] {
 	requestPath, _, _ = strings.Cut(strings.TrimSpace(requestPath), "?")

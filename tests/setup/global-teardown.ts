@@ -1,6 +1,5 @@
 import { execFileSync } from 'child_process';
-import { composeFile } from '../utils/report';
-import { captureComposeDiagnostics } from './global-setup';
+import { captureComposeDiagnostics, composeFile } from '../utils/report';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
