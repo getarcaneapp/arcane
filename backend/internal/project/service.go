@@ -973,6 +973,19 @@ func (s *ProjectService) resolveProjectComposeFile(ctx context.Context, proj *Pr
 	})
 }
 
+// identifyProjectComposeFile falls back to the compose file's identity when the env is unreadable; the unreadable-env error is still returned beside the path.
+func (s *ProjectService) identifyProjectComposeFile(ctx context.Context, proj *Project, env *projectMetadataEnv) (string, error) {
+	composeFile, composeErr := s.resolveProjectComposeFile(ctx, proj, env)
+	if !errors.Is(composeErr, common.ErrProjectEnvUnreadable) {
+		return composeFile, composeErr
+	}
+	identified, detectErr := projects.DetectComposeFile(ctx, env.projectsDirectory, proj.Path)
+	if detectErr != nil && (!errors.Is(detectErr, common.ErrProjectEnvUnreadable) || identified == "") {
+		return "", fmt.Errorf("failed to identify project compose file: %w", detectErr)
+	}
+	return identified, composeErr
+}
+
 // loadComposeProjectForProject runs prepare before host path translation; read paths pass nil.
 func (s *ProjectService) loadComposeProjectForProject(ctx context.Context, proj *Project, prepare projects.PrepareProjectFunc, services ...string) (*composeTypes.Project, error) {
 	env := s.newProjectMetadataEnv(ctx, nil)
@@ -2395,34 +2408,18 @@ func (s *ProjectService) updateProjectStatus(ctx context.Context, id string, sta
 	return nil
 }
 
-func (s *ProjectService) projectContent(ctx context.Context, projectID string) (composeContent, envContent, overrideContent string, err error) {
-	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
-	if err != nil {
-		return "", "", "", err
-	}
-
-	composePath, composeErr := s.ResolveProjectComposeFile(ctx, proj)
-	switch {
-	case composeErr == nil, errors.Is(composeErr, common.ErrProjectComposeFileNotFound):
-	case errors.Is(composeErr, common.ErrProjectEnvUnreadable):
-		projectsDirectory, dirErr := s.GetProjectsDirectory(ctx)
-		if dirErr != nil {
-			slog.DebugContext(ctx, "failed to resolve projects directory for compose identification", "projectId", proj.ID, "error", dirErr)
-		}
-		composePath, composeErr = projects.DetectComposeFile(ctx, projectsDirectory, proj.Path)
-		if composeErr != nil && (!errors.Is(composeErr, common.ErrProjectEnvUnreadable) || composePath == "") {
-			return "", "", "", fmt.Errorf("failed to identify project compose file: %w", composeErr)
-		}
-	default:
+// projectContent takes the result of identifyProjectComposeFile; an identified path outweighs its error.
+func projectContent(ctx context.Context, projectPath, composePath string, composeErr error) (composeContent, envContent, overrideContent string, err error) {
+	if composeErr != nil && composePath == "" && !errors.Is(composeErr, common.ErrProjectComposeFileNotFound) {
 		return "", "", "", composeErr
 	}
 
-	composeContent, envContent, err = projects.ReadProjectFiles(ctx, proj.Path, composePath)
+	composeContent, envContent, err = projects.ReadProjectFiles(ctx, projectPath, composePath)
 	if err != nil {
 		return "", "", "", err
 	}
 
-	return composeContent, envContent, projects.ReadComposeOverrideContent(ctx, proj.Path), nil
+	return composeContent, envContent, projects.ReadComposeOverrideContent(ctx, projectPath), nil
 }
 
 func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string, opts types.ProjectDetailsOptions) (types.Project, error) {
@@ -2444,9 +2441,14 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 		slog.Log(ctx, kit.Ternary(errors.Is(selErr, common.ErrProjectEnvUnreadable), slog.LevelDebug, slog.LevelWarn),
 			"failed to resolve COMPOSE_FILE selection for project details", "projectId", proj.ID, "path", proj.Path, "error", selErr)
 	}
-	composeContent, _, overrideContent, err := kit.Ternary(opts.IncludeComposeContent, s.projectContent, func(context.Context, string) (string, string, string, error) {
+	// With an unreadable env only the compose file's identity is known; interpolation-backed enrichment is skipped.
+	composeFile, composeErr := s.identifyProjectComposeFile(ctx, proj, env)
+	if composeErr != nil && composeFile == "" && !errors.Is(composeErr, common.ErrProjectComposeFileNotFound) {
+		slog.WarnContext(ctx, "failed to identify project compose file", "projectId", proj.ID, "error", composeErr)
+	}
+	composeContent, _, overrideContent, err := kit.Ternary(opts.IncludeComposeContent, projectContent, func(context.Context, string, string, error) (string, string, string, error) {
 		return "", "", "", nil
-	})(ctx, proj.ID)
+	})(ctx, proj.Path, composeFile, composeErr)
 	if err != nil {
 		return types.Project{}, fmt.Errorf("failed to read project compose content: %w", err)
 	}
@@ -2463,15 +2465,6 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 		return types.Project{}, err
 	}
 
-	composeFile, composeErr := s.resolveProjectComposeFile(ctx, proj, env)
-	if errors.Is(composeErr, common.ErrProjectEnvUnreadable) {
-		// The env is unreadable, so only the compose file's identity is known; interpolation-backed enrichment is skipped.
-		identified, detectErr := projects.DetectComposeFile(ctx, env.projectsDirectory, proj.Path)
-		if detectErr != nil && (!errors.Is(detectErr, common.ErrProjectEnvUnreadable) || identified == "") {
-			slog.WarnContext(ctx, "failed to identify project compose file", "projectId", proj.ID, "error", detectErr)
-		}
-		composeFile = kit.Ternary(detectErr != nil && (!errors.Is(detectErr, common.ErrProjectEnvUnreadable) || identified == ""), "", identified)
-	}
 	composeProj := func() *composeTypes.Project {
 		if composeErr != nil || (!opts.IncludeServiceConfigs && !opts.IncludeUpdateInfo) {
 			return nil
@@ -2491,7 +2484,7 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 	}
 
 	// Runtime status/counts refresh even without the full runtime service array; DB values are only a fallback.
-	services, serr := s.projectServices(ctx, projectID)
+	services, serr := s.projectRuntimeServices(ctx, proj, env)
 	_, runningCount := listing.ServiceCounts(services)
 	runtimeServices := kit.Ternary(serr == nil && services != nil && (opts.IncludeRuntimeServices || opts.IncludeUpdateInfo), services, nil)
 	meta := s.ProjectMetadata(ctx, *proj, env)
@@ -3770,7 +3763,9 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to get projects directory: %w", err)
 	}
-	beforeCompose, beforeEnv, beforeOverride, beforeErr := s.projectContent(ctx, proj.ID)
+	// A fresh env per read: the sync below can change which compose file resolves.
+	beforePath, beforeResolveErr := s.identifyProjectComposeFile(ctx, proj, s.newProjectMetadataEnv(ctx, nil))
+	beforeCompose, beforeEnv, beforeOverride, beforeErr := projectContent(ctx, proj.Path, beforePath, beforeResolveErr)
 
 	envUpdate, err := projectsync.PrepareGitSyncEnvUpdate(ctx, proj.Path, gitEnvContent)
 	if err != nil {
@@ -3851,7 +3846,8 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 	}
 
 	// Unreadable content on either side always compares as changed.
-	afterCompose, afterEnv, afterOverride, afterErr := s.projectContent(ctx, proj.ID)
+	afterPath, afterResolveErr := s.identifyProjectComposeFile(ctx, proj, s.newProjectMetadataEnv(ctx, nil))
+	afterCompose, afterEnv, afterOverride, afterErr := projectContent(ctx, proj.Path, afterPath, afterResolveErr)
 	if beforeErr != nil || afterErr != nil {
 		slog.WarnContext(ctx, "failed to read project content for git sync change detection; treating as changed", "projectId", proj.ID, "error", errors.Join(beforeErr, afterErr))
 	}
@@ -4227,16 +4223,20 @@ func (s *ProjectService) projectServices(ctx context.Context, projectID string) 
 	if err != nil {
 		return nil, err
 	}
+	return s.projectRuntimeServices(ctx, projectFromDb, nil)
+}
 
+// projectRuntimeServices resolves request-scoped inputs per call when env is nil.
+func (s *ProjectService) projectRuntimeServices(ctx context.Context, projectFromDb *Project, env *projectMetadataEnv) ([]types.ProjectRuntimeService, error) {
 	containers, listErr := s.details.ComposeContainers(ctx)
 	matched := listing.IndexComposeContainers(containers).ProjectContainers(projectRecord(*projectFromDb))
-	composeProject, derr := s.getCachedComposeProject(ctx, projectFromDb, nil)
+	composeProject, derr := s.getCachedComposeProject(ctx, projectFromDb, env)
 	if errors.Is(derr, common.ErrProjectEnvUnreadable) || (derr != nil && len(matched) > 0) {
 		// The Compose file cannot be loaded, so derive services from labeled containers.
 		if listErr != nil {
 			return nil, listErr
 		}
-		meta := s.ProjectMetadata(ctx, *projectFromDb, nil)
+		meta := s.ProjectMetadata(ctx, *projectFromDb, env)
 		currentContainerID, currentContainerErr := cgroup.CurrentContainerID()
 		services := make([]types.ProjectRuntimeService, 0, len(matched))
 		for _, c := range matched {
@@ -4251,7 +4251,7 @@ func (s *ProjectService) projectServices(ctx context.Context, projectID string) 
 		slog.WarnContext(ctx, "failed to list containers for project image identity", "projectName", composeProject.Name, "error", listErr)
 	}
 
-	return s.details.ComposeServices(ctx, composeProject, matched, s.ProjectMetadata(ctx, *projectFromDb, nil), IconCatalogForContext(ctx))
+	return s.details.ComposeServices(ctx, composeProject, matched, s.ProjectMetadata(ctx, *projectFromDb, env), IconCatalogForContext(ctx))
 }
 
 func (s *ProjectService) StreamProjectLogs(ctx context.Context, projectID string, logsChan chan<- string, opts types.LogStreamOptions) error {
