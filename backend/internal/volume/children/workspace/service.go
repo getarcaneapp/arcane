@@ -464,7 +464,7 @@ func (s *Service) startVolumeWorkspaceRead(ctx context.Context, containerID, rel
 }
 
 func (s *Service) validateVolumeHelperSupport(ctx context.Context, volumeName string) error {
-	result, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	result, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, volumeName, mobyClient.VolumeInspectOptions{})
 	})
 	if err != nil {
@@ -680,7 +680,7 @@ func volumeWorkspaceWriteIdentityFromConfigUser(configUser string) volumeWorkspa
 }
 
 func (s *Service) resolveVolumeWorkspaceWriteIdentity(ctx context.Context, containerID, volumeName string) volumeWorkspaceWriteIdentity {
-	consumerIDs, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]string, error) {
+	consumerIDs, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) ([]string, error) {
 		return docker.GetContainersUsingVolume(ctx, dockerClient, volumeName)
 	})
 	if err != nil {
@@ -689,7 +689,7 @@ func (s *Service) resolveVolumeWorkspaceWriteIdentity(ctx context.Context, conta
 	identity := volumeWorkspaceWriteIdentity{}
 	identitySource := ""
 	for _, consumerID := range consumerIDs {
-		inspect, inspectErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		inspect, inspectErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, dockerClient, consumerID, mobyClient.ContainerInspectOptions{})
 		})
 		if inspectErr != nil || inspect.Container.Config == nil {
@@ -992,25 +992,25 @@ func (s *Service) createVolumeWorkspaceMutationContainer(ctx context.Context, vo
 		Binds:  []string{volumeName + ":/volume"},
 		Mounts: []mobyMount.Mount{backupMount},
 	})
-	resp, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	resp, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{Config: config, HostConfig: hostConfig})
 	})
 	if err != nil {
 		return "", nil, fmt.Errorf("create volume workspace helper: %w", err)
 	}
-	if _, containerStartErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, containerStartErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return dockerClient.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
 		startErr := fmt.Errorf("start volume workspace helper: %w", containerStartErr)
-		if _, cleanupErr := s.deps.Docker.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
-			return dockerClient.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
+		if _, cleanupErr := s.deps.Docker.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			return cli.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
 		}); cleanupErr != nil && !errdefs.IsNotFound(cleanupErr) {
 			return "", nil, errors.Join(startErr, fmt.Errorf("remove volume workspace helper after start failure: %w", cleanupErr))
 		}
 		return "", nil, startErr
 	}
 	return resp.ID, func() {
-		_, _ = s.deps.Docker.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, _ = s.deps.Docker.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
 		})
 	}, nil

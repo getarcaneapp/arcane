@@ -1,6 +1,7 @@
 <script lang="ts">
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -8,6 +9,14 @@
 
 	let { formInputs = $bindable(), lock, mixed }: LockableFormTabProps = $props();
 </script>
+
+{#snippet covers(operations: string[])}
+	<ul class="mt-2 flex flex-wrap gap-1" aria-label={m.covers()}>
+		{#each operations as operation (operation)}
+			<li><Badge variant="gray" size="xs">{operation}</Badge></li>
+		{/each}
+	</ul>
+{/snippet}
 
 <div class="space-y-8">
 	<SettingsSection title={m.timeouts_docker_operations()}>
@@ -31,6 +40,17 @@
 					aria-errormessage={errorId}
 				/>
 			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([
+					m.system_info(),
+					m.prune(),
+					m.upgrade(),
+					m.updater(),
+					m.volumes_nav_backups(),
+					m.vulnerability_scans(),
+					m.update_checks()
+				])}
+			{/snippet}
 		</SettingsRow>
 		<SettingsRow
 			for="docker-image-pull-timeout"
@@ -51,6 +71,9 @@
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.pull(), m.upgrade(), m.updater(), m.vulnerability_scans()])}
 			{/snippet}
 		</SettingsRow>
 		<SettingsRow
@@ -73,6 +96,9 @@
 					aria-errormessage={errorId}
 				/>
 			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.deploy(), m.common_update()])}
+			{/snippet}
 		</SettingsRow>
 		<SettingsRow
 			for="job-run-timeout"
@@ -94,6 +120,9 @@
 					aria-errormessage={errorId}
 				/>
 			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.jobs()])}
+			{/snippet}
 		</SettingsRow>
 		<SettingsRow
 			for="trivy-scan-timeout"
@@ -114,6 +143,230 @@
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.vulnerability_scans()])}
+			{/snippet}
+		</SettingsRow>
+	</SettingsSection>
+	<SettingsSection title={m.timeouts_resource_operations()}>
+		<SettingsRow
+			for="container-operation-timeout"
+			label={m.container_operation_timeout()}
+			description={m.container_operation_timeout_description()}
+			helpText={m.timeouts_seconds_help({ range: '1-3600' })}
+			error={formInputs.containerOperationTimeout.error}
+			lock={lock('containerOperationTimeout')}
+			mixed={mixed('containerOperationTimeout')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="container-operation-timeout"
+					type="number"
+					placeholder={mixed('containerOperationTimeout') ? m.mixed() : '30'}
+					bind:value={formInputs.containerOperationTimeout.value}
+					aria-invalid={!!formInputs.containerOperationTimeout.error}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([
+					m.common_create(),
+					m.common_start(),
+					m.common_pause(),
+					m.common_unpause(),
+					m.common_kill(),
+					m.common_remove(),
+					m.common_edit(),
+					m.common_redeploy(),
+					m.common_inspect(),
+					m.containers_processes_title()
+				])}
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
+			for="image-operation-timeout"
+			label={m.image_operation_timeout()}
+			description={m.image_operation_timeout_description()}
+			helpText={m.timeouts_seconds_help({ range: '1-3600' })}
+			error={formInputs.imageOperationTimeout.error}
+			lock={lock('imageOperationTimeout')}
+			mixed={mixed('imageOperationTimeout')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="image-operation-timeout"
+					type="number"
+					placeholder={mixed('imageOperationTimeout') ? m.mixed() : '30'}
+					bind:value={formInputs.imageOperationTimeout.value}
+					aria-invalid={!!formInputs.imageOperationTimeout.error}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([
+					m.common_inspect(),
+					m.history(),
+					m.tag(),
+					m.common_remove(),
+					m.search(),
+					m.images_attestations_title(),
+					m.images_patch()
+				])}
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
+			for="volume-operation-timeout"
+			label={m.volume_operation_timeout()}
+			description={m.volume_operation_timeout_description()}
+			helpText={m.timeouts_seconds_help({ range: '1-3600' })}
+			error={formInputs.volumeOperationTimeout.error}
+			lock={lock('volumeOperationTimeout')}
+			mixed={mixed('volumeOperationTimeout')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="volume-operation-timeout"
+					type="number"
+					placeholder={mixed('volumeOperationTimeout') ? m.mixed() : '30'}
+					bind:value={formInputs.volumeOperationTimeout.value}
+					aria-invalid={!!formInputs.volumeOperationTimeout.error}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([
+					m.common_create(),
+					m.common_remove(),
+					m.rename(),
+					m.common_inspect(),
+					m.list(),
+					m.common_usage(),
+					m.registries_browse(),
+					m.volumes_workspace_backup(),
+					m.vuln_bulk_restore(),
+					m.common_download(),
+					m.images_export()
+				])}
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
+			for="network-operation-timeout"
+			label={m.network_operation_timeout()}
+			description={m.network_operation_timeout_description()}
+			helpText={m.timeouts_seconds_help({ range: '1-3600' })}
+			error={formInputs.networkOperationTimeout.error}
+			lock={lock('networkOperationTimeout')}
+			mixed={mixed('networkOperationTimeout')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="network-operation-timeout"
+					type="number"
+					placeholder={mixed('networkOperationTimeout') ? m.mixed() : '30'}
+					bind:value={formInputs.networkOperationTimeout.value}
+					aria-invalid={!!formInputs.networkOperationTimeout.error}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([
+					m.common_create(),
+					m.common_remove(),
+					m.common_inspect(),
+					m.list(),
+					m.common_connect(),
+					m.common_disconnect(),
+					m.prune(),
+					m.networks_topology_button()
+				])}
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
+			for="swarm-operation-timeout"
+			label={m.swarm_operation_timeout()}
+			description={m.swarm_operation_timeout_description()}
+			helpText={m.timeouts_seconds_help({ range: '1-3600' })}
+			error={formInputs.swarmOperationTimeout.error}
+			lock={lock('swarmOperationTimeout')}
+			mixed={mixed('swarmOperationTimeout')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="swarm-operation-timeout"
+					type="number"
+					placeholder={mixed('swarmOperationTimeout') ? m.mixed() : '30'}
+					bind:value={formInputs.swarmOperationTimeout.value}
+					aria-invalid={!!formInputs.swarmOperationTimeout.error}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([
+					m.services(),
+					m.nodes(),
+					m.swarm_stacks_title(),
+					m.swarm_configs_title(),
+					m.swarm_secrets_title(),
+					m.tasks(),
+					m.cluster(),
+					m.swarm_cluster_join_tokens_title()
+				])}
+			{/snippet}
+		</SettingsRow>
+	</SettingsSection>
+	<SettingsSection title={m.timeouts_project_operations()}>
+		<SettingsRow
+			for="project-operation-timeout"
+			label={m.project_operation_timeout()}
+			description={m.project_operation_timeout_description()}
+			helpText={m.timeouts_seconds_help({ range: '1-3600' })}
+			error={formInputs.projectOperationTimeout.error}
+			lock={lock('projectOperationTimeout')}
+			mixed={mixed('projectOperationTimeout')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="project-operation-timeout"
+					type="number"
+					placeholder={mixed('projectOperationTimeout') ? m.mixed() : '30'}
+					bind:value={formInputs.projectOperationTimeout.value}
+					aria-invalid={!!formInputs.projectOperationTimeout.error}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.common_restart(), m.lifecycle_scripts(), m.volumes_workspace_backup()])}
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
+			for="project-transfer-timeout"
+			label={m.project_transfer_timeout()}
+			description={m.project_transfer_timeout_description()}
+			helpText={m.timeouts_seconds_help({ range: '60-14400' })}
+			error={formInputs.projectTransferTimeout.error}
+			lock={lock('projectTransferTimeout')}
+			mixed={mixed('projectTransferTimeout')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="project-transfer-timeout"
+					type="number"
+					placeholder={mixed('projectTransferTimeout') ? m.mixed() : '1800'}
+					bind:value={formInputs.projectTransferTimeout.value}
+					aria-invalid={!!formInputs.projectTransferTimeout.error}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.transfer()])}
 			{/snippet}
 		</SettingsRow>
 	</SettingsSection>
@@ -137,6 +390,33 @@
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.test_connection(), m.branches(), m.registries_browse()])}
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
+			for="git-sync-timeout"
+			label={m.git_sync_timeout()}
+			description={m.git_sync_timeout_description()}
+			helpText={m.timeouts_seconds_help({ range: '30-3600' })}
+			error={formInputs.gitSyncTimeout.error}
+			lock={lock('gitSyncTimeout')}
+			mixed={mixed('gitSyncTimeout')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="git-sync-timeout"
+					type="number"
+					placeholder={mixed('gitSyncTimeout') ? m.mixed() : '300'}
+					bind:value={formInputs.gitSyncTimeout.value}
+					aria-invalid={!!formInputs.gitSyncTimeout.error}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.sync(), m.registries_browse(), m.volumes_workspace_backup(), m.history()])}
 			{/snippet}
 		</SettingsRow>
 	</SettingsSection>
@@ -182,6 +462,9 @@
 					aria-errormessage={errorId}
 				/>
 			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.update_checks(), m.images_attestations_digest()])}
+			{/snippet}
 		</SettingsRow>
 		<SettingsRow
 			for="registry-tag-timeout"
@@ -203,6 +486,9 @@
 					aria-errormessage={errorId}
 				/>
 			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.common_tags(), m.update_checks()])}
+			{/snippet}
 		</SettingsRow>
 		<SettingsRow
 			for="proxy-request-timeout"
@@ -223,6 +509,9 @@
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>
+			{/snippet}
+			{#snippet labelExtra()}
+				{@render covers([m.remote_environments()])}
 			{/snippet}
 		</SettingsRow>
 	</SettingsSection>

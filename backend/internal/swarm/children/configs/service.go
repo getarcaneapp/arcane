@@ -53,7 +53,7 @@ func (s *Service) ListConfigs(ctx context.Context, params pagination.QueryParams
 		return nil, pagination.Response{}, err
 	}
 
-	listResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigListResult, error) {
+	listResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigListResult, error) {
 		return dockerClient.ConfigList(ctx, mobyClient.ConfigListOptions{})
 	})
 	if err != nil {
@@ -73,7 +73,7 @@ func (s *Service) GetConfig(ctx context.Context, configID string) (*types.SwarmC
 		return nil, err
 	}
 
-	cfgResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigInspectResult, error) {
+	cfgResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigInspectResult, error) {
 		return dockerClient.ConfigInspect(ctx, configID, mobyClient.ConfigInspectOptions{})
 	})
 	if err != nil {
@@ -92,7 +92,7 @@ func (s *Service) CreateConfig(ctx context.Context, config types.SwarmConfig) (*
 		return nil, errors.New("config spec name is required")
 	}
 
-	createResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigCreateResult, error) {
+	createResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigCreateResult, error) {
 		return dockerClient.ConfigCreate(ctx, mobyClient.ConfigCreateOptions{Spec: config.Spec})
 	})
 	if err != nil {
@@ -108,7 +108,7 @@ func (s *Service) UpdateConfig(ctx context.Context, configID string, req types.S
 		return nil, err
 	}
 
-	if _, updateErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigUpdateResult, error) {
+	if _, updateErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigUpdateResult, error) {
 		return dockerClient.ConfigUpdate(ctx, current.ID, mobyClient.ConfigUpdateOptions{
 			Version: mobySwarm.Version{Index: cmp.Or(req.Version, current.Version.Index)},
 			Spec: mobySwarm.ConfigSpec{
@@ -132,7 +132,7 @@ func (s *Service) RemoveConfig(ctx context.Context, configID string) error {
 		return err
 	}
 
-	if _, configRemoveErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigRemoveResult, error) {
+	if _, configRemoveErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ConfigRemoveResult, error) {
 		return dockerClient.ConfigRemove(ctx, configID, mobyClient.ConfigRemoveOptions{})
 	}); configRemoveErr != nil {
 		return fmt.Errorf("failed to remove swarm config: %w", configRemoveErr)

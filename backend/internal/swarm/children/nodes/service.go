@@ -126,7 +126,7 @@ func (s *Service) ListNodesPaginated(ctx context.Context, environmentID string, 
 		return nil, pagination.Response{}, err
 	}
 
-	nodesResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
+	nodesResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
 		return dockerClient.NodeList(ctx, mobyClient.NodeListOptions{})
 	})
 	if err != nil {
@@ -179,7 +179,7 @@ func (s *Service) inspectNode(ctx context.Context, environmentID, nodeID string)
 		return nil, err
 	}
 
-	nodeResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeInspectResult, error) {
+	nodeResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeInspectResult, error) {
 		return dockerClient.NodeInspect(ctx, nodeID, mobyClient.NodeInspectOptions{})
 	})
 	if err != nil {
@@ -329,7 +329,7 @@ func (s *Service) enrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) 
 }
 
 func (s *Service) GetLocalNodeIdentity(ctx context.Context) (*SwarmNodeIdentity, error) {
-	infoResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+	infoResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {
@@ -720,7 +720,7 @@ func (s *Service) UpdateNode(ctx context.Context, nodeID string, update types.Sw
 		return err
 	}
 
-	nodeResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeInspectResult, error) {
+	nodeResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeInspectResult, error) {
 		return dockerClient.NodeInspect(ctx, nodeID, mobyClient.NodeInspectOptions{})
 	})
 	if err != nil {
@@ -728,7 +728,7 @@ func (s *Service) UpdateNode(ctx context.Context, nodeID string, update types.Sw
 	}
 
 	current := nodeResult.Node.Spec
-	if _, nodeUpdateErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeUpdateResult, error) {
+	if _, nodeUpdateErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeUpdateResult, error) {
 		return dockerClient.NodeUpdate(ctx, nodeID, mobyClient.NodeUpdateOptions{
 			Version: mobySwarm.Version{Index: cmp.Or(update.Version, nodeResult.Node.Version.Index)},
 			Spec: mobySwarm.NodeSpec{
@@ -750,7 +750,7 @@ func (s *Service) RemoveNode(ctx context.Context, nodeID string, force bool) err
 		return err
 	}
 
-	if _, nodeRemoveErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeRemoveResult, error) {
+	if _, nodeRemoveErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeRemoveResult, error) {
 		return dockerClient.NodeRemove(ctx, nodeID, mobyClient.NodeRemoveOptions{Force: force})
 	}); nodeRemoveErr != nil {
 		return fmt.Errorf("failed to remove swarm node: %w", nodeRemoveErr)

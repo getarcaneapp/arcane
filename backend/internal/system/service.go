@@ -353,21 +353,21 @@ func (s *SystemService) performBatchContainerAction(ctx context.Context, environ
 }
 
 func (s *SystemService) PingDocker(ctx context.Context) error {
-	_, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.PingResult, error) {
+	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.PingResult, error) {
 		return cli.Ping(ctx, mobyClient.PingOptions{})
 	})
 	return err
 }
 
 func (s *SystemService) GetDockerInfo(ctx context.Context) (types.DockerInfo, error) {
-	serverVersion, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServerVersionResult, error) {
+	serverVersion, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServerVersionResult, error) {
 		return cli.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
 	})
 	if err != nil {
 		return types.DockerInfo{}, fmt.Errorf("failed to get Docker version: %w", err)
 	}
 
-	infoResult, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+	infoResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 		return cli.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {
@@ -445,7 +445,7 @@ func (s *SystemService) loadDockerHostMemory(ctx context.Context) (dockerHostMem
 	if err != nil {
 		return dockerHostMemoryInfo{}, err
 	}
-	inspect, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, cli, containerID, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
@@ -460,7 +460,7 @@ func (s *SystemService) loadDockerHostMemory(ctx context.Context) (dockerHostMem
 		return dockerHostMemoryInfo{}, err
 	}
 
-	info, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+	info, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 		return cli.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {

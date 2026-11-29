@@ -79,12 +79,23 @@ type (
 		fetchedAt time.Time
 		usage     mobyClient.DiskUsageResult
 	}
+
+	// Timeout selects the timeouts setting that bounds a Call.
+	Timeout int
 )
 
 const (
 	dockerClientNegotiationTimeout = 5 * time.Second
 	dockerEventStreamHealthyAfter  = 30 * time.Second
 	dockerDiskUsageMaxAge          = 10 * time.Second
+
+	TimeoutDockerAPI Timeout = iota
+	TimeoutContainer
+	TimeoutImage
+	TimeoutVolume
+	TimeoutNetwork
+	TimeoutProject
+	TimeoutSwarm
 )
 
 func NewDockerClientService(ctx context.Context, db *database.DB, settingsService *settings.SettingsService, opts ClientServiceOptions) *DockerClientService {
@@ -231,7 +242,7 @@ func (s *DockerClientService) Engine(ctx context.Context) (compat.EngineCompatib
 	}
 	s.mu.Unlock()
 
-	return s.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (compat.EngineCompatibilityInfo, error) {
+	return s.Call(ctx, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (compat.EngineCompatibilityInfo, error) {
 		version, err := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
 		if err != nil {
 			return compat.EngineCompatibilityInfo{}, fmt.Errorf("failed to get Docker server version: %w", err)
@@ -353,7 +364,7 @@ func (s *DockerClientService) ListCoalesced[T any](ctx context.Context, group *s
 	var zero T
 
 	ch := group.DoChan(key, func() (any, error) {
-		return s.Call(context.WithoutCancel(ctx), op)
+		return s.Call(context.WithoutCancel(ctx), TimeoutDockerAPI, op)
 	})
 
 	select {
@@ -371,16 +382,37 @@ func (s *DockerClientService) ListCoalesced[T any](ctx context.Context, group *s
 	}
 }
 
-func (s *DockerClientService) Call[T any](ctx context.Context, op func(context.Context, *mobyClient.Client) (T, error)) (T, error) {
+func (s *DockerClientService) Call[T any](ctx context.Context, timeout Timeout, op func(context.Context, *mobyClient.Client) (T, error)) (T, error) {
 	dockerClient, err := s.GetClient(ctx)
 	if err != nil {
 		var zero T
 		return zero, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
-	timeout := timeouts.GetDuration(s.settingsService.GetSettingsConfig().DockerAPITimeout.AsInt(), timeouts.DefaultDockerAPI)
-	apiCtx, cancel := context.WithTimeout(ctx, timeout)
+	apiCtx, cancel := context.WithTimeout(ctx, s.CallTimeout(timeout))
 	defer cancel()
 	return op(apiCtx, dockerClient)
+}
+
+// CallTimeout resolves the configured duration Call applies for timeout.
+func (s *DockerClientService) CallTimeout(timeout Timeout) time.Duration {
+	cfg := s.settingsService.GetSettingsConfig()
+	setting := cfg.DockerAPITimeout
+	switch timeout {
+	case TimeoutContainer:
+		setting = cfg.ContainerOperationTimeout
+	case TimeoutImage:
+		setting = cfg.ImageOperationTimeout
+	case TimeoutVolume:
+		setting = cfg.VolumeOperationTimeout
+	case TimeoutNetwork:
+		setting = cfg.NetworkOperationTimeout
+	case TimeoutProject:
+		setting = cfg.ProjectOperationTimeout
+	case TimeoutSwarm:
+		setting = cfg.SwarmOperationTimeout
+	case TimeoutDockerAPI:
+	}
+	return timeouts.GetDuration(setting.AsInt(), timeouts.DefaultDockerAPI)
 }
 
 func (s *DockerClientService) ListContainers(ctx context.Context, live bool) ([]mobyContainer.Summary, error) {
@@ -599,7 +631,7 @@ func (s *DockerClientService) GetAllNetworks(ctx context.Context) ([]mobyNetwork
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "network list worker")
 		var err error
-		networks, err = s.Call(groupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
+		networks, err = s.Call(groupCtx, TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
 			networkList, listErr := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
 			if listErr != nil {
 				return nil, fmt.Errorf("failed to list Docker networks: %w", listErr)

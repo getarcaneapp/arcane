@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -20,6 +21,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -183,8 +185,11 @@ func New(p ModuleParams) *Module {
 			CountWebhooks:    p.Transfer.CountWebhooks,
 			VolumeSizes:      p.Transfer.VolumeSizes,
 			BackupStore:      p.Backups.Repository.StorageVolume,
-			Activities:       p.Activity,
-			Backups:          p.Transfer.Backups,
+			Timeout: func() time.Duration {
+				return timeouts.GetDuration(p.Service.settingsService.GetSettingsConfig().ProjectTransferTimeout.AsInt(), timeouts.DefaultProjectTransfer)
+			},
+			Activities: p.Activity,
+			Backups:    p.Transfer.Backups,
 		}),
 		backups: backups,
 	}

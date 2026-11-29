@@ -51,6 +51,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -128,7 +129,6 @@ type (
 )
 
 const (
-	defaultGitSyncTimeout      = 5 * time.Minute
 	defaultMaxSyncFiles        = 500
 	defaultMaxSyncTotalSizeMB  = 50
 	defaultMaxSyncBinarySizeMB = 10
@@ -935,7 +935,7 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 	}()
 
 	if opts.RemoveStack && loadErr == nil && syncRecord.TargetType == "swarm_stack" {
-		admitCtx, cancelAdmit := context.WithTimeout(ctx, defaultGitSyncTimeout)
+		admitCtx, cancelAdmit := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 		lease, leaseErr := s.jobs.Acquire(admitCtx, id)
 		cancelAdmit()
 		if leaseErr != nil {
@@ -1004,8 +1004,9 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 		logging.EndSpan(span, syncErr)
 	}()
 
+	syncTimeout := timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync)
 	// Overlapping runs of one sync (schedule, kick, manual, webhook) must not race the clone and redeploy.
-	admitCtx, cancelAdmit := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	admitCtx, cancelAdmit := context.WithTimeout(ctx, syncTimeout)
 	lease, err := s.jobs.Acquire(admitCtx, req.SyncID)
 	cancelAdmit()
 	if err != nil {
@@ -1014,7 +1015,7 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 	defer lease.Release(ctx)
 	counted = true
 
-	syncCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	syncCtx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
 
 	syncRecord, err := s.GetSyncByID(syncCtx, req.EnvironmentID, req.SyncID)
@@ -1043,7 +1044,7 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 		return s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
 	}
 
-	return s.sync.Run(ctx, defaultGitSyncTimeout, syncRecord, req.Actor, result)
+	return s.sync.Run(ctx, syncTimeout, syncRecord, req.Actor, result)
 }
 
 func (s *GitOpsSyncService) performBidirectional(ctx, syncCtx context.Context, syncRecord *projectpkg.GitOpsSync, req SyncRequest, result *types.GitOpsSyncResult) (*types.GitOpsSyncResult, error) {
@@ -1251,7 +1252,7 @@ func (s *GitOpsSyncService) ReconcileDirectorySyncProjectsOnStartup(ctx context.
 }
 
 func (s *GitOpsSyncService) BrowseFiles(ctx context.Context, environmentID, id, localPath string) (*types.GitOpsBrowseResponse, error) {
-	browseCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	browseCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 	defer cancel()
 
 	syncRecord, err := s.GetSyncByID(browseCtx, environmentID, id)
@@ -1454,7 +1455,7 @@ func (s *GitOpsSyncService) SubscribeProjectFileChanges() {
 }
 
 func (s *GitOpsSyncService) PreviewBackup(ctx context.Context, environmentID, id string) (*types.GitOpsBackupPreview, error) {
-	previewCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	previewCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 	defer cancel()
 
 	syncRecord, err := s.getBackupSync(previewCtx, environmentID, id)
@@ -1465,7 +1466,7 @@ func (s *GitOpsSyncService) PreviewBackup(ctx context.Context, environmentID, id
 }
 
 func (s *GitOpsSyncService) GetBackupHistory(ctx context.Context, environmentID, id string, limit int) (*types.GitOpsBackupHistoryResponse, error) {
-	historyCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	historyCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 	defer cancel()
 
 	syncRecord, err := s.getBackupSync(historyCtx, environmentID, id)
@@ -1476,7 +1477,7 @@ func (s *GitOpsSyncService) GetBackupHistory(ctx context.Context, environmentID,
 }
 
 func (s *GitOpsSyncService) GetBackupRevision(ctx context.Context, environmentID, id, commit string) (*types.GitOpsBackupRevision, error) {
-	revisionCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	revisionCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 	defer cancel()
 
 	syncRecord, err := s.getBackupSync(revisionCtx, environmentID, id)

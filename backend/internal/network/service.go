@@ -49,7 +49,7 @@ func NewNetworkService(db *database.DB, dockerService *dockerInternal.DockerClie
 }
 
 func (s *NetworkService) GetNetworkByID(ctx context.Context, id string) (*mobyNetwork.Inspect, error) {
-	networkInspect, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
+	networkInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
 		return compat.NetworkInspectWithCompatibility(ctx, dockerClient, id, mobyClient.NetworkInspectOptions{})
 	})
 	if err != nil {
@@ -65,7 +65,7 @@ func (s *NetworkService) GetNetworkTopology(ctx context.Context) (*types.Network
 		return nil, fmt.Errorf("failed to list containers: %w", err)
 	}
 
-	networkList, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkListResult, error) {
+	networkList, err := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkListResult, error) {
 		return compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
 	})
 	if err != nil {
@@ -142,7 +142,7 @@ func (s *NetworkService) CreateNetwork(ctx context.Context, name string, options
 		return nil, common.Classify(common.ErrBadRequest, errors.New("network name is required"))
 	}
 	defer s.eventService.BeginDockerResourceSuppressionWindow("network", "", name)()
-	response, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkCreateResult, error) {
+	response, err := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkCreateResult, error) {
 		return dockerClient.NetworkCreate(ctx, name, options)
 	})
 	if err != nil {
@@ -182,13 +182,13 @@ func (s *NetworkService) CreateNetwork(ctx context.Context, name string, options
 }
 
 func (s *NetworkService) RemoveNetwork(ctx context.Context, id string, user types.Actor) error {
-	networkInfo, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
+	networkInfo, err := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
 		return compat.NetworkInspectWithCompatibility(ctx, dockerClient, id, mobyClient.NetworkInspectOptions{})
 	})
 	networkName := kit.Ternary(err == nil, networkInfo.Network.Name, id)
 
 	defer s.eventService.BeginDockerResourceSuppressionWindow("network", id, networkName)()
-	if _, networkRemoveErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkRemoveResult, error) {
+	if _, networkRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkRemoveResult, error) {
 		return dockerClient.NetworkRemove(ctx, id, mobyClient.NetworkRemoveOptions{})
 	}); networkRemoveErr != nil {
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
@@ -233,7 +233,7 @@ func (s *NetworkService) ConnectContainer(ctx context.Context, networkID string,
 		return common.Classify(common.ErrValidation, fmt.Errorf("invalid IPv6 address %s: %w", strings.TrimSpace(req.IPv6Address), ipv6Err))
 	}
 
-	if _, networkConnectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkConnectResult, error) {
+	if _, networkConnectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkConnectResult, error) {
 		return dockerClient.NetworkConnect(ctx, networkID, mobyClient.NetworkConnectOptions{
 			Container: req.ContainerID,
 			EndpointConfig: &mobyNetwork.EndpointSettings{
@@ -286,7 +286,7 @@ func (s *NetworkService) ConnectContainer(ctx context.Context, networkID string,
 }
 
 func (s *NetworkService) DisconnectContainer(ctx context.Context, networkID string, req types.NetworkContainerRequest, user types.Actor) error {
-	if _, networkDisconnectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkDisconnectResult, error) {
+	if _, networkDisconnectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkDisconnectResult, error) {
 		return dockerClient.NetworkDisconnect(ctx, networkID, mobyClient.NetworkDisconnectOptions{
 			Container: req.ContainerID,
 			Force:     req.Force,
@@ -329,7 +329,7 @@ func (s *NetworkService) DisconnectContainer(ctx context.Context, networkID stri
 }
 
 func (s *NetworkService) PruneNetworks(ctx context.Context) (*mobyNetwork.PruneReport, error) {
-	report, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkPruneResult, error) {
+	report, err := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkPruneResult, error) {
 		return dockerClient.NetworkPrune(ctx, mobyClient.NetworkPruneOptions{Filters: make(mobyClient.Filters)})
 	})
 	if err != nil {
@@ -370,7 +370,7 @@ func (s *NetworkService) ListNetworksPaginated(ctx context.Context, params pagin
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "network list worker")
 		var err error
-		networkList, err = s.dockerService.Call(groupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkListResult, error) {
+		networkList, err = s.dockerService.Call(groupCtx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkListResult, error) {
 			return compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
 		})
 		if err != nil {

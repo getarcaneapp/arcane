@@ -288,7 +288,7 @@ func applicationOptions(
 						dockerCtx, cancelDocker := context.WithTimeout(appCtx, startupTaskTimeout)
 						defer cancelDocker()
 						startup.TestDockerConnection(dockerCtx, func(ctx context.Context) error {
-							_, err := dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (struct{}, error) {
+							_, err := dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (struct{}, error) {
 								version, err := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
 								if err != nil {
 									return struct{}{}, err
@@ -301,7 +301,7 @@ func applicationOptions(
 							return err
 						})
 						startup.WarnDeprecatedImage(dockerCtx, func(ctx context.Context) (string, error) {
-							return dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+							return dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 								self, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
 								if err != nil {
 									return "", err
@@ -401,7 +401,7 @@ func initializeStartupState(p initializeStartupStateParams) error {
 			slog.WarnContext(p.AppCtx, "ARCANE_AGENT_MODE is ignored", "guidance", config.ErrDirectAgentRemoved.Error())
 		}
 		describeHost := func(ctx context.Context) (types.AgentEnrollRequest, error) {
-			result, err := p.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+			result, err := p.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 				return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 			})
 			if err != nil {
