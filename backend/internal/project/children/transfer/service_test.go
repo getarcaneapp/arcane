@@ -30,6 +30,7 @@ import (
 	volumeDomain "getarcane.dev/arcane/v3/internal/volume"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -436,6 +437,9 @@ func TestProjectTransfer(t *testing.T) {
 		},
 		BackupStore: func(context.Context) string {
 			return "arcane-backups"
+		},
+		Timeout: func() time.Duration {
+			return timeouts.DefaultProjectTransfer
 		},
 		Activities: activities,
 		Backups: backup.NewEngine(admission, nil, func(_ context.Context, requester types.BackupRequester) error {

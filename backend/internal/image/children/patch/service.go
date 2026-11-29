@@ -163,7 +163,7 @@ func (s *Service) startPatch(
 	if storeErr := s.requireContainerdImageStore(ctx); storeErr != nil {
 		return nil, nil, storeErr
 	}
-	imageInspect, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	imageInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageID)
 	})
 	if err != nil {
@@ -433,7 +433,7 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts t
 // verifyPatchedImage warns when the expected tag is missing (copa may arch-suffix
 // multi-platform tags) and otherwise re-scans it to show whether the patch worked.
 func (s *Service) verifyPatchedImage(ctx context.Context, record *ImagePatchRecord, activityID string) {
-	if patchedInspect, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	if patchedInspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, record.PatchedRef)
 	}); inspectErr != nil {
 		slog.WarnContext(ctx, "patched image tag not found after patching", "patchedRef", record.PatchedRef, "error", inspectErr)
@@ -760,7 +760,7 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 		inspectGroup.Go(func() (workerErr error) {
 			defer concurrency.RecoverToError(&workerErr, "patch target inspect worker")
 
-			inspect, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			inspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 				return dockerClient.ImageInspect(ctx, scans[i].ID)
 			})
 			localOnly[i] = inspectErr == nil && imageref.IsLocalImage(inspect.InspectResponse)
@@ -914,7 +914,7 @@ func (s *Service) Targets(ctx context.Context, envID string) ([]Target, error) {
 
 // Copa needs BuildKit's docker exporter, which dockerd only offers with the containerd image store.
 func (s *Service) requireContainerdImageStore(ctx context.Context) error {
-	info, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+	info, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {

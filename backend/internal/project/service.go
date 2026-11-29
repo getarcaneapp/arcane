@@ -690,8 +690,8 @@ func (s *ProjectService) startProject(ctx context.Context, projectID string, ser
 	if err != nil {
 		return err
 	}
-	// Callers restart uncancelled while holding the project's locks, so the load gives up with the Docker API.
-	loadCtx, cancel := context.WithTimeout(ctx, timeouts.DefaultDockerAPI)
+	// Callers restart uncancelled while holding the project's locks, so the load is bounded by the project timeout.
+	loadCtx, cancel := context.WithTimeout(ctx, s.dockerService.CallTimeout(dockerInternal.TimeoutProject))
 	model, err := s.loadComposeProjectForProject(loadCtx, proj, nil)
 	cancel()
 	if err != nil {

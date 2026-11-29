@@ -418,13 +418,13 @@ func (s *VolumeService) listBackups(ctx context.Context, volumeName string, para
 
 func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*types.Volume, error) {
 	slog.DebugContext(ctx, "volume service: get volume", "volume", name)
-	volResult, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	volResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("volume not found: %w", err)
 	}
-	usage, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
+	usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
 		return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
 	})
 	v := types.NewVolume(enrichVolumesWithUsageData([]mobyVolume.Volume{volResult.Volume}, usage.OrEmpty())[0])
@@ -463,7 +463,7 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 	}
 
 	defer s.eventService.BeginDockerResourceSuppressionWindow("volume", options.Name, options.Name)()
-	created, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
+	created, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
 		return dockerClient.VolumeCreate(ctx, options)
 	})
 	if err != nil {
@@ -480,7 +480,7 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 	}
 
 	defer s.eventService.BeginDockerResourceSuppressionWindow("volume", created.Volume.Name, created.Volume.Name)()
-	vol, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	vol, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, created.Volume.Name, mobyClient.VolumeInspectOptions{})
 	})
 	if err != nil {
@@ -531,7 +531,7 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 	if isBackupVolume(name) {
 		return common.ErrVolumeDeleteProtected
 	}
-	if inspected, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	if inspected, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
 	}); inspectErr == nil && s.isInternalVolume(types.NewVolume(inspected.Volume), isBackupVolume) {
 		return common.ErrVolumeDeleteProtected
@@ -558,7 +558,7 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 	}
 
 	defer s.eventService.BeginDockerResourceSuppressionWindow("volume", name, name)()
-	if _, volumeRemoveErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
+	if _, volumeRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
 		return dockerClient.VolumeRemove(ctx, name, mobyClient.VolumeRemoveOptions{Force: force})
 	}); volumeRemoveErr != nil {
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
@@ -656,7 +656,7 @@ func (s *VolumeService) PruneVolumes(ctx context.Context) (*types.VolumePruneRep
 
 func (s *VolumeService) GetVolumeUsage(ctx context.Context, name string) (bool, []string, error) {
 	slog.DebugContext(ctx, "volume service: get volume usage", "volume", name)
-	vol, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	vol, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
 	})
 	if err != nil {
@@ -677,7 +677,7 @@ func (s *VolumeService) GetVolumeUsage(ctx context.Context, name string) (bool, 
 // This is a slow operation as it calls Docker's DiskUsage API.
 func (s *VolumeService) GetVolumeSizes(ctx context.Context) (map[string]VolumeSizeData, error) {
 	slog.DebugContext(ctx, "volume service: get volume sizes")
-	usageVolumes, err := s.dockerService.Call(ctx, s.dockerService.VolumeUsage.Get)
+	usageVolumes, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, s.dockerService.VolumeUsage.Get)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get volume usage data: %w", err)
 	}
@@ -818,13 +818,13 @@ func (s *VolumeService) isInternalVolume(v types.Volume, isBackupVolume func(nam
 
 // ListBackupVolumeOptions returns the current non-internal volumes used by centralized backup selection.
 func (s *VolumeService) ListBackupVolumeOptions(ctx context.Context) ([]types.SystemVolumeBackupOption, error) {
-	result, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
 		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Docker volumes: %w", err)
 	}
-	inspect, inspectErr := s.dockerService.Call(ctx, selfcontainer.InspectCurrentArcaneContainer)
+	inspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, selfcontainer.InspectCurrentArcaneContainer)
 	if inspectErr != nil {
 		slog.DebugContext(ctx, "volume service: could not identify Arcane-mounted volumes for centralized backups", "error", inspectErr)
 	}
@@ -852,7 +852,7 @@ func (s *VolumeService) CheckVolumeAccess(ctx context.Context, envID, perm, volu
 	if !ok || ps.AllowsResource(perm, envID, authz.ResourceTypeVolume, volumeName) {
 		return nil
 	}
-	vol, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	vol, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, volumeName, mobyClient.VolumeInspectOptions{})
 	})
 	if err != nil {
@@ -901,7 +901,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	containerChan := make(chan containerMapResult, 1)
 
 	go func() {
-		volListBody, volumeListErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+		volListBody, volumeListErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
 			return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
 		})
 		volChan <- volumeListResult{volumes: volListBody.Items, err: volumeListErr}
@@ -944,7 +944,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	// background so this list request never waits for Docker's DiskUsage call.
 	var usageVolumes []mobyVolume.Volume
 	if params.Sort == "size" {
-		usage, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
+		usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
 			return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
 		})
 		if uv, found := usage.Get(); found && (len(uv) > 0 || len(volResult.volumes) == 0) {
@@ -1096,7 +1096,7 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
-	source, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	source, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, oldName, mobyClient.VolumeInspectOptions{})
 	})
 	if err != nil {

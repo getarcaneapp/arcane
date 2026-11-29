@@ -23,6 +23,7 @@ import (
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/semver"
 
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
@@ -75,7 +76,7 @@ func (s *VolumeService) getVolumeHelperImage(ctx context.Context) (string, error
 	slog.DebugContext(ctx, "volume service: resolve helper image")
 	toolsImage := volumes.ToolsImage(s.settingsService.GetSettingsConfig().ToolsImageRegistry.Value)
 
-	if _, imageInspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	if _, imageInspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, toolsImage)
 	}); imageInspectErr == nil {
 		slog.InfoContext(ctx, "volume service: helper image strategy selected", "strategy", "tools-local", "image", toolsImage)
@@ -199,7 +200,7 @@ func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName str
 
 	hostConfig := volumes.HostConfig(volumes.HelperHost{Image: helperImage, Binds: []string{volumeName + ":/volume"}})
 
-	resp, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config:     config,
 			HostConfig: hostConfig,
@@ -209,12 +210,12 @@ func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName str
 		return "", nil, fmt.Errorf("failed to create temp container: %w", err)
 	}
 
-	if _, containerStartErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, containerStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return dockerClient.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
 		startErr := fmt.Errorf("failed to start temp container: %w", containerStartErr)
-		if _, cleanupErr := s.dockerService.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
-			return dockerClient.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
+		if _, cleanupErr := s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			return cli.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
 		}); cleanupErr != nil && !errdefs.IsNotFound(cleanupErr) {
 			return "", nil, errors.Join(startErr, fmt.Errorf("failed to remove temp container after start failure: %w", cleanupErr))
 		}
@@ -222,7 +223,7 @@ func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName str
 	}
 
 	cleanup := func() {
-		_, _ = s.dockerService.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, _ = s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
 		})
 	}
@@ -238,7 +239,7 @@ func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName string
 		return mo.None[string](), nil
 	}
 
-	inspect, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, helper.id, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil && !errdefs.IsNotFound(err) {
@@ -246,7 +247,7 @@ func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName string
 	}
 	running := err == nil && kit.FromPtr(inspect.Container.State).Running
 	if err == nil && !running {
-		_, removeErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, removeErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, helper.id, volumes.RemoveOptions())
 		})
 		if removeErr != nil && !errdefs.IsNotFound(removeErr) {
@@ -287,7 +288,7 @@ func (s *VolumeService) CleanupHelperContainers(ctx context.Context) {
 	s.helperMu.Unlock()
 
 	for _, containerID := range helperIDs {
-		if _, containerRemoveErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		if _, containerRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, containerID, volumes.RemoveOptions())
 		}); containerRemoveErr != nil {
 			slog.WarnContext(ctx, "failed to remove helper container", "containerId", containerID, "error", containerRemoveErr.Error())
@@ -304,7 +305,7 @@ func (s *VolumeService) ReapIdleHelpers(ctx context.Context, idleTimeout time.Du
 
 	removed := 0
 	for _, containerID := range staleIDs {
-		if _, containerRemoveErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		if _, containerRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, containerID, volumes.RemoveOptions())
 		}); containerRemoveErr != nil {
 			slog.WarnContext(ctx, "failed to remove idle helper container", "containerId", containerID, "error", containerRemoveErr.Error())
@@ -348,7 +349,7 @@ func (s *VolumeService) StopHelper(ctx context.Context, volumeName string) error
 		return nil
 	}
 
-	if _, containerRemoveErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+	if _, containerRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 		return dockerClient.ContainerRemove(ctx, containerID, volumes.RemoveOptions())
 	}); containerRemoveErr != nil {
 		return fmt.Errorf("failed to remove helper container: %w", containerRemoveErr)
@@ -382,7 +383,7 @@ func (s *VolumeService) CleanupOrphanedVolumeHelpers(ctx context.Context) (int, 
 			continue
 		}
 
-		if _, containerRemoveErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		if _, containerRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, c.ID, volumes.RemoveOptions())
 		}); containerRemoveErr != nil {
 			slog.WarnContext(

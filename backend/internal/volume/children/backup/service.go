@@ -750,7 +750,7 @@ func (s *Service) backupsByID(ctx context.Context, ids []string) ([]*types.Volum
 }
 
 func (s *Service) expiredUnmanagedBackupIDs(ctx context.Context, sweep types.UnmanagedBackupSweep) ([]string, error) {
-	listed, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+	listed, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
 		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
 	})
 	if err != nil {
@@ -875,13 +875,13 @@ func (s *Service) DownloadBackup(ctx context.Context, backupID string, user *typ
 	} else {
 		archivePath = "/tmp/" + entry.ID + ".tar.gz"
 		scratchVolume := "arcane-rustic-download-" + uuid.New().String()
-		if _, volumeCreateErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
+		if _, volumeCreateErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
 			return dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{Name: scratchVolume, Labels: volumes.Labels()})
 		}); volumeCreateErr != nil {
 			return nil, 0, fmt.Errorf("failed to create download scratch volume: %w", volumeCreateErr)
 		}
 		removeScratch := func() {
-			_, _ = s.deps.Docker.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
+			_, _ = s.deps.Docker.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
 				return dockerClient.VolumeRemove(ctx, scratchVolume, mobyClient.VolumeRemoveOptions{Force: true})
 			})
 		}
@@ -920,7 +920,7 @@ func (s *Service) ExportVolumeArchive(ctx context.Context, volumeName string) (*
 		return nil, err
 	}
 	defer unlock()
-	exists, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (bool, error) {
+	exists, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (bool, error) {
 		_, found, inspectErr := backup.InspectVolume(ctx, dockerClient, volumeName)
 		return found, inspectErr
 	})

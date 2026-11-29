@@ -493,7 +493,7 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 	}
 	if scope == "image" {
 		matches = func(summary mobyContainer.Summary) bool {
-			configured, _ := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+			configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 				return imageref.ConfiguredImage(ctx, dockerClient, summary), nil
 			})
 			return wanted[summary.ImageID] || wanted[refs.NormalizeImageUpdateRef(configured)]
@@ -1002,7 +1002,7 @@ func (s *UpdaterService) scanBeforeUpdate(ctx context.Context, pulledRef string,
 	if err != nil {
 		return "", fmt.Errorf("%s%w", vulnerabilityGateScanFailedPrefix, err)
 	}
-	_, absentErr := s.deps.Docker.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	_, absentErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return cli.ImageInspect(ctx, digestRef)
 	})
 	if pullErr := s.pullForScan(ctx, digestRef, progress); pullErr != nil {
@@ -1010,7 +1010,7 @@ func (s *UpdaterService) scanBeforeUpdate(ctx context.Context, pulledRef string,
 	}
 	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Scanning "+pulledRef+" for vulnerabilities", "Scanning updated images", 30)
 	gateErr := func() error {
-		inspected, inspectErr := s.deps.Docker.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		inspected, inspectErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return cli.ImageInspect(ctx, digestRef)
 		})
 		if inspectErr != nil {
@@ -1184,7 +1184,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 		if scopedCount == 0 && !isScoped && !slices.ContainsFunc(records, imageLevel) {
 			return nil, nil
 		}
-		listed, listErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+		listed, listErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 			return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{})
 		})
 		if listErr != nil {
@@ -1192,7 +1192,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 		}
 		matched := make([]eligibleContainer, 0, len(listed.Items))
 		for _, cnt := range listed.Items {
-			configured, _ := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+			configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 				return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 			})
 			resolved, policyErr := tagpolicy.Resolve(configured, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
@@ -1302,13 +1302,13 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 	if err != nil {
 		return err
 	}
-	target, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	target, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, record.NewImageRef())
 	})
 	if err != nil {
 		return err
 	}
-	listed, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	listed, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{})
 	})
 	if err != nil {
@@ -1322,7 +1322,7 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 			continue
 		}
 		// Untagged images list by ID, so an orphaned container matches by its configured image.
-		configured, _ := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+		configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 			return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 		})
 		resolved, policyErr := tagpolicy.Resolve(configured, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
@@ -1344,7 +1344,7 @@ func (s *UpdaterService) ExcludedContainers(ctx context.Context) ([]string, erro
 	if !policy.Include {
 		return slices.Sorted(maps.Keys(policy.Listed)), nil
 	}
-	listResult, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	listResult, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 	})
 	if err != nil {
@@ -1553,7 +1553,7 @@ func (s *UpdaterService) singleContainerActivityRequest(ctx context.Context, con
 	name := func() string {
 		lookupCtx, cancelLookup := context.WithTimeout(ctx, 2*time.Second)
 		defer cancelLookup()
-		inspected, inspectErr := s.deps.Docker.Call(lookupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		inspected, inspectErr := s.deps.Docker.Call(lookupCtx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
 		})
 		if inspectErr != nil {
@@ -1789,7 +1789,7 @@ func (s *UpdaterService) CollectUsedImages(ctx context.Context) (map[string]stru
 func (s *UpdaterService) collectUsedImagesFromContainers(ctx context.Context, out map[string]struct{}) error {
 	policy := s.deps.Settings.AutoUpdatePolicy(ctx)
 	ignoreOptOuts, _ := ctx.Value(ignoreSettingsExclusionsKey{}).(bool)
-	listResult, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	listResult, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{})
 	})
 	if err != nil {
@@ -1816,7 +1816,7 @@ func (s *UpdaterService) collectUsedImagesFromContainers(ctx context.Context, ou
 		}
 
 		// The summary only names an image ID, so the image's tags and the configured reference stand in.
-		inspectResult, inspectErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		inspectResult, inspectErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, dockerClient, summary.ID, mobyClient.ContainerInspectOptions{})
 		})
 		if inspectErr != nil {
@@ -1829,7 +1829,7 @@ func (s *UpdaterService) collectUsedImagesFromContainers(ctx context.Context, ou
 		}
 		if _, inspected := inspectedImages[inspectResult.Container.Image]; !inspected {
 			inspectedImages[inspectResult.Container.Image] = struct{}{}
-			if imageInspect, imageErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			if imageInspect, imageErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 				return dockerClient.ImageInspect(ctx, inspectResult.Container.Image)
 			}); imageErr == nil {
 				for _, tag := range imageInspect.RepoTags {
@@ -1869,7 +1869,7 @@ func (s *UpdaterService) collectUsedImagesFromProjects(ctx context.Context, out 
 		return nil
 	}
 
-	composeContainers, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
+	composeContainers, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
 		dockerHost, hostErr := s.deps.Docker.DockerHost()
 		if hostErr != nil {
 			return nil, hostErr
@@ -2368,7 +2368,7 @@ func (s *UpdaterService) runningServiceImages(ctx context.Context, service compo
 		if replica.Name != service.Name || replica.ContainerID == "" || replica.Status != string(mobyContainer.StateRunning) {
 			continue
 		}
-		inspected, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		inspected, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, dockerClient, replica.ContainerID, mobyClient.ContainerInspectOptions{})
 		})
 		if err != nil {
@@ -2379,7 +2379,7 @@ func (s *UpdaterService) runningServiceImages(ctx context.Context, service compo
 		if refs.NormalizeImageUpdateRef(kit.FromPtr(inspected.Container.Config).Image) != refs.NormalizeImageUpdateRef(service.Image) {
 			continue
 		}
-		running, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		running, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, inspected.Container.Image)
 		})
 		if err != nil {

@@ -487,7 +487,7 @@ func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected c
 	}
 	slog.DebugContext(ctx, "detectCurrentImageInfo: detected container", "containerId", containerId)
 
-	inspectResult, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	inspectResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, cli, containerId, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
@@ -516,7 +516,7 @@ func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected c
 	if base.ImageID == "" {
 		return base
 	}
-	imageInspect, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	imageInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return cli.ImageInspect(ctx, base.ImageID)
 	})
 	if err != nil {
