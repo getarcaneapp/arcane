@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -41,7 +42,15 @@ type (
 		key     string
 		current string
 	}
+
+	currentMounts struct {
+		client *mobyClient.Client
+		mounts []HostMount
+	}
 )
+
+// A running container's mounts never change, so the first successful inspect per client is reused.
+var currentMountsCache atomic.Pointer[currentMounts]
 
 func NewPathMapper(containerDir, hostDir string) *PathMapper {
 	container := filepath.Clean(containerDir)
@@ -477,6 +486,9 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client
 	if dockerCli == nil {
 		return nil, nil
 	}
+	if cached := currentMountsCache.Load(); cached != nil && cached.client == dockerCli {
+		return cached.mounts, nil
+	}
 
 	inspect, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerCli)
 	if err != nil {
@@ -497,6 +509,7 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client
 	slices.SortFunc(mounts, func(a, b HostMount) int {
 		return strings.Compare(a.Destination, b.Destination)
 	})
+	currentMountsCache.Store(&currentMounts{client: dockerCli, mounts: mounts})
 	return mounts, nil
 }
 
