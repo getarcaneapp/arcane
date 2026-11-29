@@ -13,6 +13,7 @@ import (
 	"kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/types/v3"
 )
 
 func TestConfig_LoadPermissions(t *testing.T) {
@@ -283,10 +284,18 @@ func TestConfig_ValidateRequiresAgentManagerAndToken(t *testing.T) {
 	t.Setenv("ARCANE_MANAGER_API_URL", "https://manager.example.com")
 	t.Setenv("ARCANE_AGENT_TOKEN", "")
 
-	require.EqualError(t, mustLoad(t).Validate(), "ARCANE_AGENT=true requires ARCANE_MANAGER_API_URL and ARCANE_AGENT_TOKEN")
+	require.EqualError(t, mustLoad(t).Validate(), "ARCANE_AGENT=true requires ARCANE_AGENT_TOKEN, and ARCANE_MANAGER_API_URL when the token does not carry the manager URL")
 
 	t.Setenv("ARCANE_AGENT_TOKEN", "agent-token")
 	require.NoError(t, mustLoad(t).Validate())
+
+	t.Setenv("ARCANE_MANAGER_API_URL", "")
+	require.Error(t, mustLoad(t).Validate(), "a token without a manager URL still needs ARCANE_MANAGER_API_URL")
+
+	t.Setenv("ARCANE_AGENT_TOKEN", types.NewEnrollmentToken("https://manager.example.com", "secret"))
+	cfg := mustLoad(t)
+	require.NoError(t, cfg.Validate())
+	require.Equal(t, "https://manager.example.com", cfg.ManagerApiUrl)
 }
 
 func TestConfig_ListenAddr(t *testing.T) {
