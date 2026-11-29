@@ -15,6 +15,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -49,6 +50,8 @@ func setupAPIKeyServiceTestDB(t *testing.T) *database.DB {
 		&testEnvironmentRow{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&ApiKey{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},

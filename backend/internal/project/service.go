@@ -3050,6 +3050,57 @@ func (s *ProjectService) CountProjectsWithPendingUpdates(ctx context.Context, al
 	return count + s.listing.CountDiscoveredUpdates(ctx, visibleContainers, known, IconCatalogForContext(ctx))
 }
 
+// ComposeMetadataByName resolves compose project names the way GetProjectByComposeName does, with one query for all names.
+// Names without a tracked project are omitted.
+func (s *ProjectService) ComposeMetadataByName(ctx context.Context, names []string) map[string]projects.ArcaneComposeMetadata {
+	result := make(map[string]projects.ArcaneComposeMetadata, len(names))
+	if len(names) == 0 {
+		return result
+	}
+	var all []Project
+	if err := s.db.WithContext(ctx).Order("id").Find(&all).Error; err != nil {
+		slog.WarnContext(ctx, "failed to load projects for compose metadata", "error", err)
+		return result
+	}
+	byName := make(map[string]int, len(all))
+	byNormalized := make(map[string]int, len(all))
+	for i := range all {
+		if _, ok := byName[all[i].Name]; !ok {
+			byName[all[i].Name] = i
+		}
+		if normalized := projects.NormalizeProjectName(all[i].Name); normalized != "" {
+			if _, ok := byNormalized[normalized]; !ok {
+				byNormalized[normalized] = i
+			}
+		}
+	}
+	matched := make(map[string]int, len(names))
+	for _, name := range names {
+		normalized := projects.NormalizeProjectName(name)
+		switch i, ok := byName[name]; {
+		case name == "":
+		case ok:
+			matched[name] = i
+		default:
+			if i, ok = byName[normalized]; !ok {
+				i, ok = byNormalized[normalized]
+			}
+			if ok {
+				matched[name] = i
+			}
+		}
+	}
+	matchedProjects := make([]Project, 0, len(matched))
+	for _, i := range matched {
+		matchedProjects = append(matchedProjects, all[i])
+	}
+	env := s.newProjectMetadataEnv(ctx, matchedProjects)
+	for name, i := range matched {
+		result[name] = s.ProjectMetadata(ctx, all[i], env)
+	}
+	return result
+}
+
 // ProjectMetadata is cached until a merged compose or env file changes; a nil env resolves inputs here.
 func (s *ProjectService) ProjectMetadata(ctx context.Context, p Project, env *projectMetadataEnv) projects.ArcaneComposeMetadata {
 	empty := projects.ArcaneComposeMetadata{ServiceIconSets: map[string]projects.IconSet{}}
