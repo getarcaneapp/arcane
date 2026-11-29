@@ -429,12 +429,11 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 	})
 	v := types.NewVolume(enrichVolumesWithUsageData([]mobyVolume.Volume{volResult.Volume}, usage.OrEmpty())[0])
 
-	containerIDs, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]string, error) {
-		return docker.GetContainersUsingVolume(ctx, dockerClient, name)
-	})
+	containers, err := s.dockerService.ListContainers(ctx, false)
 	if err != nil {
 		slog.WarnContext(ctx, "failed to get containers using volume", "volume", name, "error", err.Error())
 	} else {
+		containerIDs := docker.FilterContainersUsingVolume(containers, name)
 		v.Containers = containerIDs
 		if len(containerIDs) > 0 {
 			v.InUse = true
@@ -664,12 +663,11 @@ func (s *VolumeService) GetVolumeUsage(ctx context.Context, name string) (bool, 
 		return false, nil, fmt.Errorf("volume not found: %w", err)
 	}
 
-	containerIDs, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]string, error) {
-		return docker.GetContainersUsingVolume(ctx, dockerClient, vol.Volume.Name)
-	})
+	containers, err := s.dockerService.ListContainers(ctx, false)
 	if err != nil {
 		return false, nil, fmt.Errorf("failed to get containers using volume: %w", err)
 	}
+	containerIDs := docker.FilterContainersUsingVolume(containers, vol.Volume.Name)
 
 	inUse := len(containerIDs) > 0
 	return inUse, containerIDs, nil
@@ -854,7 +852,9 @@ func (s *VolumeService) CheckVolumeAccess(ctx context.Context, envID, perm, volu
 	if !ok || ps.AllowsResource(perm, envID, authz.ResourceTypeVolume, volumeName) {
 		return nil
 	}
-	vol, err := s.GetVolumeByName(ctx, volumeName)
+	vol, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+		return dockerClient.VolumeInspect(ctx, volumeName, mobyClient.VolumeInspectOptions{})
+	})
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
@@ -862,9 +862,9 @@ func (s *VolumeService) CheckVolumeAccess(ctx context.Context, envID, perm, volu
 		EnvID:        envID,
 		Permission:   perm,
 		ResourceType: authz.ResourceTypeVolume,
-		ResourceID:   vol.Name,
-		ResourceName: vol.Name,
-		Labels:       vol.Labels,
+		ResourceID:   vol.Volume.Name,
+		ResourceName: vol.Volume.Name,
+		Labels:       vol.Volume.Labels,
 	})
 }
 
