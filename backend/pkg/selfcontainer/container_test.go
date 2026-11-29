@@ -1,12 +1,14 @@
 package selfcontainer
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -137,4 +139,65 @@ func newTestDockerClient(t *testing.T, handler http.HandlerFunc) *mobyClient.Cli
 	t.Cleanup(func() { _ = dockerClient.Close() })
 
 	return dockerClient
+}
+
+func TestHelperSecurityOpt(t *testing.T) {
+	t.Run("appends label=disable when daemon reports selinux and host config has no label opt", func(t *testing.T) {
+		base := []string{"no-new-privileges:true"}
+		cfg := &mobyContainer.HostConfig{SecurityOpt: base}
+		queried := false
+
+		got := HelperSecurityOpt(t.Context(), cfg, func(context.Context) (mobyClient.SystemInfoResult, error) {
+			queried = true
+			var res mobyClient.SystemInfoResult
+			res.Info.SecurityOptions = []string{"name=apparmor", "name=selinux"}
+			return res, nil
+		})
+
+		assert.True(t, queried)
+		assert.Equal(t, []string{"no-new-privileges:true", "label=disable"}, got)
+		assert.Equal(t, []string{"no-new-privileges:true"}, base)
+	})
+
+	t.Run("skips daemon query when privileged", func(t *testing.T) {
+		cfg := &mobyContainer.HostConfig{Privileged: true, SecurityOpt: []string{"seccomp=unconfined"}}
+		queried := false
+
+		got := HelperSecurityOpt(t.Context(), cfg, func(context.Context) (mobyClient.SystemInfoResult, error) {
+			queried = true
+			return mobyClient.SystemInfoResult{}, nil
+		})
+
+		assert.False(t, queried)
+		assert.Equal(t, []string{"seccomp=unconfined"}, got)
+	})
+
+	t.Run("skips daemon query when label option already configured", func(t *testing.T) {
+		cfg := &mobyContainer.HostConfig{SecurityOpt: []string{" label=type:spc_t"}}
+		queried := false
+
+		got := HelperSecurityOpt(t.Context(), cfg, func(context.Context) (mobyClient.SystemInfoResult, error) {
+			queried = true
+			return mobyClient.SystemInfoResult{}, nil
+		})
+
+		assert.False(t, queried)
+		assert.Equal(t, []string{" label=type:spc_t"}, got)
+	})
+
+	t.Run("preserves existing opts when daemon does not use selinux or query fails", func(t *testing.T) {
+		cfg := &mobyContainer.HostConfig{SecurityOpt: []string{"seccomp=unconfined"}}
+
+		gotAppArmor := HelperSecurityOpt(t.Context(), cfg, func(context.Context) (mobyClient.SystemInfoResult, error) {
+			var res mobyClient.SystemInfoResult
+			res.Info.SecurityOptions = []string{"name=apparmor"}
+			return res, nil
+		})
+		assert.Equal(t, []string{"seccomp=unconfined"}, gotAppArmor)
+
+		gotErr := HelperSecurityOpt(t.Context(), cfg, func(context.Context) (mobyClient.SystemInfoResult, error) {
+			return mobyClient.SystemInfoResult{}, errors.New("daemon unavailable")
+		})
+		assert.Equal(t, []string{"seccomp=unconfined"}, gotErr)
+	})
 }

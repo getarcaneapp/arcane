@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/libtnb/sqlite"
+	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -317,4 +321,53 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 	})
 	agentService.backUpRemoteEnvironments(t.Context(), run, "", types.SystemVolumeSelectionAll, nil)
 	require.Empty(t, agentTransport.calls)
+}
+
+func TestRecoveryHelperHostConfigSELinux(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/info") {
+			_, _ = w.Write([]byte(`{"SecurityOptions":["name=apparmor","name=selinux"]}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
+		mobyClient.WithAPIVersion("1.41"),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = dockerClient.Close() })
+
+	service := NewService(Dependencies{
+		Docker: newSettingsDockerService(t, dockerClient),
+	})
+
+	current := &mobyContainer.InspectResponse{
+		HostConfig: &mobyContainer.HostConfig{
+			SecurityOpt: []string{"no-new-privileges:true"},
+		},
+	}
+	hostConfig := service.recoveryHelperHostConfig(t.Context(), current, "bridge", nil)
+	require.Equal(t, []string{"no-new-privileges:true", "label=disable"}, hostConfig.SecurityOpt)
+	require.False(t, hostConfig.Privileged)
+	require.True(t, hostConfig.AutoRemove)
+
+	labeled := &mobyContainer.InspectResponse{
+		HostConfig: &mobyContainer.HostConfig{
+			SecurityOpt: []string{"label=type:container_runtime_t"},
+		},
+	}
+	require.Equal(t, []string{"label=type:container_runtime_t"}, service.recoveryHelperHostConfig(t.Context(), labeled, "bridge", nil).SecurityOpt)
+
+	privileged := &mobyContainer.InspectResponse{
+		HostConfig: &mobyContainer.HostConfig{
+			Privileged: true,
+		},
+	}
+	privilegedCfg := service.recoveryHelperHostConfig(t.Context(), privileged, "bridge", nil)
+	require.True(t, privilegedCfg.Privileged)
+	require.Empty(t, privilegedCfg.SecurityOpt)
 }

@@ -500,19 +500,11 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	}
 
 	// Inherit the security context (SELinux label, privileged) that lets Arcane reach the socket on hardened hosts.
-	securityOpt := slices.Clone(kit.FromPtr(prepared.current.HostConfig).SecurityOpt)
-	// On SELinux-enforcing hosts the socket is container_var_run_t, so without a label opt the upgrader exits with EACCES.
-	if !kit.FromPtr(prepared.current.HostConfig).Privileged &&
-		!slices.ContainsFunc(securityOpt, func(opt string) bool { return strings.HasPrefix(strings.TrimSpace(opt), "label") }) {
-		infoResult, infoErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+	securityOpt := selfcontainer.HelperSecurityOpt(ctx, prepared.current.HostConfig, func(ctx context.Context) (mobyClient.SystemInfoResult, error) {
+		return s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 			return cli.Info(ctx, mobyClient.InfoOptions{})
 		})
-		if infoErr != nil {
-			slog.DebugContext(ctx, "Failed to query daemon info for SELinux detection", "error", infoErr)
-		} else if slices.Contains(infoResult.Info.SecurityOptions, "name=selinux") {
-			securityOpt = append(securityOpt, "label=disable")
-		}
-	}
+	})
 
 	upgraderName := fmt.Sprintf("%s-upgrader-%d", prepared.containerName, time.Now().Unix())
 	resp, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
