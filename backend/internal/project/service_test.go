@@ -338,7 +338,7 @@ func TestProjectService_RefreshProjectImageRefs_PersistsBuildMetadata(t *testing
 		KVService:                kv.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
-	svc.refreshProjectImageRefs(ctx, proj)
+	svc.refreshProjectImageRefs(ctx, proj, nil)
 
 	var saved Project
 	require.NoError(t, db.First(&saved, "id = ?", proj.ID).Error)
@@ -469,6 +469,42 @@ func TestProjectService_DestroyProject_RemovesFilesWhenRequested(t *testing.T) {
 
 	_, statErr := os.Stat(projectPath)
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupProjectDestroyTestService(t)
+	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
+
+	require.NoError(t, os.WriteFile(filepath.Join(projectsDir, "compose.yaml"), []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o644))
+	siblingDir := filepath.Join(projectsDir, "other-project")
+	require.NoError(t, os.MkdirAll(siblingDir, 0o755))
+	siblingFile := filepath.Join(siblingDir, "keep.txt")
+	require.NoError(t, os.WriteFile(siblingFile, []byte("do not wipe\n"), 0o644))
+
+	project := &Project{
+		ID:      "project-destroy-root",
+		Name:    "projects-root",
+		DirName: new("projects-root"),
+		Path:    projectsDir,
+		Status:  ProjectStatusRunning,
+	}
+	require.NoError(t, db.Create(project).Error)
+
+	err := svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{
+		RemoveFiles:   true,
+		RemoveVolumes: true,
+	}, types.Actor{})
+	require.ErrorIs(t, err, common.ErrValidation)
+	assert.Contains(t, err.Error(), "is the projects directory")
+	assert.NotContains(t, err.Error(), "restore")
+
+	assert.DirExists(t, projectsDir)
+	assert.FileExists(t, siblingFile)
+
+	var stored Project
+	require.NoError(t, db.First(&stored, "id = ?", project.ID).Error)
+	assert.Equal(t, ProjectStatusRunning, stored.Status)
 }
 
 func TestProjectService_DestroyProject_DeletesImageUpdates(t *testing.T) {
@@ -6595,7 +6631,10 @@ func TestProjectService_GetProjectDetails_UsesGitOpsCustomComposeFilename(t *tes
 		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
-	composeFromContent, envFromContent, _, err := svc.projectContent(ctx, syncProjectID)
+	syncProject, err := svc.GetProjectFromDatabaseByID(ctx, syncProjectID)
+	require.NoError(t, err)
+	syncComposePath, syncComposeErr := svc.identifyProjectComposeFile(ctx, syncProject, svc.newProjectMetadataEnv(ctx, nil))
+	composeFromContent, envFromContent, _, err := projectContent(ctx, syncProject.Path, syncComposePath, syncComposeErr)
 	require.NoError(t, err)
 	assert.Equal(t, composeContent, composeFromContent)
 	assert.Equal(t, "TZ=UTC\n", envFromContent)
@@ -10987,19 +11026,19 @@ func TestProjectService_MultipleProjectsDirectories_SyncKeepsUnavailableRootReco
 
 func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 	extra, disabled, outside := t.TempDir(), t.TempDir(), t.TempDir()
-	svc, db, primary := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{
+	svc, db, _ := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{
 		{Path: extra, Enabled: true},
 		{Path: disabled, Enabled: false},
 	})
 
 	tests := []struct {
-		name     string
-		path     string
-		wantPath string
+		wantErr error
+		name    string
+		path    string
 	}{
-		{name: "extra root", path: filepath.Join(extra, "nested", "app"), wantPath: filepath.Join(extra, "nested", "app")},
-		{name: "disabled root", path: filepath.Join(disabled, "app"), wantPath: filepath.Join(disabled, "app")},
-		{name: "outside every root", path: filepath.Join(outside, "app"), wantPath: filepath.Join(primary, "app")},
+		{name: "extra root", path: filepath.Join(extra, "nested", "app")},
+		{name: "disabled root", path: filepath.Join(disabled, "app")},
+		{name: "outside every root", path: filepath.Join(outside, "app"), wantErr: common.ErrValidation},
 	}
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -11017,12 +11056,18 @@ func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 				Status:    ProjectStatusStopped,
 			}).Error)
 
-			require.NoError(t, svc.EnsureProjectPathUnderRoot(t.Context(), proj, true))
-			assert.Equal(t, tt.wantPath, proj.Path)
+			err := svc.EnsureProjectPathUnderRoot(t.Context(), proj)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorContains(t, err, "project is outside the configured projects directories")
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.path, proj.Path)
 
 			var stored Project
 			require.NoError(t, db.First(&stored, "id = ?", proj.ID).Error)
-			assert.Equal(t, tt.wantPath, stored.Path)
+			assert.Equal(t, tt.path, stored.Path)
 		})
 	}
 }

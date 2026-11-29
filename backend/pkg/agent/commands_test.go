@@ -113,6 +113,9 @@ func TestResolveCommandName(t *testing.T) {
 		{name: "container auto-update", method: "PUT", path: "/api/agents/0/containers/abc/autoupdate", command: "container.auto_update.set", shouldHit: true},
 		{name: "project update services", method: "POST", path: "/api/agents/0/projects/p1?action=updateservices&services=web", command: "project.action", shouldHit: true},
 		{name: "swarm services list", method: "GET", path: "/api/agents/0/swarm/services", command: "swarm.service.list", shouldHit: true},
+		{name: "global project backup options", method: "GET", path: "/api/backups/projects/options", command: "project.backup.global.options", shouldHit: true},
+		{name: "global project backup config update", method: "PUT", path: "/api/backups/projects/config", command: "project.backup.global.config.update", shouldHit: true},
+		{name: "global project backup run", method: "POST", path: "/api/backups/projects/run", command: "project.backup.global.run", shouldHit: true},
 		{name: "unknown", method: "PATCH", path: "/api/agents/0/containers", shouldHit: false},
 	}
 

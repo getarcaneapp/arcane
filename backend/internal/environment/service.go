@@ -1635,8 +1635,9 @@ func (s *EnvironmentService) ListEnrollmentTokens(ctx context.Context) ([]types.
 
 func (s *EnvironmentService) CreateEnrollmentToken(ctx context.Context, p CreateEnrollmentTokenParams) (*types.EnrollmentTokenCreated, error) {
 	created, err := s.enrollment.Create(ctx, enrollment.CreateParams{
-		MaxUses: p.Request.MaxUses,
-		Name:    p.Request.Name,
+		MaxUses:    p.Request.MaxUses,
+		Name:       p.Request.Name,
+		ManagerURL: s.config.AppUrl,
 	})
 	if err != nil {
 		return nil, err
@@ -1717,6 +1718,7 @@ func (s *EnvironmentService) MintDeploymentSnippets(ctx context.Context, envID s
 		EnvironmentID: &env.ID,
 		MaxUses:       new(1),
 		Name:          env.Name,
+		ManagerURL:    s.config.AppUrl,
 	})
 	if err != nil {
 		return nil, err

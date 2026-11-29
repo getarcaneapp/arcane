@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,10 @@ import (
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 )
 
 type (
@@ -154,7 +159,7 @@ func TestTunnelRegistry_RegisterSessionReplacesSameAgentInstance(t *testing.T) {
 	})
 	result, err = r.RegisterSession(t.Context(), tunnel2)
 	require.NoError(t, err)
-	assert.Equal(t, RegisterResult{Accepted: true, DrainPrevious: true}, result)
+	assert.Equal(t, RegisterResult{Accepted: true}, result)
 	assert.True(t, tunnel1.Conn.IsClosed())
 
 	got, ok := r.Get(envID).Get()
@@ -318,6 +323,111 @@ func TestTunnelRegistry_RecordsStaleCleanupDisconnect(t *testing.T) {
 	assert.Equal(t, 1, history.Sessions)
 	assert.Equal(t, "agent tunnel heartbeat expired", history.LastDisconnectReason)
 	assert.False(t, history.LastDisconnectAt.IsZero())
+}
+
+func TestAgentTunnelDisconnectReason(t *testing.T) {
+	t.Run("preserves first disconnect reason", func(t *testing.T) {
+		conn := createTestConn(t)
+		defer func() { _ = conn.CloseNow() }()
+		tunnel := newWebSocketAgentTunnel("env-first-reason", conn)
+
+		require.NoError(t, tunnel.CloseWithReason("agent tunnel liveness ping failed"))
+		_ = tunnel.CloseWithReason("replaced by newer agent tunnel session")
+
+		assert.Equal(t, "agent tunnel liveness ping failed", tunnel.MetadataSnapshot().DisconnectReason)
+	})
+
+	t.Run("records connection lost when mux session drops", func(t *testing.T) {
+		agentConnCh := make(chan *websocket.Conn, 1)
+		agent := &TunnelClient{streamWindowMiB: testStreamWindowMiB, handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			agentConnCh <- conn
+			_ = agent.serveMuxSession(r.Context(), NewWebSocketTunnelConn(conn).muxConn(r.Context()), testStreamWindowMiB(), false)
+		}))
+		defer server.Close()
+
+		url := "ws" + strings.TrimPrefix(server.URL, "http")
+		conn, _, err := websocket.Dial(t.Context(), url, nil)
+		require.NoError(t, err)
+
+		tunnel := newWebSocketAgentTunnel("env-drop", conn)
+		defer func() { _ = tunnel.CloseWithReason("") }()
+		go func() {
+			_ = (&TunnelServer{registry: NewTunnelRegistry(), streamWindowMiB: testStreamWindowMiB}).serveMuxTunnel(t.Context(), tunnel, tunnel.Conn.muxConn(t.Context()))
+		}()
+
+		select {
+		case <-tunnel.mux.ready:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for mux session to start")
+		}
+
+		agentConn := <-agentConnCh
+		require.NoError(t, agentConn.CloseNow())
+
+		select {
+		case <-tunnel.done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for tunnel to close after session drop")
+		}
+
+		assert.Equal(t, "connection to agent lost", tunnel.MetadataSnapshot().DisconnectReason)
+	})
+
+	t.Run("records connection lost when grpc stream is canceled", func(t *testing.T) {
+		tunnels := NewTunnelRegistry()
+		envID := "env-grpc-cancel"
+
+		lis, grpcServer := startTestGRPCTunnelServer(tunnels, envID)
+		go func() {
+			_ = grpcServer.Serve(lis)
+		}()
+		defer grpcServer.GracefulStop()
+
+		conn, err := grpc.NewClient("passthrough:///bufnet",
+			grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+				return lis.Dial()
+			}),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		)
+		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
+
+		streamCtx, cancelStream := context.WithCancel(testGRPCOutgoingContext(t.Context(), "valid-token"))
+		defer cancelStream()
+
+		client := tunnelpb.NewTunnelServiceClient(conn)
+		stream, err := client.Connect(streamCtx)
+		require.NoError(t, err)
+
+		err = stream.Send(tunnelpb.AgentMessage_builder{
+			Register: tunnelpb.RegisterRequest_builder{
+				Capabilities: []string{tunnelCapabilityMux, TunnelCapabilityForwardedPermissions},
+			}.Build(),
+		}.Build())
+		require.NoError(t, err)
+
+		registerResp, err := stream.Recv()
+		require.NoError(t, err)
+		require.True(t, registerResp.GetRegisterResponse().GetAccepted())
+
+		cancelStream()
+
+		require.Eventually(t, func() bool {
+			history, ok := tunnels.History(envID).Get()
+			return ok && !history.LastDisconnectAt.IsZero()
+		}, 2*time.Second, 10*time.Millisecond)
+
+		history, ok := tunnels.History(envID).Get()
+		require.True(t, ok)
+		assert.Equal(t, "connection to agent lost", history.LastDisconnectReason)
+	})
 }
 
 func BenchmarkWaitForActive(b *testing.B) {

@@ -70,7 +70,7 @@ func TestGRPCAgentTunnelConn_ReceiveSkipsUnknownPayload(t *testing.T) {
 	stream := &scriptedAgentStream{ctx: t.Context(), msgs: []*tunnelpb.ManagerMessage{
 		{},
 		tunnelpb.ManagerMessage_builder{
-			RegisterResponse: tunnelpb.RegisterResponse_builder{Id: "reg-2"}.Build(),
+			RegisterResponse: tunnelpb.RegisterResponse_builder{SessionId: "reg-2"}.Build(),
 		}.Build(),
 	}}
 	conn := NewGRPCAgentTunnelConn(stream, func() {})
@@ -78,7 +78,7 @@ func TestGRPCAgentTunnelConn_ReceiveSkipsUnknownPayload(t *testing.T) {
 	msg, err := conn.Receive()
 	require.NoError(t, err)
 	assert.Equal(t, MessageTypeRegisterResponse, msg.Type)
-	assert.Equal(t, "reg-2", msg.ID)
+	assert.Equal(t, "reg-2", msg.SessionID)
 }
 
 func (s *scriptedAgentStream) Send(*tunnelpb.AgentMessage) error { return nil }

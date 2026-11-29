@@ -20,6 +20,7 @@ import (
 
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -49,11 +50,12 @@ type (
 		DefaultAdminUsername string `env:"ARCANE_DEFAULT_ADMIN_USERNAME" default:"arcane"`
 		DefaultAdminPassword string `env:"ARCANE_DEFAULT_ADMIN_PASSWORD" default:"" options:"file"`
 
-		PUID                string `env:"PUID" default:""`
-		PGID                string `env:"PGID" default:""`
-		DockerConfig        string `env:"DOCKER_CONFIG" default:""`
-		LogLevel            string `env:"ARCANE_LOG_LEVEL" default:"info" options:"toLower"`
-		AgentToken          string `env:"ARCANE_AGENT_TOKEN" default:"" options:"file"`
+		PUID         string `env:"PUID" default:""`
+		PGID         string `env:"PGID" default:""`
+		DockerConfig string `env:"DOCKER_CONFIG" default:""`
+		LogLevel     string `env:"ARCANE_LOG_LEVEL" default:"info" options:"toLower"`
+		AgentToken   string `env:"ARCANE_AGENT_TOKEN" default:"" options:"file"`
+		// ARCANE_MANAGER_API_URL is deprecated: enrollment tokens carry the manager URL. It remains as an override.
 		ManagerApiUrl       string `env:"ARCANE_MANAGER_API_URL" default:""`
 		AgentTransport      string `env:"ARCANE_AGENT_TRANSPORT" default:"auto" options:"toLower"`
 		AgentMTLSMode       string `env:"ARCANE_AGENT_MTLS_MODE" default:"disabled" options:"toLower"`
@@ -106,6 +108,12 @@ func Load() (*Config, error) {
 	}
 	applyOptions(cfg)
 	applyProxyDefaults(cfg)
+	// Enrollment tokens minted by a manager with ARCANE_APP_URL set carry the manager URL.
+	if cfg.AgentEnabled && cfg.AgentToken != "" && types.EnrollmentTokenManagerURL(cfg.AgentToken) == "" {
+		slog.WarnContext(context.Background(), //nolint:forbidigo // Configuration loads before any request context exists.
+			"ARCANE_AGENT_TOKEN does not carry the manager URL; this token format and ARCANE_MANAGER_API_URL are deprecated, set ARCANE_APP_URL on the manager and deploy the agent with a new enrollment token")
+	}
+	cfg.ManagerApiUrl = cmp.Or(cfg.ManagerApiUrl, types.EnrollmentTokenManagerURL(cfg.AgentToken))
 
 	key := strings.TrimSpace(cfg.EncryptionKey)
 	if cfg.Environment.IsProdEnvironment() && !cfg.AgentEnabled && key != "" &&
@@ -315,7 +323,7 @@ func (c *Config) Validate() error {
 		return ErrDirectAgentRemoved
 	}
 	if c.AgentEnabled && (c.ManagerApiUrl == "" || c.AgentToken == "") {
-		return errors.New("ARCANE_AGENT=true requires ARCANE_MANAGER_API_URL and ARCANE_AGENT_TOKEN")
+		return errors.New("ARCANE_AGENT=true requires ARCANE_AGENT_TOKEN, and ARCANE_MANAGER_API_URL when the token does not carry the manager URL")
 	}
 	if !slices.Contains([]string{agent.TransportAuto, agent.TransportGRPC, agent.TransportWebSocket}, c.AgentTransport) {
 		return fmt.Errorf("unsupported ARCANE_AGENT_TRANSPORT %q: use auto, grpc, or websocket", c.AgentTransport)
