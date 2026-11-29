@@ -141,7 +141,6 @@ type (
 		Step           string
 		StartMessage   string
 		WriterStep     string
-		FailureMessage string
 		SuccessMessage string
 	}
 
@@ -153,7 +152,6 @@ type (
 		Step            string
 		StartMessage    string
 		WriterStep      string
-		FailureMessage  string
 		SuccessComplete string
 		SuccessMessage  string
 		Queue           bool
@@ -372,7 +370,7 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 			opCtx := context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, writer)
 			if err := cfg.Action(opCtx, writer); err != nil {
 				activitylib.FlushWriter(writer)
-				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.FailureMessage, err)
+				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", err)
 				activitylib.WriteErrorLine(rawWriter, err)
 				return
 			}
@@ -400,7 +398,6 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			Step:           "Starting deployment",
 			StartMessage:   "Project deployment started",
 			WriterStep:     "Deploying project",
-			FailureMessage: "Project deployment failed",
 			SuccessMessage: "Project deployment completed",
 			Action: func(opCtx context.Context, _ io.Writer) error {
 				return h.projectService.DeployProject(opCtx, input.ProjectID, *user, input.Body)
@@ -411,7 +408,6 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			Step:           "Starting redeploy",
 			StartMessage:   "Project redeploy started",
 			WriterStep:     "Redeploying project",
-			FailureMessage: "Project redeploy failed",
 			SuccessMessage: "Project redeploy completed",
 			Action: func(opCtx context.Context, _ io.Writer) error {
 				return h.projectService.RedeployProject(opCtx, input.ProjectID, *user, input.Body)
@@ -422,7 +418,6 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			Step:           "Pulling project images",
 			StartMessage:   "Project image pull started",
 			WriterStep:     "Pulling project images",
-			FailureMessage: "Project image pull failed",
 			SuccessMessage: "Project image pull completed",
 			Action: func(opCtx context.Context, writer io.Writer) error {
 				return h.projectService.PullProjectImages(opCtx, input.ProjectID, writer, *user, nil)
@@ -448,7 +443,6 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 			Step:            "Stopping project",
 			StartMessage:    "Project stop requested",
 			WriterStep:      "Stopping project",
-			FailureMessage:  "Project stopped",
 			SuccessComplete: "Project stopped",
 			SuccessMessage:  "Project brought down successfully",
 			Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
@@ -466,7 +460,6 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 			Step:            "Restarting project",
 			StartMessage:    "Project restart requested",
 			WriterStep:      "Restarting project",
-			FailureMessage:  "Project restarted",
 			SuccessComplete: "Project restarted",
 			SuccessMessage:  "Project restarted successfully",
 			Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
@@ -484,7 +477,6 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 			Step:            "Updating project services",
 			StartMessage:    "Project services update requested",
 			WriterStep:      "Updating project services",
-			FailureMessage:  "Project services update failed",
 			SuccessComplete: "Project services updated",
 			SuccessMessage:  "Project services updated successfully",
 			Queue:           true,
@@ -805,7 +797,6 @@ func (h *ProjectHandler) DestroyProject(ctx context.Context, input *DestroyProje
 		Step:            "Destroying project",
 		StartMessage:    "Project destroy requested",
 		WriterStep:      "Destroying project",
-		FailureMessage:  "Project destroyed",
 		SuccessComplete: "Project destroyed",
 		SuccessMessage:  "Project destroyed successfully",
 		Metadata: database.JSON{
@@ -969,7 +960,7 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 	})
 	if actionErr := cfg.Action(context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
 		activitylib.FlushWriter(activityWriter)
-		activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.FailureMessage, actionErr)
+		activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", actionErr)
 		return nil, cfg.Error(actionErr)
 	}
 	activitylib.FlushWriter(activityWriter)
@@ -1037,7 +1028,6 @@ func (h *ProjectHandler) BuildProjectImages(ctx context.Context, input *BuildPro
 		Step:           "Building project images",
 		StartMessage:   "Project image build started",
 		WriterStep:     "Building project images",
-		FailureMessage: "Project image build failed",
 		SuccessMessage: "Project image build completed",
 		Metadata:       database.JSON{"projectID": input.ProjectID, "services": options.Services},
 		Action: func(opCtx context.Context, writer io.Writer) error {
@@ -1058,7 +1048,6 @@ func (h *ProjectHandler) RunProjectJob(ctx context.Context, input *RunProjectJob
 		Step:           "Running project job",
 		StartMessage:   "Project job run started",
 		WriterStep:     "Running job " + input.JobName,
-		FailureMessage: "Project job run failed",
 		SuccessMessage: "Project job run completed",
 		Metadata:       database.JSON{"projectID": input.ProjectID, "job": input.JobName},
 		Action: func(opCtx context.Context, _ io.Writer) error {
