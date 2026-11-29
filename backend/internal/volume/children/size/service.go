@@ -2,7 +2,6 @@
 package size
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -16,8 +15,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/containerd/errdefs"
 	mobyClient "github.com/moby/moby/client"
 
+	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/docker"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -31,6 +32,7 @@ type (
 		Docker        *dockerInternal.DockerClientService
 		AcquireHelper func(ctx context.Context, volumeName string) (string, func(), error)
 		RequireACFS   func(ctx context.Context, volumeName, containerID string) (bool, error)
+		StreamACFS    func(ctx context.Context, containerID, command string, args []string, decode func(io.Reader) (bool, error)) (string, error, error)
 	}
 
 	// Service keeps the last measured size of every volume until a newer measurement replaces it.
@@ -38,20 +40,15 @@ type (
 		deps      Dependencies
 		entries   map[string]types.VolumeSize
 		measuring map[string]struct{}
+		running   *scanRun
 		scannedAt time.Time
 		mu        sync.Mutex
-		scanning  bool
 	}
 
-	walkRecord struct {
-		Entry *struct {
-			Size        int64  `json:"size"`
-			Device      uint64 `json:"device"`
-			Inode       uint64 `json:"inode"`
-			IsDirectory bool   `json:"isDirectory"`
-		} `json:"entry"`
-		End       bool `json:"end"`
-		Truncated bool `json:"truncated"`
+	scanRun struct {
+		done  chan struct{}
+		usage map[string]types.VolumeSize
+		err   error
 	}
 
 	inodeKey struct {
@@ -79,19 +76,16 @@ func NewService(deps Dependencies) *Service {
 
 // List returns cached sizes immediately and starts a daemon scan in the background once the TTL has passed.
 func (s *Service) List(ctx context.Context) []types.VolumeSize {
-	if s.claimScan() {
-		names, err := s.volumeNames(ctx)
-		if err != nil {
-			slog.WarnContext(ctx, "could not list volumes before size scan", "error", err)
-		}
-		s.mu.Lock()
-		for _, name := range names {
-			if _, known := s.entries[name]; !known {
-				s.entries[name] = newEntry(name)
-			}
-		}
-		s.mu.Unlock()
-		go s.scan()
+	s.mu.Lock()
+	var run *scanRun
+	claimed := false
+	if time.Since(s.scannedAt) >= cacheTTL {
+		run, claimed = s.claimScanLocked()
+	}
+	s.mu.Unlock()
+	if claimed {
+		listed := s.volumeNames(ctx)
+		go s.scan(run, listed)
 	}
 
 	s.mu.Lock()
@@ -104,7 +98,17 @@ func (s *Service) List(ctx context.Context) []types.VolumeSize {
 }
 
 // Refresh starts measuring one volume in the background and returns its cached size.
-func (s *Service) Refresh(name string) types.VolumeSize {
+func (s *Service) Refresh(ctx context.Context, name string) (types.VolumeSize, error) {
+	inspected, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
+	})
+	if err == nil && inspected.Volume.Name != name {
+		err = fmt.Errorf("volume %s: %w", name, errdefs.ErrNotFound)
+	}
+	if err != nil {
+		return types.VolumeSize{}, common.ClassifyDockerError(fmt.Errorf("failed to inspect volume: %w", err))
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, known := s.entries[name]; !known {
@@ -114,7 +118,7 @@ func (s *Service) Refresh(name string) types.VolumeSize {
 		s.measuring[name] = struct{}{}
 		go s.measure(name)
 	}
-	return s.viewLocked(name)
+	return s.viewLocked(name), nil
 }
 
 // Forget drops cached sizes of removed volumes.
@@ -144,38 +148,45 @@ func newEntry(name string) types.VolumeSize {
 func (s *Service) viewLocked(name string) types.VolumeSize {
 	entry := s.entries[name]
 	_, measuring := s.measuring[name]
-	entry.Refreshing = s.scanning || measuring
+	entry.Refreshing = s.running != nil || measuring
 	return entry
 }
 
-func (s *Service) claimScan() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.scanning || time.Since(s.scannedAt) < cacheTTL {
-		return false
+func (s *Service) claimScanLocked() (*scanRun, bool) {
+	if s.running != nil {
+		return s.running, false
 	}
-	s.scanning = true
-	return true
+	s.running = &scanRun{done: make(chan struct{})}
+	return s.running, true
 }
 
-func (s *Service) volumeNames(ctx context.Context) ([]string, error) {
+func (s *Service) volumeNames(ctx context.Context) map[string]struct{} {
 	listed, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
 		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
 	})
 	if err != nil {
-		return nil, err
+		slog.WarnContext(ctx, "could not list volumes before size scan", "error", err)
+		return nil
 	}
-	names := make([]string, 0, len(listed.Items))
+	names := make(map[string]struct{}, len(listed.Items))
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, item := range listed.Items {
-		names = append(names, item.Name)
+		names[item.Name] = struct{}{}
+		if _, known := s.entries[item.Name]; !known {
+			s.entries[item.Name] = newEntry(item.Name)
+		}
 	}
-	return names, nil
+	return names
 }
 
 // scan measures every volume through the daemon, detached from any request deadline.
-func (s *Service) scan() {
+func (s *Service) scan(run *scanRun, listed map[string]struct{}) {
 	ctx, cancel := context.WithTimeout(s.deps.Ctx, measureTimeout)
 	defer cancel()
+	s.mu.Lock()
+	startEntries := maps.Clone(s.entries)
+	s.mu.Unlock()
 	startedAt := time.Now()
 	usage, err := s.daemonUsage(ctx)
 	checkedAt := time.Now()
@@ -183,24 +194,37 @@ func (s *Service) scan() {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.scanning = false
+	defer close(run.done)
+	run.usage, run.err = usage, err
+	s.running = nil
 	s.scannedAt = checkedAt
 	if err != nil {
 		s.scannedAt = checkedAt.Add(scanRetryDelay - cacheTTL)
 		for name, entry := range s.entries {
+			if entry.CheckedAt != nil && entry.CheckedAt.After(startedAt) {
+				continue
+			}
 			entry.Error = err.Error()
 			s.entries[name] = entry
 		}
 		return
 	}
-	for name := range s.entries {
-		if _, found := usage[name]; !found {
+	for name, entry := range s.entries {
+		_, reported := usage[name]
+		_, exists := listed[name]
+		_, wasKnown := startEntries[name]
+		measuredSince := entry.CheckedAt != nil && entry.CheckedAt.After(startedAt)
+		if listed != nil && wasKnown && !reported && !exists && !measuredSince {
 			delete(s.entries, name)
 		}
 	}
 	for name, measured := range usage {
+		current, known := s.entries[name]
+		if _, wasKnown := startEntries[name]; wasKnown && !known {
+			continue
+		}
 		// Keep a single-volume measurement that finished after this scan began.
-		if current := s.entries[name].CheckedAt; current != nil && current.After(startedAt) {
+		if current.CheckedAt != nil && current.CheckedAt.After(startedAt) {
 			continue
 		}
 		measured.CheckedAt = &checkedAt
@@ -216,30 +240,38 @@ func (s *Service) measure(name string) {
 	size, err := s.walk(ctx, name)
 	if err != nil {
 		slog.WarnContext(ctx, "volume walk failed; measuring with daemon disk usage", "volume", name, "error", err)
-		var usage map[string]types.VolumeSize
-		if usage, err = s.daemonUsage(ctx); err == nil {
-			measured, found := usage[name]
-			size = measured.Size
-			if !found {
-				err = errVolumeNotReported
-			}
-		}
+		s.measureByScan(ctx, name)
+		return
 	}
 	checkedAt := time.Now()
-	slog.InfoContext(ctx, "volume size measured", "volume", name, "size", size, "duration", checkedAt.Sub(startedAt), "error", err)
+	slog.InfoContext(ctx, "volume size measured", "volume", name, "size", size, "duration", checkedAt.Sub(startedAt))
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.measuring, name)
+	s.entries[name] = types.VolumeSize{CheckedAt: &checkedAt, Name: name, Size: size, RefCount: s.entries[name].RefCount}
+}
+
+func (s *Service) measureByScan(ctx context.Context, name string) {
+	s.mu.Lock()
+	run, claimed := s.claimScanLocked()
+	s.mu.Unlock()
+	if claimed {
+		s.scan(run, s.volumeNames(ctx))
+	}
+	<-run.done
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.measuring, name)
+	if _, found := run.usage[name]; found || run.err != nil {
+		return
+	}
 	entry, known := s.entries[name]
 	if !known {
 		entry = newEntry(name)
 	}
-	if err != nil {
-		entry.Error = err.Error()
-	} else {
-		entry = types.VolumeSize{CheckedAt: &checkedAt, Name: name, Size: size, RefCount: entry.RefCount}
-	}
+	entry.Error = errVolumeNotReported.Error()
 	s.entries[name] = entry
 }
 
@@ -273,37 +305,14 @@ func (s *Service) walk(ctx context.Context, name string) (int64, error) {
 	if _, err = s.deps.RequireACFS(ctx, name, containerID); err != nil {
 		return 0, err
 	}
-	dockerClient, err := s.deps.Docker.GetClient(ctx)
-	if err != nil {
-		return 0, err
-	}
-
-	pipeReader, pipeWriter := io.Pipe()
-	var stderr bytes.Buffer
-	done := make(chan error, 1)
-	go func() {
-		exitCode, execErr := docker.ExecInContainer(ctx, dockerClient, docker.ExecRequest{
-			Stdout:      pipeWriter,
-			Stderr:      &stderr,
-			ContainerID: containerID,
-			Options: mobyClient.ExecCreateOptions{
-				AttachStdout: true,
-				AttachStderr: true,
-				Cmd:          []string{"acfs", "walk", "--root", "/volume", "--path", "/"},
-			},
-		})
-		if execErr == nil && exitCode != 0 {
-			execErr = fmt.Errorf("acfs walk exited with code %d: %s", exitCode, strings.TrimSpace(stderr.String()))
-		}
-		_ = pipeWriter.CloseWithError(execErr)
-		done <- execErr
-	}()
-
-	size, parseErr := sumWalk(pipeReader)
-	// Closing the reader unblocks the exec stream when parsing stops early.
-	_ = pipeReader.CloseWithError(parseErr)
-	if execErr := <-done; execErr != nil && parseErr == nil {
-		return 0, execErr
+	var size int64
+	stderr, execErr, parseErr := s.deps.StreamACFS(ctx, containerID, "walk", []string{"--root", "/volume", "--path", "/"}, func(r io.Reader) (bool, error) {
+		total, sumErr := sumWalk(r)
+		size = total
+		return false, sumErr
+	})
+	if execErr != nil {
+		return 0, fmt.Errorf("%w: %s", execErr, strings.TrimSpace(stderr))
 	}
 	return size, parseErr
 }
@@ -314,12 +323,15 @@ func sumWalk(r io.Reader) (int64, error) {
 	seen := make(map[inodeKey]struct{})
 	var total int64
 	for {
-		var record walkRecord
+		var record acfstypes.WalkRecord
 		if err := json.UnmarshalDecode(decoder, &record); err != nil {
 			if errors.Is(err, io.EOF) {
 				return 0, errors.New("acfs walk ended without a summary")
 			}
 			return 0, fmt.Errorf("parse acfs walk output: %w", err)
+		}
+		if record.Version != acfstypes.ProtocolVersion {
+			return 0, fmt.Errorf("unsupported acfs protocol %d", record.Version)
 		}
 		if record.End {
 			if record.Truncated {

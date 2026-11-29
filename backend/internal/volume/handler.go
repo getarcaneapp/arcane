@@ -416,10 +416,14 @@ func (h *VolumeHandler) RefreshVolumeSize(ctx context.Context, input *GetVolumeI
 	if err := h.volumeService.CheckVolumeAccess(ctx, input.EnvironmentID, authz.PermVolumesRead, input.VolumeName); err != nil {
 		return nil, err
 	}
+	measured, err := h.volumeService.sizes.Refresh(ctx, input.VolumeName)
+	if err != nil {
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), "Failed to refresh volume size: "+err.Error())
+	}
 	return &handlerutil.Out[types.VolumeSize]{
 		Body: types.ApiResponse[types.VolumeSize]{
 			Success: true,
-			Data:    h.volumeService.sizes.Refresh(input.VolumeName),
+			Data:    measured,
 		},
 	}, nil
 }

@@ -28,7 +28,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
-	volumeDomain "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -64,7 +63,7 @@ type (
 		Environment      func(environmentID string) Environment
 		RetargetWebhooks func(ctx context.Context, retarget types.ProjectWebhookRetarget) (int64, error)
 		CountWebhooks    func(ctx context.Context, environmentID, projectID string) (int64, error)
-		VolumeSizes      func(ctx context.Context) (map[string]volumeDomain.VolumeSizeData, error)
+		VolumeSizes      func(ctx context.Context) map[string]int64
 		BackupStore      func(ctx context.Context) string
 		Activities       activity.MessageAppender
 		Backups          *backup.Engine
@@ -579,40 +578,35 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 	if !targetReady {
 		return nil
 	}
-	required, err := s.requiredSpace(ctx, plan, project.Name, opts.SourceEnvironmentID, kit.Ternary(request.IncludeVolumes, sourceVolumes, nil), inspected)
-	if err != nil {
-		return err
-	}
+	required := s.requiredSpace(ctx, plan, project.Name, opts.SourceEnvironmentID, kit.Ternary(request.IncludeVolumes, sourceVolumes, nil), inspected)
 	return targetChecks(ctx, plan, project, target, request, targetVolumes, externalVolumes, required)
 }
 
 func (s *Service) requiredSpace(
 	ctx context.Context, plan *types.ProjectTransferPreflight, projectName, sourceEnvironmentID string, names []string, inspected map[string]types.Volume,
-) (int64, error) {
-	var sizes map[string]volumeDomain.VolumeSizeData
-	unknown := slices.ContainsFunc(names, func(name string) bool {
-		return inspected[name].Size <= 0
-	})
-	if unknown && sourceEnvironmentID != environment.LocalEnvironmentID {
+) int64 {
+	var sizes map[string]int64
+	unknown := func(name string) bool {
+		_, measured := sizes[name]
+		return inspected[name].Size <= 0 && !measured
+	}
+	if slices.ContainsFunc(names, unknown) && sourceEnvironmentID == environment.LocalEnvironmentID {
+		sizes = s.deps.VolumeSizes(ctx)
+	}
+	if slices.ContainsFunc(names, unknown) {
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferTargetSpace,
 			Severity: types.ProjectTransferSeverityWarning,
 			Message:  fmt.Sprintf("The size of some volumes of project %s could not be measured on the source environment, so free space on the target environment was not verified.", projectName),
 		})
 	}
-	if unknown && sourceEnvironmentID == environment.LocalEnvironmentID {
-		var err error
-		if sizes, err = s.deps.VolumeSizes(ctx); err != nil {
-			return 0, fmt.Errorf("measure source volumes: %w", err)
-		}
-	}
 	var bundleSize, largest int64
 	for _, name := range slices.Compact(slices.Sorted(slices.Values(names))) {
-		size := max(inspected[name].Size, sizes[name].Size, 0)
+		size := max(inspected[name].Size, sizes[name], 0)
 		bundleSize += size
 		largest = max(largest, size)
 	}
-	return bundleSize + largest, nil
+	return bundleSize + largest
 }
 
 func targetChecks(

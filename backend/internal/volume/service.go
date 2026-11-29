@@ -19,7 +19,6 @@ import (
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
@@ -95,12 +94,6 @@ type (
 		Scheduler       types.DynamicScheduler
 		Admission       *runs.Admission
 	}
-
-	// VolumeSizeData holds size information for a volume.
-	VolumeSizeData struct {
-		Size     int64
-		RefCount int64
-	}
 )
 
 const internalVolumePruneFilterValue = selfcontainer.InternalResourceLabel + "=true"
@@ -155,6 +148,7 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		Docker:        p.DockerService,
 		AcquireHelper: service.acquireVolumeHelper,
 		RequireACFS:   service.requireVolumeHelperACFS,
+		StreamACFS:    service.streamACFS,
 	})
 	service.workspace = workspace.NewService(workspace.Dependencies{
 		Docker:             p.DockerService,
@@ -163,6 +157,7 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		AcquireHelper:      service.acquireVolumeHelper,
 		RequireACFS:        service.requireVolumeHelperACFS,
 		Exec:               service.execInContainer,
+		StreamACFS:         service.streamACFS,
 		HelperImage:        service.getVolumeHelperImage,
 		BackupStorageMount: p.Repository.StorageMount,
 		RestoreFile:        service.backup.RestoreFile,
@@ -432,10 +427,11 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 	if err != nil {
 		return nil, fmt.Errorf("volume not found: %w", err)
 	}
-	usage, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
-		return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
-	})
-	v := types.NewVolume(enrichVolumesWithUsageData([]mobyVolume.Volume{volResult.Volume}, usage.OrEmpty())[0])
+	inspected := volResult.Volume
+	if bytes, measured := s.GetVolumeSizes(ctx)[name]; measured {
+		inspected.UsageData = &mobyVolume.UsageData{Size: bytes}
+	}
+	v := types.NewVolume(inspected)
 
 	containerIDs, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]string, error) {
 		return docker.GetContainersUsingVolume(ctx, dockerClient, name)
@@ -685,26 +681,15 @@ func (s *VolumeService) GetVolumeUsage(ctx context.Context, name string) (bool, 
 	return inUse, containerIDs, nil
 }
 
-// GetVolumeSizes returns disk usage data for all volumes.
-// This is a slow operation as it calls Docker's DiskUsage API.
-func (s *VolumeService) GetVolumeSizes(ctx context.Context) (map[string]VolumeSizeData, error) {
-	slog.DebugContext(ctx, "volume service: get volume sizes")
-	usageVolumes, err := s.dockerService.Call(ctx, s.dockerService.VolumeUsage.Get)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get volume usage data: %w", err)
-	}
-
-	result := make(map[string]VolumeSizeData, len(usageVolumes))
-	for _, v := range usageVolumes {
-		if v.UsageData != nil {
-			result[v.Name] = VolumeSizeData{
-				Size:     v.UsageData.Size,
-				RefCount: v.UsageData.RefCount,
-			}
+// GetVolumeSizes returns the cached size of every measured volume without waiting on a measurement.
+func (s *VolumeService) GetVolumeSizes(ctx context.Context) map[string]int64 {
+	sizes := make(map[string]int64)
+	for _, measured := range s.sizes.List(ctx) {
+		if measured.CheckedAt != nil && measured.Size >= 0 {
+			sizes[measured.Name] = measured.Size
 		}
 	}
-
-	return result, nil
+	return sizes
 }
 
 func enrichVolumesWithUsageData(dockerVolumes, usageVolumes []mobyVolume.Volume) []mobyVolume.Volume {
@@ -953,10 +938,8 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	// Size sorting uses the cached sizes the table shows, so it never waits on a measurement.
 	var usageVolumes []mobyVolume.Volume
 	if params.Sort == "size" {
-		for _, measured := range s.sizes.List(ctx) {
-			if measured.CheckedAt != nil {
-				usageVolumes = append(usageVolumes, mobyVolume.Volume{Name: measured.Name, UsageData: &mobyVolume.UsageData{Size: measured.Size, RefCount: measured.RefCount}})
-			}
+		for name, bytes := range s.GetVolumeSizes(ctx) {
+			usageVolumes = append(usageVolumes, mobyVolume.Volume{Name: name, UsageData: &mobyVolume.UsageData{Size: bytes}})
 		}
 		if len(usageVolumes) > 0 || len(volResult.volumes) == 0 {
 			usageCacheSnapshot = "available"

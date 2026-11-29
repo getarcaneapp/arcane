@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -433,4 +434,50 @@ func (s *VolumeService) execInContainer(ctx context.Context, containerID, execUs
 	}
 
 	return stdout.String(), stderr.String(), nil
+}
+
+func (s *VolumeService) streamACFS(ctx context.Context, containerID, command string, args []string, decode func(io.Reader) (bool, error)) (string, error, error) {
+	dockerClient, err := s.dockerService.GetClient(ctx)
+	if err != nil {
+		return "", err, nil
+	}
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	pipeReader, pipeWriter := io.Pipe()
+	// io.PipeReader.CloseWithError always returns nil.
+	stopClose := context.AfterFunc(workCtx, func() { _ = pipeReader.CloseWithError(workCtx.Err()) })
+	defer stopClose()
+	var stderr bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		exitCode, execErr := docker.ExecInContainer(workCtx, dockerClient, docker.ExecRequest{
+			Stdout:      pipeWriter,
+			Stderr:      &stderr,
+			ContainerID: containerID,
+			Options: mobyClient.ExecCreateOptions{
+				AttachStdout: true,
+				AttachStderr: true,
+				Cmd:          slices.Concat([]string{"acfs", command}, args),
+			},
+		})
+		if execErr == nil && exitCode != 0 {
+			execErr = fmt.Errorf("acfs %s exited with code %d", command, exitCode)
+		}
+		_ = pipeWriter.CloseWithError(execErr)
+		done <- execErr
+	}()
+
+	stop, decodeErr := decode(pipeReader)
+	stopped := decodeErr != nil || stop
+	if stopped {
+		cancel()
+		_ = pipeReader.CloseWithError(decodeErr)
+	}
+	// Closing the reader unblocks the exec stream when parsing stops early.
+	_ = pipeReader.Close()
+	execErr := <-done
+	if stopped && ctx.Err() == nil && errors.Is(execErr, context.Canceled) {
+		execErr = nil
+	}
+	return stderr.String(), execErr, decodeErr
 }
