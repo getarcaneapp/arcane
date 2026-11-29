@@ -99,17 +99,20 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 				currentPath = remapWorkspaceFilePath(currentPath, target, change.relativePath);
 			}
 		}
-		let change = fileChanges.findLast(
+		const changes = fileChanges.filter(
 			(candidate) =>
 				(candidate.operation === 'create_file' || candidate.operation === 'update_file') &&
 				displayPath(candidate) === relativePath
 		);
-		if (!change) {
-			change = { operation: 'update_file', relativePath } as T;
+		if (changes.length === 0) {
+			const change = { operation: 'update_file', relativePath } as T;
 			fileChanges.push(change);
 			displayPaths.set(change, relativePath);
+			changes.push(change);
 		}
-		if (change.uploadIndex === undefined) stageText(change, fileContents[relativePath] ?? '');
+		for (const change of changes) {
+			if (change.uploadIndex === undefined) stageText(change, fileContents[relativePath] ?? '');
+		}
 	}
 
 	for (const change of fileChanges) {
