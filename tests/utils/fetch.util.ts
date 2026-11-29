@@ -237,7 +237,7 @@ export async function fetchApiKeysWithRetry(
 }
 
 export async function removeApiResource(
-	page: Page,
+	page: Pick<Page, 'request'>,
 	path: string,
 	options?: Parameters<APIRequestContext['delete']>[1]
 ) {

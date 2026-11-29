@@ -90,8 +90,6 @@ async function createNetworkViaApi(page: Page, networkName: string) {
 
 test.describe('Networks Page', () => {
 	test('Stat cards show correct counts', async ({ page }) => {
-		await navigateToNetworks(page);
-
 		const counts = await fetchNetworksCountsWithRetry(page);
 
 		await expect(
@@ -253,11 +251,10 @@ test.describe('Networks Page', () => {
 			await dialog.getByLabel('Enable IPAM Configuration').check();
 			await expect(dialog.getByLabel('IP Range')).toHaveValue('');
 		} finally {
-			await removeApiResource(page, `/api/agents/0/networks/${encodeURIComponent(blankRangeName)}`);
-			await removeApiResource(
-				page,
-				`/api/agents/0/networks/${encodeURIComponent(disabledIpamName)}`
-			);
+			await Promise.all([
+				removeApiResource(page, `/api/agents/0/networks/${encodeURIComponent(blankRangeName)}`),
+				removeApiResource(page, `/api/agents/0/networks/${encodeURIComponent(disabledIpamName)}`)
+			]);
 		}
 	});
 

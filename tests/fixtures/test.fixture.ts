@@ -101,7 +101,10 @@ export const test = base.extend<TestFixtures>({
 			serviceWorkers: 'block',
 			...inject('contextOptions')
 		});
-		await context.tracing.start({ screenshots: true, snapshots: true });
+		const traceEnabled = (task.result?.retryCount ?? 0) > 0 || process.env.E2E_TRACE === '1';
+		if (traceEnabled) {
+			await context.tracing.start({ screenshots: true, snapshots: true });
+		}
 		await use(context);
 		const failures: unknown[] = [];
 		try {
@@ -113,12 +116,14 @@ export const test = base.extend<TestFixtures>({
 						failures.push(error);
 					}
 				}
-				try {
-					await context.tracing.stop({ path: outputPath('trace.zip') });
-				} catch (error) {
-					failures.push(error);
+				if (traceEnabled) {
+					try {
+						await context.tracing.stop({ path: outputPath('trace.zip') });
+					} catch (error) {
+						failures.push(error);
+					}
 				}
-			} else {
+			} else if (traceEnabled) {
 				await context.tracing.stop();
 			}
 		} finally {

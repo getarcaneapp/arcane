@@ -84,25 +84,29 @@ async function globalSetup() {
 
 	console.log(`Waiting for server at ${baseURL}...`);
 
-	const maxAttempts = 60;
-	let attempts = 0;
-	while (attempts < maxAttempts) {
+	const deadline = Date.now() + 120_000;
+	let ready = false;
+	while (Date.now() < deadline) {
 		try {
+			const remainingMs = Math.max(1, deadline - Date.now());
 			const response = await fetch(new URL('/api/health', baseURL), {
-				signal: AbortSignal.timeout(2000)
+				signal: AbortSignal.timeout(Math.min(2000, remainingMs))
 			});
 			if (response.ok) {
 				console.log('Server is ready!');
+				ready = true;
 				break;
 			}
 		} catch {
 			// Ignore connection errors
 		}
-		attempts++;
-		await new Promise((resolve) => setTimeout(resolve, 2000));
+		const sleepMs = Math.min(250, Math.max(0, deadline - Date.now()));
+		if (sleepMs > 0) {
+			await new Promise((resolve) => setTimeout(resolve, sleepMs));
+		}
 	}
 
-	if (attempts === maxAttempts) {
+	if (!ready) {
 		captureComposeDiagnostics(composeFile);
 		throw new Error(`Server at ${baseURL} did not become ready in time.`);
 	}

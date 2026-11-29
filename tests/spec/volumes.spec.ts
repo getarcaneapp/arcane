@@ -5,15 +5,7 @@ import {
 	fetchVolumeCountsWithRetry,
 	removeVolumeViaApi
 } from '../utils/fetch.util';
-import { VolumeUsageCounts } from 'types/volumes.type';
 import { openRowActionsMenu, sortByColumn } from '../utils/table-actions.util';
-
-let volumeCount: VolumeUsageCounts = { inuse: 0, unused: 0, total: 0 };
-
-test.beforeEach(async ({ page }) => {
-	await page.goto('/volumes');
-	volumeCount = await fetchVolumeCountsWithRetry(page);
-});
 
 async function openCreateVolumeSheet(page: Page) {
 	await page.goto('/volumes');
@@ -159,6 +151,7 @@ test.describe('Volumes Page', () => {
 	});
 
 	test('Correct Volume Stat Card Counts', async ({ page }) => {
+		const volumeCount = await fetchVolumeCountsWithRetry(page);
 		await page.goto('/volumes');
 		await page.waitForLoadState('load');
 
