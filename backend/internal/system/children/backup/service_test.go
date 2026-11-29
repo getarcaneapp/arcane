@@ -324,50 +324,88 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 }
 
 func TestRecoveryHelperHostConfigSELinux(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/info") {
-			_, _ = w.Write([]byte(`{"SecurityOptions":["name=apparmor","name=selinux"]}`))
-			return
+	newService := func(t *testing.T, status int, body string, infoHits *int) *Service {
+		t.Helper()
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if strings.HasSuffix(r.URL.Path, "/info") {
+				*infoHits++
+				if status != http.StatusOK {
+					w.WriteHeader(status)
+					return
+				}
+				if _, writeErr := w.Write([]byte(body)); writeErr != nil {
+					t.Errorf("write /info response: %v", writeErr)
+				}
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(server.Close)
+
+		dockerClient, err := mobyClient.New(
+			mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
+			mobyClient.WithAPIVersion("1.41"),
+		)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, dockerClient.Close()) })
+
+		return NewService(Dependencies{
+			Docker: newSettingsDockerService(t, dockerClient),
+		})
+	}
+
+	t.Run("appends label=disable on selinux daemon without mutating host security opts", func(t *testing.T) {
+		infoHits := 0
+		service := newService(t, http.StatusOK, `{"SecurityOptions":["name=apparmor","name=selinux"]}`, &infoHits)
+		base := []string{"no-new-privileges:true"}
+		current := &mobyContainer.InspectResponse{
+			HostConfig: &mobyContainer.HostConfig{
+				SecurityOpt: base,
+			},
 		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(server.Close)
 
-	dockerClient, err := mobyClient.New(
-		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
-		mobyClient.WithAPIVersion("1.41"),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = dockerClient.Close() })
+		hostConfig := service.recoveryHelperHostConfig(t.Context(), current, "bridge", nil)
+		require.Equal(t, 1, infoHits)
+		require.Equal(t, []string{"no-new-privileges:true", "label=disable"}, hostConfig.SecurityOpt)
+		require.Equal(t, []string{"no-new-privileges:true"}, base)
+		require.False(t, hostConfig.Privileged)
+		require.True(t, hostConfig.AutoRemove)
 
-	service := NewService(Dependencies{
-		Docker: newSettingsDockerService(t, dockerClient),
+		// Existing label options and privileged mode skip querying daemon /info.
+		labeled := &mobyContainer.InspectResponse{
+			HostConfig: &mobyContainer.HostConfig{
+				SecurityOpt: []string{" label=type:container_runtime_t"},
+			},
+		}
+		require.Equal(t, []string{" label=type:container_runtime_t"}, service.recoveryHelperHostConfig(t.Context(), labeled, "bridge", nil).SecurityOpt)
+
+		privileged := &mobyContainer.InspectResponse{
+			HostConfig: &mobyContainer.HostConfig{
+				Privileged: true,
+			},
+		}
+		privilegedCfg := service.recoveryHelperHostConfig(t.Context(), privileged, "bridge", nil)
+		require.True(t, privilegedCfg.Privileged)
+		require.Empty(t, privilegedCfg.SecurityOpt)
+		require.Equal(t, 1, infoHits)
 	})
 
-	current := &mobyContainer.InspectResponse{
-		HostConfig: &mobyContainer.HostConfig{
-			SecurityOpt: []string{"no-new-privileges:true"},
-		},
-	}
-	hostConfig := service.recoveryHelperHostConfig(t.Context(), current, "bridge", nil)
-	require.Equal(t, []string{"no-new-privileges:true", "label=disable"}, hostConfig.SecurityOpt)
-	require.False(t, hostConfig.Privileged)
-	require.True(t, hostConfig.AutoRemove)
+	t.Run("preserves existing security opts when daemon lacks selinux or info fails", func(t *testing.T) {
+		appArmorHits := 0
+		appArmorService := newService(t, http.StatusOK, `{"SecurityOptions":["name=apparmor"]}`, &appArmorHits)
+		current := &mobyContainer.InspectResponse{
+			HostConfig: &mobyContainer.HostConfig{
+				SecurityOpt: []string{"seccomp=unconfined"},
+			},
+		}
+		require.Equal(t, []string{"seccomp=unconfined"}, appArmorService.recoveryHelperHostConfig(t.Context(), current, "bridge", nil).SecurityOpt)
+		require.Equal(t, 1, appArmorHits)
 
-	labeled := &mobyContainer.InspectResponse{
-		HostConfig: &mobyContainer.HostConfig{
-			SecurityOpt: []string{"label=type:container_runtime_t"},
-		},
-	}
-	require.Equal(t, []string{"label=type:container_runtime_t"}, service.recoveryHelperHostConfig(t.Context(), labeled, "bridge", nil).SecurityOpt)
-
-	privileged := &mobyContainer.InspectResponse{
-		HostConfig: &mobyContainer.HostConfig{
-			Privileged: true,
-		},
-	}
-	privilegedCfg := service.recoveryHelperHostConfig(t.Context(), privileged, "bridge", nil)
-	require.True(t, privilegedCfg.Privileged)
-	require.Empty(t, privilegedCfg.SecurityOpt)
+		errHits := 0
+		errService := newService(t, http.StatusInternalServerError, "", &errHits)
+		require.Equal(t, []string{"seccomp=unconfined"}, errService.recoveryHelperHostConfig(t.Context(), current, "bridge", nil).SecurityOpt)
+		require.Equal(t, 1, errHits)
+	})
 }
