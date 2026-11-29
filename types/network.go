@@ -146,3 +146,49 @@ const (
 	NetworkTopologyNodeTypeNetwork   NetworkTopologyNodeType = "network"
 	NetworkTopologyNodeTypeContainer NetworkTopologyNodeType = "container"
 )
+
+func NewNetworkSummary(n mobyNetwork.Summary) NetworkSummary {
+	ipamConfig := make([]NetworkIPAMConfig, 0, len(n.IPAM.Config))
+	for _, c := range n.IPAM.Config {
+		aux := make(map[string]string, len(c.AuxAddress))
+		for k, v := range c.AuxAddress {
+			aux[k] = netipString(v)
+		}
+		//exhaustruct:enforce
+		ipamConfig = append(ipamConfig, NetworkIPAMConfig{
+			AuxAddress: aux,
+			Subnet:     netipString(c.Subnet),
+			Gateway:    netipString(c.Gateway),
+			IPRange:    netipString(c.IPRange),
+		})
+	}
+	//exhaustruct:enforce
+	return NetworkSummary{
+		EnvironmentTag: EnvironmentTag{EnvironmentID: "", EnvironmentName: ""},
+		ID:             n.ID,
+		Name:           n.Name,
+		Driver:         n.Driver,
+		Scope:          n.Scope,
+		Created:        n.Created,
+		Options:        n.Options,
+		Labels:         n.Labels,
+		//exhaustruct:enforce
+		IPAM: NetworkIPAM{
+			Driver:  n.IPAM.Driver,
+			Options: n.IPAM.Options,
+			Config:  ipamConfig,
+		},
+		InUse:     false,
+		IsDefault: false,
+	}
+}
+
+func netipString[T interface {
+	IsValid() bool
+	String() string
+}](v T) string {
+	if !v.IsValid() {
+		return ""
+	}
+	return v.String()
+}

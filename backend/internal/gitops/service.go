@@ -438,23 +438,30 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 	q = pagination.ApplyFilter(q, "repository_id", params.Filters["repositoryId"])
 	q = pagination.ApplyFilter(q, "project_id", params.Filters["projectId"])
 
-	var total, active, successful, backups, bidirectional int64
-	if err := errors.Join(
-		q.Session(&gorm.Session{}).Count(&total).Error,
-		q.Session(&gorm.Session{}).Where("auto_sync = ?", true).Count(&active).Error,
-		q.Session(&gorm.Session{}).Where("last_sync_status = ?", "success").Count(&successful).Error,
-		q.Session(&gorm.Session{}).Where("mode = ?", types.GitOpsSyncModeBackup).Count(&backups).Error,
-		q.Session(&gorm.Session{}).Where("mode = ?", types.GitOpsSyncModeBidirectional).Count(&bidirectional).Error,
-	); err != nil {
+	var row struct {
+		Total         int64
+		Active        int64
+		Successful    int64
+		Backups       int64
+		Bidirectional int64
+	}
+	if err := q.Session(&gorm.Session{}).Select(
+		"COUNT(*) AS total, "+
+			"COALESCE(SUM(CASE WHEN auto_sync = ? THEN 1 ELSE 0 END), 0) AS active, "+
+			"COALESCE(SUM(CASE WHEN last_sync_status = ? THEN 1 ELSE 0 END), 0) AS successful, "+
+			"COALESCE(SUM(CASE WHEN mode = ? THEN 1 ELSE 0 END), 0) AS backups, "+
+			"COALESCE(SUM(CASE WHEN mode = ? THEN 1 ELSE 0 END), 0) AS bidirectional",
+		true, "success", types.GitOpsSyncModeBackup, types.GitOpsSyncModeBidirectional,
+	).Scan(&row).Error; err != nil {
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to get sync counts: %w", err)
 	}
 	counts := types.GitOpsSyncCounts{
-		TotalSyncs:         int(total),
-		ActiveSyncs:        int(active),
-		SuccessfulSyncs:    int(successful),
-		DeploySyncs:        int(total - backups - bidirectional),
-		BackupSyncs:        int(backups),
-		BidirectionalSyncs: int(bidirectional),
+		TotalSyncs:         int(row.Total),
+		ActiveSyncs:        int(row.Active),
+		SuccessfulSyncs:    int(row.Successful),
+		DeploySyncs:        int(row.Total - row.Backups - row.Bidirectional),
+		BackupSyncs:        int(row.Backups),
+		BidirectionalSyncs: int(row.Bidirectional),
 	}
 
 	paginationResp, err := pagination.PaginateAndSortDB(params, q.Preload("Repository").Preload("Project"), &syncs)
