@@ -175,9 +175,11 @@
 	let restartPending = false;
 	// Docker's follow stream has no end-of-history marker; history arrives right after open, so a quiet connected stream means no output.
 	let noOutputYet = $state(false);
+	// isStreaming flips before the socket opens; this tracks the real open state.
+	let socketOpen = $state(false);
 
 	$effect(() => {
-		if (!isStreaming || logs.length > 0) return;
+		if (!socketOpen || logs.length > 0) return;
 		const timer = setTimeout(() => (noOutputYet = true), 2000);
 		return () => {
 			clearTimeout(timer);
@@ -269,6 +271,7 @@
 			} catch {}
 			wsClient = null;
 		}
+		socketOpen = false;
 
 		wsClient = new ReconnectingWebSocket<string>({
 			buildUrl: async () => {
@@ -287,6 +290,7 @@
 				if (dev) console.log(m.log_viewer_connected({ type: humanType }));
 				error = null;
 				isStreaming = true;
+				socketOpen = true;
 			},
 			onMessage: (payload) => {
 				if (sessionId !== currentStreamSession) return;
@@ -305,6 +309,7 @@
 			onClose: () => {
 				if (sessionId !== currentStreamSession) return;
 				isStreaming = false;
+				socketOpen = false;
 				if (!error && shouldBeStreaming) {
 					error = m.log_stream_closed_by_server({ type: humanType });
 				}
@@ -350,6 +355,7 @@
 		}
 
 		isStreaming = false;
+		socketOpen = false;
 		connecting = false;
 		if (notifyCallback) {
 			onStop?.();
