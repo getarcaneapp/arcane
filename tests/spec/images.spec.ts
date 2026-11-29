@@ -300,6 +300,7 @@ test.describe('Management', () => {
 					'com.getarcaneapp.arcane.hidden': 'true'
 				}),
 				container('swarm-web', 'running', { 'com.docker.stack.namespace': 'media-stack' }),
+				container('retired-worker', 'exited', { 'com.docker.stack.namespace': 'retired-stack' }),
 				container('custom-worker', 'running', { 'com.docker.compose.project': 'custom-stack' }),
 				container('one-off-worker', 'running', {
 					'com.docker.compose.project': 'shared-stack',
@@ -355,6 +356,9 @@ test.describe('Management', () => {
 					json: { success: true, data: { enabled: true, clusterId: 'test-cluster' } }
 				})
 			);
+			await page.route(/\/api\/agents\/0\/swarm\/stacks(?:\?.*)?$/, (route) =>
+				route.fulfill({ json: { data: [{ name: 'media-stack' }] } })
+			);
 
 			await page.goto(`/images/${imageId}?env=0`);
 			const stacks = page.getByRole('region', { name: 'Affected Projects and Swarm Stacks' });
@@ -381,6 +385,11 @@ test.describe('Management', () => {
 				'/swarm/stacks/media-stack?env=0'
 			);
 			await expect(swarm.getByRole('link', { name: 'swarm-web' })).toBeVisible();
+			const retired = stacks.getByRole('group', { name: 'retired-stack (Swarm)' });
+			await expect(retired.getByRole('heading', { name: 'retired-stack' })).toBeVisible();
+			await expect(retired.getByRole('link', { name: 'retired-stack', exact: true })).toHaveCount(
+				0
+			);
 			const custom = stacks.getByRole('group', { name: 'custom-stack (Compose)' });
 			await expect(custom.getByRole('link', { name: 'custom-stack', exact: true })).toHaveAttribute(
 				'href',

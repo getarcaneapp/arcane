@@ -11,11 +11,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { swarmStatusQuery } from '#lib/query/swarm.js';
+	import { swarmStackListQuery, swarmStatusQuery } from '#lib/query/swarm.js';
 	import { containerService } from '#lib/services/container-service.js';
+	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ContainerSummary } from '#lib/types/container.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, userHasPermission } from '#lib/utils/auth.js';
 	import { COMPOSE_PROJECT_LABEL, getManagedByLabel } from '#lib/utils/docker.js';
 	import { environmentName } from '#lib/utils/environments.js';
 
@@ -88,18 +89,35 @@
 		return projects;
 	});
 	const canResolveSwarm = $derived(
-		hasPermission('swarm:read', environmentId) && hasPermission('swarm-stacks:read', environmentId)
+		hasPermission('swarm:read', environmentId) &&
+			hasPermission('swarm-stacks:list', environmentId) &&
+			hasPermission('swarm-stacks:read', environmentId)
 	);
+	const swarmEnvironment = $derived({ id: environmentId, name: environmentName(environmentId) });
 	const swarmQuery = createQuery(() => ({
-		...swarmStatusQuery([{ id: environmentId, name: environmentName(environmentId) }]),
+		...swarmStatusQuery([swarmEnvironment]),
 		enabled: canResolveSwarm && stacks.some(([, stack]) => stack.kind === 'swarm')
 	}));
-	const canOpenSwarmStack = $derived(
-		canResolveSwarm &&
-			swarmQuery.data?.byEnvironment.some(({ environment, data }) => environment.id === environmentId && data.clusterId)
-	);
+	const swarmStacksQuery = createQuery(() => ({
+		...swarmStackListQuery(
+			{ environments: [swarmEnvironment], managers: [swarmEnvironment], failedEnvironments: [], scope: environmentId },
+			{ pagination: { page: 1, limit: -1 } }
+		),
+		enabled:
+			swarmQuery.isEnabled &&
+			swarmQuery.isSuccess &&
+			swarmQuery.data.byEnvironment.some(({ environment, data }) => environment.id === environmentId && data.clusterId)
+	}));
+	const swarmStackNames = $derived(new Set(swarmStacksQuery.isSuccess ? swarmStacksQuery.data.data.map(({ name }) => name) : []));
 	const environmentParam = $derived(encodeURIComponent(environmentId));
-	const canReadContainers = $derived(hasPermission('containers:read', environmentId));
+
+	function canReadContainer(container: ContainerSummary): boolean {
+		const name = container.names?.[0]?.trim();
+		return (
+			userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'container', id: container.id }) ||
+			(!!name && userHasPermission(userStore.current, 'containers:read', environmentId, { type: 'container', id: name }))
+		);
+	}
 
 	function composeProjectId(stack: (typeof stacks)[number][1]): string | null | undefined {
 		if (!canResolveProjects) return;
@@ -110,11 +128,13 @@
 
 	function stackHref(stack: (typeof stacks)[number][1], projectId: string | null | undefined) {
 		if (stack.kind === 'swarm') {
-			return canOpenSwarmStack
+			return swarmStacksQuery.isEnabled && swarmStackNames.has(stack.name)
 				? resolve(`/(app)/swarm/stacks/[name]?env=${environmentParam}`, { name: encodeURIComponent(stack.name) })
 				: undefined;
 		}
-		return projectId ? resolve(`/(app)/projects/[projectId]?env=${environmentParam}`, { projectId }) : undefined;
+		if (!projectId || !userHasPermission(userStore.current, 'projects:read', environmentId, { type: 'project', id: projectId }))
+			return;
+		return resolve(`/(app)/projects/[projectId]?env=${environmentParam}`, { projectId });
 	}
 </script>
 
@@ -164,7 +184,7 @@
 									<Table.Row>
 										<Table.Cell class="break-all whitespace-normal">
 											{@const name = getContainerDisplayName(container)}
-											{#if canReadContainers}
+											{#if canReadContainer(container)}
 												<ResourceName
 													{name}
 													href={resolve(`/(app)/containers/[containerId]?env=${environmentParam}`, { containerId: container.id })}

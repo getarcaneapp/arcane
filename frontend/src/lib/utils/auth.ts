@@ -7,7 +7,7 @@ import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import { GLOBAL_SCOPE, SUDO_PERMISSION } from '#lib/types/role.js';
 import type { PermissionsManifest } from '#lib/types/role.js';
-import type { User } from '#lib/types/user.js';
+import type { ResourcePermissionGrant, User } from '#lib/types/user.js';
 import {
 	canReachAccessSurface,
 	getFallbackAccessSurfaces,
@@ -83,14 +83,22 @@ export function userIsGlobalAdmin(user: User | null | undefined): boolean {
 	return user.permissionsByEnv?.[GLOBAL_SCOPE]?.includes(SUDO_PERMISSION) ?? false;
 }
 
-export function userHasPermission(user: User | null | undefined, permission: string, envId?: string): boolean {
+export function userHasPermission(
+	user: User | null | undefined,
+	permission: string,
+	envId?: string,
+	resource?: Pick<ResourcePermissionGrant, 'type' | 'id'>
+): boolean {
 	if (!user?.permissionsByEnv) return false;
 	const global = user.permissionsByEnv[GLOBAL_SCOPE] ?? [];
 	if (global.includes(SUDO_PERMISSION) || global.includes(permission)) return true;
 	if (!envId) return false;
 	if ((user.permissionsByEnv[envId] ?? []).includes(permission)) return true;
 	if (!permission.endsWith(':create') && !permission.endsWith(':prune') && user.resourcePermissionsByEnv?.[envId]) {
-		return user.resourcePermissionsByEnv[envId].some((grant) => grant.permissions.includes(permission));
+		return user.resourcePermissionsByEnv[envId].some(
+			(grant) =>
+				(!resource || (grant.type === resource.type && grant.id === resource.id)) && grant.permissions.includes(permission)
+		);
 	}
 	return false;
 }
