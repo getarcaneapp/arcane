@@ -2549,7 +2549,11 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 			if composeErr != nil || !opts.IncludeIncludeFiles {
 				return nil
 			}
-			return projectdetails.IncludeFiles(ctx, composeFile, env.projectsDirectory, env.autoInjectEnv)
+			return projectdetails.IncludeFiles(ctx, projectdetails.IncludeFilesOptions{
+				ComposeFile:       composeFile,
+				ProjectsDirectory: env.projectsDirectory,
+				AutoInjectEnv:     env.autoInjectEnv,
+			})
 		}(),
 		RunningCount: kit.Ternary(serr == nil && services != nil, runningCount, proj.RunningCount),
 		ServiceCount: kit.Ternary(serr == nil && services != nil, len(services), proj.ServiceCount),

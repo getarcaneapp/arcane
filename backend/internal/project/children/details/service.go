@@ -34,6 +34,12 @@ import (
 )
 
 type (
+	IncludeFilesOptions struct {
+		ComposeFile       string
+		ProjectsDirectory string
+		AutoInjectEnv     bool
+	}
+
 	Service struct {
 		db            *database.DB
 		dockerService *dockerInternal.DockerClientService
@@ -159,17 +165,17 @@ func (s *Service) ComposeServices(
 	return services, nil
 }
 
-func IncludeFiles(ctx context.Context, composeFile, projectsDirectory string, autoInjectEnv bool) []types.ProjectIncludeFile {
-	if strings.TrimSpace(composeFile) == "" {
+func IncludeFiles(ctx context.Context, opts IncludeFilesOptions) []types.ProjectIncludeFile {
+	if strings.TrimSpace(opts.ComposeFile) == "" {
 		return nil
 	}
 
 	// Loaded so include paths with ${VAR} references are expanded.
-	envMap, _, _ := projects.NewEnvLoader(projectsDirectory, filepath.Dir(composeFile), autoInjectEnv).LoadEnvironment(ctx)
+	envMap, _, _ := projects.NewEnvLoader(opts.ProjectsDirectory, filepath.Dir(opts.ComposeFile), opts.AutoInjectEnv).LoadEnvironment(ctx)
 
-	includes, parseErr := projects.ParseIncludes(ctx, composeFile, envMap, false)
+	includes, parseErr := projects.ParseIncludes(ctx, opts.ComposeFile, envMap, false)
 	if parseErr != nil {
-		slog.WarnContext(ctx, "Failed to parse includes", "error", parseErr, "path", composeFile)
+		slog.WarnContext(ctx, "Failed to parse includes", "error", parseErr, "path", opts.ComposeFile)
 		return nil
 	}
 	var includeFiles []types.ProjectIncludeFile
