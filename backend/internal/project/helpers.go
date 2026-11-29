@@ -17,7 +17,6 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	projectsync "getarcane.dev/arcane/v3/internal/project/children/sync"
-	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -29,16 +28,14 @@ type (
 	}
 
 	projectMetadataEnv struct {
-		settings    *settings.Settings
-		gitOpsSyncs map[string]GitOpsSync
-		pathMapper  func() *projects.PathMapper
-
-		composeFiles      map[string]string
-		projectsDirectory string
-		projectsRoots     []types.ProjectsDirectoryStatus
-
-		composeFilesMu sync.Mutex
-		autoInjectEnv  bool
+		projectsDirectoryErr error
+		gitOpsSyncs          map[string]GitOpsSync
+		pathMapper           func() *projects.PathMapper
+		projectsRoots        func() []types.ProjectsDirectoryStatus
+		composeFiles         map[string]string
+		projectsDirectory    string
+		composeFilesMu       sync.Mutex
+		autoInjectEnv        bool
 	}
 
 	composeNameCache struct {

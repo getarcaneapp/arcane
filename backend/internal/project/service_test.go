@@ -338,7 +338,7 @@ func TestProjectService_RefreshProjectImageRefs_PersistsBuildMetadata(t *testing
 		KVService:                kv.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
-	svc.refreshProjectImageRefs(ctx, proj)
+	svc.refreshProjectImageRefs(ctx, proj, nil)
 
 	var saved Project
 	require.NoError(t, db.First(&saved, "id = ?", proj.ID).Error)
