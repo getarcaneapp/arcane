@@ -4917,5 +4917,9 @@
   "search_systems": "Search systems...",
   "no_matching_systems": "No matching systems.",
   "not_responding": "Not responding",
-  "agent_not_responding_description": "The agent is connected but its requests are failing. Check that Docker is running on the agent's host."
+  "agent_not_responding_description": "The agent is connected but its requests are failing. Check that Docker is running on the agent's host.",
+  "recalculate_size": "Recalculate size",
+  "calculating_size": "Calculating size…",
+  "size_checked": "Size checked {time}",
+  "size_not_checked": "Size not checked yet"
 }

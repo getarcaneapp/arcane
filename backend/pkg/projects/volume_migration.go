@@ -43,7 +43,6 @@ type (
 
 	VolumeMigrationPlanConfig struct {
 		DockerClient   *mobyClient.Client
-		UsageCache     *docker.VolumeUsageCache
 		ComposeProject *composeTypes.Project
 		OldComposeName string
 		NewComposeName string
@@ -77,7 +76,6 @@ func PlanVolumeMigration(ctx context.Context, cfg VolumeMigrationPlanConfig) (ty
 
 	return volumes.NewMigration(volumes.MigrationConfig{
 		DockerClient: cfg.DockerClient,
-		UsageCache:   cfg.UsageCache,
 		Entries:      entries,
 		OldProject:   cfg.OldComposeName,
 		NewProject:   cfg.NewComposeName,
@@ -513,9 +511,6 @@ func cleanupRenameJournalSources(ctx context.Context, operations types.ProjectRe
 	if removeErr := volumes.RemoveSourceVolumes(ctx, dockerClient, journal.Volumes); removeErr != nil {
 		return removeErr
 	}
-	if operations.InvalidateVolumeUsage != nil {
-		operations.InvalidateVolumeUsage(dockerClient)
-	}
 	return nil
 }
 
@@ -570,11 +565,7 @@ func rollbackRenameJournalVolumes(ctx context.Context, operations types.ProjectR
 		return err
 	}
 
-	rollbackErr := volumes.RollbackVolumes(ctx, dockerClient, journal.Volumes)
-	if len(journal.Volumes) > 0 && operations.InvalidateVolumeUsage != nil {
-		operations.InvalidateVolumeUsage(dockerClient)
-	}
-	return rollbackErr
+	return volumes.RollbackVolumes(ctx, dockerClient, journal.Volumes)
 }
 
 func RecoverRenameJournal(ctx context.Context, journal *types.ProjectRenameJournal, projectCommitted bool, operations types.ProjectRenameRecoveryOperations) error {
@@ -619,8 +610,5 @@ func CleanupRenameRollbackTargets(ctx context.Context, cleanup *types.ProjectRen
 		return cleanupRollbackTargetVolumesErr
 	}
 
-	if operations.InvalidateVolumeUsage != nil {
-		operations.InvalidateVolumeUsage(dockerClient)
-	}
 	return operations.ClearRollbackCleanup(ctx, cleanup.ProjectID)
 }

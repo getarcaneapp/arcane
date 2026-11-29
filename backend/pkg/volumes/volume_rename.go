@@ -26,7 +26,6 @@ import (
 type (
 	dockerProjectVolumeRenameMigration struct {
 		dockerClient   *mobyClient.Client
-		usageCache     *docker.VolumeUsageCache
 		oldComposeName string
 		newComposeName string
 		toolsImage     string
@@ -41,7 +40,6 @@ type (
 
 	MigrationConfig struct {
 		DockerClient *mobyClient.Client
-		UsageCache   *docker.VolumeUsageCache
 		OldProject   string
 		NewProject   string
 		ToolsImage   string
@@ -50,7 +48,6 @@ type (
 
 	PlanRenameConfig struct {
 		DockerClient *mobyClient.Client
-		UsageCache   *docker.VolumeUsageCache
 		OldName      string
 		NewName      string
 		ToolsImage   string
@@ -69,7 +66,6 @@ func NewMigration(cfg MigrationConfig) types.VolumeMigration {
 	}
 	return &dockerProjectVolumeRenameMigration{
 		dockerClient:   cfg.DockerClient,
-		usageCache:     cfg.UsageCache,
 		entries:        cfg.Entries,
 		oldComposeName: cfg.OldProject,
 		newComposeName: cfg.NewProject,
@@ -112,7 +108,6 @@ func PlanRename(ctx context.Context, cfg PlanRenameConfig) (types.VolumeMigratio
 
 	return NewMigration(MigrationConfig{
 		DockerClient: cfg.DockerClient,
-		UsageCache:   cfg.UsageCache,
 		Entries:      []types.VolumeRenameEntry{entry},
 		ToolsImage:   cfg.ToolsImage,
 	}), nil
@@ -141,9 +136,6 @@ func (m *dockerProjectVolumeRenameMigration) Apply(ctx context.Context) error {
 		}
 	}
 
-	if m.usageCache != nil {
-		m.usageCache.Invalidate(dockerClient)
-	}
 	slog.InfoContext(ctx, "copied project compose volumes for rename", "oldProject", m.oldComposeName, "newProject", m.newComposeName, "count", len(m.entries))
 	return nil
 }
@@ -166,9 +158,6 @@ func (m *dockerProjectVolumeRenameMigration) Commit(ctx context.Context) error {
 		m.removedOld = append(m.removedOld, entry)
 	}
 
-	if m.usageCache != nil {
-		m.usageCache.Invalidate(dockerClient)
-	}
 	slog.InfoContext(ctx, "renamed project compose volumes", "oldProject", m.oldComposeName, "newProject", m.newComposeName, "count", len(m.entries))
 	return nil
 }
@@ -246,9 +235,6 @@ func (m *dockerProjectVolumeRenameMigration) Rollback(ctx context.Context) error
 	}
 
 	rollbackErr = errors.Join(rollbackErr, m.rollbackCreatedTargetsPreserving(ctx, dockerClient, preservedTargets))
-	if rollbackErr == nil && m.usageCache != nil {
-		m.usageCache.Invalidate(dockerClient)
-	}
 	return rollbackErr
 }
 

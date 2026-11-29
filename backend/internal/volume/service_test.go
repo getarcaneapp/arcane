@@ -589,15 +589,15 @@ func TestAggregateVolumesMergesEnvironments(t *testing.T) {
 
 func TestAggregateVolumeSizesKeepsEnvironmentRows(t *testing.T) {
 	ctx, _ := volumeScopeContext(t, "/api/agents/a,b,c/volumes/sizes", map[string]any{
-		"a": types.ApiResponse[[]VolumeSizeInfo]{Success: true, Data: []VolumeSizeInfo{{Name: "data", Size: 30, RefCount: 1}, {Name: "logs", Size: 5}}},
-		"b": types.ApiResponse[[]VolumeSizeInfo]{Success: true, Data: []VolumeSizeInfo{{Name: "data", Size: 7}}},
+		"a": types.ApiResponse[[]types.VolumeSize]{Success: true, Data: []types.VolumeSize{{Name: "data", Size: 30, RefCount: 1}, {Name: "logs", Size: 5}}},
+		"b": types.ApiResponse[[]types.VolumeSize]{Success: true, Data: []types.VolumeSize{{Name: "data", Size: 7}}},
 	})
 
 	body, err := (&VolumeService{}).AggregateVolumeSizes(ctx)
 	require.NoError(t, err)
 
 	require.True(t, body.Success)
-	require.Equal(t, []VolumeSizeInfo{
+	require.Equal(t, []types.VolumeSize{
 		{EnvironmentTag: types.EnvironmentTag{EnvironmentID: "a", EnvironmentName: "Env a"}, Name: "data", Size: 30, RefCount: 1},
 		{EnvironmentTag: types.EnvironmentTag{EnvironmentID: "a", EnvironmentName: "Env a"}, Name: "logs", Size: 5},
 		{EnvironmentTag: types.EnvironmentTag{EnvironmentID: "b", EnvironmentName: "Env b"}, Name: "data", Size: 7},

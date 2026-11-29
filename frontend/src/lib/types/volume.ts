@@ -109,4 +109,7 @@ export interface VolumeSizeInfo {
 	name: string;
 	size: number;
 	refCount: number;
+	checkedAt?: string;
+	error?: string;
+	refreshing?: boolean;
 }
