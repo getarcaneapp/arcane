@@ -173,6 +173,17 @@
 	let streamSession = 0;
 	let currentStreamSession = 0;
 	let restartPending = false;
+	// Docker's follow stream has no end-of-history marker; history arrives right after open, so a quiet connected stream means no output.
+	let noOutputYet = $state(false);
+
+	$effect(() => {
+		if (!isStreaming || logs.length > 0) return;
+		const timer = setTimeout(() => (noOutputYet = true), 2000);
+		return () => {
+			clearTimeout(timer);
+			noOutputYet = false;
+		};
+	});
 
 	function streamKey() {
 		if (type === 'project') return projectId ? `${environmentId}:project:${projectId}` : null;
@@ -488,6 +499,8 @@
 						{m.log_viewer_no_selection({ type: humanType })}
 					{:else if !isStreaming}
 						{m.log_viewer_no_logs_available()}
+					{:else if noOutputYet && logs.length === 0}
+						{m.no_log_output_yet()}
 					{:else}
 						{m.log_viewer_waiting_for_logs()}
 					{/if}
