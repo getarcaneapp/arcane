@@ -292,9 +292,9 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 
 		tunnels[envID] = tunnel
 		return registerSessionResult{
-			RegisterResult: RegisterResult{Accepted: true},
-			previous:       existing,
-			stored:         true,
+			Accepted: true,
+			previous: existing,
+			stored:   true,
 		}, true, nil
 	})
 	if err != nil {
