@@ -7,7 +7,7 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { projectBackupOptionsQuery, systemBackupOptionsQuery } from '#lib/query/backups.js';
+	import { systemBackupOptionsQuery, systemProjectBackupOptionsQuery } from '#lib/query/backups.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type {
@@ -110,7 +110,7 @@
 	let volumeSelectionMode = $state<SystemVolumeSelectionMode>(initialProjectPolicy?.volumeSelectionMode ?? 'all');
 	let selectedVolumes = $state<string[]>((initialProjectPolicy?.volumes ?? []).map(projectVolumeValue));
 	const systemOptionsQuery = createQuery(() => ({ ...systemBackupOptionsQuery(), enabled: backupType === 'system' }));
-	const projectOptionsQuery = createQuery(() => ({ ...projectBackupOptionsQuery(), enabled: backupType === 'project' }));
+	const projectOptionsQuery = createQuery(() => ({ ...systemProjectBackupOptionsQuery(), enabled: backupType === 'project' }));
 	const projectVolumeOptions = $derived((projectOptionsQuery.data ?? []).filter((project) => projectSelected(project)));
 	const scopeOptions = $derived.by(() => {
 		if (backupType === 'system') return systemOptionsQuery.data ?? [];

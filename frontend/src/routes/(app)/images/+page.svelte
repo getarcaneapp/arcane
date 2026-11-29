@@ -323,7 +323,7 @@
 		},
 		{
 			title: m.images_total_size(),
-			value: String(bytes.format(imageUsageCounts.totalImageSize, { unitSeparator: ' ' })),
+			value: String(bytes.format(imageUsageCounts.totalImageSize)),
 			icon: LocalFolderComputerIcon,
 			iconColor: 'text-warning'
 		}

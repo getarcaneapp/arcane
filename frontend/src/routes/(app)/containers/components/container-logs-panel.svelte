@@ -63,11 +63,11 @@
 		const unit = onlineCpus === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus();
 		return `${onlineCpus} ${unit}`;
 	});
-	const memoryValue = $derived(isRunning ? (bytes.format(memoryUsageBytes, { unitSeparator: ' ' }) ?? '') : m.common_na());
+	const memoryValue = $derived(isRunning ? (bytes.format(memoryUsageBytes) ?? '') : m.common_na());
 	const memoryDetail = $derived.by(() => {
 		if (!isRunning) return m.common_na();
 		if (!memoryLimitBytes) return m.common_na();
-		return bytes.format(memoryLimitBytes, { unitSeparator: ' ' }) ?? '';
+		return bytes.format(memoryLimitBytes) ?? '';
 	});
 
 	function percentFromTenths(tenths: number | undefined): number {
@@ -96,8 +96,8 @@
 
 	function toMemoryHistoryPoint(sample: ContainerStatsHistorySample): StatHistoryPoint {
 		const percent = percentFromTenths(sample.memoryTenths);
-		const usage = bytes.format(sample.memoryUsageBytes || 0, { unitSeparator: ' ' });
-		const limit = memoryLimitBytes ? bytes.format(memoryLimitBytes, { unitSeparator: ' ' }) : '';
+		const usage = bytes.format(sample.memoryUsageBytes || 0);
+		const limit = memoryLimitBytes ? bytes.format(memoryLimitBytes) : '';
 
 		return {
 			percent,

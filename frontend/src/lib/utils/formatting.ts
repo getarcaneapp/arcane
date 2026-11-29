@@ -118,7 +118,7 @@ function formatBytes(value: number, options?: BytesFormatOptions): string | null
 
 	const magnitude = Math.abs(value);
 	const thousandsSeparator = options?.thousandsSeparator ?? '';
-	const unitSeparator = options?.unitSeparator ?? '';
+	const unitSeparator = options?.unitSeparator ?? ' ';
 	const decimalPlaces = options?.decimalPlaces !== undefined ? options.decimalPlaces : 2;
 	const fixedDecimals = Boolean(options?.fixedDecimals);
 	let unit = options?.unit ?? '';

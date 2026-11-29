@@ -145,8 +145,8 @@
 	<div class="flex min-w-0 items-baseline justify-between gap-2 text-xs">
 		<span class="truncate text-muted-foreground">{label}</span>
 		<span class="shrink-0 text-right tabular-nums">
-			<span class="font-medium">{m.bytes_per_second({ value: bytes.format(rate ?? 0, { unitSeparator: ' ' }) ?? '' })}</span>
-			<span class="text-muted-foreground">· {bytes.format(total, { unitSeparator: ' ' })}</span>
+			<span class="font-medium">{m.bytes_per_second({ value: bytes.format(rate ?? 0) ?? '' })}</span>
+			<span class="text-muted-foreground">· {bytes.format(total)}</span>
 		</span>
 	</div>
 {/snippet}
@@ -207,7 +207,7 @@
 							'memory',
 							m.memory_usage(),
 							memoryPercent,
-							`${bytes.format(sample.memoryUsageBytes, { unitSeparator: ' ' })} / ${bytes.format(sample.memoryLimitBytes, { unitSeparator: ' ' })}`,
+							`${bytes.format(sample.memoryUsageBytes)} / ${bytes.format(sample.memoryLimitBytes)}`,
 							memorySeries,
 							Math.max(1, ...memorySeries),
 							'text-violet-500'

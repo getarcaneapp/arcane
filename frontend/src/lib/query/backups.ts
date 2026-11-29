@@ -62,7 +62,7 @@ export function projectBackupConfigQuery() {
 	});
 }
 
-export function projectBackupOptionsQuery() {
+export function systemProjectBackupOptionsQuery() {
 	return queryOptions({
 		queryKey: queryKeys.systemBackups.projectOptions(),
 		queryFn: () => systemBackupService.listProjectOptions()

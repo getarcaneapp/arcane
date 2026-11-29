@@ -107,10 +107,6 @@
 		}
 	});
 
-	function formatBytes(value: number) {
-		return bytes.format(value, { unitSeparator: ' ' }) ?? '-';
-	}
-
 	async function handleDelete(file: WorkspaceFileEntry) {
 		if (!onDelete) return;
 		openConfirmDialog({
@@ -190,7 +186,7 @@
 
 {#snippet SizeCell({ item, value }: { item: WorkspaceFileEntry; value: unknown })}
 	<span class="text-sm text-muted-foreground">
-		{item.isDirectory ? '--' : formatBytes(Number(value))}
+		{item.isDirectory ? '--' : (bytes.format(Number(value)) ?? '-')}
 	</span>
 {/snippet}
 
@@ -242,7 +238,7 @@
 		fields={[
 			{
 				label: m.common_size(),
-				getValue: (item) => (item.isDirectory ? '--' : formatBytes(item.size)),
+				getValue: (item) => (item.isDirectory ? '--' : (bytes.format(item.size) ?? '-')),
 				icon: EyeOnIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['size'] ?? true
