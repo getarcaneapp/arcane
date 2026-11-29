@@ -2,32 +2,11 @@ import { execFileSync } from 'child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { baseURL, composeFile, reportDirectory } from '../utils/report';
+import { baseURL, captureComposeDiagnostics, composeFile } from '../utils/report';
 import globalTeardown from './global-teardown';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-export function captureComposeDiagnostics(composeFile: string) {
-	const directory = path.join(reportDirectory, 'compose');
-	fs.mkdirSync(directory, { recursive: true });
-	for (const [name, args] of [
-		['services', ['ps', '--all', '--format', 'json']],
-		['logs', ['logs', '--no-color', '--timestamps', '--tail', '20000']]
-	] as const) {
-		try {
-			const output = execFileSync('docker', ['compose', '-f', composeFile, ...args], {
-				encoding: 'utf8',
-				maxBuffer: 32 * 1024 * 1024,
-				timeout: 10_000
-			});
-			fs.writeFileSync(path.join(directory, `${name}.txt`), output);
-		} catch (error) {
-			fs.writeFileSync(path.join(directory, `${name}.txt`), `Capture failed: ${String(error)}\n`);
-			console.error(`Failed to capture Compose ${name}:`, error);
-		}
-	}
-}
 
 function ensureProjectsDirIsContainerWritable(projectsDir: string) {
 	fs.mkdirSync(projectsDir, { recursive: true });
