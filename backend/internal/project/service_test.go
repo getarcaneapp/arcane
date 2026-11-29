@@ -6631,7 +6631,10 @@ func TestProjectService_GetProjectDetails_UsesGitOpsCustomComposeFilename(t *tes
 		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
-	composeFromContent, envFromContent, _, err := svc.projectContent(ctx, syncProjectID)
+	syncProject, err := svc.GetProjectFromDatabaseByID(ctx, syncProjectID)
+	require.NoError(t, err)
+	syncComposePath, syncComposeErr := svc.identifyProjectComposeFile(ctx, syncProject, svc.newProjectMetadataEnv(ctx, nil))
+	composeFromContent, envFromContent, _, err := projectContent(ctx, syncProject.Path, syncComposePath, syncComposeErr)
 	require.NoError(t, err)
 	assert.Equal(t, composeContent, composeFromContent)
 	assert.Equal(t, "TZ=UTC\n", envFromContent)
