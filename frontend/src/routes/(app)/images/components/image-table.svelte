@@ -444,7 +444,7 @@
 {/snippet}
 
 {#snippet SizeCell({ value }: { value: unknown })}
-	{bytes.format(Number(value ?? 0), { unitSeparator: ' ' })}
+	{bytes.format(Number(value ?? 0))}
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: ImageRow })}
@@ -608,7 +608,7 @@
 		fields={[
 			{
 				label: m.common_size(),
-				getValue: (item: ImageRow) => bytes.format(Number(item.size ?? 0), { unitSeparator: ' ' }),
+				getValue: (item: ImageRow) => bytes.format(Number(item.size ?? 0)),
 				icon: VolumesIcon,
 				iconVariant: 'blue' as const,
 				show: mobileFieldVisibility['size'] ?? true

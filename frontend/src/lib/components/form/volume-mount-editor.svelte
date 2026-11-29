@@ -77,7 +77,7 @@
 					class="flex-1"
 				/>
 				<ArcaneButton
-					action="base"
+					action="remove"
 					tone="ghost"
 					size="icon"
 					onclick={() => removeRow(index)}

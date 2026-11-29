@@ -123,7 +123,7 @@ export function getCpuMetricLabel(stats: SystemStats | null): string {
 
 export function getCapacityLabel(used: number | undefined, total: number | undefined): string {
 	if (used === undefined || total === undefined || total <= 0) return '--';
-	return `${bytes.format(used, { unitSeparator: ' ' }) ?? '-'} / ${bytes.format(total, { unitSeparator: ' ' }) ?? '-'}`;
+	return `${bytes.format(used) ?? '-'} / ${bytes.format(total) ?? '-'}`;
 }
 
 export function getGpuMetric(stats: SystemStats | null): number | null {
