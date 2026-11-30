@@ -3,6 +3,7 @@
 	import { Select as SelectPrimitive } from 'bits-ui';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { AlertIcon, ArrowDownIcon, FolderOpenIcon } from '#lib/icons/index.js';
@@ -43,10 +44,17 @@
 {/snippet}
 
 {#if current?.notMounted && !readonly}
-	<span class="inline-flex shrink-0 items-center pr-2 text-warning" title={m.directory_not_mounted_in_container()}>
-		<AlertIcon class="size-4" />
-		<span class="sr-only">{m.directory_not_mounted_in_container()}</span>
-	</span>
+	<ArcaneTooltip.Root>
+		<ArcaneTooltip.Trigger
+			class="inline-flex shrink-0 items-center pr-2 text-warning"
+			aria-label={m.directory_not_mounted_in_container()}
+		>
+			<AlertIcon class="size-4" />
+		</ArcaneTooltip.Trigger>
+		<ArcaneTooltip.Content>
+			{m.directory_not_mounted_in_container()}
+		</ArcaneTooltip.Content>
+	</ArcaneTooltip.Root>
 {/if}
 {#if loadError}
 	<div class="flex min-w-0 items-center gap-2 pr-2 text-sm text-warning" title={loadError}>

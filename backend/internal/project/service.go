@@ -624,10 +624,8 @@ func (s *ProjectService) ListProjectsDirectories(ctx context.Context) ([]types.P
 	var mounts []projects.HostMount
 	mountsKnown := false
 	if selfcontainer.RunningInContainer() {
-		if dockerClient, clientErr := s.dockerService.GetClient(ctx); clientErr == nil {
-			found, mountsErr := projects.GetCurrentContainerMounts(ctx, dockerClient)
-			mounts, mountsKnown = found, mountsErr == nil
-		}
+		found, mountsErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, projects.GetCurrentContainerMounts)
+		mounts, mountsKnown = found, mountsErr == nil
 	}
 	statuses := make([]types.ProjectsDirectoryStatus, 0, len(roots))
 	for _, root := range roots {
