@@ -338,6 +338,33 @@ func TestGitOpsSyncService_GetOrCreateProject_RefusesDuplicateOnNameCollision(t 
 	assert.False(t, got.AutoSync, "auto-sync should be disabled on broken binding")
 }
 
+func TestGitOpsSyncService_DisabledRepositoryBlocksSyncs(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir, _ := setupGitOpsSyncRemoteTestService(t, map[string]string{"compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
+	require.NoError(t, db.Model(&gitrepo.GitRepository{}).Where("id = ?", "repo-1").Update("enabled", false).Error)
+
+	_, err := svc.CreateSync(ctx, "0", SyncUpdate{Request: types.GitOpsSync{Name: "blocked", RepositoryID: "repo-1", Branch: "main", ComposePath: "compose.yaml"}})
+	require.ErrorIs(t, err, errRepositoryDisabled)
+
+	syncRecord := &projectpkg.GitOpsSync{
+		ID:            "sync-disabled-repo",
+		Name:          "existing",
+		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
+		Branch:        "main",
+		ComposePath:   "compose.yaml",
+		ProjectName:   "existing",
+		AutoSync:      true,
+		SyncInterval:  1,
+	}
+	require.NoError(t, db.Create(syncRecord).Error)
+	_, err = svc.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: syncRecord.ID})
+	require.ErrorIs(t, err, common.ErrBadRequest)
+
+	_, statErr := os.Stat(filepath.Join(projectsDir, "existing"))
+	require.ErrorIs(t, statErr, os.ErrNotExist, "a disabled repository must not be pulled")
+}
+
 func TestGitOpsSyncService_SyncProjectDirectory_FailsWhenBoundProjectMissing(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir, testScheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"apps/demo/docker-compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
