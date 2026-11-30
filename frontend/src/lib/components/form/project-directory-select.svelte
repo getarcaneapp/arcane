@@ -42,6 +42,12 @@
 	<span class="text-sm text-muted-foreground/60">/</span>
 {/snippet}
 
+{#if current?.notMounted && !readonly}
+	<span class="inline-flex shrink-0 items-center pr-2 text-warning" title={m.directory_not_mounted_in_container()}>
+		<AlertIcon class="size-4" />
+		<span class="sr-only">{m.directory_not_mounted_in_container()}</span>
+	</span>
+{/if}
 {#if loadError}
 	<div class="flex min-w-0 items-center gap-2 pr-2 text-sm text-warning" title={loadError}>
 		<span class="inline-flex min-w-0 items-center gap-1.5">

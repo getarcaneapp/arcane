@@ -296,6 +296,8 @@ type (
 		Primary       bool   `json:"primary"`
 		Enabled       bool   `json:"enabled"`
 		Exists        bool   `json:"exists"`
+		// NotMounted is set when Arcane runs in a container and the directory sits on none of its mounts.
+		NotMounted bool `json:"notMounted,omitempty"`
 	}
 
 	ProjectTagSource string
