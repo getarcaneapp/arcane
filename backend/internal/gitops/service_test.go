@@ -61,6 +61,7 @@ type (
 		submitted []types.SchedulerRequest
 		added     []string
 		removed   []string
+		jobs      []types.SchedulerJob
 	}
 
 	backupTestEnv struct {
@@ -217,6 +218,7 @@ func TestGitOpsSyncService_OverlappingSyncWaitsThenRuns(t *testing.T) {
 
 func (s *gitOpsSyncTestScheduler) AddJob(_ context.Context, job types.SchedulerJob) error {
 	s.added = append(s.added, job.Name())
+	s.jobs = append(s.jobs, job)
 	return nil
 }
 
@@ -340,7 +342,7 @@ func TestGitOpsSyncService_GetOrCreateProject_RefusesDuplicateOnNameCollision(t 
 
 func TestGitOpsSyncService_DisabledRepositoryBlocksSyncs(t *testing.T) {
 	ctx := t.Context()
-	svc, db, projectsDir, _ := setupGitOpsSyncRemoteTestService(t, map[string]string{"compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
+	svc, db, projectsDir, testScheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
 	require.NoError(t, db.Model(&gitrepo.GitRepository{}).Where("id = ?", "repo-1").Update("enabled", false).Error)
 
 	_, err := svc.CreateSync(ctx, "0", SyncUpdate{Request: types.GitOpsSync{Name: "blocked", RepositoryID: "repo-1", Branch: "main", ComposePath: "compose.yaml"}})
@@ -363,6 +365,15 @@ func TestGitOpsSyncService_DisabledRepositoryBlocksSyncs(t *testing.T) {
 
 	_, statErr := os.Stat(filepath.Join(projectsDir, "existing"))
 	require.ErrorIs(t, statErr, os.ErrNotExist, "a disabled repository must not be pulled")
+
+	// A scheduled run skips before polling the remote or marking the sync as running.
+	svc.registerSyncJob(ctx, syncRecord.ID, "0", syncRecord.SyncInterval)
+	require.Len(t, testScheduler.jobs, 1)
+	outcome, err := testScheduler.jobs[0].Run(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, types.RunStatusSkipped, outcome.Status)
+	assert.Equal(t, "repository is disabled", outcome.Message)
+	assert.Empty(t, outcome.Targets)
 }
 
 func TestGitOpsSyncService_SyncProjectDirectory_FailsWhenBoundProjectMissing(t *testing.T) {

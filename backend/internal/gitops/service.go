@@ -316,7 +316,12 @@ func (s *GitOpsSyncService) RegisterWorkflows(engine *flow.Engine) error {
 					Actor:         types.SystemUser,
 				})
 				if errors.Is(err, errRepositoryDisabled) {
-					return types.SchedulerOutcome{Status: types.RunStatusSkipped, Message: err.Error()}, nil
+					// The target was already saved as running, so it has to be replaced.
+					return types.SchedulerOutcome{
+						Status:  types.RunStatusSkipped,
+						Message: err.Error(),
+						Targets: []types.TargetOutcome{{ID: target.SyncID, Status: types.RunStatusSkipped}},
+					}, nil
 				}
 				if err != nil {
 					slog.ErrorContext(ctx, "gitops auto-sync run failed", "syncId", target.SyncID, "error", err)
@@ -352,7 +357,14 @@ func (s *GitOpsSyncService) registerSyncJob(ctx context.Context, syncID, environ
 		SkipRunFn: func(runCtx context.Context) string {
 			run, _ := jobcontext.Run(runCtx)
 			syncRecord, err := s.GetSyncByID(runCtx, environmentID, syncID)
-			if err != nil || len(run.Outcome.Targets) > 0 || !s.sync.Unchanged(runCtx, syncRecord) {
+			if err != nil || len(run.Outcome.Targets) > 0 {
+				return ""
+			}
+			// Checked before Unchanged, which polls the remote and refreshes last_sync_at.
+			if syncRecord.Repository != nil && !syncRecord.Repository.Enabled {
+				return errRepositoryDisabled.Error()
+			}
+			if !s.sync.Unchanged(runCtx, syncRecord) {
 				return ""
 			}
 			return "Branch " + syncRecord.Branch + " is unchanged at " + kit.FromPtr(syncRecord.LastSyncCommit)
