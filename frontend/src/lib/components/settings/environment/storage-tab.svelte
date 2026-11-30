@@ -22,6 +22,9 @@
 	const missingPaths = $derived(
 		new Set((directoriesQuery.data ?? []).filter((status) => !status.exists).map((status) => status.path))
 	);
+	const notMountedPaths = $derived(
+		new Set((directoriesQuery.data ?? []).filter((status) => status.notMounted).map((status) => status.path))
+	);
 
 	const supportsAdditionalProjectDirectories = $derived(settings.values.projectsDirectories !== undefined);
 	const supportsUnmanagedBackupRetention = $derived(settings.values.unmanagedBackupRetentionDays !== undefined);
@@ -45,6 +48,9 @@
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>
+				{#if notMountedPaths.has(formInputs.projectsDirectory.value.trim())}
+					<p class="mt-1.5 text-xs text-warning">{m.directory_not_mounted_in_container()}</p>
+				{/if}
 			{/snippet}
 		</SettingsRow>
 		{#if supportsAdditionalProjectDirectories}
@@ -73,6 +79,8 @@
 								/>
 								{#if missingPaths.has(row.path.trim())}
 									<p class="mt-1.5 text-xs text-warning">{m.directory_not_found_in_container()}</p>
+								{:else if notMountedPaths.has(row.path.trim())}
+									<p class="mt-1.5 text-xs text-warning">{m.directory_not_mounted_in_container()}</p>
 								{/if}
 							</div>
 							<Switch bind:checked={row.enabled} aria-label={m.common_enabled()} />
