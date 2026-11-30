@@ -25,6 +25,7 @@ var rootCmd = &cobra.Command{
 		err := bootstrap.Bootstrap(cmd.Context())
 		if err != nil {
 			slog.ErrorContext(cmd.Context(), "Failed to run Arcane", "error", err)
+			bootstrap.FlushLogs()
 			os.Exit(1)
 		}
 	},
