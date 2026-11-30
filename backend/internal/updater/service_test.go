@@ -2484,3 +2484,64 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdaterService_AddExcludedAutoUpdateContainers(t *testing.T) {
+	containers := []mobyContainer.Summary{
+		{ID: "c-eligible", Names: []string{"/web-enabled-1"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning},
+		{ID: "c-settings-excluded", Names: []string{"/web-excluded-1"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning},
+		{ID: "c-label-disabled", Names: []string{"/label-excluded"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelUpdater: "false"}},
+		{ID: "c-quadlet", Names: []string{"/quadlet-app"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning, Labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}},
+		{ID: "c-included-by-label", Names: []string{"/included-by-label"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelUpdater: "true"}},
+	}
+
+	server := newUpdaterApplyPendingDockerServer(t, containers, nil, nil, nil)
+	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
+
+	for _, tt := range []struct {
+		name     string
+		mode     string
+		listed   string
+		wantExcl []string
+	}{
+		{
+			name:     "exclude mode omits settings, opt-out label, and unmanaged containers",
+			mode:     "exclude",
+			listed:   "web-excluded-1",
+			wantExcl: []string{"c-settings-excluded", "c-label-disabled", "c-quadlet"},
+		},
+		{
+			name:     "include mode omits unlisted containers unless updater=true",
+			mode:     settings.ContainerModeInclude,
+			listed:   "web-excluded-1",
+			wantExcl: []string{"c-eligible", "c-label-disabled", "c-quadlet"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := setupProjectTestDB(t)
+			settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+				Ctx:    ctx,
+				DB:     db,
+				Config: &config.Config{},
+				Env:    settings.Env{},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(ctx))) })
+			require.NoError(t, settingsSvc.UpdateSetting(ctx, "autoUpdateMode", tt.mode))
+			require.NoError(t, settingsSvc.UpdateSetting(ctx, "autoUpdateExcludedContainers", tt.listed))
+
+			svc, err := NewUpdaterService(UpdaterServiceParams{
+				DB:              db,
+				SettingsService: settingsSvc,
+				EventService:    event.NewEventService(db, &config.Config{}, nil),
+				ActivityService: newTestActivityService(t, db),
+				DockerService:   dockerSvc,
+			})
+			require.NoError(t, err)
+
+			excluded := map[string]bool{}
+			require.NoError(t, svc.addExcludedAutoUpdateContainers(ctx, excluded))
+			assert.ElementsMatch(t, tt.wantExcl, slices.Collect(maps.Keys(excluded)))
+		})
+	}
+}

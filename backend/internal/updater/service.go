@@ -2515,6 +2515,9 @@ func (s *UpdaterService) planAutoUpdate(ctx context.Context, t flow.Task) (any, 
 			excluded[target.ID] = true
 		}
 	}
+	if err := s.addExcludedAutoUpdateContainers(ctx, excluded); err != nil {
+		return nil, common.Classify(common.ErrUnavailable, err)
+	}
 	deferred, err := s.autoUpdateDeferral(ctx, time.Now())
 	if err != nil {
 		return nil, common.Classify(common.ErrUnavailable, err)
@@ -2523,6 +2526,35 @@ func (s *UpdaterService) planAutoUpdate(ctx context.Context, t flow.Task) (any, 
 		return nil, common.Classify(common.ErrUnavailable, freezeErr)
 	}
 	return nil, nil
+}
+
+// addExcludedAutoUpdateContainers marks running containers that auto-update skips so
+// their old pending image records do not enter the frozen plan.
+func (s *UpdaterService) addExcludedAutoUpdateContainers(ctx context.Context, excluded map[string]bool) error {
+	if s.deps.Docker == nil {
+		return nil
+	}
+	listed, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: false})
+	})
+	if err != nil {
+		return err
+	}
+	var policy settings.ContainerSelection
+	hasPolicy := s.deps.Settings != nil
+	if hasPolicy {
+		policy = s.deps.Settings.AutoUpdatePolicy(ctx)
+	}
+	labelPolicy := updater.DefaultLabelPolicy().Merge(updateLabelPolicy)
+	for _, cnt := range listed.Items {
+		if labelPolicy.IsUpdateDisabled(cnt.Labels) ||
+			(hasPolicy && !policy.Allows(cnt.Labels, cnt.Names)) ||
+			labelPolicy.UnmanagedReason(cnt.Labels) != "" ||
+			(labelPolicy.IsSwarmTask(cnt.Labels) && !labelPolicy.IsSelfUpdateTarget(cnt.Labels)) {
+			excluded[cnt.ID] = true
+		}
+	}
+	return nil
 }
 
 func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) (func(updater.ImageUpdateRecord, mobyContainer.Summary) bool, error) {

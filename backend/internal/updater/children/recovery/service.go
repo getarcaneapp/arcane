@@ -128,6 +128,11 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 	digests := map[string]string{}
 	selected := make([]updater.ImageUpdateRecord, 0, len(records))
 	var targets []types.FrozenUpdateTarget
+	type candidateTarget struct {
+		record    updater.ImageUpdateRecord
+		candidate mobyContainer.Summary
+	}
+	var pairs []candidateTarget
 	if len(records) > 0 {
 		listed, listErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 			return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: false})
@@ -142,9 +147,10 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 			})
 			candidateRefs[candidate.ID] = refs.NormalizeImageUpdateRef(configured)
 		}
+		pairIndex := map[string]int{}
 		for _, record := range records {
 			for _, candidate := range listed.Items {
-				if excluded[candidate.ID] || (record.ContainerID != "" && record.ContainerID != candidate.ID) {
+				if isExcludedCandidate(excluded, candidate) || (record.ContainerID != "" && record.ContainerID != candidate.ID) {
 					continue
 				}
 				if record.ContainerID == "" && candidateRefs[candidate.ID] != refs.NormalizeImageUpdateRef(record.ImageRef()) {
@@ -153,15 +159,32 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 				if deferred(record, candidate) {
 					continue
 				}
-				target, frozenRecord, freezeRecordTargetErr := s.freezeRecordTarget(ctx, record, candidate.ID, digests)
-				if freezeRecordTargetErr != nil {
-					failures[candidate.ID] = freezeRecordTargetErr
+				if idx, exists := pairIndex[candidate.ID]; exists {
+					if record.CheckTime.After(pairs[idx].record.CheckTime) {
+						pairs[idx] = candidateTarget{record: record, candidate: candidate}
+					}
 					continue
 				}
-				selected = append(selected, frozenRecord)
-				targets = append(targets, *target)
+				pairIndex[candidate.ID] = len(pairs)
+				pairs = append(pairs, candidateTarget{record: record, candidate: candidate})
 			}
 		}
+	}
+	s.reconcileFrozenDigests(ctx, func() []updater.ImageUpdateRecord {
+		eligible := make([]updater.ImageUpdateRecord, 0, len(pairs))
+		for _, pair := range pairs {
+			eligible = append(eligible, pair.record)
+		}
+		return eligible
+	}(), digests)
+	for _, pair := range pairs {
+		target, frozenRecord, freezeRecordTargetErr := s.freezeRecordTarget(ctx, pair.record, pair.candidate.ID, digests)
+		if freezeRecordTargetErr != nil {
+			failures[pair.candidate.ID] = freezeRecordTargetErr
+			continue
+		}
+		selected = append(selected, frozenRecord)
+		targets = append(targets, *target)
 	}
 	plan := frozenUpdatePlan{Records: selected, Targets: targets}
 	raw, err := json.Marshal(plan)
@@ -202,6 +225,67 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 	return context.WithValue(ctx, frozenPendingKey{}, &plan), nil
 }
 
+func isExcludedCandidate(excluded map[string]bool, candidate mobyContainer.Summary) bool {
+	if excluded[candidate.ID] {
+		return true
+	}
+	return slices.ContainsFunc(candidate.Names, func(name string) bool {
+		return excluded[strings.TrimPrefix(name, "/")]
+	})
+}
+
+// reconcileFrozenDigests ensures eligible non-tag targets sharing a normalized image
+// reference freeze the same desired digest even when older image records remain pending.
+func (s *Service) reconcileFrozenDigests(ctx context.Context, records []updater.ImageUpdateRecord, digests map[string]string) {
+	type digestCandidate struct {
+		rawRef     string
+		digest     string
+		conflicted bool
+		newest     updater.ImageUpdateRecord
+	}
+	candidates := map[string]*digestCandidate{}
+	for _, record := range records {
+		if record.IsTagUpdate() {
+			continue
+		}
+		pinned := kit.FromPtr(record.LatestDigest)
+		if pinned == "" {
+			continue
+		}
+		normRef := refs.NormalizeImageUpdateRef(record.NewImageRef())
+		entry, exists := candidates[normRef]
+		if !exists {
+			candidates[normRef] = &digestCandidate{
+				rawRef:     record.NewImageRef(),
+				digest:     pinned,
+				conflicted: false,
+				newest:     record,
+			}
+			continue
+		}
+		if entry.digest != pinned {
+			entry.conflicted = true
+		}
+		if record.CheckTime.After(entry.newest.CheckTime) {
+			entry.newest = record
+			entry.digest = pinned
+		}
+	}
+	for normRef, entry := range candidates {
+		if !entry.conflicted {
+			digests[normRef] = entry.digest
+			continue
+		}
+		if s.images != nil {
+			if resolved, err := s.images.RemoteDigest(ctx, entry.rawRef, nil); err == nil && resolved != "" {
+				digests[normRef] = resolved
+				continue
+			}
+		}
+		digests[normRef] = kit.FromPtr(entry.newest.LatestDigest)
+	}
+}
+
 func (s *Service) freezeRecordTarget(
 	ctx context.Context,
 	record updater.ImageUpdateRecord,
@@ -212,12 +296,13 @@ func (s *Service) freezeRecordTarget(
 	if err != nil {
 		return nil, record, err
 	}
+	normNewRef := refs.NormalizeImageUpdateRef(record.NewImageRef())
 	digest, err := func() (string, error) {
+		if resolved, ok := digests[normNewRef]; ok {
+			return resolved, nil
+		}
 		if pinned := kit.Ternary(record.IsTagUpdate(), "", kit.FromPtr(record.LatestDigest)); pinned != "" {
 			return pinned, nil
-		}
-		if resolved, ok := digests[record.NewImageRef()]; ok {
-			return resolved, nil
 		}
 		return s.images.RemoteDigest(ctx, record.NewImageRef(), nil)
 	}()
@@ -227,7 +312,7 @@ func (s *Service) freezeRecordTarget(
 	if digest == "" {
 		return nil, record, errors.New("registry returned no desired digest")
 	}
-	digests[record.NewImageRef()] = digest
+	digests[normNewRef] = digest
 	return &types.FrozenUpdateTarget{ //exhaustruct:enforce
 			ContainerID:          frozen.ContainerID,
 			ContainerName:        frozen.ContainerName,
@@ -251,7 +336,7 @@ func (s *Service) freezeRecordTarget(
 			CurrentVersion: record.CurrentVersion,
 			LatestVersion:  record.LatestVersion,
 			CurrentDigest:  record.CurrentDigest,
-			LatestDigest:   &digest,
+			LatestDigest:   cmp.Or(record.LatestDigest, &digest),
 			CheckTime:      record.CheckTime,
 			LastError:      record.LastError,
 		}, nil
