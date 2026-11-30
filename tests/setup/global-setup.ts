@@ -63,6 +63,7 @@ async function globalSetup() {
 			'public.ecr.aws/docker/library/busybox:1.37',
 			'public.ecr.aws/docker/library/alpine:3.20',
 			'public.ecr.aws/nginx/nginx:stable-alpine',
+			'ghcr.io/getarcaneapp/tools:latest',
 			rusticImage()
 		]) {
 			try {

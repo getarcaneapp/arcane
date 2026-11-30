@@ -17,6 +17,7 @@ import (
 	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
+	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
 
 	"getarcane.dev/arcane/v3/pkg/registry"
@@ -112,7 +113,7 @@ func ResolveHelperImage(ctx context.Context, dockerClient *mobyClient.Client, to
 			pullErr = errors.New("helper image pull returned no response body")
 		} else {
 			defer func() { _ = pullReader.Close() }()
-			if _, err := io.Copy(io.Discard, pullReader); err != nil {
+			if err := docker.RenderJSONMessageStream(pullReader, io.Discard); err != nil {
 				pullErr = fmt.Errorf("read helper image pull response: %w", err)
 			} else {
 				return toolsImage, nil
