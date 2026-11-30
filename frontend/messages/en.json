@@ -4944,6 +4944,7 @@
   "transfer": "Transfer",
   "remote_environments": "Remote Environments",
   "no_log_output_yet": "Connected, but no log output has been produced yet. New logs will appear here.",
+  "directory_not_mounted_in_container": "Not mounted into this container. Arcane cannot see your host folder here, and files saved here are lost when the container is recreated. Mount the folder into the container.",
   "affected_projects_and_swarm_stacks": "Affected Projects and Swarm Stacks",
   "no_projects_or_swarm_stacks_use_this_image": "No projects or Swarm stacks use this image.",
   "not_registered_in_arcane": "Not registered in Arcane"

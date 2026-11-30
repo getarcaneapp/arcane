@@ -138,6 +138,7 @@ const (
 var (
 	errBidirectionalOverride    = errors.New("a compose override path cannot be set on a bidirectional sync")
 	errBidirectionalBinaryLimit = errors.New("the binary size limit does not apply to a bidirectional sync and must be 0")
+	errRepositoryDisabled       = common.Classify(common.ErrBadRequest, &types.FieldError{Field: "repositoryId", Err: errors.New("repository is disabled")})
 
 	syncRuns = func() metric.Int64Counter {
 		counter, err := otel.Meter(logging.InstrumentationName).Int64Counter("arcane.gitops.syncs",
@@ -314,6 +315,14 @@ func (s *GitOpsSyncService) RegisterWorkflows(engine *flow.Engine) error {
 					SyncID:        target.SyncID,
 					Actor:         types.SystemUser,
 				})
+				if errors.Is(err, errRepositoryDisabled) {
+					// The target was already saved as running, so it has to be replaced.
+					return types.SchedulerOutcome{
+						Status:  types.RunStatusSkipped,
+						Message: err.Error(),
+						Targets: []types.TargetOutcome{{ID: target.SyncID, Status: types.RunStatusSkipped}},
+					}, nil
+				}
 				if err != nil {
 					slog.ErrorContext(ctx, "gitops auto-sync run failed", "syncId", target.SyncID, "error", err)
 					return nil, err
@@ -348,7 +357,14 @@ func (s *GitOpsSyncService) registerSyncJob(ctx context.Context, syncID, environ
 		SkipRunFn: func(runCtx context.Context) string {
 			run, _ := jobcontext.Run(runCtx)
 			syncRecord, err := s.GetSyncByID(runCtx, environmentID, syncID)
-			if err != nil || len(run.Outcome.Targets) > 0 || !s.sync.Unchanged(runCtx, syncRecord) {
+			if err != nil || len(run.Outcome.Targets) > 0 {
+				return ""
+			}
+			// Checked before Unchanged, which polls the remote and refreshes last_sync_at.
+			if syncRecord.Repository != nil && !syncRecord.Repository.Enabled {
+				return errRepositoryDisabled.Error()
+			}
+			if !s.sync.Unchanged(runCtx, syncRecord) {
 				return ""
 			}
 			return "Branch " + syncRecord.Branch + " is unchanged at " + kit.FromPtr(syncRecord.LastSyncCommit)
@@ -589,6 +605,9 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	if err != nil {
 		slog.ErrorContext(ctx, "Repository not found for GitOps sync", "repositoryId", change.Request.RepositoryID, "error", err)
 		return nil, fmt.Errorf("repository not found: %w", err)
+	}
+	if !repo.Enabled {
+		return nil, errRepositoryDisabled
 	}
 	slog.InfoContext(ctx, "Found repository for GitOps sync", "repositoryId", change.Request.RepositoryID, "repositoryName", repo.Name)
 
@@ -1029,6 +1048,9 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 	)
 	if syncRecord.Repository != nil {
 		span.SetAttributes(git.RepositoryAttribute(syncRecord.Repository.URL))
+		if !syncRecord.Repository.Enabled {
+			return nil, errRepositoryDisabled
+		}
 	}
 
 	result := &types.GitOpsSyncResult{

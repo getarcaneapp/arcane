@@ -2125,7 +2125,17 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 		return nil, err
 	}
 	if len(details.Services) == 0 {
-		return nil, errors.New("project has no resolved Compose services to check")
+		project, projectErr := s.deps.Projects.GetProjectFromDatabaseByID(ctx, projectID)
+		if projectErr != nil {
+			return nil, projectErr
+		}
+		count, loadErr := s.deps.Projects.CountServicesFromCompose(ctx, *project)
+		if loadErr != nil {
+			return nil, fmt.Errorf("failed to load compose project: %w", loadErr)
+		}
+		if count > 0 {
+			return nil, errors.New("project compose file changed during the update check; check updates again")
+		}
 	}
 	services := make([]composeTypes.ServiceConfig, 0, len(details.Services))
 	for _, service := range details.Services {

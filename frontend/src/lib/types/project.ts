@@ -203,6 +203,7 @@ export interface ProjectsDirectoryStatus {
 	enabled: boolean;
 	exists: boolean;
 	error?: string;
+	notMounted?: boolean;
 }
 
 export type ProjectTransferMode = 'copy' | 'move';
