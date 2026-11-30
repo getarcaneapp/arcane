@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/libtnb/sqlite"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -353,6 +354,53 @@ func TestFreezePendingSkipsDeferredCandidatesWithoutFailing(t *testing.T) {
 	require.Equal(t, "app", plan.Targets[0].ContainerID)
 	require.Equal(t, types.RunStatusQueued, targets["app"].Status)
 	require.NotContains(t, targets, "young", "a deferred candidate is neither planned nor failed")
+}
+
+func TestFreezePendingFreezesNewestDigestForSharedReference(t *testing.T) {
+	stale, current := "sha256:stale", "sha256:current"
+	now := time.Now()
+	pending := []updater.ImageUpdateRecord{
+		{ContainerID: "proxy", ID: "sha256:older-image", Repository: "registry.example.com/web", Tag: "daily", HasUpdate: true, LatestDigest: &stale, CheckTime: now.Add(-96 * time.Hour)},
+		{ContainerID: "web", ID: "sha256:newer-image", Repository: "registry.example.com/web", Tag: "daily", HasUpdate: true, LatestDigest: &current, CheckTime: now},
+	}
+	running := []mobyContainer.Summary{
+		{ID: "proxy", Names: []string{"/proxy"}, Image: "registry.example.com/web:daily"},
+		{ID: "web", Names: []string{"/web"}, Image: "registry.example.com/web:daily"},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/containers/json") {
+			assert.NoError(t, json.MarshalWrite(w, running))
+			return
+		}
+		for _, summary := range running {
+			if strings.HasSuffix(r.URL.Path, "/containers/"+summary.ID+"/json") {
+				assert.NoError(t, json.MarshalWrite(w, mobyContainer.InspectResponse{
+					ID:     summary.ID,
+					Name:   summary.Names[0],
+					Image:  "sha256:old",
+					Config: &mobyContainer.Config{Image: summary.Image},
+					State:  &mobyContainer.State{StartedAt: "baseline"},
+				}))
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	svc := newTestService(t, server, func(context.Context) ([]updater.ImageUpdateRecord, error) { return pending, nil })
+	ctx := jobcontext.WithExecution(t.Context(), types.SchedulerRun{ID: "run"}, func(types.TargetOutcome) error { return nil })
+
+	frozenCtx, err := svc.FreezePending(ctx, types.SchedulerRun{ID: "run"}, nil, neverDeferred)
+	require.NoError(t, err)
+	plan := frozenCtx.Value(frozenPendingKey{}).(*frozenUpdatePlan)
+	require.Len(t, plan.Targets, 2)
+	for _, target := range plan.Targets {
+		require.Equal(t, current, target.DesiredDigest, "a stale record must not freeze a conflicting digest for %s", target.ContainerID)
+	}
+	pulled, err := svc.PreparePull(frozenCtx, "registry.example.com/web:daily")
+	require.NoError(t, err)
+	require.Contains(t, pulled, current)
 }
 
 func TestResumePlanConfirmsRedeliveredChangeWithoutReapplying(t *testing.T) {

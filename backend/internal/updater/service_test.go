@@ -1998,14 +1998,21 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	require.NoError(t, settingsService.UpdateSetting(ctx, "autoUpdateExcludedContainers", "listed"))
+
 	deferred, err := svc.autoUpdateDeferral(ctx, now)
+	require.NoError(t, err)
+	require.NoError(t, settingsService.UpdateSetting(ctx, "autoUpdateMode", settings.ContainerModeInclude))
+	deferredInclude, err := svc.autoUpdateDeferral(ctx, now)
 	require.NoError(t, err)
 
 	tests := []struct {
-		labels map[string]string
-		name   string
-		id     string
-		want   bool
+		labels  map[string]string
+		name    string
+		id      string
+		names   []string
+		include bool
+		want    bool
 	}{
 		{name: "younger than the environment delay", id: "young", want: true},
 		{name: "older than the environment delay", id: "old"},
@@ -2014,10 +2021,20 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 		{name: "label override longer than the age defers", id: "old", labels: map[string]string{imageref.UpdateDelayLabel: "72"}, want: true},
 		{name: "invalid label falls back to the environment delay", id: "young", labels: map[string]string{imageref.UpdateDelayLabel: "-1"}, want: true},
 		{name: "oversized label is capped instead of ignored", id: "old", labels: map[string]string{imageref.UpdateDelayLabel: "3000000"}, want: true},
+		{name: "opted-out container is never planned", id: "old", labels: map[string]string{labels.LabelUpdater: "false"}, want: true},
+		{name: "container listed in exclude mode is never planned", id: "old", names: []string{"/listed"}, want: true},
+		{name: "unlisted container in exclude mode is planned", id: "old", names: []string{"/other"}},
+		{name: "unlisted container in include mode is never planned", id: "old", names: []string{"/other"}, include: true, want: true},
+		{name: "container listed in include mode is planned", id: "old", names: []string{"/listed"}, include: true},
+		{name: "container labelled in include mode is planned", id: "old", labels: map[string]string{labels.LabelUpdater: "true"}, include: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, deferred(updater.ImageUpdateRecord{ID: tt.id}, mobyContainer.Summary{Labels: tt.labels}))
+			skip := deferred
+			if tt.include {
+				skip = deferredInclude
+			}
+			require.Equal(t, tt.want, skip(updater.ImageUpdateRecord{ID: tt.id}, mobyContainer.Summary{Labels: tt.labels, Names: tt.names}))
 		})
 	}
 }

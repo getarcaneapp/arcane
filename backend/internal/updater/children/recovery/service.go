@@ -124,6 +124,8 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 	records = slices.DeleteFunc(records, func(record updater.ImageUpdateRecord) bool {
 		return !record.HasUpdate || excluded[refs.NormalizeImageUpdateRef(record.ImageRef())] || excluded[record.ContainerID]
 	})
+	// The newest check freezes the digest for every target sharing its reference, since one pull serves them all.
+	slices.SortStableFunc(records, func(a, b updater.ImageUpdateRecord) int { return b.CheckTime.Compare(a.CheckTime) })
 	failures := map[string]error{}
 	digests := map[string]string{}
 	selected := make([]updater.ImageUpdateRecord, 0, len(records))
@@ -212,12 +214,13 @@ func (s *Service) freezeRecordTarget(
 	if err != nil {
 		return nil, record, err
 	}
+	digestKey := refs.NormalizeImageUpdateRef(record.NewImageRef())
 	digest, err := func() (string, error) {
+		if resolved, ok := digests[digestKey]; ok {
+			return resolved, nil
+		}
 		if pinned := kit.Ternary(record.IsTagUpdate(), "", kit.FromPtr(record.LatestDigest)); pinned != "" {
 			return pinned, nil
-		}
-		if resolved, ok := digests[record.NewImageRef()]; ok {
-			return resolved, nil
 		}
 		return s.images.RemoteDigest(ctx, record.NewImageRef(), nil)
 	}()
@@ -227,7 +230,7 @@ func (s *Service) freezeRecordTarget(
 	if digest == "" {
 		return nil, record, errors.New("registry returned no desired digest")
 	}
-	digests[record.NewImageRef()] = digest
+	digests[digestKey] = digest
 	return &types.FrozenUpdateTarget{ //exhaustruct:enforce
 			ContainerID:          frozen.ContainerID,
 			ContainerName:        frozen.ContainerName,
