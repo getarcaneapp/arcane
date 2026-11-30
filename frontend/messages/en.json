@@ -4944,6 +4944,7 @@
   "transfer": "Transfer",
   "remote_environments": "Remote Environments",
   "no_log_output_yet": "Connected, but no log output has been produced yet. New logs will appear here.",
+  "directory_not_mounted_in_container": "Not mounted into this container. Arcane cannot see your host folder here, and files saved here are lost when the container is recreated. Mount the folder into the container.",
   "containerd_image_store_required": "Containerd image store required",
   "image_patching_requires_containerd_description": "Image patching requires Docker's containerd image store. Enable the containerd-snapshotter feature in daemon.json and restart Docker.",
   "image_patching_requires_containerd_environments_description": "Image patching requires Docker's containerd image store (not enabled on {environments}). Enable the containerd-snapshotter feature in daemon.json and restart Docker."
