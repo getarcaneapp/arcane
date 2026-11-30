@@ -2540,7 +2540,12 @@ func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) 
 		}
 	}
 	envDelay := s.deps.Settings.GetIntSetting(ctx, "autoUpdateDelay")
+	policy := s.deps.Settings.AutoUpdatePolicy(ctx)
 	return func(record updater.ImageUpdateRecord, candidate mobyContainer.Summary) bool {
+		// The engine skips excluded containers, so planning them would only freeze their stale digests (#5177).
+		if labels.IsUpdateDisabled(candidate.Labels) || !policy.Allows(candidate.Labels, candidate.Names) {
+			return true
+		}
 		if reason, blocked := stillBlocked[record.ID]; blocked {
 			slog.InfoContext(ctx, "Deferring auto-update of an image blocked by the vulnerability gate until its target or the gate policy changes",
 				"containerId", candidate.ID, "imageRef", record.ImageRef(), "reason", reason)

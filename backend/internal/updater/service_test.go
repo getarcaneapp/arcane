@@ -2014,6 +2014,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 		{name: "label override longer than the age defers", id: "old", labels: map[string]string{imageref.UpdateDelayLabel: "72"}, want: true},
 		{name: "invalid label falls back to the environment delay", id: "young", labels: map[string]string{imageref.UpdateDelayLabel: "-1"}, want: true},
 		{name: "oversized label is capped instead of ignored", id: "old", labels: map[string]string{imageref.UpdateDelayLabel: "3000000"}, want: true},
+		{name: "opted-out container is never planned", id: "old", labels: map[string]string{labels.LabelUpdater: "false"}, want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
