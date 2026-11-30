@@ -2493,14 +2493,67 @@ func TestUpdaterService_AutoUpdatePlanExcludesAndReconciles(t *testing.T) {
 	currentDigest := "sha256:1a1027cd00000000000000000000000000000000000000000000000000000003"
 
 	containers := []mobyContainer.Summary{
-		{ID: "c-web-enabled", Names: []string{"/web-enabled-1"}, Image: imageRef, ImageID: "sha256:img-new", State: mobyContainer.StateRunning},
-		{ID: "c-proxy-enabled", Names: []string{"/proxy-enabled-1"}, Image: imageRef, ImageID: "sha256:img-stale", State: mobyContainer.StateRunning},
-		{ID: "c-settings-excluded", Names: []string{"/web-excluded-1"}, Image: imageRef, ImageID: "sha256:img-excluded", State: mobyContainer.StateRunning},
-		{ID: "c-label-disabled", Names: []string{"/label-excluded"}, Image: imageRef, ImageID: "sha256:img-excluded", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelUpdater: "false"}},
-		{ID: "c-quadlet", Names: []string{"/quadlet-app"}, Image: imageRef, ImageID: "sha256:img-excluded", State: mobyContainer.StateRunning, Labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}},
-		{ID: "c-swarm-worker", Names: []string{"/swarm-worker"}, Image: imageRef, ImageID: "sha256:img-excluded", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelSwarmServiceID: "svc-1"}},
-		{ID: "c-swarm-self", Names: []string{"/swarm-self"}, Image: imageRef, ImageID: "sha256:img-new", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelSwarmServiceID: "svc-2"}},
-		{ID: "c-included-by-label", Names: []string{"/included-by-label"}, Image: imageRef, ImageID: "sha256:img-new", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelUpdater: "true"}},
+		{
+			ID:      "c-web-enabled",
+			Names:   []string{"/web-enabled-1"},
+			Image:   imageRef,
+			ImageID: "sha256:img-new",
+			State:   mobyContainer.StateRunning,
+		},
+		{
+			ID:      "c-proxy-enabled",
+			Names:   []string{"/proxy-enabled-1"},
+			Image:   imageRef,
+			ImageID: "sha256:img-stale",
+			State:   mobyContainer.StateRunning,
+		},
+		{
+			ID:      "c-settings-excluded",
+			Names:   []string{"/web-excluded-1"},
+			Image:   imageRef,
+			ImageID: "sha256:img-excluded",
+			State:   mobyContainer.StateRunning,
+		},
+		{
+			ID:      "c-label-disabled",
+			Names:   []string{"/label-excluded"},
+			Image:   imageRef,
+			ImageID: "sha256:img-excluded",
+			State:   mobyContainer.StateRunning,
+			Labels:  map[string]string{labels.LabelUpdater: "false"},
+		},
+		{
+			ID:      "c-quadlet",
+			Names:   []string{"/quadlet-app"},
+			Image:   imageRef,
+			ImageID: "sha256:img-excluded",
+			State:   mobyContainer.StateRunning,
+			Labels:  map[string]string{types.PodmanSystemdUnitLabel: "web.service"},
+		},
+		{
+			ID:      "c-swarm-worker",
+			Names:   []string{"/swarm-worker"},
+			Image:   imageRef,
+			ImageID: "sha256:img-excluded",
+			State:   mobyContainer.StateRunning,
+			Labels:  map[string]string{labels.LabelSwarmServiceID: "svc-1"},
+		},
+		{
+			ID:      "c-swarm-self",
+			Names:   []string{"/swarm-self"},
+			Image:   imageRef,
+			ImageID: "sha256:img-new",
+			State:   mobyContainer.StateRunning,
+			Labels:  map[string]string{labels.LabelSwarmServiceID: "svc-2"},
+		},
+		{
+			ID:      "c-included-by-label",
+			Names:   []string{"/included-by-label"},
+			Image:   imageRef,
+			ImageID: "sha256:img-new",
+			State:   mobyContainer.StateRunning,
+			Labels:  map[string]string{labels.LabelUpdater: "true"},
+		},
 	}
 	inspectByID := make(map[string]mobyContainer.InspectResponse, len(containers))
 	for _, cnt := range containers {
@@ -2584,7 +2637,7 @@ func TestUpdaterService_AutoUpdatePlanExcludesAndReconciles(t *testing.T) {
 
 			require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
 			notif := newTestNotificationService(t, db)
-			svc, err := NewUpdaterService(UpdaterServiceParams{
+			svc, err := newUpdaterServiceWithSelfID(UpdaterServiceParams{
 				DB:                  db,
 				SettingsService:     settingsSvc,
 				NotificationService: notif,
@@ -2598,9 +2651,8 @@ func TestUpdaterService_AutoUpdatePlanExcludesAndReconciles(t *testing.T) {
 					NotificationService: notif,
 				}),
 				DockerService: dockerSvc,
-			})
+			}, "c-swarm-self")
 			require.NoError(t, err)
-			svc.selfContainerID = "c-swarm-self"
 
 			excluded := map[string]bool{}
 			require.NoError(t, svc.addExcludedAutoUpdateContainers(ctx, excluded))

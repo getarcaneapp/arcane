@@ -190,10 +190,14 @@ var (
 func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 	// The self container ID routes Arcane through the CLI self-updater even without its labels.
 	selfContainerID, selfErr := cgroup.CurrentContainerID()
+	return newUpdaterServiceWithSelfID(p, kit.Ternary(selfErr != nil, "", selfContainerID))
+}
+
+func newUpdaterServiceWithSelfID(p UpdaterServiceParams, selfContainerID string) (*UpdaterService, error) {
 	service := &UpdaterService{
 		admission:       p.Admission,
 		registryLimiter: registry.NewRegistryRateLimiter(),
-		selfContainerID: kit.Ternary(selfErr != nil, "", selfContainerID),
+		selfContainerID: selfContainerID,
 		deps: updaterDependencies{
 			DB:                     p.DB,
 			Docker:                 p.DockerService,

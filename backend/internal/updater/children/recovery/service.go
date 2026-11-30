@@ -57,6 +57,11 @@ type (
 		AcquireUpdate  func(ctx context.Context, ids []string) (context.Context, func(), error)
 		ApplyPending   func(ctx context.Context, options types.UpdaterOptions) (*types.UpdaterResult, error)
 	}
+
+	candidateTarget struct {
+		record    updater.ImageUpdateRecord
+		candidate mobyContainer.Summary
+	}
 )
 
 var errNoFrozenPlan = errors.New("interrupted update has no frozen target plan")
@@ -128,47 +133,9 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 	digests := map[string]string{}
 	selected := make([]updater.ImageUpdateRecord, 0, len(records))
 	var targets []types.FrozenUpdateTarget
-	type candidateTarget struct {
-		record    updater.ImageUpdateRecord
-		candidate mobyContainer.Summary
-	}
-	var pairs []candidateTarget
-	if len(records) > 0 {
-		listed, listErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
-			return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: false})
-		})
-		if listErr != nil {
-			return ctx, listErr
-		}
-		candidateRefs := make(map[string]string, len(listed.Items))
-		for _, candidate := range listed.Items {
-			configured, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
-				return imageref.ConfiguredImage(ctx, dockerClient, candidate), nil
-			})
-			candidateRefs[candidate.ID] = refs.NormalizeImageUpdateRef(configured)
-		}
-		pairIndex := map[string]int{}
-		for _, record := range records {
-			for _, candidate := range listed.Items {
-				if isExcludedCandidate(excluded, candidate) || (record.ContainerID != "" && record.ContainerID != candidate.ID) {
-					continue
-				}
-				if record.ContainerID == "" && candidateRefs[candidate.ID] != refs.NormalizeImageUpdateRef(record.ImageRef()) {
-					continue
-				}
-				if deferred(record, candidate) {
-					continue
-				}
-				if idx, exists := pairIndex[candidate.ID]; exists {
-					if record.CheckTime.After(pairs[idx].record.CheckTime) {
-						pairs[idx] = candidateTarget{record: record, candidate: candidate}
-					}
-					continue
-				}
-				pairIndex[candidate.ID] = len(pairs)
-				pairs = append(pairs, candidateTarget{record: record, candidate: candidate})
-			}
-		}
+	pairs, matchErr := s.matchCandidateTargets(ctx, records, excluded, deferred)
+	if matchErr != nil {
+		return ctx, matchErr
 	}
 	eligible := make([]updater.ImageUpdateRecord, 0, len(pairs))
 	for _, pair := range pairs {
@@ -221,6 +188,55 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 		}
 	}
 	return context.WithValue(ctx, frozenPendingKey{}, &plan), nil
+}
+
+func (s *Service) matchCandidateTargets(
+	ctx context.Context,
+	records []updater.ImageUpdateRecord,
+	excluded map[string]bool,
+	deferred func(updater.ImageUpdateRecord, mobyContainer.Summary) bool,
+) ([]candidateTarget, error) {
+	if len(records) == 0 {
+		return nil, nil
+	}
+	listed, listErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: false})
+	})
+	if listErr != nil {
+		return nil, listErr
+	}
+	candidateRefs := make(map[string]string, len(listed.Items))
+	for _, candidate := range listed.Items {
+		configured, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+			return imageref.ConfiguredImage(ctx, dockerClient, candidate), nil
+		})
+		candidateRefs[candidate.ID] = refs.NormalizeImageUpdateRef(configured)
+	}
+	var pairs []candidateTarget
+	pairIndex := map[string]int{}
+	for _, record := range records {
+		normRecordRef := refs.NormalizeImageUpdateRef(record.ImageRef())
+		for _, candidate := range listed.Items {
+			if isExcludedCandidate(excluded, candidate) || (record.ContainerID != "" && record.ContainerID != candidate.ID) {
+				continue
+			}
+			if record.ContainerID == "" && candidateRefs[candidate.ID] != normRecordRef {
+				continue
+			}
+			if deferred(record, candidate) {
+				continue
+			}
+			if idx, exists := pairIndex[candidate.ID]; exists {
+				if record.CheckTime.After(pairs[idx].record.CheckTime) {
+					pairs[idx] = candidateTarget{record: record, candidate: candidate}
+				}
+				continue
+			}
+			pairIndex[candidate.ID] = len(pairs)
+			pairs = append(pairs, candidateTarget{record: record, candidate: candidate})
+		}
+	}
+	return pairs, nil
 }
 
 func isExcludedCandidate(excluded map[string]bool, candidate mobyContainer.Summary) bool {
