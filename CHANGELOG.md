@@ -83,6 +83,7 @@
 - split timeouts into individual settings ([\#5161](https://github.com/getarcaneapp/arcane/pull/5161) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.2.0...v3.2.1
+
 ## v3.2.0
 
 ### New features
