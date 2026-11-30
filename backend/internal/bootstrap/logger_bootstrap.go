@@ -261,6 +261,7 @@ func (w *nonBlockingWriter) run(dst io.Writer) {
 	for {
 		select {
 		case data := <-w.ch:
+			// Stdout log writes have no safe fallback sink (e.g., EPIPE after the log reader closes) and must not recurse into slog.
 			_, _ = dst.Write(data)
 		case ack := <-w.flush:
 			w.drain(dst)
@@ -273,6 +274,7 @@ func (w *nonBlockingWriter) drain(dst io.Writer) {
 	for {
 		select {
 		case data := <-w.ch:
+			// Best-effort flush to stdout; ignore write errors so shutdown is never blocked or recursed into slog.
 			_, _ = dst.Write(data)
 		default:
 			return
