@@ -2485,16 +2485,35 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 	}
 }
 
-func TestUpdaterService_AddExcludedAutoUpdateContainers(t *testing.T) {
+func TestUpdaterService_AutoUpdatePlanExcludesAndReconciles(t *testing.T) {
+	now := time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC)
+	imageRef := "registry.example.com/custom/web:daily"
+	excludedDigest := "sha256:98fcf74800000000000000000000000000000000000000000000000000000001"
+	staleEnabledDigest := "sha256:91d2ebf700000000000000000000000000000000000000000000000000000002"
+	currentDigest := "sha256:1a1027cd00000000000000000000000000000000000000000000000000000003"
+
 	containers := []mobyContainer.Summary{
-		{ID: "c-eligible", Names: []string{"/web-enabled-1"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning},
-		{ID: "c-settings-excluded", Names: []string{"/web-excluded-1"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning},
-		{ID: "c-label-disabled", Names: []string{"/label-excluded"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelUpdater: "false"}},
-		{ID: "c-quadlet", Names: []string{"/quadlet-app"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning, Labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}},
-		{ID: "c-included-by-label", Names: []string{"/included-by-label"}, Image: "registry.example.com/custom/web:daily", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelUpdater: "true"}},
+		{ID: "c-web-enabled", Names: []string{"/web-enabled-1"}, Image: imageRef, ImageID: "sha256:img-new", State: mobyContainer.StateRunning},
+		{ID: "c-proxy-enabled", Names: []string{"/proxy-enabled-1"}, Image: imageRef, ImageID: "sha256:img-stale", State: mobyContainer.StateRunning},
+		{ID: "c-settings-excluded", Names: []string{"/web-excluded-1"}, Image: imageRef, ImageID: "sha256:img-excluded", State: mobyContainer.StateRunning},
+		{ID: "c-label-disabled", Names: []string{"/label-excluded"}, Image: imageRef, ImageID: "sha256:img-excluded", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelUpdater: "false"}},
+		{ID: "c-quadlet", Names: []string{"/quadlet-app"}, Image: imageRef, ImageID: "sha256:img-excluded", State: mobyContainer.StateRunning, Labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}},
+		{ID: "c-swarm-worker", Names: []string{"/swarm-worker"}, Image: imageRef, ImageID: "sha256:img-excluded", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelSwarmServiceID: "svc-1"}},
+		{ID: "c-swarm-self", Names: []string{"/swarm-self"}, Image: imageRef, ImageID: "sha256:img-new", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelSwarmServiceID: "svc-2"}},
+		{ID: "c-included-by-label", Names: []string{"/included-by-label"}, Image: imageRef, ImageID: "sha256:img-new", State: mobyContainer.StateRunning, Labels: map[string]string{labels.LabelUpdater: "true"}},
+	}
+	inspectByID := make(map[string]mobyContainer.InspectResponse, len(containers))
+	for _, cnt := range containers {
+		inspectByID[cnt.ID] = mobyContainer.InspectResponse{
+			ID:     cnt.ID,
+			Name:   cnt.Names[0],
+			Image:  cnt.ImageID,
+			Config: &mobyContainer.Config{Image: cnt.Image, Labels: cnt.Labels},
+			State:  &mobyContainer.State{StartedAt: "baseline"},
+		}
 	}
 
-	server := newUpdaterApplyPendingDockerServer(t, containers, nil, nil, nil)
+	server := newUpdaterApplyPendingDockerServer(t, containers, nil, inspectByID, nil)
 	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
 
 	for _, tt := range []struct {
@@ -2502,23 +2521,56 @@ func TestUpdaterService_AddExcludedAutoUpdateContainers(t *testing.T) {
 		mode     string
 		listed   string
 		wantExcl []string
+		wantPlan []string
 	}{
 		{
-			name:     "exclude mode omits settings, opt-out label, and unmanaged containers",
+			name:     "exclude mode omits ineligible containers and reconciles conflicting digests",
 			mode:     "exclude",
 			listed:   "web-excluded-1",
-			wantExcl: []string{"c-settings-excluded", "c-label-disabled", "c-quadlet"},
+			wantExcl: []string{"c-settings-excluded", "c-label-disabled", "c-quadlet", "c-swarm-worker"},
+			wantPlan: []string{"c-web-enabled", "c-proxy-enabled", "c-swarm-self", "c-included-by-label"},
 		},
 		{
 			name:     "include mode omits unlisted containers unless updater=true",
 			mode:     settings.ContainerModeInclude,
 			listed:   "web-excluded-1",
-			wantExcl: []string{"c-eligible", "c-label-disabled", "c-quadlet"},
+			wantExcl: []string{"c-web-enabled", "c-proxy-enabled", "c-label-disabled", "c-quadlet", "c-swarm-worker", "c-swarm-self"},
+			wantPlan: []string{"c-settings-excluded", "c-included-by-label"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := t.Context()
 			db := setupProjectTestDB(t)
+			require.NoError(t, db.Create(&[]imageupdate.ImageUpdateRecord{
+				{
+					ID:           "sha256:img-excluded",
+					Repository:   "registry.example.com/custom/web",
+					Tag:          "daily",
+					HasUpdate:    true,
+					UpdateType:   imageupdate.UpdateTypeDigest,
+					LatestDigest: new(excludedDigest),
+					CheckTime:    now.Add(-96 * time.Hour),
+				},
+				{
+					ID:           "sha256:img-stale",
+					Repository:   "registry.example.com/custom/web",
+					Tag:          "daily",
+					HasUpdate:    true,
+					UpdateType:   imageupdate.UpdateTypeDigest,
+					LatestDigest: new(staleEnabledDigest),
+					CheckTime:    now.Add(-48 * time.Hour),
+				},
+				{
+					ID:           "sha256:img-new",
+					Repository:   "registry.example.com/custom/web",
+					Tag:          "daily",
+					HasUpdate:    true,
+					UpdateType:   imageupdate.UpdateTypeDigest,
+					LatestDigest: new(currentDigest),
+					CheckTime:    now,
+				},
+			}).Error)
+
 			settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
 				Ctx:    ctx,
 				DB:     db,
@@ -2530,18 +2582,47 @@ func TestUpdaterService_AddExcludedAutoUpdateContainers(t *testing.T) {
 			require.NoError(t, settingsSvc.UpdateSetting(ctx, "autoUpdateMode", tt.mode))
 			require.NoError(t, settingsSvc.UpdateSetting(ctx, "autoUpdateExcludedContainers", tt.listed))
 
+			require.NoError(t, db.AutoMigrate(&notification.NotificationSettings{}))
+			notif := newTestNotificationService(t, db)
 			svc, err := NewUpdaterService(UpdaterServiceParams{
-				DB:              db,
-				SettingsService: settingsSvc,
-				EventService:    event.NewEventService(db, &config.Config{}, nil),
-				ActivityService: newTestActivityService(t, db),
-				DockerService:   dockerSvc,
+				DB:                  db,
+				SettingsService:     settingsSvc,
+				NotificationService: notif,
+				EventService:        event.NewEventService(db, &config.Config{}, nil),
+				ActivityService:     newTestActivityService(t, db),
+				ImageUpdateService: imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+					DB:                  db,
+					ActivityService:     newTestActivityService(t, db),
+					SettingsService:     settingsSvc,
+					DockerService:       dockerSvc,
+					NotificationService: notif,
+				}),
+				DockerService: dockerSvc,
 			})
 			require.NoError(t, err)
+			svc.selfContainerID = "c-swarm-self"
 
 			excluded := map[string]bool{}
 			require.NoError(t, svc.addExcludedAutoUpdateContainers(ctx, excluded))
 			assert.ElementsMatch(t, tt.wantExcl, slices.Collect(maps.Keys(excluded)))
+
+			var plannedContainers []string
+			run := types.SchedulerRun{ID: "run"}
+			execCtx := jobcontext.WithExecution(ctx, run, func(target types.TargetOutcome) error {
+				if target.ResourceType == "container" && target.Status == types.RunStatusQueued {
+					plannedContainers = append(plannedContainers, target.ID)
+				}
+				return nil
+			})
+			frozenCtx, freezeErr := svc.recovery.FreezePending(execCtx, run, excluded, func(updater.ImageUpdateRecord, mobyContainer.Summary) bool {
+				return false
+			})
+			require.NoError(t, freezeErr)
+			assert.ElementsMatch(t, tt.wantPlan, plannedContainers)
+
+			pulled, pullErr := svc.recovery.PreparePull(frozenCtx, imageRef)
+			require.NoError(t, pullErr)
+			assert.Equal(t, "registry.example.com/custom/web@"+currentDigest, pulled)
 		})
 	}
 }

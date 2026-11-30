@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/libtnb/sqlite"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -623,130 +622,6 @@ func TestResumePlanStartsStoppedOriginalAndPersistsNewBaseline(t *testing.T) {
 	var saved frozenUpdatePlan
 	require.NoError(t, json.Unmarshal(persisted, &saved))
 	require.Equal(t, "restarted", saved.Targets[0].BaselineStartedAt)
-}
-
-type fixedDigests struct {
-	digest string
-	err    error
-}
-
-func (f fixedDigests) RemoteDigest(context.Context, string, []types.ContainerRegistryCredential) (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.digest, nil
-}
-
-func TestFreezePendingExcludesContainersAndReconcilesConflictingDigests(t *testing.T) {
-	now := time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC)
-	excludedDigest := "sha256:98fcf74800000000000000000000000000000000000000000000000000000001"
-	staleEnabledDigest := "sha256:91d2ebf700000000000000000000000000000000000000000000000000000002"
-	currentDigest := "sha256:1a1027cd00000000000000000000000000000000000000000000000000000003"
-	remoteDigest := "sha256:ffffffff00000000000000000000000000000000000000000000000000000004"
-
-	pending := []updater.ImageUpdateRecord{
-		{
-			ContainerID:  "web-excluded",
-			ID:           "sha256:img-old-1",
-			Repository:   "registry.example.com/custom/web",
-			Tag:          "daily",
-			HasUpdate:    true,
-			LatestDigest: &excludedDigest,
-			CheckTime:    now.Add(-96 * time.Hour),
-		},
-		{
-			ContainerID:  "proxy-enabled",
-			ID:           "sha256:img-old-2",
-			Repository:   "registry.example.com/custom/web",
-			Tag:          "daily",
-			HasUpdate:    true,
-			LatestDigest: &staleEnabledDigest,
-			CheckTime:    now.Add(-48 * time.Hour),
-		},
-		{
-			ContainerID:  "web-enabled",
-			ID:           "sha256:img-old-3",
-			Repository:   "registry.example.com/custom/web",
-			Tag:          "daily",
-			HasUpdate:    true,
-			LatestDigest: &currentDigest,
-			CheckTime:    now,
-		},
-	}
-	running := []mobyContainer.Summary{
-		{ID: "web-excluded", Names: []string{"/web-excluded-1"}, Image: "registry.example.com/custom/web:daily"},
-		{ID: "proxy-enabled", Names: []string{"/proxy-enabled-1"}, Image: "registry.example.com/custom/web:daily"},
-		{ID: "web-enabled", Names: []string{"/web-enabled-1"}, Image: "registry.example.com/custom/web:daily"},
-	}
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/containers/json") {
-			assert.NoError(t, json.MarshalWrite(w, running))
-			return
-		}
-		for _, summary := range running {
-			if strings.HasSuffix(r.URL.Path, "/containers/"+summary.ID+"/json") {
-				assert.NoError(t, json.MarshalWrite(w, mobyContainer.InspectResponse{
-					ID:     summary.ID,
-					Name:   summary.Names[0],
-					Image:  "sha256:baseline-" + summary.ID,
-					Config: &mobyContainer.Config{Image: summary.Image},
-					State:  &mobyContainer.State{StartedAt: "baseline"},
-				}))
-				return
-			}
-		}
-		http.NotFound(w, r)
-	}))
-	defer server.Close()
-
-	for _, test := range []struct {
-		name       string
-		images     remoteDigester
-		wantDigest string
-	}{
-		{
-			name:       "reconciles via registry digest when available",
-			images:     fixedDigests{digest: remoteDigest},
-			wantDigest: remoteDigest,
-		},
-		{
-			name:       "falls back to newest check digest when registry is unavailable",
-			images:     unresolvedDigests{},
-			wantDigest: currentDigest,
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			dockerClient, err := mobyClient.New(mobyClient.WithHost(server.URL), mobyClient.WithAPIVersion("1.41"), mobyClient.WithHTTPClient(server.Client()))
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = dockerClient.Close() })
-			svc := NewService(ServiceParams{
-				DockerService:  newSettingsDockerService(t, dockerClient),
-				Images:         test.images,
-				PendingUpdates: func(context.Context) ([]updater.ImageUpdateRecord, error) { return pending, nil },
-				ActivityID:     func(context.Context) string { return "" },
-				AcquireUpdate: func(ctx context.Context, _ []string) (context.Context, func(), error) {
-					return ctx, func() {}, nil
-				},
-			})
-
-			ctx := jobcontext.WithExecution(t.Context(), types.SchedulerRun{ID: "run"}, func(types.TargetOutcome) error { return nil })
-			frozenCtx, freezeErr := svc.FreezePending(ctx, types.SchedulerRun{ID: "run"}, map[string]bool{"web-excluded-1": true}, neverDeferred)
-			require.NoError(t, freezeErr)
-
-			plan := frozenCtx.Value(frozenPendingKey{}).(*frozenUpdatePlan)
-			require.Len(t, plan.Targets, 2)
-			for _, target := range plan.Targets {
-				require.NotEqual(t, "web-excluded", target.ContainerID)
-				require.Equal(t, test.wantDigest, target.DesiredDigest)
-			}
-
-			pulled, pullErr := svc.PreparePull(frozenCtx, "registry.example.com/custom/web:daily")
-			require.NoError(t, pullErr)
-			require.Equal(t, "registry.example.com/custom/web@"+test.wantDigest, pulled)
-		})
-	}
 }
 
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {

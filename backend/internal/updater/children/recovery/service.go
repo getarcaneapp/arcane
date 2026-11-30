@@ -170,13 +170,11 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 			}
 		}
 	}
-	s.reconcileFrozenDigests(ctx, func() []updater.ImageUpdateRecord {
-		eligible := make([]updater.ImageUpdateRecord, 0, len(pairs))
-		for _, pair := range pairs {
-			eligible = append(eligible, pair.record)
-		}
-		return eligible
-	}(), digests)
+	eligible := make([]updater.ImageUpdateRecord, 0, len(pairs))
+	for _, pair := range pairs {
+		eligible = append(eligible, pair.record)
+	}
+	reconcileFrozenDigests(eligible, digests)
 	for _, pair := range pairs {
 		target, frozenRecord, freezeRecordTargetErr := s.freezeRecordTarget(ctx, pair.record, pair.candidate.ID, digests)
 		if freezeRecordTargetErr != nil {
@@ -235,54 +233,20 @@ func isExcludedCandidate(excluded map[string]bool, candidate mobyContainer.Summa
 }
 
 // reconcileFrozenDigests ensures eligible non-tag targets sharing a normalized image
-// reference freeze the same desired digest even when older image records remain pending.
-func (s *Service) reconcileFrozenDigests(ctx context.Context, records []updater.ImageUpdateRecord, digests map[string]string) {
-	type digestCandidate struct {
-		rawRef     string
-		digest     string
-		conflicted bool
-		newest     updater.ImageUpdateRecord
-	}
-	candidates := map[string]*digestCandidate{}
+// reference freeze the newest already-checked digest so delay checks are not bypassed.
+func reconcileFrozenDigests(records []updater.ImageUpdateRecord, digests map[string]string) {
+	latest := map[string]updater.ImageUpdateRecord{}
 	for _, record := range records {
-		if record.IsTagUpdate() {
-			continue
-		}
-		pinned := kit.FromPtr(record.LatestDigest)
-		if pinned == "" {
+		if record.IsTagUpdate() || kit.FromPtr(record.LatestDigest) == "" {
 			continue
 		}
 		normRef := refs.NormalizeImageUpdateRef(record.NewImageRef())
-		entry, exists := candidates[normRef]
-		if !exists {
-			candidates[normRef] = &digestCandidate{
-				rawRef:     record.NewImageRef(),
-				digest:     pinned,
-				conflicted: false,
-				newest:     record,
-			}
-			continue
-		}
-		if entry.digest != pinned {
-			entry.conflicted = true
-		}
-		if record.CheckTime.After(entry.newest.CheckTime) {
-			entry.newest = record
-			entry.digest = pinned
+		if prev, exists := latest[normRef]; !exists || record.CheckTime.After(prev.CheckTime) {
+			latest[normRef] = record
 		}
 	}
-	for normRef, entry := range candidates {
-		if !entry.conflicted {
-			digests[normRef] = entry.digest
-			continue
-		}
-		if s.images != nil {
-			if resolved, err := s.images.RemoteDigest(ctx, entry.rawRef, nil); err == nil && resolved != "" {
-				digests[normRef] = resolved
-				continue
-			}
-		}
-		digests[normRef] = kit.FromPtr(entry.newest.LatestDigest)
+	for normRef, record := range latest {
+		digests[normRef] = kit.FromPtr(record.LatestDigest)
 	}
 }
 

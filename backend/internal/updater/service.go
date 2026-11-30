@@ -75,6 +75,7 @@ type (
 		autoUpdate      *flow.Workflow
 		registryLimiter *registry.RegistryRateLimiter
 		deps            updaterDependencies
+		selfContainerID string
 	}
 
 	updaterDependencies struct {
@@ -234,6 +235,7 @@ func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 	})
 	// The self container ID routes Arcane through the CLI self-updater even without its labels.
 	selfContainerID, selfErr := cgroup.CurrentContainerID()
+	service.selfContainerID = kit.Ternary(selfErr != nil, "", selfContainerID)
 	engine, err := updater.New(updater.Config{
 		DockerClientProvider:   service,
 		ImagePuller:            service,
@@ -249,7 +251,7 @@ func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 		EventRecorder:          service,
 		UsedImageCollector:     updater.UsedImageCollectorFunc(service.CollectUsedImages),
 		LabelPolicy:            updateLabelPolicy,
-		SelfContainerID:        kit.Ternary(selfErr != nil, "", selfContainerID),
+		SelfContainerID:        service.selfContainerID,
 		OperationTimeout:       timeouts.DefaultAutoUpdateOperation,
 		Logger:                 slog.Default(),
 	})
@@ -2531,26 +2533,20 @@ func (s *UpdaterService) planAutoUpdate(ctx context.Context, t flow.Task) (any, 
 // addExcludedAutoUpdateContainers marks running containers that auto-update skips so
 // their old pending image records do not enter the frozen plan.
 func (s *UpdaterService) addExcludedAutoUpdateContainers(ctx context.Context, excluded map[string]bool) error {
-	if s.deps.Docker == nil {
-		return nil
-	}
 	listed, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: false})
 	})
 	if err != nil {
 		return err
 	}
-	var policy settings.ContainerSelection
-	hasPolicy := s.deps.Settings != nil
-	if hasPolicy {
-		policy = s.deps.Settings.AutoUpdatePolicy(ctx)
-	}
+	policy := s.deps.Settings.AutoUpdatePolicy(ctx)
 	labelPolicy := updater.DefaultLabelPolicy().Merge(updateLabelPolicy)
 	for _, cnt := range listed.Items {
+		isSelfID := s.selfContainerID != "" && cnt.ID != "" && (strings.HasPrefix(cnt.ID, s.selfContainerID) || strings.HasPrefix(s.selfContainerID, cnt.ID))
 		if labelPolicy.IsUpdateDisabled(cnt.Labels) ||
-			(hasPolicy && !policy.Allows(cnt.Labels, cnt.Names)) ||
+			!policy.Allows(cnt.Labels, cnt.Names) ||
 			labelPolicy.UnmanagedReason(cnt.Labels) != "" ||
-			(labelPolicy.IsSwarmTask(cnt.Labels) && !labelPolicy.IsSelfUpdateTarget(cnt.Labels)) {
+			(labelPolicy.IsSwarmTask(cnt.Labels) && !labelPolicy.IsSelfUpdateTarget(cnt.Labels) && !isSelfID) {
 			excluded[cnt.ID] = true
 		}
 	}
