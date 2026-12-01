@@ -128,6 +128,10 @@ export const test = base.extend<TestFixtures>({
 				await context.tracing.stop();
 			}
 		} finally {
+			for (const page of context.pages()) {
+				await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => undefined);
+			}
+			await context.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => undefined);
 			await context.close();
 		}
 		if (failures.length > 0) throw new AggregateError(failures, 'Failure artifact capture failed');
