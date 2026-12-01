@@ -63,6 +63,39 @@ func Run(ctx context.Context, dockerClient *mobyClient.Client, password string, 
 		env = append(env, "AWS_SHARED_CREDENTIALS_FILE=/"+secretsDir+"/credentials")
 		secrets[secretsDir+"/credentials"] = []byte("[default]\n" + credentials.String())
 	}
+	remove := func(containerID string) {
+		// Keep caller locks and stopped consumers protected until removal is confirmed.
+		// Request cancellation cannot prove that Rustic has stopped writing.
+		cleanupCtx := context.WithoutCancel(ctx)
+		for {
+			attemptCtx, cancel := context.WithTimeout(cleanupCtx, timeouts.DefaultDockerAPI)
+			_, containerRemoveErr := dockerClient.ContainerRemove(attemptCtx, containerID, volumes.RemoveOptions())
+			cancel()
+			if containerRemoveErr == nil || cerrdefs.IsNotFound(containerRemoveErr) {
+				return
+			}
+			slog.WarnContext(cleanupCtx, "failed to remove Rustic container, retrying", "containerId", containerID, "error", containerRemoveErr)
+			time.Sleep(5 * time.Second)
+		}
+	}
+	// Some Docker 29 releases cannot copy into a container that has a file mounted inside a read-only mount,
+	// as system backups do, so the secrets go into a mount-free holder's volume that Rustic borrows.
+	holder, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
+		Config: &mobyContainer.Config{
+			Image:           DefaultImage,
+			Volumes:         map[string]struct{}{"/" + secretsDir: {}},
+			NetworkDisabled: true,
+			Labels:          volumes.Labels(),
+		},
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to create Rustic secrets holder: %w", err)
+	}
+	// Deferred first so it runs last: the secrets volume is only removed once Rustic no longer uses it.
+	defer remove(holder.ID)
+	if copyErr := docker.CopyToContainer(ctx, dockerClient, holder.ID, "/", secrets); copyErr != nil {
+		return "", fmt.Errorf("failed to provide Rustic secrets: %w", copyErr)
+	}
 	allMounts := append([]mobyMount.Mount{}, mounts...)
 	allMounts = append(allMounts, mobyMount.Mount{Type: mobyMount.TypeVolume, Source: CacheVolume, Target: "/cache"})
 	created, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
@@ -75,6 +108,7 @@ func Run(ctx context.Context, dockerClient *mobyClient.Client, password string, 
 		HostConfig: volumes.HostConfig(volumes.HelperHost{
 			Image:       DefaultImage,
 			Mounts:      allMounts,
+			VolumesFrom: []string{holder.ID + ":ro"},
 			NetworkMode: networkMode,
 			Keep:        true,
 		}),
@@ -82,24 +116,7 @@ func Run(ctx context.Context, dockerClient *mobyClient.Client, password string, 
 	if err != nil {
 		return "", fmt.Errorf("failed to create Rustic container: %w", err)
 	}
-	defer func() {
-		// Keep caller locks and stopped consumers protected until removal is confirmed.
-		// Request cancellation cannot prove that Rustic has stopped writing.
-		cleanupCtx := context.WithoutCancel(ctx)
-		for {
-			attemptCtx, cancel := context.WithTimeout(cleanupCtx, timeouts.DefaultDockerAPI)
-			_, containerRemoveErr := dockerClient.ContainerRemove(attemptCtx, created.ID, volumes.RemoveOptions())
-			cancel()
-			if containerRemoveErr == nil || cerrdefs.IsNotFound(containerRemoveErr) {
-				return
-			}
-			slog.WarnContext(cleanupCtx, "failed to remove Rustic container, retrying", "containerId", created.ID, "error", containerRemoveErr)
-			time.Sleep(5 * time.Second)
-		}
-	}()
-	if copyErr := docker.CopyToContainer(ctx, dockerClient, created.ID, "/", secrets); copyErr != nil {
-		return "", fmt.Errorf("failed to provide Rustic secrets: %w", copyErr)
-	}
+	defer remove(created.ID)
 	if _, containerStartErr := dockerClient.ContainerStart(ctx, created.ID, mobyClient.ContainerStartOptions{}); containerStartErr != nil {
 		return "", fmt.Errorf("failed to start Rustic container: %w", containerStartErr)
 	}

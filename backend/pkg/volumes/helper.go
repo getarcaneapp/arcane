@@ -30,6 +30,7 @@ type (
 		NetworkMode mobyContainer.NetworkMode
 		Binds       []string
 		Mounts      []mobyMount.Mount
+		VolumesFrom []string
 		Keep        bool
 	}
 
@@ -96,6 +97,7 @@ func HostConfig(host HelperHost) *mobyContainer.HostConfig {
 	return &mobyContainer.HostConfig{
 		Binds:       host.Binds,
 		Mounts:      host.Mounts,
+		VolumesFrom: host.VolumesFrom,
 		AutoRemove:  !host.Keep,
 		NetworkMode: host.NetworkMode,
 		Tmpfs:       tmpfs,
