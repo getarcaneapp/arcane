@@ -30,10 +30,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/types/v3"
 )
 
@@ -106,6 +109,18 @@ func TestIsInternalVolume(t *testing.T) {
 
 	require.True(t, svc.isInternalVolume(types.Volume{Name: "arcane-backups"}, isBackupVolume))
 	require.False(t, svc.isInternalVolume(types.Volume{Name: "user-volume"}, isBackupVolume))
+}
+
+func TestCheckVolumeAccessKeepsRusticSecretsFromVolumeReaders(t *testing.T) {
+	secrets := rustic.SecretsVolumePrefix + "0190d3c6-7a8f-7c7e-9f6b-1c2d3e4f5a6b"
+	reader := authz.NewPermissionSet()
+	reader.AddEnv("0", authz.PermVolumesRead)
+	readerCtx := context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, reader)
+	adminCtx := context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, authz.SudoPermissionSet())
+
+	require.NoError(t, (&VolumeService{}).CheckVolumeAccess(readerCtx, "0", authz.PermVolumesRead, "user-volume"))
+	require.Error(t, (&VolumeService{}).CheckVolumeAccess(readerCtx, "0", authz.PermVolumesRead, secrets))
+	require.NoError(t, (&VolumeService{}).CheckVolumeAccess(adminCtx, "0", authz.PermVolumesRead, secrets))
 }
 
 func TestRenameVolumeRejectsInvalidAndProtectedNames(t *testing.T) {

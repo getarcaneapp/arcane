@@ -24,6 +24,7 @@ import (
 	"kit.getarcane.app/semver"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
@@ -396,6 +397,38 @@ func (s *VolumeService) CleanupOrphanedVolumeHelpers(ctx context.Context) (int, 
 			continue
 		}
 
+		removedCount++
+	}
+
+	// A crash or failed cleanup leaves a Rustic run's plain-text secrets behind; nothing uses them once its containers are gone.
+	leftover, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{Filters: make(mobyClient.Filters).Add("name", rustic.SecretsVolumePrefix)})
+	})
+	if err != nil {
+		return removedCount, fmt.Errorf("failed to list leftover Rustic secrets volumes: %w", err)
+	}
+	requiredLabels := volumes.Labels()
+	for _, item := range leftover.Items {
+		// Docker's name filter matches anywhere in the name; require Arcane's helper labels too.
+		if !strings.HasPrefix(item.Name, rustic.SecretsVolumePrefix) {
+			continue
+		}
+		owned := true
+		for key, value := range requiredLabels {
+			if !strings.EqualFold(item.Labels[key], value) {
+				owned = false
+				break
+			}
+		}
+		if !owned {
+			continue
+		}
+		if _, volumeRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
+			return dockerClient.VolumeRemove(ctx, item.Name, mobyClient.VolumeRemoveOptions{})
+		}); volumeRemoveErr != nil {
+			slog.WarnContext(ctx, "volume service: failed to remove leftover Rustic secrets volume", "volume", item.Name, "error", volumeRemoveErr)
+			continue
+		}
 		removedCount++
 	}
 
