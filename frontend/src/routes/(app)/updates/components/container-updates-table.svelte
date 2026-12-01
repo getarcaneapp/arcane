@@ -16,6 +16,7 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
+	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ResourceName from '#lib/components/resource-name.svelte';
@@ -320,6 +321,21 @@
 	<code class="block font-mono text-xs whitespace-nowrap">{item.imageRef}</code>
 {/snippet}
 
+{#snippet AutoUpdateButton({ item }: { item: ContainerUpdateRow })}
+	<ArcaneButton
+		action="base"
+		tone="ghost"
+		size="icon"
+		class="size-7"
+		icon={item.autoUpdateDisabled ? EyeOnIcon : EyeOffIcon}
+		customLabel={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
+		title={item.lockReason ? undefined : item.autoUpdateTitle}
+		disabled={!!item.lockReason}
+		loading={!!togglingAutoUpdateIds[rowKey(item)]}
+		onclick={() => handleToggleAutoUpdate(item)}
+	/>
+{/snippet}
+
 {#snippet RowActions({ item }: { item: ContainerUpdateRow })}
 	<IfPermitted perm={['image-updates:read', 'image-updates:apply', 'containers:autoupdate']} envId={item.environmentId}>
 		<div class="flex items-center justify-end gap-1">
@@ -356,20 +372,22 @@
 			</IfPermitted>
 
 			<IfPermitted perm="containers:autoupdate" envId={item.environmentId}>
-				<!-- Disabled buttons ignore the pointer, so the wrapper carries the tooltip with the lock reason. -->
-				<span class="inline-flex" title={item.autoUpdateTitle}>
-					<ArcaneButton
-						action="base"
-						tone="ghost"
-						size="icon"
-						class="size-7"
-						icon={item.autoUpdateDisabled ? EyeOnIcon : EyeOffIcon}
-						customLabel={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
-						disabled={!!item.lockReason}
-						loading={!!togglingAutoUpdateIds[rowKey(item)]}
-						onclick={() => handleToggleAutoUpdate(item)}
-					/>
-				</span>
+				{#if item.lockReason}
+					<!-- A disabled button takes no pointer or focus, so the focusable trigger carries the lock reason. -->
+					<ArcaneTooltip.Root>
+						<ArcaneTooltip.Trigger
+							disabledChild
+							aria-label={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
+						>
+							{@render AutoUpdateButton({ item })}
+						</ArcaneTooltip.Trigger>
+						<ArcaneTooltip.Content>
+							<p class="max-w-xs text-xs break-words">{item.lockReason}</p>
+						</ArcaneTooltip.Content>
+					</ArcaneTooltip.Root>
+				{:else}
+					{@render AutoUpdateButton({ item })}
+				{/if}
 			</IfPermitted>
 		</div>
 	</IfPermitted>
