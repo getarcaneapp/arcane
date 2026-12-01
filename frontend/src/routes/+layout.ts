@@ -36,6 +36,7 @@ import { isEnvironmentOnline } from '#lib/utils/docker.js';
 import { readableEnvironments } from '#lib/utils/environments.js';
 import { getEffectiveLandingPage } from '#lib/utils/navigation.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
+import { migrateLegacyLocalStoragePreferences, registerUserCacheSync } from '#lib/utils/user-preferences.js';
 
 import type { LayoutLoad } from './$types';
 
@@ -77,6 +78,14 @@ let appliedSettings: ResolvedSettings | undefined;
 let appliedVersion: VersionInfo | undefined;
 let seededBootstrap: SessionBootstrap | undefined;
 let rootRevalidated = false;
+
+registerUserCacheSync((updatedUser) => {
+	appliedUser = updatedUser;
+	queryClient.setQueryData(queryKeys.auth.currentUser(), updatedUser);
+	queryClient.setQueryData<SessionBootstrap>(queryKeys.auth.sessionBootstrap(), (previous) =>
+		previous ? { ...previous, user: updatedUser } : previous
+	);
+});
 
 function rootData<T, TKey extends QueryKey>(options: QueryExecuteOptions<T, Error, T, T, TKey>, navigating: boolean): Promise<T> {
 	const cached = navigating ? queryClient.getQueryData<T>(options.queryKey) : undefined;
@@ -153,6 +162,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 		userStore.clearUser();
 	} else if (user !== appliedUser || !userStore.current) {
 		await userStore.setUser(user);
+		migrateLegacyLocalStoragePreferences(user);
 	}
 	appliedUser = user ?? undefined;
 	if (bootstrap && bootstrap !== seededBootstrap) {

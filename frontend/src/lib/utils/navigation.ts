@@ -1,6 +1,5 @@
 import { browser } from '$app/env';
 import type { ResolvedPathname } from '$app/types';
-import { PersistedState } from 'runed';
 import { createContext } from 'svelte';
 
 import {
@@ -11,8 +10,6 @@ import {
 } from '#lib/config/navigation-config.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 
-const pinnedItemsStore = new PersistedState('mobile-nav-settings', defaultMobileNavigationSettings);
-
 export const [getMobileNavigation, setMobileNavigation] = createContext<{
 	readonly settings: MobileNavigationSettings;
 	visible: boolean;
@@ -20,7 +17,7 @@ export const [getMobileNavigation, setMobileNavigation] = createContext<{
 
 export function getEffectiveNavigationSettings(): MobileNavigationSettings {
 	return {
-		pinnedItems: pinnedItemsStore.current.pinnedItems,
+		pinnedItems: userStore.current?.preferences?.mobileNavigationPinnedItems ?? defaultMobileNavigationSettings.pinnedItems,
 		showLabels: userStore.current?.preferences?.mobileNavigationShowLabels ?? defaultMobileNavigationSettings.showLabels
 	};
 }

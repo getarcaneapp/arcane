@@ -14,7 +14,6 @@
 		type XYPosition
 	} from '@xyflow/svelte';
 	import { mode } from 'mode-watcher';
-	import { PersistedState } from 'runed';
 	import { onMount } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -25,6 +24,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { NetworkTopologyEdge } from '#lib/types/network.js';
 	import { cn } from '#lib/utils.js';
+	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import type { EnvironmentTopology } from './topology.js';
 
@@ -75,7 +75,7 @@
 		text: string;
 	};
 
-	const visibleDefaults = new PersistedState<Record<string, boolean>>('arcane-topology-default-networks', {});
+	const visibleDefaults = userPreferenceState('topologyDefaultNetworks', {});
 
 	const presentDefaults = $derived(
 		topology.nodes

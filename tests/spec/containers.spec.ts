@@ -14,7 +14,11 @@ import {
 	ROW_ACTIONS_TRIGGER_NAME,
 	sortByColumn
 } from '../utils/table-actions.util';
-import { waitForDialogReady } from '../utils/playwright.util';
+import {
+	getUserPreferences,
+	patchUserPreferences,
+	waitForDialogReady
+} from '../utils/playwright.util';
 
 test.describe('Management', () => {
 	const CONTAINERS_ROUTE = '/containers';
@@ -30,9 +34,8 @@ test.describe('Management', () => {
 	};
 
 	async function mockContainerLogsWebSocket(page: Page) {
-		await page.addInitScript(() => {
-			localStorage.setItem('arcane_log_json_parsing_v3', 'false');
-			localStorage.setItem('arcane_log_auto_start', 'false');
+		await patchUserPreferences(page, {
+			logPreferences: { parsedJson: false, autoStart: false }
 		});
 		await page.routeWebSocket(
 			/\/api\/agents\/[^/]+\/ws\/containers\/[^/]+\/logs(?:\?.*)?$/,
@@ -187,8 +190,13 @@ test.describe('Management', () => {
 			await expect(rawOutputToggle).toHaveAttribute('aria-checked', 'false');
 			await page.keyboard.press('Escape');
 			await expect
-				.poll(() => page.evaluate(() => localStorage.getItem('arcane_log_json_parsing_v3')))
-				.toBe('false');
+				.poll(async () => {
+					const prefs = await getUserPreferences<{
+						logPreferences?: { parsedJson?: boolean };
+					}>(page);
+					return prefs.logPreferences?.parsedJson;
+				})
+				.toBe(false);
 		});
 
 		test('should show non-live fallback monitors on the logs tab for stopped containers', async ({
@@ -286,9 +294,7 @@ test.describe('Management', () => {
 			page,
 			context
 		}) => {
-			await page.addInitScript(() => {
-				localStorage.removeItem('arcane-container-table');
-			});
+			await patchUserPreferences(page, { tablePreferences: { 'arcane-container-table': {} } });
 
 			await context.route('**/api/agents/*/containers**', async (route) => {
 				if (route.request().method() !== 'GET') {
@@ -476,12 +482,12 @@ test('shows configured Swarm task hostnames when enabled in the container view',
 	await page.setViewportSize({ width: 1440, height: 900 });
 
 	await expect
-		.poll(() =>
-			page.evaluate(() => {
-				const preferences = JSON.parse(localStorage.getItem('arcane-container-table') ?? '{}');
-				return preferences.c?.showSwarmTaskHostnames;
-			})
-		)
+		.poll(async () => {
+			const prefs = await getUserPreferences<{
+				tablePreferences?: Record<string, { custom?: { showSwarmTaskHostnames?: boolean } }>;
+			}>(page);
+			return prefs.tablePreferences?.['arcane-container-table']?.custom?.showSwarmTaskHostnames;
+		})
 		.toBe(true);
 	await page.reload();
 	await expect(link).toBeVisible();
@@ -1433,9 +1439,7 @@ test.describe('Resource sorting', () => {
 	}
 
 	async function openContainers(page: Page) {
-		await page.addInitScript(() => {
-			localStorage.removeItem('arcane-container-table');
-		});
+		await patchUserPreferences(page, { tablePreferences: { 'arcane-container-table': {} } });
 		await page.goto('/containers');
 		await page.waitForLoadState('load');
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -1662,10 +1666,10 @@ test.describe('Project grouping', () => {
 		page,
 		context
 	}) => {
-		await page.addInitScript(() => {
-			localStorage.removeItem('arcane-container-table');
-			localStorage.setItem('container-groups-collapsed', JSON.stringify({ immich: false }));
-			localStorage.removeItem('collapsible-cards-expanded');
+		await patchUserPreferences(page, {
+			tablePreferences: { 'arcane-container-table': {} },
+			containerGroupsCollapsed: { immich: false },
+			mobileGroupsExpanded: {}
 		});
 
 		let groupedMockPayload:
@@ -1826,11 +1830,11 @@ test.describe('Project grouping', () => {
 	}
 
 	async function openGroupedContainers(page: Page, collapsed: Record<string, boolean>) {
-		await page.addInitScript((collapsedState) => {
-			localStorage.removeItem('arcane-container-table');
-			localStorage.setItem('container-groups-collapsed', JSON.stringify(collapsedState));
-			localStorage.removeItem('collapsible-cards-expanded');
-		}, collapsed);
+		await patchUserPreferences(page, {
+			tablePreferences: { 'arcane-container-table': {} },
+			containerGroupsCollapsed: collapsed,
+			mobileGroupsExpanded: {}
+		});
 
 		const groups: MockGroup[] = [
 			{

@@ -5,9 +5,10 @@ import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { FilterMap, FilterValue, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { TableDisplayEntry } from '#lib/types/ui/tabledisplay.js';
 import type { PersistedPreferencesSnapshot } from '#lib/types/ui/tablepreferences.js';
+import type { TablePreferences } from '#lib/types/user.js';
 import { ENVIRONMENT_FILTER, environmentFilterIds, rowKey } from '#lib/utils/environments.js';
 
-import type { CardSlot, CompactTablePrefs, GroupedData } from './arcane-table.types.svelte';
+import type { CardSlot, GroupedData } from './arcane-table.types.svelte';
 import { decodeFilters, decodeSort } from './arcane-table.types.svelte';
 import type { ArcaneRow } from './table-features';
 
@@ -94,26 +95,26 @@ export function restoreTableRequestOptions(
 }
 
 export function extractPersistedPreferences(
-	current: CompactTablePrefs | undefined,
+	current: TablePreferences | undefined,
 	fallbackLimit: number
 ): PersistedPreferencesSnapshot {
-	const prefs = current ?? { v: [], f: [], g: '', l: fallbackLimit };
-	const restoredFilters = decodeFilters(prefs.f);
+	const prefs = current ?? { hiddenColumns: [], filters: {}, search: '', limit: fallbackLimit };
+	const restoredFilters = decodeFilters(prefs.filters);
 	const filtersMap = toFilterMap(restoredFilters);
-	const search = (prefs.g ?? '').trim();
-	const sort = decodeSort(prefs.s);
-	const limit = prefs.l ?? fallbackLimit;
+	const search = (prefs.search ?? '').trim();
+	const sort = decodeSort(prefs.sort);
+	const limit = prefs.limit ?? fallbackLimit;
 
 	return {
-		hiddenColumns: prefs.v ?? [],
+		hiddenColumns: prefs.hiddenColumns ?? [],
 		restoredFilters,
 		filtersMap,
 		search,
 		sort,
 		limit,
-		mobileVisibility: prefs.m,
-		viewMode: prefs.d,
-		customSettings: prefs.c
+		mobileVisibility: prefs.mobileVisibility,
+		viewMode: prefs.viewMode,
+		customSettings: prefs.custom
 	};
 }
 

@@ -1,4 +1,4 @@
-import { waitForDialogReady } from '../utils/playwright.util';
+import { patchUserPreferences, waitForDialogReady } from '../utils/playwright.util';
 import { removeCreatedEnvironments, readApiData } from '../utils/fetch.util';
 import {
 	test,
@@ -647,9 +647,7 @@ test.describe('Environment filter', () => {
 	}
 
 	async function mockEnvironmentCatalog(page: Page) {
-		await page.addInitScript(() => {
-			localStorage.removeItem('arcane-container-table');
-		});
+		await patchUserPreferences(page, { tablePreferences: { 'arcane-container-table': {} } });
 		await page.context().route(/\/api\/agents(?:\?.*)?$/, async (route) => {
 			await route.fulfill({
 				status: 200,
