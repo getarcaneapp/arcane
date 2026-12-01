@@ -31,6 +31,11 @@
 		monospace: 'font-mono',
 		code: 'font-code'
 	};
+	const PREVIEW_FALLBACKS: Record<FontSlot, string> = {
+		interface: 'var(--font-sans-fallback), var(--font-cjk), sans-serif',
+		monospace: 'var(--font-mono-fallback), var(--font-cjk), monospace',
+		code: 'var(--font-mono-fallback), var(--font-cjk), monospace'
+	};
 	const FONT_NAME_MAX_LENGTH = 128;
 	const CUSTOM_VALUE = 'custom';
 
@@ -159,7 +164,7 @@
 			'truncate text-sm text-muted-foreground',
 			previewFamily ? 'font-(family-name:--preview-font)' : PREVIEW_CLASSES[kind]
 		]}
-		style:--preview-font={previewFamily && `${previewFamily}, var(--font-cjk)`}
+		style:--preview-font={previewFamily && `${previewFamily}, ${PREVIEW_FALLBACKS[kind]}`}
 	>
 		{m.font_preview_sample()}
 	</p>
