@@ -204,9 +204,14 @@ test.describe('Container updates', () => {
 	}
 
 	async function updateContainerFromRow(page: Page, container: (typeof CONTAINERS)[number]) {
-		await containerRow(page, container)
-			.getByRole('button', { name: 'Update Container', exact: true })
-			.click();
+		const row = containerRow(page, container);
+		// Row actions float over the row and only take the pointer while it is hovered.
+		await expect(async () => {
+			await row.hover();
+			await row
+				.getByRole('button', { name: 'Update Container', exact: true })
+				.click({ timeout: 1_000 });
+		}).toPass();
 		const dialog = page.getByRole('dialog');
 		await expect(dialog).toBeVisible();
 		await dialog.getByRole('button', { name: 'Update Container', exact: true }).click();
