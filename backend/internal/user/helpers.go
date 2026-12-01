@@ -3,7 +3,6 @@ package user
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"reflect"
@@ -171,16 +170,63 @@ func validateUserPreferences(prefs *types.UserPreferences) error {
 }
 
 func cloneUser(u User) User {
-	raw, err := json.Marshal(u.Preferences)
-	if err != nil {
-		return u
-	}
-	var clonedPrefs types.UserPreferences
-	if unmarshalErr := json.Unmarshal(raw, &clonedPrefs); unmarshalErr != nil {
-		return u
-	}
-	u.Preferences = clonedPrefs
+	u.Preferences = deepCopyValue(reflect.ValueOf(u.Preferences)).Interface().(types.UserPreferences)
 	return u
+}
+
+func deepCopyValue(v reflect.Value) reflect.Value {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			return v
+		}
+		n := reflect.New(v.Type().Elem())
+		n.Elem().Set(deepCopyValue(v.Elem()))
+		return n
+	case reflect.Map:
+		if v.IsNil() {
+			return v
+		}
+		m := reflect.MakeMapWithSize(v.Type(), v.Len())
+		iter := v.MapRange()
+		for iter.Next() {
+			m.SetMapIndex(deepCopyValue(iter.Key()), deepCopyValue(iter.Value()))
+		}
+		return m
+	case reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+		s := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		for i := range v.Len() {
+			s.Index(i).Set(deepCopyValue(v.Index(i)))
+		}
+		return s
+	case reflect.Array:
+		a := reflect.New(v.Type()).Elem()
+		for i := range v.Len() {
+			a.Index(i).Set(deepCopyValue(v.Index(i)))
+		}
+		return a
+	case reflect.Interface:
+		if v.IsNil() {
+			return v
+		}
+		n := reflect.New(v.Type()).Elem()
+		n.Set(deepCopyValue(v.Elem()))
+		return n
+	case reflect.Struct:
+		n := reflect.New(v.Type()).Elem()
+		n.Set(v)
+		for i := range v.NumField() {
+			if f := n.Field(i); f.CanSet() {
+				f.Set(deepCopyValue(v.Field(i)))
+			}
+		}
+		return n
+	default:
+		return v
+	}
 }
 
 func validateBoolPreferenceMap(field string, values map[string]bool) error {

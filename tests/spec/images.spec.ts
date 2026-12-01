@@ -8,7 +8,7 @@ import {
 } from '../utils/fetch.util';
 import { ImageSummary, type ImageUpdateInfo, type ImageUpdateSummary } from '../types/image.type';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
-import { waitForDialogReady } from '../utils/playwright.util';
+import { patchUserPreferences, waitForDialogReady } from '../utils/playwright.util';
 
 test.describe('Management', () => {
 	const ROUTES = {
@@ -17,6 +17,7 @@ test.describe('Management', () => {
 	};
 
 	async function navigateToImages(page: Page) {
+		await patchUserPreferences(page, { tablePreferences: { 'arcane-image-table': {} } });
 		await page.goto(ROUTES.page);
 		await page.waitForLoadState('load');
 	}
@@ -552,6 +553,7 @@ test.describe('Update checks', () => {
 	};
 
 	async function navigateToImages(page: Page) {
+		await patchUserPreferences(page, { tablePreferences: { 'arcane-image-table': {} } });
 		await page.goto(ROUTES.page);
 		await page.waitForLoadState('load');
 	}

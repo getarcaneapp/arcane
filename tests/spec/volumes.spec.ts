@@ -1,4 +1,8 @@
-import { waitForDialogReady } from '../utils/playwright.util';
+import {
+	getUserPreferences,
+	patchUserPreferences,
+	waitForDialogReady
+} from '../utils/playwright.util';
 import { test, expect, type Page } from '../fixtures/test.fixture';
 import {
 	createVolumeViaApi,
@@ -72,12 +76,16 @@ async function gotoVolumeDetail(page: Page, volumeName: string) {
 
 test.describe('Volumes Page', () => {
 	test('Persisted Size sort does not block navigation', async ({ page, context }) => {
-		await page.goto('/dashboard');
-		await page.evaluate(() => {
-			localStorage.setItem(
-				'arcane-volumes-table',
-				JSON.stringify({ v: [], f: [], g: '', l: 20, s: ['size', 'desc'] })
-			);
+		await patchUserPreferences(page, {
+			tablePreferences: {
+				'arcane-volumes-table': {
+					hiddenColumns: [],
+					filters: {},
+					search: '',
+					limit: 20,
+					sort: { column: 'size', direction: 'desc' }
+				}
+			}
 		});
 
 		let releaseSizeSort: () => void = () => undefined;
@@ -105,28 +113,33 @@ test.describe('Volumes Page', () => {
 				timeout: 2000
 			});
 			await expect.poll(() => sizeSortRequests).toBeGreaterThan(0);
+
+			await expect
+				.poll(async () => {
+					const prefs = await getUserPreferences<{
+						tablePreferences?: Record<string, { sort?: { column: string; direction: string } }>;
+					}>(page);
+					const sort = prefs.tablePreferences?.['arcane-volumes-table']?.sort;
+					return sort ? `${sort.column}:${sort.direction}` : '';
+				})
+				.toBe('size:desc');
 		} finally {
 			releaseSizeSort();
+			await patchUserPreferences(page, { tablePreferences: { 'arcane-volumes-table': {} } });
 		}
-
-		await expect
-			.poll(() =>
-				page.evaluate(() => {
-					const stored = localStorage.getItem('arcane-volumes-table');
-					const sort = stored ? JSON.parse(stored).s : undefined;
-					return Array.isArray(sort) ? sort.join(':') : '';
-				})
-			)
-			.toBe('size:desc');
 	});
 
 	test('Hidden Size column skips usage loading and resets its sort', async ({ page, context }) => {
-		await page.goto('/dashboard');
-		await page.evaluate(() => {
-			localStorage.setItem(
-				'arcane-volumes-table',
-				JSON.stringify({ v: ['size'], f: [], g: '', l: 20, s: ['size', 'desc'] })
-			);
+		await patchUserPreferences(page, {
+			tablePreferences: {
+				'arcane-volumes-table': {
+					hiddenColumns: ['size'],
+					filters: {},
+					search: '',
+					limit: 20,
+					sort: { column: 'size', direction: 'desc' }
+				}
+			}
 		});
 
 		let sizeRequests = 0;
@@ -135,19 +148,23 @@ test.describe('Volumes Page', () => {
 			await route.continue();
 		});
 
-		await page.goto('/volumes');
-		await expect(page.getByRole('heading', { name: 'Volumes', level: 1 })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Size', exact: true })).toHaveCount(0);
-		await expect
-			.poll(() =>
-				page.evaluate(() => {
-					const stored = localStorage.getItem('arcane-volumes-table');
-					const sort = stored ? JSON.parse(stored).s : undefined;
-					return Array.isArray(sort) ? sort.join(':') : '';
+		try {
+			await page.goto('/volumes');
+			await expect(page.getByRole('heading', { name: 'Volumes', level: 1 })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Size', exact: true })).toHaveCount(0);
+			await expect
+				.poll(async () => {
+					const prefs = await getUserPreferences<{
+						tablePreferences?: Record<string, { sort?: { column: string; direction: string } }>;
+					}>(page);
+					const sort = prefs.tablePreferences?.['arcane-volumes-table']?.sort;
+					return sort ? `${sort.column}:${sort.direction}` : '';
 				})
-			)
-			.toBe('name:asc');
-		expect(sizeRequests).toBe(0);
+				.toBe('name:asc');
+			expect(sizeRequests).toBe(0);
+		} finally {
+			await patchUserPreferences(page, { tablePreferences: { 'arcane-volumes-table': {} } });
+		}
 	});
 
 	test('Correct Volume Stat Card Counts', async ({ page }) => {
@@ -372,9 +389,7 @@ function removeSelectedButton(page: Page, count: number) {
 
 async function openShiftSelectVolumes(page: Page, count = 12) {
 	const volumes = Array.from({ length: count }, (_, index) => mockVolume(index + 1));
-	await page.addInitScript(() => {
-		localStorage.removeItem('arcane-volumes-table');
-	});
+	await patchUserPreferences(page, { tablePreferences: { 'arcane-volumes-table': {} } });
 	await mockVolumeList(page, { '0': volumes });
 	await page.goto('/volumes');
 	await expect(page.getByRole('link', { name: volumes[0].name, exact: true })).toBeVisible();
@@ -619,9 +634,7 @@ test.describe('Volumes shift-select', () => {
 			});
 		});
 		const remoteVolumes = Array.from({ length: 8 }, (_, index) => mockVolume(index + 101));
-		await page.addInitScript(() => {
-			localStorage.removeItem('arcane-volumes-table');
-		});
+		await patchUserPreferences(page, { tablePreferences: { 'arcane-volumes-table': {} } });
 		await mockVolumeList(page, {
 			'0': Array.from({ length: 12 }, (_, index) => mockVolume(index + 1)),
 			'remote-shift-test': remoteVolumes
@@ -646,40 +659,44 @@ test.describe('Volumes shift-select', () => {
 
 	test('ranges span a virtualized list larger than 100 rows', async ({ page }) => {
 		const volumes = Array.from({ length: 150 }, (_, index) => mockVolume(index + 1));
-		await page.addInitScript(() => {
-			localStorage.setItem('arcane-volumes-table', JSON.stringify({ v: [], f: [], g: '', l: -1 }));
+		await patchUserPreferences(page, {
+			tablePreferences: { 'arcane-volumes-table': { limit: -1 } }
 		});
-		await mockVolumeList(page, { '0': volumes });
-		await page.goto('/volumes');
-		await expect(page.getByRole('link', { name: mockVolume(1).name, exact: true })).toBeVisible();
-		await expect(page.locator('table tbody tr[data-index]').first()).toBeAttached();
+		try {
+			await mockVolumeList(page, { '0': volumes });
+			await page.goto('/volumes');
+			await expect(page.getByRole('link', { name: mockVolume(1).name, exact: true })).toBeVisible();
+			await expect(page.locator('table tbody tr[data-index]').first()).toBeAttached();
 
-		const scrollContainer = page.locator('[data-table-scroll="desktop"]');
-		await expect
-			.poll(() =>
-				scrollContainer.evaluate((container) => container.scrollHeight > container.clientHeight)
-			)
-			.toBe(true);
-		const scrollToRow = async (index: number) => {
-			await scrollContainer.evaluate((container, rowIndex) => {
-				const row = container.querySelector('tr[data-index]');
-				if (!row) throw new Error('Expected a mounted virtual row');
-				container.scrollTop = (rowIndex - 1) * row.getBoundingClientRect().height;
-			}, index);
-			await expect(rowCheckbox(page, index)).toBeAttached();
-		};
-		await expect.poll(() => page.locator('table tbody tr[data-index]').count()).toBeLessThan(100);
-		await rowCheckbox(page, 1).click();
-		await scrollToRow(140);
-		await rowCheckbox(page, 140).click({ modifiers: ['Shift'] });
+			const scrollContainer = page.locator('[data-table-scroll="desktop"]');
+			await expect
+				.poll(() =>
+					scrollContainer.evaluate((container) => container.scrollHeight > container.clientHeight)
+				)
+				.toBe(true);
+			const scrollToRow = async (index: number) => {
+				await scrollContainer.evaluate((container, rowIndex) => {
+					const row = container.querySelector('tr[data-index]');
+					if (!row) throw new Error('Expected a mounted virtual row');
+					container.scrollTop = (rowIndex - 1) * row.getBoundingClientRect().height;
+				}, index);
+				await expect(rowCheckbox(page, index)).toBeAttached();
+			};
+			await expect.poll(() => page.locator('table tbody tr[data-index]').count()).toBeLessThan(100);
+			await rowCheckbox(page, 1).click();
+			await scrollToRow(140);
+			await rowCheckbox(page, 140).click({ modifiers: ['Shift'] });
 
-		await expect(removeSelectedButton(page, 140)).toBeVisible();
-		await expectSelected(page, [140], true);
-		await expectSelected(page, [141, 150], false);
+			await expect(removeSelectedButton(page, 140)).toBeVisible();
+			await expectSelected(page, [140], true);
+			await expectSelected(page, [141, 150], false);
 
-		await scrollToRow(1);
-		await expectSelected(page, [1, 2, 3], true);
-		await scrollToRow(70);
-		await expectSelected(page, [70], true);
+			await scrollToRow(1);
+			await expectSelected(page, [1, 2, 3], true);
+			await scrollToRow(70);
+			await expectSelected(page, [70], true);
+		} finally {
+			await patchUserPreferences(page, { tablePreferences: { 'arcane-volumes-table': {} } });
+		}
 	});
 });
