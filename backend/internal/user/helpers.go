@@ -3,6 +3,7 @@ package user
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"reflect"
@@ -20,6 +21,10 @@ import (
 const (
 	maxCustomThemes          = 20
 	maxTerminalChoices       = 1000
+	maxTablePreferences      = 200
+	maxBoolPreferenceEntries = 1000
+	maxSplitPaneSizes        = 100
+	maxSplitPaneWidth        = 10000
 	dashboardColumns         = 12
 	maxDashboardWidgets      = 50
 	maxDashboardWidgetTitle  = 80
@@ -72,6 +77,85 @@ func validateTerminalChoices(field string, choices map[string]string) error {
 			return common.Classify(common.ErrValidation, &types.FieldError{
 				Field: field,
 				Err:   fmt.Errorf("invalid saved terminal choice %q", key),
+			})
+		}
+	}
+	return nil
+}
+
+func validateTablePreferences(tables map[string]types.TablePreferences) error {
+	if len(tables) > maxTablePreferences {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "tablePreferences",
+			Err:   fmt.Errorf("at most %d saved table preferences are allowed", maxTablePreferences),
+		})
+	}
+	for key, pref := range tables {
+		if key == "" || len(key) > 128 {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "tablePreferences",
+				Err:   fmt.Errorf("invalid table preference key %q", key),
+			})
+		}
+		if pref.ViewMode != "" && pref.ViewMode != "list" && pref.ViewMode != "grid" {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "tablePreferences",
+				Err:   fmt.Errorf("invalid viewMode %q for table %q", pref.ViewMode, key),
+			})
+		}
+		if pref.Sort != nil && (pref.Sort.Column == "" || (pref.Sort.Direction != "asc" && pref.Sort.Direction != "desc")) {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "tablePreferences",
+				Err:   fmt.Errorf("invalid sort preference for table %q", key),
+			})
+		}
+	}
+	return nil
+}
+
+func cloneUser(u User) User {
+	raw, err := json.Marshal(u.Preferences)
+	if err != nil {
+		return u
+	}
+	var clonedPrefs types.UserPreferences
+	if unmarshalErr := json.Unmarshal(raw, &clonedPrefs); unmarshalErr != nil {
+		return u
+	}
+	u.Preferences = clonedPrefs
+	return u
+}
+
+func validateBoolPreferenceMap(field string, values map[string]bool) error {
+	if len(values) > maxBoolPreferenceEntries {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: field,
+			Err:   fmt.Errorf("at most %d entries are allowed", maxBoolPreferenceEntries),
+		})
+	}
+	for key := range values {
+		if key == "" || len(key) > 256 {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: field,
+				Err:   fmt.Errorf("invalid preference key %q", key),
+			})
+		}
+	}
+	return nil
+}
+
+func validateSplitPaneSizes(sizes map[string]int) error {
+	if len(sizes) > maxSplitPaneSizes {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "splitPaneSizes",
+			Err:   fmt.Errorf("at most %d saved split pane sizes are allowed", maxSplitPaneSizes),
+		})
+	}
+	for key, size := range sizes {
+		if key == "" || len(key) > 128 || size < 0 || size > maxSplitPaneWidth {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "splitPaneSizes",
+				Err:   fmt.Errorf("invalid split pane size for %q", key),
 			})
 		}
 	}

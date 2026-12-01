@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -25,6 +27,7 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
+	"kit.getarcane.app/cache"
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/normalization"
 
@@ -57,6 +60,9 @@ type (
 		argon2Slots          chan struct{}
 		revokeSessionsExcept func(context.Context, *gorm.DB, string, string) error
 		settingsService      *settings.SettingsService
+		userCache            *cache.Cache[string, User]
+		cacheGen             atomic.Uint64
+		cacheFillMu          sync.Mutex
 	}
 
 	UserServiceParams struct {
@@ -110,7 +116,47 @@ func NewUserService(p UserServiceParams) *UserService {
 		argon2Slots:          make(chan struct{}, 4),
 		revokeSessionsExcept: p.RevokeSessionsExcept,
 		settingsService:      p.SettingsService,
+		userCache: &cache.Cache[string, User]{
+			Capacity:        1024,
+			TTL:             5 * time.Minute,
+			JanitorInterval: time.Minute,
+		},
 	}
+}
+
+func (s *UserService) Stop() {
+	s.userCache.Close()
+}
+
+func (s *UserService) InvalidateUser(userID string) {
+	if strings.TrimSpace(userID) == "" {
+		return
+	}
+	s.cacheFillMu.Lock()
+	defer s.cacheFillMu.Unlock()
+	s.cacheGen.Add(1)
+	s.userCache.Delete(userID)
+}
+
+func (s *UserService) cacheUser(gen uint64, u User) {
+	s.cacheFillMu.Lock()
+	defer s.cacheFillMu.Unlock()
+	if s.cacheGen.Load() == gen {
+		s.userCache.Set(cache.Entry[string, User]{
+			Key:   u.ID,
+			Value: cloneUser(u),
+		})
+	}
+}
+
+func (s *UserService) refreshCachedUser(u User) {
+	s.cacheFillMu.Lock()
+	defer s.cacheFillMu.Unlock()
+	s.cacheGen.Add(1)
+	s.userCache.Set(cache.Entry[string, User]{
+		Key:   u.ID,
+		Value: cloneUser(u),
+	})
 }
 
 func (s *UserService) HashPassword(ctx context.Context, password string) (string, error) {
@@ -324,6 +370,21 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 	if err := validateTerminalChoices("terminalUsers", kit.FromPtr(localUser.Preferences.TerminalUsers)); err != nil {
 		return nil, err
 	}
+	if err := validateTablePreferences(kit.FromPtr(localUser.Preferences.TablePreferences)); err != nil {
+		return nil, err
+	}
+	if err := validateBoolPreferenceMap("containerGroupsCollapsed", kit.FromPtr(localUser.Preferences.ContainerGroupsCollapsed)); err != nil {
+		return nil, err
+	}
+	if err := validateBoolPreferenceMap("mobileGroupsExpanded", kit.FromPtr(localUser.Preferences.MobileGroupsExpanded)); err != nil {
+		return nil, err
+	}
+	if err := validateBoolPreferenceMap("topologyDefaultNetworks", kit.FromPtr(localUser.Preferences.TopologyDefaultNetworks)); err != nil {
+		return nil, err
+	}
+	if err := validateSplitPaneSizes(kit.FromPtr(localUser.Preferences.SplitPaneSizes)); err != nil {
+		return nil, err
+	}
 	if layout := localUser.Preferences.DashboardLayout; layout != nil {
 		localUser.Preferences.DashboardLayout = new(normalizeDashboardLayout(*layout))
 	}
@@ -386,6 +447,7 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 	if err != nil {
 		return nil, err
 	}
+	s.refreshCachedUser(updated)
 	*localUser = updated
 	return localUser, nil
 }
@@ -425,6 +487,7 @@ func (s *UserService) TouchLastLogin(ctx context.Context, userID string, at time
 	if err != nil {
 		return fmt.Errorf("failed to update user last login: %w", err)
 	}
+	s.InvalidateUser(userID)
 	return nil
 }
 
@@ -471,6 +534,7 @@ func (s *UserService) SetPassword(ctx context.Context, localUser *User, password
 	if err != nil {
 		return nil, err
 	}
+	s.refreshCachedUser(updated)
 	*localUser = updated
 	return localUser, nil
 }
@@ -515,7 +579,7 @@ func (s *UserService) SetPasswordAndRevokeSessionsExcept(ctx context.Context, lo
 	if err != nil {
 		return nil, err
 	}
-
+	s.refreshCachedUser(updatedUser)
 	*localUser = updatedUser
 	return localUser, nil
 }
@@ -559,6 +623,7 @@ func (s *UserService) AttachOidcSubjectTransactional(ctx context.Context, userID
 	if err != nil {
 		return nil, err
 	}
+	s.refreshCachedUser(*out)
 	return out, nil
 }
 
@@ -716,6 +781,9 @@ func (s *UserService) DeleteUser(ctx context.Context, id string, actorPerms *aut
 	})
 	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
 		return ErrCannotRemoveLastAdmin
+	}
+	if err == nil {
+		s.InvalidateUser(id)
 	}
 	return err
 }
@@ -885,7 +953,16 @@ func permissionSetToMap(ps *authz.PermissionSet) map[string][]string {
 
 func (s *UserService) GetUser(ctx context.Context, userID string) (*User, error) {
 	slog.DebugContext(ctx, "GetUser called", "userId", userID)
-	return s.getUser(ctx, userID, s.db.DB)
+	if cached, ok, _ := s.userCache.Get(userID); ok {
+		return new(cloneUser(cached)), nil
+	}
+	gen := s.cacheGen.Load()
+	userRecord, err := s.getUser(ctx, userID, s.db.DB)
+	if err != nil {
+		return nil, err
+	}
+	s.cacheUser(gen, *userRecord)
+	return userRecord, nil
 }
 
 func (s *UserService) getUser(ctx context.Context, userID string, tx *gorm.DB) (*User, error) {
@@ -898,7 +975,7 @@ func (s *UserService) getUser(ctx context.Context, userID string, tx *gorm.DB) (
 }
 
 func (s *UserService) UploadAvatar(ctx context.Context, userID string, data []byte, mimeType string) error {
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		avatar := UserAvatar{
 			UserID:   userID,
 			Data:     data,
@@ -918,10 +995,14 @@ func (s *UserService) UploadAvatar(ctx context.Context, userID string, data []by
 		}
 		return nil
 	})
+	if err == nil {
+		s.InvalidateUser(userID)
+	}
+	return err
 }
 
 func (s *UserService) DeleteAvatar(ctx context.Context, userID string) error {
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&UserAvatar{}).Error; err != nil {
 			return fmt.Errorf("failed to delete avatar data: %w", err)
 		}
@@ -936,6 +1017,10 @@ func (s *UserService) DeleteAvatar(ctx context.Context, userID string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.InvalidateUser(userID)
+	}
+	return err
 }
 
 // Returns (nil, "", nil) when the user has no custom avatar.
@@ -970,7 +1055,7 @@ func (s *UserService) UploadBackdrop(ctx context.Context, userID string, r io.Re
 	}
 	sum := sha256.Sum256(data)
 
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Save(&UserBackdrop{UserID: userID, Data: data, MimeType: mimeType}).Error; err != nil {
 			return fmt.Errorf("failed to save background image: %w", err)
 		}
@@ -979,10 +1064,14 @@ func (s *UserService) UploadBackdrop(ctx context.Context, userID string, r io.Re
 		}
 		return nil
 	})
+	if err == nil {
+		s.InvalidateUser(userID)
+	}
+	return err
 }
 
 func (s *UserService) DeleteBackdrop(ctx context.Context, userID string) error {
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&UserBackdrop{}).Error; err != nil {
 			return fmt.Errorf("failed to delete background image: %w", err)
 		}
@@ -991,6 +1080,10 @@ func (s *UserService) DeleteBackdrop(ctx context.Context, userID string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.InvalidateUser(userID)
+	}
+	return err
 }
 
 // GetBackdrop returns the user's uploaded background image, or common.ErrNotFound when none is uploaded.

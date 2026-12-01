@@ -218,9 +218,11 @@ func (s *LdapService) SyncAll(ctx context.Context) error {
 	}
 
 	for _, u := range synced {
+		s.userService.InvalidateUser(u.id)
 		s.invalidateUser(u.id)
 	}
 	for _, id := range removed {
+		s.userService.InvalidateUser(id)
 		s.invalidateUser(id)
 	}
 	for _, u := range synced {

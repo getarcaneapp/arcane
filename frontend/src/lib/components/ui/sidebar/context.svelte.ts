@@ -1,7 +1,7 @@
-import { PersistedState } from 'runed';
 import { createContext } from 'svelte';
 
 import { IsTablet } from '#lib/hooks/is-tablet.svelte.js';
+import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 import { SIDEBAR_KEYBOARD_SHORTCUT } from './constants.js';
 
@@ -31,7 +31,7 @@ class SidebarState {
 	});
 	setOpen: SidebarStateProps['setOpen'];
 	#isTablet: IsTablet;
-	#isPinnedState = new PersistedState('sidebar-pinned', true);
+	#isPinnedState = userPreferenceState('sidebarPinned', true);
 	state = $derived.by(() => (this.open ? 'expanded' : 'collapsed'));
 
 	constructor(props: SidebarStateProps) {

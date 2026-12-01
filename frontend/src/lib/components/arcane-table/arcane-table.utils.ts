@@ -97,23 +97,23 @@ export function extractPersistedPreferences(
 	current: CompactTablePrefs | undefined,
 	fallbackLimit: number
 ): PersistedPreferencesSnapshot {
-	const prefs = current ?? { v: [], f: [], g: '', l: fallbackLimit };
-	const restoredFilters = decodeFilters(prefs.f);
+	const prefs = current ?? { hiddenColumns: [], filters: {}, search: '', limit: fallbackLimit };
+	const restoredFilters = decodeFilters(prefs.filters);
 	const filtersMap = toFilterMap(restoredFilters);
-	const search = (prefs.g ?? '').trim();
-	const sort = decodeSort(prefs.s);
-	const limit = prefs.l ?? fallbackLimit;
+	const search = (prefs.search ?? '').trim();
+	const sort = decodeSort(prefs.sort);
+	const limit = prefs.limit ?? fallbackLimit;
 
 	return {
-		hiddenColumns: prefs.v ?? [],
+		hiddenColumns: prefs.hiddenColumns ?? [],
 		restoredFilters,
 		filtersMap,
 		search,
 		sort,
 		limit,
-		mobileVisibility: prefs.m,
-		viewMode: prefs.d,
-		customSettings: prefs.c
+		mobileVisibility: prefs.mobileVisibility,
+		viewMode: prefs.viewMode,
+		customSettings: prefs.custom
 	};
 }
 
