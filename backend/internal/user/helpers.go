@@ -112,31 +112,59 @@ func validateTablePreferences(tables map[string]types.TablePreferences) error {
 	return nil
 }
 
-func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferences {
-	merged := base
-	dstValue := reflect.ValueOf(&merged).Elem()
-	srcValue := reflect.ValueOf(patch)
-	for i := range srcValue.NumField() {
-		field := srcValue.Field(i)
-		if field.Kind() != reflect.Pointer || field.IsNil() {
-			continue
-		}
-		switch srcValue.Type().Field(i).Name {
-		case "TablePreferences":
-			combined := make(map[string]types.TablePreferences, len(kit.FromPtr(base.TablePreferences))+len(*patch.TablePreferences))
-			maps.Copy(combined, kit.FromPtr(base.TablePreferences))
-			maps.Copy(combined, *patch.TablePreferences)
-			dstValue.Field(i).Set(reflect.ValueOf(&combined))
-		case "SplitPaneSizes":
-			combined := make(map[string]int, len(kit.FromPtr(base.SplitPaneSizes))+len(*patch.SplitPaneSizes))
-			maps.Copy(combined, kit.FromPtr(base.SplitPaneSizes))
-			maps.Copy(combined, *patch.SplitPaneSizes)
-			dstValue.Field(i).Set(reflect.ValueOf(&combined))
-		default:
-			dstValue.Field(i).Set(field)
-		}
+//nolint:gocritic // pointer distinguishes omitted patch field from empty map
+func mergeMapPtr[K comparable, V any](base, patch *map[K]V) *map[K]V {
+	if patch == nil {
+		return base
 	}
-	return merged
+	combined := make(map[K]V, len(kit.FromPtr(base))+len(*patch))
+	maps.Copy(combined, kit.FromPtr(base))
+	maps.Copy(combined, *patch)
+	return &combined
+}
+
+func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferences {
+	return types.UserPreferences{ //exhaustruct:enforce
+		ThemeMode:                   cmp.Or(patch.ThemeMode, base.ThemeMode),
+		ApplicationTheme:            cmp.Or(patch.ApplicationTheme, base.ApplicationTheme),
+		AccentColor:                 cmp.Or(patch.AccentColor, base.AccentColor),
+		IconCatalog:                 cmp.Or(patch.IconCatalog, base.IconCatalog),
+		OledMode:                    cmp.Or(patch.OledMode, base.OledMode),
+		GlassEffectsEnabled:         cmp.Or(patch.GlassEffectsEnabled, base.GlassEffectsEnabled),
+		AnimationsEnabled:           cmp.Or(patch.AnimationsEnabled, base.AnimationsEnabled),
+		KeyboardShortcutsEnabled:    cmp.Or(patch.KeyboardShortcutsEnabled, base.KeyboardShortcutsEnabled),
+		MobileNavigationShowLabels:  cmp.Or(patch.MobileNavigationShowLabels, base.MobileNavigationShowLabels),
+		DefaultLandingPage:          cmp.Or(patch.DefaultLandingPage, base.DefaultLandingPage),
+		DefaultShell:                cmp.Or(patch.DefaultShell, base.DefaultShell),
+		DefaultProjectEditorLayout:  cmp.Or(patch.DefaultProjectEditorLayout, base.DefaultProjectEditorLayout),
+		EditorTabWidth:              cmp.Or(patch.EditorTabWidth, base.EditorTabWidth),
+		ToastPosition:               cmp.Or(patch.ToastPosition, base.ToastPosition),
+		EnvironmentColors:           cmp.Or(patch.EnvironmentColors, base.EnvironmentColors),
+		TerminalShells:              cmp.Or(patch.TerminalShells, base.TerminalShells),
+		TerminalUsers:               cmp.Or(patch.TerminalUsers, base.TerminalUsers),
+		EnvironmentLabelStyle:       cmp.Or(patch.EnvironmentLabelStyle, base.EnvironmentLabelStyle),
+		DashboardLayout:             cmp.Or(patch.DashboardLayout, base.DashboardLayout),
+		CustomThemes:                cmp.Or(patch.CustomThemes, base.CustomThemes),
+		InterfaceFont:               cmp.Or(patch.InterfaceFont, base.InterfaceFont),
+		MonospaceFont:               cmp.Or(patch.MonospaceFont, base.MonospaceFont),
+		CodeFont:                    cmp.Or(patch.CodeFont, base.CodeFont),
+		Backdrop:                    cmp.Or(patch.Backdrop, base.Backdrop),
+		BackdropDim:                 cmp.Or(patch.BackdropDim, base.BackdropDim),
+		BackdropBlur:                cmp.Or(patch.BackdropBlur, base.BackdropBlur),
+		TablePreferences:            mergeMapPtr(base.TablePreferences, patch.TablePreferences),
+		TableWrapText:               cmp.Or(patch.TableWrapText, base.TableWrapText),
+		ContainerGroupsCollapsed:    cmp.Or(patch.ContainerGroupsCollapsed, base.ContainerGroupsCollapsed),
+		MobileGroupsExpanded:        cmp.Or(patch.MobileGroupsExpanded, base.MobileGroupsExpanded),
+		LogPreferences:              cmp.Or(patch.LogPreferences, base.LogPreferences),
+		DeployOptions:               cmp.Or(patch.DeployOptions, base.DeployOptions),
+		DashboardEnvironmentsView:   cmp.Or(patch.DashboardEnvironmentsView, base.DashboardEnvironmentsView),
+		SidebarPinned:               cmp.Or(patch.SidebarPinned, base.SidebarPinned),
+		MobileNavigationPinnedItems: cmp.Or(patch.MobileNavigationPinnedItems, base.MobileNavigationPinnedItems),
+		ActivityCompletionToasts:    cmp.Or(patch.ActivityCompletionToasts, base.ActivityCompletionToasts),
+		ActivityCenterLayout:        cmp.Or(patch.ActivityCenterLayout, base.ActivityCenterLayout),
+		TopologyDefaultNetworks:     cmp.Or(patch.TopologyDefaultNetworks, base.TopologyDefaultNetworks),
+		SplitPaneSizes:              mergeMapPtr(base.SplitPaneSizes, patch.SplitPaneSizes),
+	}
 }
 
 func validateUserPreferences(prefs *types.UserPreferences) error {

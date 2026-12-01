@@ -3,7 +3,6 @@ import { createContext, type Snippet } from 'svelte';
 import type { Component } from 'svelte';
 
 import type { IconType } from '#lib/icons/index.js';
-import type { TablePreferences } from '#lib/types/user.js';
 
 import type { ArcaneColumn, ArcaneFilterFn, ArcaneRow } from './table-features';
 
@@ -51,8 +50,6 @@ export type ColumnSpec<T extends RowData> = {
 	cardIcon?: IconType;
 	cardLabel?: boolean;
 };
-
-export type CompactTablePrefs = TablePreferences;
 
 export function encodeHidden(visibility: ColumnVisibilityState): string[] {
 	const hidden: string[] = [];

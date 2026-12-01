@@ -5,9 +5,10 @@ import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { FilterMap, FilterValue, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { TableDisplayEntry } from '#lib/types/ui/tabledisplay.js';
 import type { PersistedPreferencesSnapshot } from '#lib/types/ui/tablepreferences.js';
+import type { TablePreferences } from '#lib/types/user.js';
 import { ENVIRONMENT_FILTER, environmentFilterIds, rowKey } from '#lib/utils/environments.js';
 
-import type { CardSlot, CompactTablePrefs, GroupedData } from './arcane-table.types.svelte';
+import type { CardSlot, GroupedData } from './arcane-table.types.svelte';
 import { decodeFilters, decodeSort } from './arcane-table.types.svelte';
 import type { ArcaneRow } from './table-features';
 
@@ -94,7 +95,7 @@ export function restoreTableRequestOptions(
 }
 
 export function extractPersistedPreferences(
-	current: CompactTablePrefs | undefined,
+	current: TablePreferences | undefined,
 	fallbackLimit: number
 ): PersistedPreferencesSnapshot {
 	const prefs = current ?? { hiddenColumns: [], filters: {}, search: '', limit: fallbackLimit };
