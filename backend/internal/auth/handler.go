@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
-	"reflect"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -377,12 +376,7 @@ func (h *AuthHandler) UpdateMyProfile(ctx context.Context, input *UpdateMyProfil
 		return nil, huma.Error403Forbidden("display name and email are managed by your identity provider")
 	}
 
-	userModel, err := h.userService.GetUser(ctx, currentUser.ID)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get user information")
-	}
-
-	preferences := userModel.Preferences
+	var preferencesPatch *types.UserPreferences
 	if p := input.Body.Preferences; submitted["preferences"] {
 		// Huma's enum tags cannot express these checks. The "default" accent
 		// sentinel means "no override"; anything else must be a color literal
@@ -404,27 +398,22 @@ func (h *AuthHandler) UpdateMyProfile(ctx context.Context, input *UpdateMyProfil
 		if v := p.DefaultLandingPage; v != nil && (!strings.HasPrefix(*v, "/") || strings.HasPrefix(*v, "//")) {
 			return nil, huma.Error400BadRequest("invalid defaultLandingPage value")
 		}
-		// Copy every set (non-nil) field. Reflection keeps this merge-only update
-		// free of per-field branches, so a new preference needs no handler change.
-		dstValue := reflect.ValueOf(&preferences).Elem()
-		srcValue := reflect.ValueOf(p)
-		for i := range srcValue.NumField() {
-			if field := srcValue.Field(i); field.Kind() == reflect.Pointer && !field.IsNil() {
-				dstValue.Field(i).Set(field)
-			}
-		}
+		preferencesPatch = &p
 	}
 
-	updated, err := h.userService.UpdateUser(ctx, &userdomain.User{
-		BaseModel:   userModel.BaseModel,
-		Username:    userModel.Username,
-		DisplayName: kit.Ternary(submitted["displayName"], input.Body.DisplayName, userModel.DisplayName),
-		Email:       kit.Ternary(submitted["email"], input.Body.Email, userModel.Email),
-		Locale:      kit.Ternary(submitted["locale"], input.Body.Locale, userModel.Locale),
-		TimeFormat:  kit.Ternary(submitted["timeFormat"], input.Body.TimeFormat, userModel.TimeFormat),
-		FontSize:    kit.Ternary(submitted["fontSize"], input.Body.FontSize, userModel.FontSize),
-		Preferences: preferences,
-	}, nil)
+	updated, err := h.userService.UpdateProfile(ctx, currentUser.ID, userdomain.ProfileUpdate{
+		DisplayName:       input.Body.DisplayName,
+		UpdateDisplayName: submitted["displayName"],
+		Email:             input.Body.Email,
+		UpdateEmail:       submitted["email"],
+		Locale:            input.Body.Locale,
+		UpdateLocale:      submitted["locale"],
+		TimeFormat:        input.Body.TimeFormat,
+		UpdateTimeFormat:  submitted["timeFormat"],
+		FontSize:          input.Body.FontSize,
+		UpdateFontSize:    submitted["fontSize"],
+		Preferences:       preferencesPatch,
+	})
 	if err != nil {
 		if errors.Is(err, userdomain.ErrEmailTaken) {
 			return nil, huma.Error409Conflict(userdomain.ErrEmailTaken.Error())

@@ -31,7 +31,8 @@ type (
 		Backdrop              *string                  `json:"backdrop,omitempty" pattern:"^[a-z0-9-]{1,32}$" doc:"Background image: a preset ID, 'custom' (uploaded image), or 'none'"`
 		BackdropDim           *int                     `json:"backdropDim,omitempty" minimum:"0" maximum:"80" doc:"Percent the background image is darkened in dark mode"`
 		BackdropBlur          *int                     `json:"backdropBlur,omitempty" minimum:"0" maximum:"100" doc:"Percent of the maximum blur applied to the background image; 0 shows it sharp"`
-		// Map fields are pointers so the merge-only preferences update replaces the whole map.
+		// Map fields are pointers; tablePreferences and splitPaneSizes merge entries
+		// in profile updates while other map fields replace the whole map.
 		TablePreferences            *map[string]TablePreferences `json:"tablePreferences,omitempty" doc:"Per-table pagination, sorting, filtering, and column visibility preferences"`
 		TableWrapText               *bool                        `json:"tableWrapText,omitempty" doc:"Wrap long cell text in tables"`
 		ContainerGroupsCollapsed    *map[string]bool             `json:"containerGroupsCollapsed,omitempty" doc:"Collapsed state for grouped container tables"`

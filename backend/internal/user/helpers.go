@@ -113,6 +113,63 @@ func validateTablePreferences(tables map[string]types.TablePreferences) error {
 	return nil
 }
 
+func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferences {
+	origTables := base.TablePreferences
+	origSplits := base.SplitPaneSizes
+
+	dstValue := reflect.ValueOf(&base).Elem()
+	srcValue := reflect.ValueOf(patch)
+	for i := range srcValue.NumField() {
+		if field := srcValue.Field(i); field.Kind() == reflect.Pointer && !field.IsNil() {
+			dstValue.Field(i).Set(field)
+		}
+	}
+	if patch.TablePreferences != nil {
+		merged := make(map[string]types.TablePreferences, len(kit.FromPtr(origTables))+len(*patch.TablePreferences))
+		maps.Copy(merged, kit.FromPtr(origTables))
+		maps.Copy(merged, *patch.TablePreferences)
+		base.TablePreferences = &merged
+	}
+	if patch.SplitPaneSizes != nil {
+		merged := make(map[string]int, len(kit.FromPtr(origSplits))+len(*patch.SplitPaneSizes))
+		maps.Copy(merged, kit.FromPtr(origSplits))
+		maps.Copy(merged, *patch.SplitPaneSizes)
+		base.SplitPaneSizes = &merged
+	}
+	return base
+}
+
+func validateUserPreferences(prefs *types.UserPreferences) error {
+	if err := validateCustomThemes(kit.FromPtr(prefs.CustomThemes)); err != nil {
+		return err
+	}
+	if err := validateTerminalChoices("terminalShells", kit.FromPtr(prefs.TerminalShells)); err != nil {
+		return err
+	}
+	if err := validateTerminalChoices("terminalUsers", kit.FromPtr(prefs.TerminalUsers)); err != nil {
+		return err
+	}
+	if err := validateTablePreferences(kit.FromPtr(prefs.TablePreferences)); err != nil {
+		return err
+	}
+	if err := validateBoolPreferenceMap("containerGroupsCollapsed", kit.FromPtr(prefs.ContainerGroupsCollapsed)); err != nil {
+		return err
+	}
+	if err := validateBoolPreferenceMap("mobileGroupsExpanded", kit.FromPtr(prefs.MobileGroupsExpanded)); err != nil {
+		return err
+	}
+	if err := validateBoolPreferenceMap("topologyDefaultNetworks", kit.FromPtr(prefs.TopologyDefaultNetworks)); err != nil {
+		return err
+	}
+	if err := validateSplitPaneSizes(kit.FromPtr(prefs.SplitPaneSizes)); err != nil {
+		return err
+	}
+	if layout := prefs.DashboardLayout; layout != nil {
+		prefs.DashboardLayout = new(normalizeDashboardLayout(*layout))
+	}
+	return nil
+}
+
 func cloneUser(u User) User {
 	raw, err := json.Marshal(u.Preferences)
 	if err != nil {

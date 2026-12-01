@@ -78,6 +78,20 @@ type (
 		DataDirectory  string
 		PasswordPolicy validation.PasswordPolicy
 	}
+
+	ProfileUpdate struct {
+		DisplayName       *string
+		Email             *string
+		Locale            *string
+		FontSize          *int
+		Preferences       *types.UserPreferences
+		TimeFormat        types.TimeFormat
+		UpdateDisplayName bool
+		UpdateEmail       bool
+		UpdateLocale      bool
+		UpdateTimeFormat  bool
+		UpdateFontSize    bool
+	}
 )
 
 const (
@@ -147,16 +161,6 @@ func (s *UserService) cacheUser(gen uint64, u User) {
 			Value: cloneUser(u),
 		})
 	}
-}
-
-func (s *UserService) refreshCachedUser(u User) {
-	s.cacheFillMu.Lock()
-	defer s.cacheFillMu.Unlock()
-	s.cacheGen.Add(1)
-	s.userCache.Set(cache.Entry[string, User]{
-		Key:   u.ID,
-		Value: cloneUser(u),
-	})
 }
 
 func (s *UserService) HashPassword(ctx context.Context, password string) (string, error) {
@@ -361,41 +365,59 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 	if err := normalization.Normalize(localUser); err != nil {
 		return nil, err
 	}
-	if err := validateCustomThemes(kit.FromPtr(localUser.Preferences.CustomThemes)); err != nil {
+	if err := validateUserPreferences(&localUser.Preferences); err != nil {
 		return nil, err
 	}
-	if err := validateTerminalChoices("terminalShells", kit.FromPtr(localUser.Preferences.TerminalShells)); err != nil {
+	updated, err := s.updateUserInTx(ctx, localUser.ID, actorPerms, func(_ *User) (*User, error) {
+		return localUser, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	if err := validateTerminalChoices("terminalUsers", kit.FromPtr(localUser.Preferences.TerminalUsers)); err != nil {
-		return nil, err
-	}
-	if err := validateTablePreferences(kit.FromPtr(localUser.Preferences.TablePreferences)); err != nil {
-		return nil, err
-	}
-	if err := validateBoolPreferenceMap("containerGroupsCollapsed", kit.FromPtr(localUser.Preferences.ContainerGroupsCollapsed)); err != nil {
-		return nil, err
-	}
-	if err := validateBoolPreferenceMap("mobileGroupsExpanded", kit.FromPtr(localUser.Preferences.MobileGroupsExpanded)); err != nil {
-		return nil, err
-	}
-	if err := validateBoolPreferenceMap("topologyDefaultNetworks", kit.FromPtr(localUser.Preferences.TopologyDefaultNetworks)); err != nil {
-		return nil, err
-	}
-	if err := validateSplitPaneSizes(kit.FromPtr(localUser.Preferences.SplitPaneSizes)); err != nil {
-		return nil, err
-	}
-	if layout := localUser.Preferences.DashboardLayout; layout != nil {
-		localUser.Preferences.DashboardLayout = new(normalizeDashboardLayout(*layout))
-	}
+	*localUser = *updated
+	return localUser, nil
+}
+
+// UpdateProfile applies submitted profile fields and merges preferences against the locked DB row.
+func (s *UserService) UpdateProfile(ctx context.Context, userID string, patch ProfileUpdate) (*User, error) {
+	return s.updateUserInTx(ctx, userID, nil, func(current *User) (*User, error) {
+		preferences := current.Preferences
+		if patch.Preferences != nil {
+			preferences = mergeUserPreferences(current.Preferences, *patch.Preferences)
+		}
+		next := &User{
+			BaseModel:   current.BaseModel,
+			Username:    current.Username,
+			DisplayName: kit.Ternary(patch.UpdateDisplayName, patch.DisplayName, current.DisplayName),
+			Email:       kit.Ternary(patch.UpdateEmail, patch.Email, current.Email),
+			Locale:      kit.Ternary(patch.UpdateLocale, patch.Locale, current.Locale),
+			TimeFormat:  kit.Ternary(patch.UpdateTimeFormat, patch.TimeFormat, current.TimeFormat),
+			FontSize:    kit.Ternary(patch.UpdateFontSize, patch.FontSize, current.FontSize),
+			Preferences: preferences,
+		}
+		if err := normalization.Normalize(next); err != nil {
+			return nil, err
+		}
+		if err := validateUserPreferences(&next.Preferences); err != nil {
+			return nil, err
+		}
+		return next, nil
+	})
+}
+
+func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPerms *authz.PermissionSet, prepare func(current *User) (*User, error)) (*User, error) {
 	var updated User
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.checkTargetPrivilege(ctx, tx, actorPerms, localUser.ID); err != nil {
+		if err := s.checkTargetPrivilege(ctx, tx, actorPerms, userID); err != nil {
 			return err
 		}
 		var current User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", localUser.ID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&current).Error; err != nil {
 			return fmt.Errorf("failed to load user: %w", err)
+		}
+		localUser, err := prepare(&current)
+		if err != nil {
+			return err
 		}
 		trimmedEmail := strings.TrimSpace(kit.FromPtr(localUser.Email))
 		profileChanged := localUser.Username != current.Username ||
@@ -415,12 +437,12 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 				return normalizeErr
 			}
 			localUser.Email = email
-			if err := ensureEmailAvailable(tx, localUser.ID, localUser.Email); err != nil {
-				return err
+			if ensureErr := ensureEmailAvailable(tx, userID, localUser.Email); ensureErr != nil {
+				return ensureErr
 			}
 		}
-		if err := tx.Model(&User{}).
-			Where("id = ?", localUser.ID).
+		if updateErr := tx.Model(&User{}).
+			Where("id = ?", userID).
 			Select("username", "display_name", "email", "locale", "time_format", "font_size", "preferences", "updated_at").
 			Updates(&User{
 				BaseModel: database.BaseModel{
@@ -433,13 +455,13 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 				TimeFormat:  localUser.TimeFormat,
 				FontSize:    localUser.FontSize,
 				Preferences: localUser.Preferences,
-			}).Error; err != nil {
-			if database.IsDuplicateKeyError(tx, err) {
+			}).Error; updateErr != nil {
+			if database.IsDuplicateKeyError(tx, updateErr) {
 				return ErrUsernameTaken
 			}
-			return fmt.Errorf("failed to update user: %w", err)
+			return fmt.Errorf("failed to update user: %w", updateErr)
 		}
-		if reloadErr := tx.Where("id = ?", localUser.ID).First(&updated).Error; reloadErr != nil {
+		if reloadErr := tx.Where("id = ?", userID).First(&updated).Error; reloadErr != nil {
 			return fmt.Errorf("failed to reload user: %w", reloadErr)
 		}
 		return nil
@@ -447,9 +469,8 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 	if err != nil {
 		return nil, err
 	}
-	s.refreshCachedUser(updated)
-	*localUser = updated
-	return localUser, nil
+	s.InvalidateUser(updated.ID)
+	return &updated, nil
 }
 
 func normalizeOptionalEmail(email *string) (*string, error) {
@@ -534,7 +555,7 @@ func (s *UserService) SetPassword(ctx context.Context, localUser *User, password
 	if err != nil {
 		return nil, err
 	}
-	s.refreshCachedUser(updated)
+	s.InvalidateUser(updated.ID)
 	*localUser = updated
 	return localUser, nil
 }
@@ -579,7 +600,7 @@ func (s *UserService) SetPasswordAndRevokeSessionsExcept(ctx context.Context, lo
 	if err != nil {
 		return nil, err
 	}
-	s.refreshCachedUser(updatedUser)
+	s.InvalidateUser(updatedUser.ID)
 	*localUser = updatedUser
 	return localUser, nil
 }
@@ -623,7 +644,7 @@ func (s *UserService) AttachOidcSubjectTransactional(ctx context.Context, userID
 	if err != nil {
 		return nil, err
 	}
-	s.refreshCachedUser(*out)
+	s.InvalidateUser(out.ID)
 	return out, nil
 }
 

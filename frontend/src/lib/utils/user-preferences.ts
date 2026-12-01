@@ -21,6 +21,7 @@ let saves = Promise.resolve();
 let confirmed: User | undefined;
 const pending: Partial<UserPreferences>[] = [];
 let migratedUserId: string | null = null;
+let migratingUserId: string | null = null;
 let syncUserCache: ((user: User) => void) | null = null;
 
 export function registerUserCacheSync(fn: (user: User) => void): void {
@@ -31,43 +32,63 @@ export interface PreferenceState<T> {
 	current: T;
 }
 
+function mergePreferences(base: UserPreferences | undefined, patch: Partial<UserPreferences>): UserPreferences {
+	const merged: UserPreferences = { ...base, ...patch };
+	if (patch.tablePreferences) {
+		merged.tablePreferences = { ...base?.tablePreferences, ...patch.tablePreferences };
+	}
+	if (patch.splitPaneSizes) {
+		merged.splitPaneSizes = { ...base?.splitPaneSizes, ...patch.splitPaneSizes };
+	}
+	return merged;
+}
+
 /**
  * Applies preferences to the current user at once, then saves them in order, so a quick follow-up
  * change builds on this one. After each save the user is the saved one plus the changes still
- * waiting; a failed change is dropped and its error shown.
+ * waiting; a failed change is dropped and its error shown. Resolves to true if persisted.
  */
-export function saveUserPreferences(patch: Partial<UserPreferences>): Promise<void> {
+export function saveUserPreferences(patch: Partial<UserPreferences>): Promise<boolean> {
 	const current = userStore.current;
-	if (!current) return Promise.resolve();
+	if (!current) return Promise.resolve(false);
 	if (pending.length === 0) confirmed = current;
 	pending.push(patch);
-	const optimistic: User = { ...current, preferences: { ...current.preferences, ...patch } };
+	const optimistic: User = { ...current, preferences: mergePreferences(current.preferences, patch) };
 	void userStore.setUser(optimistic);
 	syncUserCache?.(optimistic);
 	// A save is dropped, store update included, once its user has signed out or another has signed in.
 	const signedIn = () => userStore.current?.id === current.id;
-	const save = saves.then(async () => {
+	const save = saves.then(async (): Promise<boolean> => {
 		if (!signedIn()) {
 			pending.shift();
-			return;
+			return false;
 		}
 		const updated = await tryCatch(userService.updateMyProfile({ preferences: patch }));
 		pending.shift();
-		if (!signedIn()) return;
+		if (!signedIn()) return false;
+		let succeeded = false;
 		if (updated.error !== null) {
 			const error = updated.error;
 
 			toast.error(error instanceof Error ? error.message : m.common_update_failed({ resource: m.account_preferences() }));
 		} else {
 			confirmed = updated.data;
+			succeeded = true;
 		}
 		const saved = confirmed ?? current;
-		const nextUser: User = { ...saved, preferences: Object.assign({}, saved.preferences, ...pending) };
+		const nextUser: User = {
+			...saved,
+			preferences: pending.reduce<UserPreferences>((acc, item) => mergePreferences(acc, item), saved.preferences ?? {})
+		};
 		await userStore.setUser(nextUser);
 		syncUserCache?.(nextUser);
+		return succeeded;
 	});
 	// One failed save must not stop the ones queued after it.
-	saves = save.catch(() => undefined);
+	saves = save.then(
+		() => undefined,
+		() => undefined
+	);
 	return save;
 }
 
@@ -173,11 +194,7 @@ export function tablePreferencesState(persistKey: string, fallback: TablePrefere
 			return userStore.current?.preferences?.tablePreferences?.[persistKey] ?? fallback;
 		},
 		set current(value: TablePreferences) {
-			const next: Record<string, TablePreferences> = {
-				...userStore.current?.preferences?.tablePreferences,
-				[persistKey]: sanitizeTablePreferences(value)
-			};
-			void saveUserPreferences({ tablePreferences: next });
+			void saveUserPreferences({ tablePreferences: { [persistKey]: sanitizeTablePreferences(value) } });
 		}
 	};
 }
@@ -190,11 +207,7 @@ export function splitPaneSizeState(persistKey: string, fallback: number | null):
 		},
 		set current(value: number | null) {
 			if (value === null || !Number.isFinite(value)) return;
-			const next: Record<string, number> = {
-				...userStore.current?.preferences?.splitPaneSizes,
-				[persistKey]: Math.max(0, Math.round(value))
-			};
-			void saveUserPreferences({ splitPaneSizes: next });
+			void saveUserPreferences({ splitPaneSizes: { [persistKey]: Math.max(0, Math.round(value)) } });
 		}
 	};
 }
@@ -238,8 +251,7 @@ function isActivityCenterLayout(value: unknown): value is ActivityCenterLayout {
  * into the signed-in user's backend preferences record. Existing backend values win.
  */
 export function migrateLegacyLocalStoragePreferences(user: User): void {
-	if (!browser || typeof localStorage === 'undefined' || migratedUserId === user.id) return;
-	migratedUserId = user.id;
+	if (!browser || typeof localStorage === 'undefined' || migratedUserId === user.id || migratingUserId === user.id) return;
 
 	const existing = user.preferences ?? {};
 	const patch: Partial<UserPreferences> = {};
@@ -352,41 +364,50 @@ export function migrateLegacyLocalStoragePreferences(user: User): void {
 		if (existing.topologyDefaultNetworks === undefined) patch.topologyDefaultNetworks = topologyDefaults;
 	}
 
-	const splitSizes: Record<string, number> = { ...existing.splitPaneSizes };
-	let splitChanged = false;
+	const splitSizes: Record<string, number> = {};
 	for (const key of LEGACY_SPLIT_KEYS) {
 		const raw = readLegacyJson(key);
 		if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 10000) {
 			keysToRemove.push(key);
-			if (splitSizes[key] === undefined) {
+			if (existing.splitPaneSizes?.[key] === undefined) {
 				splitSizes[key] = Math.round(raw);
-				splitChanged = true;
 			}
 		}
 	}
-	if (splitChanged) patch.splitPaneSizes = splitSizes;
+	if (Object.keys(splitSizes).length > 0) patch.splitPaneSizes = splitSizes;
 
-	const tablePrefs: Record<string, TablePreferences> = { ...existing.tablePreferences };
-	let tablesChanged = false;
+	const tablePrefs: Record<string, TablePreferences> = {};
 	for (let i = 0; i < localStorage.length; i++) {
 		const key = localStorage.key(i);
 		if (!key || !isLegacyTableKey(key)) continue;
 		const raw = readLegacyJson(key);
 		keysToRemove.push(key);
-		if (raw && typeof raw === 'object' && !Array.isArray(raw) && tablePrefs[key] === undefined) {
+		if (raw && typeof raw === 'object' && !Array.isArray(raw) && existing.tablePreferences?.[key] === undefined) {
 			const cleaned = convertLegacyTablePreferences(raw as Record<string, unknown>);
 			if (Object.keys(cleaned).length > 0) {
 				tablePrefs[key] = cleaned;
-				tablesChanged = true;
 			}
 		}
 	}
-	if (tablesChanged) patch.tablePreferences = tablePrefs;
+	if (Object.keys(tablePrefs).length > 0) patch.tablePreferences = tablePrefs;
 
-	if (Object.keys(patch).length > 0) {
-		void saveUserPreferences(patch);
+	const clearLegacyKeys = () => {
+		for (const key of keysToRemove) {
+			trySync(() => localStorage.removeItem(key));
+		}
+	};
+
+	if (Object.keys(patch).length === 0) {
+		migratedUserId = user.id;
+		clearLegacyKeys();
+		return;
 	}
-	for (const key of keysToRemove) {
-		trySync(() => localStorage.removeItem(key));
-	}
+
+	migratingUserId = user.id;
+	void saveUserPreferences(patch).then((ok) => {
+		if (migratingUserId === user.id) migratingUserId = null;
+		if (!ok) return;
+		migratedUserId = user.id;
+		clearLegacyKeys();
+	});
 }
