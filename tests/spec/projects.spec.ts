@@ -786,6 +786,14 @@ test.describe('New Compose Project Page', () => {
 				recreateVolumes: false
 			});
 		} finally {
+			await patchUserPreferences(page, {
+				deployOptions: {
+					pullPolicy: 'missing',
+					forceRecreate: false,
+					removeOrphans: false,
+					userOverrodePullPolicy: false
+				}
+			}).catch(() => undefined);
 			await destroyProjectByNameViaAPI(page, projectName);
 		}
 	});
@@ -798,6 +806,14 @@ test.describe('New Compose Project Page', () => {
 		const projectName = `test-redeploy-options-${Date.now()}`;
 
 		try {
+			await patchUserPreferences(page, {
+				deployOptions: {
+					pullPolicy: 'missing',
+					forceRecreate: false,
+					removeOrphans: false,
+					userOverrodePullPolicy: false
+				}
+			});
 			await createProjectViaUI(page, projectName);
 
 			// Reset scroll so the floating header doesn't appear from stale scroll state
@@ -873,6 +889,14 @@ test.describe('New Compose Project Page', () => {
 				recreateVolumes: false
 			});
 		} finally {
+			await patchUserPreferences(page, {
+				deployOptions: {
+					pullPolicy: 'missing',
+					forceRecreate: false,
+					removeOrphans: false,
+					userOverrodePullPolicy: false
+				}
+			}).catch(() => undefined);
 			await destroyProjectByNameViaAPI(page, projectName);
 		}
 	});

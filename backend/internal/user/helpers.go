@@ -113,29 +113,30 @@ func validateTablePreferences(tables map[string]types.TablePreferences) error {
 }
 
 func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferences {
-	origTables := base.TablePreferences
-	origSplits := base.SplitPaneSizes
-
-	dstValue := reflect.ValueOf(&base).Elem()
+	merged := base
+	dstValue := reflect.ValueOf(&merged).Elem()
 	srcValue := reflect.ValueOf(patch)
 	for i := range srcValue.NumField() {
-		if field := srcValue.Field(i); field.Kind() == reflect.Pointer && !field.IsNil() {
+		field := srcValue.Field(i)
+		if field.Kind() != reflect.Pointer || field.IsNil() {
+			continue
+		}
+		switch srcValue.Type().Field(i).Name {
+		case "TablePreferences":
+			combined := make(map[string]types.TablePreferences, len(kit.FromPtr(base.TablePreferences))+len(*patch.TablePreferences))
+			maps.Copy(combined, kit.FromPtr(base.TablePreferences))
+			maps.Copy(combined, *patch.TablePreferences)
+			dstValue.Field(i).Set(reflect.ValueOf(&combined))
+		case "SplitPaneSizes":
+			combined := make(map[string]int, len(kit.FromPtr(base.SplitPaneSizes))+len(*patch.SplitPaneSizes))
+			maps.Copy(combined, kit.FromPtr(base.SplitPaneSizes))
+			maps.Copy(combined, *patch.SplitPaneSizes)
+			dstValue.Field(i).Set(reflect.ValueOf(&combined))
+		default:
 			dstValue.Field(i).Set(field)
 		}
 	}
-	if patch.TablePreferences != nil {
-		merged := make(map[string]types.TablePreferences, len(kit.FromPtr(origTables))+len(*patch.TablePreferences))
-		maps.Copy(merged, kit.FromPtr(origTables))
-		maps.Copy(merged, *patch.TablePreferences)
-		base.TablePreferences = &merged
-	}
-	if patch.SplitPaneSizes != nil {
-		merged := make(map[string]int, len(kit.FromPtr(origSplits))+len(*patch.SplitPaneSizes))
-		maps.Copy(merged, kit.FromPtr(origSplits))
-		maps.Copy(merged, *patch.SplitPaneSizes)
-		base.SplitPaneSizes = &merged
-	}
-	return base
+	return merged
 }
 
 func validateUserPreferences(prefs *types.UserPreferences) error {
@@ -170,8 +171,29 @@ func validateUserPreferences(prefs *types.UserPreferences) error {
 }
 
 func cloneUser(u User) User {
-	u.Preferences = deepCopyValue(reflect.ValueOf(u.Preferences)).Interface().(types.UserPreferences)
-	return u
+	return User{ //exhaustruct:enforce
+		Preferences:              deepCopyValue(reflect.ValueOf(u.Preferences)).Interface().(types.UserPreferences),
+		BaseModel:                u.BaseModel,
+		DisplayName:              u.DisplayName,
+		Email:                    u.Email,
+		OidcSubjectId:            u.OidcSubjectId,
+		LastLogin:                u.LastLogin,
+		Locale:                   u.Locale,
+		FontSize:                 u.FontSize,
+		OidcAccessToken:          u.OidcAccessToken,
+		OidcRefreshToken:         u.OidcRefreshToken,
+		OidcAccessTokenExpiresAt: u.OidcAccessTokenExpiresAt,
+		BackdropHash:             u.BackdropHash,
+		LdapID:                   u.LdapID,
+		Username:                 u.Username,
+		PasswordHash:             u.PasswordHash,
+		TimeFormat:               u.TimeFormat,
+		RequiresPasswordChange:   u.RequiresPasswordChange,
+		IsServiceAccount:         u.IsServiceAccount,
+		PasskeyMFAEnabled:        u.PasskeyMFAEnabled,
+		HasAvatar:                u.HasAvatar,
+		Disabled:                 u.Disabled,
+	}
 }
 
 func deepCopyValue(v reflect.Value) reflect.Value {
