@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
+	"github.com/containerd/errdefs"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyNetwork "github.com/moby/moby/api/types/network"
@@ -517,17 +518,7 @@ func FetchDiskUsage(ctx context.Context, dockerClient *mobyClient.Client, option
 			defer concurrency.RecoverToError(&workerErr, "docker stopped container size worker")
 
 			var err error
-			containers, err = dockerClient.ContainerList(groupCtx, mobyClient.ContainerListOptions{
-				All:  true,
-				Size: true,
-				Filters: make(mobyClient.Filters).Add(
-					"status",
-					string(mobyContainer.StateCreated),
-					string(mobyContainer.StateRemoving),
-					string(mobyContainer.StateExited),
-					string(mobyContainer.StateDead),
-				),
-			})
+			containers, err = listStoppedContainersWithSize(groupCtx, dockerClient)
 			return err
 		})
 	}
@@ -541,6 +532,43 @@ func FetchDiskUsage(ctx context.Context, dockerClient *mobyClient.Client, option
 		BuildCache: usage.BuildCache,
 		Volumes:    usage.Volumes,
 	}, nil
+}
+
+func listStoppedContainersWithSize(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	containers, err := dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{
+		All:  true,
+		Size: true,
+		Filters: make(mobyClient.Filters).Add(
+			"status",
+			string(mobyContainer.StateCreated),
+			string(mobyContainer.StateRemoving),
+			string(mobyContainer.StateExited),
+			string(mobyContainer.StateDead),
+		),
+	})
+	if err == nil || ctx.Err() != nil || !isUnsupportedDeadStateError(err) {
+		return containers, err
+	}
+
+	// Podman's Docker-compatible API rejects the Docker-only "dead" container state filter.
+	return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{
+		All:  true,
+		Size: true,
+		Filters: make(mobyClient.Filters).Add(
+			"status",
+			string(mobyContainer.StateCreated),
+			string(mobyContainer.StateRemoving),
+			string(mobyContainer.StateExited),
+		),
+	})
+}
+
+func isUnsupportedDeadStateError(err error) bool {
+	if !errdefs.IsInternal(err) && !errdefs.IsInvalidArgument(err) {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unknown container state") && strings.Contains(msg, string(mobyContainer.StateDead))
 }
 
 func (s *DockerClientService) GetAllContainers(ctx context.Context) ([]mobyContainer.Summary, int, int, int, error) {

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -496,6 +498,67 @@ func TestDockerClientService_ListContainersCachedUntilInvalidated(t *testing.T) 
 	_, err = svc.ListContainers(t.Context(), false)
 	require.NoError(t, err)
 	assert.Equal(t, int32(4), listCalls.Load(), "an Arcane write drops the cached list before its event arrives")
+}
+
+func TestFetchDiskUsage_RetriesWithoutDeadStatusForPodman(t *testing.T) {
+	var mu sync.Mutex
+	var statusFilters []map[string]bool
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/system/df"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"Images":[{"Id":"sha256:unused","Containers":0,"Size":500,"SharedSize":100}]}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
+			assert.Equal(t, "1", r.URL.Query().Get("all"))
+			assert.Equal(t, "1", r.URL.Query().Get("size"))
+			var filters mobyClient.Filters
+			if !assert.NoError(t, json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters)) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			statusFilters = append(statusFilters, filters["status"])
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			if filters["status"][string(mobyContainer.StateDead)] {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"cause":"invalid argument","message":"unknown container state: dead: invalid argument","response":500}`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"Id":"stopped-podman","State":"exited","SizeRw":42}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	cli, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Close() })
+
+	usage, err := FetchDiskUsage(t.Context(), cli, mobyClient.DiskUsageOptions{
+		Containers: true,
+		Images:     true,
+		Volumes:    true,
+		BuildCache: true,
+		Verbose:    true,
+	})
+	require.NoError(t, err)
+	require.Len(t, usage.Containers.Items, 1)
+	assert.Equal(t, "stopped-podman", usage.Containers.Items[0].ID)
+	assert.EqualValues(t, 42, usage.Containers.Items[0].SizeRw)
+	require.Len(t, usage.Images.Items, 1)
+	assert.Equal(t, "sha256:unused", usage.Images.Items[0].ID)
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []map[string]bool{
+		{"created": true, "removing": true, "exited": true, "dead": true},
+		{"created": true, "removing": true, "exited": true},
+	}, statusFilters)
 }
 
 func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
