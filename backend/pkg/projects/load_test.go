@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
 )
 
@@ -223,6 +224,28 @@ func TestLoadComposeProjectFromContent_LoadsGlobalVariablesLikeProjects(t *testi
 	assert.NotContains(t, env, "TOKEN", "an arcane:noinject variable is not injected")
 
 	assert.Equal(t, "/app", *load("")["URL"], "without a projects directory nothing global is loaded")
+}
+
+func TestLoadComposeProjectFromContent_MergesComposeFileEntries(t *testing.T) {
+	dir := t.TempDir()
+	fragment := "services:\n  app:\n    ports:\n      - \"8080:80\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "expose-port.yaml"), []byte(fragment), 0o600))
+	load := func(composeFile string) (*composeTypes.Project, error) {
+		return LoadComposeProjectFromContent(t.Context(), types.ComposeContentOptions{
+			ProjectName:    "fragments",
+			ComposeContent: "services:\n  app:\n    image: nginx:alpine\n",
+			EnvContent:     "COMPOSE_FILE=" + composeFile + "\n",
+			WorkingDir:     dir,
+		})
+	}
+
+	project, err := load("compose.yaml:expose-port.yaml")
+	require.NoError(t, err)
+	require.Len(t, project.Services["app"].Ports, 1)
+	assert.Equal(t, uint32(80), project.Services["app"].Ports[0].Target)
+
+	_, err = load("compose.yaml:../outside.yaml")
+	require.ErrorIs(t, err, common.ErrComposeFileEnvInvalid)
 }
 
 func TestLoadComposeProject_ArcaneProcessEnvInterpolation(t *testing.T) {

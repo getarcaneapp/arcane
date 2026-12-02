@@ -216,6 +216,11 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	envMap["PWD"] = workingDir
 
 	configFiles := []composeTypes.ConfigFile{{Content: []byte(composeContent)}}
+	extraFiles, err := composeFileEnvExtras(ctx, workingDir, envMap)
+	if err != nil {
+		return nil, err
+	}
+	configFiles = append(configFiles, extraFiles...)
 	if strings.TrimSpace(opts.OverrideContent) != "" {
 		configFiles = append(configFiles, composeTypes.ConfigFile{Content: []byte(opts.OverrideContent)})
 	}
@@ -248,6 +253,29 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 		injectEnvironment(project, injectionVars)
 	}
 	return project, nil
+}
+
+// composeFileEnvExtras resolves the COMPOSE_FILE entries after the first, which in-memory compose content replaces.
+func composeFileEnvExtras(ctx context.Context, workingDir string, env EnvMap) ([]composeTypes.ConfigFile, error) {
+	entries := ComposeFileEntriesFromEnv(env)
+	if len(entries) < 2 {
+		return nil, nil
+	}
+
+	absWorkdir, err := filepath.Abs(filepath.Clean(workingDir))
+	if err != nil {
+		return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("resolve project directory: %w", err))
+	}
+
+	files := make([]composeTypes.ConfigFile, 0, len(entries)-1)
+	for _, entry := range entries[1:] {
+		resolved, resolveErr := resolveComposeFileEntry(ctx, absWorkdir, entry)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		files = append(files, composeTypes.ConfigFile{Filename: resolved})
+	}
+	return files, nil
 }
 
 func wrapTypeCastMappingLenient(mapping map[tree.Path]interp.Cast) map[tree.Path]interp.Cast {

@@ -859,31 +859,39 @@ func resolveComposeFileSelection(ctx context.Context, workdir string, env EnvMap
 
 	files := make([]string, 0, len(entries))
 	for i, entry := range entries {
-		if filepath.IsAbs(entry) {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q must be relative to the project directory", entry))
-		}
-
-		resolved, resErr := ResolvePathWithinDir(absWorkdir, entry)
+		resolved, resErr := resolveComposeFileEntry(ctx, absWorkdir, entry)
 		if resErr != nil {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, resErr))
+			return nil, resErr
 		}
 
 		if i == 0 && filepath.Dir(resolved) != absWorkdir {
 			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("the first COMPOSE_FILE entry %q must be in the project directory", entry))
 		}
 
-		info, statErr := acfs.Host{}.Stat(ctx, resolved, acfstypes.StatOptions{FollowFinal: true})
-		if statErr != nil {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, statErr))
-		}
-		if info.IsDirectory {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q is a directory", entry))
-		}
-
 		files = append(files, resolved)
 	}
 
 	return files, nil
+}
+
+func resolveComposeFileEntry(ctx context.Context, absWorkdir, entry string) (string, error) {
+	if filepath.IsAbs(entry) {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q must be relative to the project directory", entry))
+	}
+
+	resolved, err := ResolvePathWithinDir(absWorkdir, entry)
+	if err != nil {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, err))
+	}
+
+	info, err := acfs.Host{}.Stat(ctx, resolved, acfstypes.StatOptions{FollowFinal: true})
+	if err != nil {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, err))
+	}
+	if info.IsDirectory {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q is a directory", entry))
+	}
+	return resolved, nil
 }
 
 func mergeComposeEnvFiles(ctx context.Context, workdir string, envMap EnvMap, parse func(ctx context.Context, path string, contextEnv EnvMap) (EnvMap, error), onMerged func(values EnvMap)) {
