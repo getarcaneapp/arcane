@@ -553,6 +553,16 @@ func TestAgentAlreadyOnTarget(t *testing.T) {
 			info: types.VersionInfo{CurrentVersion: "1.2.3"},
 			want: false,
 		},
+		{
+			name: "older version with matching digests on old tag",
+			info: types.VersionInfo{
+				CurrentVersion: "1.2.3",
+				NewestVersion:  "v1.3.0",
+				CurrentDigest:  "sha256:old",
+				NewestDigest:   "sha256:old",
+			},
+			want: false,
+		},
 	}
 
 	for _, tt := range tests {

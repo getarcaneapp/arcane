@@ -48,6 +48,12 @@ func (i *VersionInfo) AlreadyOnNewest() bool {
 		return false
 	}
 
+	currentVersion := strings.TrimPrefix(strings.TrimSpace(i.CurrentVersion), "v")
+	newestVersion := strings.TrimPrefix(strings.TrimSpace(i.NewestVersion), "v")
+	if newestVersion != "" && currentVersion != newestVersion {
+		return false
+	}
+
 	currentDigest := strings.TrimSpace(i.CurrentDigest)
 	newestDigest := strings.TrimSpace(i.NewestDigest)
 
@@ -56,8 +62,8 @@ func (i *VersionInfo) AlreadyOnNewest() bool {
 	switch {
 	case cmp.Or(currentDigest, newestDigest) != "":
 		return currentDigest == newestDigest
-	case i.NewestVersion != "":
-		return strings.TrimPrefix(i.NewestVersion, "v") == strings.TrimPrefix(i.CurrentVersion, "v")
+	case newestVersion != "":
+		return true
 	default:
 		return false
 	}
