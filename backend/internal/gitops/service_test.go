@@ -2935,3 +2935,49 @@ func TestGitOpsBidirectional_RedeploysAfterLocalComposeEditPush(t *testing.T) {
 	assert.Equal(t, "failed", kit.FromPtr(stored.LastSyncStatus))
 	assert.False(t, stored.BackupPending)
 }
+
+func TestGitOpsSync_RedeployPolicyNeverSkipsRedeploy(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+
+	// Mark the project as running in the DB so a default ("running") policy would attempt a redeploy.
+	require.NoError(t, env.db.Model(&projectpkg.Project{}).Where("id = ?", env.project.ID).Update("status", projectpkg.ProjectStatusRunning).Error)
+
+	// Conflicting redeployPolicy + redeployAfterSync is rejected.
+	_, err := env.service.CreateSync(t.Context(), "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:              "conflict-sync",
+			RepositoryID:      "repo-backup",
+			Branch:            "main",
+			ComposePath:       "apps/demo/compose.yaml",
+			RedeployPolicy:    types.GitOpsRedeployPolicyNever,
+			RedeployAfterSync: true,
+		},
+		Submitted: map[string]bool{"redeployPolicy": true, "redeployAfterSync": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+
+	// Bidirectional sync with redeployPolicy: "never" syncs files without attempting a redeploy even while running.
+	syncRecord := env.createBackup(t, types.GitOpsSync{
+		Mode:           types.GitOpsSyncModeBidirectional,
+		RedeployPolicy: types.GitOpsRedeployPolicyNever,
+	})
+	require.Equal(t, types.GitOpsRedeployPolicyNever, syncRecord.RedeployPolicy)
+	assert.False(t, syncRecord.RedeployAfterSync)
+
+	updatedCompose := "services:\n  app:\n    image: nginx:1.29-alpine\n"
+	writeBackupProjectFile(t, env.projectPath, "compose.yaml", updatedCompose)
+
+	result, err := env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Success)
+
+	stored := env.reload(t, syncRecord.ID)
+	assert.False(t, stored.PendingRedeploy)
+	assert.Equal(t, "success", kit.FromPtr(stored.LastSyncStatus))
+	assert.Equal(t, types.GitOpsRedeployPolicyNever, stored.RedeployPolicy)
+}

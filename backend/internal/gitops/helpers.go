@@ -1,7 +1,9 @@
 package gitops
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"path"
 	"path/filepath"
 	"slices"
@@ -78,4 +80,89 @@ func hasPreDeployConfig(submitted map[string]bool) bool {
 	}, func(field string) bool {
 		return submitted[field]
 	})
+}
+
+func resolveRedeployPolicy(req types.GitOpsSync, submitted map[string]bool, existing string) (string, error) {
+	if submitted["redeployPolicy"] || strings.TrimSpace(req.RedeployPolicy) != "" {
+		policy := cmp.Or(strings.TrimSpace(req.RedeployPolicy), types.GitOpsRedeployPolicyRunning)
+		if !slices.Contains([]string{
+			types.GitOpsRedeployPolicyRunning,
+			types.GitOpsRedeployPolicyAlways,
+			types.GitOpsRedeployPolicyNever,
+		}, policy) {
+			return "", common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "redeployPolicy",
+				Err:   fmt.Errorf("unsupported redeploy policy %q", req.RedeployPolicy),
+			})
+		}
+		if submitted["redeployAfterSync"] && req.RedeployAfterSync != (policy == types.GitOpsRedeployPolicyAlways) {
+			return "", common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "redeployPolicy",
+				Err:   errors.New("redeployPolicy conflicts with redeployAfterSync"),
+			})
+		}
+		return policy, nil
+	}
+	if submitted["redeployAfterSync"] {
+		if req.RedeployAfterSync {
+			return types.GitOpsRedeployPolicyAlways, nil
+		}
+		if existing == types.GitOpsRedeployPolicyNever {
+			return types.GitOpsRedeployPolicyNever, nil
+		}
+		return types.GitOpsRedeployPolicyRunning, nil
+	}
+	if req.RedeployAfterSync {
+		return types.GitOpsRedeployPolicyAlways, nil
+	}
+	return cmp.Or(existing, types.GitOpsRedeployPolicyRunning), nil
+}
+
+func hasBackupDisallowedRedeployPolicy(req types.GitOpsSync, submitted map[string]bool) bool {
+	return submitted["redeployPolicy"] && req.RedeployPolicy != "" && req.RedeployPolicy != types.GitOpsRedeployPolicyRunning
+}
+
+func validateUpdateMode(syncRecord *project.GitOpsSync, change SyncUpdate) error {
+	switch {
+	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"]):
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a deployment sync")})
+	case syncRecord.Mode == types.GitOpsSyncModeBackup &&
+		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
+			change.Submitted["composePath"] ||
+			change.Submitted["composeOverridePath"] ||
+			change.Submitted["envContent"] ||
+			change.Submitted["projectName"] ||
+			change.Request.SyncDirectory ||
+			change.Request.PullImageAfterSync ||
+			change.Request.RedeployAfterSync ||
+			hasBackupDisallowedRedeployPolicy(change.Request, change.Submitted) ||
+			hasPreDeployConfig(change.Submitted)):
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("deployment options cannot be set on a backup sync")})
+	case syncRecord.Mode == types.GitOpsSyncModeBidirectional &&
+		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
+			change.Submitted["composePath"] && change.Request.ComposePath != syncRecord.ComposePath ||
+			change.Submitted["projectName"] && change.Request.ProjectName != syncRecord.ProjectName):
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("the project, target, and compose path of a bidirectional sync cannot be changed")})
+	case syncRecord.Mode == types.GitOpsSyncModeBidirectional && change.Submitted["composeOverridePath"] && strings.TrimSpace(change.Request.ComposeOverridePath) != "":
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "composeOverridePath", Err: errBidirectionalOverride})
+	case syncRecord.Mode == types.GitOpsSyncModeBidirectional && change.Submitted["maxSyncBinarySize"] && change.Request.MaxSyncBinarySize != 0:
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "maxSyncBinarySize", Err: errBidirectionalBinaryLimit})
+	}
+	return nil
+}
+
+func applyRedeployPolicyUpdate(syncRecord *project.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, updates map[string]any) (bool, error) {
+	if !submitted["redeployPolicy"] && !submitted["redeployAfterSync"] {
+		return false, nil
+	}
+	policy, err := resolveRedeployPolicy(req, submitted, syncRecord.EffectiveRedeployPolicy())
+	if err != nil {
+		return false, err
+	}
+	updates["redeploy_policy"] = policy
+	updates["redeploy_after_sync"] = policy == types.GitOpsRedeployPolicyAlways
+	if policy == types.GitOpsRedeployPolicyNever && syncRecord.PendingRedeploy {
+		updates["pending_redeploy"] = false
+	}
+	return policy != syncRecord.EffectiveRedeployPolicy(), nil
 }
