@@ -21,6 +21,7 @@
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 	import { formatRelativeTime, nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -115,7 +116,8 @@
 		};
 	};
 
-	async function handleConfirm(environmentIds: string[] = environmentStore.shown.map((env) => env.id)) {
+	async function handleConfirm(environmentIds: string[] = planEnvironments.map(({ env }) => env.id)) {
+		if (!debugDemo && environmentIds.length === 0) return;
 		const attempt = ++startAttempt;
 		starting = true;
 
@@ -161,7 +163,11 @@
 	});
 
 	const planOpen = $derived(foldToggles['plan'] ?? false);
-	const onlineEnvironments = $derived(environmentStore.available.filter((env) => isEnvironmentOnline(env)));
+	const onlineEnvironments = $derived(
+		environmentStore.available.filter(
+			(env) => env.enabled && isEnvironmentOnline(env) && (!canConfirm || hasPermission('system:upgrade', env.id))
+		)
+	);
 	const versionQueries = createQueries(() => ({
 		queries: onlineEnvironments.map((env) => ({
 			...upgradeVersionInfoQuery(env.id),
@@ -170,9 +176,11 @@
 			retry: false
 		})),
 		combine: (results) => ({
-			versions: results.map((result) => result.data)
+			versions: results.map((result) => result.data),
+			isPending: results.some((result) => result.isPending)
 		})
 	}));
+	const checkingPlan = $derived(versionQueries.isPending);
 	const planUpdates = $derived(
 		onlineEnvironments.flatMap((env, index) => {
 			const version = versionQueries.versions[index];
@@ -424,6 +432,15 @@
 						</div>
 					{/if}
 				</div>
+			{:else if checkingPlan}
+				<div class="flex items-center gap-2 border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
+					<Spinner class="size-4" />
+					<span>{m.environments_update_all_loading_status()}</span>
+				</div>
+			{:else if !debugDemo}
+				<div class="border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
+					{m.image_update_up_to_date_desc()}
+				</div>
 			{/if}
 
 			{#if versionInformation}
@@ -572,7 +589,9 @@
 				</p>
 				<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
 				{#if canConfirm}
-					<Button onclick={() => handleConfirm()}>{m.update_all()}</Button>
+					<Button disabled={!debugDemo && (checkingPlan || planEnvironments.length === 0)} onclick={() => handleConfirm()}>
+						{m.update_all()}
+					</Button>
 				{/if}
 			{:else}
 				{#if phase === 'finished' && canConfirm && !debugDemo && failedIds.length > 0}

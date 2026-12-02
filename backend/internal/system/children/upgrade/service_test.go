@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,15 +25,25 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/project"
+	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/internal/version"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
 
 func newUnreachableDockerService(t *testing.T) *dockerInternal.DockerClientService {
 	t.Helper()
@@ -876,4 +887,86 @@ func TestAggregateUpgradeChecksKeepsEnvironmentBreakdown(t *testing.T) {
 		{Environment: types.EnvironmentRef{ID: "b", Name: "Env b"}, Data: bodies["b"]},
 	}, body.Environments)
 	require.Equal(t, []types.EnvironmentFailure{{Environment: types.EnvironmentRef{ID: "c", Name: "c"}, Message: "environment offline"}}, body.FailedEnvironments)
+}
+
+func TestUpgradeJobSkipsUpToDateManager(t *testing.T) {
+	ctx := t.Context()
+	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	db := &database.DB{DB: gormDB}
+	require.NoError(t, db.AutoMigrate(
+		&UpgradeJob{},
+		&event.Event{},
+		&settings.SettingVariable{},
+		&user.User{},
+		&role.Role{},
+		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
+	))
+
+	roleSvc := role.NewRoleService(db)
+	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
+	require.NoError(t, db.WithContext(ctx).Create(&user.User{BaseModel: database.BaseModel{ID: "user-1"}, Username: "arcane"}).Error)
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, "user-1", role.RoleAssignmentSourceManual, []role.UserRoleAssignment{
+		{RoleID: authz.BuiltInRoleAdmin},
+	}))
+
+	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settings.Env{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
+	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "updateCheckEnabled", true))
+
+	versionSvc := version.NewVersionService(version.VersionServiceParams{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"tag_name":"v1.2.3"}`)),
+				Request:    req,
+			}, nil
+		})},
+		AppVersion:      "1.2.3",
+		DockerService:   newUnreachableDockerService(t),
+		SettingsService: settingsSvc,
+	})
+	svc := NewService(ServiceParams{
+		DB:             db,
+		VersionService: versionSvc,
+		EventService:   event.NewEventService(db, &config.Config{}, nil),
+	})
+	harness := flowtest.New(t, nil)
+	require.NoError(t, svc.RegisterWorkflows(harness.Engine, nil, roleSvc))
+	harness.Start(t)
+
+	job := &UpgradeJob{
+		Status:                UpgradeJobStatusRunning,
+		UserID:                "user-1",
+		Username:              "arcane",
+		ManagerVersionAtStart: "1.2.3",
+		Results: UpgradeJobResults{
+			{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusPending, FromVersion: "1.2.3"},
+		},
+	}
+	require.NoError(t, db.WithContext(ctx).Create(job).Error)
+
+	instanceID, err := svc.flow.Submit(ctx, svc.upgradeJobWorkflow, upgradeJobInput{JobID: job.ID}, activity.StartRequest{})
+	require.NoError(t, err)
+	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	outcome, err := svc.flow.Wait(waitCtx, svc.upgradeJobWorkflow, instanceID)
+	require.NoError(t, err)
+	require.Equal(t, types.RunStatusSucceeded, outcome.Status)
+
+	var got UpgradeJob
+	require.NoError(t, db.WithContext(ctx).First(&got, "id = ?", job.ID).Error)
+	require.Equal(t, UpgradeJobStatusCompleted, got.Status)
+	require.Len(t, got.Results, 1)
+	require.Equal(t, UpgradeResultStatusUpToDate, got.Results[0].Status)
+	require.Equal(t, "v1.2.3", got.Results[0].ToVersion)
 }
