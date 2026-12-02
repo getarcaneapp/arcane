@@ -47,6 +47,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
@@ -849,7 +850,14 @@ func (s *VolumeService) ListBackupVolumeOptions(ctx context.Context) ([]types.Sy
 
 func (s *VolumeService) CheckVolumeAccess(ctx context.Context, envID, perm, volumeName string) error {
 	ps, ok := middleware.PermissionsFromContext(ctx)
-	if !ok || ps.AllowsResource(perm, envID, authz.ResourceTypeVolume, volumeName) {
+	if !ok {
+		return nil
+	}
+	// These volumes hold backup passwords and S3 keys in plain text, which no volume permission covers.
+	if strings.HasPrefix(volumeName, rustic.SecretsVolumePrefix) && !ps.IsGlobalAdmin() {
+		return huma.Error403Forbidden("permission denied: " + perm)
+	}
+	if ps.AllowsResource(perm, envID, authz.ResourceTypeVolume, volumeName) {
 		return nil
 	}
 	vol, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {

@@ -227,12 +227,13 @@
 		overrideContent: z.string().optional().default('')
 	});
 
-	const initialFormData = untrack(() => ({
-		name: data.editorState.originalName,
-		composeContent: data.editorState.originalComposeContent,
-		envContent: data.editorState.originalEnvContent || '',
-		overrideContent: data.editorState.originalOverrideContent || ''
-	}));
+	const initialProjectDetail = queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
+	const initialFormData = {
+		name: initialProjectDetail.name ?? '',
+		composeContent: initialProjectDetail.composeContent ?? '',
+		envContent: initialProjectDetail.envContent ?? '',
+		overrideContent: initialProjectDetail.overrideContent ?? ''
+	};
 
 	const form = createForm<typeof formSchema>(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);

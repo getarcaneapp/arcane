@@ -20,6 +20,10 @@ import (
 const (
 	maxCustomThemes          = 20
 	maxTerminalChoices       = 1000
+	maxTablePreferences      = 200
+	maxBoolPreferenceEntries = 1000
+	maxSplitPaneSizes        = 100
+	maxSplitPaneWidth        = 10000
 	dashboardColumns         = 12
 	maxDashboardWidgets      = 50
 	maxDashboardWidgetTitle  = 80
@@ -72,6 +76,239 @@ func validateTerminalChoices(field string, choices map[string]string) error {
 			return common.Classify(common.ErrValidation, &types.FieldError{
 				Field: field,
 				Err:   fmt.Errorf("invalid saved terminal choice %q", key),
+			})
+		}
+	}
+	return nil
+}
+
+func validateTablePreferences(tables map[string]types.TablePreferences) error {
+	if len(tables) > maxTablePreferences {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "tablePreferences",
+			Err:   fmt.Errorf("at most %d saved table preferences are allowed", maxTablePreferences),
+		})
+	}
+	for key, pref := range tables {
+		if key == "" || len(key) > 128 {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "tablePreferences",
+				Err:   fmt.Errorf("invalid table preference key %q", key),
+			})
+		}
+		if pref.ViewMode != "" && pref.ViewMode != "list" && pref.ViewMode != "grid" {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "tablePreferences",
+				Err:   fmt.Errorf("invalid viewMode %q for table %q", pref.ViewMode, key),
+			})
+		}
+		if pref.Sort != nil && (pref.Sort.Column == "" || (pref.Sort.Direction != "asc" && pref.Sort.Direction != "desc")) {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "tablePreferences",
+				Err:   fmt.Errorf("invalid sort preference for table %q", key),
+			})
+		}
+	}
+	return nil
+}
+
+//nolint:gocritic // pointer distinguishes omitted patch field from empty map
+func mergeMapPtr[K comparable, V any](base, patch *map[K]V) *map[K]V {
+	if patch == nil {
+		return base
+	}
+	combined := make(map[K]V, len(kit.FromPtr(base))+len(*patch))
+	maps.Copy(combined, kit.FromPtr(base))
+	maps.Copy(combined, *patch)
+	return &combined
+}
+
+func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferences {
+	return types.UserPreferences{ //exhaustruct:enforce
+		ThemeMode:                   cmp.Or(patch.ThemeMode, base.ThemeMode),
+		ApplicationTheme:            cmp.Or(patch.ApplicationTheme, base.ApplicationTheme),
+		AccentColor:                 cmp.Or(patch.AccentColor, base.AccentColor),
+		IconCatalog:                 cmp.Or(patch.IconCatalog, base.IconCatalog),
+		OledMode:                    cmp.Or(patch.OledMode, base.OledMode),
+		GlassEffectsEnabled:         cmp.Or(patch.GlassEffectsEnabled, base.GlassEffectsEnabled),
+		AnimationsEnabled:           cmp.Or(patch.AnimationsEnabled, base.AnimationsEnabled),
+		KeyboardShortcutsEnabled:    cmp.Or(patch.KeyboardShortcutsEnabled, base.KeyboardShortcutsEnabled),
+		MobileNavigationShowLabels:  cmp.Or(patch.MobileNavigationShowLabels, base.MobileNavigationShowLabels),
+		DefaultLandingPage:          cmp.Or(patch.DefaultLandingPage, base.DefaultLandingPage),
+		DefaultShell:                cmp.Or(patch.DefaultShell, base.DefaultShell),
+		DefaultProjectEditorLayout:  cmp.Or(patch.DefaultProjectEditorLayout, base.DefaultProjectEditorLayout),
+		EditorTabWidth:              cmp.Or(patch.EditorTabWidth, base.EditorTabWidth),
+		ToastPosition:               cmp.Or(patch.ToastPosition, base.ToastPosition),
+		EnvironmentColors:           cmp.Or(patch.EnvironmentColors, base.EnvironmentColors),
+		TerminalShells:              cmp.Or(patch.TerminalShells, base.TerminalShells),
+		TerminalUsers:               cmp.Or(patch.TerminalUsers, base.TerminalUsers),
+		EnvironmentLabelStyle:       cmp.Or(patch.EnvironmentLabelStyle, base.EnvironmentLabelStyle),
+		DashboardLayout:             cmp.Or(patch.DashboardLayout, base.DashboardLayout),
+		CustomThemes:                cmp.Or(patch.CustomThemes, base.CustomThemes),
+		InterfaceFont:               cmp.Or(patch.InterfaceFont, base.InterfaceFont),
+		MonospaceFont:               cmp.Or(patch.MonospaceFont, base.MonospaceFont),
+		CodeFont:                    cmp.Or(patch.CodeFont, base.CodeFont),
+		Backdrop:                    cmp.Or(patch.Backdrop, base.Backdrop),
+		BackdropDim:                 cmp.Or(patch.BackdropDim, base.BackdropDim),
+		BackdropBlur:                cmp.Or(patch.BackdropBlur, base.BackdropBlur),
+		TablePreferences:            mergeMapPtr(base.TablePreferences, patch.TablePreferences),
+		TableWrapText:               cmp.Or(patch.TableWrapText, base.TableWrapText),
+		ContainerGroupsCollapsed:    cmp.Or(patch.ContainerGroupsCollapsed, base.ContainerGroupsCollapsed),
+		MobileGroupsExpanded:        cmp.Or(patch.MobileGroupsExpanded, base.MobileGroupsExpanded),
+		LogPreferences:              cmp.Or(patch.LogPreferences, base.LogPreferences),
+		DeployOptions:               cmp.Or(patch.DeployOptions, base.DeployOptions),
+		DashboardEnvironmentsView:   cmp.Or(patch.DashboardEnvironmentsView, base.DashboardEnvironmentsView),
+		SidebarPinned:               cmp.Or(patch.SidebarPinned, base.SidebarPinned),
+		MobileNavigationPinnedItems: cmp.Or(patch.MobileNavigationPinnedItems, base.MobileNavigationPinnedItems),
+		ActivityCompletionToasts:    cmp.Or(patch.ActivityCompletionToasts, base.ActivityCompletionToasts),
+		ActivityCenterLayout:        cmp.Or(patch.ActivityCenterLayout, base.ActivityCenterLayout),
+		TopologyDefaultNetworks:     cmp.Or(patch.TopologyDefaultNetworks, base.TopologyDefaultNetworks),
+		SplitPaneSizes:              mergeMapPtr(base.SplitPaneSizes, patch.SplitPaneSizes),
+	}
+}
+
+func validateUserPreferences(prefs *types.UserPreferences) error {
+	if err := validateCustomThemes(kit.FromPtr(prefs.CustomThemes)); err != nil {
+		return err
+	}
+	if err := validateTerminalChoices("terminalShells", kit.FromPtr(prefs.TerminalShells)); err != nil {
+		return err
+	}
+	if err := validateTerminalChoices("terminalUsers", kit.FromPtr(prefs.TerminalUsers)); err != nil {
+		return err
+	}
+	if err := validateTablePreferences(kit.FromPtr(prefs.TablePreferences)); err != nil {
+		return err
+	}
+	if err := validateBoolPreferenceMap("containerGroupsCollapsed", kit.FromPtr(prefs.ContainerGroupsCollapsed)); err != nil {
+		return err
+	}
+	if err := validateBoolPreferenceMap("mobileGroupsExpanded", kit.FromPtr(prefs.MobileGroupsExpanded)); err != nil {
+		return err
+	}
+	if err := validateBoolPreferenceMap("topologyDefaultNetworks", kit.FromPtr(prefs.TopologyDefaultNetworks)); err != nil {
+		return err
+	}
+	if err := validateSplitPaneSizes(kit.FromPtr(prefs.SplitPaneSizes)); err != nil {
+		return err
+	}
+	if layout := prefs.DashboardLayout; layout != nil {
+		prefs.DashboardLayout = new(normalizeDashboardLayout(*layout))
+	}
+	return nil
+}
+
+func cloneUser(u User) User {
+	return User{ //exhaustruct:enforce
+		Preferences:              deepCopyValue(reflect.ValueOf(u.Preferences)).Interface().(types.UserPreferences),
+		BaseModel:                u.BaseModel,
+		DisplayName:              u.DisplayName,
+		Email:                    u.Email,
+		OidcSubjectId:            u.OidcSubjectId,
+		LastLogin:                u.LastLogin,
+		Locale:                   u.Locale,
+		FontSize:                 u.FontSize,
+		OidcAccessToken:          u.OidcAccessToken,
+		OidcRefreshToken:         u.OidcRefreshToken,
+		OidcAccessTokenExpiresAt: u.OidcAccessTokenExpiresAt,
+		BackdropHash:             u.BackdropHash,
+		LdapID:                   u.LdapID,
+		Username:                 u.Username,
+		PasswordHash:             u.PasswordHash,
+		TimeFormat:               u.TimeFormat,
+		RequiresPasswordChange:   u.RequiresPasswordChange,
+		IsServiceAccount:         u.IsServiceAccount,
+		PasskeyMFAEnabled:        u.PasskeyMFAEnabled,
+		HasAvatar:                u.HasAvatar,
+		Disabled:                 u.Disabled,
+	}
+}
+
+func deepCopyValue(v reflect.Value) reflect.Value {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			return v
+		}
+		n := reflect.New(v.Type().Elem())
+		n.Elem().Set(deepCopyValue(v.Elem()))
+		return n
+	case reflect.Map:
+		if v.IsNil() {
+			return v
+		}
+		m := reflect.MakeMapWithSize(v.Type(), v.Len())
+		iter := v.MapRange()
+		for iter.Next() {
+			m.SetMapIndex(deepCopyValue(iter.Key()), deepCopyValue(iter.Value()))
+		}
+		return m
+	case reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+		s := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		for i := range v.Len() {
+			s.Index(i).Set(deepCopyValue(v.Index(i)))
+		}
+		return s
+	case reflect.Array:
+		a := reflect.New(v.Type()).Elem()
+		for i := range v.Len() {
+			a.Index(i).Set(deepCopyValue(v.Index(i)))
+		}
+		return a
+	case reflect.Interface:
+		if v.IsNil() {
+			return v
+		}
+		n := reflect.New(v.Type()).Elem()
+		n.Set(deepCopyValue(v.Elem()))
+		return n
+	case reflect.Struct:
+		n := reflect.New(v.Type()).Elem()
+		n.Set(v)
+		for i := range v.NumField() {
+			if f := n.Field(i); f.CanSet() {
+				f.Set(deepCopyValue(v.Field(i)))
+			}
+		}
+		return n
+	default:
+		return v
+	}
+}
+
+func validateBoolPreferenceMap(field string, values map[string]bool) error {
+	if len(values) > maxBoolPreferenceEntries {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: field,
+			Err:   fmt.Errorf("at most %d entries are allowed", maxBoolPreferenceEntries),
+		})
+	}
+	for key := range values {
+		if key == "" || len(key) > 256 {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: field,
+				Err:   fmt.Errorf("invalid preference key %q", key),
+			})
+		}
+	}
+	return nil
+}
+
+func validateSplitPaneSizes(sizes map[string]int) error {
+	if len(sizes) > maxSplitPaneSizes {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "splitPaneSizes",
+			Err:   fmt.Errorf("at most %d saved split pane sizes are allowed", maxSplitPaneSizes),
+		})
+	}
+	for key, size := range sizes {
+		if key == "" || len(key) > 128 || size < 0 || size > maxSplitPaneWidth {
+			return common.Classify(common.ErrValidation, &types.FieldError{
+				Field: "splitPaneSizes",
+				Err:   fmt.Errorf("invalid split pane size for %q", key),
 			})
 		}
 	}

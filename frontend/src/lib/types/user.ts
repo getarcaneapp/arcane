@@ -19,6 +19,43 @@ export type ToastPosition = 'auto' | 'top-left' | 'top-right' | 'top-center' | '
 
 export type DashboardResourceKind = 'containers' | 'projects' | 'images' | 'volumes' | 'networks';
 
+export type DeployPullPolicy = 'missing' | 'always' | 'never';
+
+export type EnvironmentsBoardViewPref = 'auto' | 'cards' | 'table';
+
+export type ActivityCenterLayout = 'tray' | 'inspector';
+
+export type TableSort = {
+	column: string;
+	direction: 'asc' | 'desc';
+};
+
+export type TablePreferences = {
+	hiddenColumns?: string[];
+	filters?: Record<string, unknown>;
+	search?: string;
+	sort?: TableSort;
+	limit?: number;
+	mobileVisibility?: Record<string, boolean>;
+	viewMode?: 'list' | 'grid';
+	custom?: Record<string, unknown>;
+};
+
+export type LogPreferences = {
+	tailLines?: string;
+	autoStart?: boolean;
+	parsedJson?: boolean;
+	showStreamLabels?: boolean;
+	showTimestamps?: boolean;
+};
+
+export type DeployOptionsPreferences = {
+	pullPolicy?: DeployPullPolicy;
+	forceRecreate?: boolean;
+	removeOrphans?: boolean;
+	userOverrodePullPolicy?: boolean;
+};
+
 export type ThemePalette = {
 	background: string;
 	foreground: string;
@@ -112,6 +149,19 @@ export type UserPreferences = {
 	interfaceFont?: string;
 	monospaceFont?: string;
 	codeFont?: string;
+	tablePreferences?: Record<string, TablePreferences>;
+	tableWrapText?: boolean;
+	containerGroupsCollapsed?: Record<string, boolean>;
+	mobileGroupsExpanded?: Record<string, boolean>;
+	logPreferences?: LogPreferences;
+	deployOptions?: DeployOptionsPreferences;
+	dashboardEnvironmentsView?: EnvironmentsBoardViewPref;
+	sidebarPinned?: boolean;
+	mobileNavigationPinnedItems?: string[];
+	activityCompletionToasts?: boolean;
+	activityCenterLayout?: ActivityCenterLayout;
+	topologyDefaultNetworks?: Record<string, boolean>;
+	splitPaneSizes?: Record<string, number>;
 };
 
 export type RoleAssignmentSource = 'manual' | 'oidc' | 'ldap';
