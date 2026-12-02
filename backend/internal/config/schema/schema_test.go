@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/settings"
 )
@@ -50,6 +50,7 @@ var (
 		"ARCANE_IN_CONTAINER",
 		"ARCANE_JWT_REFRESH_EXPIRY",
 		"ARCANE_LISTEN",
+		"ARCANE_LOCAL_DOCKER_ENABLED",
 		"ARCANE_LOG_JSON",
 		"ARCANE_LOG_LEVEL",
 		"ARCANE_MANAGER_API_URL",
@@ -102,6 +103,7 @@ var (
 		"buildProvider",
 		"buildTimeout",
 		"buildsDirectory",
+		"containerOperationTimeout",
 		"defaultDeployPullPolicy",
 		"defaultShell",
 		"deployWaitTimeout",
@@ -126,6 +128,7 @@ var (
 		"gitSyncMaxBinarySizeMb",
 		"gitSyncMaxFiles",
 		"gitSyncMaxTotalSizeMb",
+		"gitSyncTimeout",
 		"githubToken",
 		"gpuMonitoringEnabled",
 		"gpuType",
@@ -135,6 +138,7 @@ var (
 		"imageAutoPatchEnabled",
 		"imageAutoPatchInterval",
 		"imageEventWatcherEnabled",
+		"imageOperationTimeout",
 		"imagePatchAllPlatforms",
 		"imagePatchSuffix",
 		"imagePatchTimeoutSec",
@@ -162,6 +166,7 @@ var (
 		"lifecycleMaxTimeoutSec",
 		"maxConcurrentActivities",
 		"maxImageUploadSize",
+		"networkOperationTimeout",
 		"notificationsIncludeReleaseLinks",
 		"oidcAuthorizationEndpoint",
 		"oidcAutoRedirectToProvider",
@@ -182,8 +187,10 @@ var (
 		"oidcUserinfoEndpoint",
 		"pollingEnabled",
 		"pollingInterval",
+		"projectOperationTimeout",
 		"projectScanMaxDepth",
 		"projectScanSkipDirs",
+		"projectTransferTimeout",
 		"projectWorkspaceMaxDepth",
 		"projectWorkspaceMaxEntries",
 		"projectWorkspaceMaxFileSizeMb",
@@ -203,6 +210,7 @@ var (
 		"registryTimeout",
 		"scheduledPruneEnabled",
 		"scheduledPruneInterval",
+		"swarmOperationTimeout",
 		"swarmStackSourcesDirectory",
 		"templatesDirectory",
 		"toolsImageRegistry",
@@ -227,6 +235,7 @@ var (
 		"upgradeLogRetentionDays",
 		"upgradeMaxParallelAgents",
 		"volumeHelperIdleTimeout",
+		"volumeOperationTimeout",
 		"volumeWorkspaceMaxEntries",
 		"volumeWorkspaceMaxFileSizeMb",
 		"vulnerabilityScanEnabled",

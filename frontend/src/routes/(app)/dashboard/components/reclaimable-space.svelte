@@ -56,10 +56,6 @@
 			.sort((a, b) => b.bytes - a.bytes)
 			.slice(0, ENVIRONMENT_LIMIT)
 	);
-
-	function formatBytes(value: number) {
-		return bytes.format(value, { unitSeparator: ' ' }) ?? '-';
-	}
 </script>
 
 {#snippet failedNote()}
@@ -78,7 +74,7 @@
 			<ArcaneButton action="prune" customLabel={m.prune()} onclick={onPrune} />
 		{/if}
 	{/snippet}
-	{#if loading && usage.length === 0}
+	{#if loading}
 		<div class="space-y-3 py-2">
 			<Skeleton class="h-7 w-24" />
 			<Skeleton class="h-2 w-full" />
@@ -92,13 +88,13 @@
 		</div>
 	{:else}
 		<div class="space-y-4">
-			<p class="text-2xl font-semibold tabular-nums">{formatBytes(total)}</p>
+			<p class="text-2xl font-semibold tabular-nums">{bytes.format(total) ?? '-'}</p>
 			<ul class="space-y-3">
 				{#each resources as resource (resource.key)}
 					<li class="space-y-1.5">
 						<div class="flex items-center justify-between gap-3 text-sm">
 							<span class="truncate text-muted-foreground">{resource.label}</span>
-							<span class="font-medium whitespace-nowrap tabular-nums">{formatBytes(resource.total)}</span>
+							<span class="font-medium whitespace-nowrap tabular-nums">{bytes.format(resource.total) ?? '-'}</span>
 						</div>
 						<div class="h-2 rounded-full bg-muted">
 							<div
@@ -110,7 +106,7 @@
 										class="h-full grow-(--segment-grow) rounded-full bg-(--segment-color)"
 										style:--segment-grow={segment.bytes}
 										style:--segment-color={environmentColor(segment.environment.id) ?? 'var(--color-primary)'}
-										title={`${segment.environment.name}: ${formatBytes(segment.bytes)}`}
+										title={`${segment.environment.name}: ${bytes.format(segment.bytes) ?? '-'}`}
 									></div>
 								{/each}
 							</div>
@@ -119,7 +115,7 @@
 				{/each}
 			</ul>
 			{#if usage.length > 1}
-				<ul class="divide-y divide-border/40">
+				<ul>
 					{#each topEnvironments as entry (entry.environment.id)}
 						<li class="flex items-center justify-between gap-3 py-2.5 text-sm">
 							<span class="flex min-w-0 items-center gap-2">
@@ -130,7 +126,7 @@
 								></span>
 								<span class="truncate font-medium">{entry.environment.name}</span>
 							</span>
-							<span class="whitespace-nowrap text-muted-foreground tabular-nums">{formatBytes(entry.bytes)}</span>
+							<span class="whitespace-nowrap text-muted-foreground tabular-nums">{bytes.format(entry.bytes) ?? '-'}</span>
 						</li>
 					{/each}
 				</ul>

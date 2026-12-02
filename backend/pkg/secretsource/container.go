@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	cerrdefs "github.com/containerd/errdefs"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/client"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/capture"
 	"kit.getarcane.app/docker"
@@ -68,7 +68,7 @@ func (e *Engine) fetchContainer(ctx context.Context, definition types.SecretSour
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 	if _, inspectErr := dockerClient.ImageInspect(ctx, image); inspectErr != nil {
-		pull, pullErr := dockerClient.ImagePull(ctx, image, client.ImagePullOptions{})
+		pull, pullErr := dockerClient.ImagePull(ctx, image, mobyClient.ImagePullOptions{})
 		if pullErr != nil {
 			return nil, fmt.Errorf("failed to pull secret source image %s: %w", image, pullErr)
 		}
@@ -78,14 +78,14 @@ func (e *Engine) fetchContainer(ctx context.Context, definition types.SecretSour
 		}
 	}
 
-	created, err := dockerClient.ContainerCreate(ctx, client.ContainerCreateOptions{
-		Config: &container.Config{
+	created, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
+		Config: &mobyContainer.Config{
 			Image:  image,
 			Cmd:    args,
 			Env:    containerEnv,
 			Labels: map[string]string{selfcontainer.InternalResourceLabel: "true", secretSourceLabel: "true"},
 		},
-		HostConfig: &container.HostConfig{},
+		HostConfig: &mobyContainer.HostConfig{},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create secret source container: %w", err)
@@ -98,11 +98,11 @@ func (e *Engine) fetchContainer(ctx context.Context, definition types.SecretSour
 		}
 	}()
 
-	if _, startErr := dockerClient.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); startErr != nil {
+	if _, startErr := dockerClient.ContainerStart(ctx, created.ID, mobyClient.ContainerStartOptions{}); startErr != nil {
 		return nil, fmt.Errorf("failed to start secret source container: %w", startErr)
 	}
-	wait := dockerClient.ContainerWait(ctx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
-	var status container.WaitResponse
+	wait := dockerClient.ContainerWait(ctx, created.ID, mobyClient.ContainerWaitOptions{Condition: mobyContainer.WaitConditionNotRunning})
+	var status mobyContainer.WaitResponse
 	select {
 	case waitErr := <-wait.Error:
 		if waitErr != nil {
@@ -114,7 +114,7 @@ func (e *Engine) fetchContainer(ctx context.Context, definition types.SecretSour
 		return nil, fmt.Errorf("secret source container exited with code %d", status.StatusCode)
 	}
 
-	logs, err := dockerClient.ContainerLogs(ctx, created.ID, client.ContainerLogsOptions{ShowStdout: true})
+	logs, err := dockerClient.ContainerLogs(ctx, created.ID, mobyClient.ContainerLogsOptions{ShowStdout: true})
 	if err != nil {
 		return nil, fmt.Errorf("failed to read secret source container output: %w", err)
 	}

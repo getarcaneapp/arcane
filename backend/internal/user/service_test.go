@@ -15,11 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -40,6 +41,8 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 		&session.UserSession{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},
 	))
@@ -986,4 +989,72 @@ func TestLdapManagedUserGuards(t *testing.T) {
 	setLdapEnabled(true)
 	require.NoError(t, db.Model(&userdomain.User{}).Where("id = ?", ldapUser.ID).Update("disabled", true).Error)
 	require.NoError(t, userSvc.DeleteUser(ctx, ldapUser.ID, nil))
+}
+
+func TestUpdateProfileMergesTableAndSplitPreferencesAndInvalidatesCache(t *testing.T) {
+	ctx := t.Context()
+	db := setupAuthServiceTestDB(t)
+	roleSvc := role.NewRoleService(db)
+	settingsEnv, err := settings.LoadEnv()
+	require.NoError(t, err)
+	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsEnv,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context())))
+	})
+	userSvc := userdomain.NewUserService(userdomain.UserServiceParams{
+		DB:                   db,
+		RoleService:          roleSvc,
+		SettingsService:      settingsSvc,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	t.Cleanup(userSvc.Stop)
+
+	u := createTestUser(t, userSvc, "prefs-user-1", "alice")
+
+	// Prime the cache before updating.
+	cached, err := userSvc.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.Nil(t, cached.Preferences.TablePreferences)
+
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"containers": {Limit: new(25)},
+			}),
+			SplitPaneSizes: new(map[string]int{
+				"pane-a": 240,
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	// A second browser sends only its changed entry; existing entries must survive.
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"images": {Limit: new(50)},
+			}),
+			SplitPaneSizes: new(map[string]int{
+				"pane-b": 360,
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	reloaded, err := userSvc.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]types.TablePreferences{
+		"containers": {Limit: new(25)},
+		"images":     {Limit: new(50)},
+	}, kit.FromPtr(reloaded.Preferences.TablePreferences))
+	require.Equal(t, map[string]int{
+		"pane-a": 240,
+		"pane-b": 360,
+	}, kit.FromPtr(reloaded.Preferences.SplitPaneSizes))
 }

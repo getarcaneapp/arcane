@@ -373,7 +373,6 @@ type RegisterRequest struct {
 	xxx_hidden_AgentToken      string                 `protobuf:"bytes,1,opt,name=agent_token,json=agentToken,proto3"`
 	xxx_hidden_AgentInstanceId string                 `protobuf:"bytes,2,opt,name=agent_instance_id,json=agentInstanceId,proto3"`
 	xxx_hidden_Capabilities    []string               `protobuf:"bytes,3,rep,name=capabilities,proto3"`
-	xxx_hidden_ResumeSessionId string                 `protobuf:"bytes,4,opt,name=resume_session_id,json=resumeSessionId,proto3"`
 	xxx_hidden_Host            *AgentHostInfo         `protobuf:"bytes,5,opt,name=host,proto3"`
 	unknownFields              protoimpl.UnknownFields
 	sizeCache                  protoimpl.SizeCache
@@ -425,13 +424,6 @@ func (x *RegisterRequest) GetCapabilities() []string {
 	return nil
 }
 
-func (x *RegisterRequest) GetResumeSessionId() string {
-	if x != nil {
-		return x.xxx_hidden_ResumeSessionId
-	}
-	return ""
-}
-
 func (x *RegisterRequest) GetHost() *AgentHostInfo {
 	if x != nil {
 		return x.xxx_hidden_Host
@@ -449,10 +441,6 @@ func (x *RegisterRequest) SetAgentInstanceId(v string) {
 
 func (x *RegisterRequest) SetCapabilities(v []string) {
 	x.xxx_hidden_Capabilities = v
-}
-
-func (x *RegisterRequest) SetResumeSessionId(v string) {
-	x.xxx_hidden_ResumeSessionId = v
 }
 
 func (x *RegisterRequest) SetHost(v *AgentHostInfo) {
@@ -476,9 +464,8 @@ type RegisterRequest_builder struct {
 	AgentToken      string
 	AgentInstanceId string
 	// Offered features, e.g. mux-v1 to switch to the multiplexed data plane.
-	Capabilities    []string
-	ResumeSessionId string
-	Host            *AgentHostInfo
+	Capabilities []string
+	Host         *AgentHostInfo
 }
 
 func (b0 RegisterRequest_builder) Build() *RegisterRequest {
@@ -488,7 +475,6 @@ func (b0 RegisterRequest_builder) Build() *RegisterRequest {
 	x.xxx_hidden_AgentToken = b.AgentToken
 	x.xxx_hidden_AgentInstanceId = b.AgentInstanceId
 	x.xxx_hidden_Capabilities = b.Capabilities
-	x.xxx_hidden_ResumeSessionId = b.ResumeSessionId
 	x.xxx_hidden_Host = b.Host
 	return m0
 }
@@ -656,8 +642,6 @@ type RegisterResponse struct {
 	xxx_hidden_SessionId     string                 `protobuf:"bytes,4,opt,name=session_id,json=sessionId,proto3"`
 	xxx_hidden_SecurityMode  string                 `protobuf:"bytes,5,opt,name=security_mode,json=securityMode,proto3"`
 	xxx_hidden_Capabilities  []string               `protobuf:"bytes,6,rep,name=capabilities,proto3"`
-	xxx_hidden_DrainPrevious bool                   `protobuf:"varint,7,opt,name=drain_previous,json=drainPrevious,proto3"`
-	xxx_hidden_Id            string                 `protobuf:"bytes,8,opt,name=id,proto3"`
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -729,20 +713,6 @@ func (x *RegisterResponse) GetCapabilities() []string {
 	return nil
 }
 
-func (x *RegisterResponse) GetDrainPrevious() bool {
-	if x != nil {
-		return x.xxx_hidden_DrainPrevious
-	}
-	return false
-}
-
-func (x *RegisterResponse) GetId() string {
-	if x != nil {
-		return x.xxx_hidden_Id
-	}
-	return ""
-}
-
 func (x *RegisterResponse) SetAccepted(v bool) {
 	x.xxx_hidden_Accepted = v
 }
@@ -767,14 +737,6 @@ func (x *RegisterResponse) SetCapabilities(v []string) {
 	x.xxx_hidden_Capabilities = v
 }
 
-func (x *RegisterResponse) SetDrainPrevious(v bool) {
-	x.xxx_hidden_DrainPrevious = v
-}
-
-func (x *RegisterResponse) SetId(v string) {
-	x.xxx_hidden_Id = v
-}
-
 type RegisterResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -784,9 +746,7 @@ type RegisterResponse_builder struct {
 	SessionId     string
 	SecurityMode  string
 	// Granted features; mux-grant-v1 switches both peers to mux_data after this response.
-	Capabilities  []string
-	DrainPrevious bool
-	Id            string
+	Capabilities []string
 }
 
 func (b0 RegisterResponse_builder) Build() *RegisterResponse {
@@ -799,8 +759,6 @@ func (b0 RegisterResponse_builder) Build() *RegisterResponse {
 	x.xxx_hidden_SessionId = b.SessionId
 	x.xxx_hidden_SecurityMode = b.SecurityMode
 	x.xxx_hidden_Capabilities = b.Capabilities
-	x.xxx_hidden_DrainPrevious = b.DrainPrevious
-	x.xxx_hidden_Id = b.Id
 	return m0
 }
 
@@ -881,14 +839,13 @@ const file_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\bmux_data\x18\x0f \x01(\v2\x12.tunnel.v1.MuxDataH\x00R\amuxDataB\t\n" +
 	"\apayloadJ\x04\b\x01\x10\x06J\x04\b\a\x10\x0fR\fhttp_requestR\x0eheartbeat_pongR\bws_startR\aws_dataR\bws_closeR\x0fcommand_requestR\vstream_openR\fstream_closeR\x0ecancel_requestR\n" +
 	"file_chunkR\vstream_dataR\n" +
-	"stream_endR\x0ecommand_credit\"\xdc\x01\n" +
+	"stream_endR\x0ecommand_credit\"\xc9\x01\n" +
 	"\x0fRegisterRequest\x12\x1f\n" +
 	"\vagent_token\x18\x01 \x01(\tR\n" +
 	"agentToken\x12*\n" +
 	"\x11agent_instance_id\x18\x02 \x01(\tR\x0fagentInstanceId\x12\"\n" +
-	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\x12*\n" +
-	"\x11resume_session_id\x18\x04 \x01(\tR\x0fresumeSessionId\x12,\n" +
-	"\x04host\x18\x05 \x01(\v2\x18.tunnel.v1.AgentHostInfoR\x04host\"\x89\x02\n" +
+	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\x12,\n" +
+	"\x04host\x18\x05 \x01(\v2\x18.tunnel.v1.AgentHostInfoR\x04hostJ\x04\b\x04\x10\x05R\x11resume_session_id\"\x89\x02\n" +
 	"\rAgentHostInfo\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12%\n" +
@@ -897,7 +854,7 @@ const file_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\x0edocker_version\x18\x05 \x01(\tR\rdockerVersion\x12#\n" +
 	"\ragent_version\x18\x06 \x01(\tR\fagentVersion\x12\x12\n" +
 	"\x04cpus\x18\a \x01(\x05R\x04cpus\x12!\n" +
-	"\fmemory_bytes\x18\b \x01(\x03R\vmemoryBytes\"\x8a\x02\n" +
+	"\fmemory_bytes\x18\b \x01(\x03R\vmemoryBytes\"\xf3\x01\n" +
 	"\x10RegisterResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12%\n" +
 	"\x0eenvironment_id\x18\x02 \x01(\tR\renvironmentId\x12\x14\n" +
@@ -905,9 +862,7 @@ const file_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x04 \x01(\tR\tsessionId\x12#\n" +
 	"\rsecurity_mode\x18\x05 \x01(\tR\fsecurityMode\x12\"\n" +
-	"\fcapabilities\x18\x06 \x03(\tR\fcapabilities\x12%\n" +
-	"\x0edrain_previous\x18\a \x01(\bR\rdrainPrevious\x12\x0e\n" +
-	"\x02id\x18\b \x01(\tR\x02id\"\x1d\n" +
+	"\fcapabilities\x18\x06 \x03(\tR\fcapabilitiesJ\x04\b\a\x10\bJ\x04\b\b\x10\tR\x0edrain_previousR\x02id\"\x1d\n" +
 	"\aMuxData\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data2R\n" +
 	"\rTunnelService\x12A\n" +

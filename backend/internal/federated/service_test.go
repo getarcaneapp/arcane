@@ -26,6 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -124,6 +125,8 @@ func setupFederatedCredentialServiceTestDB(t *testing.T) *database.DB {
 		&session.UserSession{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&FederatedCredential{},
 		&FederatedTokenReplay{},
 		&event.Event{},

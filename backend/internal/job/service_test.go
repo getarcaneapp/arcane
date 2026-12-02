@@ -19,6 +19,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/job/children/runtime"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/role"
@@ -148,21 +149,17 @@ func TestJobService_ListJobs_UsesRuntimeScheduleAndNextRun(t *testing.T) {
 	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	nextRun := time.Date(2026, time.July, 10, 8, 0, 0, 0, time.UTC)
-	fakeScheduler := newFakeJobScheduler("auto-update")
-	fakeScheduler.runtimeStates["auto-update"] = types.JobRuntimeState{
-		Schedule:  "0 8 * * *",
-		NextRun:   &nextRun,
-		Scheduled: true,
-	}
-
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
+	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, newFakeJobScheduler("auto-update"))
+	require.NoError(t, jobSvc.runs.Install(ctx, "auto-update", "0 8 * * *"))
+	_, nextRun, err := jobSvc.runs.ScheduleState(ctx, "auto-update")
+	require.NoError(t, err)
+	require.NotNil(t, nextRun)
 	jobs, err := jobSvc.ListJobs(ctx)
 	require.NoError(t, err)
 
 	autoUpdateJob := findJobStatusByID(t, jobs.Jobs, "auto-update")
 	require.Equal(t, "0 8 * * *", autoUpdateJob.Schedule)
-	require.Equal(t, nextRun, *autoUpdateJob.NextRun)
+	require.Equal(t, *nextRun, *autoUpdateJob.NextRun)
 
 	now := time.Now().UTC()
 	failed := types.SchedulerRun{
@@ -308,7 +305,7 @@ func TestJobService_ListJobs_ImageUpdateWatcherIsContinuousAndRespectsEnabled(t 
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "pollingEnabled", false))
 
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, newFakeJobScheduler())
+	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, newFakeJobScheduler())
 	jobs, err := jobSvc.ListJobs(ctx)
 	require.NoError(t, err)
 
@@ -476,8 +473,8 @@ func TestJobService_Submit_PersistsImageUpdateWatcherRun(t *testing.T) {
 	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 	fakeScheduler := newFakeJobScheduler()
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
-	require.NoError(t, db.AutoMigrate(&userdomain.User{}, &role.Role{}, &role.UserRoleAssignment{}))
+	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, fakeScheduler)
+	require.NoError(t, db.AutoMigrate(&userdomain.User{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{}))
 	require.NoError(t, db.Create(&userdomain.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
 	require.NoError(t, db.Create(&role.Role{
 		ID:          "jobs-manager",
@@ -496,6 +493,36 @@ func TestJobService_Submit_PersistsImageUpdateWatcherRun(t *testing.T) {
 	persisted, err := jobSvc.runs.Get(ctx, "0", "image-polling", run.ID)
 	require.NoError(t, err)
 	require.Equal(t, run.ID, persisted.ID)
+	require.Empty(t, fakeScheduler.busWatcherRuns)
+}
+
+func TestJobService_Submit_RejectsImagePollingWithoutLocalDocker(t *testing.T) {
+	ctx := t.Context()
+	db := setupSettingsTestDB(t)
+	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
+	require.NoError(t, err)
+	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "pollingEnabled", true))
+	fakeScheduler := newFakeJobScheduler()
+	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
+	require.NoError(t, db.AutoMigrate(&userdomain.User{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{}))
+	require.NoError(t, db.Create(&userdomain.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
+	require.NoError(t, db.Create(&role.Role{
+		ID:          "jobs-manager",
+		Name:        "Jobs manager",
+		Permissions: database.StringSlice{authz.PermJobsRun},
+	}).Error)
+	require.NoError(t, db.Create(&role.UserRoleAssignment{UserID: "operator", RoleID: "jobs-manager"}).Error)
+
+	_, err = jobSvc.Submit(ctx, types.SchedulerRequest{
+		JobID:         "image-polling",
+		EnvironmentID: "0",
+		Trigger:       "manual",
+		RequestedBy:   "operator",
+	})
+	require.ErrorContains(t, err, "job is disabled")
+	runList, err := jobSvc.runs.List(ctx, "0", "image-polling", 1, 10)
+	require.NoError(t, err)
+	require.Empty(t, runList.Runs)
 	require.Empty(t, fakeScheduler.busWatcherRuns)
 }
 

@@ -21,7 +21,7 @@ import (
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
@@ -30,7 +30,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -67,7 +67,7 @@ type (
 		Tunnels         *agent.TunnelRegistry
 		SettingsService *settings.SettingsService
 		KVService       *kv.KVService
-		DockerService   *docker.DockerClientService
+		DockerService   *dockerInternal.DockerClientService
 	}
 )
 

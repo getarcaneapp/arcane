@@ -37,6 +37,7 @@
 		onToggleMobileField,
 		customViewOptions,
 		customToolbarActions,
+		statusIndicator,
 		class: className,
 		imageNameFilterOptions = [],
 		wrapText = false,
@@ -58,6 +59,7 @@
 		onToggleMobileField?: (fieldId: string) => void;
 		customViewOptions?: Snippet;
 		customToolbarActions?: Snippet;
+		statusIndicator?: Snippet;
 		class?: string;
 		imageNameFilterOptions?: string[];
 		wrapText?: boolean;
@@ -92,7 +94,9 @@
 	const environmentColumn = $derived(
 		table.getAllColumns().some((col) => col.id === ENVIRONMENT_FILTER) ? table.getColumn(ENVIRONMENT_FILTER) : undefined
 	);
-	const environmentFilterOptions = $derived(environmentStore.shown.map((env) => ({ label: env.name, value: env.id })));
+	const environmentFilterOptions = $derived(
+		environmentColumn?.columnDef.meta?.filterOptions ?? environmentStore.shown.map((env) => ({ label: env.name, value: env.id }))
+	);
 	const usageColumn = $derived(table.getAllColumns().some((col) => col.id === 'inUse') ? table.getColumn('inUse') : undefined);
 	const updatesColumn = $derived(
 		table.getAllColumns().some((col) => col.id === 'updates') ? table.getColumn('updates') : undefined
@@ -303,6 +307,12 @@
 		{#if customToolbarActions}
 			<div class="order-4 flex w-full items-center justify-end md:order-none md:w-auto md:shrink-0">
 				{@render customToolbarActions()}
+			</div>
+		{/if}
+
+		{#if statusIndicator}
+			<div class="order-4 flex shrink-0 items-center md:order-none">
+				{@render statusIndicator()}
 			</div>
 		{/if}
 

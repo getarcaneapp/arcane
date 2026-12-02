@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	acfstypes "kit.getarcane.app/acfs/types"
 
@@ -78,7 +78,7 @@ func (s *Service) File(ctx context.Context, projectPath, composeFileName, relati
 	if err != nil {
 		return nil, classifyACFSError(err, "read project workspace file")
 	}
-	if _, ok := owned[rel]; ok && file.Editable {
+	if _, ok := owned[rel]; ok {
 		// Sync-owned files stay viewable but read-only: git is their source of truth (#3634).
 		return new(workspacepkg.ReadOnlyFile(file, types.FileReadOnlyGitOpsManaged, file.MimeType)), nil
 	}
@@ -120,7 +120,7 @@ func (s *Service) Apply(
 		ProtectedFiles:   projects.ProtectedProjectFilePaths(composeFileName),
 		MaxFileSizeBytes: workspacepkg.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
 	}); applyErr != nil {
-		if restoreErr := projects.RestoreProjectUpdateBackup(ctx, projectPath, backup); restoreErr != nil {
+		if restoreErr := projects.RestoreProjectUpdateBackup(context.WithoutCancel(ctx), projectPath, backup); restoreErr != nil {
 			return errors.Join(WrapProjectWorkspaceError(applyErr), fmt.Errorf("rollback project workspace: %w", restoreErr))
 		}
 		return WrapProjectWorkspaceError(applyErr)

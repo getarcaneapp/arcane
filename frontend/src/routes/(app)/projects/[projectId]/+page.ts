@@ -21,7 +21,10 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 	const { queryClient, user } = await parent();
 	const envId = await resolveDetailEnvironmentId(url);
 
-	const projectLoad = await tryCatch(queryClient.query(projectDetailQuery(envId, params.projectId)));
+	const [projectLoad, { globalVariables, globalVariablesError }] = await Promise.all([
+		tryCatch(queryClient.query(projectDetailQuery(envId, params.projectId))),
+		loadGlobalVariables(queryClient, userHasPermission(user, 'variables:list'))
+	]);
 	if (projectLoad.error !== null) {
 		throwPageLoadError(projectLoad.error, 'Failed to load project');
 	}
@@ -29,27 +32,10 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 
 	void queryClient.prefetchQuery(projectWorkspaceFolderQuery(envId, params.projectId, ''));
 
-	const { globalVariables, globalVariablesError } = await loadGlobalVariables(
-		queryClient,
-		userHasPermission(user, 'variables:list')
-	);
-
-	const editorState = {
-		name: project.name || '',
-		composeContent: project.composeContent || '',
-		envContent: project.envContent || '',
-		overrideContent: project.overrideContent || '',
-		originalName: project.name || '',
-		originalComposeContent: project.composeContent || '',
-		originalEnvContent: project.envContent || '',
-		originalOverrideContent: project.overrideContent || ''
-	};
-
 	return {
 		envId,
 		projectId: params.projectId,
 		project,
-		editorState,
 		globalVariables,
 		globalVariablesError,
 		error: null as string | null

@@ -8,10 +8,12 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
 	"github.com/stretchr/testify/require"
 
+	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/types/v3"
 )
 
@@ -264,7 +266,16 @@ func TestSnapshotLayoutFromManifest(t *testing.T) {
 			name: "version 2 malformed database path", manifest: types.RecoveryManifest{FormatVersion: 2, DataPath: "/data", ProjectsPath: "/data", DatabasePath: ""}, root: "/data",
 			errorContains: "invalid database path",
 		},
-		{name: "unsupported version", manifest: types.RecoveryManifest{FormatVersion: 4}, root: "/data", errorContains: "unsupported format 4"},
+		{
+			name: "version 4 leaves projects out",
+			manifest: types.RecoveryManifest{
+				FormatVersion: 4, DataPath: "/data", DatabasePath: "arcane.db", ExcludedProjectRoots: []string{"projects", "stacks/extra"},
+			},
+			root:          "/data",
+			expected:      snapshotLayout{dataPath: "/data", projectsPath: "", databaseName: "arcane.db", excludedRoots: []string{"projects", "stacks/extra"}},
+			errorContains: "",
+		},
+		{name: "unsupported version", manifest: types.RecoveryManifest{FormatVersion: 5}, root: "/data", expected: snapshotLayout{}, errorContains: "unsupported format 5"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -323,92 +334,67 @@ func TestProjectsSnapshotPath(t *testing.T) {
 	}
 }
 
-func TestSourceMounts(t *testing.T) {
-	mounts := []container.MountPoint{
-		{Type: mount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
-		{Type: mount.TypeBind, Source: "/host/projects", Destination: "/app/data/projects", RW: true},
-		{Type: mount.TypeBind, Source: "/host/external", Destination: "/srv/projects", RW: true},
-	}
-	data, err := sourceMounts(mounts, true, "/app/data", "/data")
-	require.NoError(t, err)
-	require.Equal(t, []mount.Mount{
-		{Type: mount.TypeVolume, Source: "arcane-data", Target: "/data", ReadOnly: true},
-		{Type: mount.TypeBind, Source: "/host/projects", Target: "/data/projects", ReadOnly: true},
-	}, data)
-
-	external, err := sourceMounts(mounts, true, "/srv/projects", "/projects")
-	require.NoError(t, err)
-	require.Equal(t, []mount.Mount{{Type: mount.TypeBind, Source: "/host/external", Target: "/projects", ReadOnly: true}}, external)
-
-	_, err = sourceMounts(mounts, true, "/opt/projects", "/projects")
-	require.ErrorContains(t, err, "/opt/projects must be mounted into the Arcane container")
-
-	host, err := sourceMounts(nil, false, "/tmp/data", "/data")
-	require.NoError(t, err)
-	require.Equal(t, []mount.Mount{{Type: mount.TypeBind, Source: "/tmp/data", Target: "/data", ReadOnly: true}}, host)
-}
-
 func TestNestedDataPath(t *testing.T) {
 	tests := []struct {
 		name          string
 		expected      string
 		errorContains string
-		mounts        []container.MountPoint
+		mounts        []mobyContainer.MountPoint
 		nested        bool
 	}{
 		{
 			name: "data directory inside projects bind on the host",
-			mounts: []container.MountPoint{
-				{Type: mount.TypeBind, Source: "/volume4/docker/dsm/arcane/data", Destination: "/app/data", RW: true},
-				{Type: mount.TypeBind, Source: "/volume4/docker/dsm", Destination: "/volume4/docker/dsm", RW: true},
+			mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeBind, Source: "/volume4/docker/dsm/arcane/data", Destination: "/app/data", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/volume4/docker/dsm", Destination: "/volume4/docker/dsm", RW: true},
 			},
 			expected: "arcane/data",
 			nested:   true,
 		},
 		{
 			name: "same host directory",
-			mounts: []container.MountPoint{
-				{Type: mount.TypeBind, Source: "/host/shared", Destination: "/app/data", RW: true},
-				{Type: mount.TypeBind, Source: "/host/shared/", Destination: "/volume4/docker/dsm", RW: true},
+			mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeBind, Source: "/host/shared", Destination: "/app/data", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/host/shared/", Destination: "/volume4/docker/dsm", RW: true},
 			},
 			nested:        true,
 			errorContains: "same host directory",
 		},
 		{
 			name: "sibling with shared prefix",
-			mounts: []container.MountPoint{
-				{Type: mount.TypeBind, Source: "/host/projects-data", Destination: "/app/data", RW: true},
-				{Type: mount.TypeBind, Source: "/host/projects", Destination: "/volume4/docker/dsm", RW: true},
+			mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeBind, Source: "/host/projects-data", Destination: "/app/data", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/host/projects", Destination: "/volume4/docker/dsm", RW: true},
 			},
 		},
 		{
 			name: "unrelated binds",
-			mounts: []container.MountPoint{
-				{Type: mount.TypeBind, Source: "/host/data", Destination: "/app/data", RW: true},
-				{Type: mount.TypeBind, Source: "/host/projects", Destination: "/volume4/docker/dsm", RW: true},
+			mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeBind, Source: "/host/data", Destination: "/app/data", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/host/projects", Destination: "/volume4/docker/dsm", RW: true},
 			},
 		},
 		{
 			name: "volume data mount beside bind projects",
-			mounts: []container.MountPoint{
-				{Type: mount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
-				{Type: mount.TypeBind, Source: "/host/projects", Destination: "/volume4/docker/dsm", RW: true},
+			mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/host/projects", Destination: "/volume4/docker/dsm", RW: true},
 			},
 		},
 		{
 			name: "data subpath inside the projects volume",
-			mounts: []container.MountPoint{
-				{Type: mount.TypeVolume, Name: "shared", Destination: "/volume4/docker/dsm", RW: true},
-				{Type: mount.TypeVolume, Name: "shared", Destination: "/app/data", RW: true},
+			mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeVolume, Name: "shared", Destination: "/volume4/docker/dsm", RW: true},
+				{Type: mobyMount.TypeVolume, Name: "shared", Destination: "/app/data", RW: true},
 			},
 			nested:        true,
 			errorContains: "same host directory",
 		},
 		{
 			name: "different volumes",
-			mounts: []container.MountPoint{
-				{Type: mount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
-				{Type: mount.TypeVolume, Name: "projects", Destination: "/volume4/docker/dsm", RW: true},
+			mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
+				{Type: mobyMount.TypeVolume, Name: "projects", Destination: "/volume4/docker/dsm", RW: true},
 			},
 		},
 		{name: "host development without mounts"},
@@ -428,23 +414,23 @@ func TestNestedDataPath(t *testing.T) {
 }
 
 func TestRestoreTarget(t *testing.T) {
-	mounts := []container.MountPoint{
-		{Type: mount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
-		{Type: mount.TypeBind, Source: "/host/projects", Destination: "/app/data/projects", RW: true},
-		{Type: mount.TypeBind, Source: "/host/templates", Destination: "/app/data/templates", RW: true},
-		{Type: mount.TypeBind, Source: "/host/ro", Destination: "/mnt/ro", RW: false},
+	mounts := []mobyContainer.MountPoint{
+		{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/projects", Destination: "/app/data/projects", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/templates", Destination: "/app/data/templates", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/ro", Destination: "/mnt/ro", RW: false},
 	}
 	target, err := restoreTarget(mounts, "/app/data/custom/projects", "/restore-projects", "")
 	require.NoError(t, err)
 	require.Equal(t, "/restore-projects/custom/projects", target.Path)
-	require.Equal(t, []mount.Mount{{Type: mount.TypeVolume, Source: "arcane-data", Target: "/restore-projects"}}, target.Mounts)
+	require.Equal(t, []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: "arcane-data", Target: "/restore-projects"}}, target.Mounts)
 
 	data, err := restoreTarget(mounts, "/app/data", "/restore", "/app/data/projects")
 	require.NoError(t, err)
 	require.Equal(t, "/restore", data.Path)
-	require.Equal(t, []mount.Mount{
-		{Type: mount.TypeVolume, Source: "arcane-data", Target: "/restore"},
-		{Type: mount.TypeBind, Source: "/host/templates", Target: "/restore/templates"},
+	require.Equal(t, []mobyMount.Mount{
+		{Type: mobyMount.TypeVolume, Source: "arcane-data", Target: "/restore"},
+		{Type: mobyMount.TypeBind, Source: "/host/templates", Target: "/restore/templates"},
 	}, data.Mounts)
 
 	_, err = restoreTarget(mounts, "/mnt/ro/projects", "/restore-projects", "")
@@ -454,18 +440,18 @@ func TestRestoreTarget(t *testing.T) {
 }
 
 func TestRestoreStages(t *testing.T) {
-	mounts := []container.MountPoint{
-		{Type: mount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
-		{Type: mount.TypeBind, Source: "/host/nested", Destination: "/app/data/projects", RW: true},
-		{Type: mount.TypeBind, Source: "/host/external", Destination: "/srv/projects", RW: true},
+	mounts := []mobyContainer.MountPoint{
+		{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/nested", Destination: "/app/data/projects", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/external", Destination: "/srv/projects", RW: true},
 	}
 	repository := types.RecoveryRestoreRepository{Environment: []string{"RUSTIC_REPOSITORY=/repository"}}
-	dataVolume := mount.Mount{Type: mount.TypeVolume, Source: "arcane-data", Target: "/restore"}
-	nested := mount.Mount{Type: mount.TypeBind, Source: "/host/nested", Target: "/restore/projects"}
+	dataVolume := mobyMount.Mount{Type: mobyMount.TypeVolume, Source: "arcane-data", Target: "/restore"}
+	nested := mobyMount.Mount{Type: mobyMount.TypeBind, Source: "/host/nested", Target: "/restore/projects"}
 
 	t.Run("projects covered by data restore", func(t *testing.T) {
 		layout := snapshotLayout{dataPath: "/data", projectsPath: "/data/projects", databaseName: "arcane.db"}
-		stages, err := restoreStages(mounts, "/app/data", "/app/data/projects", repository, "snap", layout)
+		stages, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/app/data/projects"}, repository, "snap", layout)
 		require.NoError(t, err)
 		require.Equal(
 			t,
@@ -475,7 +461,7 @@ func TestRestoreStages(t *testing.T) {
 					SnapshotID: "snap",
 					SourcePath: "/data",
 					Target: types.RecoveryRestoreTarget{
-						Mounts: []mount.Mount{
+						Mounts: []mobyMount.Mount{
 							dataVolume,
 							nested,
 						},
@@ -488,18 +474,18 @@ func TestRestoreStages(t *testing.T) {
 	})
 	t.Run("external projects restore separately", func(t *testing.T) {
 		layout := snapshotLayout{dataPath: "/data", projectsPath: "/projects", databaseName: "arcane.db"}
-		stages, err := restoreStages(mounts, "/app/data", "/srv/projects", repository, "snap", layout)
+		stages, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/srv/projects"}, repository, "snap", layout)
 		require.NoError(t, err)
 		require.Len(t, stages, 2)
 		require.Equal(t, "/data", stages[0].SourcePath)
-		require.Equal(t, []mount.Mount{dataVolume, nested}, stages[0].Target.Mounts)
+		require.Equal(t, []mobyMount.Mount{dataVolume, nested}, stages[0].Target.Mounts)
 		require.Equal(t, "/projects", stages[1].SourcePath)
 		require.Equal(
 			t,
 			types.RecoveryRestoreTarget{
-				Mounts: []mount.Mount{
+				Mounts: []mobyMount.Mount{
 					{
-						Type:   mount.TypeBind,
+						Type:   mobyMount.TypeBind,
 						Source: "/host/external",
 						Target: "/restore-projects",
 					},
@@ -511,22 +497,22 @@ func TestRestoreStages(t *testing.T) {
 	})
 	t.Run("changed projects directory excludes the nested mount from the data stage", func(t *testing.T) {
 		layout := snapshotLayout{dataPath: "/", projectsPath: "/projects", databaseName: "arcane.db"}
-		stages, err := restoreStages(mounts, "/app/data", "/app/data/projects", repository, "snap", layout)
+		stages, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/app/data/projects"}, repository, "snap", layout)
 		require.NoError(t, err)
 		require.Len(t, stages, 1)
-		require.Equal(t, []mount.Mount{dataVolume, nested}, stages[0].Target.Mounts)
+		require.Equal(t, []mobyMount.Mount{dataVolume, nested}, stages[0].Target.Mounts)
 
 		external := snapshotLayout{dataPath: "/data", projectsPath: "/projects", databaseName: "arcane.db"}
-		stages, err = restoreStages(mounts, "/app/data", "/app/data/projects", repository, "snap", external)
+		stages, err = restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/app/data/projects"}, repository, "snap", external)
 		require.NoError(t, err)
 		require.Len(t, stages, 2)
-		require.Equal(t, []mount.Mount{dataVolume}, stages[0].Target.Mounts)
+		require.Equal(t, []mobyMount.Mount{dataVolume}, stages[0].Target.Mounts)
 		require.Equal(
 			t,
 			types.RecoveryRestoreTarget{
-				Mounts: []mount.Mount{
+				Mounts: []mobyMount.Mount{
 					{
-						Type:   mount.TypeBind,
+						Type:   mobyMount.TypeBind,
 						Source: "/host/nested",
 						Target: "/restore-projects",
 					},
@@ -536,16 +522,16 @@ func TestRestoreStages(t *testing.T) {
 			stages[1].Target,
 		)
 
-		stages, err = restoreStages(mounts, "/app/data", "/app/data/custom/projects", repository, "snap", external)
+		stages, err = restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/app/data/custom/projects"}, repository, "snap", external)
 		require.NoError(t, err)
 		require.Len(t, stages, 2)
-		require.Equal(t, []mount.Mount{dataVolume, nested}, stages[0].Target.Mounts)
+		require.Equal(t, []mobyMount.Mount{dataVolume, nested}, stages[0].Target.Mounts)
 		require.Equal(
 			t,
 			types.RecoveryRestoreTarget{
-				Mounts: []mount.Mount{
+				Mounts: []mobyMount.Mount{
 					{
-						Type:   mount.TypeVolume,
+						Type:   mobyMount.TypeVolume,
 						Source: "arcane-data",
 						Target: "/restore-projects",
 					},
@@ -555,35 +541,238 @@ func TestRestoreStages(t *testing.T) {
 			stages[1].Target,
 		)
 	})
-	t.Run("version 1 backup without projects restores data only", func(t *testing.T) {
+	t.Run("version 1 backup without projects is staged around the current projects folder", func(t *testing.T) {
 		layout := snapshotLayout{dataPath: "/app/data", databaseName: "arcane.db"}
-		stages, err := restoreStages(mounts, "/app/data", "/srv/projects", repository, "snap", layout)
+		stages, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/app/data/projects"}, repository, "snap", layout)
 		require.NoError(t, err)
-		require.Len(t, stages, 1)
-		require.Equal(t, "/app/data", stages[0].SourcePath)
+		require.Equal(t, []types.RecoveryRestoreStage{{
+			Swap:       &types.RecoveryRestoreSwap{Directory: "/app/data", ID: "snap", Preserve: []string{rustic.TrustBundleName, "projects"}},
+			Target:     types.RecoveryRestoreTarget{Mounts: []mobyMount.Mount{dataVolume}, Path: "/restore/.arcane-snapshot-restore-snap"},
+			SnapshotID: "snap",
+			SourcePath: "/app/data",
+			Globs:      []string{"!/" + rustic.TrustBundleName, "!/" + rustic.TrustBundleName + "/**", "!/projects", "!/projects/**"},
+			Repository: repository,
+		}}, stages)
 	})
 	t.Run("projects at data root cannot move", func(t *testing.T) {
 		layout := snapshotLayout{dataPath: "/data", projectsPath: "/data", databaseName: "arcane.db"}
-		_, err := restoreStages(mounts, "/app/data", "/srv/projects", repository, "snap", layout)
+		_, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/srv/projects"}, repository, "snap", layout)
 		require.ErrorContains(t, err, "keeps projects in Arcane's data directory")
-		stages, err := restoreStages(mounts, "/app/data", "/app/data", repository, "snap", layout)
+		stages, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/app/data"}, repository, "snap", layout)
 		require.NoError(t, err)
 		require.Len(t, stages, 1)
 	})
 	t.Run("unmounted destination fails", func(t *testing.T) {
 		layout := snapshotLayout{dataPath: "/data", projectsPath: "/projects", databaseName: "arcane.db"}
-		_, err := restoreStages(mounts, "/app/data", "/opt/projects", repository, "snap", layout)
+		_, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/opt/projects"}, repository, "snap", layout)
 		require.ErrorContains(t, err, "/opt/projects must be mounted")
 	})
 	t.Run("data directory inside projects on the host fails", func(t *testing.T) {
-		hostNested := []container.MountPoint{
-			{Type: mount.TypeBind, Source: "/volume4/docker/dsm/arcane/data", Destination: "/app/data", RW: true},
-			{Type: mount.TypeBind, Source: "/volume4/docker/dsm", Destination: "/volume4/docker/dsm", RW: true},
+		hostNested := []mobyContainer.MountPoint{
+			{Type: mobyMount.TypeBind, Source: "/volume4/docker/dsm/arcane/data", Destination: "/app/data", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/volume4/docker/dsm", Destination: "/volume4/docker/dsm", RW: true},
 		}
 		layout := snapshotLayout{dataPath: "/data", projectsPath: "/projects", databaseName: "arcane.db"}
-		_, err := restoreStages(hostNested, "/app/data", "/volume4/docker/dsm", repository, "snap", layout)
+		_, err := restoreStages(RestoreTarget{Mounts: hostNested, DataDirectory: "/app/data"}, []string{"/volume4/docker/dsm"}, repository, "snap", layout)
 		require.ErrorContains(t, err, "contains Arcane's data directory")
 	})
+}
+
+func TestStagedRestoreStages(t *testing.T) {
+	repository := types.RecoveryRestoreRepository{Environment: []string{"RUSTIC_REPOSITORY=/repository"}}
+	dataVolume := mobyMount.Mount{Type: mobyMount.TypeVolume, Source: "arcane-data", Target: "/restore"}
+	layout := snapshotLayout{dataPath: "/data", projectsPath: "", databaseName: "arcane.db", excludedRoots: []string{"old-projects"}}
+
+	t.Run("preserves project roots and restores other nested mounts on their own", func(t *testing.T) {
+		mounts := []mobyContainer.MountPoint{
+			{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/host/projects", Destination: "/app/data/projects", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/host/project-data", Destination: "/app/data/projects/demo/data", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/host/templates", Destination: "/app/data/templates", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/host/templates-sub", Destination: "/app/data/templates/sub", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/host/external", Destination: "/srv/projects", RW: true},
+		}
+		roots := []string{"/app/data/projects", "/app/data/stacks/[x]", "/srv/projects"}
+		stages, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, roots, repository, "snap", layout)
+		require.NoError(t, err)
+		require.Equal(t, []types.RecoveryRestoreStage{
+			{
+				Swap: &types.RecoveryRestoreSwap{
+					Directory: "/app/data",
+					ID:        "snap",
+					Preserve:  []string{rustic.TrustBundleName, "old-projects", "projects", "stacks/[x]", "templates"},
+				},
+				Target:     types.RecoveryRestoreTarget{Mounts: []mobyMount.Mount{dataVolume}, Path: "/restore/.arcane-snapshot-restore-snap"},
+				SnapshotID: "snap",
+				SourcePath: "/data",
+				Globs: []string{
+					"!/" + rustic.TrustBundleName, "!/" + rustic.TrustBundleName + "/**",
+					"!/old-projects", "!/old-projects/**", "!/projects", "!/projects/**",
+					`!/stacks/\[x\]`, `!/stacks/\[x\]/**`, "!/templates", "!/templates/**",
+				},
+				Repository: repository,
+			},
+			{
+				Swap: nil,
+				Target: types.RecoveryRestoreTarget{
+					Mounts: []mobyMount.Mount{
+						{Type: mobyMount.TypeBind, Source: "/host/templates", Target: "/restore"},
+						{Type: mobyMount.TypeBind, Source: "/host/templates-sub", Target: "/restore/sub"},
+					},
+					Path: "/restore",
+				},
+				SnapshotID: "snap",
+				SourcePath: "/data/templates",
+				Globs:      nil,
+				Repository: repository,
+			},
+		}, stages)
+	})
+	t.Run("nested mount that contains a project root is refused", func(t *testing.T) {
+		mounts := []mobyContainer.MountPoint{
+			{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/host/stacks", Destination: "/app/data/stacks", RW: true},
+		}
+		_, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/app/data/stacks/projects"}, repository, "snap", layout)
+		require.ErrorContains(t, err, "/app/data/stacks is a separate mount that contains the projects folder /app/data/stacks/projects")
+	})
+	t.Run("mount that shows the projects host folder is preserved without its own stage", func(t *testing.T) {
+		mounts := []mobyContainer.MountPoint{
+			{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/opt/stacks", Destination: "/opt/stacks", RW: true},
+			{Type: mobyMount.TypeBind, Source: "/opt/stacks", Destination: "/app/data/projects", RW: true},
+		}
+		stages, err := restoreStages(RestoreTarget{Mounts: mounts, DataDirectory: "/app/data"}, []string{"/opt/stacks"}, repository, "snap", layout)
+		require.NoError(t, err)
+		require.Len(t, stages, 1)
+		require.Equal(t, []string{rustic.TrustBundleName, "old-projects", "projects"}, stages[0].Swap.Preserve)
+	})
+}
+
+func TestProjectRootsInData(t *testing.T) {
+	dataVolume := mobyContainer.MountPoint{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true}
+	tests := []struct {
+		name          string
+		errorContains string
+		mounts        []mobyContainer.MountPoint
+		roots         []string
+		expected      []string
+	}{
+		{
+			name:          "main and extra roots inside the data folder",
+			errorContains: "",
+			mounts:        []mobyContainer.MountPoint{dataVolume},
+			roots:         []string{"/app/data/projects", "/app/data/stacks/extra", "/srv/projects"},
+			expected:      []string{"projects", "stacks/extra"},
+		},
+		{
+			name:          "root mounted from a host folder inside the data folder",
+			errorContains: "",
+			mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeBind, Source: "/host/arcane", Destination: "/app/data", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/host/arcane/compose", Destination: "/host/path/projects", RW: true},
+			},
+			roots:    []string{"/host/path/projects"},
+			expected: []string{"compose"},
+		},
+		{
+			name:          "mount in the data folder that shows the projects host folder",
+			errorContains: "",
+			mounts: []mobyContainer.MountPoint{
+				dataVolume,
+				{Type: mobyMount.TypeBind, Source: "/opt/stacks", Destination: "/opt/stacks", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/opt/stacks", Destination: "/app/data/projects", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/opt/stacks/traefik/certs", Destination: "/app/data/certs", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/opt/logs", Destination: "/app/data/logs", RW: true},
+			},
+			roots:    []string{"/opt/stacks"},
+			expected: []string{"certs", "projects"},
+		},
+		{
+			name:          "mount in the data folder that holds the projects host folder",
+			errorContains: "",
+			mounts: []mobyContainer.MountPoint{
+				dataVolume,
+				{Type: mobyMount.TypeBind, Source: "/opt/stacks", Destination: "/opt/stacks", RW: true},
+				{Type: mobyMount.TypeBind, Source: "/opt", Destination: "/app/data/opt", RW: true},
+			},
+			roots:    []string{"/opt/stacks"},
+			expected: []string{"opt/stacks"},
+		},
+		{
+			name:          "root at the data folder",
+			errorContains: "the projects folder /app/data is Arcane's data folder",
+			mounts:        []mobyContainer.MountPoint{dataVolume},
+			roots:         []string{"/app/data/projects", "/app/data"},
+			expected:      nil,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			relatives, err := projectRootsInData(test.mounts, "/app/data", test.roots)
+			if test.errorContains != "" {
+				require.ErrorIs(t, err, common.ErrValidation)
+				require.ErrorContains(t, err, test.errorContains)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, test.expected, relatives)
+		})
+	}
+}
+
+func TestProjectRootsInDataFollowsLinks(t *testing.T) {
+	data := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(data, "real-projects"), 0o755))
+	require.NoError(t, os.Symlink("real-projects", filepath.Join(data, "projects")))
+	require.NoError(t, os.Symlink(".", filepath.Join(data, "everything")))
+
+	relatives, err := projectRootsInData(nil, data, []string{filepath.Join(data, "projects")})
+	require.NoError(t, err)
+	require.Equal(t, []string{"projects", "real-projects"}, relatives)
+	_, err = projectRootsInData(nil, data, []string{filepath.Join(data, "everything")})
+	require.ErrorIs(t, err, common.ErrValidation)
+}
+
+func TestWithoutProjects(t *testing.T) {
+	mounts := []mobyContainer.MountPoint{
+		{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/projects", Destination: "/app/data/projects", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/project-db", Destination: "/app/data/projects/demo/db", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/templates", Destination: "/app/data/templates", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/external", Destination: "/srv/projects", RW: true},
+		{Type: mobyMount.TypeBind, Source: "/host/external", Destination: "/app/data/legacy", RW: true},
+	}
+	dataVolume := mobyMount.Mount{Type: mobyMount.TypeVolume, Source: "arcane-data", Target: "/data", ReadOnly: true}
+	templates := mobyMount.Mount{Type: mobyMount.TypeBind, Source: "/host/templates", Target: "/data/templates", ReadOnly: true}
+	layout, err := withoutProjects(backupSourceLayout{
+		dataDirectory: "/app/data",
+		databaseName:  "arcane.db",
+		mounts: []mobyMount.Mount{
+			dataVolume,
+			{Type: mobyMount.TypeBind, Source: "/host/projects", Target: "/data/projects", ReadOnly: true},
+			{Type: mobyMount.TypeBind, Source: "/host/project-db", Target: "/data/projects/demo/db", ReadOnly: true},
+			templates,
+			{Type: mobyMount.TypeBind, Source: "/host/external", Target: "/data/legacy", ReadOnly: true},
+		},
+		sources:  []string{snapshotDataPath},
+		excludes: []string{".arcane-snapshot-*"},
+	}, mounts, []string{"/app/data/projects", "/app/data/a[b]*", "/srv/projects"})
+	require.NoError(t, err)
+	require.Equal(t, backupSourceLayout{
+		dataDirectory:     "/app/data",
+		projectsDirectory: "",
+		databaseName:      "arcane.db",
+		projectsPath:      "",
+		nestedDataPath:    "",
+		mounts:            []mobyMount.Mount{dataVolume, templates},
+		sources:           []string{snapshotDataPath},
+		excludes:          []string{".arcane-snapshot-*", `a\[b\]\*`, "legacy", "projects"},
+		excludedRoots:     []string{"a[b]*", "legacy", "projects"},
+	}, layout)
+
+	_, err = withoutProjects(backupSourceLayout{dataDirectory: "/app/data"}, mounts, []string{"/app/data"})
+	require.ErrorIs(t, err, common.ErrValidation)
 }
 
 func TestSafetySnapshotContainsPath(t *testing.T) {
@@ -594,6 +783,7 @@ func TestSafetySnapshotContainsPath(t *testing.T) {
 	require.False(t, safetySnapshotContainsPath(safety, "other"))
 }
 
-func TestLegacyLayoutOmittedProjectsIsActionable(t *testing.T) {
-	require.Contains(t, errProjectsNotInBackup.Error(), "create a new system backup")
+func TestArcaneOnlyBackupRefusesProjectFiles(t *testing.T) {
+	require.ErrorIs(t, errArcaneOnlyBackup, common.ErrValidation)
+	require.EqualError(t, errArcaneOnlyBackup, "this system backup covers Arcane only; restore project files from the project's backups")
 }

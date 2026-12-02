@@ -1,8 +1,10 @@
-import { PersistedState } from 'runed';
+import type { DeployOptionsPreferences, DeployPullPolicy } from '#lib/types/user.js';
+import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
 import settingsStore from './config-store.svelte.js';
+import userStore from './user-store.svelte.js';
 
-export type DeployPullPolicy = 'missing' | 'always' | 'never';
+export type { DeployPullPolicy };
 
 export type DeployOptionsState = {
 	pullPolicy: DeployPullPolicy;
@@ -11,11 +13,6 @@ export type DeployOptionsState = {
 	recreateVolumes: boolean;
 };
 
-// recreateVolumes destroys volume data, so it is deliberately left out of the
-// persisted options: it must be opted into again after every reload rather than
-// silently carrying over to later deployments.
-type PersistedDeployOptions = Omit<DeployOptionsState, 'recreateVolumes'>;
-
 const defaultDeployOptions: DeployOptionsState = {
 	pullPolicy: 'missing',
 	forceRecreate: false,
@@ -23,84 +20,81 @@ const defaultDeployOptions: DeployOptionsState = {
 	recreateVolumes: false
 };
 
-const persistedOptions = new PersistedState<PersistedDeployOptions>('arcane-deploy-options', {
-	pullPolicy: defaultDeployOptions.pullPolicy,
-	forceRecreate: defaultDeployOptions.forceRecreate,
-	removeOrphans: defaultDeployOptions.removeOrphans
-});
-const userOverrodePullPolicy = new PersistedState<boolean>('arcane-deploy-options-user-overrode-pull-policy', false);
-
 function isDeployPullPolicy(value: unknown): value is DeployPullPolicy {
 	return value === 'missing' || value === 'always' || value === 'never';
 }
 
-const persistedCurrent = persistedOptions.current;
+// recreateVolumes destroys volume data, so it is deliberately left out of the
+// persisted options: it must be opted into again after every reload rather than
+// silently carrying over to later deployments.
+let recreateVolumes = $state(false);
 
-const state = $state<DeployOptionsState>({
-	pullPolicy: isDeployPullPolicy(persistedCurrent?.pullPolicy) ? persistedCurrent.pullPolicy : defaultDeployOptions.pullPolicy,
-	forceRecreate: persistedCurrent?.forceRecreate === true,
-	removeOrphans: persistedCurrent?.removeOrphans === true,
-	recreateVolumes: defaultDeployOptions.recreateVolumes
-});
-
-function persistState() {
-	persistedOptions.current = {
-		pullPolicy: state.pullPolicy,
-		forceRecreate: state.forceRecreate,
-		removeOrphans: state.removeOrphans
-	};
-}
+const persisted = $derived<DeployOptionsPreferences>(userStore.current?.preferences?.deployOptions ?? {});
+const storedPullPolicy = $derived<DeployPullPolicy>(
+	isDeployPullPolicy(persisted.pullPolicy) ? persisted.pullPolicy : defaultDeployOptions.pullPolicy
+);
+const forceRecreate = $derived(persisted.forceRecreate === true);
+const removeOrphans = $derived(persisted.removeOrphans === true);
+const userOverrodePullPolicy = $derived(persisted.userOverrodePullPolicy === true);
 
 const pullPolicy = $derived.by((): DeployPullPolicy => {
 	const settingsDefault = settingsStore.current?.defaultDeployPullPolicy;
-	if (userOverrodePullPolicy.current || !isDeployPullPolicy(settingsDefault)) {
-		return state.pullPolicy;
+	if (userOverrodePullPolicy || !isDeployPullPolicy(settingsDefault)) {
+		return storedPullPolicy;
 	}
 	return settingsDefault;
 });
 
+function persistOptions(patch: Partial<DeployOptionsPreferences>) {
+	void saveUserPreferences({
+		deployOptions: {
+			pullPolicy: storedPullPolicy,
+			forceRecreate,
+			removeOrphans,
+			userOverrodePullPolicy,
+			...patch
+		}
+	});
+}
+
 export const deployOptionsStore = {
 	get current(): DeployOptionsState {
 		return {
-			...state,
-			pullPolicy
+			pullPolicy,
+			forceRecreate,
+			removeOrphans,
+			recreateVolumes
 		};
 	},
 	get pullPolicy(): DeployPullPolicy {
 		return pullPolicy;
 	},
 	get forceRecreate(): boolean {
-		return state.forceRecreate;
+		return forceRecreate;
 	},
 	get removeOrphans(): boolean {
-		return state.removeOrphans;
+		return removeOrphans;
 	},
 	get recreateVolumes(): boolean {
-		return state.recreateVolumes;
+		return recreateVolumes;
 	},
 	setPullPolicy(value: DeployPullPolicy) {
 		if (!isDeployPullPolicy(value)) {
 			return;
 		}
-
-		state.pullPolicy = value;
-		userOverrodePullPolicy.current = true;
-		persistState();
+		persistOptions({ pullPolicy: value, userOverrodePullPolicy: true });
 	},
 	setForceRecreate(value: boolean) {
-		state.forceRecreate = value;
-		persistState();
+		persistOptions({ forceRecreate: value });
 	},
 	setRemoveOrphans(value: boolean) {
-		state.removeOrphans = value;
-		persistState();
+		persistOptions({ removeOrphans: value });
 	},
 	setRecreateVolumes(value: boolean) {
-		state.recreateVolumes = value;
+		recreateVolumes = value;
 	},
 	toggleForceRecreate() {
-		state.forceRecreate = !state.forceRecreate;
-		persistState();
+		persistOptions({ forceRecreate: !forceRecreate });
 	},
 	// Consuming read: each deployment spends the recreateVolumes opt-in, so a
 	// later deployment cannot silently reuse the destructive consent. Callers
@@ -108,11 +102,11 @@ export const deployOptionsStore = {
 	takeRequestOptions(): DeployOptionsState {
 		const options = {
 			pullPolicy,
-			forceRecreate: state.forceRecreate,
-			removeOrphans: state.removeOrphans,
-			recreateVolumes: state.recreateVolumes
+			forceRecreate,
+			removeOrphans,
+			recreateVolumes
 		};
-		state.recreateVolumes = false;
+		recreateVolumes = false;
 		return options;
 	}
 };

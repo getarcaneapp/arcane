@@ -15,8 +15,8 @@ import (
 
 	buildtypes "kit.getarcane.app/builds/types"
 
+	"getarcane.dev/arcane/v3/internal/imageupdate"
 	projectsync "getarcane.dev/arcane/v3/internal/project/children/sync"
-	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -28,16 +28,14 @@ type (
 	}
 
 	projectMetadataEnv struct {
-		settings    *settings.Settings
-		gitOpsSyncs map[string]GitOpsSync
-		pathMapper  func() *projects.PathMapper
-
-		composeFiles      map[string]string
-		projectsDirectory string
-		projectsRoots     []types.ProjectsDirectoryStatus
-
-		composeFilesMu sync.Mutex
-		autoInjectEnv  bool
+		projectsDirectoryErr error
+		gitOpsSyncs          map[string]GitOpsSync
+		pathMapper           func() *projects.PathMapper
+		projectsRoots        func() []types.ProjectsDirectoryStatus
+		composeFiles         map[string]string
+		projectsDirectory    string
+		composeFilesMu       sync.Mutex
+		autoInjectEnv        bool
 	}
 
 	composeNameCache struct {
@@ -133,6 +131,10 @@ func deleteProjectWithTags(tx *gorm.DB, projectID string) error {
 	}
 	if err := tx.Delete(&Project{}, "id = ?", projectID).Error; err != nil {
 		return fmt.Errorf("delete project: %w", err)
+	}
+	// After the project row: that delete waits for an update check holding the row lock, so its rows are visible here.
+	if err := tx.Where("project_id = ?", projectID).Delete(&imageupdate.ImageUpdateRecord{}).Error; err != nil {
+		return fmt.Errorf("delete project image updates: %w", err)
 	}
 	return nil
 }

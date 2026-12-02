@@ -52,6 +52,7 @@
 		SearchIcon,
 		ResetIcon,
 		GitBranchIcon,
+		BackupIcon,
 		FolderMoveIcon,
 		DownloadIcon
 	} from '#lib/icons/index.js';
@@ -97,6 +98,7 @@
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 	import {
 		buildWorkspaceMultipartUpdate,
+		isWorkspaceEntryLocked,
 		isWorkspaceFileSelectionUnder,
 		planWorkspaceFileMove,
 		workspaceFileBasename,
@@ -112,6 +114,7 @@
 	} from '#lib/utils/workspace-files.js';
 
 	import EditableName from '../components/editable-name.svelte';
+	import ProjectBackupsPanel from '../components/project-backups-panel.svelte';
 	import ProjectJobsPanel from '../components/project-jobs-panel.svelte';
 	import ProjectsLogsPanel from '../components/project-logs-panel.svelte';
 	import ProjectServicesPanel from '../components/project-services-panel.svelte';
@@ -224,12 +227,13 @@
 		overrideContent: z.string().optional().default('')
 	});
 
-	const initialFormData = untrack(() => ({
-		name: data.editorState.originalName,
-		composeContent: data.editorState.originalComposeContent,
-		envContent: data.editorState.originalEnvContent || '',
-		overrideContent: data.editorState.originalOverrideContent || ''
-	}));
+	const initialProjectDetail = queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
+	const initialFormData = {
+		name: initialProjectDetail.name ?? '',
+		composeContent: initialProjectDetail.composeContent ?? '',
+		envContent: initialProjectDetail.envContent ?? '',
+		overrideContent: initialProjectDetail.overrideContent ?? ''
+	};
 
 	const form = createForm<typeof formSchema>(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
@@ -286,13 +290,12 @@
 	const projectWorkspaceEntries = $derived.by(() =>
 		projectWorkspaceFolders.displayFiles.map((file) => {
 			const metadata = projectWorkspaceFileMetadata[file.relativePath];
-			const editable = metadata?.editable ?? file.editable;
-			return {
+			const entry = {
 				...file,
-				editable,
-				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason,
-				locked: !file.isDirectory && editable === false
+				editable: metadata?.editable ?? file.editable,
+				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason
 			};
+			return { ...entry, locked: isWorkspaceEntryLocked(entry) };
 		})
 	);
 	const projectWorkspacePaths = $derived.by(() => new Set(projectWorkspaceEntries.map((file) => file.relativePath)));
@@ -420,19 +423,19 @@
 		...overrideWorkspaceRows,
 		...envWorkspaceRows
 	]);
-	let archiveRequiresStopped = $derived(
+	let projectRunning = $derived(
 		!!project &&
-			!project.isArchived &&
 			(Number(project.runningCount) > 0 ||
 				project.status === 'running' ||
 				project.status === 'partially running' ||
 				project.status === 'deploying' ||
 				project.status === 'restarting')
 	);
+	let archiveRequiresStopped = $derived(!!project && !project.isArchived && projectRunning);
 
 	let autoScrollStackLogs = $state(true);
 
-	type ProjectTab = 'services' | 'compose' | 'backup' | 'logs';
+	type ProjectTab = 'services' | 'compose' | 'backup' | 'backups' | 'logs';
 	let selectedTab = $state<ProjectTab>('compose');
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
@@ -581,13 +584,14 @@
 				icon: GitBranchIcon
 			});
 		}
+		items.push({ value: 'backups', label: m.backups(), icon: BackupIcon });
 		return items;
 	});
 
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 
 	type ComposeUIPrefs = {
-		tab: 'services' | 'compose' | 'backup' | 'logs';
+		tab: ProjectTab;
 		composeOpen: boolean;
 		overrideOpen: boolean;
 		envOpen: boolean;
@@ -842,11 +846,13 @@
 			return false;
 		}
 
-		const formValues = form.data();
-		const validated = gitOwnsFiles ? formValues : form.validate();
-		if (!validated) return false;
+		if (!gitOwnsFiles && !form.validate()) return false;
 
-		const { composeContent, envContent, overrideContent } = validated;
+		// The form trims strings, so file contents are read from the editors verbatim.
+		// Trimmed contents never match the server copy and resubmit unchanged files.
+		const composeContent = inputs.composeContent.value;
+		const envContent = inputs.envContent.value;
+		const overrideContent = inputs.overrideContent.value;
 		let editedFields: Pick<ProjectUpdate, ProjectWritable> = {
 			name: effectiveName,
 			composeContent,
@@ -2131,7 +2137,7 @@
 	{@const includeFile = project?.includeFiles?.find((f) => f.relativePath === selectedIncludeTab)}
 	{@const workspaceEntry = projectWorkspaceEntries.find((f) => f.relativePath === selectedIncludeTab)}
 	{@const dirFile = !includeFile ? workspaceEntry : undefined}
-	{@const sourceLocked = workspaceEntry?.locked === true}
+	{@const sourceLocked = workspaceEntry?.editable === false}
 	{#if projectWorkspaceLoadErrors[selectedIncludeTab]}
 		<div class="flex h-full min-h-0 items-center justify-center rounded-lg border px-4 text-sm text-destructive">
 			{projectWorkspaceLoadErrors[selectedIncludeTab]}
@@ -2593,6 +2599,24 @@
 			{@render projectComposeTab(project)}
 
 			{@render projectBackupTab(project)}
+
+			<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
+				<ProjectBackupsPanel
+					projectId={project.id}
+					environmentId={envId}
+					running={projectRunning}
+					onRestored={async ({ files, succeeded }) => {
+						if (!files || !succeeded) {
+							await refreshProjectDetails();
+							return;
+						}
+						await refreshProjectDetails({ forceRebaseDraft: true, preserveEditableDrafts: true, clearLoadedFileCache: true });
+						await queryClient.invalidateQueries({
+							queryKey: queryKeys.projects.workspace(envId, projectId)
+						});
+					}}
+				/>
+			</Tabs.Content>
 		{/snippet}
 	</TabbedPageLayout>
 {:else}

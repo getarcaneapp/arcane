@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -106,6 +107,26 @@ func TestLoadEnvironment_DoesNotCreateMissingGlobalEnvFile(t *testing.T) {
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+func TestWithTransientValidationEnvFile_RestoresAfterContextCancel(t *testing.T) {
+	projectDir := t.TempDir()
+	envPath := filepath.Join(projectDir, EffectiveEnvFileName)
+	originalContent := "VALUE=original\n"
+	require.NoError(t, os.WriteFile(envPath, []byte(originalContent), fs.FilePerm))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	validationErr := errors.New("validation failed")
+	updatedContent := "VALUE=validation\n"
+	err := WithTransientValidationEnvFile(ctx, projectDir, &updatedContent, func() error {
+		cancel()
+		return validationErr
+	})
+	require.ErrorIs(t, err, validationErr)
+
+	restoredContent, err := os.ReadFile(envPath)
+	require.NoError(t, err)
+	assert.Equal(t, originalContent, string(restoredContent))
+}
+
 func TestWithTransientValidationEnvFile_PreservesExternalSymlink(t *testing.T) {
 	projectDir := t.TempDir()
 	targetPath := filepath.Join(t.TempDir(), "project.env")
@@ -203,7 +224,7 @@ func TestBuildEffectiveEnvContent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			effective, err := BuildEffectiveEnvContent(tt.gitContent, tt.overrideContent)
+			effective, err := BuildEffectiveEnvContent(tt.gitContent, tt.overrideContent, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, effective)
 

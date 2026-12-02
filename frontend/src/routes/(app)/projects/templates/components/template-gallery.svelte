@@ -1,11 +1,9 @@
 <script lang="ts">
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import { PersistedState } from 'runed';
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTablePagination from '#lib/components/arcane-table/arcane-table-pagination.svelte';
-	import type { CompactTablePrefs } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import { templateTypeFilters } from '#lib/components/arcane-table/data.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
@@ -21,6 +19,7 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { tablePreferencesState } from '#lib/utils/user-preferences.js';
 	import { debounced } from '#lib/utils/ws.js';
 
 	import TemplateCard from './template-card.svelte';
@@ -40,8 +39,6 @@
 	let searchValue = $state(untrack(() => requestOptions.search ?? ''));
 	let typeFilter = $state(untrack(() => (requestOptions.filters?.['type'] as string) ?? 'all'));
 
-	let prefs = $state<PersistedState<CompactTablePrefs> | null>(null);
-
 	const currentPage = $derived(templates.pagination?.currentPage ?? requestOptions.pagination?.page ?? 1);
 	const totalPages = $derived(templates.pagination?.totalPages ?? 1);
 	const totalItems = $derived(templates.pagination?.totalItems ?? 0);
@@ -51,12 +48,11 @@
 
 	const typeFilterLabel = $derived(templateTypeFilters.find((f) => f.value === typeFilter)?.label ?? m.common_all());
 
-	onMount(() => {
-		prefs = new PersistedState<CompactTablePrefs>(
-			'arcane-template-gallery',
-			{ v: [], f: [], g: '', l: pageSize },
-			{ syncTabs: false }
-		);
+	const prefs = tablePreferencesState('arcane-template-gallery', {
+		hiddenColumns: [],
+		filters: {},
+		search: '',
+		limit: untrack(() => pageSize)
 	});
 
 	function applySearch(value: string) {
@@ -66,7 +62,7 @@
 			search: search || undefined,
 			pagination: { page: 1, limit: pageSize }
 		};
-		if (prefs) prefs.current = { ...prefs.current, g: search };
+		prefs.current = { ...prefs.current, search };
 	}
 
 	const debouncedSearch = debounced(applySearch, 300);
@@ -84,7 +80,7 @@
 			filters,
 			pagination: { page: 1, limit: pageSize }
 		};
-		if (prefs) prefs.current = { ...prefs.current, f: value === 'all' ? [] : [['type', value]] };
+		prefs.current = { ...prefs.current, filters: value === 'all' ? {} : { type: value } };
 	}
 
 	function setPage(page: number) {

@@ -26,7 +26,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -47,6 +47,7 @@ type (
 const (
 	TunnelStaleTimeout       = 2 * time.Minute
 	tunnelStaleSweepInterval = time.Minute
+	errAgentTokenRequired    = "agent token required"
 )
 
 var observeAgentsOnce sync.Once
@@ -102,6 +103,9 @@ func (s *TunnelServer) GRPCServerOptions() []grpc.ServerOption {
 		ctx := ss.Context()
 		md, _ := metadata.FromIncomingContext(ctx)
 		token, _ := agentToken(md.Get)
+		if token == "" {
+			return status.Error(codes.Unauthenticated, errAgentTokenRequired)
+		}
 		envID, err := s.resolveEnvironment(ctx, token)
 		if err != nil {
 			return status.Error(codes.Unauthenticated, "invalid agent token")
@@ -170,6 +174,8 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 	}
 
 	tunnelConn := NewWebSocketTunnelConn(conn)
+	// Unauthenticated peers only get to send a small register message.
+	conn.SetReadLimit(maxWebSocketRegisterMessageSize)
 	reject := func(reason string) error {
 		if reason != "" {
 			_ = tunnelConn.Send(&TunnelMessage{Type: MessageTypeRegisterResponse, Error: reason})
@@ -193,7 +199,7 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 	token := cmp.Or(headerToken, strings.TrimSpace(registerMsg.AgentToken))
 	if token == "" {
 		slog.WarnContext(ctx, "Agent tunnel connection attempt without token")
-		return reject("agent token required")
+		return reject(errAgentTokenRequired)
 	}
 
 	envID, err := s.resolveEnvironment(ctx, token)
@@ -205,6 +211,7 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 		slog.WarnContext(ctx, "Rejected websocket agent tunnel with mismatched client certificate", "environmentId", envID, "error", identityErr)
 		return reject("client certificate does not match environment")
 	}
+	conn.SetReadLimit(maxWebSocketTunnelMessageSize)
 
 	s.manageConnectedTunnel(ctx, registerMsg, AgentTunnelConfig{
 		Conn:          tunnelConn,
@@ -263,7 +270,7 @@ func (s *TunnelServer) resolveEnvironment(ctx context.Context, token string) (st
 	}
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return "", errors.New("agent token required")
+		return "", errors.New(errAgentTokenRequired)
 	}
 	return s.resolver(ctx, token)
 }
@@ -355,7 +362,6 @@ func (s *TunnelServer) serveConnectedTunnel(ctx context.Context, tunnel *AgentTu
 		Capabilities: kit.Ternary(slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease),
 			[]string{tunnelCapabilityMuxGrant, tunnelCapabilityReadinessLease},
 			[]string{tunnelCapabilityMuxGrant}),
-		DrainPrevious: registration.DrainPrevious,
 	}); sendErr != nil {
 		slog.WarnContext(ctx, "Failed to send register response", "environmentId", envID, "error", sendErr)
 		_ = tunnel.CloseWithReason("")

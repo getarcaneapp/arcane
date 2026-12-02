@@ -11,34 +11,38 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"uuid"
 
 	composetemplate "github.com/compose-spec/compose-go/v2/template"
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/compose/v5/pkg/api"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
-	"github.com/moby/moby/client"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/opencontainers/go-digest"
 	"go.yaml.in/yaml/v4"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/updater/labels"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	ResolveProjectVolumesOptions struct {
-		Inspect func(ctx context.Context, name string) (types.Volume, bool, error)
-		InUse   map[string]bool
-		Project types.Project
+		Inspect     func(ctx context.Context, name string) (types.Volume, bool, error)
+		InUse       map[string]bool
+		BackupStore string
+		Project     types.Project
 	}
 
 	VolumeMigrationPlanConfig struct {
-		DockerClient   *client.Client
+		DockerClient   *mobyClient.Client
 		UsageCache     *docker.VolumeUsageCache
 		ComposeProject *composeTypes.Project
 		OldComposeName string
@@ -46,6 +50,8 @@ type (
 		ToolsImage     string
 	}
 )
+
+const restoreOwnerLabel = "com.getarcaneapp.arcane.restore-owner"
 
 func PlanVolumeMigration(ctx context.Context, cfg VolumeMigrationPlanConfig) (types.VolumeMigration, error) {
 	if cfg.ComposeProject == nil || len(cfg.ComposeProject.Volumes) == 0 {
@@ -80,7 +86,7 @@ func PlanVolumeMigration(ctx context.Context, cfg VolumeMigrationPlanConfig) (ty
 }
 
 func collectProjectRenameVolumeEntries(ctx context.Context,
-	dockerClient *client.Client,
+	dockerClient *mobyClient.Client,
 	localVolumes map[string]composeTypes.VolumeConfig,
 	explicitVolumeNames map[string]struct{},
 	oldComposeName,
@@ -101,7 +107,7 @@ func collectProjectRenameVolumeEntries(ctx context.Context,
 }
 
 func inspectProjectRenameVolumeEntry(ctx context.Context,
-	dockerClient *client.Client,
+	dockerClient *mobyClient.Client,
 	key string,
 	volumeConfig composeTypes.VolumeConfig,
 	explicitVolumeNames map[string]struct{},
@@ -124,7 +130,7 @@ func inspectProjectRenameVolumeEntry(ctx context.Context,
 		return types.VolumeRenameEntry{}, false, err
 	}
 
-	oldVolume, err := dockerClient.VolumeInspect(ctx, oldName, client.VolumeInspectOptions{})
+	oldVolume, err := dockerClient.VolumeInspect(ctx, oldName, mobyClient.VolumeInspectOptions{})
 	if err != nil {
 		if cerrdefs.IsNotFound(err) {
 			return types.VolumeRenameEntry{}, false, nil
@@ -172,6 +178,7 @@ func ClassifyProjectVolumes(project types.Project) []types.ProjectVolume {
 			Included:     local,
 			Missing:      false,
 			InUse:        false,
+			BackupStore:  false,
 		})
 	}
 	return classified
@@ -182,6 +189,22 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 	resolved := make([]types.ProjectVolume, 0, len(classified))
 	inspected := map[string]types.Volume{}
 	for _, volume := range classified {
+		if opts.BackupStore != "" && volume.Name == opts.BackupStore {
+			resolved = append(resolved, types.ProjectVolume{ //exhaustruct:enforce
+				Labels:       volume.Labels,
+				DockerLabels: volume.DockerLabels,
+				Key:          volume.Key,
+				Name:         volume.Name,
+				Kind:         volume.Kind,
+				Driver:       volume.Driver,
+				Archive:      volume.Archive,
+				Included:     false,
+				Missing:      false,
+				InUse:        false,
+				BackupStore:  true,
+			})
+			continue
+		}
 		if !volume.Included {
 			resolved = append(resolved, volume)
 			continue
@@ -207,23 +230,24 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 			Included:     included,
 			Missing:      !exists,
 			InUse:        included && opts.InUse[volume.Name],
+			BackupStore:  false,
 		})
 	}
 	return resolved, inspected, nil
 }
 
-func ProjectContainerUse(composeName string, containers []container.Summary) ([]container.Summary, map[string]bool) {
-	var active []container.Summary
+func ProjectContainerUse(composeName string, containers []mobyContainer.Summary) ([]mobyContainer.Summary, map[string]bool) {
+	var active []mobyContainer.Summary
 	inUse := map[string]bool{}
 	for _, c := range containers {
 		if composeName != "" && docker.ComposeProjectLabel(c.Labels) == composeName && !labels.IsArcaneContainer(c.Labels) {
-			if c.State == container.StateRunning || c.State == container.StateRestarting {
+			if c.State == mobyContainer.StateRunning || c.State == mobyContainer.StateRestarting {
 				active = append(active, c)
 			}
 			continue
 		}
 		for _, m := range c.Mounts {
-			if m.Type == mount.TypeVolume {
+			if m.Type == mobyMount.TypeVolume {
 				inUse[m.Name] = true
 			}
 		}
@@ -231,15 +255,56 @@ func ProjectContainerUse(composeName string, containers []container.Summary) ([]
 	return active, inUse
 }
 
+func NewComposeVolumeTarget(composeName string, volume types.ProjectVolume, recordedLabels map[string]string) types.ComposeVolumeTarget {
+	external := volume.Kind == types.ProjectVolumeExternal
+	return types.ComposeVolumeTarget{ //exhaustruct:enforce
+		Labels:   kit.Ternary(external, recordedLabels, volume.Labels),
+		Project:  composeName,
+		Key:      volume.Key,
+		Driver:   volume.Driver,
+		External: external,
+	}
+}
+
 // ComposeVolumeTargetCreateOptions creates a restore target as Compose would, or as its own volume when it is external.
-func ComposeVolumeTargetCreateOptions(name string, target types.ComposeVolumeTarget) (client.VolumeCreateOptions, error) {
+func ComposeVolumeTargetCreateOptions(name string, target types.ComposeVolumeTarget) (mobyClient.VolumeCreateOptions, error) {
 	if target.External {
-		return client.VolumeCreateOptions{Name: name, Driver: target.Driver, Labels: target.Labels}, nil
+		return mobyClient.VolumeCreateOptions{Name: name, Driver: target.Driver, Labels: target.Labels}, nil
 	}
 	return ComposeVolumeCreateOptions(ComposeVolumeConfig(composeTypes.VolumeConfig{
 		Driver: target.Driver,
 		Labels: target.Labels,
 	}, target.Key, name, target.Project), nil)
+}
+
+func CreateNewVolume(ctx context.Context, dockerClient *mobyClient.Client, options mobyClient.VolumeCreateOptions) error {
+	_, err := dockerClient.VolumeInspect(ctx, options.Name, mobyClient.VolumeInspectOptions{})
+	if err == nil {
+		return common.Classify(common.ErrConflict, fmt.Errorf("volume %s already exists", options.Name))
+	}
+	if !cerrdefs.IsNotFound(err) {
+		return fmt.Errorf("inspect volume %s: %w", options.Name, err)
+	}
+	owner := uuid.New().String()
+	owned := maps.Clone(options.Labels)
+	if owned == nil {
+		owned = map[string]string{}
+	}
+	owned[restoreOwnerLabel] = owner
+	created, err := dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{ //exhaustruct:enforce
+		Name:              options.Name,
+		Driver:            options.Driver,
+		DriverOpts:        options.DriverOpts,
+		Labels:            owned,
+		ClusterVolumeSpec: options.ClusterVolumeSpec,
+	})
+	if err != nil {
+		return fmt.Errorf("create volume %s: %w", options.Name, err)
+	}
+	if created.Volume.Labels[restoreOwnerLabel] != owner {
+		return common.Classify(common.ErrConflict, fmt.Errorf("volume %s was created by another restore at the same time", options.Name))
+	}
+	return nil
 }
 
 func ComposeVolumeConfig(volumeConfig composeTypes.VolumeConfig, key, newName, newComposeName string) composeTypes.VolumeConfig {
@@ -253,7 +318,7 @@ func ComposeVolumeConfig(volumeConfig composeTypes.VolumeConfig, key, newName, n
 	return newConfig
 }
 
-func ComposeVolumeCreateOptions(config composeTypes.VolumeConfig, oldLabels map[string]string) (client.VolumeCreateOptions, error) {
+func ComposeVolumeCreateOptions(config composeTypes.VolumeConfig, oldLabels map[string]string) (mobyClient.VolumeCreateOptions, error) {
 	volumeLabels := map[string]string{}
 	maps.Copy(volumeLabels, oldLabels)
 	maps.Copy(volumeLabels, config.Labels)
@@ -266,10 +331,10 @@ func ComposeVolumeCreateOptions(config composeTypes.VolumeConfig, oldLabels map[
 		Labels:     config.Labels,
 	}, json.Deterministic(true), json.OmitZeroStructFields(true), jsontext.EscapeForHTML(true))
 	if err != nil {
-		return client.VolumeCreateOptions{}, fmt.Errorf("hash target volume %s: %w", config.Name, err)
+		return mobyClient.VolumeCreateOptions{}, fmt.Errorf("hash target volume %s: %w", config.Name, err)
 	}
 	volumeLabels[api.ConfigHashLabel] = digest.SHA256.FromBytes(raw).Encoded()
-	return client.VolumeCreateOptions{Name: config.Name, Driver: config.Driver, DriverOpts: config.DriverOpts, Labels: volumeLabels}, nil
+	return mobyClient.VolumeCreateOptions{Name: config.Name, Driver: config.Driver, DriverOpts: config.DriverOpts, Labels: volumeLabels}, nil
 }
 
 func composeVolumeKeysWithExplicitName(ctx context.Context, composeFiles []string) (map[string]struct{}, error) {

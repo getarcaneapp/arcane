@@ -11,14 +11,13 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
-	"github.com/moby/moby/api/types/container"
+	mobyContainer "github.com/moby/moby/api/types/container"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/updater/labels"
@@ -27,7 +26,6 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -36,29 +34,33 @@ import (
 )
 
 type (
+	IncludeFilesOptions struct {
+		ComposeFile       string
+		ProjectsDirectory string
+		AutoInjectEnv     bool
+	}
+
 	Service struct {
-		db              *database.DB
-		dockerService   *dockerInternal.DockerClientService
-		imageService    *image.ImageService
-		settingsService *settings.SettingsService
+		db            *database.DB
+		dockerService *dockerInternal.DockerClientService
+		imageService  *image.ImageService
 	}
 )
 
-func New(db *database.DB, dockerService *dockerInternal.DockerClientService, imageService *image.ImageService, settingsService *settings.SettingsService) *Service {
+func New(db *database.DB, dockerService *dockerInternal.DockerClientService, imageService *image.ImageService) *Service {
 	return &Service{
-		db:              db,
-		dockerService:   dockerService,
-		imageService:    imageService,
-		settingsService: settingsService,
+		db:            db,
+		dockerService: dockerService,
+		imageService:  imageService,
 	}
 }
 
-func (s *Service) ComposeContainers(ctx context.Context) ([]container.Summary, error) {
+func (s *Service) ComposeContainers(ctx context.Context) ([]mobyContainer.Summary, error) {
 	containers, err := s.dockerService.ListContainers(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	composeContainers := make([]container.Summary, 0, len(containers))
+	composeContainers := make([]mobyContainer.Summary, 0, len(containers))
 	for _, c := range containers {
 		if _, compose := c.Labels[api.ProjectLabel]; compose {
 			composeContainers = append(composeContainers, c)
@@ -67,7 +69,7 @@ func (s *Service) ComposeContainers(ctx context.Context) ([]container.Summary, e
 	return composeContainers, nil
 }
 
-func RuntimeProjectName(fallback string, runtimeContainers []container.Summary) string {
+func RuntimeProjectName(fallback string, runtimeContainers []mobyContainer.Summary) string {
 	if len(runtimeContainers) == 0 {
 		return fallback
 	}
@@ -77,14 +79,18 @@ func RuntimeProjectName(fallback string, runtimeContainers []container.Summary) 
 func (s *Service) ComposeServices(
 	ctx context.Context,
 	composeProject *composeTypes.Project,
-	runtimeContainers []container.Summary,
+	runtimeContainers []mobyContainer.Summary,
 	meta projects.ArcaneComposeMetadata,
 	catalog string,
 ) ([]types.ProjectRuntimeService, error) {
+	dockerHost, err := s.dockerService.DockerHost()
+	if err != nil {
+		return nil, err
+	}
 	runtimeName := RuntimeProjectName(composeProject.Name, runtimeContainers)
 	containers, err := projects.ComposePs(ctx, types.ComposePsOptions{
 		Project:    &composeTypes.Project{Name: runtimeName},
-		DockerHost: s.dockerService.DockerHost(),
+		DockerHost: dockerHost,
 		All:        true,
 	})
 	if err != nil {
@@ -159,19 +165,17 @@ func (s *Service) ComposeServices(
 	return services, nil
 }
 
-func (s *Service) IncludeFiles(ctx context.Context, composeFile string) []types.ProjectIncludeFile {
-	if strings.TrimSpace(composeFile) == "" {
+func IncludeFiles(ctx context.Context, opts IncludeFilesOptions) []types.ProjectIncludeFile {
+	if strings.TrimSpace(opts.ComposeFile) == "" {
 		return nil
 	}
 
 	// Loaded so include paths with ${VAR} references are expanded.
-	cfg := s.settingsService.GetSettingsConfig()
-	projectsDirectory, _ := projects.GetProjectsDirectory(ctx, strings.TrimSpace(cfg.ProjectsDirectory.Value))
-	envMap, _, _ := projects.NewEnvLoader(projectsDirectory, filepath.Dir(composeFile), kit.ParseOrDefault(cfg.AutoInjectEnv.Value, false, strconv.ParseBool)).LoadEnvironment(ctx)
+	envMap, _, _ := projects.NewEnvLoader(opts.ProjectsDirectory, filepath.Dir(opts.ComposeFile), opts.AutoInjectEnv).LoadEnvironment(ctx)
 
-	includes, parseErr := projects.ParseIncludes(ctx, composeFile, envMap, false)
+	includes, parseErr := projects.ParseIncludes(ctx, opts.ComposeFile, envMap, false)
 	if parseErr != nil {
-		slog.WarnContext(ctx, "Failed to parse includes", "error", parseErr, "path", composeFile)
+		slog.WarnContext(ctx, "Failed to parse includes", "error", parseErr, "path", opts.ComposeFile)
 		return nil
 	}
 	var includeFiles []types.ProjectIncludeFile
@@ -185,10 +189,10 @@ func (s *Service) IncludeFiles(ctx context.Context, composeFile string) []types.
 }
 
 func (s *Service) ContainerUpdateInfo(ctx context.Context, services []types.ProjectRuntimeService) map[string]*types.ImageUpdateInfo {
-	var containers []container.Summary
+	var containers []mobyContainer.Summary
 	for _, service := range services {
 		if service.ContainerID != "" {
-			containers = append(containers, container.Summary{
+			containers = append(containers, mobyContainer.Summary{
 				ID:      service.ContainerID,
 				Image:   service.Image,
 				ImageID: service.ImageID,
@@ -340,7 +344,7 @@ func (s *Service) ConfiguredRuntimeServices(ctx context.Context, services []type
 	}
 	resolved := slices.Clone(services)
 	for i := range resolved {
-		resolved[i].Image = imageref.ConfiguredImage(ctx, cli, container.Summary{
+		resolved[i].Image = imageref.ConfiguredImage(ctx, cli, mobyContainer.Summary{
 			ID:    resolved[i].ContainerID,
 			Image: resolved[i].Image,
 		})

@@ -12,37 +12,34 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v5"
-	mobyswarm "github.com/moby/moby/api/types/swarm"
-	"github.com/moby/moby/client"
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/subosito/gotenv"
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	"getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/di"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/internal/system"
-	"getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/internal/variable"
 	"getarcane.dev/arcane/v3/internal/volume"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
@@ -73,11 +70,8 @@ type (
 		Project     *project.ProjectService
 		Container   *container.ContainerService
 		Image       *image.ImageService
-		Role        *role.RoleService
-		User        *user.UserService
-		ApiKey      *apikey.ApiKeyService
 		KV          *kv.KVService
-		Docker      *docker.DockerClientService
+		Docker      *dockerInternal.DockerClientService
 	}
 )
 
@@ -103,7 +97,7 @@ func Bootstrap(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load settings environment: %w", err)
 	}
-	if err = startup.ApplyRequestedRuntimeIdentity(ctx, &startup.RuntimeIdentityConfig{
+	runtimeIdentityCfg := &startup.RuntimeIdentityConfig{
 		PUID:              cfg.PUID,
 		PGID:              cfg.PGID,
 		DockerHost:        startup.ResolveDockerHost(settingsEnv.ValueOrDefault("dockerHost"), os.Stat),
@@ -111,11 +105,18 @@ func Bootstrap(ctx context.Context) error {
 		DatabaseURL:       cfg.DatabaseURL,
 		ProjectsDirectory: settingsEnv.ValueOrDefault("projectsDirectory"),
 		InContainer:       cfg.InContainer,
-	}); err != nil {
+	}
+	if err = startup.ApplyRequestedRuntimeIdentity(ctx, runtimeIdentityCfg); err != nil {
 		return fmt.Errorf("apply runtime identity: %w", err)
+	}
+	cfg.DockerConfig = runtimeIdentityCfg.DockerConfig
+	settingsEnv, err = settings.LoadEnv()
+	if err != nil {
+		return fmt.Errorf("reload settings environment: %w", err)
 	}
 
 	SetupSlogLogger(cfg, nil)
+	defer FlushLogs()
 	database.SetGormLogger(BuildGormLogger(cfg))
 	slog.InfoContext(ctx, "Arcane is starting...", "version", config.Version)
 	startup.ApplyMemoryLimit(ctx)
@@ -229,7 +230,7 @@ func applicationOptions(
 		di.ActorOptions,
 		di.ServiceOptions,
 		di.JobOptions,
-		serverOptions,
+		serverOptions(cfg.AgentEnabled),
 		fx.Invoke(
 			func(lc fx.Lifecycle) {
 				lc.Append(fx.Hook{
@@ -240,9 +241,12 @@ func applicationOptions(
 				})
 			},
 			initializeStartupState,
+		),
+		managerOptions(cfg.AgentEnabled),
+		fx.Invoke(
 			startJobScheduler,
 			registerJobs,
-			func(lc fx.Lifecycle, router *echo.Echo, dockerService *docker.DockerClientService, settingsService *settings.SettingsService, systemService *system.SystemService, _ *http.Server) {
+			func(lc fx.Lifecycle, router *echo.Echo, dockerService *dockerInternal.DockerClientService, settingsService *settings.SettingsService, systemService *system.SystemService, _ *http.Server) {
 				if !cfg.AgentEnabled {
 					return
 				}
@@ -258,8 +262,7 @@ func applicationOptions(
 							ReadinessProbe: systemService.PingDocker,
 						}).Start(appCtx)
 						if err != nil {
-							slog.ErrorContext(appCtx, "Failed to start agent tunnel client", "error", err)
-							return nil
+							return fmt.Errorf("failed to start agent tunnel client: %w", err)
 						}
 						stop = tunnelStop
 						slog.InfoContext(appCtx, "Agent tunnel client started", "managerUrl", cfg.ManagerApiUrl)
@@ -282,14 +285,18 @@ func applicationOptions(
 					return nil
 				}})
 			},
-			func(lc fx.Lifecycle, dockerService *docker.DockerClientService, swarmService *swarm.SwarmService, _ *http.Server) {
+			func(lc fx.Lifecycle, dockerService *dockerInternal.DockerClientService, swarmService *swarm.SwarmService, _ *http.Server) {
+				if !dockerService.LocalDockerEnabled() {
+					slog.InfoContext(appCtx, "Local Docker is disabled; skipping the Docker connection test and swarm sync")
+					return
+				}
 				lc.Append(fx.Hook{OnStart: func(context.Context) error {
 					go func() {
 						dockerCtx, cancelDocker := context.WithTimeout(appCtx, startupTaskTimeout)
 						defer cancelDocker()
 						startup.TestDockerConnection(dockerCtx, func(ctx context.Context) error {
-							_, err := dockerService.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (struct{}, error) {
-								version, err := dockerClient.ServerVersion(ctx, client.ServerVersionOptions{})
+							_, err := dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (struct{}, error) {
+								version, err := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
 								if err != nil {
 									return struct{}{}, err
 								}
@@ -301,7 +308,7 @@ func applicationOptions(
 							return err
 						})
 						startup.WarnDeprecatedImage(dockerCtx, func(ctx context.Context) (string, error) {
-							return dockerService.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (string, error) {
+							return dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 								self, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
 								if err != nil {
 									return "", err
@@ -316,7 +323,10 @@ func applicationOptions(
 					return nil
 				}})
 			},
-			func(lc fx.Lifecycle, projectService *project.ProjectService, _ *http.Server) {
+			func(lc fx.Lifecycle, projectService *project.ProjectService, dockerService *dockerInternal.DockerClientService, _ *http.Server) {
+				if !dockerService.LocalDockerEnabled() {
+					return
+				}
 				var stop func(context.Context) error
 				lc.Append(fx.Hook{
 					OnStart: func(context.Context) error {
@@ -358,9 +368,11 @@ func initializeStartupState(p initializeStartupStateParams) error {
 		p.Event.PublishChange(environmentID, "activity")
 	})
 
-	helperCtx, cancelHelpers := context.WithTimeout(p.AppCtx, startupTaskTimeout)
-	startup.CleanupOrphanedVolumeHelpers(helperCtx, p.Volume.CleanupOrphanedVolumeHelpers)
-	cancelHelpers()
+	if p.Docker.LocalDockerEnabled() {
+		helperCtx, cancelHelpers := context.WithTimeout(p.AppCtx, startupTaskTimeout)
+		startup.CleanupOrphanedVolumeHelpers(helperCtx, p.Volume.CleanupOrphanedVolumeHelpers)
+		cancelHelpers()
+	}
 
 	for _, task := range []struct {
 		run  func(context.Context) error
@@ -379,6 +391,7 @@ func initializeStartupState(p initializeStartupStateParams) error {
 		{name: "recover interrupted project renames", run: p.Project.RecoverProjectRenameJournals},
 		{name: "recover interrupted container redeploys", run: p.Container.RecoverInterruptedRedeploys},
 		{name: "recover stuck project statuses", run: p.Project.RecoverStuckProjectStatuses},
+		{name: "remove interrupted project restore directories", run: p.Project.RemoveRestoreScratchDirectories},
 		{name: "fail interrupted image patches", run: p.Image.RecoverInterruptedPatches},
 	} {
 		taskCtx, cancelTask := context.WithTimeout(p.AppCtx, startupTaskTimeout)
@@ -388,65 +401,23 @@ func initializeStartupState(p initializeStartupStateParams) error {
 		cancelTask()
 	}
 
-	if !p.Config.AgentEnabled {
-		if err := p.Environment.ReconcileAgentStatusesOnStartup(p.AppCtx); err != nil {
-			slog.WarnContext(p.AppCtx, "Failed to reconcile agent environment statuses on startup", "error", err)
-		}
-	}
-
-	startup.InitializeNonAgentFeatures(p.AppCtx, p.Config.AgentEnabled,
-		p.Role.EnsureBuiltInRoles,
-		func(ctx context.Context) error {
-			if err := p.Role.BackfillLegacyRoleAssignments(ctx); err != nil {
-				slog.WarnContext(ctx, "Failed to backfill legacy role assignments before admin bootstrap", "error", err)
-			}
-			if p.Config.DefaultAdminDisabled {
-				return nil
-			}
-			return p.User.CreateDefaultAdmin(ctx, user.DefaultAdminOptions{
-				Username:       p.Config.DefaultAdminUsername,
-				Password:       p.Config.DefaultAdminPassword,
-				PasswordPolicy: p.Settings.GetSettingsConfig().PasswordPolicy(),
-				DataDirectory:  "data",
-			})
-		},
-		func(ctx context.Context) error {
-			return p.ApiKey.ReconcileDefaultAdminAPIKey(ctx, p.Config.DefaultAdminUsername, p.Config.AdminStaticAPIKey)
-		},
-		func(ctx context.Context) error {
-			startup.InitializeAutoLogin(ctx, p.Config.AutoLoginUsername)
-			return nil
-		},
-	)
 	startup.CleanupUnknownSettings(p.AppCtx, p.Settings)
-
-	if !p.Config.AgentEnabled {
-		if err := p.ApiKey.BackfillApiKeyPermissions(p.AppCtx); err != nil {
-			slog.WarnContext(p.AppCtx, "Failed to backfill API key permissions", "error", err)
-		}
-		if err := p.Role.ReconcileEnvOidcMappings(p.AppCtx, p.Config.OidcRoleMappings); err != nil {
-			slog.ErrorContext(p.AppCtx, "Failed to reconcile ARCANE_OIDC_ROLE_MAPPINGS", "error", err)
-		}
-		if err := p.Role.AssertGlobalAdminExists(p.AppCtx, p.DB.WithContext(p.AppCtx)); err != nil {
-			slog.ErrorContext(p.AppCtx, "RBAC global admin guard failed", "error", err)
-		}
-	}
 
 	if p.Config.AgentEnabled {
 		if config.DirectAgentRequested(os.Getenv) {
 			slog.WarnContext(p.AppCtx, "ARCANE_AGENT_MODE is ignored", "guidance", config.ErrDirectAgentRemoved.Error())
 		}
 		describeHost := func(ctx context.Context) (types.AgentEnrollRequest, error) {
-			result, err := p.Docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.SystemInfoResult, error) {
-				return dockerClient.Info(ctx, client.InfoOptions{})
+			result, err := p.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+				return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 			})
 			if err != nil {
 				return types.AgentEnrollRequest{}, fmt.Errorf("failed to read Docker info: %w", err)
 			}
 			return types.AgentEnrollRequest{
 				Hostname:       result.Info.Name,
-				SwarmNodeID:    kit.Ternary(result.Info.Swarm.LocalNodeState == mobyswarm.LocalNodeStateActive, result.Info.Swarm.NodeID, ""),
-				SwarmClusterID: kit.Ternary(result.Info.Swarm.LocalNodeState == mobyswarm.LocalNodeStateActive, kit.FromPtr(result.Info.Swarm.Cluster).ID, ""),
+				SwarmNodeID:    kit.Ternary(result.Info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateActive, result.Info.Swarm.NodeID, ""),
+				SwarmClusterID: kit.Ternary(result.Info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateActive, kit.FromPtr(result.Info.Swarm.Cluster).ID, ""),
 			}, nil
 		}
 		agentToken, err := startup.EnrollAgent(p.AppCtx, startup.EnrollAgentOptions{

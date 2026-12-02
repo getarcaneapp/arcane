@@ -125,14 +125,17 @@ func (s *TunnelServer) serveMuxTunnel(ctx context.Context, tunnel *AgentTunnel, 
 	for {
 		select {
 		case <-ctx.Done():
+			_ = tunnel.CloseWithReason("connection to agent lost")
 			return nil
 		case <-session.CloseChan():
+			_ = tunnel.CloseWithReason("connection to agent lost")
 			return nil
 		case <-tunnel.done:
 			return nil
 		case <-ticker.C:
 			rtt, pingErr := keepaliveMuxSession(ctx, session, rw)
 			if pingErr != nil && ctx.Err() != nil {
+				_ = tunnel.CloseWithReason("connection to agent lost")
 				return nil
 			}
 			if pingErr != nil {

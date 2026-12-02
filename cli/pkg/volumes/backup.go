@@ -15,7 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/client"
@@ -183,7 +183,7 @@ func newBackupsPolicyUpdateCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&opts.policyEnabled, "enabled", false, "Enable or disable the policy")
 	cmd.Flags().StringVar(&opts.policySchedule, "schedule", "", "Backup schedule (cron expression)")
-	cmd.Flags().IntVar(&opts.policyRetention, "retention", 0, "Number of backups to retain")
+	cmd.Flags().IntVar(&opts.policyRetention, "retention", 7, "Number of backups to retain")
 	cmd.Flags().BoolVar(&opts.policyStopContainers, "stop-containers", false, "Stop containers using the volume during backup")
 	cmd.Flags().BoolVar(&opts.policyLocal, "local", false, "Store backups locally")
 	cmd.Flags().BoolVar(&opts.policyS3, "s3", false, "Store backups in S3")
@@ -337,7 +337,12 @@ and restored instead (no backup ID).`,
 			}
 			if opts.restoreArchiveFile != "" {
 				c.SetTimeout(30 * time.Minute)
-				sessionID, uploadErr := cmdutil.UploadFileInChunks(cmd.Context(), c, types.UploadKindVolumeBackup, opts.restoreArchiveFile, !cmdutil.JSONOutputEnabled(cmd))
+				sessionID, uploadErr := cmdutil.UploadFileInChunks(cmd.Context(), c, cmdutil.UploadOptions{
+					Kind:         types.UploadKindVolumeBackup,
+					FilePath:     opts.restoreArchiveFile,
+					Target:       resolved.Name,
+					ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
+				})
 				if uploadErr != nil {
 					return uploadErr
 				}
@@ -692,7 +697,10 @@ func volumeBackupPolicies(cmd *cobra.Command, c *client.Client, name string, opt
 				return payload, errors.New("--schedule is required when creating a new backup policy")
 			}
 			// New policies default to local storage unless --local was set explicitly.
-			payload.Policies = append(payload.Policies, types.UpdateBackupPolicy{LocalEnabled: !cmd.Flags().Changed("local") || opts.policyLocal})
+			payload.Policies = append(payload.Policies, types.UpdateBackupPolicy{
+				RetentionCount: opts.policyRetention,
+				LocalEnabled:   !cmd.Flags().Changed("local") || opts.policyLocal,
+			})
 			targetIndex = len(payload.Policies) - 1
 		}
 

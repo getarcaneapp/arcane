@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 )
 
 const (
@@ -19,6 +19,8 @@ const (
 	DefaultProxyRequest    = 60 * time.Second
 	DefaultAgentProxy      = 5 * time.Minute
 	DefaultBuildTimeout    = 30 * time.Minute
+	DefaultProjectTransfer = 30 * time.Minute
+	DefaultGitSync         = 5 * time.Minute
 	DefaultDeployWait      = 10 * time.Minute
 	DefaultJobRun          = 30 * time.Minute
 	DefaultImageUpdateScan = 15 * time.Minute

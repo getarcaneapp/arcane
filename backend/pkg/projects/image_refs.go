@@ -11,10 +11,10 @@ import (
 	"github.com/containerd/platforms"
 	"github.com/distribution/reference"
 	composeapi "github.com/docker/compose/v5/pkg/api"
-	"github.com/moby/moby/api/types/image"
-	"github.com/moby/moby/client"
+	mobyImage "github.com/moby/moby/api/types/image"
+	mobyClient "github.com/moby/moby/client"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 )
 
 func ParseImageRefsJSON(raw string) []string {
@@ -103,11 +103,24 @@ func canonicalImageRef(imageRef string) string {
 }
 
 func PullableImageRefs(project *composeTypes.Project) []string {
+	return pullableImageRefs(project, false)
+}
+
+// DefaultRedeployPullImageRefs returns pullable image references for services
+// and jobs that do not declare an explicit pull_policy in Compose.
+func DefaultRedeployPullImageRefs(project *composeTypes.Project) []string {
+	return pullableImageRefs(project, true)
+}
+
+func pullableImageRefs(project *composeTypes.Project, unsetPullPolicyOnly bool) []string {
 	if project == nil {
 		return nil
 	}
 	return uniqueImageRefs(len(project.Services), func(yield func(string)) {
 		for _, service := range project.Services {
+			if unsetPullPolicyOnly && NormalizePullPolicy(service.PullPolicy) != "" {
+				continue
+			}
 			if service.Build == nil {
 				yield(service.Image)
 			}
@@ -121,6 +134,9 @@ func PullableImageRefs(project *composeTypes.Project) []string {
 			}
 		}
 		for _, job := range project.Jobs {
+			if unsetPullPolicyOnly && NormalizePullPolicy(job.PullPolicy) != "" {
+				continue
+			}
 			if job.Build == nil {
 				yield(job.Image)
 			}
@@ -144,11 +160,11 @@ func RefreshComposeImageLabel(labels map[string]string, imageDigest string) {
 	}
 }
 
-func ComposeImageDigest(inspect client.ImageInspectResult) string {
+func ComposeImageDigest(inspect mobyClient.ImageInspectResult) string {
 	matcher := platforms.Default()
-	var available []image.ManifestSummary
+	var available []mobyImage.ManifestSummary
 	for _, m := range inspect.Manifests {
-		if m.Kind == image.ManifestKindImage && m.Available {
+		if m.Kind == mobyImage.ManifestKindImage && m.Available {
 			available = append(available, m)
 		}
 	}

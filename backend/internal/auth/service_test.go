@@ -14,20 +14,19 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
-
-	"kit.getarcane.app/docker/streams/bus"
 
 	"getarcane.dev/arcane/v3/buildables"
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/ldap"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
@@ -55,6 +54,8 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 		&environment.Environment{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&apikey.ApiKey{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},
@@ -85,9 +86,9 @@ func newBootstrapTestVersionService(t *testing.T, db *database.DB) *version.Vers
 	require.NoError(t, versionSettings.SetBoolSetting(t.Context(), "updateCheckEnabled", false))
 	server := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
-	dockerClient, err := client.New(
-		client.WithHost(server.URL),
-		client.WithAPIVersion("1.41"),
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -96,7 +97,7 @@ func newBootstrapTestVersionService(t *testing.T, db *database.DB) *version.Vers
 	return version.NewVersionService(version.VersionServiceParams{
 		AppVersion:      "1.2.3",
 		Revision:        "revision",
-		DockerService:   docker.NewDockerClientService(t.Context(), nil, versionSettings, bus.Config{}).WithClient(dockerClient),
+		DockerService:   dockerInternal.NewDockerClientService(t.Context(), nil, versionSettings, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient),
 		SettingsService: versionSettings,
 	})
 }
@@ -886,6 +887,7 @@ func TestFindOrCreateOidcUser_MergeEnabled_EmailNotVerified_NoExistingUser_Creat
 	authSvc := newTestAuthService()
 	authSvc.userService = userSvc
 	authSvc.settingsService = settingsSvc
+	authSvc.db = db
 	authSvc.roleService = role.NewRoleService(db)
 
 	existing := &user.User{ID: "existing-canonical-identity", Username: "José", Email: new("néw@example.com")}
@@ -959,6 +961,7 @@ func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {
 			authSvc := newTestAuthService()
 			authSvc.userService = userSvc
 			authSvc.settingsService = settingsSvc
+			authSvc.db = db
 			authSvc.roleService = role.NewRoleService(db)
 
 			userInfo := types.OidcUserInfo{
@@ -1115,7 +1118,7 @@ func TestGetSessionBootstrap(t *testing.T) {
 			}).Error)
 			s := &AuthService{
 				userService:       userSvc,
-				environmentLister: environment.NewLister(db, agent.NewTunnelRegistry()),
+				environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}),
 				versionService:    newBootstrapTestVersionService(t, db),
 			}
 
@@ -1141,7 +1144,7 @@ func TestGetSessionBootstrap(t *testing.T) {
 				RoleService:          role.NewRoleService(db),
 				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
 			}),
-			environmentLister: environment.NewLister(db, agent.NewTunnelRegistry()),
+			environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}),
 			versionService:    newBootstrapTestVersionService(t, db),
 		}
 
@@ -1259,6 +1262,31 @@ func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
 			require.Equal(t, tc.wantID, got.ID)
 		})
 	}
+}
+
+func TestCheckSessionActive(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	s := &AuthService{
+		userService: user.NewUserService(user.UserServiceParams{
+			DB:                   db,
+			RoleService:          role.NewRoleService(db),
+			RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+		}),
+		sessionService: session.NewSessionService(db),
+		tokens:         NewTokenCache(),
+	}
+	require.NoError(t, db.Create(&user.User{ID: "u-live", Username: "live"}).Error)
+	exp := time.Now().Add(5 * time.Minute)
+	revoked, _ := createTestSession(t, db, "u-live", exp)
+	kept, _ := createTestSession(t, db, "u-live", exp)
+
+	require.NoError(t, s.CheckSessionActive(t.Context(), "u-live", revoked.ID))
+	require.NoError(t, s.RevokeSession(t.Context(), revoked.ID))
+	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", revoked.ID), common.ErrSessionRevoked)
+
+	require.NoError(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID))
+	require.NoError(t, db.Model(&user.User{}).Where("id = ?", "u-live").Update("disabled", true).Error)
+	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID), ErrUserDisabled)
 }
 
 func TestVerifyToken_RejectsDisabledUser(t *testing.T) {

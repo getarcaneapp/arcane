@@ -12,6 +12,7 @@ import {
 	isWorkspaceFileSelectionUnder,
 	joinWorkspaceFilePath,
 	planWorkspaceFileCreate,
+	isWorkspaceEntryLocked,
 	planWorkspaceFileMove,
 	planWorkspaceFileRename,
 	remapSelectedWorkspaceFileKey,
@@ -50,17 +51,13 @@ export class BuildWorkspaceDraft {
 
 	entries = $derived.by(() =>
 		applyWorkspaceFileChangesForDisplay(this.#options.workspace()?.files ?? [], this.changes).map((file) => {
-			const modeType = file.mode?.[0];
 			const metadata = this.metadata[file.relativePath];
-			const editable = metadata?.editable ?? file.editable;
-			return {
+			const entry = {
 				...file,
-				editable,
-				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason,
-				locked:
-					!file.isDirectory &&
-					(editable === false || file.isSymlink === true || (!!modeType && modeType !== '-' && modeType !== 'd'))
+				editable: metadata?.editable ?? file.editable,
+				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason
 			};
+			return { ...entry, locked: isWorkspaceEntryLocked(entry) };
 		})
 	);
 	paths = $derived(new Set(this.entries.map((entry) => entry.relativePath)));

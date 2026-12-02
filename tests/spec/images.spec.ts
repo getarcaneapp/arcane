@@ -3,16 +3,12 @@ import {
 	fetchImageCountsWithRetry,
 	fetchImagesWithRetry,
 	readApiData,
-	readList
+	readList,
+	waitForActivity
 } from '../utils/fetch.util';
-import {
-	ImageSummary,
-	ImageUsageCounts,
-	type ImageUpdateInfo,
-	type ImageUpdateSummary
-} from '../types/image.type';
+import { ImageSummary, type ImageUpdateInfo, type ImageUpdateSummary } from '../types/image.type';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
-import { waitForDialogReady } from '../utils/playwright.util';
+import { patchUserPreferences, waitForDialogReady } from '../utils/playwright.util';
 
 test.describe('Management', () => {
 	const ROUTES = {
@@ -21,6 +17,7 @@ test.describe('Management', () => {
 	};
 
 	async function navigateToImages(page: Page) {
+		await patchUserPreferences(page, { tablePreferences: { 'arcane-image-table': {} } });
 		await page.goto(ROUTES.page);
 		await page.waitForLoadState('load');
 	}
@@ -210,22 +207,14 @@ test.describe('Management', () => {
 	}
 
 	let realImages: ImageSummary[] = [];
-	let imageCounts: ImageUsageCounts = {
-		imagesInuse: 0,
-		imagesUnused: 0,
-		totalImages: 0,
-		totalImageSize: 0
-	};
 
 	test.beforeEach(async ({ page }) => {
-		await navigateToImages(page);
-
 		realImages = await fetchImagesWithRetry(page);
-		imageCounts = await fetchImageCountsWithRetry(page);
 	});
 
 	test.describe('Images Page', () => {
 		test('should display stats cards with correct counts and size', async ({ page }) => {
+			const imageCounts = await fetchImageCountsWithRetry(page);
 			await navigateToImages(page);
 
 			await expect(page.getByText(`${imageCounts.totalImages} Total Images`)).toBeVisible();
@@ -262,7 +251,7 @@ test.describe('Management', () => {
 		test('should display full pinned references without enabling tag actions', async ({ page }) => {
 			const { imageId, repository, digest, alternateDigest, pinnedReference, alternateReference } =
 				await mockPinnedImageFlow(page);
-			await page.reload();
+			await navigateToImages(page);
 
 			const row = page.getByRole('row').filter({
 				has: page.getByRole('link', { name: repository, exact: true })
@@ -342,18 +331,7 @@ test.describe('Management', () => {
 					.getByRole('listitem')
 					.filter({ hasText: `Image ${reference} pulled successfully` })
 			).toBeVisible();
-			await expect
-				.poll(
-					async () => {
-						const detail = await readApiData<{ activity: { status: string } }>(
-							await page.request.get(`/api/agents/0/activities/${activityId}`),
-							'Get image pull activity'
-						);
-						return detail.activity.status;
-					},
-					{ timeout: 60_000 }
-				)
-				.toBe('success');
+			await waitForActivity(page, activityId as string, 60_000);
 		});
 
 		test('should call remove API on row action remove click and confirmation', async ({ page }) => {
@@ -413,11 +391,20 @@ test.describe('Management', () => {
 				realImages.length,
 				'At least two images are required for bulk remove test'
 			).toBeGreaterThanOrEqual(2);
+			const initialListResponse = page.waitForResponse(
+				(response) =>
+					response.request().method() === 'GET' &&
+					new URL(response.url()).pathname === ROUTES.apiImages
+			);
 			await navigateToImages(page);
+			const initialPage = await readList<ImageSummary>(
+				await initialListResponse,
+				'Load initial images page'
+			);
+			const initialRowCount = initialPage.data.length;
 
 			const rows = getImageRows(page);
-			await expect(rows.nth(1)).toBeVisible();
-			const initialRowCount = await rows.count();
+			await expect(rows).toHaveCount(initialRowCount);
 			const mock = await mockImageDeleteFlow(page);
 
 			await rows.nth(0).getByRole('checkbox', { name: 'Select row', exact: true }).check();
@@ -449,11 +436,20 @@ test.describe('Management', () => {
 				realImages.length,
 				'At least two images are required for bulk remove test'
 			).toBeGreaterThanOrEqual(2);
+			const initialListResponse = page.waitForResponse(
+				(response) =>
+					response.request().method() === 'GET' &&
+					new URL(response.url()).pathname === ROUTES.apiImages
+			);
 			await navigateToImages(page);
+			const initialPage = await readList<ImageSummary>(
+				await initialListResponse,
+				'Load initial images page'
+			);
+			const initialRowCount = initialPage.data.length;
 
 			const rows = getImageRows(page);
-			await expect(rows.nth(1)).toBeVisible();
-			const initialRowCount = await rows.count();
+			await expect(rows).toHaveCount(initialRowCount);
 			const mock = await mockImageDeleteFlow(page, true);
 
 			await rows.nth(0).getByRole('checkbox', { name: 'Select row', exact: true }).check();
@@ -557,6 +553,7 @@ test.describe('Update checks', () => {
 	};
 
 	async function navigateToImages(page: Page) {
+		await patchUserPreferences(page, { tablePreferences: { 'arcane-image-table': {} } });
 		await page.goto(ROUTES.page);
 		await page.waitForLoadState('load');
 	}
@@ -613,14 +610,6 @@ test.describe('Update checks', () => {
 		return content;
 	}
 
-	let realImages: ImageSummary[] = [];
-
-	test.beforeEach(async ({ page }) => {
-		await navigateToImages(page);
-
-		realImages = await fetchImagesWithRetry(page);
-	});
-
 	test.describe('Image Update UI - Check All Updates Button', () => {
 		test('should trigger bulk update check when clicking Check Updates button', async ({
 			page
@@ -665,6 +654,7 @@ test.describe('Update checks', () => {
 		test('should show hover card tooltip when hovering over update status icon', async ({
 			page
 		}) => {
+			const realImages = await fetchImagesWithRetry(page);
 			expect(realImages.length, 'No images available').toBeGreaterThan(0);
 
 			await navigateToImages(page);
@@ -685,8 +675,6 @@ test.describe('Update checks', () => {
 		test('should allow triggering individual image update check from hover card', async ({
 			page
 		}) => {
-			expect(realImages.length, 'No images available').toBeGreaterThan(0);
-
 			const fixtures = await readList<{ id: string; repoTags: string[] }>(
 				await page.request.get('/api/agents/0/images', {
 					params: { search: TEST_IMAGE_REFS.busybox }
@@ -783,7 +771,8 @@ test.describe('Update checks', () => {
 		});
 
 		test('should handle mixed valid and invalid images in batch', async ({ page }) => {
-			const imageRefs = [TEST_IMAGE_REFS.nginx, 'invalid-registry.example.com/nonexistent:latest'];
+			const invalidRef = '127.0.0.1:1/nonexistent:latest';
+			const imageRefs = [TEST_IMAGE_REFS.nginx, invalidRef];
 
 			const res = await page.request.post(ROUTES.apiImageUpdatesCheck, {
 				params: { action: 'batch' },
@@ -798,7 +787,7 @@ test.describe('Update checks', () => {
 
 			expect(json[TEST_IMAGE_REFS.nginx]).toBeDefined();
 
-			const invalidResult = json['invalid-registry.example.com/nonexistent:latest'];
+			const invalidResult = json[invalidRef];
 			expect(invalidResult.error).toBeTruthy();
 		});
 	});

@@ -11,15 +11,15 @@ import (
 	"sync"
 	"time"
 
-	mobycontainer "github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
-	"github.com/moby/moby/client"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
@@ -40,7 +40,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/network"
 	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/registry"
+	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
@@ -87,10 +87,12 @@ type (
 		VersionService     *version.VersionService
 		EventService       *event.EventService
 		ProjectService     *project.ProjectService
-		RegistryService    *registry.ContainerRegistryService
+		RegistryService    *registryInternal.ContainerRegistryService
 		BackupEngine       *backup.Engine
+		BackupRepository   *backup.VolumeRepository
 		S3Destinations     *s3.S3DestinationService
 		RecoveryKeys       *backup.RecoveryKeyStore
+		Policies           *backup.Policies
 		Actors             *francis.Runtime
 		Config             *config.Config
 		SettingsEnv        settings.Env
@@ -100,7 +102,7 @@ type (
 	}
 
 	startMatchingContainersOptions struct {
-		ShouldStart    func(mobycontainer.Summary) bool
+		ShouldStart    func(mobyContainer.Summary) bool
 		Action         func(context.Context, string) error
 		ActivityType   types.ActivityType
 		ActionName     string
@@ -120,10 +122,14 @@ const (
 
 	systemBackupHistoryUnion = "SELECT id, size, created_at, status, trigger, destination, '' AS format, local_snapshot_id, " +
 		"remote_snapshot_id, '' AS remote_instance_id, s3_destination_id, policy_id, error, 'system' AS type, 'system' AS " +
-		"resource_type, 'Arcane' AS resource_name FROM system_backup_runs UNION ALL SELECT id, size, " +
+		"resource_type, 'Arcane' AS resource_name, '' AS resource_id, FALSE AS resource_missing FROM system_backup_runs UNION ALL SELECT id, size, " +
 		"created_at, status, trigger, destination, format, local_snapshot_id, remote_snapshot_id, COALESCE(remote_instance_id, '') AS remote_instance_id, " +
-		"s3_destination_id, policy_id, error, CASE WHEN policy_id LIKE 'system-volume:%' THEN 'system' ELSE " +
-		"'volume' END AS type, 'volume' AS resource_type, volume_name AS resource_name FROM volume_backups"
+		"s3_destination_id, policy_id, error, 'volume' AS type, 'volume' AS resource_type, volume_name AS resource_name, " +
+		"'' AS resource_id, FALSE AS resource_missing FROM volume_backups UNION ALL " +
+		"SELECT id, size, created_at, status, trigger, destination, '' AS format, local_snapshot_id, remote_snapshot_id, COALESCE(remote_instance_id, '') AS remote_instance_id, " +
+		"s3_destination_id, policy_id, error, 'project' AS type, 'project' AS resource_type, project_name AS resource_name, " +
+		"project_id AS resource_id, NOT EXISTS (SELECT 1 FROM projects WHERE projects.id = project_backups.project_id) AS resource_missing " +
+		"FROM project_backups"
 )
 
 func NewSystemService(p SystemServiceParams) *SystemService {
@@ -158,13 +164,15 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 		}),
 	}
 	s.backup = systembackup.NewService(systembackup.Dependencies{
-		Store:                 s.backupStore(p.S3Destinations),
+		Store:                 s.backupStore(),
 		DB:                    p.DB,
+		Policies:              p.Policies,
 		SQLDB:                 p.DB.DB.DB,
 		ActorStore:            p.Actors.Store,
 		Docker:                p.DockerService,
 		Volumes:               p.VolumeService,
 		Engine:                p.BackupEngine,
+		Repository:            p.BackupRepository,
 		S3Destinations:        p.S3Destinations,
 		Activity:              p.ActivityService,
 		Settings:              p.SettingsService,
@@ -175,6 +183,7 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 		Ctx:                   p.Ctx,
 		Scheduler:             p.Scheduler,
 		Admission:             p.Admission,
+		ProjectFolders:        p.ProjectService.ProjectFolders,
 	})
 	return s
 }
@@ -233,8 +242,8 @@ func (s *SystemService) StartAllContainers(ctx context.Context, environmentID st
 		ResourceName:   "All containers",
 		StartMessage:   "Starting all containers",
 		SuccessMessage: "Started all containers",
-		ShouldStart: func(c mobycontainer.Summary) bool {
-			return (c.State == mobycontainer.StateExited || c.State == mobycontainer.StateCreated) &&
+		ShouldStart: func(c mobyContainer.Summary) bool {
+			return (c.State == mobyContainer.StateExited || c.State == mobyContainer.StateCreated) &&
 				!strings.EqualFold(c.Labels[selfcontainer.InternalResourceLabel], "true")
 		},
 		Action: func(ctx context.Context, id string) error {
@@ -250,8 +259,8 @@ func (s *SystemService) StartAllStoppedContainers(ctx context.Context, environme
 		ResourceName:   "Stopped containers",
 		StartMessage:   "Starting stopped containers",
 		SuccessMessage: "Started stopped containers",
-		ShouldStart: func(c mobycontainer.Summary) bool {
-			return c.State == mobycontainer.StateExited && !strings.EqualFold(c.Labels[selfcontainer.InternalResourceLabel], "true")
+		ShouldStart: func(c mobyContainer.Summary) bool {
+			return c.State == mobyContainer.StateExited && !strings.EqualFold(c.Labels[selfcontainer.InternalResourceLabel], "true")
 		},
 		Action: func(ctx context.Context, id string) error {
 			return s.containerService.StartContainer(ctx, id, types.SystemUser)
@@ -266,7 +275,7 @@ func (s *SystemService) StopAllContainers(ctx context.Context, environmentID str
 		ResourceName:   "All containers",
 		StartMessage:   "Stopping all containers",
 		SuccessMessage: "Stopped all containers",
-		ShouldStart: func(c mobycontainer.Summary) bool {
+		ShouldStart: func(c mobyContainer.Summary) bool {
 			return !labels.IsArcaneContainer(c.Labels) && !strings.EqualFold(c.Labels[selfcontainer.InternalResourceLabel], "true")
 		},
 		Action: func(ctx context.Context, id string) error {
@@ -344,22 +353,22 @@ func (s *SystemService) performBatchContainerAction(ctx context.Context, environ
 }
 
 func (s *SystemService) PingDocker(ctx context.Context) error {
-	_, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *client.Client) (client.PingResult, error) {
-		return cli.Ping(ctx, client.PingOptions{})
+	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.PingResult, error) {
+		return cli.Ping(ctx, mobyClient.PingOptions{})
 	})
 	return err
 }
 
 func (s *SystemService) GetDockerInfo(ctx context.Context) (types.DockerInfo, error) {
-	serverVersion, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *client.Client) (client.ServerVersionResult, error) {
-		return cli.ServerVersion(ctx, client.ServerVersionOptions{})
+	serverVersion, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ServerVersionResult, error) {
+		return cli.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
 	})
 	if err != nil {
 		return types.DockerInfo{}, fmt.Errorf("failed to get Docker version: %w", err)
 	}
 
-	infoResult, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *client.Client) (client.SystemInfoResult, error) {
-		return cli.Info(ctx, client.InfoOptions{})
+	infoResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return cli.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {
 		return types.DockerInfo{}, err
@@ -436,8 +445,8 @@ func (s *SystemService) loadDockerHostMemory(ctx context.Context) (dockerHostMem
 	if err != nil {
 		return dockerHostMemoryInfo{}, err
 	}
-	inspect, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *client.Client) (client.ContainerInspectResult, error) {
-		return compat.ContainerInspectWithCompatibility(ctx, cli, containerID, client.ContainerInspectOptions{})
+	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		return compat.ContainerInspectWithCompatibility(ctx, cli, containerID, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
 		return dockerHostMemoryInfo{}, err
@@ -451,8 +460,8 @@ func (s *SystemService) loadDockerHostMemory(ctx context.Context) (dockerHostMem
 		return dockerHostMemoryInfo{}, err
 	}
 
-	info, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *client.Client) (client.SystemInfoResult, error) {
-		return cli.Info(ctx, client.InfoOptions{})
+	info, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return cli.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {
 		return dockerHostMemoryInfo{}, err
@@ -466,11 +475,11 @@ func (s *SystemService) loadDockerHostMemory(ctx context.Context) (dockerHostMem
 func resolveUpgraderRuntimeOptions(
 	ctx context.Context,
 	dockerHost string,
-	currentContainer *mobycontainer.InspectResponse,
+	currentContainer *mobyContainer.InspectResponse,
 	discoverHostPath func(context.Context, string) (string, error),
 	isRunningInDocker func() bool,
-	selectReachableNetwork func(context.Context, *mobycontainer.InspectResponse, string) string,
-) ([]string, []mount.Mount, mobycontainer.NetworkMode, error) {
+	selectReachableNetwork func(context.Context, *mobyContainer.InspectResponse, string) string,
+) ([]string, []mobyMount.Mount, mobyContainer.NetworkMode, error) {
 	scheme, socketPath, err := vuln.ParseDockerHost(dockerHost)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("resolve docker host %q: %w", dockerHost, err)
@@ -479,10 +488,10 @@ func resolveUpgraderRuntimeOptions(
 	// The upgrader must reach the tcp DOCKER_HOST, so prefer a network the
 	// daemon proxy is actually on over the plain auto heuristic (#3533).
 	if scheme != "unix" && selectReachableNetwork != nil {
-		return vuln.BuildDockerHostEnv(dockerHost), nil, mobycontainer.NetworkMode(selectReachableNetwork(ctx, currentContainer, dockerHost)), nil
+		return vuln.BuildDockerHostEnv(dockerHost), nil, mobyContainer.NetworkMode(selectReachableNetwork(ctx, currentContainer, dockerHost)), nil
 	}
 	if scheme != "unix" {
-		return vuln.BuildDockerHostEnv(dockerHost), nil, mobycontainer.NetworkMode(docker.SelectAutoNetworkMode(currentContainer)), nil
+		return vuln.BuildDockerHostEnv(dockerHost), nil, mobyContainer.NetworkMode(docker.SelectAutoNetworkMode(currentContainer)), nil
 	}
 
 	socketSource, err := vuln.ResolveUnixSocketSource(
@@ -495,14 +504,14 @@ func resolveUpgraderRuntimeOptions(
 		return nil, nil, "", fmt.Errorf("resolve unix socket source: %w", err)
 	}
 
-	return vuln.BuildDockerHostEnv(dockerHost), []mount.Mount{{
-		Type:   mount.TypeBind,
+	return vuln.BuildDockerHostEnv(dockerHost), []mobyMount.Mount{{
+		Type:   mobyMount.TypeBind,
 		Source: socketSource,
 		Target: socketPath,
 	}}, "", nil
 }
 
-func (s *SystemService) backupStore(s3Destinations *s3.S3DestinationService) systembackup.Store {
+func (s *SystemService) backupStore() systembackup.Store {
 	toModel := func(dto *types.SystemBackupRun) SystemBackupRun {
 		return SystemBackupRun{ //exhaustruct:enforce
 			BaseModel: database.BaseModel{
@@ -591,7 +600,7 @@ func (s *SystemService) backupStore(s3Destinations *s3.S3DestinationService) sys
 			if err := s.db.WithContext(ctx).Model(&SystemBackupRun{}).
 				Where("status <> ? AND trigger NOT IN ? AND COALESCE(policy_id, '') <> ''", SystemBackupStatusRunning,
 					[]SystemBackupTrigger{SystemBackupTriggerSafety, SystemBackupTriggerManual}).
-				Where("policy_id NOT IN (?)", s.db.Model(&SystemBackupPolicy{}).Select("id")).
+				Where("policy_id NOT IN (?)", s.db.Model(&backup.Policy{}).Where("subject_kind = ?", backup.PolicySystem).Select("id")).
 				Pluck("id", &orphanedIDs).Error; err != nil {
 				return nil, fmt.Errorf("failed to load orphaned system backups: %w", err)
 			}
@@ -642,91 +651,20 @@ func (s *SystemService) backupStore(s3Destinations *s3.S3DestinationService) sys
 			return count, err
 		},
 		CountVolumeRepositoryRuns: func(ctx context.Context) (int64, error) {
-			var count int64
-			err := s.db.WithContext(ctx).Model(&volume.VolumeBackup{}).Where("format = ?", volume.VolumeBackupFormatRustic).Count(&count).Error
-			return count, err
+			var volumeRuns, projectRuns int64
+			err := errors.Join(
+				s.db.WithContext(ctx).Model(&volume.VolumeBackup{}).Where("format = ?", volume.VolumeBackupFormatRustic).Count(&volumeRuns).Error,
+				s.db.WithContext(ctx).Table("project_backups").Count(&projectRuns).Error,
+			)
+			return volumeRuns + projectRuns, err
 		},
 		CountRunningVolumeBackups: func(ctx context.Context) (int64, error) {
-			var count int64
-			err := s.db.WithContext(ctx).Model(&volume.VolumeBackup{}).Where("status = ?", volume.VolumeBackupStatusRunning).Count(&count).Error
-			return count, err
-		},
-		Policies: func(ctx context.Context) ([]types.SystemBackupPolicy, error) {
-			var policies []SystemBackupPolicy
-			if err := s.db.WithContext(ctx).Order("created_at ASC").Find(&policies).Error; err != nil {
-				return nil, fmt.Errorf("failed to load system backup policies: %w", err)
-			}
-			result := make([]types.SystemBackupPolicy, len(policies))
-			for i := range policies {
-				result[i] = policies[i].ToDTO()
-			}
-			return result, nil
-		},
-		Policy: func(ctx context.Context, id string) (*types.SystemBackupPolicy, error) {
-			if strings.TrimSpace(id) == "" {
-				return nil, nil
-			}
-			var policy SystemBackupPolicy
-			err := s.db.WithContext(ctx).Where("id = ?", id).First(&policy).Error
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, nil
-			}
-			if err != nil {
-				return nil, fmt.Errorf("failed to load system backup policy: %w", err)
-			}
-			return new(policy.ToDTO()), nil
-		},
-		ReconcilePolicies: func(
-			ctx context.Context,
-			updates []types.UpdateBackupPolicy,
-			build func(context.Context, *types.SystemBackupPolicy, types.UpdateBackupPolicy) error,
-			unregister func(context.Context, string),
-			reschedule func(context.Context, *types.SystemBackupPolicy),
-		) error {
-			var existing []SystemBackupPolicy
-			if err := s.db.WithContext(ctx).Order("created_at ASC").Find(&existing).Error; err != nil {
-				return fmt.Errorf("failed to load system backup policies: %w", err)
-			}
-			return backup.PolicyReconciliation[SystemBackupPolicy, types.UpdateBackupPolicy]{
-				Domain:   "system",
-				DB:       s.db,
-				Existing: existing,
-				ID:       func(policy *SystemBackupPolicy) string { return policy.ID },
-				UpdateID: func(update types.UpdateBackupPolicy) string { return update.ID },
-				New:      func() SystemBackupPolicy { return SystemBackupPolicy{} },
-				Build: func(ctx context.Context, policy *SystemBackupPolicy, update types.UpdateBackupPolicy) error {
-					dto := policy.ToDTO()
-					if buildErr := build(ctx, &dto, update); buildErr != nil {
-						return buildErr
-					}
-					*policy = SystemBackupPolicy{ //exhaustruct:enforce
-						BaseModel:       policy.BaseModel,
-						Enabled:         dto.Enabled,
-						Schedule:        dto.Schedule,
-						RetentionCount:  dto.RetentionCount,
-						LocalEnabled:    dto.LocalEnabled,
-						S3Enabled:       dto.S3Enabled,
-						S3DestinationID: dto.S3DestinationID,
-					}
-					return nil
-				},
-				Unregister: unregister,
-				Reschedule: func(ctx context.Context, policy *SystemBackupPolicy) {
-					reschedule(ctx, new(policy.ToDTO()))
-				},
-			}.Run(ctx, updates)
-		},
-		DisablePolicyRemote: func(ctx context.Context, policy *types.SystemBackupPolicy, field string) (bool, error) {
-			return backup.DisableStoredRemote(ctx, s.db, backup.DisableRemoteRequest{
-				Model:         &SystemBackupPolicy{},
-				ID:            policy.ID,
-				DestinationID: policy.S3DestinationID,
-				LocalEnabled:  policy.LocalEnabled,
-				Field:         field,
-			})
-		},
-		CheckScheduledRemote: func(ctx context.Context, destinationID string) error {
-			return backup.CheckScheduledRemote(ctx, s.db, s3Destinations, "system_backup_runs", destinationID, "arcane-system-recovery")
+			var volumeRuns, projectRuns int64
+			err := errors.Join(
+				s.db.WithContext(ctx).Model(&volume.VolumeBackup{}).Where("status = ?", volume.VolumeBackupStatusRunning).Count(&volumeRuns).Error,
+				s.db.WithContext(ctx).Table("project_backups").Where("status = ?", types.VolumeBackupStatusRunning).Count(&projectRuns).Error,
+			)
+			return volumeRuns + projectRuns, err
 		},
 		ListHistory: func(ctx context.Context, params pagination.QueryParams) ([]types.SystemVolumeBackupHistoryEntry, pagination.Response, error) {
 			query := s.db.WithContext(ctx).Table("(?) AS backup_history", s.db.Raw(systemBackupHistoryUnion))

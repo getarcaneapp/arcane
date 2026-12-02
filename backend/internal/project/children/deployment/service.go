@@ -19,7 +19,7 @@ import (
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/updater/refs"
 
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -33,12 +33,12 @@ type (
 
 	Service struct {
 		imageService  *image.ImageService
-		dockerService *docker.DockerClientService
+		dockerService *dockerInternal.DockerClientService
 		buildService  Builder
 	}
 )
 
-func New(imageService *image.ImageService, dockerService *docker.DockerClientService, buildService Builder) *Service {
+func New(imageService *image.ImageService, dockerService *dockerInternal.DockerClientService, buildService Builder) *Service {
 	return &Service{
 		imageService:  imageService,
 		dockerService: dockerService,
@@ -54,9 +54,13 @@ func (s *Service) NamespaceDependents(ctx context.Context, compProj *composeType
 	if len(deps) == 0 {
 		return nil, nil
 	}
+	dockerHost, err := s.dockerService.DockerHost()
+	if err != nil {
+		return deps, nil
+	}
 	summaries, err := projects.ComposePs(ctx, types.ComposePsOptions{
 		Project:    compProj,
-		DockerHost: s.dockerService.DockerHost(),
+		DockerHost: dockerHost,
 		Services:   deps,
 		All:        true,
 	})

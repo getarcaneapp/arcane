@@ -286,11 +286,7 @@
 	/>
 {/snippet}
 
-<ResourcePageLayout
-	title={m.variables_and_secrets()}
-	subtitle={data.showSecretSources ? m.variables_and_secrets_subtitle() : m.variables_subtitle()}
-	{actionButtons}
->
+<ResourcePageLayout title={m.variables_and_secrets()} {actionButtons}>
 	{#snippet mainContent()}
 		{#if showTabs}
 			<Tabs.Root value={urlTab.value}>

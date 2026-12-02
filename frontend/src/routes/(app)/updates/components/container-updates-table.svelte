@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import CheckedAtCell from '#lib/components/arcane-table/cells/checked-at-cell.svelte';
@@ -15,13 +16,11 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
-	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ResourceName from '#lib/components/resource-name.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { ContainersIcon, UpdateIcon, EyeOffIcon, EyeOnIcon, FileTextIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { refetchEnvironmentSettings } from '#lib/query/environments.js';
@@ -322,57 +321,75 @@
 	<code class="block font-mono text-xs whitespace-nowrap">{item.imageRef}</code>
 {/snippet}
 
+{#snippet AutoUpdateButton({ item }: { item: ContainerUpdateRow })}
+	<ArcaneButton
+		action="base"
+		tone="ghost"
+		size="icon"
+		class="size-7"
+		icon={item.autoUpdateDisabled ? EyeOnIcon : EyeOffIcon}
+		customLabel={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
+		title={item.lockReason ? undefined : item.autoUpdateTitle}
+		disabled={!!item.lockReason}
+		loading={!!togglingAutoUpdateIds[rowKey(item)]}
+		onclick={() => handleToggleAutoUpdate(item)}
+	/>
+{/snippet}
+
 {#snippet RowActions({ item }: { item: ContainerUpdateRow })}
 	<IfPermitted perm={['image-updates:read', 'image-updates:apply', 'containers:autoupdate']} envId={item.environmentId}>
-		<RowActionsMenu name={item.name}>
+		<div class="flex items-center justify-end gap-1">
 			{#if item.updateInfo?.hasUpdate}
 				<IfPermitted perm="image-updates:read" envId={item.environmentId}>
-					<DropdownMenu.Item
+					<ArcaneButton
+						action="base"
+						tone="ghost"
+						size="icon"
+						class="size-7"
+						icon={FileTextIcon}
+						customLabel={m.image_update_release_notes_button()}
+						title={m.image_update_release_notes_button()}
 						onclick={() => {
 							releaseNotesTarget = item;
 							releaseNotesOpen = true;
 						}}
-					>
-						<FileTextIcon class="size-4" />
-						{m.image_update_release_notes_button()}
-					</DropdownMenu.Item>
+					/>
 				</IfPermitted>
 			{/if}
 
 			<IfPermitted perm="image-updates:apply" envId={item.environmentId}>
-				<DropdownMenu.Item onclick={() => handleUpdateContainer(item.container)} disabled={!!updatingContainerIds[rowKey(item)]}>
-					{#if updatingContainerIds[rowKey(item)]}
-						<Spinner class="size-4" />
-					{:else}
-						<UpdateIcon class="size-4" />
-					{/if}
-					{m.update_container()}
-				</DropdownMenu.Item>
+				<ArcaneButton
+					action="base"
+					tone="ghost"
+					size="icon"
+					class="size-7"
+					icon={UpdateIcon}
+					customLabel={m.update_container()}
+					title={m.update_container()}
+					loading={!!updatingContainerIds[rowKey(item)]}
+					onclick={() => handleUpdateContainer(item.container)}
+				/>
 			</IfPermitted>
 
 			<IfPermitted perm="containers:autoupdate" envId={item.environmentId}>
-				<DropdownMenu.Item
-					onclick={() => handleToggleAutoUpdate(item)}
-					disabled={!!item.lockReason || !!togglingAutoUpdateIds[rowKey(item)]}
-					title={item.autoUpdateTitle}
-				>
-					{#if togglingAutoUpdateIds[rowKey(item)]}
-						<Spinner class="size-4" />
-					{:else if item.autoUpdateDisabled}
-						<EyeOnIcon class="size-4" />
-					{:else}
-						<EyeOffIcon class="size-4" />
-					{/if}
-					<!-- Disabled menu items ignore the pointer, so the lock reason is shown inline instead of as a tooltip. -->
-					<span class="flex flex-col">
-						<span>{item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}</span>
-						{#if item.lockReason}
-							<span class="max-w-64 text-xs text-muted-foreground">{item.lockReason}</span>
-						{/if}
-					</span>
-				</DropdownMenu.Item>
+				{#if item.lockReason}
+					<!-- A disabled button takes no pointer or focus, so the focusable trigger carries the lock reason. -->
+					<ArcaneTooltip.Root>
+						<ArcaneTooltip.Trigger
+							disabledChild
+							aria-label={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
+						>
+							{@render AutoUpdateButton({ item })}
+						</ArcaneTooltip.Trigger>
+						<ArcaneTooltip.Content>
+							<p class="max-w-xs text-xs break-words">{item.lockReason}</p>
+						</ArcaneTooltip.Content>
+					</ArcaneTooltip.Root>
+				{:else}
+					{@render AutoUpdateButton({ item })}
+				{/if}
 			</IfPermitted>
-		</RowActionsMenu>
+		</div>
 	</IfPermitted>
 {/snippet}
 

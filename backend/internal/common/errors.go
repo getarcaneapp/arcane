@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/containerd/errdefs"
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 )
 
 type (
@@ -75,10 +75,13 @@ var (
 	ErrSwarmNotEnabled                         = Classify(ErrBadRequest, errors.New("Swarm mode is not enabled"))
 	ErrPodmanNotDetected                       = Classify(ErrBadRequest, errors.New("Podman was not detected on this environment"))
 	ErrPodmanAPIUnavailable                    = Classify(ErrUnavailable, errors.New("the Podman libpod API is unreachable"))
+	ErrLocalDockerDisabled                     = Classify(ErrUnavailable, errors.New("local Docker is disabled on this manager (ARCANE_LOCAL_DOCKER_ENABLED=false)"))
 	ErrSwarmManagerRequired                    = Classify(ErrForbidden, errors.New("Swarm manager access required"))
 	ErrRoleNotFound                            = Classify(ErrNotFound, errors.New("Role not found"))
 	ErrRoleBuiltIn                             = Classify(ErrForbidden, errors.New("Built-in role cannot be modified"))
 	ErrRoleNameTaken                           = Classify(ErrConflict, errors.New("Role name already in use"))
+	ErrGroupNotFound                           = Classify(ErrNotFound, errors.New("Group not found"))
+	ErrGroupNameTaken                          = Classify(ErrConflict, errors.New("Group name already in use"))
 	ErrRoleUsedByFederatedCredential           = Classify(ErrConflict, errors.New("Role is used by a federated credential"))
 	ErrUnknownPermission                       = Classify(ErrValidation, errors.New("Unknown permission"))
 	ErrRolePermissionEscalation                = Classify(ErrForbidden, errors.New("cannot grant a permission you do not hold"))
@@ -94,6 +97,7 @@ var (
 	ErrProjectNotFound                         = Classify(ErrNotFound, errors.New("Project not found"))
 	ErrContainerRegistryNotFound               = Classify(ErrNotFound, errors.New("Container registry not found"))
 	ErrProjectArchived                         = Classify(ErrConflict, errors.New("project is archived and must be unarchived before this action"))
+	ErrProjectLocked                           = Classify(ErrConflict, errors.New("another operation on this project is still running"))
 	ErrProjectMustBeStopped                    = Classify(ErrConflict, errors.New("project must be stopped before archiving"))
 	ErrProjectWorkspaceConflict                = Classify(ErrConflict, errors.New("Project workspace changed; refresh it and try again"))
 	ErrProjectWorkspaceForbidden               = Classify(ErrForbidden, errors.New("Forbidden project workspace path"))
@@ -154,7 +158,7 @@ func ClassifyDockerError(err error) error {
 		return Classify(ErrConflict, err)
 	case errdefs.IsInvalidArgument(err):
 		return Classify(ErrBadRequest, err)
-	case errdefs.IsUnavailable(err), client.IsErrConnectionFailed(err):
+	case errdefs.IsUnavailable(err), mobyClient.IsErrConnectionFailed(err):
 		return Classify(ErrUnavailable, err)
 	case errors.Is(err, context.DeadlineExceeded):
 		return Classify(ErrTimeout, err)

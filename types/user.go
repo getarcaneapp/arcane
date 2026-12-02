@@ -31,6 +31,52 @@ type (
 		Backdrop              *string                  `json:"backdrop,omitempty" pattern:"^[a-z0-9-]{1,32}$" doc:"Background image: a preset ID, 'custom' (uploaded image), or 'none'"`
 		BackdropDim           *int                     `json:"backdropDim,omitempty" minimum:"0" maximum:"80" doc:"Percent the background image is darkened in dark mode"`
 		BackdropBlur          *int                     `json:"backdropBlur,omitempty" minimum:"0" maximum:"100" doc:"Percent of the maximum blur applied to the background image; 0 shows it sharp"`
+		// Map fields are pointers; tablePreferences and splitPaneSizes merge entries
+		// in profile updates while other map fields replace the whole map.
+		TablePreferences            *map[string]TablePreferences `json:"tablePreferences,omitempty" doc:"Per-table pagination, sorting, filtering, and column visibility preferences"`
+		TableWrapText               *bool                        `json:"tableWrapText,omitempty" doc:"Wrap long cell text in tables"`
+		ContainerGroupsCollapsed    *map[string]bool             `json:"containerGroupsCollapsed,omitempty" doc:"Collapsed state for grouped container tables"`
+		MobileGroupsExpanded        *map[string]bool             `json:"mobileGroupsExpanded,omitempty" doc:"Expanded state for grouped mobile cards"`
+		LogPreferences              *LogPreferences              `json:"logPreferences,omitempty" doc:"Log viewer display and streaming preferences"`
+		DeployOptions               *DeployOptionsPreferences    `json:"deployOptions,omitempty" doc:"Default project deployment options"`
+		DashboardEnvironmentsView   *string                      `json:"dashboardEnvironmentsView,omitempty" enum:"auto,cards,table" doc:"How the dashboard environments panel is displayed"`
+		SidebarPinned               *bool                        `json:"sidebarPinned,omitempty" doc:"Keep the desktop navigation sidebar expanded"`
+		MobileNavigationPinnedItems *[]string                    `json:"mobileNavigationPinnedItems,omitempty" maxItems:"20" doc:"Pinned items in the mobile navigation bar"`
+		ActivityCompletionToasts    *bool                        `json:"activityCompletionToasts,omitempty" doc:"Show toast notifications when background activities finish"`
+		ActivityCenterLayout        *string                      `json:"activityCenterLayout,omitempty" enum:"tray,inspector" doc:"Display layout of the activity center"`
+		TopologyDefaultNetworks     *map[string]bool             `json:"topologyDefaultNetworks,omitempty" doc:"Visibility of default networks in the network topology diagram"`
+		SplitPaneSizes              *map[string]int              `json:"splitPaneSizes,omitempty" doc:"Saved pixel widths of resizable split panes"`
+	}
+
+	TablePreferences struct {
+		Limit            *int            `json:"limit,omitempty" doc:"Items per page (-1 for all)"`
+		Sort             *TableSort      `json:"sort,omitempty" doc:"Active column sort"`
+		Custom           map[string]any  `json:"custom,omitempty" doc:"Table-specific custom settings"`
+		Filters          map[string]any  `json:"filters,omitempty" doc:"Active column filters keyed by column ID"`
+		MobileVisibility map[string]bool `json:"mobileVisibility,omitempty" doc:"Mobile field visibility overrides"`
+		Search           string          `json:"search,omitempty" doc:"Active search query"`
+		ViewMode         string          `json:"viewMode,omitempty" enum:"list,grid" doc:"Display mode"`
+		HiddenColumns    []string        `json:"hiddenColumns,omitempty" doc:"Hidden column IDs"`
+	}
+
+	TableSort struct {
+		Column    string `json:"column" doc:"Column ID"`
+		Direction string `json:"direction" enum:"asc,desc" doc:"Sort direction"`
+	}
+
+	LogPreferences struct {
+		AutoStart        *bool  `json:"autoStart,omitempty" doc:"Automatically start streaming logs when opening the viewer"`
+		ParsedJSON       *bool  `json:"parsedJson,omitempty" doc:"Parse JSON log lines into structured fields"`
+		ShowStreamLabels *bool  `json:"showStreamLabels,omitempty" doc:"Show stdout/stderr or service labels on log lines"`
+		ShowTimestamps   *bool  `json:"showTimestamps,omitempty" doc:"Show timestamps on log lines"`
+		TailLines        string `json:"tailLines,omitempty" maxLength:"16" doc:"Number of log lines to fetch, or 'all'"`
+	}
+
+	DeployOptionsPreferences struct {
+		PullPolicy             string `json:"pullPolicy,omitempty" enum:"missing,always,never" doc:"Image pull policy used when deploying projects"`
+		ForceRecreate          bool   `json:"forceRecreate,omitempty" doc:"Recreate containers even if their configuration has not changed"`
+		RemoveOrphans          bool   `json:"removeOrphans,omitempty" doc:"Remove containers for services not defined in the Compose file"`
+		UserOverrodePullPolicy bool   `json:"userOverrodePullPolicy,omitempty" doc:"Whether the user explicitly chose a pull policy instead of inheriting the environment default"`
 	}
 
 	CustomTheme struct {
@@ -102,32 +148,48 @@ type (
 	RoleAssignmentSummary struct {
 		RoleID        string  `json:"roleId" doc:"Role ID granted by this assignment"`
 		EnvironmentID *string `json:"environmentId,omitempty" doc:"Environment ID this assignment is scoped to; omit for a global assignment"`
+		ResourceType  *string `json:"resourceType,omitempty" enum:"project,container,volume,network,image,gitops" doc:"Optional resource kind this assignment is scoped to"`
+		ResourceID    *string `json:"resourceId,omitempty" doc:"Optional resource identifier this assignment is scoped to"`
 		Source        string  `json:"source" doc:"How the assignment was created" enum:"manual,oidc,ldap"`
 	}
 
+	ResourceGrant struct {
+		Type        string   `json:"type" enum:"project,container,volume,network,image,gitops" doc:"Resource kind"`
+		ID          string   `json:"id" doc:"Resource identifier"`
+		Permissions []string `json:"permissions" doc:"Permissions granted on this resource"`
+	}
+
+	UserGroupSummary struct {
+		ID     string `json:"id" doc:"ID of the group"`
+		Name   string `json:"name" doc:"Display name of the group"`
+		Source string `json:"source" doc:"How the membership was created" enum:"manual,oidc,ldap"`
+	}
+
 	User struct {
-		FontSize               *int                    `json:"fontSize,omitempty" minimum:"12" maximum:"20" doc:"Preferred root UI font size in px" example:"14"`
-		DisplayName            *string                 `json:"displayName,omitempty" maxLength:"255" doc:"Display name of the user" example:"John Doe" unorm:"nfc" trim:"true"`
-		Email                  *string                 `json:"email,omitempty" doc:"Email address of the user" example:"john@example.com"`
-		AvatarURL              *string                 `json:"avatarUrl,omitempty" readOnly:"true" doc:"URL to the user's custom avatar image; omitted when using the default profile picture"`
-		BackdropURL            *string                 `json:"backdropUrl,omitempty" readOnly:"true" doc:"URL to the user's uploaded background image; omitted when none is uploaded"`
-		OidcSubjectId          *string                 `json:"oidcSubjectId,omitempty" readOnly:"true" doc:"OIDC subject identifier for SSO users"`
-		LdapID                 *string                 `json:"ldapId,omitempty" readOnly:"true" doc:"LDAP unique identifier for users synced from a directory"`
-		Locale                 *string                 `json:"locale,omitempty" doc:"Locale preference of the user" example:"en-US"`
-		LastLogin              *string                 `json:"lastLogin,omitempty" readOnly:"true" doc:"Date and time of the user's most recent sign-in; omitted when the user has never signed in"`
-		PermissionsByEnv       map[string][]string     `json:"permissionsByEnv" readOnly:"true" doc:"Permissions by environment ID; 'global' applies to all environments and organization endpoints"`
-		Preferences            UserPreferences         `json:"preferences" required:"false" doc:"Personal display and UI preferences"`
-		ID                     string                  `json:"id" readOnly:"true" doc:"Unique identifier of the user" example:"550e8400-e29b-41d4-a716-446655440000"`
-		Username               string                  `json:"username" required:"false" minLength:"1" maxLength:"255" pattern:"^[^@]+$" patternDescription:"No @ character" doc:"Username (no @)"`
-		Password               string                  `json:"password,omitempty" writeOnly:"true" minLength:"8" doc:"Password of the user; never returned"`
-		TimeFormat             TimeFormat              `json:"timeFormat" required:"false" enum:"auto,12h,24h" doc:"Preferred time display format" example:"auto"`
-		CreatedAt              string                  `json:"createdAt,omitempty" readOnly:"true" doc:"Date and time when the user was created"`
-		UpdatedAt              string                  `json:"updatedAt,omitempty" readOnly:"true" doc:"Date and time when the user was last updated"`
-		RoleAssignments        []RoleAssignmentSummary `json:"roleAssignments" readOnly:"true" doc:"Role assignments held by the user"`
-		IsGlobalAdmin          bool                    `json:"isGlobalAdmin" readOnly:"true" doc:"Whether the user effectively holds global administrator access"`
-		CanDelete              bool                    `json:"canDelete" readOnly:"true" doc:"Whether the user can currently be deleted"`
-		RequiresPasswordChange bool                    `json:"requiresPasswordChange" readOnly:"true" doc:"Whether the user must change their password"`
-		Disabled               bool                    `json:"disabled" readOnly:"true" doc:"Whether the user is disabled and cannot sign in"`
+		FontSize               *int                       `json:"fontSize,omitempty" minimum:"12" maximum:"20" doc:"Preferred root UI font size in px" example:"14"`
+		DisplayName            *string                    `json:"displayName,omitempty" maxLength:"255" doc:"Display name of the user" example:"John Doe" unorm:"nfc" trim:"true"`
+		Email                  *string                    `json:"email,omitempty" doc:"Email address of the user" example:"john@example.com"`
+		AvatarURL              *string                    `json:"avatarUrl,omitempty" readOnly:"true" doc:"URL to the user's custom avatar image; omitted when using the default profile picture"`
+		BackdropURL            *string                    `json:"backdropUrl,omitempty" readOnly:"true" doc:"URL to the user's uploaded background image; omitted when none is uploaded"`
+		OidcSubjectId          *string                    `json:"oidcSubjectId,omitempty" readOnly:"true" doc:"OIDC subject identifier for SSO users"`
+		LdapID                 *string                    `json:"ldapId,omitempty" readOnly:"true" doc:"LDAP unique identifier for users synced from a directory"`
+		Locale                 *string                    `json:"locale,omitempty" doc:"Locale preference of the user" example:"en-US"`
+		LastLogin              *string                    `json:"lastLogin,omitempty" readOnly:"true" doc:"Date and time of the user's most recent sign-in; omitted when the user has never signed in"`
+		PermissionsByEnv       map[string][]string        `json:"permissionsByEnv" readOnly:"true" doc:"Permissions by environment ID; 'global' applies to all environments and organization endpoints"`
+		ResourcePermissions    map[string][]ResourceGrant `json:"resourcePermissionsByEnv,omitempty" readOnly:"true" doc:"Resource-scoped permissions grouped by environment ID"`
+		Preferences            UserPreferences            `json:"preferences" required:"false" doc:"Personal display and UI preferences"`
+		ID                     string                     `json:"id" readOnly:"true" doc:"Unique identifier of the user" example:"550e8400-e29b-41d4-a716-446655440000"`
+		Username               string                     `json:"username" required:"false" minLength:"1" maxLength:"255" pattern:"^[^@]+$" patternDescription:"No @ character" doc:"Username (no @)"`
+		Password               string                     `json:"password,omitempty" writeOnly:"true" minLength:"8" doc:"Password of the user; never returned"`
+		TimeFormat             TimeFormat                 `json:"timeFormat" required:"false" enum:"auto,12h,24h" doc:"Preferred time display format" example:"auto"`
+		CreatedAt              string                     `json:"createdAt,omitempty" readOnly:"true" doc:"Date and time when the user was created"`
+		UpdatedAt              string                     `json:"updatedAt,omitempty" readOnly:"true" doc:"Date and time when the user was last updated"`
+		RoleAssignments        []RoleAssignmentSummary    `json:"roleAssignments" readOnly:"true" doc:"Role assignments held by the user"`
+		Groups                 []UserGroupSummary         `json:"groups,omitempty" readOnly:"true" doc:"Groups this user belongs to"`
+		IsGlobalAdmin          bool                       `json:"isGlobalAdmin" readOnly:"true" doc:"Whether the user effectively holds global administrator access"`
+		CanDelete              bool                       `json:"canDelete" readOnly:"true" doc:"Whether the user can currently be deleted"`
+		RequiresPasswordChange bool                       `json:"requiresPasswordChange" readOnly:"true" doc:"Whether the user must change their password"`
+		Disabled               bool                       `json:"disabled" readOnly:"true" doc:"Whether the user is disabled and cannot sign in"`
 	}
 
 	Actor struct {

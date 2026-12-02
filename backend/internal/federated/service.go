@@ -24,7 +24,7 @@ import (
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -325,6 +325,7 @@ func (s *FederatedCredentialService) Delete(ctx context.Context, id string) erro
 	if err != nil {
 		return err
 	}
+	s.userService.InvalidateUser(credential.IdentityUserID)
 	s.roleService.InvalidateUser(credential.IdentityUserID)
 	s.tokens.InvalidateUser(credential.IdentityUserID)
 	return nil

@@ -17,14 +17,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/argon2"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
+	"kit.getarcane.app/cache"
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/normalization"
 
@@ -34,6 +37,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
 	"getarcane.dev/arcane/v3/pkg/validation"
@@ -56,6 +60,9 @@ type (
 		argon2Slots          chan struct{}
 		revokeSessionsExcept func(context.Context, *gorm.DB, string, string) error
 		settingsService      *settings.SettingsService
+		userCache            *cache.Cache[string, User]
+		cacheGen             atomic.Uint64
+		cacheFillMu          sync.Mutex
 	}
 
 	UserServiceParams struct {
@@ -70,6 +77,20 @@ type (
 		Password       string
 		DataDirectory  string
 		PasswordPolicy validation.PasswordPolicy
+	}
+
+	ProfileUpdate struct {
+		DisplayName       *string
+		Email             *string
+		Locale            *string
+		FontSize          *int
+		Preferences       *types.UserPreferences
+		TimeFormat        types.TimeFormat
+		UpdateDisplayName bool
+		UpdateEmail       bool
+		UpdateLocale      bool
+		UpdateTimeFormat  bool
+		UpdateFontSize    bool
 	}
 )
 
@@ -109,6 +130,36 @@ func NewUserService(p UserServiceParams) *UserService {
 		argon2Slots:          make(chan struct{}, 4),
 		revokeSessionsExcept: p.RevokeSessionsExcept,
 		settingsService:      p.SettingsService,
+		userCache: &cache.Cache[string, User]{
+			Capacity:        1024,
+			TTL:             5 * time.Minute,
+			JanitorInterval: time.Minute,
+		},
+	}
+}
+
+func (s *UserService) Stop() {
+	s.userCache.Close()
+}
+
+func (s *UserService) InvalidateUser(userID string) {
+	if strings.TrimSpace(userID) == "" {
+		return
+	}
+	s.cacheFillMu.Lock()
+	defer s.cacheFillMu.Unlock()
+	s.cacheGen.Add(1)
+	s.userCache.Delete(userID)
+}
+
+func (s *UserService) cacheUser(gen uint64, u User) {
+	s.cacheFillMu.Lock()
+	defer s.cacheFillMu.Unlock()
+	if s.cacheGen.Load() == gen {
+		s.userCache.Set(cache.Entry[string, User]{
+			Key:   u.ID,
+			Value: cloneUser(u),
+		})
 	}
 }
 
@@ -230,6 +281,9 @@ func (s *UserService) GetUserByUsername(ctx context.Context, username string) (*
 }
 
 func (s *UserService) GetUserByID(ctx context.Context, id string) (*User, error) {
+	if parent, ok := ctx.Value(httpx.EnvironmentParentUserKey{}).(*User); ok && parent.ID == id {
+		return new(*parent), nil
+	}
 	return sqlite.FirstWhere[User](ctx, s.db.DB, common.ErrUserNotFound, "id = ?", id)
 }
 
@@ -311,26 +365,59 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 	if err := normalization.Normalize(localUser); err != nil {
 		return nil, err
 	}
-	if err := validateCustomThemes(kit.FromPtr(localUser.Preferences.CustomThemes)); err != nil {
+	if err := validateUserPreferences(&localUser.Preferences); err != nil {
 		return nil, err
 	}
-	if err := validateTerminalChoices("terminalShells", kit.FromPtr(localUser.Preferences.TerminalShells)); err != nil {
+	updated, err := s.updateUserInTx(ctx, localUser.ID, actorPerms, func(_ *User) (*User, error) {
+		return localUser, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	if err := validateTerminalChoices("terminalUsers", kit.FromPtr(localUser.Preferences.TerminalUsers)); err != nil {
-		return nil, err
-	}
-	if layout := localUser.Preferences.DashboardLayout; layout != nil {
-		localUser.Preferences.DashboardLayout = new(normalizeDashboardLayout(*layout))
-	}
+	*localUser = *updated
+	return localUser, nil
+}
+
+// UpdateProfile applies submitted profile fields and merges preferences against the locked DB row.
+func (s *UserService) UpdateProfile(ctx context.Context, userID string, patch ProfileUpdate) (*User, error) {
+	return s.updateUserInTx(ctx, userID, nil, func(current *User) (*User, error) {
+		preferences := current.Preferences
+		if patch.Preferences != nil {
+			preferences = mergeUserPreferences(current.Preferences, *patch.Preferences)
+		}
+		next := &User{
+			BaseModel:   current.BaseModel,
+			Username:    current.Username,
+			DisplayName: kit.Ternary(patch.UpdateDisplayName, patch.DisplayName, current.DisplayName),
+			Email:       kit.Ternary(patch.UpdateEmail, patch.Email, current.Email),
+			Locale:      kit.Ternary(patch.UpdateLocale, patch.Locale, current.Locale),
+			TimeFormat:  kit.Ternary(patch.UpdateTimeFormat, patch.TimeFormat, current.TimeFormat),
+			FontSize:    kit.Ternary(patch.UpdateFontSize, patch.FontSize, current.FontSize),
+			Preferences: preferences,
+		}
+		if err := normalization.Normalize(next); err != nil {
+			return nil, err
+		}
+		if err := validateUserPreferences(&next.Preferences); err != nil {
+			return nil, err
+		}
+		return next, nil
+	})
+}
+
+func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPerms *authz.PermissionSet, prepare func(current *User) (*User, error)) (*User, error) {
 	var updated User
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.checkTargetPrivilege(ctx, tx, actorPerms, localUser.ID); err != nil {
+		if err := s.checkTargetPrivilege(ctx, tx, actorPerms, userID); err != nil {
 			return err
 		}
 		var current User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", localUser.ID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&current).Error; err != nil {
 			return fmt.Errorf("failed to load user: %w", err)
+		}
+		localUser, err := prepare(&current)
+		if err != nil {
+			return err
 		}
 		trimmedEmail := strings.TrimSpace(kit.FromPtr(localUser.Email))
 		profileChanged := localUser.Username != current.Username ||
@@ -350,12 +437,12 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 				return normalizeErr
 			}
 			localUser.Email = email
-			if err := ensureEmailAvailable(tx, localUser.ID, localUser.Email); err != nil {
-				return err
+			if ensureErr := ensureEmailAvailable(tx, userID, localUser.Email); ensureErr != nil {
+				return ensureErr
 			}
 		}
-		if err := tx.Model(&User{}).
-			Where("id = ?", localUser.ID).
+		if updateErr := tx.Model(&User{}).
+			Where("id = ?", userID).
 			Select("username", "display_name", "email", "locale", "time_format", "font_size", "preferences", "updated_at").
 			Updates(&User{
 				BaseModel: database.BaseModel{
@@ -368,13 +455,13 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 				TimeFormat:  localUser.TimeFormat,
 				FontSize:    localUser.FontSize,
 				Preferences: localUser.Preferences,
-			}).Error; err != nil {
-			if database.IsDuplicateKeyError(tx, err) {
+			}).Error; updateErr != nil {
+			if database.IsDuplicateKeyError(tx, updateErr) {
 				return ErrUsernameTaken
 			}
-			return fmt.Errorf("failed to update user: %w", err)
+			return fmt.Errorf("failed to update user: %w", updateErr)
 		}
-		if reloadErr := tx.Where("id = ?", localUser.ID).First(&updated).Error; reloadErr != nil {
+		if reloadErr := tx.Where("id = ?", userID).First(&updated).Error; reloadErr != nil {
 			return fmt.Errorf("failed to reload user: %w", reloadErr)
 		}
 		return nil
@@ -382,8 +469,8 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 	if err != nil {
 		return nil, err
 	}
-	*localUser = updated
-	return localUser, nil
+	s.InvalidateUser(updated.ID)
+	return &updated, nil
 }
 
 func normalizeOptionalEmail(email *string) (*string, error) {
@@ -421,6 +508,7 @@ func (s *UserService) TouchLastLogin(ctx context.Context, userID string, at time
 	if err != nil {
 		return fmt.Errorf("failed to update user last login: %w", err)
 	}
+	s.InvalidateUser(userID)
 	return nil
 }
 
@@ -467,6 +555,7 @@ func (s *UserService) SetPassword(ctx context.Context, localUser *User, password
 	if err != nil {
 		return nil, err
 	}
+	s.InvalidateUser(updated.ID)
 	*localUser = updated
 	return localUser, nil
 }
@@ -511,7 +600,7 @@ func (s *UserService) SetPasswordAndRevokeSessionsExcept(ctx context.Context, lo
 	if err != nil {
 		return nil, err
 	}
-
+	s.InvalidateUser(updatedUser.ID)
 	*localUser = updatedUser
 	return localUser, nil
 }
@@ -555,6 +644,7 @@ func (s *UserService) AttachOidcSubjectTransactional(ctx context.Context, userID
 	if err != nil {
 		return nil, err
 	}
+	s.InvalidateUser(out.ID)
 	return out, nil
 }
 
@@ -713,6 +803,9 @@ func (s *UserService) DeleteUser(ctx context.Context, id string, actorPerms *aut
 	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
 		return ErrCannotRemoveLastAdmin
 	}
+	if err == nil {
+		s.InvalidateUser(id)
+	}
 	return err
 }
 
@@ -805,15 +898,58 @@ func (s *UserService) toUserResponseDto(ctx context.Context, u User) types.User 
 			dto.RoleAssignments[i] = types.RoleAssignmentSummary{
 				RoleID:        r.RoleID,
 				EnvironmentID: r.EnvironmentID,
+				ResourceType:  r.ResourceType,
+				ResourceID:    r.ResourceID,
 				Source:        r.Source,
 			}
+		}
+	}
+	if m := s.db.WithContext(ctx).Migrator(); m.HasTable("groups") && m.HasTable("group_members") {
+		var groups []types.UserGroupSummary
+		if err := s.db.WithContext(ctx).
+			Table("group_members AS gm").
+			Select("g.id AS id, g.name AS name, gm.source AS source").
+			Joins("INNER JOIN groups g ON g.id = gm.group_id").
+			Where("gm.user_id = ?", u.ID).
+			Order("g.name ASC, gm.source ASC").
+			Scan(&groups).Error; err != nil {
+			slog.ErrorContext(ctx, "failed to load user group memberships", "userId", u.ID, "error", err)
+		} else {
+			dto.Groups = groups
 		}
 	}
 	if ps, err := s.roleService.ResolvePermissions(ctx, u.ID); err == nil && ps != nil {
 		dto.IsGlobalAdmin = ps.IsGlobalAdmin()
 		dto.PermissionsByEnv = permissionSetToMap(ps)
+		dto.ResourcePermissions = resourcePermissionsToMap(ps)
 	}
 	return dto
+}
+
+func resourcePermissionsToMap(ps *authz.PermissionSet) map[string][]types.ResourceGrant {
+	if ps == nil || len(ps.PerResource) == 0 {
+		return nil
+	}
+	out := make(map[string][]types.ResourceGrant, len(ps.PerResource))
+	for envID, resources := range ps.PerResource {
+		grants := make([]types.ResourceGrant, 0, len(resources))
+		for key, perms := range resources {
+			list := slices.Collect(maps.Keys(perms))
+			slices.Sort(list)
+			grants = append(grants, types.ResourceGrant{ //exhaustruct:enforce
+				Type:        key.Type,
+				ID:          key.ID,
+				Permissions: list,
+			})
+		}
+		if len(grants) > 0 {
+			out[envID] = grants
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func permissionSetToMap(ps *authz.PermissionSet) map[string][]string {
@@ -838,7 +974,16 @@ func permissionSetToMap(ps *authz.PermissionSet) map[string][]string {
 
 func (s *UserService) GetUser(ctx context.Context, userID string) (*User, error) {
 	slog.DebugContext(ctx, "GetUser called", "userId", userID)
-	return s.getUser(ctx, userID, s.db.DB)
+	if cached, ok, _ := s.userCache.Get(userID); ok {
+		return new(cloneUser(cached)), nil
+	}
+	gen := s.cacheGen.Load()
+	userRecord, err := s.getUser(ctx, userID, s.db.DB)
+	if err != nil {
+		return nil, err
+	}
+	s.cacheUser(gen, *userRecord)
+	return userRecord, nil
 }
 
 func (s *UserService) getUser(ctx context.Context, userID string, tx *gorm.DB) (*User, error) {
@@ -851,7 +996,7 @@ func (s *UserService) getUser(ctx context.Context, userID string, tx *gorm.DB) (
 }
 
 func (s *UserService) UploadAvatar(ctx context.Context, userID string, data []byte, mimeType string) error {
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		avatar := UserAvatar{
 			UserID:   userID,
 			Data:     data,
@@ -871,10 +1016,14 @@ func (s *UserService) UploadAvatar(ctx context.Context, userID string, data []by
 		}
 		return nil
 	})
+	if err == nil {
+		s.InvalidateUser(userID)
+	}
+	return err
 }
 
 func (s *UserService) DeleteAvatar(ctx context.Context, userID string) error {
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&UserAvatar{}).Error; err != nil {
 			return fmt.Errorf("failed to delete avatar data: %w", err)
 		}
@@ -889,6 +1038,10 @@ func (s *UserService) DeleteAvatar(ctx context.Context, userID string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.InvalidateUser(userID)
+	}
+	return err
 }
 
 // Returns (nil, "", nil) when the user has no custom avatar.
@@ -923,7 +1076,7 @@ func (s *UserService) UploadBackdrop(ctx context.Context, userID string, r io.Re
 	}
 	sum := sha256.Sum256(data)
 
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Save(&UserBackdrop{UserID: userID, Data: data, MimeType: mimeType}).Error; err != nil {
 			return fmt.Errorf("failed to save background image: %w", err)
 		}
@@ -932,10 +1085,14 @@ func (s *UserService) UploadBackdrop(ctx context.Context, userID string, r io.Re
 		}
 		return nil
 	})
+	if err == nil {
+		s.InvalidateUser(userID)
+	}
+	return err
 }
 
 func (s *UserService) DeleteBackdrop(ctx context.Context, userID string) error {
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&UserBackdrop{}).Error; err != nil {
 			return fmt.Errorf("failed to delete background image: %w", err)
 		}
@@ -944,6 +1101,10 @@ func (s *UserService) DeleteBackdrop(ctx context.Context, userID string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.InvalidateUser(userID)
+	}
+	return err
 }
 
 // GetBackdrop returns the user's uploaded background image, or common.ErrNotFound when none is uploaded.

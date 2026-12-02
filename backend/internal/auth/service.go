@@ -19,8 +19,9 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
+	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/normalization"
 
@@ -30,6 +31,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
+	usergroup "getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/ldap"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
@@ -54,6 +56,7 @@ type (
 	}
 
 	AuthService struct {
+		db                *database.DB
 		userService       *user.UserService
 		settingsService   *settings.SettingsService
 		eventService      *event.EventService
@@ -75,6 +78,7 @@ type (
 	AuthServiceParams struct {
 		fx.In
 
+		DB                *database.DB
 		UserService       *user.UserService
 		SettingsService   *settings.SettingsService
 		EventService      *event.EventService
@@ -134,6 +138,7 @@ func (s *AuthService) dummyPasswordHash(ctx context.Context) (string, error) {
 
 func NewAuthService(p AuthServiceParams) *AuthService {
 	return &AuthService{
+		db:                p.DB,
 		userService:       p.UserService,
 		settingsService:   p.SettingsService,
 		eventService:      p.EventService,
@@ -356,24 +361,6 @@ func (s *AuthService) Login(ctx context.Context, username, password string, meta
 	return localUser, tokenPair, nil
 }
 
-func (s *AuthService) OidcLogin(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse, meta types.SessionMeta) (*user.User, *TokenPair, error) {
-	localUser, isNewUser, err := s.PrepareOidcLogin(ctx, userInfo, tokenResp)
-	if err != nil {
-		return nil, nil, err
-	}
-	if localUser.PasskeyMFAEnabled {
-		return nil, nil, ErrMFARequired
-	}
-	tokenPair, err := s.CompleteLogin(ctx, localUser, meta, session.UserSessionSourceOidc, "", database.JSON{
-		"newUser": isNewUser,
-		"subject": userInfo.Subject,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return localUser, tokenPair, nil
-}
-
 func (s *AuthService) LogLogout(ctx context.Context, localUser *user.User) {
 	if localUser == nil {
 		return
@@ -552,12 +539,33 @@ func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *us
 		return fmt.Errorf("list oidc mappings: %w", err)
 	}
 
-	err = s.roleService.ReplaceUserAssignments(ctx, localUser.ID, role.RoleAssignmentSourceOidc, role.MappedAssignments(mappings, groups))
+	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, localUser.ID, role.RoleAssignmentSourceOidc, role.MappedAssignments(mappings, groups)); assignErr != nil {
+			return assignErr
+		}
+		claimGroups, loadErr := usergroup.LoadClaimGroupsInDB(ctx, tx)
+		if loadErr != nil {
+			return loadErr
+		}
+		if groupErr := usergroup.SyncUserMembershipsInDB(ctx, tx, usergroup.MembershipSync{
+			ClaimGroups: claimGroups,
+			UserID:      localUser.ID,
+			Source:      usergroup.SourceOidc,
+			Claims:      groups,
+		}); groupErr != nil {
+			return groupErr
+		}
+		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+	})
 	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
 		slog.WarnContext(ctx, "OIDC role sync would remove the last global admin; keeping existing assignments", "userId", localUser.ID)
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	s.roleService.InvalidateUser(localUser.ID)
+	return nil
 }
 
 func (s *AuthService) extractOidcGroups(_ context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) []string {
@@ -761,6 +769,22 @@ func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, c
 	})
 
 	return dbUser, userSession.ID, nil
+}
+
+// CheckSessionActive fails once the session is revoked or expired, or its user is disabled or deleted.
+func (s *AuthService) CheckSessionActive(ctx context.Context, userID, sessionID string) error {
+	localUser, err := s.userService.GetUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if localUser.Disabled {
+		return ErrUserDisabled
+	}
+	userSession, err := s.sessionService.GetSessionByID(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	return session.ValidateActive(userSession)
 }
 
 func (s *AuthService) RequirePasswordChanged(localUser *user.User, operationID string) error {

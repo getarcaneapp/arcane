@@ -5,9 +5,8 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunColumns, backupRunMobileFields, backupManagementBadge } from '#lib/components/arcane-table/backup-columns.js';
+	import { backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
-	import BackupManagementCell from '#lib/components/arcane-table/cells/backup-management-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
@@ -25,6 +24,7 @@
 	import RowActionsMenu from '#lib/components/file-browser/row-actions-menu.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
+	import { LoadingState } from '#lib/components/states/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -33,6 +33,7 @@
 	import {
 		TrashIcon,
 		AddIcon,
+		BackupIcon,
 		ClockIcon,
 		VolumesIcon,
 		InfoIcon,
@@ -61,7 +62,6 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		backupDestinationDisplay,
-		backupManagementFilterOptions,
 		backupTriggerLabel,
 		s3DestinationOptions as buildS3DestinationOptions
 	} from '#lib/utils/backups.js';
@@ -291,7 +291,6 @@
 				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.volumes_backups_title() })
 			},
 			setLoading: (loading) => (deletingSelected = loading),
-			onItemFailure: (_id, error) => toast.error(extractApiErrorMessage(error)),
 			onComplete: invalidateBackups,
 			clearSelection: () => (selectedIds = [])
 		});
@@ -409,19 +408,8 @@
 		}
 	}
 
-	function formatBytes(value: number): string {
-		return bytes.format(value, { unitSeparator: ' ' }) ?? '-';
-	}
-
 	const columns = [
 		{ accessorKey: 'id', title: m.common_id(), sortable: true, cell: IdCell },
-		{
-			accessorKey: 'type',
-			title: m.common_type(),
-			sortable: false,
-			cell: TypeCell,
-			filterOptions: backupManagementFilterOptions()
-		},
 		...backupRunColumns({ status: StatusCell, trigger: TriggerCell, destination: DestinationCell, size: SizeCell }),
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
 		{
@@ -460,10 +448,6 @@
 
 {#snippet StatusCell({ item }: { item: VolumeBackupEntry })}
 	<BackupStatusCell status={item.status} />
-{/snippet}
-
-{#snippet TypeCell({ item }: { item: VolumeBackupEntry })}
-	<BackupManagementCell type={item.type} />
 {/snippet}
 
 {#snippet TriggerCell({ item }: { item: VolumeBackupEntry })}
@@ -527,6 +511,10 @@
 			</DropdownMenu.Item>
 		</IfPermitted>
 	</RowActionsMenu>
+{/snippet}
+
+{#snippet BackupsLoadingState()}
+	<LoadingState icon={BackupIcon} title={m.loading_backups()} description={m.loading_backups_description()} />
 {/snippet}
 
 {#snippet ToolbarActions()}
@@ -596,7 +584,6 @@
 		{item}
 		icon={{ component: VolumesIcon, variant: 'blue' }}
 		title={(item) => item.id}
-		badges={[backupManagementBadge]}
 		fields={[
 			{
 				label: m.volume_backup_trigger(),
@@ -607,7 +594,7 @@
 			},
 			{
 				label: m.common_size(),
-				getValue: (item) => formatBytes(item.size),
+				getValue: (item) => bytes.format(item.size) ?? '-',
 				icon: InfoIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['size'] ?? true
@@ -707,6 +694,8 @@
 		rowActions={RowActions}
 		mobileCard={BackupMobileCardSnippet}
 		customToolbarActions={ToolbarActions}
+		loadingState={BackupsLoadingState}
+		loading={backupsQuery.isPending}
 	/>
 </div>
 

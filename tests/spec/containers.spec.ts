@@ -1,13 +1,24 @@
 import { stat } from 'node:fs/promises';
+import { request, type APIRequestContext } from 'playwright';
 import { test, expect, type Page, type Locator } from '../fixtures/test.fixture';
-import { readApiData, removeApiResource, type Paginated } from '../utils/fetch.util';
+import { authStateFile, baseURL } from '../utils/report';
+import {
+	readApiData,
+	removeApiResource,
+	waitForActivity,
+	type Paginated
+} from '../utils/fetch.util';
 import { ContainerSummary } from '../types/containers.type';
 import {
 	openRowActionsMenu,
 	ROW_ACTIONS_TRIGGER_NAME,
 	sortByColumn
 } from '../utils/table-actions.util';
-import { waitForDialogReady } from '../utils/playwright.util';
+import {
+	getUserPreferences,
+	patchUserPreferences,
+	waitForDialogReady
+} from '../utils/playwright.util';
 
 test.describe('Management', () => {
 	const CONTAINERS_ROUTE = '/containers';
@@ -23,9 +34,8 @@ test.describe('Management', () => {
 	};
 
 	async function mockContainerLogsWebSocket(page: Page) {
-		await page.addInitScript(() => {
-			localStorage.setItem('arcane_log_json_parsing_v3', 'false');
-			localStorage.setItem('arcane_log_auto_start', 'false');
+		await patchUserPreferences(page, {
+			logPreferences: { parsedJson: false, autoStart: false }
 		});
 		await page.routeWebSocket(
 			/\/api\/agents\/[^/]+\/ws\/containers\/[^/]+\/logs(?:\?.*)?$/,
@@ -43,16 +53,20 @@ test.describe('Management', () => {
 	const fixtureContainerIds = new Set<string>();
 
 	test.describe('Containers Page', () => {
-		test.beforeEach(async ({ page }) => {
+		let apiContext: APIRequestContext | undefined;
+
+		test.beforeAll(async () => {
+			apiContext = await request.newContext({ baseURL, storageState: authStateFile });
 			containersData = { data: [] };
 			for (const state of ['running', 'exited']) {
 				const name = `e2e-list-${state}-${Date.now()}`;
 				const container = await readApiData<{ id: string }>(
-					await page.request.post('/api/agents/0/containers', {
+					await apiContext.post('/api/agents/0/containers', {
 						data: {
 							name,
 							image: 'public.ecr.aws/docker/library/busybox:1.37',
-							cmd: state === 'running' ? ['sleep', '3600'] : ['true']
+							cmd:
+								state === 'running' ? ['sh', '-c', 'trap exit TERM; sleep 3600 & wait'] : ['true']
 						}
 					}),
 					`Create ${state} container fixture`
@@ -63,7 +77,7 @@ test.describe('Management', () => {
 						async () =>
 							(
 								await readApiData<{ state: { status: string } }>(
-									await page.request.get(`/api/agents/0/containers/${container.id}`),
+									await apiContext!.get(`/api/agents/0/containers/${container.id}`),
 									'Read fixture state'
 								)
 							).state.status
@@ -71,14 +85,24 @@ test.describe('Management', () => {
 					.toBe(state);
 				containersData.data.push({ id: container.id, names: [name], state });
 			}
-			await navigateToContainers(page);
 		});
 
-		test.afterEach(async ({ page }) => {
-			for (const id of fixtureContainerIds) {
-				await removeApiResource(page, `/api/agents/0/containers/${id}?force=true&volumes=false`);
+		test.afterAll(async () => {
+			if (!apiContext) return;
+			try {
+				await Promise.all(
+					[...fixtureContainerIds].map((id) =>
+						removeApiResource(
+							{ request: apiContext! },
+							`/api/agents/0/containers/${id}?force=true&volumes=false`
+						)
+					)
+				);
+				fixtureContainerIds.clear();
+			} finally {
+				await apiContext.dispose();
+				apiContext = undefined;
 			}
-			fixtureContainerIds.clear();
 		});
 
 		test('should display stat cards with correct counts', async ({ page }) => {
@@ -166,8 +190,13 @@ test.describe('Management', () => {
 			await expect(rawOutputToggle).toHaveAttribute('aria-checked', 'false');
 			await page.keyboard.press('Escape');
 			await expect
-				.poll(() => page.evaluate(() => localStorage.getItem('arcane_log_json_parsing_v3')))
-				.toBe('false');
+				.poll(async () => {
+					const prefs = await getUserPreferences<{
+						logPreferences?: { parsedJson?: boolean };
+					}>(page);
+					return prefs.logPreferences?.parsedJson;
+				})
+				.toBe(false);
 		});
 
 		test('should show non-live fallback monitors on the logs tab for stopped containers', async ({
@@ -265,9 +294,7 @@ test.describe('Management', () => {
 			page,
 			context
 		}) => {
-			await page.addInitScript(() => {
-				localStorage.removeItem('arcane-container-table');
-			});
+			await patchUserPreferences(page, { tablePreferences: { 'arcane-container-table': {} } });
 
 			await context.route('**/api/agents/*/containers**', async (route) => {
 				if (route.request().method() !== 'GET') {
@@ -359,8 +386,124 @@ test.describe('Management', () => {
 	});
 });
 
+test('shows configured Swarm task hostnames when enabled in the container view', async ({
+	page
+}) => {
+	const fixtures = [
+		{
+			id: 'a'.repeat(64),
+			name: 'traefik_traefik.node-a.task-a',
+			hostname: 'traefik-01',
+			swarm: true
+		},
+		{
+			id: 'b'.repeat(64),
+			name: 'traefik_traefik.node-b.task-b',
+			hostname: '',
+			swarm: true
+		},
+		{ id: 'c'.repeat(64), name: 'standalone', hostname: '', swarm: false },
+		{
+			id: 'd'.repeat(64),
+			name: 'traefik_traefik.node-d.task-d',
+			hostname: 'traefik-03',
+			swarm: true
+		}
+	];
+	const batches: string[][] = [];
+	const failedTask = fixtures[3];
+	await page.route(/\/api\/agents\/0\/containers(?:\?.*)?$/, (route) =>
+		route.fulfill({
+			json: {
+				data: fixtures.map(({ id, name, swarm }) => ({
+					id,
+					names: [name],
+					image: 'traefik:latest',
+					imageId: 'test-image',
+					created: 1_700_000_000,
+					labels: swarm ? { 'com.docker.swarm.task.id': id } : {},
+					state: 'running',
+					status: 'Up',
+					ports: []
+				})),
+				counts: {
+					runningContainers: fixtures.length,
+					stoppedContainers: 0,
+					totalContainers: fixtures.length
+				},
+				pagination: { totalPages: 1, totalItems: fixtures.length, currentPage: 1, itemsPerPage: 20 }
+			}
+		})
+	);
+	await page.route('**/api/agents/0/containers/swarm-tasks/hostnames', (route) => {
+		const { containerIds } = route.request().postDataJSON() as { containerIds: string[] };
+		batches.push(containerIds);
+		const results = fixtures.filter(
+			({ id }) => containerIds.includes(id) && (id !== failedTask.id || batches.length > 1)
+		);
+		return route.fulfill({
+			json: { data: Object.fromEntries(results.map(({ id, hostname }) => [id, hostname])) }
+		});
+	});
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/containers');
+	const view = page.getByRole('button', { name: 'View', exact: true });
+	const toggle = page.getByRole('menuitemcheckbox', {
+		name: 'Show Swarm Task Hostnames',
+		exact: true
+	});
+	await expect(page.getByRole('link', { name: fixtures[0].name, exact: true })).toBeVisible();
+	await view.click();
+	await expect(toggle).toHaveAttribute('aria-checked', 'false');
+	expect(batches).toHaveLength(0);
+	await toggle.click();
+	await page.keyboard.press('Escape');
+
+	const link = page.getByRole('link', { name: 'traefik-01', exact: true });
+	await expect(link).toHaveAttribute('href', `/containers/${fixtures[0].id}?env=0`);
+	// The custom name and the default-name result are applied from the same batch.
+	await expect(page.getByRole('link', { name: fixtures[1].name, exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: fixtures[2].name, exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: failedTask.name, exact: true })).toBeVisible();
+	expect(batches.map((batch) => [...batch].sort())).toEqual([
+		[fixtures[0].id, fixtures[1].id, failedTask.id]
+	]);
+
+	await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+	await expect(page.getByRole('link', { name: failedTask.hostname, exact: true })).toBeVisible();
+	expect(batches.slice(1)).toEqual([[failedTask.id]]);
+
+	await page.setViewportSize({ width: 390, height: 840 });
+	const mobileLink = page
+		.locator('[data-table-scroll="mobile"]')
+		.getByRole('link', { name: 'traefik-01', exact: true });
+	await expect(mobileLink).toHaveAttribute('aria-label', 'traefik-01');
+	await page.setViewportSize({ width: 1440, height: 900 });
+
+	await expect
+		.poll(async () => {
+			const prefs = await getUserPreferences<{
+				tablePreferences?: Record<string, { custom?: { showSwarmTaskHostnames?: boolean } }>;
+			}>(page);
+			return prefs.tablePreferences?.['arcane-container-table']?.custom?.showSwarmTaskHostnames;
+		})
+		.toBe(true);
+	await page.reload();
+	await expect(link).toBeVisible();
+	await view.click();
+	await expect(toggle).toHaveAttribute('aria-checked', 'true');
+	await toggle.click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('link', { name: fixtures[0].name, exact: true })).toBeVisible();
+});
+
 test.describe('Lifecycle', () => {
 	const TEST_IMAGE = 'public.ecr.aws/docker/library/busybox:1.37';
+	const INITIAL_COMMAND_TEXT = 'sh -c "trap exit TERM; sleep 3600 & wait"';
+	const INITIAL_COMMAND_ARGS = ['sh', '-c', 'trap exit TERM; sleep 3600 & wait'];
+	const EDITED_COMMAND_TEXT = 'sh -c "trap exit TERM; sleep 7200 & wait"';
+	const EDITED_COMMAND_ARGS = ['sh', '-c', 'trap exit TERM; sleep 7200 & wait'];
 
 	type CreatedContainer = {
 		id: string;
@@ -407,15 +550,6 @@ test.describe('Lifecycle', () => {
 			type: string;
 		}>;
 		labels?: Record<string, string>;
-	};
-
-	type ActivityDetail = {
-		activity: {
-			id: string;
-			type: string;
-			status: string;
-			error?: string;
-		};
 	};
 
 	type ActionResult = {
@@ -500,24 +634,9 @@ test.describe('Lifecycle', () => {
 	}
 
 	async function expectActivitySucceeded(page: Page, activityId: string, expectedType: string) {
-		await expect
-			.poll(
-				async () => {
-					const detail = await readApiData<ActivityDetail>(
-						await page.request.get(`/api/agents/0/activities/${activityId}`),
-						`Get activity ${activityId}`
-					);
-					return detail.activity.status;
-				},
-				{ message: `Expected ${expectedType} activity ${activityId} to succeed`, timeout: 20_000 }
-			)
-			.toBe('success');
-		const detail = await readApiData<ActivityDetail>(
-			await page.request.get(`/api/agents/0/activities/${activityId}`),
-			`Get completed activity ${activityId}`
-		);
-		expect(detail.activity.type).toBe(expectedType);
-		expect(detail.activity.error).toBeFalsy();
+		const activity = await waitForActivity(page, activityId, 20_000);
+		expect(activity.type).toBe(expectedType);
+		expect(activity.error).toBeFalsy();
 	}
 
 	// Header actions render inline or inside the "More actions" menu depending on placement.
@@ -532,11 +651,8 @@ test.describe('Lifecycle', () => {
 			.getByRole('button', { name: 'More actions', exact: true })
 			.filter({ visible: true })
 			.first();
-		const inlineVisible = await inline
-			.waitFor({ state: 'visible', timeout: 5_000 })
-			.then(() => true)
-			.catch(() => false);
-		if (inlineVisible) {
+		await inline.or(menuTrigger).first().waitFor({ state: 'visible' });
+		if (await inline.isVisible()) {
 			await inline.click();
 			return;
 		}
@@ -605,7 +721,7 @@ test.describe('Lifecycle', () => {
 
 		await page.getByLabel('Container Name *', { exact: true }).fill(containerName);
 		await page.getByLabel('Image *', { exact: true }).fill(TEST_IMAGE);
-		await page.getByLabel('Command', { exact: true }).fill('sleep 3600');
+		await page.getByLabel('Command', { exact: true }).fill(INITIAL_COMMAND_TEXT);
 		await page.getByLabel('Working Directory', { exact: true }).fill('/tmp');
 
 		await page.getByRole('tab', { name: 'Environment', exact: true }).click();
@@ -669,7 +785,7 @@ test.describe('Lifecycle', () => {
 		expect(payload).toMatchObject({
 			name: containerName,
 			image: TEST_IMAGE,
-			cmd: ['sleep', '3600'],
+			cmd: INITIAL_COMMAND_ARGS,
 			workingDir: '/tmp',
 			env: ['E2E_VALUE=initial'],
 			labels: { 'arcane.e2e': 'container-lifecycle' },
@@ -821,10 +937,10 @@ test.describe('Lifecycle', () => {
 		await expect(page.getByLabel('Container Name *', { exact: true })).toHaveValue(
 			newContainerName.replace(/-edited$/, '')
 		);
-		await expect(page.getByLabel('Command', { exact: true })).toHaveValue('sleep 3600');
+		await expect(page.getByLabel('Command', { exact: true })).toHaveValue(INITIAL_COMMAND_TEXT);
 
 		await page.getByLabel('Container Name *', { exact: true }).fill(newContainerName);
-		await page.getByLabel('Command', { exact: true }).fill('sleep 7200');
+		await page.getByLabel('Command', { exact: true }).fill(EDITED_COMMAND_TEXT);
 		await page.getByRole('tab', { name: 'Environment', exact: true }).click();
 		const environmentGroup = formGroup(page, 'Environment Variables');
 		const environmentKeys = environmentGroup.getByPlaceholder('KEY');
@@ -1047,7 +1163,7 @@ test.describe('Lifecycle', () => {
 			expect(details.name).toBe(containerName);
 			expect(details.image).toBe(TEST_IMAGE);
 			expect(details.state.status).toBe('running');
-			expect(details.config.cmd).toEqual(['sleep', '3600']);
+			expect(details.config.cmd).toEqual(INITIAL_COMMAND_ARGS);
 			expect(details.config.workingDir).toBe('/tmp');
 			expect(details.config.env).toContain('E2E_VALUE=initial');
 			expect(details.config.healthcheck?.test).toEqual([
@@ -1121,7 +1237,7 @@ test.describe('Lifecycle', () => {
 			await expectContainerMissing(page, oldContainerId);
 			details = await getContainer(page, currentContainerId);
 			expect(details.name).toBe(editedContainerName);
-			expect(details.config.cmd).toEqual(['sleep', '7200']);
+			expect(details.config.cmd).toEqual(EDITED_COMMAND_ARGS);
 			expect(details.config.env).toContain('E2E_VALUE=edited');
 			expect(details.mounts.some((mount) => mount.name === volumeName)).toBe(true);
 			expect(details.ports.some((port) => port.privatePort === 8080)).toBe(true);
@@ -1323,9 +1439,7 @@ test.describe('Resource sorting', () => {
 	}
 
 	async function openContainers(page: Page) {
-		await page.addInitScript(() => {
-			localStorage.removeItem('arcane-container-table');
-		});
+		await patchUserPreferences(page, { tablePreferences: { 'arcane-container-table': {} } });
 		await page.goto('/containers');
 		await page.waitForLoadState('load');
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -1425,6 +1539,7 @@ test.describe('Resource sorting', () => {
 				.toEqual(['high-percent', 'big-bytes', 'small', 'broken']);
 
 			const initialRequests = scenario.requests.filter((q) => q.includes('sort=cpuUsage')).length;
+			await page.clock.runFor(6500);
 			await expect
 				.poll(() => scenario.requests.filter((q) => q.includes('sort=cpuUsage')).length, {
 					timeout: 15000
@@ -1446,6 +1561,7 @@ test.describe('Resource sorting', () => {
 			await expect.poll(() => scenario.requests.length, { timeout: 10000 }).toBeGreaterThan(frozen);
 
 			scenario.failList = true;
+			await page.clock.runFor(6500);
 			await expect(
 				page.getByRole('heading', { name: /^Automatic refresh failed: .*daemon exploded$/ })
 			).toBeVisible({
@@ -1453,6 +1569,7 @@ test.describe('Resource sorting', () => {
 			});
 
 			scenario.failList = false;
+			await page.clock.runFor(6500);
 			await expect(
 				page.getByRole('heading', { name: /^Automatic refresh failed: .*daemon exploded$/ })
 			).toBeHidden({
@@ -1549,10 +1666,10 @@ test.describe('Project grouping', () => {
 		page,
 		context
 	}) => {
-		await page.addInitScript(() => {
-			localStorage.removeItem('arcane-container-table');
-			localStorage.setItem('container-groups-collapsed', JSON.stringify({ immich: false }));
-			localStorage.removeItem('collapsible-cards-expanded');
+		await patchUserPreferences(page, {
+			tablePreferences: { 'arcane-container-table': {} },
+			containerGroupsCollapsed: { immich: false },
+			mobileGroupsExpanded: {}
 		});
 
 		let groupedMockPayload:
@@ -1713,11 +1830,11 @@ test.describe('Project grouping', () => {
 	}
 
 	async function openGroupedContainers(page: Page, collapsed: Record<string, boolean>) {
-		await page.addInitScript((collapsedState) => {
-			localStorage.removeItem('arcane-container-table');
-			localStorage.setItem('container-groups-collapsed', JSON.stringify(collapsedState));
-			localStorage.removeItem('collapsible-cards-expanded');
-		}, collapsed);
+		await patchUserPreferences(page, {
+			tablePreferences: { 'arcane-container-table': {} },
+			containerGroupsCollapsed: collapsed,
+			mobileGroupsExpanded: {}
+		});
 
 		const groups: MockGroup[] = [
 			{

@@ -19,7 +19,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/normalization"
 
@@ -261,6 +261,19 @@ func lockAssignedUserRows(tx *gorm.DB, roleID string) ([]string, error) {
 		Pluck("user_id", &ids).Error; err != nil {
 		return nil, fmt.Errorf("failed to list users assigned to role: %w", err)
 	}
+	var groupUserIDs []string
+	if err := tx.Table("group_members AS gm").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+		Where("gra.role_id = ?", roleID).
+		Distinct("gm.user_id").
+		Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to list group users assigned to role: %w", err)
+	}
+	for _, id := range groupUserIDs {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
 	if len(ids) == 0 {
 		return ids, nil
 	}
@@ -387,15 +400,30 @@ func (s *RoleService) DeleteRole(ctx context.Context, id string) error {
 }
 
 func (s *RoleService) CountUsersAssignedToRole(ctx context.Context, roleID string) (int, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).
-		Model(&UserRoleAssignment{}).
+	db := s.db.WithContext(ctx)
+	var directIDs []string
+	if err := db.Model(&UserRoleAssignment{}).
 		Distinct("user_id").
 		Where("role_id = ?", roleID).
-		Count(&count).Error; err != nil {
+		Pluck("user_id", &directIDs).Error; err != nil {
 		return 0, fmt.Errorf("failed to count users assigned to role: %w", err)
 	}
-	return int(count), nil
+	var groupUserIDs []string
+	if err := db.Table("group_members AS gm").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+		Where("gra.role_id = ?", roleID).
+		Distinct("gm.user_id").
+		Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
+		return 0, fmt.Errorf("failed to count group users assigned to role: %w", err)
+	}
+	seen := make(map[string]struct{}, len(directIDs)+len(groupUserIDs))
+	for _, id := range directIDs {
+		seen[id] = struct{}{}
+	}
+	for _, id := range groupUserIDs {
+		seen[id] = struct{}{}
+	}
+	return len(seen), nil
 }
 
 func (s *RoleService) ListUserAssignments(ctx context.Context, userID string) ([]UserRoleAssignment, error) {
@@ -426,7 +454,7 @@ func (s *RoleService) ReplaceUserAssignments(ctx context.Context, userID, source
 func (s *RoleService) ReplaceUserAssignmentsInDB(ctx context.Context, tx *gorm.DB, userID, source string, desired []UserRoleAssignment) error {
 	seen := make(map[string]struct{}, len(desired))
 	desired = slices.DeleteFunc(desired, func(a UserRoleAssignment) bool {
-		key := a.RoleID + "\x00" + kit.FromPtr(a.EnvironmentID)
+		key := a.RoleID + "\x00" + kit.FromPtr(a.EnvironmentID) + "\x00" + kit.FromPtr(a.ResourceType) + "\x00" + kit.FromPtr(a.ResourceID)
 		if _, dup := seen[key]; dup {
 			return true
 		}
@@ -487,19 +515,44 @@ func validateAssignmentsExist(tx *gorm.DB, desired []UserRoleAssignment) error {
 	roleIDSet := make(map[string]struct{}, len(desired))
 	envIDSet := make(map[string]struct{}, len(desired))
 	for _, a := range desired {
+		if err := ValidateResourceScope(a.EnvironmentID, a.ResourceType, a.ResourceID); err != nil {
+			return err
+		}
 		roleIDSet[a.RoleID] = struct{}{}
 		if a.EnvironmentID != nil {
 			envIDSet[*a.EnvironmentID] = struct{}{}
 		}
 	}
 
-	if err := verifyIDsExist(tx.Model(&Role{}), roleIDSet, "role"); err != nil {
-		return err
-	}
-	return verifyIDsExist(tx.Table("environments"), envIDSet, "environment")
+	return ValidateRoleAndEnvIDsExist(tx, roleIDSet, envIDSet)
 }
 
-func verifyIDsExist(query *gorm.DB, idSet map[string]struct{}, kind string) error {
+func ValidateRoleAndEnvIDsExist(tx *gorm.DB, roleIDSet, envIDSet map[string]struct{}) error {
+	if err := VerifyIDsExist(tx.Model(&Role{}), roleIDSet, "role"); err != nil {
+		return err
+	}
+	return VerifyIDsExist(tx.Table("environments"), envIDSet, "environment")
+}
+
+func ValidateResourceScope(environmentID, resourceType, resourceID *string) error {
+	rt := strings.TrimSpace(kit.FromPtr(resourceType))
+	rid := strings.TrimSpace(kit.FromPtr(resourceID))
+	if rt == "" && rid == "" {
+		return nil
+	}
+	if rt == "" || rid == "" {
+		return common.Classify(common.ErrInvalidRoleAssignment, errors.New("invalid role assignment: resourceType and resourceId must both be set"))
+	}
+	if strings.TrimSpace(kit.FromPtr(environmentID)) == "" {
+		return common.Classify(common.ErrInvalidRoleAssignment, errors.New("invalid role assignment: resource-scoped assignments require an environmentId"))
+	}
+	if !authz.IsKnownResourceType(rt) {
+		return common.Classify(common.ErrInvalidRoleAssignment, fmt.Errorf("invalid role assignment: unknown resourceType %q", rt))
+	}
+	return nil
+}
+
+func VerifyIDsExist(query *gorm.DB, idSet map[string]struct{}, kind string) error {
 	if len(idSet) == 0 {
 		return nil
 	}
@@ -538,6 +591,21 @@ func (s *RoleService) CountGlobalAdmins(ctx context.Context, tx *gorm.DB, exclud
 	if err := query.Scan(&rows).Error; err != nil {
 		return 0, fmt.Errorf("failed to list global role permissions for admin count: %w", err)
 	}
+	var groupRows []globalPermissionRow
+	groupQuery := tx.WithContext(ctx).
+		Table("users AS u").
+		Select("u.id AS user_id, r.permissions AS permissions").
+		Joins("INNER JOIN group_members gm ON gm.user_id = u.id").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id AND gra.environment_id IS NULL").
+		Joins("INNER JOIN roles r ON r.id = gra.role_id").
+		Where("u.is_service_account = ? AND u.disabled = ?", false, false)
+	if strings.TrimSpace(excludedUserID) != "" {
+		groupQuery = groupQuery.Where("u.id <> ?", excludedUserID)
+	}
+	if err := groupQuery.Scan(&groupRows).Error; err != nil {
+		return 0, fmt.Errorf("failed to list group global role permissions for admin count: %w", err)
+	}
+	rows = append(rows, groupRows...)
 
 	permissionsByUser := make(map[string]*authz.PermissionSet, len(rows))
 	for _, r := range rows {
@@ -589,26 +657,41 @@ func (s *RoleService) ResolveUserPermissionsInDB(_ context.Context, tx *gorm.DB,
 	// Scan permissions as a raw string; GORM cannot wire StringSlice on anonymous structs.
 	type row struct {
 		EnvironmentID *string `gorm:"column:environment_id"`
+		ResourceType  *string `gorm:"column:resource_type"`
+		ResourceID    *string `gorm:"column:resource_id"`
 		Permissions   string  `gorm:"column:permissions"`
 	}
 	var rows []row
 	if err := tx.Table("user_role_assignments AS ura").
-		Select("r.permissions AS permissions, ura.environment_id AS environment_id").
+		Select("r.permissions AS permissions, ura.environment_id AS environment_id, ura.resource_type AS resource_type, ura.resource_id AS resource_id").
 		Joins("INNER JOIN roles r ON r.id = ura.role_id").
 		Where("ura.user_id = ?", userID).
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to resolve user permissions: %w", err)
 	}
+	var groupRows []row
+	if err := tx.Table("group_members AS gm").
+		Select("r.permissions AS permissions, gra.environment_id AS environment_id, gra.resource_type AS resource_type, gra.resource_id AS resource_id").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+		Joins("INNER JOIN roles r ON r.id = gra.role_id").
+		Where("gm.user_id = ?", userID).
+		Scan(&groupRows).Error; err != nil {
+		return nil, fmt.Errorf("failed to resolve group permissions: %w", err)
+	}
+	rows = append(rows, groupRows...)
 	ps := authz.NewPermissionSet()
 	for _, r := range rows {
 		perms, err := decodePermissionsJSON(r.Permissions)
 		if err != nil {
 			return nil, fmt.Errorf("failed to decode role permissions: %w", err)
 		}
-		if r.EnvironmentID == nil {
-			ps.AddGlobal(perms...)
-		} else {
+		switch {
+		case r.EnvironmentID != nil && r.ResourceType != nil && r.ResourceID != nil && *r.ResourceType != "" && *r.ResourceID != "":
+			ps.AddResource(*r.EnvironmentID, *r.ResourceType, *r.ResourceID, perms...)
+		case r.EnvironmentID != nil:
 			ps.AddEnv(*r.EnvironmentID, perms...)
+		default:
+			ps.AddGlobal(perms...)
 		}
 	}
 	return ps, nil
@@ -676,6 +759,11 @@ func (s *RoleService) ResolveExecutionPermissions(ctx context.Context, userID, k
 	for permission := range permissions.PerEnv[*key.EnvironmentID] {
 		restricted.AddEnv(*key.EnvironmentID, permission)
 	}
+	for resKey, resPerms := range permissions.PerResource[*key.EnvironmentID] {
+		for permission := range resPerms {
+			restricted.AddResource(*key.EnvironmentID, resKey.Type, resKey.ID, permission)
+		}
+	}
 	return restricted, nil
 }
 
@@ -728,6 +816,16 @@ func (s *RoleService) resolveApiKeyPermissionsInDB(ctx context.Context, db *gorm
 			for envID, envPermissions := range owner.PerEnv {
 				if _, ok := envPermissions[grant.Permission]; ok {
 					permissions.AddEnv(envID, grant.Permission)
+				}
+			}
+		}
+		for envID, resources := range owner.PerResource {
+			if mo.PointerToOption(grant.EnvironmentID).OrElse(envID) != envID {
+				continue
+			}
+			for key, resourcePermissions := range resources {
+				if _, ok := resourcePermissions[grant.Permission]; ok {
+					permissions.AddResource(envID, key.Type, key.ID, grant.Permission)
 				}
 			}
 		}

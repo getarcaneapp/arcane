@@ -19,6 +19,13 @@ func TestResolveCommandName(t *testing.T) {
 		shouldHit bool
 	}{
 		{name: "container list", method: "GET", path: "/api/agents/0/containers", command: "container.list", shouldHit: true},
+		{
+			name:      "Swarm task hostname lookup",
+			method:    http.MethodPost,
+			path:      "/api/agents/0/containers/swarm-tasks/hostnames",
+			command:   "container.swarm_task_hostnames",
+			shouldHit: true,
+		},
 		{name: "container edit config", method: "GET", path: "/api/agents/0/containers/abc/config", command: "container.edit_config", shouldHit: true},
 		{name: "container edit", method: "PUT", path: "/api/agents/0/containers/abc/config", command: "container.edit", shouldHit: true},
 		{name: "container edit config wrong method", method: "POST", path: "/api/agents/0/containers/abc/config", command: "container.edit_config", shouldHit: false},
@@ -106,6 +113,9 @@ func TestResolveCommandName(t *testing.T) {
 		{name: "container auto-update", method: "PUT", path: "/api/agents/0/containers/abc/autoupdate", command: "container.auto_update.set", shouldHit: true},
 		{name: "project update services", method: "POST", path: "/api/agents/0/projects/p1?action=updateservices&services=web", command: "project.action", shouldHit: true},
 		{name: "swarm services list", method: "GET", path: "/api/agents/0/swarm/services", command: "swarm.service.list", shouldHit: true},
+		{name: "global project backup options", method: "GET", path: "/api/backups/projects/options", command: "project.backup.global.options", shouldHit: true},
+		{name: "global project backup config update", method: "PUT", path: "/api/backups/projects/config", command: "project.backup.global.config.update", shouldHit: true},
+		{name: "global project backup run", method: "POST", path: "/api/backups/projects/run", command: "project.backup.global.run", shouldHit: true},
 		{name: "unknown", method: "PATCH", path: "/api/agents/0/containers", shouldHit: false},
 	}
 
@@ -126,7 +136,7 @@ func TestBuildCommandRouteIndexPanicsOnDuplicateRoute(t *testing.T) {
 	t.Parallel()
 
 	require.Panics(t, func() {
-		buildCommandRouteIndex([]commandRoute{
+		buildCommandRouteIndex([]CommandRoute{
 			{Method: http.MethodGet, PathPattern: "/api/test/{id}", CommandName: "test.one"},
 			{Method: http.MethodGet, PathPattern: "/api/test/{id}", CommandName: "test.two"},
 		})

@@ -51,6 +51,6 @@
 		<p class="max-w-md text-xs text-muted-foreground">
 			{workspaceReadOnlyMessage(metadata.readOnlyReason, maxFileSizeMb)}
 		</p>
-		<p class="text-xs text-muted-foreground">{m.common_size()}: {bytes.format(metadata.size, { unitSeparator: ' ' })}</p>
+		<p class="text-xs text-muted-foreground">{m.common_size()}: {bytes.format(metadata.size)}</p>
 	</div>
 {/if}

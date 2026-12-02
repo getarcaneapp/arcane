@@ -25,17 +25,21 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { publicSettingsQuery } from '#lib/query/settings.js';
+	import { dockerInfoQuery } from '#lib/query/system.js';
 	import { patchTargetListQuery, vulnerabilityListQuery, vulnerabilityOverviewQuery } from '#lib/query/vulnerabilities.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
+	import type { DockerInfo } from '#lib/types/dockerinfo.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage, parallelRefresh } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		destinationEnvironmentId,
+		ENVIRONMENT_FILTER,
+		environmentFilterIds,
 		fetchAcrossEnvironments,
 		hasShownPermission,
 		withFailedEnvironments
@@ -130,6 +134,33 @@
 		};
 	});
 	const patchTargets = $derived(patchTargetsQuery.data ?? emptyPage());
+
+	function lacksContainerdImageStore(info: DockerInfo | undefined): boolean {
+		if (!info || !Array.isArray(info.DriverStatus)) return false;
+		return !info.DriverStatus.some(([key, value]) => key === 'driver-type' && value === 'io.containerd.snapshotter.v1');
+	}
+
+	const patchEnvironments = $derived.by(() => {
+		const all = vulnerabilityEnvironments();
+		const filteredIds = environmentFilterIds(patchRequestOptions.filters?.[ENVIRONMENT_FILTER], all);
+		return filteredIds.length > 0 ? all.filter((env) => filteredIds.includes(env.id)) : all;
+	});
+
+	const containerdStoreCheck = createQueries(() => {
+		const environments = patchEnvironments.filter((env) => hasPermission('system:read', env.id));
+		return {
+			queries: environments.map((env) => ({
+				...dockerInfoQuery(env.id),
+				enabled: vulnerabilityManagementEnabled && activeTab === 'patches',
+				retry: false,
+				refetchOnWindowFocus: false,
+				refetchOnReconnect: false
+			})),
+			combine: (results) => ({
+				missingEnvironments: environments.filter((_, index) => lacksContainerdImageStore(results[index]?.data))
+			})
+		};
+	});
 
 	async function loadPatches() {
 		if (!vulnerabilityManagementEnabled) return;
@@ -401,11 +432,7 @@
 	{/if}
 {/snippet}
 
-<ResourcePageLayout
-	title={m.security()}
-	subtitle={m.security_subtitle()}
-	actionButtons={vulnerabilityManagementEnabled ? actionButtons : []}
->
+<ResourcePageLayout title={m.security()} actionButtons={vulnerabilityManagementEnabled ? actionButtons : []}>
 	{#snippet mainContent()}
 		{#if !vulnerabilityManagementEnabled}
 			<FeatureDisabled environmentId={destinationEnvironmentId('', 'vulnerabilities:list')} />
@@ -457,6 +484,19 @@
 					/>
 				</Tabs.Content>
 				<Tabs.Content value="patches" class="mt-4">
+					{#if containerdStoreCheck.missingEnvironments.length > 0}
+						<Alert.Root
+							variant="warning-subtle"
+							icon={AlertIcon}
+							heading={m.containerd_image_store_required()}
+							description={patchEnvironments.length > 1
+								? m.image_patching_requires_containerd_environments_description({
+										environments: containerdStoreCheck.missingEnvironments.map((env) => env.name).join(', ')
+									})
+								: m.image_patching_requires_containerd_description()}
+							class="mb-3"
+						/>
+					{/if}
 					{#if patchTargetsQuery.error}
 						<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} class="mb-3">
 							<div class="flex flex-wrap items-center justify-between gap-2">

@@ -66,7 +66,6 @@ func TestTunnelConn(t *testing.T) {
 	tunnelConn := NewWebSocketTunnelConn(conn)
 
 	msg := &TunnelMessage{
-		ID:         "test-id",
 		Type:       MessageTypeRegister,
 		AgentToken: "test-token",
 	}
@@ -76,7 +75,6 @@ func TestTunnelConn(t *testing.T) {
 
 	received, err := tunnelConn.Receive()
 	require.NoError(t, err)
-	assert.Equal(t, msg.ID, received.ID)
 	assert.Equal(t, msg.Type, received.Type)
 	assert.Equal(t, msg.AgentToken, received.AgentToken)
 

@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -24,6 +24,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -315,7 +316,10 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
 	ctx := t.Context()
 	db := setupSwarmServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&apikey.ApiKey{}, &role.Role{}, &role.UserRoleAssignment{}, &role.ApiKeyPermission{}, &user.User{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(
+		&apikey.ApiKey{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{},
+		&role.ApiKeyPermission{}, &user.User{}, &event.Event{},
+	))
 	sqlDB, err := db.DB.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)

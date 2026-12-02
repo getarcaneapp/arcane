@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
@@ -19,7 +19,7 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func unavailableDocker(context.Context) (*client.Client, error) {
+func unavailableDocker(context.Context) (*mobyClient.Client, error) {
 	return nil, errors.New("docker is not available in tests")
 }
 

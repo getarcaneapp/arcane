@@ -3,7 +3,7 @@ package types
 import (
 	"time"
 
-	"github.com/moby/moby/api/types/network"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 )
 
 type (
@@ -37,25 +37,25 @@ type (
 	}
 
 	NetworkInspect struct {
-		ID             string                              `json:"id"`
-		Name           string                              `json:"name"`
-		Driver         string                              `json:"driver"`
-		Scope          string                              `json:"scope"`
-		Created        time.Time                           `json:"created"`
-		IPAM           NetworkIPAM                         `json:"ipam"`
-		ConfigFrom     network.ConfigReference             `json:"configFrom"`
-		Containers     map[string]network.EndpointResource `json:"containers"`
-		Options        map[string]string                   `json:"options"`
-		Labels         map[string]string                   `json:"labels"`
-		Peers          []network.PeerInfo                  `json:"peers,omitempty"`
-		Services       map[string]network.ServiceInfo      `json:"services,omitempty"`
-		ContainersList []NetworkContainerEndpoint          `json:"containersList"`
-		EnableIPv4     bool                                `json:"enableIPv4"`
-		EnableIPv6     bool                                `json:"enableIPv6"`
-		Internal       bool                                `json:"internal"`
-		Attachable     bool                                `json:"attachable"`
-		Ingress        bool                                `json:"ingress"`
-		ConfigOnly     bool                                `json:"configOnly"`
+		ID             string                                  `json:"id"`
+		Name           string                                  `json:"name"`
+		Driver         string                                  `json:"driver"`
+		Scope          string                                  `json:"scope"`
+		Created        time.Time                               `json:"created"`
+		IPAM           NetworkIPAM                             `json:"ipam"`
+		ConfigFrom     mobyNetwork.ConfigReference             `json:"configFrom"`
+		Containers     map[string]mobyNetwork.EndpointResource `json:"containers"`
+		Options        map[string]string                       `json:"options"`
+		Labels         map[string]string                       `json:"labels"`
+		Peers          []mobyNetwork.PeerInfo                  `json:"peers,omitempty"`
+		Services       map[string]mobyNetwork.ServiceInfo      `json:"services,omitempty"`
+		ContainersList []NetworkContainerEndpoint              `json:"containersList"`
+		EnableIPv4     bool                                    `json:"enableIPv4"`
+		EnableIPv6     bool                                    `json:"enableIPv6"`
+		Internal       bool                                    `json:"internal"`
+		Attachable     bool                                    `json:"attachable"`
+		Ingress        bool                                    `json:"ingress"`
+		ConfigOnly     bool                                    `json:"configOnly"`
 	}
 
 	NetworkCreateResponse struct {
@@ -146,3 +146,49 @@ const (
 	NetworkTopologyNodeTypeNetwork   NetworkTopologyNodeType = "network"
 	NetworkTopologyNodeTypeContainer NetworkTopologyNodeType = "container"
 )
+
+func NewNetworkSummary(n mobyNetwork.Summary) NetworkSummary {
+	ipamConfig := make([]NetworkIPAMConfig, 0, len(n.IPAM.Config))
+	for _, c := range n.IPAM.Config {
+		aux := make(map[string]string, len(c.AuxAddress))
+		for k, v := range c.AuxAddress {
+			aux[k] = netipString(v)
+		}
+		//exhaustruct:enforce
+		ipamConfig = append(ipamConfig, NetworkIPAMConfig{
+			AuxAddress: aux,
+			Subnet:     netipString(c.Subnet),
+			Gateway:    netipString(c.Gateway),
+			IPRange:    netipString(c.IPRange),
+		})
+	}
+	//exhaustruct:enforce
+	return NetworkSummary{
+		EnvironmentTag: EnvironmentTag{EnvironmentID: "", EnvironmentName: ""},
+		ID:             n.ID,
+		Name:           n.Name,
+		Driver:         n.Driver,
+		Scope:          n.Scope,
+		Created:        n.Created,
+		Options:        n.Options,
+		Labels:         n.Labels,
+		//exhaustruct:enforce
+		IPAM: NetworkIPAM{
+			Driver:  n.IPAM.Driver,
+			Options: n.IPAM.Options,
+			Config:  ipamConfig,
+		},
+		InUse:     false,
+		IsDefault: false,
+	}
+}
+
+func netipString[T interface {
+	IsValid() bool
+	String() string
+}](v T) string {
+	if !v.IsValid() {
+		return ""
+	}
+	return v.String()
+}

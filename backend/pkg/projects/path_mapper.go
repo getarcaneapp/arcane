@@ -7,14 +7,17 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	mounttypes "github.com/moby/moby/api/types/mount"
-	"github.com/moby/moby/client"
+	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/samber/mo"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -40,7 +43,15 @@ type (
 		key     string
 		current string
 	}
+
+	currentMounts struct {
+		client *mobyClient.Client
+		mounts []HostMount
+	}
 )
+
+// A running container's mounts never change, so the first successful inspect per client is reused.
+var currentMountsCache atomic.Pointer[currentMounts]
 
 func NewPathMapper(containerDir, hostDir string) *PathMapper {
 	container := filepath.Clean(containerDir)
@@ -68,7 +79,7 @@ func NewPathMapperFromMounts(mounts []HostMount) *PathMapper {
 	}
 }
 
-func NewPathMapperForConfiguredDirectory(ctx context.Context, configuredPath, defaultDir string, dockerClient *client.Client) *PathMapper {
+func NewPathMapperForConfiguredDirectory(ctx context.Context, configuredPath, defaultDir string, dockerClient *mobyClient.Client) *PathMapper {
 	configuredPath = cmp.Or(strings.TrimSpace(configuredPath), defaultDir)
 
 	containerDir := configuredPath
@@ -324,6 +335,40 @@ func RemapEscapedRelativeSources(
 	}
 }
 
+func remapTargetValues(project *composeTypes.Project, includeFileResources bool) map[string]string {
+	targets := remapTargets(project, includeFileResources)
+	if len(targets) == 0 {
+		return nil
+	}
+	values := make(map[string]string, len(targets))
+	for _, target := range targets {
+		values[target.key] = target.current
+	}
+	return values
+}
+
+func hasUnmappedRemapTarget(
+	pathMapper types.VolumeSourcePathMapper,
+	project *composeTypes.Project,
+	containerWorkingDir string,
+	includeFileResources bool,
+	before map[string]string,
+) bool {
+	if len(before) == 0 || containerWorkingDir == "" {
+		return false
+	}
+	hostWorkingDir, mapped, err := pathMapper.ContainerToHost(containerWorkingDir)
+	if err != nil || !mapped || hostWorkingDir == containerWorkingDir {
+		return false
+	}
+	for _, target := range remapTargets(project, includeFileResources) {
+		if target.current != "" && target.current == before[target.key] {
+			return true
+		}
+	}
+	return false
+}
+
 func remapTargets(project *composeTypes.Project, includeFileResources bool) []remapTarget {
 	var targets []remapTarget
 
@@ -438,9 +483,12 @@ func IsWindowsDrivePath(candidate string) bool {
 		(candidate[2] == '/' || candidate[2] == '\\')
 }
 
-func GetCurrentContainerMounts(ctx context.Context, dockerCli *client.Client) ([]HostMount, error) {
+func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client) ([]HostMount, error) {
 	if dockerCli == nil {
 		return nil, nil
+	}
+	if cached := currentMountsCache.Load(); cached != nil && cached.client == dockerCli {
+		return cached.mounts, nil
 	}
 
 	inspect, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerCli)
@@ -451,7 +499,7 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *client.Client) ([
 	mounts := make([]HostMount, 0, len(inspect.Mounts))
 	for i := range inspect.Mounts {
 		m := &inspect.Mounts[i]
-		if m.Type != mounttypes.TypeBind && m.Type != mounttypes.TypeVolume {
+		if m.Type != mobyMount.TypeBind && m.Type != mobyMount.TypeVolume {
 			continue
 		}
 		if strings.TrimSpace(m.Source) == "" || strings.TrimSpace(m.Destination) == "" {
@@ -459,10 +507,17 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *client.Client) ([
 		}
 		mounts = append(mounts, HostMount{Destination: m.Destination, Source: m.Source})
 	}
+	slices.SortFunc(mounts, func(a, b HostMount) int {
+		return strings.Compare(a.Destination, b.Destination)
+	})
+	// Unlabeled hits can be a network_mode sidecar fallback, so only a labeled Arcane container is trusted for reuse.
+	if inspect.Config != nil && strings.EqualFold(strings.TrimSpace(inspect.Config.Labels[labels.LabelArcane]), "true") {
+		currentMountsCache.Store(&currentMounts{client: dockerCli, mounts: mounts})
+	}
 	return mounts, nil
 }
 
-func GetHostPathForContainerPath(ctx context.Context, dockerCli *client.Client, containerPath string) (string, error) {
+func GetHostPathForContainerPath(ctx context.Context, dockerCli *mobyClient.Client, containerPath string) (string, error) {
 	mounts, err := GetCurrentContainerMounts(ctx, dockerCli)
 	if err != nil {
 		return "", err

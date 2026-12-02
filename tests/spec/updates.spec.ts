@@ -1,5 +1,4 @@
 import { test, expect, type Page, type Route } from '../fixtures/test.fixture';
-import { openRowActionsMenu } from '../utils/table-actions.util';
 
 test.describe('Container updates', () => {
 	const UPDATES_ROUTE = '/updates';
@@ -205,8 +204,14 @@ test.describe('Container updates', () => {
 	}
 
 	async function updateContainerFromRow(page: Page, container: (typeof CONTAINERS)[number]) {
-		const menu = await openRowActionsMenu(page, containerRow(page, container));
-		await menu.getByRole('menuitem', { name: 'Update Container', exact: true }).click();
+		const row = containerRow(page, container);
+		// Row actions float over the row and only take the pointer while it is hovered.
+		await expect(async () => {
+			await row.hover();
+			await row
+				.getByRole('button', { name: 'Update Container', exact: true })
+				.click({ timeout: 1_000 });
+		}).toPass();
 		const dialog = page.getByRole('dialog');
 		await expect(dialog).toBeVisible();
 		await dialog.getByRole('button', { name: 'Update Container', exact: true }).click();
@@ -319,11 +324,12 @@ test.describe('Container updates', () => {
 			expect(requested).toEqual([IGNORED_CONTAINER.id, IGNORED_CONTAINER.id]);
 
 			// The action is usable again after both outcomes: loading state was cleared.
-			const menu = await openRowActionsMenu(page, containerRow(page, IGNORED_CONTAINER));
 			await expect(
-				menu.getByRole('menuitem', { name: 'Update Container', exact: true })
+				containerRow(page, IGNORED_CONTAINER).getByRole('button', {
+					name: 'Update Container',
+					exact: true
+				})
 			).toBeEnabled();
-			await page.keyboard.press('Escape');
 		});
 
 		test('Update All confirms before dispatching a host-wide updater run', async ({ page }) => {

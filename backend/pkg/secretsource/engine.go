@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -17,7 +17,7 @@ import (
 )
 
 type (
-	DockerClientFunc func(ctx context.Context) (*client.Client, error)
+	DockerClientFunc func(ctx context.Context) (*mobyClient.Client, error)
 
 	EngineConfig struct {
 		DockerClient DockerClientFunc

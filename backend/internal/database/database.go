@@ -21,7 +21,7 @@ import (
 	"gorm.io/gorm/logger"
 	"gorm.io/plugin/opentelemetry/metrics"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/arcane/v3/internal/database/migrations"
@@ -103,6 +103,10 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 	case strings.HasPrefix(databaseURL, "postgres"):
 		dbProvider = dbProviderPostgres
 		dialector = postgres.Open(databaseURL)
+		// Deprecated: remove PostgreSQL support for agents in v4.
+		if options.AgentMode {
+			slog.WarnContext(ctx, "PostgreSQL on agents is deprecated and will be removed in v4; agents will only support SQLite")
+		}
 	default:
 		err = fmt.Errorf("unsupported database type in URL: %s", databaseURL)
 	}
@@ -178,7 +182,7 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 		return nil, fmt.Errorf("failed to register database instrumentation: %w", err)
 	}
 	if dbProvider == dbProviderPostgres {
-		sqlDB.SetMaxIdleConns(4)
+		sqlDB.SetMaxIdleConns(16)
 		sqlDB.SetMaxOpenConns(50)
 		sqlDB.SetConnMaxLifetime(5 * time.Minute)
 		sqlDB.SetConnMaxIdleTime(3 * time.Minute)

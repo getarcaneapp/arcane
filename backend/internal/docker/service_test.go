@@ -7,15 +7,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/events"
-	"github.com/moby/moby/api/types/image"
-	"github.com/moby/moby/client"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyEvents "github.com/moby/moby/api/types/events"
+	mobyImage "github.com/moby/moby/api/types/image"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -46,7 +48,7 @@ func TestDockerClientService_GetClientPinsEffectiveAPIVersion(t *testing.T) {
 		{
 			name:            "falls back to minimum API version when ping version is empty",
 			pingAPIVersion:  "",
-			expectedVersion: client.MinAPIVersion,
+			expectedVersion: mobyClient.MinAPIVersion,
 		},
 	}
 
@@ -61,7 +63,7 @@ func TestDockerClientService_GetClientPinsEffectiveAPIVersion(t *testing.T) {
 
 			assert.Equal(t, server.URL, cli.DaemonHost())
 			assert.Equal(t, tt.expectedVersion, cli.ClientVersion())
-			assert.NotEqual(t, client.MaxAPIVersion, cli.ClientVersion())
+			assert.NotEqual(t, mobyClient.MaxAPIVersion, cli.ClientVersion())
 		})
 	}
 }
@@ -137,7 +139,7 @@ func TestDockerClientService_RefreshClientClosesOldCachedClientWhenReplaced(t *t
 		_ = firstClient.Close()
 	})
 
-	_, err = firstClient.Ping(t.Context(), client.PingOptions{})
+	_, err = firstClient.Ping(t.Context(), mobyClient.PingOptions{})
 	require.NoError(t, err)
 	closedBeforeReplace := oldServerClosedConnections.Load()
 
@@ -178,7 +180,9 @@ func TestDockerClientService_GetClientRebuildsClientWhenDockerHostChanges(t *tes
 		cli, getErr := svc.GetClient(t.Context())
 		return getErr == nil && cli.DaemonHost() == newServer.URL
 	}, time.Second, 10*time.Millisecond)
-	assert.Equal(t, newServer.URL, svc.DockerHost())
+	host, err := svc.DockerHost()
+	require.NoError(t, err)
+	assert.Equal(t, newServer.URL, host)
 }
 
 func TestDockerClientService_RefreshClientProbeFailureKeepsCachedClient(t *testing.T) {
@@ -213,11 +217,11 @@ func TestDockerClientService_RefreshClientProbeFailureKeepsCachedClient(t *testi
 }
 
 func TestDockerClientService_PublishesDaemonImageEvents(t *testing.T) {
-	expected := events.Message{
-		Type:     events.ImageEventType,
-		Action:   events.ActionPull,
+	expected := mobyEvents.Message{
+		Type:     mobyEvents.ImageEventType,
+		Action:   mobyEvents.ActionPull,
 		TimeNano: 123,
-		Actor: events.Actor{
+		Actor: mobyEvents.Actor{
 			ID:         "nginx:latest",
 			Attributes: map[string]string{"name": "nginx"},
 		},
@@ -238,7 +242,7 @@ func TestDockerClientService_PublishesDaemonImageEvents(t *testing.T) {
 	})
 	svc := newDockerClientServiceForTest(t, server.URL)
 	t.Cleanup(svc.Close)
-	eventCh, unsubscribe := svc.EventBus().Subscribe(events.ImageEventType, bus.SubscribeOptions{})
+	eventCh, unsubscribe := svc.EventBus().Subscribe(mobyEvents.ImageEventType, bus.SubscribeOptions{})
 	t.Cleanup(unsubscribe)
 	stop := concurrency.Supervise(t.Context(), concurrency.SuperviseConfig{
 		Run: func(ctx context.Context) error {
@@ -282,7 +286,7 @@ func TestDockerClientService_EventActorStopCancelsAndJoinsStream(t *testing.T) {
 	service := newDockerClientServiceForTest(t, server.URL)
 	t.Cleanup(service.Close)
 
-	eventsCh, unsubscribe := service.EventBus().Subscribe(events.ImageEventType, bus.SubscribeOptions{})
+	eventsCh, unsubscribe := service.EventBus().Subscribe(mobyEvents.ImageEventType, bus.SubscribeOptions{})
 	t.Cleanup(unsubscribe)
 	stop := concurrency.Supervise(t.Context(), concurrency.SuperviseConfig{
 		Run: func(ctx context.Context) error {
@@ -317,9 +321,9 @@ func TestDockerClientService_EventActorStopCancelsAndJoinsStream(t *testing.T) {
 }
 
 func TestDockerClientService_WatchEventsResumesFromLastEventAfterRefresh(t *testing.T) {
-	first := events.Message{
-		Type:     events.ImageEventType,
-		Action:   events.ActionPull,
+	first := mobyEvents.Message{
+		Type:     mobyEvents.ImageEventType,
+		Action:   mobyEvents.ActionPull,
 		TimeNano: 1_700_000_000_123_456_789,
 	}
 	payload, err := json.Marshal(first)
@@ -418,7 +422,7 @@ func TestDockerClientService_EngineCachesUntilClientChanges(t *testing.T) {
 
 func TestDockerClientService_ListContainersCachedUntilInvalidated(t *testing.T) {
 	var listCalls atomic.Int32
-	daemonEvents := make(chan events.Message)
+	daemonEvents := make(chan mobyEvents.Message)
 	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case path.Base(r.URL.Path) == "_ping":
@@ -478,26 +482,87 @@ func TestDockerClientService_ListContainersCachedUntilInvalidated(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), listCalls.Load())
 
-	daemonEvents <- events.Message{Type: events.ContainerEventType, Action: "exec_start: sh", TimeNano: 1}
+	daemonEvents <- mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: "exec_start: sh", TimeNano: 1}
 	_, err = svc.ListContainers(t.Context(), false)
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), listCalls.Load(), "exec events do not change the container list")
 
-	daemonEvents <- events.Message{Type: events.ContainerEventType, Action: events.ActionDie, TimeNano: 2}
+	daemonEvents <- mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: mobyEvents.ActionDie, TimeNano: 2}
 	require.Eventually(t, func() bool {
 		_, listErr := svc.ListContainers(t.Context(), false)
 		return listErr == nil && listCalls.Load() == 3
 	}, time.Second, time.Millisecond)
 
-	_, err = svc.ContainerRemove(t.Context(), "abc", client.ContainerRemoveOptions{})
+	_, err = svc.ContainerRemove(t.Context(), "abc", mobyClient.ContainerRemoveOptions{})
 	require.NoError(t, err)
 	_, err = svc.ListContainers(t.Context(), false)
 	require.NoError(t, err)
 	assert.Equal(t, int32(4), listCalls.Load(), "an Arcane write drops the cached list before its event arrives")
 }
 
+func TestFetchDiskUsage_RetriesWithoutDeadStatusForPodman(t *testing.T) {
+	var mu sync.Mutex
+	var statusFilters []map[string]bool
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/system/df"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"Images":[{"Id":"sha256:unused","Containers":0,"Size":500,"SharedSize":100}]}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
+			assert.Equal(t, "1", r.URL.Query().Get("all"))
+			assert.Equal(t, "1", r.URL.Query().Get("size"))
+			var filters mobyClient.Filters
+			if !assert.NoError(t, json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters)) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			statusFilters = append(statusFilters, filters["status"])
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			if filters["status"][string(mobyContainer.StateDead)] {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"cause":"invalid argument","message":"unknown container state: dead: invalid argument","response":500}`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"Id":"stopped-podman","State":"exited","SizeRw":42}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	cli, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Close() })
+
+	usage, err := FetchDiskUsage(t.Context(), cli, mobyClient.DiskUsageOptions{
+		Containers: true,
+		Images:     true,
+		Volumes:    true,
+		BuildCache: true,
+		Verbose:    true,
+	})
+	require.NoError(t, err)
+	require.Len(t, usage.Containers.Items, 1)
+	assert.Equal(t, "stopped-podman", usage.Containers.Items[0].ID)
+	assert.EqualValues(t, 42, usage.Containers.Items[0].SizeRw)
+	require.Len(t, usage.Images.Items, 1)
+	assert.Equal(t, "sha256:unused", usage.Images.Items[0].ID)
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []map[string]bool{
+		{"created": true, "removing": true, "exited": true, "dead": true},
+		{"created": true, "removing": true, "exited": true},
+	}, statusFilters)
+}
+
 func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
-	images := []image.Summary{
+	images := []mobyImage.Summary{
 		{ID: "sha256:image-a", Containers: -1, Size: 100},
 		{ID: "sha256:image-b", Containers: 0, Size: 25},
 		{ID: "sha256:image-c", Containers: 99, Size: 3},
@@ -506,7 +571,7 @@ func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
 		{ID: "sha256:image-f", Labels: map[string]string{"com.docker.dhi.name": "dhi/node", "com.docker.dhi.date.end-of-life": "2027-11-10"}},
 	}
 
-	containers := []container.Summary{
+	containers := []mobyContainer.Summary{
 		{ImageID: "sha256:image-a"},
 		{ImageID: "sha256:image-c"},
 		{ImageID: "sha256:image-a"},
@@ -524,7 +589,7 @@ func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
 }
 
 func TestCountImageUsage_NoImages(t *testing.T) {
-	counts := CountImageUsage(nil, []container.Summary{{ImageID: "sha256:image-a"}}, time.Now())
+	counts := CountImageUsage(nil, []mobyContainer.Summary{{ImageID: "sha256:image-a"}}, time.Now())
 
 	assert.Equal(t, types.ImageUsageCounts{}, counts)
 }
@@ -544,7 +609,7 @@ func newDockerClientServiceForTest(t *testing.T, host string) *DockerClientServi
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 	require.NoError(t, settingsService.UpdateSettings(t.Context(), types.SettingsUpdate{"dockerHost": host}))
-	return NewDockerClientService(t.Context(), db, settingsService, bus.Config{})
+	return NewDockerClientService(t.Context(), db, settingsService, ClientServiceOptions{})
 }
 
 func newDockerPingTestServer(t *testing.T, apiVersion func() string) *httptest.Server {

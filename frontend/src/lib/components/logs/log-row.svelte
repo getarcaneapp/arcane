@@ -3,6 +3,7 @@
 	import { ArrowDownIcon, ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatTime } from '#lib/utils/formatting.js';
+	import { isRecord } from '#lib/utils/payload.js';
 
 	import { getStructuredLog, type LogViewerDisplayEntry, type LogViewerEntry } from './log-viewer.utils';
 	import StructuredLogEntry from './structured-log-entry.svelte';
@@ -49,15 +50,11 @@
 		}
 		return SERVICE_COLORS[Math.abs(hash) % SERVICE_COLORS.length] ?? 'text-foreground/80';
 	});
-
-	function isStructuredLogData(value: unknown): value is Record<string, unknown> {
-		return !!value && typeof value === 'object' && !Array.isArray(value);
-	}
 </script>
 
 {#snippet message(entry: LogViewerEntry)}
 	{@const structured = showParsedJson ? getStructuredLog(entry) : null}
-	{#if structured?.isStructured && isStructuredLogData(structured.parsed)}
+	{#if structured?.isStructured && isRecord(structured.parsed)}
 		<div class="min-w-0 flex-1">
 			<StructuredLogEntry data={structured.parsed} rawJson={entry.message} />
 		</div>

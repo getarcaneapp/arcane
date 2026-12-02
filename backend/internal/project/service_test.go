@@ -28,30 +28,31 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/api/pkg/authconfig"
-	"github.com/moby/moby/api/pkg/stdcopy"
-	"github.com/moby/moby/api/types/container"
-	dockertypesimage "github.com/moby/moby/api/types/image"
-	dockerregistry "github.com/moby/moby/api/types/registry"
-	"github.com/moby/moby/api/types/volume"
-	"github.com/moby/moby/client"
+	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
+	mobyStdCopy "github.com/moby/moby/api/pkg/stdcopy"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyImage "github.com/moby/moby/api/types/image"
+	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyRegistry "github.com/moby/moby/api/types/registry"
+	mobyVolume "github.com/moby/moby/api/types/volume"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	buildtypes "kit.getarcane.app/builds/types"
-	"kit.getarcane.app/docker/streams/bus"
 	"kit.getarcane.app/updater/labels"
 	updatertypes "kit.getarcane.app/updater/types"
 
 	"getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
@@ -64,7 +65,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/project/children/tags"
 	"getarcane.dev/arcane/v3/internal/project/children/update"
 	"getarcane.dev/arcane/v3/internal/project/children/workspace"
-	"getarcane.dev/arcane/v3/internal/registry"
+	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -97,16 +98,12 @@ type (
 	}
 )
 
-var (
-	testRegistryCredentials = func(context.Context) ([]types.ContainerRegistryCredential, error) { return nil, nil }
+var _ builder = testBuildBuilder{}
 
-	_ builder = testBuildBuilder{}
-)
-
-func newUnreachableDockerService(t *testing.T) *docker.DockerClientService {
+func newUnreachableDockerService(t *testing.T) *dockerInternal.DockerClientService {
 	t.Helper()
 
-	cli, err := client.New(client.WithHost("tcp://127.0.0.1:1"), client.WithAPIVersion("1.41"))
+	cli, err := mobyClient.New(mobyClient.WithHost("tcp://127.0.0.1:1"), mobyClient.WithAPIVersion("1.41"))
 	require.NoError(t, err)
 	return newSettingsDockerService(t, cli)
 }
@@ -139,9 +136,8 @@ func setupProjectTestDB(t *testing.T) *database.DB {
 
 func TestUpdateProjectWorkspaceRejectsInvalidManifestBeforeProjectLookup(t *testing.T) {
 	service := NewProjectService(ProjectServiceParams{
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
 	})
 
 	err := service.UpdateProjectWorkspace(t.Context(), "missing", types.ProjectWorkspaceUpdateManifest{}, nil, types.Actor{})
@@ -237,27 +233,27 @@ func newSettingsServiceForTest(t *testing.T, ctx context.Context, db *database.D
 	return svc, err
 }
 
-func newTestDockerClient(t *testing.T, server *httptest.Server) *client.Client {
+func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Client {
 	t.Helper()
 
-	cli, err := client.New(
-		client.WithHost(dockerHostFromProjectRuntimeServerURL(t, server.URL)),
-		client.WithAPIVersion("1.41"),
-		client.WithHTTPClient(server.Client()),
+	cli, err := mobyClient.New(
+		mobyClient.WithHost(dockerHostFromProjectRuntimeServerURL(t, server.URL)),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cli.Close() })
 	return cli
 }
 
-func decodeRegistryAuth(t *testing.T, encoded string) dockerregistry.AuthConfig {
+func decodeRegistryAuth(t *testing.T, encoded string) mobyRegistry.AuthConfig {
 	t.Helper()
-	cfg, err := authconfig.Decode(encoded)
+	cfg, err := mobyAuthConfig.Decode(encoded)
 	require.NoError(t, err)
 	return *cfg
 }
 
-func newImagePullServerWithObserver(t *testing.T, inspectByRef map[string]dockertypesimage.InspectResponse, onPull func(fullRef, authHeader string)) *httptest.Server {
+func newImagePullServerWithObserver(t *testing.T, inspectByRef map[string]mobyImage.InspectResponse, onPull func(fullRef, authHeader string)) *httptest.Server {
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -336,14 +332,13 @@ func TestProjectService_RefreshProjectImageRefs_PersistsBuildMetadata(t *testing
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
-	svc.refreshProjectImageRefs(ctx, proj)
+	svc.refreshProjectImageRefs(ctx, proj, nil)
 
 	var saved Project
 	require.NoError(t, db.First(&saved, "id = ?", proj.ID).Error)
@@ -386,12 +381,11 @@ func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *t
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	count, err := svc.BackfillProjectImageRefs(ctx)
 	require.NoError(t, err)
@@ -443,12 +437,11 @@ func setupProjectDestroyTestService(t *testing.T) (*ProjectService, *database.DB
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	}), db, projectsDir
 }
 
@@ -476,6 +469,72 @@ func TestProjectService_DestroyProject_RemovesFilesWhenRequested(t *testing.T) {
 
 	_, statErr := os.Stat(projectPath)
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupProjectDestroyTestService(t)
+	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
+
+	require.NoError(t, os.WriteFile(filepath.Join(projectsDir, "compose.yaml"), []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o644))
+	siblingDir := filepath.Join(projectsDir, "other-project")
+	require.NoError(t, os.MkdirAll(siblingDir, 0o755))
+	siblingFile := filepath.Join(siblingDir, "keep.txt")
+	require.NoError(t, os.WriteFile(siblingFile, []byte("do not wipe\n"), 0o644))
+
+	project := &Project{
+		ID:      "project-destroy-root",
+		Name:    "projects-root",
+		DirName: new("projects-root"),
+		Path:    projectsDir,
+		Status:  ProjectStatusRunning,
+	}
+	require.NoError(t, db.Create(project).Error)
+
+	err := svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{
+		RemoveFiles:   true,
+		RemoveVolumes: true,
+	}, types.Actor{})
+	require.ErrorIs(t, err, common.ErrValidation)
+	assert.Contains(t, err.Error(), "is the projects directory")
+	assert.NotContains(t, err.Error(), "restore")
+
+	assert.DirExists(t, projectsDir)
+	assert.FileExists(t, siblingFile)
+
+	var stored Project
+	require.NoError(t, db.First(&stored, "id = ?", project.ID).Error)
+	assert.Equal(t, ProjectStatusRunning, stored.Status)
+}
+
+func TestProjectService_DestroyProject_DeletesImageUpdates(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupProjectDestroyTestService(t)
+
+	projectPath := filepath.Join(projectsDir, "demo-image-updates")
+	require.NoError(t, os.MkdirAll(projectPath, 0o755))
+
+	dirName := "demo-image-updates"
+	project := &Project{
+		ID:      "project-destroy-image-updates",
+		Name:    "demo-image-updates",
+		DirName: &dirName,
+		Path:    projectPath,
+		Status:  ProjectStatusStopped,
+	}
+	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
+		ID:         "sha256:project-destroy-image-updates",
+		ProjectID:  project.ID,
+		Repository: "nginx",
+		Tag:        "latest",
+	}).Error)
+
+	require.NoError(t, svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{RemoveFiles: true}, types.Actor{}))
+
+	var count int64
+	require.NoError(t, db.WithContext(ctx).Model(&imageupdate.ImageUpdateRecord{}).Where("project_id = ?", project.ID).Count(&count).Error)
+	assert.Zero(t, count)
 }
 
 func TestProjectService_DestroyProject_PreservesFilesWhenRequested(t *testing.T) {
@@ -581,12 +640,11 @@ func TestProjectService_GetProjectFromDatabaseByID(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	proj := &Project{
@@ -616,11 +674,10 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			ImageService: image.NewImageService(image.ImageServiceParams{
 				DB: db,
 			}),
-			DockerService:               newUnreachableDockerService(t),
-			BuildService:                testBuildBuilder{},
-			Config:                      loadTestConfig(t),
-			KVService:                   kv.NewKVService(db),
-			RegistryCredentialsProvider: testRegistryCredentials,
+			DockerService: newUnreachableDockerService(t),
+			BuildService:  testBuildBuilder{},
+			Config:        loadTestConfig(t),
+			KVService:     kv.NewKVService(db),
 		})
 
 		proj := &Project{
@@ -643,11 +700,10 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			ImageService: image.NewImageService(image.ImageServiceParams{
 				DB: db,
 			}),
-			DockerService:               newUnreachableDockerService(t),
-			BuildService:                testBuildBuilder{},
-			Config:                      loadTestConfig(t),
-			KVService:                   kv.NewKVService(db),
-			RegistryCredentialsProvider: testRegistryCredentials,
+			DockerService: newUnreachableDockerService(t),
+			BuildService:  testBuildBuilder{},
+			Config:        loadTestConfig(t),
+			KVService:     kv.NewKVService(db),
 		})
 
 		proj := &Project{
@@ -670,11 +726,10 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			ImageService: image.NewImageService(image.ImageServiceParams{
 				DB: db,
 			}),
-			DockerService:               newUnreachableDockerService(t),
-			BuildService:                testBuildBuilder{},
-			Config:                      loadTestConfig(t),
-			KVService:                   kv.NewKVService(db),
-			RegistryCredentialsProvider: testRegistryCredentials,
+			DockerService: newUnreachableDockerService(t),
+			BuildService:  testBuildBuilder{},
+			Config:        loadTestConfig(t),
+			KVService:     kv.NewKVService(db),
 		})
 
 		display := &Project{
@@ -697,11 +752,10 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			ImageService: image.NewImageService(image.ImageServiceParams{
 				DB: db,
 			}),
-			DockerService:               newUnreachableDockerService(t),
-			BuildService:                testBuildBuilder{},
-			Config:                      loadTestConfig(t),
-			KVService:                   kv.NewKVService(db),
-			RegistryCredentialsProvider: testRegistryCredentials,
+			DockerService: newUnreachableDockerService(t),
+			BuildService:  testBuildBuilder{},
+			Config:        loadTestConfig(t),
+			KVService:     kv.NewKVService(db),
 		})
 
 		original := &Project{
@@ -745,11 +799,10 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			ImageService: image.NewImageService(image.ImageServiceParams{
 				DB: db,
 			}),
-			DockerService:               newUnreachableDockerService(t),
-			BuildService:                testBuildBuilder{},
-			Config:                      loadTestConfig(t),
-			KVService:                   kv.NewKVService(db),
-			RegistryCredentialsProvider: testRegistryCredentials,
+			DockerService: newUnreachableDockerService(t),
+			BuildService:  testBuildBuilder{},
+			Config:        loadTestConfig(t),
+			KVService:     kv.NewKVService(db),
 		})
 
 		original := &Project{
@@ -781,6 +834,106 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 	})
 }
 
+func TestProjectService_ComposeMetadataByName(t *testing.T) {
+	ctx := t.Context()
+	db := setupProjectTestDB(t)
+
+	projectsDir := t.TempDir()
+	t.Setenv("ARCANE_PROJECTS_DIRECTORY", projectsDir)
+
+	settingsService, err := newSettingsServiceForTest(t, ctx, db)
+	require.NoError(t, err)
+	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
+
+	svc := NewProjectService(ProjectServiceParams{
+		DB:              db,
+		SettingsService: settingsService,
+		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		ImageService:    image.NewImageService(image.ImageServiceParams{DB: db}),
+		DockerService:   newUnreachableDockerService(t),
+		BuildService:    testBuildBuilder{},
+		Config:          loadTestConfig(t),
+		KVService:       kv.NewKVService(db),
+	})
+
+	writeCompose := func(dir, icon string) string {
+		t.Helper()
+		fullDir := filepath.Join(projectsDir, dir)
+		require.NoError(t, os.MkdirAll(fullDir, 0o755))
+		content := "x-arcane:\n  icon-light: " + icon + "\nservices:\n  web:\n    image: nginx:latest\n"
+		require.NoError(t, os.WriteFile(filepath.Join(fullDir, "compose.yaml"), []byte(content), 0o600))
+		return fullDir
+	}
+
+	exactDir := writeCompose("exact-app", "https://example.com/exact.png")
+	displayDir := writeCompose("display-app", "https://example.com/display.png")
+	unrelatedDir := writeCompose("unrelated", "https://example.com/unrelated.png")
+
+	require.NoError(t, db.Create(&Project{
+		ID:            "p-exact",
+		Name:          "exact-app",
+		Path:          exactDir,
+		ImageRefsJSON: `["nginx:latest"]`,
+	}).Error)
+	require.NoError(t, db.Create(&Project{
+		ID:            "p-display",
+		Name:          "Display App!",
+		Path:          displayDir,
+		ImageRefsJSON: `["nginx:latest"]`,
+	}).Error)
+	require.NoError(t, db.Create(&Project{
+		ID:            "p-unrelated",
+		Name:          "unrelated",
+		Path:          unrelatedDir,
+		ImageRefsJSON: `["busybox:latest"]`,
+	}).Error)
+
+	var projectQueries []string
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:record_project_queries", func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "projects" {
+			projectQueries = append(projectQueries, tx.Statement.SQL.String())
+		}
+	}))
+
+	// Exact match uses a batched name lookup without scanning or selecting image_refs_json.
+	meta := svc.ComposeMetadataByName(ctx, []string{"exact-app"})
+	require.Len(t, meta, 1)
+	assert.Equal(t, "https://example.com/exact.png", meta["exact-app"].ProjectIcon.Light)
+	require.Len(t, projectQueries, 1)
+	assert.Contains(t, projectQueries[0], "name IN")
+	assert.NotContains(t, projectQueries[0], "image_refs_json")
+	assert.NotContains(t, projectQueries[0], "*")
+
+	// Mixed exact, normalized display name, and untracked name.
+	projectQueries = nil
+	meta = svc.ComposeMetadataByName(ctx, []string{"exact-app", "displayapp", "untracked"})
+	require.Len(t, meta, 2)
+	assert.Equal(t, "https://example.com/exact.png", meta["exact-app"].ProjectIcon.Light)
+	assert.Equal(t, "https://example.com/display.png", meta["displayapp"].ProjectIcon.Light)
+	_, hasUntracked := meta["untracked"]
+	assert.False(t, hasUntracked)
+	for _, sql := range projectQueries {
+		assert.NotContains(t, sql, "image_refs_json")
+		assert.NotContains(t, sql, "*")
+	}
+
+	// Cached normalized name resolves by id without a full-table id+name scan.
+	projectQueries = nil
+	meta = svc.ComposeMetadataByName(ctx, []string{"displayapp"})
+	require.Len(t, meta, 1)
+	assert.Equal(t, "https://example.com/display.png", meta["displayapp"].ProjectIcon.Light)
+	require.Len(t, projectQueries, 2)
+	assert.Contains(t, projectQueries[0], "name IN")
+	assert.Contains(t, projectQueries[1], "id IN")
+
+	// Stale cached normalized name is invalidated after rename.
+	require.NoError(t, db.Model(&Project{}).Where("id = ?", "p-display").Update("name", "Renamed App").Error)
+	meta = svc.ComposeMetadataByName(ctx, []string{"displayapp"})
+	assert.Empty(t, meta)
+	_, cached := svc.composeNames.projectID("displayapp").Get()
+	assert.False(t, cached)
+}
+
 func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
@@ -798,7 +951,7 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	imageDigest := digest.FromString("team-app-digest").String()
 	buildRepository := "arcane.local/demo-builder/service"
 
-	server := newImagePullServerWithObserver(t, map[string]dockertypesimage.InspectResponse{
+	server := newImagePullServerWithObserver(t, map[string]mobyImage.InspectResponse{
 		imageRef: {
 			ID:          imageID,
 			RepoTags:    []string{imageRef},
@@ -823,16 +976,15 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		SettingsService:    settingsService,
 	})
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            dockerService,
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	projectPath := createComposeProjectDir(t, projectsDir, "compose-pull")
@@ -902,6 +1054,138 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	assert.Equal(t, imageDigest, kit.FromPtr(currentRecord.LatestDigest))
 }
 
+func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
+	imageRef := "registry.example.com/team/app:1.2.3"
+	repository := "registry.example.com/team/app"
+	imageID := "sha256:team-app-redeploy"
+	imageDigest := digest.FromString("team-app-redeploy-digest").String()
+
+	tests := []struct {
+		options           *types.ProjectDeployOptions
+		name              string
+		composePullPolicy string
+		defaultPullPolicy string
+		wantPullCount     int
+	}{
+		{
+			name:              "explicit missing skips pull when image exists locally",
+			defaultPullPolicy: "always",
+			options:           &types.ProjectDeployOptions{PullPolicy: "missing"},
+			wantPullCount:     0,
+		},
+		{
+			name:              "explicit never skips pull when image exists locally",
+			defaultPullPolicy: "missing",
+			options:           &types.ProjectDeployOptions{PullPolicy: "never"},
+			wantPullCount:     0,
+		},
+		{
+			name:              "explicit always pulls once",
+			defaultPullPolicy: "missing",
+			options:           &types.ProjectDeployOptions{PullPolicy: "always"},
+			wantPullCount:     1,
+		},
+		{
+			name:              "compose missing skips pull when request omits pullPolicy",
+			composePullPolicy: "missing",
+			defaultPullPolicy: "missing",
+			options:           nil,
+			wantPullCount:     0,
+		},
+		{
+			name:              "default never skips pull when request omits pullPolicy",
+			defaultPullPolicy: "never",
+			options:           nil,
+			wantPullCount:     0,
+		},
+		{
+			name:              "unset compose and request pullPolicy pulls once by default",
+			defaultPullPolicy: "missing",
+			options:           nil,
+			wantPullCount:     1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := setupProjectTestDB(t)
+
+			projectsDir := t.TempDir()
+			t.Setenv("ARCANE_PROJECTS_DIRECTORY", projectsDir)
+
+			settingsService, err := newSettingsServiceForTest(t, ctx, db)
+			require.NoError(t, err)
+			require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
+			require.NoError(t, settingsService.UpdateSetting(ctx, "defaultDeployPullPolicy", tt.defaultPullPolicy))
+
+			pullCount := 0
+			server := newImagePullServerWithObserver(t, map[string]mobyImage.InspectResponse{
+				imageRef: {
+					ID:          imageID,
+					RepoTags:    []string{imageRef},
+					RepoDigests: []string{repository + "@" + imageDigest},
+				},
+			}, func(_, _ string) {
+				pullCount++
+			})
+
+			dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
+			eventService := event.NewEventService(db, &config.Config{}, nil)
+			imageUpdateService := imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+				DB:              db,
+				EventService:    eventService,
+				ActivityService: activity.NewActivityService(db, settingsService),
+				DockerService:   dockerService,
+			})
+			imageService := image.NewImageService(image.ImageServiceParams{
+				DB:                 db,
+				DockerService:      dockerService,
+				RegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
+				ImageUpdateService: imageUpdateService,
+				EventService:       eventService,
+				SettingsService:    settingsService,
+			})
+			svc := NewProjectService(ProjectServiceParams{
+				DB:                       db,
+				SettingsService:          settingsService,
+				EventService:             eventService,
+				ImageService:             imageService,
+				DockerService:            dockerService,
+				BuildService:             testBuildBuilder{},
+				Config:                   loadTestConfig(t),
+				KVService:                kv.NewKVService(db),
+				ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
+			})
+			svc.composeCoordinator = projects.NewCoordinator(types.ComposeCommands{
+				Up: func(_ context.Context, _ types.ComposeUpOptions) error {
+					return nil
+				},
+			})
+
+			projectPath := createComposeProjectDir(t, projectsDir, "compose-redeploy")
+			composeContent := fmt.Sprintf("services:\n  app:\n    image: %s\n", imageRef)
+			if tt.composePullPolicy != "" {
+				composeContent += fmt.Sprintf("    pull_policy: %s\n", tt.composePullPolicy)
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(composeContent), 0o644))
+
+			dirName := "compose-redeploy"
+			projectRecord := &Project{
+				ID:      "project-redeploy",
+				Name:    "compose-redeploy",
+				DirName: &dirName,
+				Path:    projectPath,
+				Status:  ProjectStatusRunning,
+			}
+			require.NoError(t, db.Create(projectRecord).Error)
+
+			require.NoError(t, svc.RedeployProject(ctx, projectRecord.ID, types.SystemUser, tt.options))
+			assert.Equal(t, tt.wantPullCount, pullCount)
+		})
+	}
+}
+
 func TestProjectService_EnsureImagesPresent_UpdatesCurrentImageRecordAfterPull(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
@@ -914,7 +1198,7 @@ func TestProjectService_EnsureImagesPresent_UpdatesCurrentImageRecordAfterPull(t
 	imageID := "sha256:team-api"
 	imageDigest := digest.FromString("team-api-digest").String()
 
-	server := newImagePullServerWithObserver(t, map[string]dockertypesimage.InspectResponse{
+	server := newImagePullServerWithObserver(t, map[string]mobyImage.InspectResponse{
 		imageRef: {
 			ID:          imageID,
 			RepoTags:    []string{imageRef},
@@ -939,16 +1223,15 @@ func TestProjectService_EnsureImagesPresent_UpdatesCurrentImageRecordAfterPull(t
 		SettingsService:    settingsService,
 	})
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            dockerService,
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
@@ -1005,7 +1288,7 @@ func TestProjectService_PullImageForService_UpdatesCurrentImageRecordAfterPull(t
 	imageID := "sha256:team-worker"
 	imageDigest := digest.FromString("team-worker-digest").String()
 
-	server := newImagePullServerWithObserver(t, map[string]dockertypesimage.InspectResponse{
+	server := newImagePullServerWithObserver(t, map[string]mobyImage.InspectResponse{
 		imageRef: {
 			ID:          imageID,
 			RepoTags:    []string{imageRef},
@@ -1030,16 +1313,15 @@ func TestProjectService_PullImageForService_UpdatesCurrentImageRecordAfterPull(t
 		SettingsService:    settingsService,
 	})
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            dockerService,
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
@@ -1083,7 +1365,7 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 
 	pullsByRef := map[string]int{}
 	authHeadersByRef := map[string]string{}
-	server := newImagePullServerWithObserver(t, map[string]dockertypesimage.InspectResponse{
+	server := newImagePullServerWithObserver(t, map[string]mobyImage.InspectResponse{
 		privateImageRef: {
 			ID:          privateImageID,
 			RepoTags:    []string{privateImageRef},
@@ -1116,16 +1398,15 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 		SettingsService:    settingsService,
 	})
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            dockerService,
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	projectDef := &composeTypes.Project{
@@ -1243,16 +1524,15 @@ func TestProjectService_ComposePullSelectedServices_LeavesRecordsWhenPullFails(t
 		SettingsService:    settingsService,
 	})
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            dockerService,
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	projectDef := &composeTypes.Project{
@@ -1368,16 +1648,15 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 	}
 
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            dockerService,
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
 		User:         types.SystemUser,
@@ -1412,7 +1691,7 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 	imageID := "sha256:project-update-force"
 	imageDigest := digest.FromString("project-update-force-digest").String()
 
-	server := newImagePullServerWithObserver(t, map[string]dockertypesimage.InspectResponse{
+	server := newImagePullServerWithObserver(t, map[string]mobyImage.InspectResponse{
 		imageRef: {
 			ID:          imageID,
 			RepoTags:    []string{imageRef},
@@ -1458,18 +1737,18 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 		),
 	)
 
-	composeContainer := func(service string, state container.ContainerState) container.Summary {
-		return container.Summary{
+	composeContainer := func(service string, state mobyContainer.ContainerState) mobyContainer.Summary {
+		return mobyContainer.Summary{
 			ID:     service + "-container",
 			Names:  []string{"/compose-update-force-" + service + "-1"},
 			State:  state,
 			Labels: map[string]string{api.ProjectLabel: "compose-update-force", api.ServiceLabel: service, api.ConfigHashLabel: service + "-hash"},
 		}
 	}
-	runtimeServer := newProjectRuntimeDockerServer(t, []container.Summary{
-		composeContainer("app", container.StateRunning),
-		composeContainer("sidecar", container.StateRunning),
-		composeContainer("dormant", container.StateExited),
+	runtimeServer := newProjectRuntimeDockerServer(t, []mobyContainer.Summary{
+		composeContainer("app", mobyContainer.StateRunning),
+		composeContainer("sidecar", mobyContainer.StateRunning),
+		composeContainer("dormant", mobyContainer.StateExited),
 	})
 	t.Setenv("DOCKER_HOST", dockerHostFromProjectRuntimeServerURL(t, runtimeServer.URL))
 
@@ -1507,16 +1786,15 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 	}
 
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                eventService,
-		ImageService:                imageService,
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, runtimeServer)),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             eventService,
+		ImageService:             imageService,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, runtimeServer)),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
 		User:         types.SystemUser,
@@ -1573,7 +1851,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 			}
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{})) {
+			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/bar_data"):
@@ -1598,12 +1876,11 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            dockerService,
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	originalDirName := "Foo"
@@ -1665,12 +1942,11 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_AppliesVolumeMigrati
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	migration := &fakeProjectVolumeRenameMigration{}
@@ -1733,7 +2009,7 @@ func TestProjectService_PrepareProjectRenameVolumeMigrationForUpdate_UsesCompose
 			}
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{})) {
+			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
 				return
 			}
 		default:
@@ -1750,12 +2026,11 @@ func TestProjectService_PrepareProjectRenameVolumeMigrationForUpdate_UsesCompose
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            dockerService,
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	projectPath := filepath.Join(projectsDir, "nginx")
@@ -1854,12 +2129,11 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_RollsBackVolumeMigra
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	migration := &fakeProjectVolumeRenameMigration{}
@@ -1909,12 +2183,11 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_SucceedsCommittedRen
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	migration := &fakeProjectVolumeRenameMigration{
@@ -1969,12 +2242,11 @@ func TestProjectService_UpdateProject_ClearsJournalForNonRenameWhenRecoveryDocke
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kvService,
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	oldDir := "nginx"
@@ -2048,12 +2320,11 @@ func TestProjectService_UpdateProject_AllowsRenameAfterJournalRecoveryWithoutDoc
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kvService,
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
 	})
 
 	oldDir := "nginx"
@@ -2122,12 +2393,11 @@ func TestProjectService_UpdateProject_RenamesDirectoryWhenNameChanges(t *testing
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
 	})
 
 	originalDirName := "Foo"
@@ -2183,12 +2453,11 @@ func TestProjectService_UpdateProject_RenameFailsWhenTargetDirectoryExists(t *te
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
 	})
 
 	originalDirName := "Foo"
@@ -2242,12 +2511,11 @@ func TestProjectService_UpdateProject_RenameFailsWhenProjectRunning(t *testing.T
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	originalDirName := "Foo"
@@ -2293,12 +2561,12 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
 	eventService := event.NewEventService(db, &config.Config{}, nil)
-	server := configureProjectRuntimeDocker(t, []container.Summary{
+	server := configureProjectRuntimeDocker(t, []mobyContainer.Summary{
 		{
 			ID:     "app-container",
 			Names:  []string{"/foo-app-1"},
 			Image:  "nginx:alpine",
-			State:  container.StateRunning,
+			State:  mobyContainer.StateRunning,
 			Status: "Up 30 seconds",
 			Labels: map[string]string{
 				api.ProjectLabel:    "foo",
@@ -2315,12 +2583,11 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, server)),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
 	})
 
 	originalDirName := "Foo"
@@ -2357,17 +2624,17 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 		name       string
 		saved      ProjectStatus
 		want       ProjectStatus
-		containers []container.Summary
+		containers []mobyContainer.Summary
 	}{
 		{
 			name:  "deploying with running containers becomes running",
 			saved: ProjectStatusDeploying,
-			containers: []container.Summary{
+			containers: []mobyContainer.Summary{
 				{
 					ID:     "app-container",
 					Names:  []string{"/foo-app-1"},
 					Image:  "nginx:alpine",
-					State:  container.StateRunning,
+					State:  mobyContainer.StateRunning,
 					Status: "Up 30 seconds",
 					Labels: map[string]string{
 						api.ProjectLabel: "foo",
@@ -2405,12 +2672,11 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 				ImageService: image.NewImageService(image.ImageServiceParams{
 					DB: db,
 				}),
-				DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-				BuildService:                testBuildBuilder{},
-				Config:                      loadTestConfig(t),
-				KVService:                   kv.NewKVService(db),
-				ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
-				RegistryCredentialsProvider: testRegistryCredentials,
+				DockerService:            newSettingsDockerService(t, newTestDockerClient(t, server)),
+				BuildService:             testBuildBuilder{},
+				Config:                   loadTestConfig(t),
+				KVService:                kv.NewKVService(db),
+				ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
 			})
 
 			dirName := "foo"
@@ -2452,12 +2718,11 @@ func TestProjectService_UpdateProject_RenameResolvesUnknownStoppedStatusBeforeVo
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, server)),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
 	})
 	t.Setenv("DOCKER_HOST", dockerHostFromProjectRuntimeServerURL(t, server.URL))
 
@@ -2514,12 +2779,12 @@ func TestProjectService_UpdateProject_RenameRejectsUnknownWhenRuntimeIsRunning(t
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
 	eventService := event.NewEventService(db, &config.Config{}, nil)
-	server := newProjectRuntimeDockerServer(t, []container.Summary{
+	server := newProjectRuntimeDockerServer(t, []mobyContainer.Summary{
 		{
 			ID:     "app-container",
 			Names:  []string{"/foo-app-1"},
 			Image:  "nginx:alpine",
-			State:  container.StateRunning,
+			State:  mobyContainer.StateRunning,
 			Status: "Up 30 seconds",
 			Labels: map[string]string{
 				api.ProjectLabel:    "foo",
@@ -2537,12 +2802,11 @@ func TestProjectService_UpdateProject_RenameRejectsUnknownWhenRuntimeIsRunning(t
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, server)),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
 	})
 
 	originalDirName := "Foo"
@@ -2596,12 +2860,11 @@ func TestProjectService_UpdateProject_ValidatesComposeUsingExistingProjectName(t
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "demo"
@@ -2652,12 +2915,11 @@ func TestProjectService_UpdateProject_AllowsMissingEnvFileDuringComposeValidatio
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "env-required"
@@ -2709,12 +2971,11 @@ func TestProjectService_UpdateProject_EnvRetargetWritesExplicitIdenticalComposeT
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "retarget-explicit"
@@ -2774,12 +3035,11 @@ func TestProjectService_UpdateProject_EnvRetargetWithoutComposePayloadPreservesN
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "retarget-omit"
@@ -2838,12 +3098,11 @@ func TestProjectService_UpdateProject_EnvRetargetWritesEditedComposeToSelectedBa
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "retarget-edit"
@@ -2898,12 +3157,11 @@ func TestProjectService_UpdateProject_AllowsMissingLocalIncludeDuringComposeVali
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "include-new"
@@ -2961,12 +3219,11 @@ func TestProjectService_CreateProject_AllowsExternalInclude(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, os.WriteFile(filepath.Join(projectsDir, "shared.yaml"), []byte("services: {}\n"), 0o644))
 
@@ -3009,12 +3266,11 @@ func TestProjectService_UpdateProject_AllowsExternalInclude(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "external-include"
@@ -3065,12 +3321,11 @@ func TestProjectService_CreateProject_CommitsWorkspaceAndConfigurationTogether(t
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	uploadIndex := 0
 	manifest := types.CreateProjectWorkspaceManifest{FileChanges: []types.WorkspaceFileChange{{
@@ -3130,12 +3385,11 @@ func TestProjectService_CreateProject_RollsBackInvalidWorkspaceManifest(t *testi
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	manifest := types.CreateProjectWorkspaceManifest{FileChanges: []types.WorkspaceFileChange{{
 		Operation: types.FileOpDelete, RelativePath: "missing.txt",
@@ -3171,12 +3425,11 @@ func TestProjectService_CreateProject_ArchiveAppliesRequestedName(t *testing.T) 
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	archive := func(t *testing.T, files, symlinks map[string]string) io.Reader {
 		t.Helper()
@@ -3257,12 +3510,11 @@ func TestProjectService_UpdateProject_UsesExistingEnvFileDuringComposeValidation
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "env-existing"
@@ -3318,12 +3570,11 @@ func newProjectServiceForOverrideTest(t *testing.T, dirName string) (*ProjectSer
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	projectPath := filepath.Join(projectsDir, dirName)
@@ -3439,12 +3690,11 @@ func TestProjectService_UpdateProject_UsesProvidedEnvContentDuringComposeValidat
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "env-updated"
@@ -3499,12 +3749,11 @@ func TestProjectService_UpdateProject_ReturnsEnvParseErrorDuringComposeValidatio
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "env-invalid"
@@ -3557,12 +3806,11 @@ func TestProjectService_UpdateProject_UsesGlobalEnvDuringComposeValidation(t *te
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "global-env-update"
@@ -3619,12 +3867,11 @@ func TestProjectService_UpdateProject_DoesNotResolveHostEnvThroughGlobalEnvDurin
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "host-env-guard"
@@ -3676,12 +3923,11 @@ func TestProjectService_UpdateProject_DerivesProjectOverrideEnvWhenGitSourceExis
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "override-edit"
@@ -3736,12 +3982,11 @@ func TestProjectService_UpdateProject_UnchangedGitEnvLeavesFilesUntouched(t *tes
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "unchanged-git-env"
@@ -3846,12 +4091,11 @@ func TestProjectService_UpdateProject_DeletingGitBackedKeyFallsBackToGit(t *test
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "override-delete"
@@ -3909,12 +4153,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_MigratesDirectEnvIntoProjectOve
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-migrate"
@@ -3973,12 +4216,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_PreservesGitEnvSyntax(t *testin
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-env-syntax"
@@ -4048,12 +4290,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_NormalizesStaleCopiedGitOverrid
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-normalize"
@@ -4109,12 +4350,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_RemovesLegacyDeletedGitMasks(t 
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-delete-mask"
@@ -4171,12 +4411,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_RemovesGitEnvSource(t *testing.
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-remove"
@@ -4228,12 +4467,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_WritesAndRemovesComposeOverride
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-override"
@@ -4302,12 +4540,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_UsesGlobalEnvDuringComposeValid
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-global-env"
@@ -4362,12 +4599,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_TolerantOfUndefinedComposeVar(t
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-undefined-var"
@@ -4423,12 +4659,11 @@ func TestProjectService_GetProjectDetails_ReturnsEffectiveEnvContent(t *testing.
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "details-override"
@@ -4572,16 +4807,15 @@ func TestProjectService_GetProjectDetails_IncludesUpdateInfo(t *testing.T) {
 		DB: db,
 	})
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	projectPath := createComposeProjectDir(t, projectsDir, "updates-demo")
@@ -4632,14 +4866,14 @@ func TestProjectService_GetProjectDetails_RefreshesRuntimeStatusWithoutRuntimeSe
 	projectPath := createComposeProjectDir(t, projectsDir, "projectA")
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services:\n  server:\n    image: nginx:alpine\n  worker:\n    image: busybox:latest\n"), 0o644))
 
-	server := newProjectRuntimeDockerServer(t, []container.Summary{
+	server := newProjectRuntimeDockerServer(t, []mobyContainer.Summary{
 		{
 			ID:     "server-container",
 			Names:  []string{"/projecta-server-1"},
 			Image:  "nginx:alpine",
-			State:  container.StateRunning,
+			State:  mobyContainer.StateRunning,
 			Status: "Up 30 seconds (healthy)",
-			Ports: []container.PortSummary{
+			Ports: []mobyContainer.PortSummary{
 				{
 					IP:          netip.MustParseAddr("0.0.0.0"),
 					PrivatePort: 80,
@@ -4658,7 +4892,7 @@ func TestProjectService_GetProjectDetails_RefreshesRuntimeStatusWithoutRuntimeSe
 			ID:     "worker-container",
 			Names:  []string{"/projecta-worker-1"},
 			Image:  "busybox:latest",
-			State:  container.StateRunning,
+			State:  mobyContainer.StateRunning,
 			Status: "Up 30 seconds",
 			Labels: map[string]string{
 				api.ProjectLabel:    "projecta",
@@ -4688,12 +4922,11 @@ func TestProjectService_GetProjectDetails_RefreshesRuntimeStatusWithoutRuntimeSe
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, server)),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
 	})
 
 	details, err := svc.GetProjectDetails(ctx, projectRecord.ID, types.ProjectDetailsOptions{})
@@ -4718,12 +4951,12 @@ func TestProjectService_GetProjectDetails_PopulatesRuntimeServicesFromComposePs(
 	projectPath := createComposeProjectDir(t, projectsDir, "projectA")
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services:\n  server:\n    image: nginx:alpine\n"), 0o644))
 
-	server := newProjectRuntimeDockerServer(t, []container.Summary{
+	server := newProjectRuntimeDockerServer(t, []mobyContainer.Summary{
 		{
 			ID:     "server-container",
 			Names:  []string{"/projecta-server-1"},
 			Image:  "nginx:alpine",
-			State:  container.StateRunning,
+			State:  mobyContainer.StateRunning,
 			Status: "Up 30 seconds",
 			Labels: map[string]string{
 				api.ProjectLabel:    "projecta",
@@ -4753,12 +4986,11 @@ func TestProjectService_GetProjectDetails_PopulatesRuntimeServicesFromComposePs(
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, server)),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
 	})
 
 	details, err := svc.GetProjectDetails(ctx, projectRecord.ID, types.ProjectDetailsOptions{IncludeRuntimeServices: true})
@@ -4818,16 +5050,15 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 		DB: db,
 	})
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	updatedPath := createComposeProjectDir(t, projectsDir, "updated-demo")
@@ -4956,7 +5187,7 @@ func TestBuildDiscoveredComposeProjectUpdateRows(t *testing.T) {
 		CurrentVersion: "7",
 		CheckTime:      now,
 	}).Error)
-	rows := discoveryListingForTest(t, imageService).DiscoveredUpdateRows(ctx, []container.Summary{
+	rows := discoveryListingForTest(t, imageService).DiscoveredUpdateRows(ctx, []mobyContainer.Summary{
 		{
 			ID:      "media-web",
 			Names:   []string{"/media-web-1"},
@@ -5017,7 +5248,7 @@ func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T
 		CheckTime:      time.Now().UTC(),
 	}).Error)
 
-	containers := []container.Summary{
+	containers := []mobyContainer.Summary{
 		{
 			ID:      "media-web",
 			Image:   "nginx:latest",
@@ -5062,13 +5293,12 @@ func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T
 	require.NoError(t, settingsErr)
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", t.TempDir()))
 	service := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		ImageService:                imageService,
-		DockerService:               newUnreachableDockerService(t),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		BuildService:                testBuildBuilder{},
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		ImageService:             imageService,
+		DockerService:            newUnreachableDockerService(t),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
+		BuildService:             testBuildBuilder{},
 	})
 	detail := types.Project{
 		ID: "tracked",
@@ -5125,12 +5355,11 @@ func TestProjectService_ListProjects_FiltersArchivedProjects(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	items, page, err := svc.ListProjects(ctx, pagination.QueryParams{
@@ -5190,12 +5419,11 @@ func TestProjectService_ListProjects_FiltersByExactName(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	for _, sort := range []string{"name", "status"} {
@@ -5231,12 +5459,12 @@ func TestProjectService_ArchiveProject_RequiresStoppedProject(t *testing.T) {
 		Status:  ProjectStatusStopped,
 	}).Error)
 
-	server := configureProjectRuntimeDocker(t, []container.Summary{
+	server := configureProjectRuntimeDocker(t, []mobyContainer.Summary{
 		{
 			ID:     "app-container",
 			Names:  []string{"/running-demo-app-1"},
 			Image:  "nginx:alpine",
-			State:  container.StateRunning,
+			State:  mobyContainer.StateRunning,
 			Status: "Up 30 seconds",
 			Labels: map[string]string{
 				api.ProjectLabel:    "running-demo",
@@ -5253,12 +5481,11 @@ func TestProjectService_ArchiveProject_RequiresStoppedProject(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, server)),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, server)), settingsService),
 	})
 	err = svc.ArchiveProject(ctx, "project-running", types.Actor{ID: "user-1", Username: "tester"})
 	require.Error(t, err)
@@ -5295,12 +5522,11 @@ func TestProjectService_ArchiveProject_TogglesArchiveFlag(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
 	})
 	user := types.Actor{ID: "user-1", Username: "tester"}
 
@@ -5354,12 +5580,11 @@ func TestProjectService_ArchiveProject_LiveVerificationErrorPolicy(t *testing.T)
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	user := types.Actor{ID: "user-1", Username: "tester"}
 
@@ -5387,7 +5612,7 @@ func TestProjectService_ListProjects_PersistsInferredServiceCount(t *testing.T) 
 	known := Project{ID: "known", Name: "known", Path: filepath.Join(projectsDir, "known"), ServiceCount: 4}
 	require.NoError(t, db.Create(&inferred).Error)
 	require.NoError(t, db.Create(&known).Error)
-	containers := []container.Summary{
+	containers := []mobyContainer.Summary{
 		{ID: "c1", State: "running", Names: []string{"/inferred-web"}, Labels: map[string]string{
 			api.ProjectLabel: "inferred", api.ServiceLabel: "web", api.WorkingDirLabel: projectPath,
 		}},
@@ -5405,11 +5630,10 @@ func TestProjectService_ListProjects_PersistsInferredServiceCount(t *testing.T) 
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, containers))),
-		BuildService:                testBuildBuilder{},
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, containers))), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, containers))),
+		BuildService:             testBuildBuilder{},
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, containers))), settingsService),
 	})
 
 	rows, _, err := service.ListProjects(t.Context(), pagination.QueryParams{Limit: -1, Sort: "name", Order: pagination.SortAsc})
@@ -5456,12 +5680,11 @@ func TestProjectService_ListProjects_WithDerivedStatusFilter_AllowsAllPageSizeSe
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil))), settingsService),
 	})
 
 	items, page, err := svc.ListProjects(ctx, pagination.QueryParams{
@@ -5508,12 +5731,11 @@ func TestProjectService_DeployProject_StopsOnBuildPreparationError(t *testing.T)
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                buildSvc,
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             buildSvc,
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	err = svc.DeployProject(ctx, "p1", types.Actor{ID: "u1", Username: "tester"}, nil)
@@ -5559,12 +5781,11 @@ func TestProjectService_DeployProject_BuildsGeneratedImageWithoutPull(t *testing
 			DB:            db,
 			DockerService: newUnreachableDockerService(t),
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                buildSvc,
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             buildSvc,
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	err = svc.DeployProject(ctx, proj.ID, types.Actor{ID: "u1", Username: "tester"}, nil)
@@ -5598,12 +5819,11 @@ func TestProjectService_SyncProjectsFromFileSystem_IgnoresSymlinkedProjectDirsWh
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5637,12 +5857,11 @@ func TestProjectService_SyncProjectsFromFileSystem_DetectsSymlinkedProjectDirsWh
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5673,12 +5892,11 @@ func TestProjectService_SyncProjectsFromFileSystem_DiscoversNestedProjectsAndRel
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5720,12 +5938,11 @@ func TestProjectService_SyncProjectsFromFileSystem_RespectsConfiguredScanMaxDept
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5780,12 +5997,11 @@ services:
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5819,12 +6035,11 @@ func TestProjectService_SyncProjectsFromFileSystem_RemovesDeletedNestedProject(t
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5868,12 +6083,11 @@ func TestProjectService_SyncProjectsFromFileSystem_PrunesLeakedScratchRow(t *tes
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5911,12 +6125,11 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesProjectsWhenDirector
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5944,12 +6157,11 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesProjectWithAmbiguous
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -5991,12 +6203,11 @@ func TestProjectService_SyncProjectsFromFileSystem_RemovesProjectsBeyondReducedS
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, defaultSvc.SyncProjectsFromFileSystem(ctx))
 
@@ -6013,12 +6224,11 @@ func TestProjectService_SyncProjectsFromFileSystem_RemovesProjectsBeyondReducedS
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, depthLimitedSvc.SyncProjectsFromFileSystem(ctx))
 
@@ -6058,12 +6268,11 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesDBRecordsWhenDirecto
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6127,12 +6336,11 @@ func TestProjectService_SyncProjectsFromFileSystem_DiscoversReadableProjectsDesp
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx), "sync must succeed despite the unreadable nested directory")
 
@@ -6175,12 +6383,11 @@ func TestProjectService_SyncProjectsFromFileSystem_AllowsDuplicateLeafDirectorie
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6219,12 +6426,11 @@ func TestProjectService_SyncProjectsFromFileSystem_DetectsNestedSymlinkedProject
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6263,12 +6469,11 @@ func TestProjectService_SyncProjectsFromFileSystem_RemovesSymlinkedProjectsWhenD
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6306,12 +6511,11 @@ func TestProjectService_SyncProjectsFromFileSystem_RefreshesServiceCountOnCompos
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6351,12 +6555,11 @@ services:
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6397,12 +6600,11 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesValidCustomNameWitho
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6460,12 +6662,11 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesGitOpsProjectWithCus
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6523,15 +6724,17 @@ func TestProjectService_GetProjectDetails_UsesGitOpsCustomComposeFilename(t *tes
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
-	composeFromContent, envFromContent, _, err := svc.projectContent(ctx, syncProjectID)
+	syncProject, err := svc.GetProjectFromDatabaseByID(ctx, syncProjectID)
+	require.NoError(t, err)
+	syncComposePath, syncComposeErr := svc.identifyProjectComposeFile(ctx, syncProject, svc.newProjectMetadataEnv(ctx, nil))
+	composeFromContent, envFromContent, _, err := projectContent(ctx, syncProject.Path, syncComposePath, syncComposeErr)
 	require.NoError(t, err)
 	assert.Equal(t, composeContent, composeFromContent)
 	assert.Equal(t, "TZ=UTC\n", envFromContent)
@@ -6568,12 +6771,11 @@ func TestProjectService_UpdateProject_WritesThroughSymlinkedProjectPath(t *testi
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	project := &Project{
@@ -6636,12 +6838,11 @@ func TestProjectService_UpdateProject_WritesThroughExternalEnvSymlink(t *testing
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	dirName := "demo"
 	project := &Project{
@@ -6708,12 +6909,11 @@ func TestProjectService_UpdateProject_RestoresExternalEnvSymlinkTargetWhenProjec
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	dirName := "demo"
 	project := &Project{
@@ -6765,7 +6965,7 @@ func createComposeProjectDir(t *testing.T, root, name string) string {
 	return projectPath
 }
 
-func configureProjectRuntimeDocker(t *testing.T, containers []container.Summary) *httptest.Server {
+func configureProjectRuntimeDocker(t *testing.T, containers []mobyContainer.Summary) *httptest.Server {
 	t.Helper()
 
 	server := newProjectRuntimeDockerServer(t, containers)
@@ -6781,7 +6981,7 @@ func projectUpdatePreviewDirs(t *testing.T, projectsDir string) []string {
 	return matches
 }
 
-func newProjectRuntimeDockerServer(t *testing.T, containers []container.Summary) *httptest.Server {
+func newProjectRuntimeDockerServer(t *testing.T, containers []mobyContainer.Summary) *httptest.Server {
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -6805,11 +7005,11 @@ func newProjectRuntimeDockerServer(t *testing.T, containers []container.Summary)
 					continue
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.MarshalWrite(w, container.InspectResponse{
+				_ = json.MarshalWrite(w, mobyContainer.InspectResponse{
 					ID: c.ID,
-					State: &container.State{
+					State: &mobyContainer.State{
 						Status:  c.State,
-						Running: c.State == container.StateRunning,
+						Running: c.State == mobyContainer.StateRunning,
 					},
 				})
 				return
@@ -6882,11 +7082,10 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackUncommittedDirecto
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -6947,11 +7146,10 @@ func TestProjectService_RecoverProjectRenameJournals_StartedPhaseSkipsVolumeRoll
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7021,11 +7219,10 @@ func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPath
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7095,11 +7292,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsStartedJournalWhenDir
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7171,11 +7367,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsPreservedTargetJourna
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7235,11 +7430,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournal(t *t
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7286,11 +7480,10 @@ func TestProjectService_FinalizeProjectRenameAfterCommit_ClearsJournalAfterSourc
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := &types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7338,11 +7531,10 @@ func TestProjectService_FinalizeProjectRenameAfterCommit_KeepsJournalWhenSourceC
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := &types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7383,7 +7575,7 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "nginx_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "nginx_data"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
@@ -7392,12 +7584,12 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_data"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{})) {
+			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
@@ -7434,11 +7626,10 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7500,7 +7691,7 @@ func TestProjectService_RecoverProjectRenameJournals_CompletesCommittedVolumeJou
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_data"})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
@@ -7539,11 +7730,10 @@ func TestProjectService_RecoverProjectRenameJournals_CompletesCommittedVolumeJou
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7587,7 +7777,7 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackCommittedJournalWh
 			http.NotFound(w, r)
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "nginx_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "nginx_data"})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
@@ -7623,11 +7813,10 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackCommittedJournalWh
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7683,7 +7872,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 			http.NotFound(w, r)
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "nginx_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "nginx_data"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_cache"):
@@ -7692,17 +7881,17 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_cache"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_cache"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_cache"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "nginx_cache"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "nginx_cache"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{})) {
+			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/web_cache"):
@@ -7744,11 +7933,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7832,11 +8020,10 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsRollbackCleanupWhenDoc
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	cleanup := types.ProjectRenameRollbackCleanup{
 		ProjectID: project.ID,
@@ -7906,11 +8093,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalWhenS
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -7962,12 +8148,12 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCl
 			http.NotFound(w, r)
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_cache"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_cache"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_cache"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_cache"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "nginx_cache"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "nginx_cache"})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/nginx_cache"):
@@ -8003,11 +8189,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCl
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8061,7 +8246,7 @@ func TestProjectService_RecoverProjectRenameJournals_MarksSourceCleanupPendingWh
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_data"})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
@@ -8097,11 +8282,10 @@ func TestProjectService_RecoverProjectRenameJournals_MarksSourceCleanupPendingWh
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8157,7 +8341,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsSourceCleanupPendingJ
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_data"})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
@@ -8193,11 +8377,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsSourceCleanupPendingJ
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8245,22 +8428,22 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendi
 			http.NotFound(w, r)
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "nginx_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "nginx_data"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_cache"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_cache"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_cache"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_cache"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "nginx_cache"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "nginx_cache"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{})) {
+			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
@@ -8303,11 +8486,10 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendi
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8368,7 +8550,7 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsSourceCleanupPendingJo
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_data"})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
@@ -8404,11 +8586,10 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsSourceCleanupPendingJo
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8464,14 +8645,14 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsMissingPathJournalWhe
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_data"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
 			http.NotFound(w, r)
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{})) {
+			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
@@ -8506,11 +8687,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsMissingPathJournalWhe
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8591,11 +8771,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackSo
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8643,7 +8822,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackTa
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "nginx_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "nginx_data"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
@@ -8681,11 +8860,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackTa
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8733,14 +8911,14 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenTargetPres
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, volume.Volume{Name: "web_data"})) {
+			if !assert.NoError(t, json.MarshalWrite(w, mobyVolume.Volume{Name: "web_data"})) {
 				return
 			}
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/volumes/nginx_data"):
 			http.NotFound(w, r)
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
 			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{})) {
+			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{})) {
 				return
 			}
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/volumes/web_data"):
@@ -8777,11 +8955,10 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenTargetPres
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               dockerService,
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kvService,
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: dockerService,
+		BuildService:  testBuildBuilder{},
+		Config:        loadTestConfig(t),
+		KVService:     kvService,
 	})
 	journal := types.ProjectRenameJournal{
 		ProjectID:  project.ID,
@@ -8820,10 +8997,9 @@ func TestProjectPathMapperUsesCurrentSettings(t *testing.T) {
 	settingsService, err := newSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
 	service := NewProjectService(ProjectServiceParams{
-		SettingsService:             settingsService,
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		RegistryCredentialsProvider: testRegistryCredentials,
+		SettingsService: settingsService,
+		DockerService:   newUnreachableDockerService(t),
+		BuildService:    testBuildBuilder{},
 	})
 	containerDir := t.TempDir()
 	for _, hostDir := range []string{t.TempDir(), t.TempDir()} {
@@ -8844,12 +9020,13 @@ func TestPrepareProjectServiceImages(t *testing.T) {
 			"# stays\r\n\r\r  plain:\r\n    image: app:1.2.0\r\n  qualified:\r\n    image: docker.io/library/app:1.2.0\r\n  " +
 			"omitted:\r\n    image: registry.example.com:5000/team/app",
 	)
-	expected := "\ufeff# operator configuration\r\n\r\nservices:\r\n  web:\r\n    image: \"app:1.3.0\"   # keep this comment\r\n    " +
+	expected := "\ufeff# operator configuration\r\n\r\nservices:\r\n  web:\r\n    image: \"app:${VERSION}\"   # keep this comment\r\n    " +
 		"environment:\r\n      VERSION: ${VERSION}\r\n\r\n  worker:\r\n    image: 'app:1.3.0'  \r\n  " +
 		"tagged:\r\n    image: !!str app:1.3.0\r\n  escaped:\r\n    image: \"app:1.3.0\"\r\n  untouched:\r\n    image: " +
 		"app:1.2.0 # stays\r\n\r\r  plain:\r\n    image: app:1.3.0\r\n  qualified:\r\n    image: docker.io/library/app:1.3.0\r\n  " +
 		"omitted:\r\n    image: registry.example.com:5000/team/app:1.3.0"
 	effective := &composeTypes.Project{
+		Environment: composeTypes.Mapping{"VERSION": "1.2.0"},
 		Services: composeTypes.Services{
 			"web": {
 				Image: "app:1.2.0",
@@ -8877,7 +9054,7 @@ func TestPrepareProjectServiceImages(t *testing.T) {
 			},
 		},
 	}
-	updated, names, err := update.PrepareProjectServiceImages(source, effective, map[string]updatertypes.ServiceImageChange{
+	edits, err := update.PrepareProjectServiceImages(source, effective, map[string]updatertypes.ServiceImageChange{
 		"web":       {ExpectedRef: "docker.io/library/app:1.2.0", TargetRef: "app:1.3.0"},
 		"worker":    {ExpectedRef: "app:1.2.0", TargetRef: "docker.io/library/app:1.3.0"},
 		"tagged":    {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"},
@@ -8887,8 +9064,10 @@ func TestPrepareProjectServiceImages(t *testing.T) {
 		"omitted":   {ExpectedRef: "registry.example.com:5000/team/app", TargetRef: "registry.example.com:5000/team/app:1.3.0"},
 	})
 	require.NoError(t, err)
-	require.Equal(t, []string{"escaped", "omitted", "plain", "qualified", "tagged", "web", "worker"}, names)
-	require.Equal(t, expected, string(updated))
+	require.Equal(t, []string{"escaped", "omitted", "plain", "qualified", "tagged", "web", "worker"}, edits.Services)
+	require.Equal(t, expected, string(edits.Compose))
+	require.Equal(t, map[string]string{"VERSION": "1.3.0"}, edits.Env)
+	require.Empty(t, edits.Followers)
 	require.Equal(t, "app:1.2.0", effective.Services["web"].Image)
 }
 
@@ -8906,9 +9085,9 @@ func TestPrepareProjectServiceImagesRejectsUnsupportedSource(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			effective := &composeTypes.Project{Services: composeTypes.Services{"web": {Image: "app:1.2.0"}}}
-			updated, _, err := update.PrepareProjectServiceImages([]byte(tt.source), effective, map[string]updatertypes.ServiceImageChange{"web": {ExpectedRef: tt.expected, TargetRef: "app:1.3.0"}})
+			edits, err := update.PrepareProjectServiceImages([]byte(tt.source), effective, map[string]updatertypes.ServiceImageChange{"web": {ExpectedRef: tt.expected, TargetRef: "app:1.3.0"}})
 			require.Error(t, err)
-			require.Nil(t, updated)
+			require.Nil(t, edits.Compose)
 		})
 	}
 }
@@ -8965,10 +9144,9 @@ func TestUpdateProjectServiceImagesRejectsManagedOrArchived(t *testing.T) {
 				ImageService: image.NewImageService(image.ImageServiceParams{
 					DB: db,
 				}),
-				DockerService:               newUnreachableDockerService(t),
-				BuildService:                testBuildBuilder{},
-				KVService:                   kv.NewKVService(db),
-				RegistryCredentialsProvider: testRegistryCredentials,
+				DockerService: newUnreachableDockerService(t),
+				BuildService:  testBuildBuilder{},
+				KVService:     kv.NewKVService(db),
 			})
 			err := service.UpdateProjectServiceImages(t.Context(), proj.ID, map[string]updatertypes.ServiceImageChange{"web": {ExpectedRef: "app:1.0.0", TargetRef: "app:1.1.0"}}, ServiceUpdateOptions{})
 			require.Error(t, err)
@@ -9031,11 +9209,10 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 			EventService:    event.NewEventService(db, &config.Config{}, nil),
 			SettingsService: settingsService,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	changes := map[string]updatertypes.ServiceImageChange{"app": {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"}}
 	for range 2 {
@@ -9043,18 +9220,19 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 		require.ErrorIs(t, updateProjectServiceImagesErr, deploymentError)
 		content, readComposeErr := os.ReadFile(filepath.Join(projectPath, "compose.yaml"))
 		require.NoError(t, readComposeErr)
-		require.Equal(t, "# keep\n\nservices:\n  app:\n    image: app:1.3.0\n\n  worker:\n    image: app:${VERSION}\n", string(content))
+		require.Equal(t, source, string(content))
 		mode, statComposeErr := os.Stat(filepath.Join(projectPath, "compose.yaml"))
 		require.NoError(t, statComposeErr)
 		require.Equal(t, os.FileMode(0o600), mode.Mode().Perm())
 	}
-	require.Equal(t, [][]string{{"app"}, {"app"}}, scopes)
+	require.Equal(t, [][]string{{"app", "worker"}, {"app", "worker"}}, scopes)
 	for _, selected := range deployed {
 		require.Equal(t, "app:1.3.0", selected.Services["app"].Image)
+		require.Equal(t, "app:1.3.0", selected.Services["worker"].Image)
 	}
 	env, err := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, err)
-	require.Equal(t, "VERSION=1.2.0\n", string(env))
+	require.Equal(t, "VERSION=1.3.0\n", string(env))
 }
 
 func TestUpdateProjectServiceImagesRejectsOverrideBeforeWriting(t *testing.T) {
@@ -9079,11 +9257,10 @@ func TestUpdateProjectServiceImagesRejectsOverrideBeforeWriting(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	err = service.UpdateProjectServiceImages(
 		ctx,
@@ -9124,7 +9301,7 @@ func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
 			},
 		).Error,
 	)
-	containers := []container.Summary{
+	containers := []mobyContainer.Summary{
 		{
 			ID:      "first-replica",
 			Image:   "example:3.1.0",
@@ -9164,10 +9341,9 @@ func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		BuildService:                testBuildBuilder{},
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
+		BuildService:             testBuildBuilder{},
 	})
 	detail := types.Project{ID: "tracked", RuntimeServices: []types.ProjectRuntimeService{{ContainerID: "first", Image: "example:3.1.0", ContainerLabels: tagLabels}}}
 	info := service.enrichProjectsWithUpdateInfo(t.Context(), []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
@@ -9285,13 +9461,12 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
-	containers := []container.Summary{
+	containers := []mobyContainer.Summary{
 		{
 			ID:      "first-container",
 			Image:   "example:3.1.0",
@@ -9316,8 +9491,8 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 	require.NoError(t, db.Create(&Project{Name: "third", Path: "third", ImageRefsJSON: `["app:latest"]`}).Error)
 	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{ID: "moving-image", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"}).Error)
 	containers = append(containers,
-		container.Summary{ID: "third-one", Image: "app:latest", ImageID: "moving-image", Labels: map[string]string{"com.docker.compose.project": "third", "com.docker.compose.service": "web"}},
-		container.Summary{
+		mobyContainer.Summary{ID: "third-one", Image: "app:latest", ImageID: "moving-image", Labels: map[string]string{"com.docker.compose.project": "third", "com.docker.compose.service": "web"}},
+		mobyContainer.Summary{
 			ID:      "third-two",
 			Image:   "app:latest",
 			ImageID: "moving-image",
@@ -9373,7 +9548,7 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 			ctx := t.Context()
 			db := setupProjectTestDB(t)
 			directory := t.TempDir()
-			require.NoError(t, db.AutoMigrate(&registry.ContainerRegistry{}))
+			require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}))
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", directory)
 			settingsService, err := newSettingsServiceForTest(t, ctx, db)
 			require.NoError(t, err)
@@ -9411,7 +9586,7 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 			}
 			pullDocker := newSettingsDockerService(t, newTestDockerClient(t, newImagePullServerWithObserver(t, nil, nil)))
 			transport := &serviceTagTransport{tags: tt.tags}
-			registryService := registry.NewContainerRegistryService(registry.ContainerRegistryServiceParams{
+			registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 				DB:              db,
 				KVService:       kv.NewKVService(db),
 				SettingsService: settingsService,
@@ -9434,11 +9609,10 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 					EventService:    event.NewEventService(db, &config.Config{}, nil),
 					SettingsService: settingsService,
 				}),
-				DockerService:               newUnreachableDockerService(t),
-				BuildService:                testBuildBuilder{},
-				ContainerRegistryService:    registryService,
-				KVService:                   kv.NewKVService(db),
-				RegistryCredentialsProvider: testRegistryCredentials,
+				DockerService:            newUnreachableDockerService(t),
+				BuildService:             testBuildBuilder{},
+				ContainerRegistryService: registryService,
+				KVService:                kv.NewKVService(db),
 			})
 			err = service.UpdateProjectServices(ctx, proj.ID, ServiceUpdateOptions{
 				User:         types.SystemUser,
@@ -9475,9 +9649,8 @@ func TestProjectServiceManualUpdateRejectsUnsafeTagPolicies(t *testing.T) {
 			serviceConfig := composeTypes.ServiceConfig{Image: "app:1.2.0", Labels: composeTypes.Labels{labels.LabelUpdateStrategy: "tag"}}
 			tt.change(&serviceConfig)
 			service := NewProjectService(ProjectServiceParams{
-				DockerService:               newUnreachableDockerService(t),
-				BuildService:                testBuildBuilder{},
-				RegistryCredentialsProvider: testRegistryCredentials,
+				DockerService: newUnreachableDockerService(t),
+				BuildService:  testBuildBuilder{},
 			})
 			changes, err := service.updates.ImageChanges(t.Context(), &composeTypes.Project{Services: composeTypes.Services{"app": serviceConfig}}, nil, false)
 			require.Error(t, err)
@@ -9487,9 +9660,8 @@ func TestProjectServiceManualUpdateRejectsUnsafeTagPolicies(t *testing.T) {
 	}
 	local := composeTypes.ServiceConfig{Name: "app", Image: "app:1.2.0", Build: &composeTypes.BuildConfig{Context: "."}}
 	emptyService := NewProjectService(ProjectServiceParams{
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
 	})
 	changes, err := emptyService.updates.ImageChanges(t.Context(), &composeTypes.Project{Services: composeTypes.Services{"app": local}}, nil, false)
 	require.NoError(t, err)
@@ -9554,16 +9726,15 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 		DB: db,
 	})
 	service := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		ImageService:                imageService,
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             event.NewEventService(db, &config.Config{}, nil),
+		ImageService:             imageService,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	detail, err := service.GetProjectDetails(t.Context(), projectRecord.ID, types.AllProjectDetails())
 	require.NoError(t, err)
@@ -9599,7 +9770,7 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 	require.Equal(t, target, detail.UpdateInfo.ServiceUpdates["app"].UpdateInfo.LatestVersion)
 	list = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{*projectRecord}, list, true, nil)
 	require.Equal(t, "has_update", list[0].UpdateInfo.Status)
-	count := service.CountProjectsWithPendingUpdates(t.Context(), []container.Summary{}, []Project{*projectRecord})
+	count := service.CountProjectsWithPendingUpdates(t.Context(), []mobyContainer.Summary{}, []Project{*projectRecord})
 	require.Zero(t, count, "hidden configured services must not contribute to the dashboard badge")
 }
 
@@ -9668,12 +9839,11 @@ func TestConfiguredProjectUsesScheduledRuntimeChecks(t *testing.T) {
 				ImageService: image.NewImageService(image.ImageServiceParams{
 					DB: db,
 				}),
-				DockerService: newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, []container.Summary{
-					{ID: "scheduled-container", Names: []string{"/scheduled-project-web-1"}, Image: "example:3.1.0", State: container.StateRunning, Labels: runtimeLabels},
+				DockerService: newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, []mobyContainer.Summary{
+					{ID: "scheduled-container", Names: []string{"/scheduled-project-web-1"}, Image: "example:3.1.0", State: mobyContainer.StateRunning, Labels: runtimeLabels},
 				}))),
-				BuildService:                testBuildBuilder{},
-				KVService:                   kv.NewKVService(db),
-				RegistryCredentialsProvider: testRegistryCredentials,
+				BuildService: testBuildBuilder{},
+				KVService:    kv.NewKVService(db),
 			})
 			detail, err := service.GetProjectDetails(ctx, proj.ID, types.AllProjectDetails())
 			require.NoError(t, err)
@@ -9878,12 +10048,11 @@ func TestProjectService_ApplyGitSyncProjectFiles_TolerantOfPermissionLockedEnv(t
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	dirName := "git-sync-locked-env"
@@ -10026,12 +10195,11 @@ func newEnvDirectoryProject(t *testing.T, id string) (*ProjectService, *Project,
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 
 	projectPath := createComposeProjectDir(t, projectsDir, id)
@@ -10248,10 +10416,9 @@ func TestProjectTags_ReconcilePreservesUIAndComposeOwnershipIsReadOnly(t *testin
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		KVService:                   kv.NewKVService(db),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
+		KVService:     kv.NewKVService(db),
 	})
 	ctx := t.Context()
 	projectModel := Project{
@@ -10333,12 +10500,11 @@ func TestProjectTags_FilterUsesExactORNames(t *testing.T) {
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	items, _, err := svc.ListProjects(ctx, pagination.QueryParams{Search: "MAINT", Limit: -1})
 	require.NoError(t, err)
@@ -10489,7 +10655,7 @@ func TestRunPreDeploy_KillSwitchAndLastRunState(t *testing.T) {
 
 	var exitCode atomic.Int64
 	// Handlers run on server goroutines, so failures use assert rather than require.
-	writeFrame := func(w io.Writer, stream stdcopy.StdType, payload string) error {
+	writeFrame := func(w io.Writer, stream mobyStdCopy.StdType, payload string) error {
 		header := []byte{byte(stream), 0, 0, 0}
 		if _, writeErr := w.Write(binary.BigEndian.AppendUint32(header, uint32(len(payload)))); writeErr != nil {
 			return fmt.Errorf("write stream %d frame header: %w", stream, writeErr)
@@ -10514,10 +10680,10 @@ func TestRunPreDeploy_KillSwitchAndLastRunState(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/hook-1/logs"):
 			w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
-			if !assert.NoError(t, writeFrame(w, stdcopy.Stdout, "hello\n"), "write stdout log frame") {
+			if !assert.NoError(t, writeFrame(w, mobyStdCopy.Stdout, "hello\n"), "write stdout log frame") {
 				return
 			}
-			assert.NoError(t, writeFrame(w, stdcopy.Stderr, "boom\n"), "write stderr log frame")
+			assert.NoError(t, writeFrame(w, mobyStdCopy.Stderr, "boom\n"), "write stderr log frame")
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/containers/hook-1/wait"):
 			w.Header().Set("Content-Type", "application/json")
 			_, writeErr := fmt.Fprintf(w, `{"StatusCode":%d}`, exitCode.Load())
@@ -10698,10 +10864,9 @@ func TestRunPreDeploy_PathTraversalRejected(t *testing.T) {
 
 func discoveryListingForTest(t *testing.T, imageService *image.ImageService) *listing.Service {
 	service := NewProjectService(ProjectServiceParams{
-		ImageService:                imageService,
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		RegistryCredentialsProvider: testRegistryCredentials,
+		ImageService:  imageService,
+		DockerService: newUnreachableDockerService(t),
+		BuildService:  testBuildBuilder{},
 	})
 	return service.listing
 }
@@ -10840,10 +11005,10 @@ func TestAggregateProjectTagsUnionsByName(t *testing.T) {
 	require.Len(t, body.FailedEnvironments, 1)
 }
 
-func newProjectTestRegistryService(db *database.DB, dockerService *docker.DockerClientService, settingsService *settings.SettingsService) *registry.ContainerRegistryService {
-	return registry.NewContainerRegistryService(registry.ContainerRegistryServiceParams{
+func newProjectTestRegistryService(db *database.DB, dockerService *dockerInternal.DockerClientService, settingsService *settings.SettingsService) *registryInternal.ContainerRegistryService {
+	return registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 		DB: db,
-		DockerClient: func(ctx context.Context) (registry.RegistryDaemonClient, error) {
+		DockerClient: func(ctx context.Context) (registryInternal.RegistryDaemonClient, error) {
 			return dockerService.GetClient(ctx)
 		},
 		KVService:       kv.NewKVService(db),
@@ -10851,7 +11016,7 @@ func newProjectTestRegistryService(db *database.DB, dockerService *docker.Docker
 	})
 }
 
-func newSettingsDockerService(t *testing.T, dockerClient *client.Client) *docker.DockerClientService {
+func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -10866,7 +11031,7 @@ func newSettingsDockerService(t *testing.T, dockerClient *client.Client) *docker
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
-	return docker.NewDockerClientService(t.Context(), db, settingsService, bus.Config{}).WithClient(dockerClient)
+	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
 }
 
 func newMultiRootProjectService(t *testing.T, extras []types.ProjectsDirectoryEntry) (*ProjectService, *database.DB, string) {
@@ -10886,12 +11051,11 @@ func newMultiRootProjectService(t *testing.T, extras []types.ProjectsDirectoryEn
 		ImageService: image.NewImageService(image.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		ContainerRegistryService:    newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DockerService:            newUnreachableDockerService(t),
+		BuildService:             testBuildBuilder{},
+		Config:                   loadTestConfig(t),
+		KVService:                kv.NewKVService(db),
+		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	}), db, primary
 }
 
@@ -10962,19 +11126,19 @@ func TestProjectService_MultipleProjectsDirectories_SyncKeepsUnavailableRootReco
 
 func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 	extra, disabled, outside := t.TempDir(), t.TempDir(), t.TempDir()
-	svc, db, primary := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{
+	svc, db, _ := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{
 		{Path: extra, Enabled: true},
 		{Path: disabled, Enabled: false},
 	})
 
 	tests := []struct {
-		name     string
-		path     string
-		wantPath string
+		wantErr error
+		name    string
+		path    string
 	}{
-		{name: "extra root", path: filepath.Join(extra, "nested", "app"), wantPath: filepath.Join(extra, "nested", "app")},
-		{name: "disabled root", path: filepath.Join(disabled, "app"), wantPath: filepath.Join(disabled, "app")},
-		{name: "outside every root", path: filepath.Join(outside, "app"), wantPath: filepath.Join(primary, "app")},
+		{name: "extra root", path: filepath.Join(extra, "nested", "app")},
+		{name: "disabled root", path: filepath.Join(disabled, "app")},
+		{name: "outside every root", path: filepath.Join(outside, "app"), wantErr: common.ErrValidation},
 	}
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -10992,12 +11156,18 @@ func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 				Status:    ProjectStatusStopped,
 			}).Error)
 
-			require.NoError(t, svc.EnsureProjectPathUnderRoot(t.Context(), proj, true))
-			assert.Equal(t, tt.wantPath, proj.Path)
+			err := svc.EnsureProjectPathUnderRoot(t.Context(), proj)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorContains(t, err, "project is outside the configured projects directories")
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.path, proj.Path)
 
 			var stored Project
 			require.NoError(t, db.First(&stored, "id = ?", proj.ID).Error)
-			assert.Equal(t, tt.wantPath, stored.Path)
+			assert.Equal(t, tt.path, stored.Path)
 		})
 	}
 }
@@ -11096,6 +11266,51 @@ func TestProjectService_ListProjectsDirectories(t *testing.T) {
 	assert.Equal(t, []string{primary, extra, missing}, enabled)
 }
 
+func TestProjectService_ProjectFoldersIncludeFollowedLinkTargets(t *testing.T) {
+	data := t.TempDir()
+	projectsDirectory := filepath.Join(data, "projects")
+	compose := []byte("services: {}\n")
+	for _, folder := range []string{"projects/plain", "projects/group", "stacks/shop", "stacks/app", "shared-env"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(data, folder), 0o755))
+	}
+	for _, file := range []string{"compose.yaml", "projects/plain/compose.yaml", "stacks/shop/compose.yaml", "stacks/app/compose.yaml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(data, file), compose, 0o644))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(data, "shared-env", "global.env"), []byte("A=1\n"), 0o644))
+	links := map[string]string{
+		"projects/shop":      "../stacks/shop",
+		"projects/group/app": "../../stacks/app",
+		"projects/shared":    "../shared-env",
+		"projects/arcane":    "..",
+	}
+	for link, target := range links {
+		require.NoError(t, os.Symlink(target, filepath.Join(data, link)))
+	}
+	resolve := func(folder string) string {
+		resolved, err := filepath.EvalSymlinks(filepath.Join(data, folder))
+		require.NoError(t, err)
+		return resolved
+	}
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     &database.DB{DB: db},
+		Config: &config.Config{},
+		Env: settings.Env{
+			"projectsDirectory":     projectsDirectory,
+			"followProjectSymlinks": "true",
+			"projectScanMaxDepth":   "3",
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
+	folders, err := (&ProjectService{settingsService: settingsService}).ProjectFolders(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{projectsDirectory, resolve(""), resolve("stacks/app"), resolve("stacks/shop")}, folders)
+}
+
 func TestProjectBundleRoundTripsSharedExternalVolume(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	ctx := t.Context()
@@ -11111,9 +11326,9 @@ func TestProjectBundleRoundTripsSharedExternalVolume(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			_ = json.MarshalWrite(w, []container.Summary{})
+			_ = json.MarshalWrite(w, []mobyContainer.Summary{})
 		case strings.HasSuffix(r.URL.Path, "/volumes/shared-data") && !exported.Load():
-			_ = json.MarshalWrite(w, volume.Volume{Name: "shared-data", Driver: "local", Labels: sourceLabels})
+			_ = json.MarshalWrite(w, mobyVolume.Volume{Name: "shared-data", Driver: "local", Labels: sourceLabels})
 		default:
 			http.NotFound(w, r)
 		}
@@ -11121,15 +11336,14 @@ func TestProjectBundleRoundTripsSharedExternalVolume(t *testing.T) {
 	t.Cleanup(server.Close)
 	uploads := upload.NewUploadService(settingsService)
 	svc := NewProjectService(ProjectServiceParams{
-		DB:                          db,
-		SettingsService:             settingsService,
-		EventService:                event.NewEventService(db, &config.Config{}, nil),
-		DockerService:               newSettingsDockerService(t, newTestDockerClient(t, server)),
-		BuildService:                testBuildBuilder{},
-		Uploads:                     uploads,
-		Config:                      loadTestConfig(t),
-		KVService:                   kv.NewKVService(db),
-		RegistryCredentialsProvider: testRegistryCredentials,
+		DB:              db,
+		SettingsService: settingsService,
+		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		DockerService:   newSettingsDockerService(t, newTestDockerClient(t, server)),
+		BuildService:    testBuildBuilder{},
+		Uploads:         uploads,
+		Config:          loadTestConfig(t),
+		KVService:       kv.NewKVService(db),
 	})
 	projectPath := createComposeProjectDir(t, projectsDir, "demo")
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(
@@ -11151,10 +11365,19 @@ func TestProjectBundleRoundTripsSharedExternalVolume(t *testing.T) {
 	)
 	module := New(ModuleParams{
 		Service: svc,
+		Backups: BackupDependencies{
+			Repository:  backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: svc.dockerService, BackupVolumeName: "arcane-backups"}),
+			LockVolumes: func(context.Context, []string) (func(), error) { return func() {}, nil },
+		},
 		Transfer: TransferDependencies{
-			ExportVolume: func(ctx context.Context, name string) (*types.UploadSession, error) {
-				exports = append(exports, name)
-				return uploads.IngestSession(ctx, types.UploadKindVolumeBackup, name+".tar.gz", int64(data.Len()), strings.NewReader(data.String()))
+			ArchiveVolumes: func(ctx context.Context, parts []mobyMount.Mount, add func(context.Context, mobyMount.Mount, int64, io.Reader) error) error {
+				for _, part := range parts {
+					exports = append(exports, part.Source)
+					if addErr := add(ctx, part, int64(data.Len()), strings.NewReader(data.String())); addErr != nil {
+						return addErr
+					}
+				}
+				return nil
 			},
 			RestoreVolume: func(ctx context.Context, name string, request types.RestoreVolumeUploadRequest, _ types.Actor) error {
 				restored = append(restored, name)

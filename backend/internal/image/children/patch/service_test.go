@@ -13,18 +13,17 @@ import (
 	"time"
 
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
-	"kit.getarcane.app/docker/streams/bus"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -77,7 +76,7 @@ func TestListPatchTargets_ExcludesUntaggedImages(t *testing.T) {
 
 	svc := NewService(ServiceParams{
 		DB:              db,
-		DockerService:   docker.NewDockerClientService(ctx, nil, settingsSvc, bus.Config{}),
+		DockerService:   dockerInternal.NewDockerClientService(ctx, nil, settingsSvc, dockerInternal.ClientServiceOptions{}),
 		SettingsService: settingsSvc,
 	})
 
@@ -140,7 +139,7 @@ func TestVulnerabilityFeatureBlocksReportPatchesOnly(t *testing.T) {
 	require.NoError(t, settingsSvc.UpdateSettings(t.Context(), types.SettingsUpdate{"dockerHost": "unix:///nonexistent-arcane-feature-test.sock"}))
 	svc := NewService(ServiceParams{
 		DB:              db,
-		DockerService:   docker.NewDockerClientService(t.Context(), nil, settingsSvc, bus.Config{}),
+		DockerService:   dockerInternal.NewDockerClientService(t.Context(), nil, settingsSvc, dockerInternal.ClientServiceOptions{}),
 		SettingsService: settingsSvc,
 	})
 	_, err := svc.PatchImage(t.Context(), "0", "test-image", types.PatchOptions{ScanID: "test-image"}, types.Actor{})
@@ -202,11 +201,11 @@ func TestDisabledFeatureSkipsPatchVerificationScan(t *testing.T) {
 		_, _ = w.Write([]byte(`{"Id":"patched-image"}`))
 	}))
 	defer server.Close()
-	dockerClient, err := client.New(client.WithHost(server.URL), client.WithAPIVersion("1.41"))
+	dockerClient, err := mobyClient.New(mobyClient.WithHost(server.URL), mobyClient.WithAPIVersion("1.41"))
 	require.NoError(t, err)
 	defer func() { assert.NoError(t, dockerClient.Close()) }()
 	svc := NewService(ServiceParams{
-		DockerService:        docker.NewDockerClientService(t.Context(), nil, settingsSvc, bus.Config{}).WithClient(dockerClient),
+		DockerService:        dockerInternal.NewDockerClientService(t.Context(), nil, settingsSvc, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient),
 		SettingsService:      settingsSvc,
 		VulnerabilityService: &vulnerability.VulnerabilityService{},
 	})
@@ -309,6 +308,103 @@ func TestAggregatePatchTargetsMergesEnvironments(t *testing.T) {
 	assert.Equal(t, []string{"b/alpine:3", "a/nginx:1", "a/redis:7"}, rowLabels(merge("imageName", pagination.SortAsc, 0, -1).Data))
 	assert.Equal(t, []string{"b/alpine:3", "a/nginx:1"}, rowLabels(merge("fixableCount", pagination.SortDesc, 0, 2).Data))
 	assert.Equal(t, []string{"a/redis:7", "a/nginx:1", "b/alpine:3"}, rowLabels(merge("environment", pagination.SortAsc, 0, -1).Data))
+}
+
+func TestPruneHistoryKeepsLatestAndUnfinishedRecords(t *testing.T) {
+	_, db := patchFeatureSettings(t)
+	svc := &Service{db: db}
+	old := time.Now().Add(-40 * 24 * time.Hour)
+	recent := time.Now().Add(-time.Hour)
+	for _, record := range []struct {
+		createdAt               time.Time
+		id, imageID, patchedRef string
+		status                  types.PatchStatus
+	}{
+		{
+			id:         "a-old-failed",
+			imageID:    "a",
+			patchedRef: "a:patched",
+			status:     types.PatchStatusFailed,
+			createdAt:  old.Add(-time.Hour),
+		},
+		{
+			id:         "a-old-patching",
+			imageID:    "a",
+			patchedRef: "a:patched",
+			status:     types.PatchStatusPatching,
+			createdAt:  old.Add(-time.Hour),
+		},
+		{
+			id:         "a-recent-failed",
+			imageID:    "a",
+			patchedRef: "a:patched",
+			status:     types.PatchStatusFailed,
+			createdAt:  recent,
+		},
+		{
+			id:         "b-old-completed",
+			imageID:    "b",
+			patchedRef: "b:patched",
+			status:     types.PatchStatusCompleted,
+			createdAt:  old.Add(-2 * time.Hour),
+		},
+		{
+			id:         "b-older-completed",
+			imageID:    "b",
+			patchedRef: "b:patched",
+			status:     types.PatchStatusCompleted,
+			createdAt:  old.Add(-3 * time.Hour),
+		},
+		{
+			id:         "b-latest-failed",
+			imageID:    "b",
+			patchedRef: "b:patched",
+			status:     types.PatchStatusFailed,
+			createdAt:  old,
+		},
+		{
+			id:         "c-old-completed",
+			imageID:    "c",
+			patchedRef: "shared:patched",
+			status:     types.PatchStatusCompleted,
+			createdAt:  old.Add(-3 * time.Hour),
+		},
+		{
+			id:         "c-latest-failed",
+			imageID:    "c",
+			patchedRef: "shared:patched",
+			status:     types.PatchStatusFailed,
+			createdAt:  old.Add(-2 * time.Hour),
+		},
+		{
+			id:         "d-old-completed",
+			imageID:    "d",
+			patchedRef: "shared:patched",
+			status:     types.PatchStatusCompleted,
+			createdAt:  old.Add(-time.Hour),
+		},
+	} {
+		require.NoError(t, db.Create(&ImagePatchRecord{
+			BaseModel:       database.BaseModel{ID: record.id, CreatedAt: record.createdAt, UpdatedAt: &record.createdAt},
+			EnvironmentID:   "0",
+			OriginalImageID: record.imageID,
+			PatchedRef:      record.patchedRef,
+			Status:          string(record.status),
+		}).Error)
+	}
+
+	deleted, err := svc.PruneHistory(t.Context(), 30)
+	require.NoError(t, err)
+
+	var remaining []string
+	require.NoError(t, db.Model(&ImagePatchRecord{}).Order("id").Pluck("id", &remaining).Error)
+	assert.Equal(t, int64(2), deleted)
+	// b-old-completed stays as the latest completed record for b:patched, which PatchedRefs needs.
+	// c-old-completed stays as c's latest completed record, which Targets needs, though d reused its patched ref.
+	assert.Equal(t, []string{
+		"a-old-patching", "a-recent-failed", "b-latest-failed", "b-old-completed",
+		"c-latest-failed", "c-old-completed", "d-old-completed",
+	}, remaining)
 }
 
 func TestRecoverInterruptedPatchesFailsLeftoverPatchingRecords(t *testing.T) {

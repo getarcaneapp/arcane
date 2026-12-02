@@ -37,7 +37,7 @@ func TestNewRouter_DecodesPathParams(t *testing.T) {
 		AppUrl:       "http://localhost:3552",
 		Environment:  config.AppEnvironmentTest,
 	}
-	router := newRouter(RouterParams{
+	router := newAgentRouter(AgentRouterParams{
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
@@ -135,7 +135,6 @@ func TestSecureCookieContextMiddleware_TrustGating(t *testing.T) {
 
 func TestNewRouter_StrictTransportSecurity(t *testing.T) {
 	cfg := &config.Config{
-		AgentEnabled:   true,
 		AppUrl:         "http://localhost:3552",
 		Environment:    config.AppEnvironmentTest,
 		TrustedProxies: "10.0.0.0/8",
@@ -154,6 +153,7 @@ func TestNewRouter_StrictTransportSecurity(t *testing.T) {
 		},
 		AuthMiddleware: auth.NewAuthMiddleware(nil, cfg),
 		TunnelRegistry: agent.NewTunnelRegistry(),
+		TunnelServer:   agent.NewTunnelServer(agent.TunnelServerOptions{Registry: agent.NewTunnelRegistry(), MTLS: agent.NewMTLS(agent.MTLSConfig{})}),
 	})
 
 	tests := []struct {
@@ -210,7 +210,7 @@ func TestProxiedEnvironmentRoutesAreAgentRoutable(t *testing.T) {
 	}
 
 	cfg := &config.Config{AgentEnabled: true, AppUrl: "http://localhost:3552", Environment: config.AppEnvironmentTest}
-	router := newRouter(RouterParams{
+	router := newAgentRouter(AgentRouterParams{
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{

@@ -25,7 +25,7 @@ import (
 	"go.yaml.in/yaml/v4"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
@@ -116,6 +116,15 @@ const (
 	LockReasonEnv      LockReason = "env"
 	LockReasonReadOnly LockReason = "readOnly"
 )
+
+var dockerAPITimeoutHeirs = []string{
+	"containerOperationTimeout",
+	"imageOperationTimeout",
+	"volumeOperationTimeout",
+	"networkOperationTimeout",
+	"swarmOperationTimeout",
+	"projectOperationTimeout",
+}
 
 func NewSettingsService(p SettingsServiceParams) (*SettingsService, error) {
 	svc := &SettingsService{
@@ -261,6 +270,10 @@ func (s *SettingsService) LoadDatabaseSettings(ctx context.Context) error {
 			rv.Field(field.index).FieldByName("Value").SetString(storedValue)
 		default:
 			sources[field.position] = SourceDefault
+			// These calls used dockerApiTimeout before they got their own settings, so an env override still applies until they are set.
+			if inherited, ok := s.env["dockerApiTimeout"]; ok && slices.Contains(dockerAPITimeoutHeirs, field.key) {
+				rv.Field(field.index).FieldByName("Value").SetString(inherited)
+			}
 		}
 	}
 
@@ -811,16 +824,6 @@ func (s *SettingsService) GetBoolSetting(ctx context.Context, key string) bool {
 
 func (s *SettingsService) GetIntSetting(ctx context.Context, key string) int {
 	return s.settingValue(ctx, key, strconv.Atoi)
-}
-
-func (s *SettingsService) SystemVolumeBackupPolicies() (*types.SystemVolumeBackupPolicyCollection, error) {
-	var collection types.SystemVolumeBackupPolicyCollection
-	if raw := strings.TrimSpace(s.GetSettingsConfig().SystemVolumeBackupConfig.Value); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &collection); err != nil {
-			return nil, fmt.Errorf("decode system-managed volume backup policies: %w", err)
-		}
-	}
-	return &collection, nil
 }
 
 func (s *SettingsService) ProjectsDirectories() ([]types.ProjectsDirectoryEntry, error) {

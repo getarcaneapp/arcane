@@ -12,7 +12,7 @@
 	let { used, total, size = 38, tone = 'default' }: Props = $props();
 
 	const percent = $derived(!used || !total ? undefined : (used / total) * 100);
-	const formatted = $derived(bytes.format(used, { decimalPlaces: 1, unitSeparator: ' ' }) ?? '');
+	const formatted = $derived(bytes.format(used, { decimalPlaces: 1 }) ?? '');
 
 	const label = $derived.by(() => {
 		const [amountText = '', unit = ''] = formatted.split(' ');

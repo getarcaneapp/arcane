@@ -20,30 +20,28 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/mapping"
 	"kit.getarcane.app/normalization"
-	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment/children/enrollment"
 	"getarcane.dev/arcane/v3/internal/environment/children/health"
 	"getarcane.dev/arcane/v3/internal/environment/children/proxy"
 	"getarcane.dev/arcane/v3/internal/environment/children/snippets"
 	"getarcane.dev/arcane/v3/internal/environment/children/swarm"
 	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -64,7 +62,7 @@ type (
 
 		variableSyncer   VariableSyncer
 		db               *database.DB
-		dockerService    *docker.DockerClientService
+		dockerService    *dockerInternal.DockerClientService
 		tunnels          *agent.TunnelRegistry
 		eventService     *event.EventService
 		settingsService  *settings.SettingsService
@@ -161,7 +159,7 @@ type (
 		fx.In
 
 		DB              *database.DB
-		DockerService   *docker.DockerClientService
+		DockerService   *dockerInternal.DockerClientService
 		EventService    *event.EventService
 		SettingsService *settings.SettingsService
 		APIKeyService   *apikey.ApiKeyService
@@ -300,11 +298,15 @@ func (s *EnvironmentService) ResolveAgentEnvironmentByToken(ctx context.Context,
 		if err != nil {
 			return "", fmt.Errorf("failed to resolve cached agent environment: %w", err)
 		}
-		if cached.Enabled {
-			return envID, nil
+		if subtle.ConstantTimeCompare([]byte(kit.FromPtr(cached.AccessToken)), []byte(token)) == 1 {
+			if cached.Enabled {
+				return envID, nil
+			}
+			s.agentTokens.sync(envID, "")
+			return "", errors.New("invalid agent token")
 		}
-		s.agentTokens.sync(envID, "")
-		return "", errors.New("invalid agent token")
+		// A resolve racing a rotation can re-cache the old token; drop it and ask the database.
+		s.agentTokens.byToken.Delete(token)
 	}
 	if wasCached {
 		s.agentTokens.mu.Lock()
@@ -368,8 +370,8 @@ func (s *EnvironmentService) ResolveEnvironmentName(ctx context.Context, environ
 
 func (s *EnvironmentService) EnsureLocalEnvironment(ctx context.Context, appUrl string) error {
 	hostName := func() string {
-		info, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.SystemInfoResult, error) {
-			return dockerClient.Info(ctx, client.InfoOptions{})
+		info, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 		})
 		osHostName, _ := os.Hostname()
 		return cmp.Or(strings.TrimSpace(info.Info.Name), strings.TrimSpace(osHostName), localEnvironmentFallbackName)
@@ -558,6 +560,10 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 			Pluck("identity_user_id", &federatedUserIDs).Error; loadFederatedUsersErr != nil {
 			return fmt.Errorf("failed to list environment federated credentials: %w", loadFederatedUsersErr)
 		}
+		envScopedUserIDs, loadScopedErr := listEnvScopedRoleUsers(tx, id)
+		if loadScopedErr != nil {
+			return loadScopedErr
+		}
 		if len(federatedUserIDs) > 0 {
 			if deleteCredentialsErr := tx.Exec("DELETE FROM federated_credentials WHERE environment_id = ?", id).Error; deleteCredentialsErr != nil {
 				return fmt.Errorf("failed to delete environment federated credentials: %w", deleteCredentialsErr)
@@ -566,6 +572,7 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 				return fmt.Errorf("failed to delete environment federated service users: %w", deleteUsersErr)
 			}
 		}
+		federatedUserIDs = kit.Unique(slices.Concat(federatedUserIDs, envScopedUserIDs))
 		if deleteVariablesErr := tx.Exec(`DELETE FROM global_variables
 			WHERE all_environments = ?
 			AND id IN (SELECT global_variable_id FROM global_variable_environments WHERE environment_id = ?)
@@ -614,6 +621,28 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 		"Environment Deleted", fmt.Sprintf("Environment '%s' was deleted", env.Name), event.EventSeverityWarning, userID, username)
 
 	return nil
+}
+
+func listEnvScopedRoleUsers(tx *gorm.DB, envID string) ([]string, error) {
+	var userIDs []string
+	if err := tx.Table("user_role_assignments").
+		Where("environment_id = ?", envID).
+		Distinct("user_id").
+		Pluck("user_id", &userIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to list environment-scoped role assignees: %w", err)
+	}
+	if m := tx.Migrator(); m.HasTable("group_members") && m.HasTable("group_role_assignments") {
+		var groupUserIDs []string
+		if err := tx.Table("group_members AS gm").
+			Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+			Where("gra.environment_id = ?", envID).
+			Distinct("gm.user_id").
+			Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
+			return nil, fmt.Errorf("failed to list environment-scoped group members: %w", err)
+		}
+		userIDs = append(userIDs, groupUserIDs...)
+	}
+	return userIDs, nil
 }
 
 func (s *EnvironmentService) createEnvironmentEvent(
@@ -703,10 +732,6 @@ func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, n
 	return nil
 }
 
-func (s *EnvironmentService) GetDB() *database.DB {
-	return s.db
-}
-
 func (s *EnvironmentService) ResolveEventEnvironmentByAccessToken(ctx context.Context, token string) (string, error) {
 	env, err := s.ResolveEnvironmentByAccessToken(ctx, token)
 	if err != nil {
@@ -770,35 +795,6 @@ func (s *EnvironmentService) IsKnownAccessToken(token string) bool {
 	defer s.accessTokenIndex.mu.RUnlock()
 	_, ok := s.accessTokenIndex.byHashed[hashed]
 	return ok
-}
-
-func (s *EnvironmentService) GetEnabledRegistryCredentials(ctx context.Context) ([]types.ContainerRegistryCredential, error) {
-	var registries []registry.ContainerRegistry
-	if err := s.db.WithContext(ctx).Where("enabled = ?", true).Find(&registries).Error; err != nil {
-		return nil, fmt.Errorf("failed to get enabled container registries: %w", err)
-	}
-
-	var creds []types.ContainerRegistryCredential
-	for _, reg := range registries {
-		if !reg.Enabled || reg.Username == "" || reg.Token == "" {
-			continue
-		}
-
-		decryptedToken, err := crypto.Decrypt(reg.Token)
-		if err != nil {
-			slog.WarnContext(ctx, "Failed to decrypt registry token", "registryUrl", reg.URL, "error", err.Error())
-			continue
-		}
-
-		creds = append(creds, types.ContainerRegistryCredential{
-			URL:      reg.URL,
-			Username: reg.Username,
-			Token:    decryptedToken,
-			Enabled:  reg.Enabled,
-		})
-	}
-
-	return creds, nil
 }
 
 func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, environmentID string, user *types.Actor, activityService activity.Service) (string, error) {
@@ -926,18 +922,6 @@ func (s *EnvironmentService) ListVisibleEnvironments(ctx context.Context) ([]typ
 	return out, nil
 }
 
-func (s *EnvironmentService) ListRemoteEnvironmentIDs(ctx context.Context) ([]string, error) {
-	envs, err := s.ListActiveRemoteEnvironments(ctx)
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(envs))
-	for _, env := range envs {
-		ids = append(ids, env.ID)
-	}
-	return ids, nil
-}
-
 func (s *EnvironmentService) ListRemoteEnvironments(ctx context.Context) ([]Environment, error) {
 	s.remoteEnvs.mu.RLock()
 	revision := s.remoteEnvs.revision
@@ -998,7 +982,7 @@ func (s *EnvironmentService) NotifyRuntimeStateChanged() {
 }
 
 func (s *EnvironmentService) registerHealthJob(ctx context.Context, envID string) {
-	if s.config.AgentEnabled {
+	if s.config.AgentEnabled || (envID == LocalEnvironmentID && !s.config.LocalDockerEnabled) {
 		return
 	}
 	s.jobs.Register(ctx, envID,
@@ -1014,10 +998,11 @@ func (s *EnvironmentService) registerHealthJob(ctx context.Context, envID string
 
 func (s *EnvironmentService) ListEnabledEnvironmentIDs(ctx context.Context) ([]string, error) {
 	var ids []string
-	if err := s.db.WithContext(ctx).
-		Table("environments").
-		Where("enabled = ?", true).
-		Pluck("id", &ids).Error; err != nil {
+	query := s.db.WithContext(ctx).Table("environments").Where("enabled = ?", true)
+	if !s.config.LocalDockerEnabled {
+		query = query.Where("id <> ?", LocalEnvironmentID)
+	}
+	if err := query.Pluck("id", &ids).Error; err != nil {
 		return nil, fmt.Errorf("failed to list enabled environments: %w", err)
 	}
 	return ids, nil
@@ -1106,6 +1091,9 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 }
 
 func (s *EnvironmentService) TestConnection(ctx context.Context, id string) (string, error) {
+	if id == LocalEnvironmentID && !s.config.LocalDockerEnabled {
+		return string(EnvironmentStatusOffline), common.ErrLocalDockerDisabled
+	}
 	envRecord, err := s.GetEnvironmentByID(ctx, id)
 	if err != nil {
 		return "error", err
@@ -1594,21 +1582,6 @@ func (s *EnvironmentService) EnsureSwarmNodeAgentEnvironment(ctx context.Context
 	return created, nil
 }
 
-func (s *EnvironmentService) UpdateSwarmNodeIdentity(ctx context.Context, envID, swarmNodeID string) error {
-	updates := map[string]any{
-		"swarm_node_id": swarmNodeID,
-		"updated_at":    new(time.Now()),
-	}
-
-	if err := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", envID).Updates(updates).Error; err != nil {
-		return fmt.Errorf("failed to update swarm node identity: %w", err)
-	}
-	s.invalidateEnvironmentCache(envID)
-	s.NotifyRuntimeStateChanged()
-
-	return nil
-}
-
 func (s *EnvironmentService) EnrollAgentEnvironment(ctx context.Context, p EnrollAgentEnvironmentParams) (*types.AgentEnrollResponse, error) {
 	env, err := s.CreateEnvironment(ctx, &Environment{
 		Name:                  cmp.Or(strings.TrimSpace(p.Hostname), "Agent"),
@@ -1662,8 +1635,9 @@ func (s *EnvironmentService) ListEnrollmentTokens(ctx context.Context) ([]types.
 
 func (s *EnvironmentService) CreateEnrollmentToken(ctx context.Context, p CreateEnrollmentTokenParams) (*types.EnrollmentTokenCreated, error) {
 	created, err := s.enrollment.Create(ctx, enrollment.CreateParams{
-		MaxUses: p.Request.MaxUses,
-		Name:    p.Request.Name,
+		MaxUses:    p.Request.MaxUses,
+		Name:       p.Request.Name,
+		ManagerURL: s.config.AppUrl,
 	})
 	if err != nil {
 		return nil, err
@@ -1744,6 +1718,7 @@ func (s *EnvironmentService) MintDeploymentSnippets(ctx context.Context, envID s
 		EnvironmentID: &env.ID,
 		MaxUses:       new(1),
 		Name:          env.Name,
+		ManagerURL:    s.config.AppUrl,
 	})
 	if err != nil {
 		return nil, err

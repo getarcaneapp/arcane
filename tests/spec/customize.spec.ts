@@ -115,7 +115,12 @@ test.describe('Templates', () => {
 				'    command:',
 				'      - sh',
 				'      - -c',
-				'      - test "$' + publicKey + '" = "' + publicValue + '" && sleep 3600',
+				'      - test "$' +
+					publicKey +
+					'" = "' +
+					publicValue +
+					'" || exit 1; trap exit TERM; sleep 3600 & wait',
+				'    stop_grace_period: 1s',
 				'    environment:',
 				`      ${publicKey}: \${${publicKey}}`,
 				''
@@ -471,16 +476,9 @@ test.describe('Registries', () => {
 			await page.waitForLoadState('load');
 		});
 
-		test('should display title and subtitle, and refresh', async ({ page }) => {
+		test('should display title and refresh', async ({ page }) => {
 			await expect(
 				page.getByRole('heading', { name: 'Registries', exact: true, level: 1 })
-			).toBeVisible();
-			await expect(
-				page
-					.getByText(
-						'Configure access credentials for private Docker registries and container repositories'
-					)
-					.first()
 			).toBeVisible();
 
 			await page.getByRole('button', { name: 'Refresh' }).click();

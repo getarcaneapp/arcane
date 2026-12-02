@@ -15,7 +15,7 @@ import (
 	"github.com/cenkalti/backoff/v5"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/kv"
@@ -177,11 +177,6 @@ func (j *AnalyticsJob) Run(ctx context.Context) (types.SchedulerOutcome, error) 
 
 	slog.InfoContext(ctx, "analytics heartbeat sent successfully", "version", payload.Version, "instanceId", payload.InstanceID, "serverType", payload.ServerType)
 	return types.SchedulerOutcome{Status: types.RunStatusSucceeded}, nil
-}
-
-func (j *AnalyticsJob) Reschedule(ctx context.Context) error {
-	slog.InfoContext(ctx, "analytics heartbeat schedule is fixed and managed internally", "schedule", analyticsHeartbeatCheckSchedule)
-	return nil
 }
 
 func (j *AnalyticsJob) claimHeartbeat(ctx context.Context) (bool, error) {

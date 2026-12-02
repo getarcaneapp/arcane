@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -90,9 +90,9 @@ type (
 		BackupDirectory     string               `json:"backupDirectory" gorm:"column:backup_directory" sortable:"true" search:"backup,directory,destination,folder"`
 		BackupPaths         database.StringSlice `json:"backupPaths" gorm:"column:backup_paths;type:text"`
 		SyncInterval        int                  `json:"syncInterval" sortable:"true" search:"interval,frequency,schedule,cron,minutes"` // in minutes
-		MaxSyncFiles        int                  `json:"maxSyncFiles" gorm:"column:max_sync_files;default:500"`                          // 0 = unlimited; env var overrides take precedence
-		MaxSyncTotalSize    int64                `json:"maxSyncTotalSize" gorm:"column:max_sync_total_size;default:52428800"`            // bytes; 0 = unlimited; env var overrides take precedence
-		MaxSyncBinarySize   int64                `json:"maxSyncBinarySize" gorm:"column:max_sync_binary_size;default:10485760"`          // bytes; 0 = unlimited; env var overrides take precedence
+		MaxSyncFiles        int                  `json:"maxSyncFiles" gorm:"column:max_sync_files"`                                      // 0 = unlimited; env var overrides take precedence
+		MaxSyncTotalSize    int64                `json:"maxSyncTotalSize" gorm:"column:max_sync_total_size"`                             // bytes; 0 = unlimited; env var overrides take precedence
+		MaxSyncBinarySize   int64                `json:"maxSyncBinarySize" gorm:"column:max_sync_binary_size"`                           // bytes; 0 = unlimited; env var overrides take precedence
 		PreDeployTimeoutSec int                  `json:"preDeployTimeoutSec" gorm:"column:pre_deploy_timeout_sec;default:60"`
 		AutoSync            bool                 `json:"autoSync" sortable:"true" search:"auto,automatic,sync,continuous,scheduled"`
 		SyncDirectory       bool                 `json:"syncDirectory" gorm:"column:sync_directory"`
@@ -100,7 +100,7 @@ type (
 		RedeployAfterSync   bool                 `json:"redeployAfterSync" gorm:"column:redeploy_after_sync;default:false"`
 		PendingRedeploy     bool                 `json:"-" gorm:"column:pending_redeploy;not null;default:false"`
 
-		BackupOnSave   bool `json:"backupOnSave" gorm:"column:backup_on_save;default:true"`
+		BackupOnSave   bool `json:"backupOnSave" gorm:"column:backup_on_save"`
 		BackupPending  bool `json:"backupPending" gorm:"column:backup_pending;default:false"`
 		BackupConflict bool `json:"backupConflict" gorm:"column:backup_conflict;default:false"`
 	}
