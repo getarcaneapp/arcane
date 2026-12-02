@@ -62,7 +62,7 @@ require (
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/samber/mo v1.17.0
 	github.com/samber/slog-echo/v2 v2.2.0
-	github.com/shirou/gopsutil/v4 v4.26.10
+	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -95,12 +95,12 @@ require (
 	gorm.io/plugin/opentelemetry v0.1.16
 	kit.getarcane.app v0.8.0
 	kit.getarcane.app/acfs v0.10.4
-	kit.getarcane.app/builds v0.6.1
+	kit.getarcane.app/builds v0.6.2
 	kit.getarcane.app/docker v0.3.5
 	kit.getarcane.app/docker/convert v0.4.5
-	kit.getarcane.app/sys/cgroup v0.3.5
-	kit.getarcane.app/tripwire v0.2.2
-	kit.getarcane.app/updater v0.14.3
+	kit.getarcane.app/sys/cgroup v0.3.6
+	kit.getarcane.app/tripwire v0.2.3
+	kit.getarcane.app/updater v0.14.4
 	modernc.org/sqlite v1.63.0
 )
 
