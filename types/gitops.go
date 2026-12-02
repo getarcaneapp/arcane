@@ -70,7 +70,7 @@ type (
 		Mode            string   `json:"mode" required:"false" doc:"deploy (default) applies the repository to the project, backup commits the project to it, bidirectional does both; ignored on update"`
 		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, not the root; required for backup and bidirectional syncs only, ignored on update"`
 		BackupState     string   `json:"backupState,omitempty" readOnly:"true"`
-		RedeployPolicy  string   `json:"redeployPolicy" required:"false" enum:",running,always,never" doc:"Post-sync redeploy: running (default), always (even if stopped), or never (files only)"`
+		RedeployPolicy  string   `json:"redeployPolicy,omitempty" required:"false" enum:",running,always,never" doc:"Post-sync redeploy: running (default), always (even if stopped), or never (files only)"`
 		BackupPaths     []string `json:"backupPaths,omitempty" doc:"Project-relative files and directories included in the sync; backup and bidirectional syncs only"`
 
 		PreDeployTimeoutSec int `json:"preDeployTimeoutSec" required:"false" doc:"Pre-deploy script timeout in seconds, default 60; at least 1 and at most the lifecycleMaxTimeoutSec setting"`

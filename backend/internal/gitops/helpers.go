@@ -83,25 +83,25 @@ func hasPreDeployConfig(submitted map[string]bool) bool {
 }
 
 func resolveRedeployPolicy(req types.GitOpsSync, submitted map[string]bool, existing string) (string, error) {
-	if submitted["redeployPolicy"] || strings.TrimSpace(req.RedeployPolicy) != "" {
-		policy := cmp.Or(strings.TrimSpace(req.RedeployPolicy), types.GitOpsRedeployPolicyRunning)
+	rawPolicy := strings.TrimSpace(req.RedeployPolicy)
+	if rawPolicy != "" {
 		if !slices.Contains([]string{
 			types.GitOpsRedeployPolicyRunning,
 			types.GitOpsRedeployPolicyAlways,
 			types.GitOpsRedeployPolicyNever,
-		}, policy) {
+		}, rawPolicy) {
 			return "", common.Classify(common.ErrValidation, &types.FieldError{
 				Field: "redeployPolicy",
 				Err:   fmt.Errorf("unsupported redeploy policy %q", req.RedeployPolicy),
 			})
 		}
-		if submitted["redeployAfterSync"] && req.RedeployAfterSync != (policy == types.GitOpsRedeployPolicyAlways) {
+		if submitted["redeployAfterSync"] && req.RedeployAfterSync != (rawPolicy == types.GitOpsRedeployPolicyAlways) {
 			return "", common.Classify(common.ErrValidation, &types.FieldError{
 				Field: "redeployPolicy",
 				Err:   errors.New("redeployPolicy conflicts with redeployAfterSync"),
 			})
 		}
-		return policy, nil
+		return rawPolicy, nil
 	}
 	if submitted["redeployAfterSync"] {
 		if req.RedeployAfterSync {
@@ -112,10 +112,23 @@ func resolveRedeployPolicy(req types.GitOpsSync, submitted map[string]bool, exis
 		}
 		return types.GitOpsRedeployPolicyRunning, nil
 	}
+	if submitted["redeployPolicy"] {
+		return types.GitOpsRedeployPolicyRunning, nil
+	}
 	if req.RedeployAfterSync {
 		return types.GitOpsRedeployPolicyAlways, nil
 	}
 	return cmp.Or(existing, types.GitOpsRedeployPolicyRunning), nil
+}
+
+func validateRedeployPolicyForTarget(targetType, policy string) error {
+	if targetType == "swarm_stack" && policy == types.GitOpsRedeployPolicyNever {
+		return common.Classify(common.ErrValidation, &types.FieldError{
+			Field: "redeployPolicy",
+			Err:   errors.New("files-only redeploy policy is not supported for swarm stack syncs"),
+		})
+	}
+	return nil
 }
 
 func hasBackupDisallowedRedeployPolicy(req types.GitOpsSync, submitted map[string]bool) bool {
@@ -152,12 +165,16 @@ func validateUpdateMode(syncRecord *project.GitOpsSync, change SyncUpdate) error
 }
 
 func applyRedeployPolicyUpdate(syncRecord *project.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, updates map[string]any) (bool, error) {
+	targetType := kit.Ternary(submitted["targetType"], req.TargetType, syncRecord.TargetType)
 	if !submitted["redeployPolicy"] && !submitted["redeployAfterSync"] {
-		return false, nil
+		return false, validateRedeployPolicyForTarget(targetType, syncRecord.EffectiveRedeployPolicy())
 	}
 	policy, err := resolveRedeployPolicy(req, submitted, syncRecord.EffectiveRedeployPolicy())
 	if err != nil {
 		return false, err
+	}
+	if targetErr := validateRedeployPolicyForTarget(targetType, policy); targetErr != nil {
+		return false, targetErr
 	}
 	updates["redeploy_policy"] = policy
 	updates["redeploy_after_sync"] = policy == types.GitOpsRedeployPolicyAlways

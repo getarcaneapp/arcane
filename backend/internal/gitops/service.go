@@ -633,6 +633,9 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	if err != nil {
 		return nil, err
 	}
+	if targetErr := validateRedeployPolicyForTarget(change.Request.TargetType, redeployPolicy); targetErr != nil {
+		return nil, targetErr
+	}
 
 	defaultMaxFiles, defaultMaxTotalSize, defaultMaxBinarySize := s.getEnvironmentSyncLimits(ctx)
 	syncRecord := projectpkg.GitOpsSync{
@@ -847,11 +850,6 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 			changed = append(changed, update.value != cmp.Or(update.current, update.value))
 		}
 	}
-	policyChanged, policyErr := applyRedeployPolicyUpdate(syncRecord, change.Request, change.Submitted, updates)
-	if policyErr != nil {
-		return nil, policyErr
-	}
-	changed = append(changed, policyChanged)
 
 	if modeErr := s.backup.ApplyModeUpdates(ctx, syncRecord, change.Request, change.Submitted, updates); modeErr != nil {
 		return nil, modeErr
@@ -890,12 +888,26 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		updates["pre_deploy_network_mode"] = cmp.Or(strings.TrimSpace(*lifecycleCfg.networkMode), "none")
 		changed = append(changed, updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode)
 	}
-	if slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) {
+	policySubmitting := change.Submitted["redeployPolicy"] || change.Submitted["redeployAfterSync"]
+	if (slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode)) ||
+		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting) {
 		lease, leaseErr := s.jobs.Acquire(ctx, syncRecord.ID)
 		if leaseErr != nil {
 			return nil, fmt.Errorf("failed to wait for the running GitOps sync: %w", leaseErr)
 		}
 		defer lease.Release(ctx)
+		reloaded, reloadErr := s.GetSyncByID(ctx, environmentID, id)
+		if reloadErr != nil {
+			return nil, reloadErr
+		}
+		syncRecord = reloaded
+	}
+	policyChanged, policyErr := applyRedeployPolicyUpdate(syncRecord, change.Request, change.Submitted, updates)
+	if policyErr != nil {
+		return nil, policyErr
+	}
+	changed = append(changed, policyChanged)
+	if slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) {
 		updates["last_sync_status"] = "pending"
 	}
 

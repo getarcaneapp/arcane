@@ -445,7 +445,12 @@
 	function handleTargetTypeChange(value: GitOpsSyncTargetType) {
 		const previousDefault = composePathFor(selectedTargetType);
 		selectedTargetType = value;
-		if (value === 'swarm_stack') inputs.projectId.value = '';
+		if (value === 'swarm_stack') {
+			inputs.projectId.value = '';
+			if (inputs.redeployPolicy.value === 'never') {
+				inputs.redeployPolicy.value = 'running';
+			}
+		}
 		if (inputs.composePath.value === previousDefault) {
 			inputs.composePath.value = composePathFor(value);
 		}

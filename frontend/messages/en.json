@@ -4951,6 +4951,5 @@
   "when_running": "When running",
   "never_files_only": "Never (files only)",
   "redeploy_policy_running_description": "Redeploy after a change only when the project is already running.",
-  "redeploy_policy_always_description": "Recreate containers with fresh images after a change, even while the project is stopped.",
   "redeploy_policy_never_description": "Update files only without redeploying running or stopped containers."
 }

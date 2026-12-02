@@ -73,16 +73,22 @@
 		{ value: 'swarm_stack', label: m.swarm_stack() }
 	] satisfies { value: GitOpsSyncTargetType; label: string }[];
 
-	const redeployPolicyOptions = [
+	const allRedeployPolicyOptions = [
 		{ value: 'running', label: m.when_running() },
 		{ value: 'always', label: m.common_always() },
 		{ value: 'never', label: m.never_files_only() }
 	] satisfies { value: GitOpsRedeployPolicy; label: string }[];
 
+	const redeployPolicyOptions = $derived(
+		selectedTargetType === 'swarm_stack'
+			? allRedeployPolicyOptions.filter((option) => option.value !== 'never')
+			: allRedeployPolicyOptions
+	);
+
 	const redeployPolicyDescription = $derived.by(() => {
 		switch (inputs.redeployPolicy.value) {
 			case 'always':
-				return m.redeploy_policy_always_description();
+				return m.git_sync_redeploy_after_sync_description();
 			case 'never':
 				return m.redeploy_policy_never_description();
 			default:
