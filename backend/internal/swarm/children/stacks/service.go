@@ -265,6 +265,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		ResolveImage:         req.ResolveImage,
 		WorkingDir:           workingDir,
 		PathMapper:           pm,
+		ProjectsDirectory:    s.projectsDirectory(ctx),
 	}); deployStackErr != nil {
 		return nil, classifySwarmStackError(deployStackErr)
 	}
@@ -392,6 +393,16 @@ func readStackEnvContent(ctx context.Context, stackSourceDir string) (string, er
 		return "", fmt.Errorf("failed to read swarm stack env source: %w", err)
 	}
 	return string(envBytes), nil
+}
+
+// projectsDirectory holds the global variables a stack loads, as projects do.
+func (s *Service) projectsDirectory(ctx context.Context) string {
+	dir, err := projects.GetProjectsDirectory(ctx, s.settingsService.GetStringSetting(ctx, "projectsDirectory"))
+	if err != nil {
+		slog.WarnContext(ctx, "failed to locate global variables for swarm stack", "error", err)
+		return ""
+	}
+	return dir
 }
 
 func (s *Service) UpdateStackSource(ctx context.Context, environmentID, stackName string, change StackSourceUpdate) (*types.SwarmStackSource, error) {
@@ -702,12 +713,13 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 	)
 
 	result, err := libswarm.RenderStackConfig(ctx, libswarm.StackRenderOptions{
-		Name:            req.Name,
-		ComposeContent:  req.ComposeContent,
-		OverrideContent: req.OverrideContent,
-		EnvContent:      req.EnvContent,
-		WorkingDir:      stackSourceDir,
-		PathMapper:      pm,
+		Name:              req.Name,
+		ComposeContent:    req.ComposeContent,
+		OverrideContent:   req.OverrideContent,
+		EnvContent:        req.EnvContent,
+		WorkingDir:        stackSourceDir,
+		PathMapper:        pm,
+		ProjectsDirectory: s.projectsDirectory(ctx),
 	})
 	if err != nil {
 		return nil, classifySwarmStackError(err)

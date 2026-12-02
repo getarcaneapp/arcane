@@ -204,6 +204,8 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	}
 
 	envMap := allowedProcessEnv()
+	injectionVars := make(EnvMap)
+	mergeGlobalEnv(ctx, opts.ProjectsDirectory, envMap, injectionVars)
 	if strings.TrimSpace(opts.EnvContent) != "" {
 		parsedEnv, parseErr := ParseProjectEnvContent(opts.EnvContent, envMap)
 		if parseErr != nil {
@@ -237,7 +239,15 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 		return nil, fmt.Errorf("failed to load compose project: %w", err)
 	}
 
-	return finishLoadedProject(ctx, project, workingDir, opts.PathMapper, false, configDetails, loaderOptions, nil)
+	project, err = finishLoadedProject(ctx, project, workingDir, opts.PathMapper, false, configDetails, loaderOptions, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(injectionVars) > 0 {
+		injectEnvironment(project, injectionVars)
+	}
+	return project, nil
 }
 
 func wrapTypeCastMappingLenient(mapping map[tree.Path]interp.Cast) map[tree.Path]interp.Cast {
@@ -560,7 +570,14 @@ func applyCustomLabels(projectName, serviceName, workingDirectory string, compos
 func injectServiceConfiguration(project *composeTypes.Project, injectionVars EnvMap) {
 	for i, s := range project.Services {
 		s.CustomLabels = applyCustomLabels(project.Name, s.Name, project.WorkingDir, project.ComposeFiles)
+		project.Services[i] = s
+	}
+	injectEnvironment(project, injectionVars)
+}
 
+// injectEnvironment adds injectionVars to each service and job that does not set them itself.
+func injectEnvironment(project *composeTypes.Project, injectionVars EnvMap) {
+	for i, s := range project.Services {
 		if s.Environment == nil {
 			s.Environment = make(composeTypes.MappingWithEquals)
 		}

@@ -127,12 +127,7 @@ func (l *EnvLoader) LoadEnvironment(ctx context.Context) (envMap, injectionVars 
 	envMap = allowedProcessEnv()
 	injectionVars = make(EnvMap)
 
-	if strings.TrimSpace(l.projectsDir) != "" {
-		globalEnvPath := filepath.Join(l.projectsDir, GlobalEnvFileName)
-		if loadAndMergeGlobalEnvErr := l.loadAndMergeGlobalEnv(ctx, globalEnvPath, envMap, injectionVars); loadAndMergeGlobalEnvErr != nil && !errors.Is(loadAndMergeGlobalEnvErr, os.ErrNotExist) {
-			slog.WarnContext(ctx, "Failed to load global env", "path", globalEnvPath, "error", loadAndMergeGlobalEnvErr)
-		}
-	}
+	mergeGlobalEnv(ctx, l.projectsDir, envMap, injectionVars)
 
 	// COMPOSE_DISABLE_ENV_FILE skips the project .env entirely, as `docker
 	// compose` does. It is read from the sources merged so far — in practice
@@ -185,13 +180,19 @@ func (l *EnvLoader) mergeComposeEnvFiles(ctx context.Context, envMap, injectionV
 	mergeComposeEnvFiles(ctx, l.workdir, envMap, parse, onMerged)
 }
 
-func (l *EnvLoader) loadAndMergeGlobalEnv(ctx context.Context, path string, envMap, injectionVars EnvMap) error {
+// mergeGlobalEnv adds the global variables of projectsDir to envMap, and to injectionVars except the arcane:noinject ones.
+func mergeGlobalEnv(ctx context.Context, projectsDir string, envMap, injectionVars EnvMap) {
+	if strings.TrimSpace(projectsDir) == "" {
+		return
+	}
+	path := filepath.Join(projectsDir, GlobalEnvFileName)
 	entry, err := loadCachedEnvFile(ctx, globalEnvFileCache, path, path, envMap)
 	if err != nil {
-		return err
+		slog.WarnContext(ctx, "Failed to load global env", "path", path, "error", err)
+		return
 	}
 	if !entry.exists {
-		return os.ErrNotExist
+		return
 	}
 
 	for k, v := range entry.values {
@@ -202,7 +203,6 @@ func (l *EnvLoader) loadAndMergeGlobalEnv(ctx context.Context, path string, envM
 	}
 
 	slog.DebugContext(ctx, "Merged global env into environment map", "totalEnvCount", len(envMap))
-	return nil
 }
 
 func (l *EnvLoader) loadAndMergeProjectEnv(ctx context.Context, path string, envMap, injectionVars EnvMap) error {
