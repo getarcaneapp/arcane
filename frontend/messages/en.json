@@ -4947,5 +4947,9 @@
   "directory_not_mounted_in_container": "Not mounted into this container. Arcane cannot see your host folder here, and files saved here are lost when the container is recreated. Mount the folder into the container.",
   "containerd_image_store_required": "Containerd image store required",
   "image_patching_requires_containerd_description": "Image patching requires Docker's containerd image store. Enable the containerd-snapshotter feature in daemon.json and restart Docker.",
-  "image_patching_requires_containerd_environments_description": "Image patching requires Docker's containerd image store (not enabled on {environments}). Enable the containerd-snapshotter feature in daemon.json and restart Docker."
+  "image_patching_requires_containerd_environments_description": "Image patching requires Docker's containerd image store (not enabled on {environments}). Enable the containerd-snapshotter feature in daemon.json and restart Docker.",
+  "when_running": "When running",
+  "never_files_only": "Never (files only)",
+  "redeploy_policy_running_description": "Redeploy after a change only when the project is already running.",
+  "redeploy_policy_never_description": "Update files only without redeploying running or stopped containers."
 }

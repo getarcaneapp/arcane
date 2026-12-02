@@ -2935,3 +2935,78 @@ func TestGitOpsBidirectional_RedeploysAfterLocalComposeEditPush(t *testing.T) {
 	assert.Equal(t, "failed", kit.FromPtr(stored.LastSyncStatus))
 	assert.False(t, stored.BackupPending)
 }
+
+func TestGitOpsSync_RedeployPolicyNeverSkipsRedeploy(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+
+	// Mark the project as running in the DB so a default ("running") policy would attempt a redeploy.
+	require.NoError(t, env.db.Model(&projectpkg.Project{}).Where("id = ?", env.project.ID).Update("status", projectpkg.ProjectStatusRunning).Error)
+
+	// Conflicting redeployPolicy + redeployAfterSync is rejected.
+	_, err := env.service.CreateSync(t.Context(), "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:              "conflict-sync",
+			RepositoryID:      "repo-backup",
+			Branch:            "main",
+			ComposePath:       "apps/demo/compose.yaml",
+			RedeployPolicy:    types.GitOpsRedeployPolicyNever,
+			RedeployAfterSync: true,
+		},
+		Submitted: map[string]bool{"redeployPolicy": true, "redeployAfterSync": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+
+	// Swarm stacks do not support files-only redeploy policy.
+	_, err = env.service.CreateSync(t.Context(), "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:           "stack-files-only",
+			RepositoryID:   "repo-backup",
+			Branch:         "main",
+			ComposePath:    "apps/demo/compose.yaml",
+			TargetType:     "swarm_stack",
+			RedeployPolicy: types.GitOpsRedeployPolicyNever,
+		},
+		Submitted: map[string]bool{"redeployPolicy": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+
+	// Empty redeployPolicy alongside redeployAfterSync: true resolves to "always" instead of conflicting.
+	resolved, err := resolveRedeployPolicy(
+		types.GitOpsSync{RedeployPolicy: "", RedeployAfterSync: true},
+		map[string]bool{"redeployPolicy": true, "redeployAfterSync": true},
+		"",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, types.GitOpsRedeployPolicyAlways, resolved)
+
+	// Incoming repository-side change with redeployPolicy: "never" updates project files without redeploying.
+	syncRecord := env.createBackup(t, types.GitOpsSync{
+		Mode:           types.GitOpsSyncModeBidirectional,
+		RedeployPolicy: types.GitOpsRedeployPolicyNever,
+	})
+	require.Equal(t, types.GitOpsRedeployPolicyNever, syncRecord.RedeployPolicy)
+	assert.False(t, syncRecord.RedeployAfterSync)
+
+	remoteCompose := "services:\n  app:\n    image: nginx:1.29-alpine\n"
+	pushRemoteBackupFiles(t, env, "update compose from git", map[string]string{
+		"compose.yaml": remoteCompose,
+	}, nil)
+
+	result, err := env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Success)
+	assertFileContents(t, env.projectPath, map[string]string{
+		"compose.yaml": remoteCompose,
+	})
+
+	stored := env.reload(t, syncRecord.ID)
+	assert.False(t, stored.PendingRedeploy)
+	assert.Equal(t, "success", kit.FromPtr(stored.LastSyncStatus))
+	assert.Equal(t, types.GitOpsRedeployPolicyNever, stored.RedeployPolicy)
+}

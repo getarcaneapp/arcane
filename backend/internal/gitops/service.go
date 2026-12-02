@@ -591,6 +591,7 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	case mode == types.GitOpsSyncModeBackup &&
 		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
 			change.Request.SyncDirectory || change.Request.PullImageAfterSync || change.Request.RedeployAfterSync ||
+			hasBackupDisallowedRedeployPolicy(change.Request, change.Submitted) ||
 			change.Submitted["composeOverridePath"] || change.Submitted["envContent"] ||
 			hasPreDeployConfig(change.Submitted)):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("deployment options cannot be set on a backup sync")})
@@ -628,6 +629,14 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		return nil, lifecycleErr
 	}
 
+	redeployPolicy, err := resolveRedeployPolicy(change.Request, change.Submitted, "")
+	if err != nil {
+		return nil, err
+	}
+	if targetErr := validateRedeployPolicyForTarget(change.Request.TargetType, redeployPolicy); targetErr != nil {
+		return nil, targetErr
+	}
+
 	defaultMaxFiles, defaultMaxTotalSize, defaultMaxBinarySize := s.getEnvironmentSyncLimits(ctx)
 	syncRecord := projectpkg.GitOpsSync{
 		Name:                 change.Request.Name,
@@ -644,7 +653,8 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		SyncInterval:         kit.Ternary(change.Submitted["syncInterval"], change.Request.SyncInterval, 60),
 		SyncDirectory:        change.Request.SyncDirectory,
 		PullImageAfterSync:   change.Request.PullImageAfterSync,
-		RedeployAfterSync:    change.Request.RedeployAfterSync,
+		RedeployAfterSync:    redeployPolicy == types.GitOpsRedeployPolicyAlways,
+		RedeployPolicy:       redeployPolicy,
 		MaxSyncFiles:         kit.Ternary(change.Submitted["maxSyncFiles"], change.Request.MaxSyncFiles, defaultMaxFiles),
 		MaxSyncTotalSize:     kit.Ternary(change.Submitted["maxSyncTotalSize"], change.Request.MaxSyncTotalSize, defaultMaxTotalSize),
 		MaxSyncBinarySize:    kit.Ternary(change.Submitted["maxSyncBinarySize"] || mode == types.GitOpsSyncModeBidirectional, change.Request.MaxSyncBinarySize, defaultMaxBinarySize),
@@ -768,29 +778,8 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		return nil, err
 	}
 
-	switch {
-	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"]):
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a deployment sync")})
-	case syncRecord.Mode == types.GitOpsSyncModeBackup &&
-		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
-			change.Submitted["composePath"] ||
-			change.Submitted["composeOverridePath"] ||
-			change.Submitted["envContent"] ||
-			change.Submitted["projectName"] ||
-			change.Request.SyncDirectory ||
-			change.Request.PullImageAfterSync ||
-			change.Request.RedeployAfterSync ||
-			hasPreDeployConfig(change.Submitted)):
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("deployment options cannot be set on a backup sync")})
-	case syncRecord.Mode == types.GitOpsSyncModeBidirectional &&
-		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
-			change.Submitted["composePath"] && change.Request.ComposePath != syncRecord.ComposePath ||
-			change.Submitted["projectName"] && change.Request.ProjectName != syncRecord.ProjectName):
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("the project, target, and compose path of a bidirectional sync cannot be changed")})
-	case syncRecord.Mode == types.GitOpsSyncModeBidirectional && change.Submitted["composeOverridePath"] && strings.TrimSpace(change.Request.ComposeOverridePath) != "":
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "composeOverridePath", Err: errBidirectionalOverride})
-	case syncRecord.Mode == types.GitOpsSyncModeBidirectional && change.Submitted["maxSyncBinarySize"] && change.Request.MaxSyncBinarySize != 0:
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "maxSyncBinarySize", Err: errBidirectionalBinaryLimit})
+	if modeErr := validateUpdateMode(syncRecord, change); modeErr != nil {
+		return nil, modeErr
 	}
 	// Only checked when the name or target changes, so unrelated edits to an existing sync still save.
 	if change.Submitted["targetType"] || change.Submitted["projectName"] {
@@ -852,7 +841,6 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		"syncInterval":        {column: "sync_interval", value: change.Request.SyncInterval},
 		"syncDirectory":       {column: "sync_directory", value: change.Request.SyncDirectory, current: syncRecord.SyncDirectory},
 		"pullImageAfterSync":  {column: "pull_image_after_sync", value: change.Request.PullImageAfterSync, current: syncRecord.PullImageAfterSync},
-		"redeployAfterSync":   {column: "redeploy_after_sync", value: change.Request.RedeployAfterSync, current: syncRecord.RedeployAfterSync},
 		"maxSyncFiles":        {column: "max_sync_files", value: change.Request.MaxSyncFiles, current: syncRecord.MaxSyncFiles},
 		"maxSyncTotalSize":    {column: "max_sync_total_size", value: change.Request.MaxSyncTotalSize, current: syncRecord.MaxSyncTotalSize},
 		"maxSyncBinarySize":   {column: "max_sync_binary_size", value: change.Request.MaxSyncBinarySize, current: syncRecord.MaxSyncBinarySize},
@@ -900,12 +888,26 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		updates["pre_deploy_network_mode"] = cmp.Or(strings.TrimSpace(*lifecycleCfg.networkMode), "none")
 		changed = append(changed, updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode)
 	}
-	if slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) {
+	policySubmitting := change.Submitted["redeployPolicy"] || change.Submitted["redeployAfterSync"]
+	if (slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode)) ||
+		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting) {
 		lease, leaseErr := s.jobs.Acquire(ctx, syncRecord.ID)
 		if leaseErr != nil {
 			return nil, fmt.Errorf("failed to wait for the running GitOps sync: %w", leaseErr)
 		}
 		defer lease.Release(ctx)
+		reloaded, reloadErr := s.GetSyncByID(ctx, environmentID, id)
+		if reloadErr != nil {
+			return nil, reloadErr
+		}
+		syncRecord = reloaded
+	}
+	policyChanged, policyErr := applyRedeployPolicyUpdate(syncRecord, change.Request, change.Submitted, updates)
+	if policyErr != nil {
+		return nil, policyErr
+	}
+	changed = append(changed, policyChanged)
+	if slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) {
 		updates["last_sync_status"] = "pending"
 	}
 
@@ -1335,6 +1337,7 @@ func (s *GitOpsSyncService) ImportSyncs(ctx context.Context, environmentID strin
 			SyncDirectory:        kit.FromPtr(importItem.SyncDirectory),
 			PullImageAfterSync:   kit.FromPtr(importItem.PullImageAfterSync),
 			RedeployAfterSync:    kit.FromPtr(importItem.RedeployAfterSync),
+			RedeployPolicy:       kit.FromPtr(importItem.RedeployPolicy),
 			MaxSyncFiles:         kit.FromPtr(importItem.MaxSyncFiles),
 			MaxSyncTotalSize:     kit.FromPtr(importItem.MaxSyncTotalSize),
 			MaxSyncBinarySize:    kit.FromPtr(importItem.MaxSyncBinarySize),
@@ -1349,6 +1352,8 @@ func (s *GitOpsSyncService) ImportSyncs(ctx context.Context, environmentID strin
 			"autoSync":             true,
 			"syncInterval":         true,
 			"syncDirectory":        importItem.SyncDirectory != nil,
+			"redeployAfterSync":    importItem.RedeployAfterSync != nil,
+			"redeployPolicy":       importItem.RedeployPolicy != nil,
 			"maxSyncFiles":         importItem.MaxSyncFiles != nil,
 			"maxSyncTotalSize":     importItem.MaxSyncTotalSize != nil,
 			"maxSyncBinarySize":    importItem.MaxSyncBinarySize != nil,

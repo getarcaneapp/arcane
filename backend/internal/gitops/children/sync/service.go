@@ -203,7 +203,7 @@ func (s *Service) MarkPendingRedeploy(ctx context.Context, sync *projectpkg.GitO
 	if sync.TargetType == "swarm_stack" || sync.PendingRedeploy {
 		return nil
 	}
-	if !sync.RedeployAfterSync && !s.projectRunning(ctx, kit.FromPtr(sync.ProjectID)) {
+	if !s.shouldRedeploy(ctx, sync, kit.FromPtr(sync.ProjectID)) {
 		return nil
 	}
 	if err := s.setPendingRedeploy(ctx, sync.ID, true); err != nil {
@@ -240,7 +240,7 @@ func (s *Service) Deploy(ctx context.Context, sync *projectpkg.GitOpsSync, actor
 		return nil
 	}
 	pendingBefore := sync.PendingRedeploy
-	shouldRedeploy := sync.RedeployAfterSync || s.projectRunning(ctx, project.ID)
+	shouldRedeploy := s.shouldRedeploy(ctx, sync, project.ID)
 	if !pendingBefore && !shouldRedeploy && !sync.PullImageAfterSync {
 		return nil
 	}
@@ -278,7 +278,7 @@ func (s *Service) deliver(
 	syncFiles []projects.SyncFile,
 ) (*types.GitOpsSyncResult, bool, bool, error) {
 	pendingBefore := sync.PendingRedeploy
-	if sync.TargetType != "swarm_stack" && !pendingBefore && (sync.RedeployAfterSync || s.projectRunning(ctx, kit.FromPtr(sync.ProjectID))) {
+	if sync.TargetType != "swarm_stack" && !pendingBefore && s.shouldRedeploy(ctx, sync, kit.FromPtr(sync.ProjectID)) {
 		if markErr := s.setPendingRedeploy(ctx, sync.ID, true); markErr != nil {
 			return result, false, false, s.failSync(ctx, result, sync, actor, "Failed to record pending redeploy", markErr)
 		}
@@ -305,7 +305,8 @@ func (s *Service) deliver(
 		}
 	}
 
-	needsDeploy := project != nil && (changed || source.replay || pendingBefore)
+	filesOnly := sync.EffectiveRedeployPolicy() == types.GitOpsRedeployPolicyNever && !sync.PullImageAfterSync && !pendingBefore
+	needsDeploy := project != nil && !filesOnly && (changed || source.replay || pendingBefore)
 	if needsDeploy && !kit.FromPtr(source.pull).DeferDeploy {
 		if err = s.deployOnce(ctx, sync, project, actor, source); err != nil {
 			// The files reached disk, so the row keeps their revision and list.
@@ -608,10 +609,31 @@ func (s *Service) syncComposeFile(ctx context.Context, sync *projectpkg.GitOpsSy
 	return project, true, nil
 }
 
+func (s *Service) shouldRedeploy(ctx context.Context, sync *projectpkg.GitOpsSync, projectID string) bool {
+	switch sync.EffectiveRedeployPolicy() {
+	case types.GitOpsRedeployPolicyNever:
+		return false
+	case types.GitOpsRedeployPolicyAlways:
+		return true
+	default:
+		return s.projectRunning(ctx, projectID)
+	}
+}
+
 func (s *Service) redeployIfRunningAfterSync(ctx context.Context, sync *projectpkg.GitOpsSync, project *projectpkg.Project, actor types.Actor) error {
+	policy := sync.EffectiveRedeployPolicy()
+	if policy == types.GitOpsRedeployPolicyNever {
+		if sync.PendingRedeploy {
+			s.ClearPendingRedeploy(ctx, sync)
+		}
+		if sync.PullImageAfterSync {
+			return s.pullImagesAfterSync(ctx, project, actor)
+		}
+		return nil
+	}
 	running := s.projectRunning(ctx, project.ID)
 	switch {
-	case running || sync.RedeployAfterSync || sync.PendingRedeploy:
+	case running || policy == types.GitOpsRedeployPolicyAlways || sync.PendingRedeploy:
 		slog.InfoContext(ctx, "Redeploying project after Git sync", "projectName", project.Name, "projectId", project.ID, "wasRunning", running, "pending", sync.PendingRedeploy)
 		redeployErr := s.projectService.RedeployProject(ctx, project.ID, actor, &types.ProjectDeployOptions{Build: true})
 		if redeployErr == nil || errors.Is(redeployErr, common.ErrSelfRedeployBlocked) {
@@ -626,11 +648,16 @@ func (s *Service) redeployIfRunningAfterSync(ctx context.Context, sync *projectp
 			return common.Classify(common.ErrRedeployAfterSyncFailed, fmt.Errorf("redeploy failed: %w", redeployErr))
 		}
 	case sync.PullImageAfterSync:
-		slog.InfoContext(ctx, "Pulling project images after Git sync (project not running)", "projectName", project.Name, "projectId", project.ID)
-		if pullErr := s.projectService.PullProjectImages(ctx, project.ID, io.Discard, actor, nil); pullErr != nil {
-			slog.ErrorContext(ctx, "failed to pull project images after Git sync", "error", pullErr, "projectId", project.ID)
-			return common.Classify(common.ErrRedeployAfterSyncFailed, fmt.Errorf("post-sync image pull failed: %w", pullErr))
-		}
+		return s.pullImagesAfterSync(ctx, project, actor)
+	}
+	return nil
+}
+
+func (s *Service) pullImagesAfterSync(ctx context.Context, project *projectpkg.Project, actor types.Actor) error {
+	slog.InfoContext(ctx, "Pulling project images after Git sync (no redeploy)", "projectName", project.Name, "projectId", project.ID)
+	if pullErr := s.projectService.PullProjectImages(ctx, project.ID, io.Discard, actor, nil); pullErr != nil {
+		slog.ErrorContext(ctx, "failed to pull project images after Git sync", "error", pullErr, "projectId", project.ID)
+		return common.Classify(common.ErrRedeployAfterSyncFailed, fmt.Errorf("post-sync image pull failed: %w", pullErr))
 	}
 	return nil
 }
