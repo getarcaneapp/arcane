@@ -557,11 +557,23 @@ func TestAgentAlreadyOnTarget(t *testing.T) {
 			name: "older version with matching digests on old tag",
 			info: types.VersionInfo{
 				CurrentVersion: "1.2.3",
+				CurrentTag:     "v1.2.3",
 				NewestVersion:  "v1.3.0",
 				CurrentDigest:  "sha256:old",
 				NewestDigest:   "sha256:old",
 			},
 			want: false,
+		},
+		{
+			name: "channel tag with matching digests ignores manager release target",
+			info: types.VersionInfo{
+				CurrentVersion: "1.4.0-next.1",
+				CurrentTag:     "next",
+				NewestVersion:  "v1.3.0",
+				CurrentDigest:  "sha256:next",
+				NewestDigest:   "sha256:next",
+			},
+			want: true,
 		},
 	}
 
