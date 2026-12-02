@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	composetypes "github.com/compose-spec/compose-go/v2/types"
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 
 	"kit.getarcane.app/acfs"
 	acfstypes "kit.getarcane.app/acfs/types"
@@ -46,7 +46,7 @@ func NewComposeCache[T any](capacity int, clone func(T) T) types.ComposeCache[T]
 	}
 }
 
-func CloneComposeProject(project *composetypes.Project) *composetypes.Project {
+func CloneComposeProject(project *composeTypes.Project) *composeTypes.Project {
 	if project == nil {
 		return nil
 	}
@@ -145,14 +145,14 @@ func validComposeCacheEntry(ctx context.Context, stamps map[string]composeCacheS
 }
 
 func LoadCachedComposeProject(ctx context.Context,
-	projectCache types.ComposeCache[*composetypes.Project],
+	projectCache types.ComposeCache[*composeTypes.Project],
 	projectID,
 	projectPath,
 	composePath,
 	projectName,
 	projectsDirectory string,
 	autoInject bool,
-	pathMapper *PathMapper) (*composetypes.Project,
+	pathMapper *PathMapper) (*composeTypes.Project,
 	error,
 ) {
 	fingerprint := fmt.Sprintf("%q|%q|%q|%t|%#v", composePath, projectName, projectsDirectory, autoInject, pathMapper)
@@ -177,7 +177,7 @@ func LoadCachedComposeProject(ctx context.Context,
 	if projectCache == nil {
 		return model, nil
 	}
-	composeFiles, envFiles, ok := ComposeCacheDependencies(ctx, model, dependencies, composePath, projectsDirectory, autoInject)
+	composeFiles, envFiles, _, ok := ComposeCacheDependencies(ctx, model, dependencies, composePath, projectsDirectory, autoInject)
 	if !ok {
 		// Metadata discovery failure disables caching; the executable model is valid.
 		return model, nil
@@ -190,11 +190,11 @@ func LoadCachedComposeProject(ctx context.Context,
 
 func ComposeCacheDependencies(
 	ctx context.Context,
-	model *composetypes.Project,
+	model *composeTypes.Project,
 	dependencies types.ComposeDependencies,
 	composePath, projectsDirectory string,
 	autoInject bool,
-) ([]string, []string, bool) {
+) ([]string, []string, ArcaneComposeMetadata, bool) {
 	envFiles := dependencies.EnvFiles
 	if envOpts, parseErr := ParseComposeEnvOptions(ctx, model.WorkingDir, EnvMap(model.Environment)); parseErr == nil {
 		envFiles = append(envFiles, envOpts.EnvFiles...)
@@ -202,8 +202,8 @@ func ComposeCacheDependencies(
 	// Metadata discovery already follows recursive includes and their interpolation env files.
 	meta, err := ParseArcaneComposeMetadata(ctx, composePath, projectsDirectory, autoInject)
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, meta, false
 	}
 	composeFiles := append(append([]string{}, model.ComposeFiles...), meta.ComposeFiles...)
-	return composeFiles, append(envFiles, meta.EnvFiles...), true
+	return composeFiles, append(envFiles, meta.EnvFiles...), meta, true
 }

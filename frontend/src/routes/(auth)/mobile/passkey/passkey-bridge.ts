@@ -1,5 +1,7 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
 
+import { isRecord } from '#lib/utils/payload.js';
+
 export const MOBILE_PASSKEY_BRIDGE_VERSION = 2;
 export const MOBILE_PASSKEY_MAX_REQUEST_BYTES = 65_536;
 export const MOBILE_PASSKEY_MAX_RESPONSE_BYTES = 65_536;
@@ -32,10 +34,6 @@ export class MobilePasskeyBridgeRequestError extends Error {
 		super(code);
 		this.name = 'MobilePasskeyBridgeRequestError';
 	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function decodeBase64URL(value: string, maximumBytes: number): Uint8Array {
@@ -119,10 +117,10 @@ export function decodeMobilePasskeyBridgeRequest(fragment: string): MobilePasske
 	const state = isValidState(candidate['state']) ? candidate['state'] : undefined;
 	const keys = Object.keys(candidate).sort();
 	const mobileLogin = candidate['mobileLogin'];
-	const expectedKeys =
-		keys.length === 5
-			? ['mobileLogin', 'operation', 'options', 'state', 'version']
-			: ['operation', 'options', 'state', 'version'];
+	let expectedKeys = ['operation', 'options', 'state', 'version'];
+	if (keys.length === 5) {
+		expectedKeys = ['mobileLogin', 'operation', 'options', 'state', 'version'];
+	}
 	const hasExactShape = keys.length === expectedKeys.length && keys.every((key, index) => key === expectedKeys[index]);
 	const operation = candidate['operation'];
 
@@ -138,19 +136,21 @@ export function decodeMobilePasskeyBridgeRequest(fragment: string): MobilePasske
 		throw new MobilePasskeyBridgeRequestError('invalid_request', state);
 	}
 
-	return {
+	const request: MobilePasskeyBridgeRequest = {
 		version: MOBILE_PASSKEY_BRIDGE_VERSION,
 		state,
 		operation,
-		options: candidate['options'],
-		...(mobileLogin === undefined
-			? {}
-			: {
-					mobileLogin: {
-						ceremonyId: mobileLogin['ceremonyId'],
-						codeChallenge: mobileLogin['codeChallenge']
-					}
-				})
+		options: candidate['options']
+	};
+	if (mobileLogin === undefined) {
+		return request;
+	}
+	return {
+		...request,
+		mobileLogin: {
+			ceremonyId: mobileLogin['ceremonyId'],
+			codeChallenge: mobileLogin['codeChallenge']
+		}
 	};
 }
 

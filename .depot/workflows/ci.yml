@@ -46,7 +46,7 @@ jobs:
           configure-docker: true
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module.path }}/go.mod
           cache: false
@@ -100,7 +100,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module.name }}/go.mod
           cache: false
@@ -209,19 +209,20 @@ jobs:
           export DOCKER_CONFIG="$(mktemp -d)"
           trap 'rm -rf "$DOCKER_CONFIG"' EXIT
           printf '%s' "$DEPOT_TOKEN" | docker login g7r5wqb57k.registry.depot.dev --username x-token --password-stdin
-          version="$(vp -C tests exec node -p 'require("@playwright/test/package.json").version')"
-          for image in public.ecr.aws/nginx/nginx:stable-alpine public.ecr.aws/docker/library/busybox:1.37 "$PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY:v$version-noble"; do
+          version="$(vp -C tests exec node -p 'require("playwright/package.json").version')"
+          for image in public.ecr.aws/nginx/nginx:stable-alpine public.ecr.aws/docker/library/busybox:1.37 ghcr.io/getarcaneapp/tools:latest "$PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY:v$version-noble"; do
             if ! docker image inspect "$image" > /dev/null 2>&1; then
               docker pull "$image"
             fi
           done
 
       - name: Run Playwright E2E tests
-        run: mkdir -p tests/.report && vp -C tests exec playwright test --project=chromium
+        timeout-minutes: 35
+        run: mkdir -p tests/.report && vp -C tests test run --project='chromium*'
         env:
           COMPOSE_FILE: ${{ matrix.database.compose_file }}
-          BASE_URL: http://localhost:${{ matrix.database.port }}
-          PLAYWRIGHT_JUNIT_OUTPUT_FILE: .report/playwright-${{ matrix.database.name }}.xml
+          E2E_BASE_URL: http://localhost:${{ matrix.database.port }}
+          E2E_JUNIT_OUTPUT_FILE: .report/playwright-${{ matrix.database.name }}.xml
 
       - name: Upload Playwright HTML report
         if: always()
@@ -270,7 +271,7 @@ jobs:
           run-install: false
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: cli/go.mod
           cache: false
@@ -291,12 +292,12 @@ jobs:
         run: vp -C tests install
 
       - name: Run CLI E2E tests
-        run: mkdir -p tests/.report && vp -C tests exec playwright test --project=cli
+        run: mkdir -p tests/.report && vp -C tests test run --project=cli
         env:
           COMPOSE_FILE: setup/compose.yaml
-          BASE_URL: http://localhost:3000
+          E2E_BASE_URL: http://localhost:3000
           PLAYWRIGHT_DOCKER_BROWSER: '0'
-          PLAYWRIGHT_JUNIT_OUTPUT_FILE: .report/playwright-cli.xml
+          E2E_JUNIT_OUTPUT_FILE: .report/playwright-cli.xml
 
       - name: Upload Playwright HTML report
         if: always()

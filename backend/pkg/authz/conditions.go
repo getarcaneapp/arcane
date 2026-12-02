@@ -100,6 +100,15 @@ var (
 		},
 	}
 
+	VolumeUploadRestoreConditions = PermissionConditions{
+		{
+			In:         ConditionInBody,
+			Field:      "composeVolume",
+			Value:      "true",
+			Permission: PermVolumesCreate,
+		},
+	}
+
 	UploadKindConditions = PermissionConditions{
 		{
 			In:         ConditionInPath,
@@ -118,6 +127,42 @@ var (
 			Field:      "kind",
 			Value:      types.UploadKindBuildWorkspace,
 			Permission: PermBuildWorkspacesCreate,
+		},
+		{
+			In:         ConditionInPath,
+			Field:      "kind",
+			Value:      types.UploadKindProjectArchive,
+			Permission: PermProjectsCreate,
+		},
+	}
+
+	ProjectExportConditions = PermissionConditions{
+		{
+			In:         ConditionInBody,
+			Field:      "volumes",
+			Value:      "true",
+			Permission: PermVolumesBackup,
+		},
+		{
+			In:         ConditionInBody,
+			Field:      "stopProject",
+			Value:      "true",
+			Permission: PermProjectsDown,
+		},
+		{
+			In:         ConditionInBody,
+			Field:      "stopProject",
+			Value:      "true",
+			Permission: PermProjectsDeploy,
+		},
+	}
+
+	ProjectImportConditions = PermissionConditions{
+		{
+			In:         ConditionInBody,
+			Field:      "start",
+			Value:      "true",
+			Permission: PermProjectsDeploy,
 		},
 	}
 

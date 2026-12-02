@@ -6,13 +6,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"uuid"
 
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -29,6 +30,8 @@ type (
 		EnvironmentID *string
 		MaxUses       *int
 		Name          string
+		// ManagerURL is embedded in the token when set.
+		ManagerURL string
 	}
 )
 
@@ -51,7 +54,10 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (types.EnrollmentT
 	if _, err := rand.Read(random); err != nil {
 		return types.EnrollmentTokenCreated{}, fmt.Errorf("failed to generate enrollment token: %w", err)
 	}
-	secret := types.EnrollmentTokenPrefix + hex.EncodeToString(random)
+	if strings.TrimSpace(p.ManagerURL) == "" {
+		slog.WarnContext(ctx, "ARCANE_APP_URL is not set; minting a deprecated enrollment token without the manager URL, agents using it must set ARCANE_MANAGER_API_URL")
+	}
+	secret := types.NewEnrollmentToken(strings.TrimRight(strings.TrimSpace(p.ManagerURL), "/"), hex.EncodeToString(random))
 	encrypted, err := crypto.Encrypt(secret)
 	if err != nil {
 		return types.EnrollmentTokenCreated{}, fmt.Errorf("failed to encrypt enrollment token: %w", err)

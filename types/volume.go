@@ -6,16 +6,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/moby/moby/api/types/volume"
-	"github.com/moby/moby/client"
+	mobyVolume "github.com/moby/moby/api/types/volume"
+	mobyClient "github.com/moby/moby/client"
 )
 
 type (
 	Volume struct {
-		Options    map[string]string `json:"options" required:"false"`
-		Labels     map[string]string `json:"labels" required:"false"`
-		UsageData  *volume.UsageData `json:"usageData,omitempty" readOnly:"true"`
-		ActivityID *string           `json:"activityId,omitempty" readOnly:"true"`
+		Options    map[string]string     `json:"options" required:"false"`
+		Labels     map[string]string     `json:"labels" required:"false"`
+		UsageData  *mobyVolume.UsageData `json:"usageData,omitempty" readOnly:"true"`
+		ActivityID *string               `json:"activityId,omitempty" readOnly:"true"`
 		EnvironmentTag
 		ID         string   `json:"id" readOnly:"true"`
 		Name       string   `json:"name" required:"false"`
@@ -58,8 +58,17 @@ type (
 		S3DestinationID string `json:"s3DestinationId" doc:"S3 destination for the uploaded backup"`
 	}
 
-	DiscoverVolumeBackupsRequest struct {
-		S3DestinationID string `json:"s3DestinationId" doc:"S3 destination to scan for existing volume backups"`
+	RestoreVolumeUploadRequest struct {
+		ComposeVolume *ComposeVolumeTarget `json:"composeVolume,omitempty" doc:"Create the missing volume with Compose labels first; requires volumes:create and fails if it exists"`
+		UploadID      string               `json:"uploadId" required:"true" doc:"ID of a complete upload session"`
+	}
+
+	ComposeVolumeTarget struct {
+		Labels   map[string]string `json:"labels,omitempty" doc:"Compose volume labels as declared in the compose file; an external volume's own Docker labels"`
+		Project  string            `json:"project" required:"true" minLength:"1" doc:"Compose project name"`
+		Key      string            `json:"key" required:"true" minLength:"1" doc:"Volume key in the compose file's volumes section"`
+		Driver   string            `json:"driver,omitempty" doc:"Compose volume driver; defaults to local"`
+		External bool              `json:"external,omitempty" doc:"Create the volume without Compose labels, as Compose expects of an external volume"`
 	}
 
 	DiscoverVolumeBackupsResponse struct {
@@ -107,7 +116,7 @@ type (
 		S3DestinationName string                  `json:"s3DestinationName,omitempty" doc:"Name of the S3 destination used by the backup"`
 		PolicyID          string                  `json:"policyId,omitempty" doc:"Backup policy that created the backup"`
 		Error             string                  `json:"error,omitempty" doc:"Backup error when the run failed"`
-		Type              BackupManagementType    `json:"type" doc:"Whether the backup was system-managed or volume-managed"`
+		Type              BackupManagementType    `json:"type" doc:"Kind of backup, always volume"`
 		Size              int64                   `json:"size" doc:"Total size of the backup contents"`
 	}
 
@@ -137,8 +146,8 @@ type (
 	}
 
 	VolumeRenameEntry struct {
-		OldVolume     volume.Volume
-		CreateOptions client.VolumeCreateOptions
+		OldVolume     mobyVolume.Volume
+		CreateOptions mobyClient.VolumeCreateOptions
 		Key           string
 		OldName       string
 		NewName       string
@@ -234,7 +243,7 @@ const (
 	FileOpRestoreFile = "restore_file"
 )
 
-func NewVolume(v volume.Volume) Volume {
+func NewVolume(v mobyVolume.Volume) Volume {
 	mountpoint := v.Mountpoint
 	if v.Options["type"] == "none" && v.Options["device"] != "" {
 		mountpoint = v.Options["device"]

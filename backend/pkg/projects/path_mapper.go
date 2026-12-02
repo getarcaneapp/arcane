@@ -7,14 +7,17 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 
-	composetypes "github.com/compose-spec/compose-go/v2/types"
-	mounttypes "github.com/moby/moby/api/types/mount"
-	"github.com/moby/moby/client"
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/samber/mo"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -40,15 +43,19 @@ type (
 		key     string
 		current string
 	}
+
+	currentMounts struct {
+		client *mobyClient.Client
+		mounts []HostMount
+	}
 )
+
+// A running container's mounts never change, so the first successful inspect per client is reused.
+var currentMountsCache atomic.Pointer[currentMounts]
 
 func NewPathMapper(containerDir, hostDir string) *PathMapper {
 	container := filepath.Clean(containerDir)
-	host := hostDir
-	if host == "" {
-		host = container
-	}
-	host = filepath.Clean(host)
+	host := filepath.Clean(cmp.Or(hostDir, container))
 
 	return &PathMapper{
 		containerPrefix: container,
@@ -72,7 +79,7 @@ func NewPathMapperFromMounts(mounts []HostMount) *PathMapper {
 	}
 }
 
-func NewPathMapperForConfiguredDirectory(ctx context.Context, configuredPath, defaultDir string, dockerClient *client.Client) *PathMapper {
+func NewPathMapperForConfiguredDirectory(ctx context.Context, configuredPath, defaultDir string, dockerClient *mobyClient.Client) *PathMapper {
 	configuredPath = cmp.Or(strings.TrimSpace(configuredPath), defaultDir)
 
 	containerDir := configuredPath
@@ -186,7 +193,7 @@ func (pm *PathMapper) ContainerToHost(containerPath string) (string, bool, error
 	return hostPath, true, nil
 }
 
-func (pm *PathMapper) TranslateVolumeSources(project *composetypes.Project, translateFileResources bool) error {
+func (pm *PathMapper) TranslateVolumeSources(project *composeTypes.Project, translateFileResources bool) error {
 	if !pm.isNonMatching {
 		return nil
 	}
@@ -196,7 +203,7 @@ func (pm *PathMapper) TranslateVolumeSources(project *composetypes.Project, tran
 		for vi := range service.Volumes {
 			volume := service.Volumes[vi]
 
-			if volume.Type != composetypes.VolumeTypeBind {
+			if volume.Type != composeTypes.VolumeTypeBind {
 				continue
 			}
 
@@ -209,6 +216,23 @@ func (pm *PathMapper) TranslateVolumeSources(project *composetypes.Project, tran
 			service.Volumes[vi] = volume
 		}
 		project.Services[si] = service
+	}
+
+	for _, jobs := range []composeTypes.Jobs{project.Jobs, project.DisabledJobs} {
+		for _, job := range jobs {
+			for vi := range job.Volumes {
+				volume := &job.Volumes[vi]
+				if volume.Type != composeTypes.VolumeTypeBind {
+					continue
+				}
+
+				hostPath, _, err := pm.ContainerToHost(volume.Source)
+				if err != nil {
+					return fmt.Errorf("failed to translate volume source %q: %w", volume.Source, err)
+				}
+				volume.Source = hostPath
+			}
+		}
 	}
 
 	if !translateFileResources {
@@ -254,7 +278,7 @@ func (pm *PathMapper) TranslateVolumeSources(project *composetypes.Project, tran
 	return nil
 }
 
-func bindVolumeDevice(volume composetypes.VolumeConfig) (string, bool) {
+func bindVolumeDevice(volume composeTypes.VolumeConfig) (string, bool) {
 	if volume.Driver != "" && volume.Driver != "local" {
 		return "", false
 	}
@@ -269,7 +293,7 @@ func bindVolumeDevice(volume composetypes.VolumeConfig) (string, bool) {
 func RemapEscapedRelativeSources(
 	ctx context.Context,
 	pathMapper types.VolumeSourcePathMapper,
-	project *composetypes.Project,
+	project *composeTypes.Project,
 	containerWorkingDir string,
 	rawSources map[string]string,
 	includeFileResources bool,
@@ -311,7 +335,41 @@ func RemapEscapedRelativeSources(
 	}
 }
 
-func remapTargets(project *composetypes.Project, includeFileResources bool) []remapTarget {
+func remapTargetValues(project *composeTypes.Project, includeFileResources bool) map[string]string {
+	targets := remapTargets(project, includeFileResources)
+	if len(targets) == 0 {
+		return nil
+	}
+	values := make(map[string]string, len(targets))
+	for _, target := range targets {
+		values[target.key] = target.current
+	}
+	return values
+}
+
+func hasUnmappedRemapTarget(
+	pathMapper types.VolumeSourcePathMapper,
+	project *composeTypes.Project,
+	containerWorkingDir string,
+	includeFileResources bool,
+	before map[string]string,
+) bool {
+	if len(before) == 0 || containerWorkingDir == "" {
+		return false
+	}
+	hostWorkingDir, mapped, err := pathMapper.ContainerToHost(containerWorkingDir)
+	if err != nil || !mapped || hostWorkingDir == containerWorkingDir {
+		return false
+	}
+	for _, target := range remapTargets(project, includeFileResources) {
+		if target.current != "" && target.current == before[target.key] {
+			return true
+		}
+	}
+	return false
+}
+
+func remapTargets(project *composeTypes.Project, includeFileResources bool) []remapTarget {
 	var targets []remapTarget
 
 	for name, service := range project.Services {
@@ -319,7 +377,7 @@ func remapTargets(project *composetypes.Project, includeFileResources bool) []re
 			// Mutating through the pointer is enough: the slice shares its backing
 			// array with the ServiceConfig held in project.Services.
 			volume := &service.Volumes[i]
-			if volume.Type != composetypes.VolumeTypeBind {
+			if volume.Type != composeTypes.VolumeTypeBind {
 				continue
 			}
 			targets = append(targets, remapTarget{
@@ -329,6 +387,24 @@ func remapTargets(project *composetypes.Project, includeFileResources bool) []re
 				current: volume.Source,
 				apply:   func(hostPath string) { volume.Source = hostPath },
 			})
+		}
+	}
+
+	for _, jobs := range []composeTypes.Jobs{project.Jobs, project.DisabledJobs} {
+		for name, job := range jobs {
+			for i := range job.Volumes {
+				volume := &job.Volumes[i]
+				if volume.Type != composeTypes.VolumeTypeBind {
+					continue
+				}
+				targets = append(targets, remapTarget{
+					kind:    "job_volume",
+					name:    name,
+					key:     ("job_volume:" + name + "\x00" + filepath.Clean(volume.Target)),
+					current: volume.Source,
+					apply:   func(hostPath string) { volume.Source = hostPath },
+				})
+			}
 		}
 	}
 
@@ -407,9 +483,12 @@ func IsWindowsDrivePath(candidate string) bool {
 		(candidate[2] == '/' || candidate[2] == '\\')
 }
 
-func GetCurrentContainerMounts(ctx context.Context, dockerCli *client.Client) ([]HostMount, error) {
+func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client) ([]HostMount, error) {
 	if dockerCli == nil {
 		return nil, nil
+	}
+	if cached := currentMountsCache.Load(); cached != nil && cached.client == dockerCli {
+		return cached.mounts, nil
 	}
 
 	inspect, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerCli)
@@ -420,7 +499,7 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *client.Client) ([
 	mounts := make([]HostMount, 0, len(inspect.Mounts))
 	for i := range inspect.Mounts {
 		m := &inspect.Mounts[i]
-		if m.Type != mounttypes.TypeBind && m.Type != mounttypes.TypeVolume {
+		if m.Type != mobyMount.TypeBind && m.Type != mobyMount.TypeVolume {
 			continue
 		}
 		if strings.TrimSpace(m.Source) == "" || strings.TrimSpace(m.Destination) == "" {
@@ -428,10 +507,17 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *client.Client) ([
 		}
 		mounts = append(mounts, HostMount{Destination: m.Destination, Source: m.Source})
 	}
+	slices.SortFunc(mounts, func(a, b HostMount) int {
+		return strings.Compare(a.Destination, b.Destination)
+	})
+	// Unlabeled hits can be a network_mode sidecar fallback, so only a labeled Arcane container is trusted for reuse.
+	if inspect.Config != nil && strings.EqualFold(strings.TrimSpace(inspect.Config.Labels[labels.LabelArcane]), "true") {
+		currentMountsCache.Store(&currentMounts{client: dockerCli, mounts: mounts})
+	}
 	return mounts, nil
 }
 
-func GetHostPathForContainerPath(ctx context.Context, dockerCli *client.Client, containerPath string) (string, error) {
+func GetHostPathForContainerPath(ctx context.Context, dockerCli *mobyClient.Client, containerPath string) (string, error) {
 	mounts, err := GetCurrentContainerMounts(ctx, dockerCli)
 	if err != nil {
 		return "", err

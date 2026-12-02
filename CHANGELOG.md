@@ -1,3 +1,251 @@
+## v3.2.1
+
+### Bug fixes
+
+- exclude buildx volumes from volume backup schedules ([\#5063](https://github.com/getarcaneapp/arcane/pull/5063) by @neurekadev)
+- Answer an invalid proxy action with 400 instead of 403 ([\#5050](https://github.com/getarcaneapp/arcane/pull/5050) by @WTFitsmemyself)
+- record local activity tracking and align project update permissions ([\#5049](https://github.com/getarcaneapp/arcane/pull/5049) by @aloneangel45)
+- serve agent health check over unix socket ([\#5072](https://github.com/getarcaneapp/arcane/pull/5072) by @kmendell)
+- let global project backup schedules exclude volumes ([\#5057](https://github.com/getarcaneapp/arcane/pull/5057) by @neurekadev)
+- resolve ECR registry credentials for the image update check ([\#5053](https://github.com/getarcaneapp/arcane/pull/5053) by @btajuddin)
+- try every matching registry credential when pulling images ([\#5080](https://github.com/getarcaneapp/arcane/pull/5080) by @kmendell)
+- block self password changes through user update endpoint ([\#5083](https://github.com/getarcaneapp/arcane/pull/5083) by @kmendell)
+- limit unauthenticated agent tunnel register message size ([\#5084](https://github.com/getarcaneapp/arcane/pull/5084) by @kmendell)
+- validate cron schedules the way the scheduler parses them ([\#5086](https://github.com/getarcaneapp/arcane/pull/5086) by @kmendell)
+- keep Rustic secrets out of container environment ([\#5085](https://github.com/getarcaneapp/arcane/pull/5085) by @kmendell)
+- bump Rustic to v0.12.0 for its prune data-loss fix ([\#5077](https://github.com/getarcaneapp/arcane/pull/5077) by @neurekadev)
+- time out env restore after cancelled validation ([\#5087](https://github.com/getarcaneapp/arcane/pull/5087) by @kmendell)
+- compare cached agent tokens in constant time ([\#5089](https://github.com/getarcaneapp/arcane/pull/5089) by @kmendell)
+- enforce upload size limit on legacy multipart uploads ([\#5088](https://github.com/getarcaneapp/arcane/pull/5088) by @kmendell)
+- rate limit password change and reauth endpoints ([\#5093](https://github.com/getarcaneapp/arcane/pull/5093) by @kmendell)
+- reschedule cleanup jobs when their intervals change ([\#5094](https://github.com/getarcaneapp/arcane/pull/5094) by @kmendell)
+- reject git repository URLs with embedded passwords ([\#5090](https://github.com/getarcaneapp/arcane/pull/5090) by @kmendell)
+- skip auto-heal restarts for containers being updated ([\#5095](https://github.com/getarcaneapp/arcane/pull/5095) by @kmendell)
+- allow dot-prefixed file names in git path validation ([\#5100](https://github.com/getarcaneapp/arcane/pull/5100) by @kmendell)
+- delete project image updates when destroying a project ([\#5098](https://github.com/getarcaneapp/arcane/pull/5098) by @kmendell)
+- make the markdown preview toggle match editor controls ([\#5079](https://github.com/getarcaneapp/arcane/pull/5079) by @neurekadev)
+- prune old image patch history during event cleanup ([db45976](https://github.com/getarcaneapp/arcane/commit/db45976220e4346be57f11caae5aa8671cc9f6d4) by @kmendell)
+- sign OIDC state and require a nonce on callback ([b1fb209](https://github.com/getarcaneapp/arcane/commit/b1fb20980bd837b4be7f65603230fdaa020faf1b) by @kmendell)
+- defer table row mounting to cut navigation lag ([\#5105](https://github.com/getarcaneapp/arcane/pull/5105) by @kmendell)
+- answer 404 or 405 for unmapped proxied routes, not 403 ([\#5109](https://github.com/getarcaneapp/arcane/pull/5109) by @kmendell)
+- redeploy GitOps projects after pushing local compose edits ([\#5110](https://github.com/getarcaneapp/arcane/pull/5110) by @kmendell)
+- respect pull policy when redeploying projects ([\#5116](https://github.com/getarcaneapp/arcane/pull/5116) by @kmendell)
+- pass OPENDAL_ENABLE_VIRTUAL_HOST_STYLE to Rustic ([\#5108](https://github.com/getarcaneapp/arcane/pull/5108) by @aloneangel45)
+- rate limit OIDC device code and token endpoints ([\#5119](https://github.com/getarcaneapp/arcane/pull/5119) by @kmendell)
+- close websockets when their session is revoked ([\#5120](https://github.com/getarcaneapp/arcane/pull/5120) by @kmendell)
+- run global project backups on remote environments ([\#5106](https://github.com/getarcaneapp/arcane/pull/5106) by @kmendell)
+- show agents that fail requests as not responding ([\#5126](https://github.com/getarcaneapp/arcane/pull/5126) by @kmendell)
+- finish project rollback when request is cancelled ([\#5132](https://github.com/getarcaneapp/arcane/pull/5132) by @kmendell)
+- keep first agent disconnect reason and record lost connections ([\#5130](https://github.com/getarcaneapp/arcane/pull/5130) by @kmendell)
+- reject project paths outside configured roots ([\#5135](https://github.com/getarcaneapp/arcane/pull/5135) by @kmendell)
+- allow deleting binary files in workspaces ([\#5125](https://github.com/getarcaneapp/arcane/pull/5125) by @neurekadev)
+- refuse to remove projects root when destroying a project ([\#5133](https://github.com/getarcaneapp/arcane/pull/5133) by @kmendell)
+- don't let a deleted new file hide a later edit ([\#5137](https://github.com/getarcaneapp/arcane/pull/5137) by @neurekadev)
+- stop websocket fallback on agent registration rejection ([\#5142](https://github.com/getarcaneapp/arcane/pull/5142) by @kmendell)
+- apply SELinux label=disable fallback to system recovery helper ([\#5145](https://github.com/getarcaneapp/arcane/pull/5145) by @aloneangel45)
+- include all containers in environment automations ([\#5160](https://github.com/getarcaneapp/arcane/pull/5160) by @kmendell)
+- keep an edit to a file renamed into a deleted path ([\#5157](https://github.com/getarcaneapp/arcane/pull/5157) by @fuadsn)
+- stage edited text on every overwrite upload of a file ([\#5158](https://github.com/getarcaneapp/arcane/pull/5158) by @fuadsn)
+- show a message when a log stream has no output yet ([\#5162](https://github.com/getarcaneapp/arcane/pull/5162) by @kmendell)
+- mark row environment fields read-only in the API schema ([\#5170](https://github.com/getarcaneapp/arcane/pull/5170) by @jmrplens)
+- report compose load errors in the project update check ([\#5169](https://github.com/getarcaneapp/arcane/pull/5169) by @jmrplens)
+- store explicit zero sync limits and backupOnSave on create ([\#5168](https://github.com/getarcaneapp/arcane/pull/5168) by @jmrplens)
+- skip disabled repositories in gitops syncs ([\#5172](https://github.com/getarcaneapp/arcane/pull/5172) by @kmendell)
+- warn when projects directory is not mounted into container ([\#5173](https://github.com/getarcaneapp/arcane/pull/5173) by @kmendell)
+- warn when image patching lacks containerd store ([\#5174](https://github.com/getarcaneapp/arcane/pull/5174) by @kmendell)
+
+### Performance improvements
+
+- open backups pages without waiting for backup history ([\#5061](https://github.com/getarcaneapp/arcane/pull/5061) by @neurekadev)
+- mount table rows in frame budget to cut click lag ([\#5113](https://github.com/getarcaneapp/arcane/pull/5113) by @kmendell)
+- dedupe compose file and env reads in project details ([\#5144](https://github.com/getarcaneapp/arcane/pull/5144) by @kmendell)
+- speed up slow e2e tests ([\#5151](https://github.com/getarcaneapp/arcane/pull/5151) by @kmendell)
+- batch container icon metadata and update info per page ([\#5152](https://github.com/getarcaneapp/arcane/pull/5152) by @kmendell)
+- remove stale topology cache and batch volume and sync lookups ([\#5153](https://github.com/getarcaneapp/arcane/pull/5153) by @kmendell)
+
+### Documentation
+
+- have agents read the contributing guidelines ([\#5117](https://github.com/getarcaneapp/arcane/pull/5117) by @neurekadev)
+
+### Other
+
+- remove unused scheduler Reschedule methods ([\#5101](https://github.com/getarcaneapp/arcane/pull/5101) by @kmendell)
+- remove unused client and endpoint helpers ([\#5102](https://github.com/getarcaneapp/arcane/pull/5102) by @kmendell)
+- remove dead auth, environment, and OIDC code ([\#5103](https://github.com/getarcaneapp/arcane/pull/5103) by @kmendell)
+- back up and restore volumes, projects, and the system with exact file checks ([\#5092](https://github.com/getarcaneapp/arcane/pull/5092) by @neurekadev)
+- remove unused ExtractRegistryHost and reuse retention days ([\#5118](https://github.com/getarcaneapp/arcane/pull/5118) by @kmendell)
+- build project metadata env once per request ([\#5141](https://github.com/getarcaneapp/arcane/pull/5141) by @kmendell)
+- remove dead agent tunnel protocol fields ([\#5140](https://github.com/getarcaneapp/arcane/pull/5140) by @kmendell)
+- embed manager URL in agent enrollment tokens ([\#5131](https://github.com/getarcaneapp/arcane/pull/5131) by @kmendell)
+- remove unused failure messages from project operations ([\#5143](https://github.com/getarcaneapp/arcane/pull/5143) by @kmendell)
+- consolidate shared editors and byte formatting ([\#5148](https://github.com/getarcaneapp/arcane/pull/5148) by @kmendell)
+- move compose diagnostics helper into test utils ([\#5149](https://github.com/getarcaneapp/arcane/pull/5149) by @kmendell)
+- split timeouts into individual settings ([\#5161](https://github.com/getarcaneapp/arcane/pull/5161) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.2.0...v3.2.1
+
+## v3.2.0
+
+### New features
+
+- support labeled project URLs in x-arcane.urls ([\#4931](https://github.com/getarcaneapp/arcane/pull/4931) by @kmendell)
+- add container terminal user and auto shell selection ([\#4936](https://github.com/getarcaneapp/arcane/pull/4936) by @kmendell)
+- pretty-print well-known container and service labels ([\#4941](https://github.com/getarcaneapp/arcane/pull/4941) by @kmendell)
+- export and import projects with their volumes ([\#4888](https://github.com/getarcaneapp/arcane/pull/4888) by @neurekadev)
+- add opt-in mode for auto-update and auto-heal ([\#4947](https://github.com/getarcaneapp/arcane/pull/4947) by @Tim-Sc)
+- let the manager run without its own Docker (ARCANE_LOCAL_DOCKER_ENABLED) ([\#4993](https://github.com/getarcaneapp/arcane/pull/4993) by @DominikZublasing)
+- back up and restore projects with their volumes ([\#4995](https://github.com/getarcaneapp/arcane/pull/4995) by @neurekadev)
+- schedule project backups per project or globally ([\#4996](https://github.com/getarcaneapp/arcane/pull/4996) by @neurekadev)
+- add a build history shortcut to build image page ([\#5014](https://github.com/getarcaneapp/arcane/pull/5014) by @huzky-v)
+- render markdown files in workspace views ([\#5011](https://github.com/getarcaneapp/arcane/pull/5011) by @neurekadev)
+- show Swarm task hostnames in the container list ([\#5012](https://github.com/getarcaneapp/arcane/pull/5012) by @martincortina)
+- back up Arcane only in system backups ([a1572a7](https://github.com/getarcaneapp/arcane/commit/a1572a7d41bcf81440350a1f76d324b10447107c) by @neurekadev)
+- add user groups and group role assignments ([\#5028](https://github.com/getarcaneapp/arcane/pull/5028) by @kmendell)
+- add resource-level permissions and edge forwarding ([\#5029](https://github.com/getarcaneapp/arcane/pull/5029) by @kmendell)
+- add OIDC/LDAP group claim mappings and project picker ([\#5030](https://github.com/getarcaneapp/arcane/pull/5030) by @kmendell)
+
+### Bug fixes
+
+- harden webhook pagination, volume restores, and sync errors ([\#4912](https://github.com/getarcaneapp/arcane/pull/4912) by @kmendell)
+- add missing bulk image pull and project destroy actions ([\#4914](https://github.com/getarcaneapp/arcane/pull/4914) by @kmendell)
+- bump copacetic to v0.3.0 ([\#4934](https://github.com/getarcaneapp/arcane/pull/4934) by @kmendell)
+- move update banner click handler to tooltip trigger ([\#4935](https://github.com/getarcaneapp/arcane/pull/4935) by @kmendell)
+- show one summary toast for batched update results ([\#4937](https://github.com/getarcaneapp/arcane/pull/4937) by @kmendell)
+- send Slack notifications through shoutrrr service ([\#4938](https://github.com/getarcaneapp/arcane/pull/4938) by @kmendell)
+- stop project and container pages reading stale route data ([\#4939](https://github.com/getarcaneapp/arcane/pull/4939) by @kmendell)
+- clone build git refs including tags, custom refs, and SHAs ([\#4950](https://github.com/getarcaneapp/arcane/pull/4950) by @kmendell)
+- skip pulling images that compose builds produce ([\#4953](https://github.com/getarcaneapp/arcane/pull/4953) by @kmendell)
+- restore container-backed used-by display ([\#4951](https://github.com/getarcaneapp/arcane/pull/4951) by @ahlner)
+- create .env and override files from the file dialog ([\#4956](https://github.com/getarcaneapp/arcane/pull/4956) by @kmendell)
+- skip running container sizes when loading disk usage ([\#4957](https://github.com/getarcaneapp/arcane/pull/4957) by @kmendell)
+- keep code editor text selection usable on touch devices ([\#4958](https://github.com/getarcaneapp/arcane/pull/4958) by @kmendell)
+- detect Arcane container on TrueNAS via mountinfo ([\#4959](https://github.com/getarcaneapp/arcane/pull/4959) by @kmendell)
+- harden postgres schema timestamps and api key uniqueness ([\#4960](https://github.com/getarcaneapp/arcane/pull/4960) by @kmendell)
+- upgrade copacetic to v0.3.1 ([\#4961](https://github.com/getarcaneapp/arcane/pull/4961) by @kmendell)
+- discover local backups after Arcane's data volume is lost ([\#4966](https://github.com/getarcaneapp/arcane/pull/4966) by @neurekadev)
+- report rejected registry credentials as bad request ([\#4968](https://github.com/getarcaneapp/arcane/pull/4968) by @kmendell)
+- skip gitops sync runs when the remote branch is unchanged ([\#4969](https://github.com/getarcaneapp/arcane/pull/4969) by @kmendell)
+- disambiguate duplicate PIDs in process table rows ([\#4976](https://github.com/getarcaneapp/arcane/pull/4976) by @kralonur)
+- check upgrade permission in every environment an upgrade job targets ([\#4979](https://github.com/getarcaneapp/arcane/pull/4979) by @kmendell)
+- require permission in every environment for multi-environment actions ([\#4980](https://github.com/getarcaneapp/arcane/pull/4980) by @kmendell)
+- show processes on podman when ps is missing ([\#4986](https://github.com/getarcaneapp/arcane/pull/4986) by @kralonur)
+- allow bidirectional gitops sync without an existing project ([\#4987](https://github.com/getarcaneapp/arcane/pull/4987) by @kmendell)
+- skip image update tags without a matching platform ([\#4991](https://github.com/getarcaneapp/arcane/pull/4991) by @kmendell)
+- update projects from webhooks only when a new image exists ([\#4982](https://github.com/getarcaneapp/arcane/pull/4982) by @neurekadev)
+- only send changed project files on save ([\#5008](https://github.com/getarcaneapp/arcane/pull/5008) by @TRPostma)
+- update image tag variables in .env instead of rewriting compose.yaml ([\#5009](https://github.com/getarcaneapp/arcane/pull/5009) by @neurekadev)
+- update follower services when an image variable changes ([e93232a](https://github.com/getarcaneapp/arcane/commit/e93232a24b553969a3aead0b8eb40fc1e34b6ce5) by @kmendell)
+- stop blocking compose updates on schema validation errors ([\#5019](https://github.com/getarcaneapp/arcane/pull/5019) by @kmendell)
+- show first error in bulk action toasts ([\#5022](https://github.com/getarcaneapp/arcane/pull/5022) by @kmendell)
+- cap daemon digest fallback to half the remaining deadline ([\#5023](https://github.com/getarcaneapp/arcane/pull/5023) by @kmendell)
+- size environments widget for cards board view ([\#5027](https://github.com/getarcaneapp/arcane/pull/5027) by @kmendell)
+- explain permission errors when project files are not writable ([\#5043](https://github.com/getarcaneapp/arcane/pull/5043) by @kmendell)
+- retry locked project snapshots during gitops backup ([\#5044](https://github.com/getarcaneapp/arcane/pull/5044) by @kmendell)
+- include restart dependents when namespacing compose projects ([\#5046](https://github.com/getarcaneapp/arcane/pull/5046) by @kmendell)
+
+### CLI - Bug fixes
+
+- update projects only when a new image exists ([\#4985](https://github.com/getarcaneapp/arcane/pull/4985) by @neurekadev)
+
+### Performance improvements
+
+- speed up image update scanning across registries ([\#4970](https://github.com/getarcaneapp/arcane/pull/4970) by @kmendell)
+- reuse digests and cache registry auth during image update checks ([\#4972](https://github.com/getarcaneapp/arcane/pull/4972) by @kmendell)
+- lazy load editor language packs and split frontend chunks ([\#4973](https://github.com/getarcaneapp/arcane/pull/4973) by @kmendell)
+- batch image update activity messages and release links ([\#4978](https://github.com/getarcaneapp/arcane/pull/4978) by @kmendell)
+- skip manager-only middleware, routes, and services on agents ([\#4992](https://github.com/getarcaneapp/arcane/pull/4992) by @kmendell)
+- reduce job status memory allocation spikes ([\#5041](https://github.com/getarcaneapp/arcane/pull/5041) by @kmendell)
+- cache disk usage and skip redundant compose tag reconciliation ([\#5042](https://github.com/getarcaneapp/arcane/pull/5042) by @kmendell)
+- parallelize page loads and patch target inspection ([\#5048](https://github.com/getarcaneapp/arcane/pull/5048) by @kmendell)
+
+### Other
+
+- remove duplicate function wrappers and update deps ([7417206](https://github.com/getarcaneapp/arcane/commit/7417206ef9379343a9ac337a9345b8f535528286) by @kmendell)
+- use kits semver moodule ([0de0f9b](https://github.com/getarcaneapp/arcane/commit/0de0f9bc38cc580e81c21f842856bd517e124a94) by @kmendell)
+- cleanup some ui elements ([695d770](https://github.com/getarcaneapp/arcane/commit/695d770ae97a4df93d34dd059bffd32f92173801) by @kmendell)
+- export, import and transfer projects through the shared backup capture ([\#4999](https://github.com/getarcaneapp/arcane/pull/4999) by @neurekadev)
+- back up and restore volumes through the shared backup engine ([\#5000](https://github.com/getarcaneapp/arcane/pull/5000) by @neurekadev)
+- back up and restore Arcane through the shared backup engine ([\#5001](https://github.com/getarcaneapp/arcane/pull/5001) by @neurekadev)
+- keep every backup schedule in the shared policy table ([\#5002](https://github.com/getarcaneapp/arcane/pull/5002) by @neurekadev)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.1.1...v3.2.0
+
+## v3.1.1
+
+### Bug fixes
+
+- quote download filenames and share download flow ([\#4871](https://github.com/getarcaneapp/arcane/pull/4871) by @kmendell)
+- skip update checks for Podman localhost images ([\#4873](https://github.com/getarcaneapp/arcane/pull/4873) by @kmendell)
+- run overlapping scheduled system backups in turn instead of skipping ([\#4876](https://github.com/getarcaneapp/arcane/pull/4876) by @neurekadev)
+- support Compose job runs in projects ([\#4877](https://github.com/getarcaneapp/arcane/pull/4877) by @kmendell)
+- align table row action button and hover corners ([\#4882](https://github.com/getarcaneapp/arcane/pull/4882) by @kmendell)
+- restore a new volume's root owner and mode from the archive ([\#4887](https://github.com/getarcaneapp/arcane/pull/4887) by @neurekadev)
+- set up frontend telemetry reactively instead of blocking load ([\#4891](https://github.com/getarcaneapp/arcane/pull/4891) by @kmendell)
+- align container create and edit page headers ([\#4892](https://github.com/getarcaneapp/arcane/pull/4892) by @kmendell)
+- skip missing volumes in project transfer and archive validation ([\#4893](https://github.com/getarcaneapp/arcane/pull/4893) by @kmendell)
+- clear pending redeploy when Arcane refuses to redeploy itself ([\#4905](https://github.com/getarcaneapp/arcane/pull/4905) by @astronaute77)
+- mount Rustic CA bundle from the data dir instead of copying it into the container ([\#4875](https://github.com/getarcaneapp/arcane/pull/4875) by @neurekadev)
+- show unreachable picked environments inline instead of erroring ([\#4908](https://github.com/getarcaneapp/arcane/pull/4908) by @kmendell)
+- run overlapping scheduled backups of the same volume in turn ([\#4879](https://github.com/getarcaneapp/arcane/pull/4879) by @neurekadev)
+
+### Other
+
+- cleanup frontend queries and remove ky as http client ([4fbe070](https://github.com/getarcaneapp/arcane/commit/4fbe070017b6bc82119aeabd6ee0003dd4544125) by @kmendell)
+- migrate Playwright E2E tests to vite-plus test runner ([\#4896](https://github.com/getarcaneapp/arcane/pull/4896) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.1.0...v3.1.1
+
+## v3.1.0
+
+### New features
+
+- read image attestations from local daemon first ([28f9491](https://github.com/getarcaneapp/arcane/commit/28f949184f1c464f22135e27af00bfb728655b30) by @kmendell)
+- track agent readiness with renewable leases ([\#4804](https://github.com/getarcaneapp/arcane/pull/4804) by @kmendell)
+- add LDAP login and user sync ([\#4822](https://github.com/getarcaneapp/arcane/pull/4822) by @kmendell)
+- aggregate environment data for remaining endpoints ([\#4829](https://github.com/getarcaneapp/arcane/pull/4829) by @kmendell)
+- add project copy and move between environments ([\#4838](https://github.com/getarcaneapp/arcane/pull/4838) by @kmendell)
+- create missing external resources during project transfer ([\#4858](https://github.com/getarcaneapp/arcane/pull/4858) by @kmendell)
+- add adjustable background image blur ([\#4865](https://github.com/getarcaneapp/arcane/pull/4865) by @kmendell)
+
+### Bug fixes
+
+- re-enable goreleaser announce step on release ([\#4798](https://github.com/getarcaneapp/arcane/pull/4798) by @kmendell)
+- retry short registry rate limits and drop schedule jitter ([\#4802](https://github.com/getarcaneapp/arcane/pull/4802) by @kmendell)
+- return 400 for malformed references in the image update check ([\#4815](https://github.com/getarcaneapp/arcane/pull/4815) by @jmrplens)
+- return 400 for unknown updater scope types ([\#4814](https://github.com/getarcaneapp/arcane/pull/4814) by @jmrplens)
+- return 400 for invalid swarm address pools and specs ([\#4816](https://github.com/getarcaneapp/arcane/pull/4816) by @jmrplens)
+- match federated issuers whose iss ends with a slash ([\#4811](https://github.com/getarcaneapp/arcane/pull/4811) by @jmrplens)
+- return 400 for API key grants on unknown environments ([\#4813](https://github.com/getarcaneapp/arcane/pull/4813) by @jmrplens)
+- sort database lists by json field names ([\#4809](https://github.com/getarcaneapp/arcane/pull/4809) by @jmrplens)
+- keep encoded path segments when proxying to agent environments ([\#4807](https://github.com/getarcaneapp/arcane/pull/4807) by @jmrplens)
+- unblock agent requests stalled by DB cursors and env lookups ([\#4832](https://github.com/getarcaneapp/arcane/pull/4832) by @kmendell)
+- preserve executable mode in gitops backups ([\#4833](https://github.com/getarcaneapp/arcane/pull/4833) by @kmendell)
+- tolerate already-removed images during prune ([\#4834](https://github.com/getarcaneapp/arcane/pull/4834) by @kmendell)
+- fall back to KEV mirror when CISA feed fails ([\#4835](https://github.com/getarcaneapp/arcane/pull/4835) by @kmendell)
+- compress JSON API responses with gzip ([\#4827](https://github.com/getarcaneapp/arcane/pull/4827) by @zichen0116)
+- list only environments with updates in update-all plan ([\#4836](https://github.com/getarcaneapp/arcane/pull/4836) by @kmendell)
+- prevent update-all dialog title text overlap ([\#4853](https://github.com/getarcaneapp/arcane/pull/4853) by @kmendell)
+- skip rewriting unchanged compose on env-only project save ([\#4850](https://github.com/getarcaneapp/arcane/pull/4850) by @MaxWang007)
+- wrap resource card footer metadata in grid view ([\#4854](https://github.com/getarcaneapp/arcane/pull/4854) by @kmendell)
+- open SQLite read pool in agent mode ([\#4855](https://github.com/getarcaneapp/arcane/pull/4855) by @kmendell)
+- show specific labels for activity center entries ([\#4859](https://github.com/getarcaneapp/arcane/pull/4859) by @kmendell)
+- refresh version stream on image update events ([\#4860](https://github.com/getarcaneapp/arcane/pull/4860) by @kmendell)
+- resume unsettled auto-update targets on retry ([\#4864](https://github.com/getarcaneapp/arcane/pull/4864) by @kmendell)
+
+### Performance improvements
+
+- reuse cached data for instant detail navigation ([\#4818](https://github.com/getarcaneapp/arcane/pull/4818) by @kmendell)
+
+### Documentation
+
+- describe GitOps sync and Git repository request fields ([\#4805](https://github.com/getarcaneapp/arcane/pull/4805) by @jmrplens)
+
+### Other
+
+- sync Crowdin translations through main before release ([\#4839](https://github.com/getarcaneapp/arcane/pull/4839) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.0.1...v3.1.0
+
 ## v3.0.1
 
 ### Bug fixes
@@ -24,6 +272,7 @@
 - remove newSelfUpdater preview and always verify updates ([\#4773](https://github.com/getarcaneapp/arcane/pull/4773) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.0.0...v3.0.1
+
 ## v3.0.0
 
 ### New features
@@ -254,6 +503,7 @@
 - rename environment routes to agents ([\#4731](https://github.com/getarcaneapp/arcane/pull/4731) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v2.17.3...v3.0.0
+
 ## v2.17.3
 
 ### Bug fixes

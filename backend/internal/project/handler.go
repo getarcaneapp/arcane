@@ -6,6 +6,8 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,14 +15,17 @@ import (
 	"github.com/samber/mo"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	dockertypes "kit.getarcane.app/docker/types"
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/internal/project/children/bundle"
 	"getarcane.dev/arcane/v3/internal/project/children/tags"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/workspace"
@@ -32,6 +37,7 @@ type (
 		projectService  *ProjectService
 		activityService *activity.ActivityService
 		appCtx          context.Context
+		bundles         *bundle.Service
 	}
 
 	ListProjectsDirectoriesInput struct {
@@ -84,6 +90,26 @@ type (
 		ProjectID     string `path:"projectId" doc:"Project ID"`
 	}
 
+	ExportProjectArchiveInput struct {
+		Body          *types.ExportProjectArchive
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		ProjectID     string `path:"projectId" doc:"Project ID"`
+		Attached      bool   `query:"attached" doc:"Stop the export when the request ends, so a caller that gives up on it can clean up after it"`
+	}
+
+	ImportProjectArchiveInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		Body          types.ImportProjectArchive
+		Attached      bool `query:"attached" doc:"Stop and roll back the import when the request ends, so a caller that gives up on it can clean up after it"`
+	}
+
+	RestoreProjectBackupAsNewInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		ProjectID     string `path:"projectId" doc:"ID of the backed up project"`
+		BackupID      string `path:"backupId" doc:"Backup ID"`
+		Body          types.RestoreProjectBackupAsNewRequest
+	}
+
 	DestroyProjectInput struct {
 		Body          *types.ProjectDestroy
 		EnvironmentID string `path:"id" doc:"Environment ID"`
@@ -94,6 +120,12 @@ type (
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ProjectID     string `path:"projectId" doc:"Project ID"`
 		types.Update[types.Project]
+	}
+
+	RunProjectJobInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		ProjectID     string `path:"projectId" doc:"Project ID"`
+		JobName       string `path:"jobName" doc:"Compose job name"`
 	}
 
 	BuildProjectInput struct {
@@ -109,7 +141,6 @@ type (
 		Step           string
 		StartMessage   string
 		WriterStep     string
-		FailureMessage string
 		SuccessMessage string
 	}
 
@@ -121,7 +152,6 @@ type (
 		Step            string
 		StartMessage    string
 		WriterStep      string
-		FailureMessage  string
 		SuccessComplete string
 		SuccessMessage  string
 		Queue           bool
@@ -185,7 +215,7 @@ func (h *ProjectHandler) ListProjects(ctx context.Context, input *ListProjectsIn
 	return &handlerutil.Page[types.Project]{
 		Body: types.Paginated[types.Project]{
 			Success:    true,
-			Data:       kit.Ternary(projects == nil, []types.Project{}, projects),
+			Data:       projects,
 			Pagination: handlerutil.PaginationResponse(paginationResp),
 		},
 	}, nil
@@ -238,7 +268,7 @@ func (h *ProjectHandler) ListProjectTags(ctx context.Context, _ *types.Environme
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list project tags: " + err.Error())
 	}
-	return &handlerutil.Out[[]types.ProjectTagOption]{Body: types.ApiResponse[[]types.ProjectTagOption]{Success: true, Data: kit.Ternary(options == nil, []types.ProjectTagOption{}, options)}}, nil
+	return &handlerutil.Out[[]types.ProjectTagOption]{Body: types.ApiResponse[[]types.ProjectTagOption]{Success: true, Data: options}}, nil
 }
 
 func (h *ProjectHandler) ListProjectReferences(ctx context.Context, _ *types.EnvironmentInput) (*handlerutil.Out[[]types.ProjectReference], error) {
@@ -340,7 +370,7 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 			opCtx := context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, writer)
 			if err := cfg.Action(opCtx, writer); err != nil {
 				activitylib.FlushWriter(writer)
-				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.FailureMessage, err)
+				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", err)
 				activitylib.WriteErrorLine(rawWriter, err)
 				return
 			}
@@ -368,7 +398,6 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			Step:           "Starting deployment",
 			StartMessage:   "Project deployment started",
 			WriterStep:     "Deploying project",
-			FailureMessage: "Project deployment failed",
 			SuccessMessage: "Project deployment completed",
 			Action: func(opCtx context.Context, _ io.Writer) error {
 				return h.projectService.DeployProject(opCtx, input.ProjectID, *user, input.Body)
@@ -379,7 +408,6 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			Step:           "Starting redeploy",
 			StartMessage:   "Project redeploy started",
 			WriterStep:     "Redeploying project",
-			FailureMessage: "Project redeploy failed",
 			SuccessMessage: "Project redeploy completed",
 			Action: func(opCtx context.Context, _ io.Writer) error {
 				return h.projectService.RedeployProject(opCtx, input.ProjectID, *user, input.Body)
@@ -390,7 +418,6 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			Step:           "Pulling project images",
 			StartMessage:   "Project image pull started",
 			WriterStep:     "Pulling project images",
-			FailureMessage: "Project image pull failed",
 			SuccessMessage: "Project image pull completed",
 			Action: func(opCtx context.Context, writer io.Writer) error {
 				return h.projectService.PullProjectImages(opCtx, input.ProjectID, writer, *user, nil)
@@ -416,7 +443,6 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 			Step:            "Stopping project",
 			StartMessage:    "Project stop requested",
 			WriterStep:      "Stopping project",
-			FailureMessage:  "Project stopped",
 			SuccessComplete: "Project stopped",
 			SuccessMessage:  "Project brought down successfully",
 			Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
@@ -434,7 +460,6 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 			Step:            "Restarting project",
 			StartMessage:    "Project restart requested",
 			WriterStep:      "Restarting project",
-			FailureMessage:  "Project restarted",
 			SuccessComplete: "Project restarted",
 			SuccessMessage:  "Project restarted successfully",
 			Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
@@ -452,7 +477,6 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 			Step:            "Updating project services",
 			StartMessage:    "Project services update requested",
 			WriterStep:      "Updating project services",
-			FailureMessage:  "Project services update failed",
 			SuccessComplete: "Project services updated",
 			SuccessMessage:  "Project services updated successfully",
 			Queue:           true,
@@ -526,7 +550,170 @@ func (h *ProjectHandler) CreateProject(ctx context.Context, input *CreateProject
 		}
 		return nil, huma.Error500InternalServerError("Failed to create project: " + err.Error())
 	}
+	return h.createProjectResponse(ctx, proj, activityID)
+}
 
+func (h *ProjectHandler) ImportProjectArchive(ctx context.Context, input *ImportProjectArchiveInput) (*handlerutil.Out[types.CreateProjectResponse], error) {
+	user, err := handlerutil.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if permErr := middleware.RequirePermissions(ctx, input.EnvironmentID, authz.ProjectImportConditions.Required("start", strconv.FormatBool(input.Body.Start))); permErr != nil {
+		return nil, permErr
+	}
+
+	var proj *Project
+	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	if input.Attached {
+		runtimeCtx = ctx
+	}
+	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+		EnvironmentID:  input.EnvironmentID,
+		Type:           types.ActivityTypeResourceAction,
+		ResourceType:   "project",
+		ResourceID:     input.Body.Name,
+		ResourceName:   input.Body.Name,
+		User:           user,
+		Step:           "Importing project",
+		Message:        "Importing project",
+		SuccessMessage: "Project imported successfully",
+		Metadata:       database.JSON{"action": "import_project"},
+	}, func(runtimeCtx context.Context) error {
+		projectID, importErr := h.bundles.Import(runtimeCtx, bundle.ImportOptions{
+			User:           *user,
+			Request:        input.Body,
+			RestoreVolumes: permissions.Allows(authz.PermVolumesCreate, input.EnvironmentID) && permissions.Allows(authz.PermVolumesUpload, input.EnvironmentID),
+		})
+		if importErr != nil {
+			return importErr
+		}
+		proj, importErr = h.projectService.GetProjectFromDatabaseByID(runtimeCtx, projectID)
+		return importErr
+	})
+	if err != nil {
+		if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
+			return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+		}
+		return nil, huma.Error500InternalServerError("Failed to import project: " + err.Error())
+	}
+	return h.createProjectResponse(ctx, proj, activityID)
+}
+
+func (h *ProjectHandler) RestoreProjectBackupAsNew(ctx context.Context, input *RestoreProjectBackupAsNewInput) (*handlerutil.Out[types.CreateProjectResponse], error) {
+	user, err := handlerutil.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	required := append([]string{authz.PermProjectsRead}, authz.ProjectImportConditions.Required("start", strconv.FormatBool(input.Body.Start))...)
+	if permErr := middleware.RequireResourcePermissions(ctx, input.EnvironmentID, authz.ResourceTypeProject, input.ProjectID, required); permErr != nil {
+		return nil, permErr
+	}
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+
+	var proj *Project
+	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+		EnvironmentID:  input.EnvironmentID,
+		Type:           types.ActivityTypeResourceAction,
+		ResourceType:   "project",
+		ResourceID:     input.Body.Name,
+		ResourceName:   input.Body.Name,
+		User:           user,
+		Step:           "Restoring project backup",
+		Message:        "Restoring project backup as a new project",
+		SuccessMessage: "Project restored from backup successfully",
+		Metadata:       database.JSON{"action": "restore_project_backup_as_new", "sourceProjectId": input.ProjectID, "backupId": input.BackupID},
+	}, func(runtimeCtx context.Context) error {
+		projectID, restoreErr := h.bundles.RestoreAsNew(runtimeCtx, bundle.RestoreAsNewOptions{
+			User:           *user,
+			ProjectID:      input.ProjectID,
+			BackupID:       input.BackupID,
+			Request:        input.Body,
+			RestoreVolumes: permissions.Allows(authz.PermVolumesCreate, input.EnvironmentID),
+		})
+		if restoreErr != nil {
+			return restoreErr
+		}
+		proj, restoreErr = h.projectService.GetProjectFromDatabaseByID(runtimeCtx, projectID)
+		return restoreErr
+	})
+	if err != nil {
+		if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
+			return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+		}
+		return nil, huma.Error500InternalServerError("Failed to restore project backup: " + err.Error())
+	}
+	return h.createProjectResponse(ctx, proj, activityID)
+}
+
+func (h *ProjectHandler) ExportProjectArchive(ctx context.Context, input *ExportProjectArchiveInput) (*handlerutil.Out[types.UploadSession], error) {
+	user, err := handlerutil.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	request := kit.FromPtr(input.Body)
+	required := slices.Concat(
+		authz.ProjectExportConditions.Required("volumes", strconv.FormatBool(len(request.Volumes) > 0)),
+		authz.ProjectExportConditions.Required("stopProject", strconv.FormatBool(request.StopProject)),
+	)
+	if permErr := middleware.RequireResourcePermissions(ctx, input.EnvironmentID, authz.ResourceTypeProject, input.ProjectID, required); permErr != nil {
+		return nil, permErr
+	}
+
+	var session *types.UploadSession
+	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	if input.Attached {
+		runtimeCtx = ctx
+	}
+	_, err = activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+		EnvironmentID:  input.EnvironmentID,
+		Type:           types.ActivityTypeResourceAction,
+		ResourceType:   "project",
+		ResourceID:     input.ProjectID,
+		ResourceName:   h.projectActivityName(runtimeCtx, input.ProjectID),
+		User:           user,
+		Step:           "Exporting project",
+		Message:        "Exporting project",
+		SuccessMessage: "Project exported successfully",
+		Metadata:       database.JSON{"action": "export_project", "volumes": request.Volumes, "stopProject": request.StopProject},
+	}, func(runtimeCtx context.Context) error {
+		var exportErr error
+		session, exportErr = h.bundles.Export(runtimeCtx, bundle.ExportOptions{
+			User:      *user,
+			ProjectID: input.ProjectID,
+			Request:   request,
+		})
+		return exportErr
+	})
+	if err != nil {
+		if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
+			return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+		}
+		return nil, huma.Error500InternalServerError("Failed to export project: " + err.Error())
+	}
+	return &handlerutil.Out[types.UploadSession]{
+		Body: types.ApiResponse[types.UploadSession]{
+			Success: true,
+			Data:    *session,
+		},
+	}, nil
+}
+
+func (h *ProjectHandler) GetProjectExportOptions(ctx context.Context, input *GetProjectInput) (*handlerutil.Out[types.ProjectExportOptions], error) {
+	options, err := h.bundles.Options(ctx, input.ProjectID)
+	if err != nil {
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
+	}
+	return &handlerutil.Out[types.ProjectExportOptions]{
+		Body: types.ApiResponse[types.ProjectExportOptions]{
+			Success: true,
+			Data:    options,
+		},
+	}, nil
+}
+
+func (h *ProjectHandler) createProjectResponse(ctx context.Context, proj *Project, activityID string) (*handlerutil.Out[types.CreateProjectResponse], error) {
 	projectTags, err := h.projectService.GetProjectTags(ctx, proj.ID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to load project tags: " + err.Error())
@@ -610,7 +797,6 @@ func (h *ProjectHandler) DestroyProject(ctx context.Context, input *DestroyProje
 		Step:            "Destroying project",
 		StartMessage:    "Project destroy requested",
 		WriterStep:      "Destroying project",
-		FailureMessage:  "Project destroyed",
 		SuccessComplete: "Project destroyed",
 		SuccessMessage:  "Project destroyed successfully",
 		Metadata: database.JSON{
@@ -619,7 +805,7 @@ func (h *ProjectHandler) DestroyProject(ctx context.Context, input *DestroyProje
 			"removeVolumes": kit.FromPtr(input.Body).RemoveVolumes,
 		},
 		Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
-			return h.projectService.DestroyProject(runtimeCtx, projectID, DestroyOptions{
+			return h.projectService.DestroyProject(runtimeCtx, projectID, types.ProjectDestroyOptions{
 				RemoveFiles:   mo.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
 				RemoveVolumes: kit.FromPtr(input.Body).RemoveVolumes,
 			}, user)
@@ -722,6 +908,10 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 				CreatedAt:             details.CreatedAt,
 				RuntimeServices:       details.RuntimeServices,
 				Services:              details.Services,
+				Jobs:                  details.Jobs,
+				ComposeName:           details.ComposeName,
+				Volumes:               details.Volumes,
+				Networks:              details.Networks,
 				URLs:                  details.URLs,
 				IncludeFiles:          details.IncludeFiles,
 				RunningCount:          details.RunningCount,
@@ -770,7 +960,7 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 	})
 	if actionErr := cfg.Action(context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
 		activitylib.FlushWriter(activityWriter)
-		activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.FailureMessage, actionErr)
+		activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", actionErr)
 		return nil, cfg.Error(actionErr)
 	}
 	activitylib.FlushWriter(activityWriter)
@@ -838,7 +1028,6 @@ func (h *ProjectHandler) BuildProjectImages(ctx context.Context, input *BuildPro
 		Step:           "Building project images",
 		StartMessage:   "Project image build started",
 		WriterStep:     "Building project images",
-		FailureMessage: "Project image build failed",
 		SuccessMessage: "Project image build completed",
 		Metadata:       database.JSON{"projectID": input.ProjectID, "services": options.Services},
 		Action: func(opCtx context.Context, writer io.Writer) error {
@@ -847,13 +1036,37 @@ func (h *ProjectHandler) BuildProjectImages(ctx context.Context, input *BuildPro
 	}), nil
 }
 
+func (h *ProjectHandler) RunProjectJob(ctx context.Context, input *RunProjectJobInput) (*huma.StreamResponse, error) {
+	user, err := handlerutil.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	//nolint:contextcheck // the stream body runs on humaCtx.Context(), not the handler ctx
+	return h.streamProjectOperation(input.EnvironmentID, input.ProjectID, user, projectStreamOperationConfig{
+		ActivityType:   types.ActivityTypeProjectJobRun,
+		Step:           "Running project job",
+		StartMessage:   "Project job run started",
+		WriterStep:     "Running job " + input.JobName,
+		SuccessMessage: "Project job run completed",
+		Metadata:       database.JSON{"projectID": input.ProjectID, "job": input.JobName},
+		Action: func(opCtx context.Context, _ io.Writer) error {
+			return h.projectService.RunProjectJob(opCtx, input.ProjectID, input.JobName, *user)
+		},
+	}), nil
+}
+
+func projectWorkspaceHTTPError(err error) error {
+	if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
+		return huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+	}
+	return huma.Error500InternalServerError("internal error")
+}
+
 func (h *ProjectHandler) GetProjectWorkspace(ctx context.Context, input *GetProjectWorkspaceInput) (*handlerutil.Out[types.Workspace], error) {
 	result, err := h.projectService.GetProjectWorkspace(ctx, input.ProjectID, input.Path)
 	if err != nil {
-		if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
-			return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
-		}
-		return nil, huma.Error500InternalServerError("internal error")
+		return nil, projectWorkspaceHTTPError(err)
 	}
 	return &handlerutil.Out[types.Workspace]{Body: types.ApiResponse[types.Workspace]{Success: true, Data: *result}}, nil
 }
@@ -861,10 +1074,7 @@ func (h *ProjectHandler) GetProjectWorkspace(ctx context.Context, input *GetProj
 func (h *ProjectHandler) GetProjectWorkspaceFile(ctx context.Context, input *GetProjectWorkspaceFileInput) (*handlerutil.Out[types.WorkspaceFileContent], error) {
 	result, err := h.projectService.GetProjectWorkspaceFile(ctx, input.ProjectID, input.RelativePath)
 	if err != nil {
-		if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
-			return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
-		}
-		return nil, huma.Error500InternalServerError("internal error")
+		return nil, projectWorkspaceHTTPError(err)
 	}
 	return &handlerutil.Out[types.WorkspaceFileContent]{Body: types.ApiResponse[types.WorkspaceFileContent]{Success: true, Data: *result}}, nil
 }
@@ -872,10 +1082,7 @@ func (h *ProjectHandler) GetProjectWorkspaceFile(ctx context.Context, input *Get
 func (h *ProjectHandler) DownloadProjectWorkspaceFile(ctx context.Context, input *GetProjectWorkspaceFileInput) (*huma.StreamResponse, error) {
 	reader, size, name, err := h.projectService.DownloadProjectWorkspaceFile(ctx, input.ProjectID, input.RelativePath)
 	if err != nil {
-		if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
-			return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
-		}
-		return nil, huma.Error500InternalServerError("internal error")
+		return nil, projectWorkspaceHTTPError(err)
 	}
 	return handlerutil.DownloadResponse(reader, size, name), nil
 }
@@ -905,10 +1112,7 @@ func (h *ProjectHandler) UpdateProjectWorkspace(ctx context.Context, input *Upda
 		return h.projectService.UpdateProjectWorkspace(runtimeCtx, input.ProjectID, manifest, uploads, *user)
 	})
 	if err != nil {
-		if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
-			return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
-		}
-		return nil, huma.Error500InternalServerError("internal error")
+		return nil, projectWorkspaceHTTPError(err)
 	}
 	return handlerutil.MessageOutput("Project workspace updated successfully", activityID), nil
 }

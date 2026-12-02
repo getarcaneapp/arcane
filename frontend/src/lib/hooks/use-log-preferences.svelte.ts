@@ -1,11 +1,29 @@
-import { PersistedState } from 'runed';
+import userStore from '#lib/stores/user-store.svelte.js';
+import type { LogPreferences } from '#lib/types/user.js';
+import { saveUserPreferences } from '#lib/utils/user-preferences.js';
+
+function currentLogPreferences(): LogPreferences {
+	return userStore.current?.preferences?.logPreferences ?? {};
+}
+
+function updateLogPreferences(patch: Partial<LogPreferences>) {
+	void saveUserPreferences({
+		logPreferences: {
+			...currentLogPreferences(),
+			...patch
+		}
+	});
+}
 
 export class UseLogPreferences {
-	selectedTail = new PersistedState('arcane_log_tail_lines', '100');
-	autoStart = new PersistedState('arcane_log_auto_start', 'false');
-	parsedJson = new PersistedState('arcane_log_json_parsing_v3', 'false');
-	streamLabels = new PersistedState('arcane_log_show_stream_labels', 'true');
-	timestamps = new PersistedState('arcane_log_show_timestamps', 'true');
+	selectedTail = {
+		get current() {
+			return currentLogPreferences().tailLines || '100';
+		},
+		set current(value: string) {
+			updateLogPreferences({ tailLines: value });
+		}
+	};
 
 	get tailLines() {
 		const selectedTail = this.selectedTail.current || '100';
@@ -14,34 +32,34 @@ export class UseLogPreferences {
 	}
 
 	get autoStartLogs() {
-		return this.autoStart.current === 'true';
+		return currentLogPreferences().autoStart ?? false;
 	}
 
 	set autoStartLogs(enabled: boolean) {
-		this.autoStart.current = String(enabled);
+		updateLogPreferences({ autoStart: enabled });
 	}
 
 	get showStreamLabels() {
-		return this.streamLabels.current === 'true';
+		return currentLogPreferences().showStreamLabels ?? true;
 	}
 
 	set showStreamLabels(enabled: boolean) {
-		this.streamLabels.current = String(enabled);
+		updateLogPreferences({ showStreamLabels: enabled });
 	}
 
 	get showTimestamps() {
-		return this.timestamps.current === 'true';
+		return currentLogPreferences().showTimestamps ?? true;
 	}
 
 	set showTimestamps(enabled: boolean) {
-		this.timestamps.current = String(enabled);
+		updateLogPreferences({ showTimestamps: enabled });
 	}
 
 	// The viewer may enable parsed mode for this session without persisting it.
-	showParsedJson = $derived(this.parsedJson.current === 'true');
+	showParsedJson = $derived(currentLogPreferences().parsedJson ?? false);
 
 	setParsedMode(enabled: boolean) {
-		this.parsedJson.current = String(enabled);
+		updateLogPreferences({ parsedJson: enabled });
 		this.showParsedJson = enabled;
 	}
 }

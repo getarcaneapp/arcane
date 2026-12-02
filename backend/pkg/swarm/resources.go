@@ -8,10 +8,12 @@ import (
 	"slices"
 	"strings"
 
-	composegotypes "github.com/compose-spec/compose-go/v2/types"
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	cerrdefs "github.com/containerd/errdefs"
-	"github.com/moby/moby/api/types/swarm"
-	dockerclient "github.com/moby/moby/client"
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobyClient "github.com/moby/moby/client"
+
+	kit "kit.getarcane.app"
 )
 
 type (
@@ -33,7 +35,7 @@ type (
 		Meta       resourceMeta
 		BaseName   string
 		Hash       string
-		Config     composegotypes.FileObjectConfig
+		Config     composeTypes.FileObjectConfig
 		Labels     map[string]string
 		Data       []byte
 		IsExternal bool
@@ -42,65 +44,40 @@ type (
 	fileResourceAdapter struct {
 		Inspect      func(context.Context, string) (resourceMeta, error)
 		Create       func(context.Context, managedFileResourceSpec) (resourceMeta, error)
-		List         func(context.Context, dockerclient.Filters) ([]staleManagedResource, error)
+		List         func(context.Context, mobyClient.Filters) ([]staleManagedResource, error)
 		Remove       func(context.Context, string) error
 		ResourceType string
 	}
 )
 
-func planNetworks(project *composegotypes.Project, ns namespace) map[string]string {
-	result := make(map[string]string, len(project.Networks))
-	for key, config := range project.Networks {
-		result[key] = ns.Resolve(key, config.Name)
+func planResourceNames[T any](resources map[string]T, ns namespace, nameOf func(T) string) map[string]string {
+	result := make(map[string]string, len(resources))
+	for key, config := range resources {
+		result[key] = ns.Resolve(key, nameOf(config))
 	}
 	return result
 }
 
-func planVolumes(project *composegotypes.Project, ns namespace) map[string]string {
-	result := make(map[string]string, len(project.Volumes))
-	for key, config := range project.Volumes {
-		result[key] = ns.Resolve(key, config.Name)
-	}
-	return result
-}
-
-func planConfigs(ctx context.Context, project *composegotypes.Project, ns namespace) (map[string]plannedFileResource, error) {
-	configs := make(map[string]composegotypes.FileObjectConfig, len(project.Configs))
-	for key, config := range project.Configs {
-		configs[key] = composegotypes.FileObjectConfig(config)
-	}
-	return planManagedFileResources(ctx, configs, ns, project.WorkingDir, project.Environment, "config")
-}
-
-func planSecrets(ctx context.Context, project *composegotypes.Project, ns namespace) (map[string]plannedFileResource, error) {
-	secrets := make(map[string]composegotypes.FileObjectConfig, len(project.Secrets))
-	for key, secret := range project.Secrets {
-		secrets[key] = composegotypes.FileObjectConfig(secret)
-	}
-	return planManagedFileResources(ctx, secrets, ns, project.WorkingDir, project.Environment, "secret")
-}
-
-func planManagedFileResources(
+func planManagedFileResources[T composeTypes.ConfigObjConfig | composeTypes.SecretConfig](
 	ctx context.Context,
-	resources map[string]composegotypes.FileObjectConfig,
+	resources map[string]T,
 	ns namespace,
 	workingDir string,
-	environment composegotypes.Mapping,
+	environment composeTypes.Mapping,
 	resourceType string,
 ) (map[string]plannedFileResource, error) {
 	result := make(map[string]plannedFileResource, len(resources))
 	for _, key := range slices.Sorted(maps.Keys(resources)) {
-		resource := resources[key]
+		resource := composeTypes.FileObjectConfig(resources[key])
 		baseName := ns.Resolve(key, resource.Name)
-		plan := plannedFileResource{
-			Meta:       resourceMeta{Name: baseName},
-			BaseName:   baseName,
-			Config:     resource,
-			Labels:     resource.Labels,
-			IsExternal: bool(resource.External),
-		}
 		if resource.External {
-			result[key] = plan
+			result[key] = plannedFileResource{
+				Meta:       resourceMeta{Name: baseName},
+				BaseName:   baseName,
+				Config:     resource,
+				Labels:     resource.Labels,
+				IsExternal: true,
+			}
 			continue
 		}
 		if resourceType == "config" && resource.Driver != "" {
@@ -115,16 +92,21 @@ func planManagedFileResources(
 			}
 			data = resolvedData
 		}
-		plan.Data = data
-		plan.Hash = hashManagedFileResource(resource, data)
-		plan.Meta.Name = managedResourceName(baseName, plan.Hash)
-		result[key] = plan
+		hash := hashManagedFileResource(resource, data)
+		result[key] = plannedFileResource{
+			Meta:     resourceMeta{Name: managedResourceName(baseName, hash)},
+			BaseName: baseName,
+			Hash:     hash,
+			Config:   resource,
+			Labels:   resource.Labels,
+			Data:     data,
+		}
 	}
 	return result, nil
 }
 
-func ensureSwarmNetworks(ctx context.Context, dockerClient *dockerclient.Client, project *composegotypes.Project, ns namespace, stackLabels map[string]string) (map[string]string, error) {
-	result := planNetworks(project, ns)
+func ensureSwarmNetworks(ctx context.Context, dockerClient *mobyClient.Client, project *composeTypes.Project, ns namespace, stackLabels map[string]string) (map[string]string, error) {
+	result := planResourceNames(project.Networks, ns, func(c composeTypes.NetworkConfig) string { return c.Name })
 	for _, key := range slices.Sorted(maps.Keys(project.Networks)) {
 		cfg := project.Networks[key]
 		networkName := result[key]
@@ -133,7 +115,7 @@ func ensureSwarmNetworks(ctx context.Context, dockerClient *dockerclient.Client,
 			if networkName == "bridge" || networkName == "host" || networkName == "none" {
 				continue
 			}
-			inspected, err := dockerClient.NetworkInspect(ctx, networkName, dockerclient.NetworkInspectOptions{Scope: "swarm"})
+			inspected, err := dockerClient.NetworkInspect(ctx, networkName, mobyClient.NetworkInspectOptions{Scope: "swarm"})
 			if err != nil {
 				return nil, invalidStackError(fmt.Errorf("external network %s is unavailable: %w", networkName, err))
 			}
@@ -143,7 +125,7 @@ func ensureSwarmNetworks(ctx context.Context, dockerClient *dockerclient.Client,
 			continue
 		}
 
-		_, err := dockerClient.NetworkInspect(ctx, networkName, dockerclient.NetworkInspectOptions{Scope: "swarm"})
+		_, err := dockerClient.NetworkInspect(ctx, networkName, mobyClient.NetworkInspectOptions{Scope: "swarm"})
 		if err == nil {
 			continue
 		}
@@ -154,7 +136,7 @@ func ensureSwarmNetworks(ctx context.Context, dockerClient *dockerclient.Client,
 		driver := cmp.Or(strings.TrimSpace(cfg.Driver), "overlay")
 
 		labels := mergeLabels(cfg.Labels, stackLabels)
-		createOpts := dockerclient.NetworkCreateOptions{
+		createOpts := mobyClient.NetworkCreateOptions{
 			Driver:     driver,
 			Scope:      "swarm",
 			EnableIPv4: cfg.EnableIPv4,
@@ -174,8 +156,8 @@ func ensureSwarmNetworks(ctx context.Context, dockerClient *dockerclient.Client,
 	return result, nil
 }
 
-func ensureSwarmVolumes(ctx context.Context, dockerClient *dockerclient.Client, project *composegotypes.Project, ns namespace, stackLabels map[string]string) error {
-	volumeNameByKey := planVolumes(project, ns)
+func ensureSwarmVolumes(ctx context.Context, dockerClient *mobyClient.Client, project *composeTypes.Project, ns namespace, stackLabels map[string]string) error {
+	volumeNameByKey := planResourceNames(project.Volumes, ns, func(c composeTypes.VolumeConfig) string { return c.Name })
 	for _, key := range slices.Sorted(maps.Keys(project.Volumes)) {
 		cfg := project.Volumes[key]
 		if cfg.External {
@@ -189,7 +171,7 @@ func ensureSwarmVolumes(ctx context.Context, dockerClient *dockerclient.Client, 
 
 		// If the volume already exists, leave it as-is to avoid disrupting
 		// running services that may be attached to it.
-		if _, err := dockerClient.VolumeInspect(ctx, name, dockerclient.VolumeInspectOptions{}); err == nil {
+		if _, err := dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{}); err == nil {
 			continue
 		} else if !cerrdefs.IsNotFound(err) {
 			return fmt.Errorf("failed to inspect volume %s: %w", name, err)
@@ -197,7 +179,7 @@ func ensureSwarmVolumes(ctx context.Context, dockerClient *dockerclient.Client, 
 
 		driver := cmp.Or(cfg.Driver, "local")
 		labels := mergeLabels(cfg.Labels, stackLabels)
-		if _, err := dockerClient.VolumeCreate(ctx, dockerclient.VolumeCreateOptions{
+		if _, err := dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{
 			Name:       name,
 			Driver:     driver,
 			DriverOpts: cfg.DriverOpts,
@@ -209,11 +191,11 @@ func ensureSwarmVolumes(ctx context.Context, dockerClient *dockerclient.Client, 
 	return nil
 }
 
-func configFileResourceAdapter(dockerClient *dockerclient.Client) fileResourceAdapter {
+func configFileResourceAdapter(dockerClient *mobyClient.Client) fileResourceAdapter {
 	return fileResourceAdapter{
 		ResourceType: "config",
 		Inspect: func(ctx context.Context, name string) (resourceMeta, error) {
-			configResult, err := dockerClient.ConfigInspect(ctx, name, dockerclient.ConfigInspectOptions{})
+			configResult, err := dockerClient.ConfigInspect(ctx, name, mobyClient.ConfigInspectOptions{})
 			if err != nil {
 				return resourceMeta{}, err
 			}
@@ -221,40 +203,39 @@ func configFileResourceAdapter(dockerClient *dockerclient.Client) fileResourceAd
 			return resourceMeta{ID: config.ID, Name: config.Spec.Name}, nil
 		},
 		Create: func(ctx context.Context, resource managedFileResourceSpec) (resourceMeta, error) {
-			spec := swarm.ConfigSpec{
-				Name: resource.Name, Labels: resource.Labels,
-				Data: resource.Data,
+			spec := mobySwarm.ConfigSpec{
+				Name:       resource.Name,
+				Labels:     resource.Labels,
+				Data:       resource.Data,
+				Templating: kit.Ternary(resource.TemplateDriver != "", &mobySwarm.Driver{Name: resource.TemplateDriver}, nil),
 			}
-			if resource.TemplateDriver != "" {
-				spec.Templating = &swarm.Driver{Name: resource.TemplateDriver}
-			}
-			response, err := dockerClient.ConfigCreate(ctx, dockerclient.ConfigCreateOptions{Spec: spec})
+			response, err := dockerClient.ConfigCreate(ctx, mobyClient.ConfigCreateOptions{Spec: spec})
 			if err != nil {
 				return resourceMeta{}, fmt.Errorf("failed to create config %s: %w", resource.Name, err)
 			}
 			return resourceMeta{ID: response.ID, Name: resource.Name}, nil
 		},
-		List: func(ctx context.Context, filters dockerclient.Filters) ([]staleManagedResource, error) {
-			configsResult, err := dockerClient.ConfigList(ctx, dockerclient.ConfigListOptions{Filters: filters})
+		List: func(ctx context.Context, filters mobyClient.Filters) ([]staleManagedResource, error) {
+			configsResult, err := dockerClient.ConfigList(ctx, mobyClient.ConfigListOptions{Filters: filters})
 			if err != nil {
 				return nil, fmt.Errorf("failed to list stack configs: %w", err)
 			}
-			return collectStaleManagedResources(configsResult.Items, func(cfg swarm.Config) staleManagedResource {
+			return collectStaleManagedResources(configsResult.Items, func(cfg mobySwarm.Config) staleManagedResource {
 				return staleManagedResource{ID: cfg.ID, Name: cfg.Spec.Name}
 			}), nil
 		},
 		Remove: func(ctx context.Context, id string) error {
-			_, err := dockerClient.ConfigRemove(ctx, id, dockerclient.ConfigRemoveOptions{})
+			_, err := dockerClient.ConfigRemove(ctx, id, mobyClient.ConfigRemoveOptions{})
 			return err
 		},
 	}
 }
 
-func secretFileResourceAdapter(dockerClient *dockerclient.Client) fileResourceAdapter {
+func secretFileResourceAdapter(dockerClient *mobyClient.Client) fileResourceAdapter {
 	return fileResourceAdapter{
 		ResourceType: "secret",
 		Inspect: func(ctx context.Context, name string) (resourceMeta, error) {
-			secretResult, err := dockerClient.SecretInspect(ctx, name, dockerclient.SecretInspectOptions{})
+			secretResult, err := dockerClient.SecretInspect(ctx, name, mobyClient.SecretInspectOptions{})
 			if err != nil {
 				return resourceMeta{}, err
 			}
@@ -262,33 +243,30 @@ func secretFileResourceAdapter(dockerClient *dockerclient.Client) fileResourceAd
 			return resourceMeta{ID: secret.ID, Name: secret.Spec.Name}, nil
 		},
 		Create: func(ctx context.Context, resource managedFileResourceSpec) (resourceMeta, error) {
-			spec := swarm.SecretSpec{
-				Name: resource.Name, Labels: resource.Labels,
-				Data: resource.Data,
+			spec := mobySwarm.SecretSpec{
+				Name:       resource.Name,
+				Labels:     resource.Labels,
+				Data:       resource.Data,
+				Driver:     kit.Ternary(resource.Driver != "", &mobySwarm.Driver{Name: resource.Driver, Options: resource.DriverOpts}, nil),
+				Templating: kit.Ternary(resource.TemplateDriver != "", &mobySwarm.Driver{Name: resource.TemplateDriver}, nil),
 			}
-			if resource.Driver != "" {
-				spec.Driver = &swarm.Driver{Name: resource.Driver, Options: resource.DriverOpts}
-			}
-			if resource.TemplateDriver != "" {
-				spec.Templating = &swarm.Driver{Name: resource.TemplateDriver}
-			}
-			response, err := dockerClient.SecretCreate(ctx, dockerclient.SecretCreateOptions{Spec: spec})
+			response, err := dockerClient.SecretCreate(ctx, mobyClient.SecretCreateOptions{Spec: spec})
 			if err != nil {
 				return resourceMeta{}, fmt.Errorf("failed to create secret %s: %w", resource.Name, err)
 			}
 			return resourceMeta{ID: response.ID, Name: resource.Name}, nil
 		},
-		List: func(ctx context.Context, filters dockerclient.Filters) ([]staleManagedResource, error) {
-			secretsResult, err := dockerClient.SecretList(ctx, dockerclient.SecretListOptions{Filters: filters})
+		List: func(ctx context.Context, filters mobyClient.Filters) ([]staleManagedResource, error) {
+			secretsResult, err := dockerClient.SecretList(ctx, mobyClient.SecretListOptions{Filters: filters})
 			if err != nil {
 				return nil, fmt.Errorf("failed to list stack secrets: %w", err)
 			}
-			return collectStaleManagedResources(secretsResult.Items, func(secret swarm.Secret) staleManagedResource {
+			return collectStaleManagedResources(secretsResult.Items, func(secret mobySwarm.Secret) staleManagedResource {
 				return staleManagedResource{ID: secret.ID, Name: secret.Spec.Name}
 			}), nil
 		},
 		Remove: func(ctx context.Context, id string) error {
-			_, err := dockerClient.SecretRemove(ctx, id, dockerclient.SecretRemoveOptions{})
+			_, err := dockerClient.SecretRemove(ctx, id, mobyClient.SecretRemoveOptions{})
 			return err
 		},
 	}

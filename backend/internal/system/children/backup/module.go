@@ -5,7 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/system/children/backup/children/volumes"
@@ -75,6 +75,20 @@ func RegisterRoutes(api huma.API, h *Handler) {
 	middleware.RegisterWithPermission(
 		api,
 		huma.Operation{
+			OperationID: "list-system-backup-options",
+			Method:      http.MethodGet,
+			Path:        "/backups/options",
+			Summary:     "List environments available to system backups",
+			Tags: []string{
+				"System Backups",
+			},
+		},
+		authz.PermSystemBackupsRead,
+		h.ListOptions,
+	)
+	middleware.RegisterWithPermission(
+		api,
+		huma.Operation{
 			OperationID: "update-system-backup-policies",
 			Method:      http.MethodPut,
 			Path:        "/backups/policies",
@@ -138,7 +152,7 @@ func RegisterRoutes(api huma.API, h *Handler) {
 			OperationID: "discover-system-backups",
 			Method:      http.MethodPost,
 			Path:        "/backups/discover",
-			Summary:     "Discover Arcane system backups in S3",
+			Summary:     "Discover Arcane system backups in local storage or S3",
 			Tags: []string{
 				"System Backups",
 			},

@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { createQueries, createQuery, keepPreviousData, type CreateQueryResult } from '@tanstack/svelte-query';
-	import { PersistedState } from 'runed';
-	import { onDestroy, untrack } from 'svelte';
+	import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	import { type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -15,37 +15,36 @@
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { AddIcon, AlertIcon, InspectIcon, LayoutGridIcon, LayoutListIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { apiKeyListQuery } from '#lib/query/api-keys.js';
 	import { containerListQuery } from '#lib/query/containers.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
-	import { apiKeyService } from '#lib/services/api-key-service.js';
-	import type { APIRequestConfig } from '#lib/services/api-service.js';
-	import { containerService } from '#lib/services/container-service.js';
-	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
-	import { eventService } from '#lib/services/event-service.js';
-	import { imageService } from '#lib/services/image-service.js';
-	import { jobScheduleService } from '#lib/services/job-schedule-service.js';
-	import { podmanService } from '#lib/services/podman-service.js';
-	import { projectService } from '#lib/services/project-service.js';
-	import { settingsService } from '#lib/services/settings-service.js';
+	import {
+		dashboardContainerCountsQuery,
+		dashboardDiskUsageQuery,
+		dashboardImageCountsQuery,
+		dashboardJobsQuery,
+		dashboardPodmanStatusQuery,
+		dashboardProjectCountsQuery,
+		dashboardRecentEventsQuery,
+		dashboardRiskQuery,
+		dashboardVersionsQuery,
+		dashboardVulnerabilitySummaryQuery,
+		EMPTY_CONTAINER_COUNTS,
+		EMPTY_IMAGE_COUNTS
+	} from '#lib/query/dashboard.js';
+	import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 	import { systemService } from '#lib/services/system-service.js';
-	import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, isLocalDockerDisabled, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { ContainerStatusCounts } from '#lib/types/container.js';
 	import type { Environment } from '#lib/types/environment.js';
-	import type { ImageUsageCounts } from '#lib/types/image.js';
-	import type { PodmanStatus } from '#lib/types/podman.js';
-	import type { ProjectStatusCounts } from '#lib/types/project.js';
 	import type { Settings } from '#lib/types/settings.js';
 	import type { PruneAllRequest } from '#lib/types/system.js';
 	import type { DashboardEnvironmentCardState, DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
 	import type { PruneType } from '#lib/types/ui/system.js';
 	import type { BuiltinDashboardWidgetType } from '#lib/types/ui/user.js';
 	import type { VersionInfo } from '#lib/types/version.js';
-	import type { EnvironmentVulnerabilitySummary } from '#lib/types/vulnerability.js';
 	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
@@ -55,21 +54,17 @@
 		DASHBOARD_WIDGET_TYPES,
 		type DashboardWidget,
 		defaultDashboardLayout,
+		type EnvironmentsLayoutOptions,
 		MAX_DASHBOARD_WIDGETS,
 		resolveDashboardLayout,
+		resolveEnvironmentsBoardView,
 		showWidget
 	} from '#lib/utils/dashboard-layout.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
-	import {
-		limitEnvironments,
-		readableEnvironments,
-		sumAcrossEnvironments,
-		type EnvironmentFailure
-	} from '#lib/utils/environments.js';
-	import { parseInstant, withOccurrenceKeys } from '#lib/utils/formatting.js';
+	import { readableEnvironments, readEachEnvironment, type EnvironmentFailure } from '#lib/utils/environments.js';
+	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
-	import { fetchRiskOverview } from '#lib/utils/vulnerability.js';
+	import { saveUserPreferences, userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import { canLoadLiveStats, DashboardLiveStats } from '../live-stats.svelte';
 	import {
@@ -117,37 +112,12 @@
 		updateAvailable: true
 	};
 
-	const EMPTY_CONTAINER_COUNTS: ContainerStatusCounts = {
-		runningContainers: 0,
-		stoppedContainers: 0,
-		totalContainers: 0,
-		unhealthyContainers: 0,
-		updatesAvailable: 0
-	};
-	const EMPTY_IMAGE_COUNTS: ImageUsageCounts = {
-		imagesInuse: 0,
-		imagesUnused: 0,
-		totalImages: 0,
-		totalImageSize: 0
-	};
-	const ALL_API_KEYS = { pagination: { page: 1, limit: -1 } };
-	const DASHBOARD_REQUEST_CONFIG: APIRequestConfig = { suppressAccessDeniedToast: true };
-	const CONTAINER_FAILURE_EVENTS_REQUEST = {
-		pagination: { page: 1, limit: 50 },
-		sort: { column: 'timestamp', direction: 'desc' as const },
-		filters: { type: ['container.oom', 'container.die'] }
-	};
-	const CONTAINER_START_EVENTS_REQUEST = {
-		pagination: { page: 1, limit: 50 },
-		sort: { column: 'timestamp', direction: 'desc' as const },
-		filters: { type: ['container.start', 'container.restart'] }
-	};
+	const EXPIRING_API_KEYS = { pagination: { page: 1, limit: -1 }, filters: { expiresWithinDays: 14 } };
 	const TOP_MEMORY_REQUEST = {
 		pagination: { page: 1, limit: 5 },
 		sort: { column: 'memoryUsage', direction: 'desc' as const }
 	};
 	const ATTENTION_WIDGETS: BuiltinDashboardWidgetType[] = ['attention', 'attentionCount', 'environments'];
-	const API_KEY_EXPIRY_WINDOW_HOURS = 14 * 24;
 	const PRUNE_SETTING_GROUPS: (keyof Settings)[][] = [
 		['pruneContainerMode', 'pruneContainerUntil'],
 		['pruneImageMode', 'pruneImageUntil'],
@@ -162,6 +132,7 @@
 	let pruneDefaults = $state<Partial<Settings> | null>(null);
 	let pruneDefaultsLoadingId = $state<string | null>(null);
 	let pruningEnvironmentId = $state<string | null>(null);
+	let pruneRunning = $state(false);
 	const liveStats = new DashboardLiveStats();
 	const upgradeDialogOpenById = $state<Record<string, boolean>>({});
 	const upgradeDialogUpgradingById = $state<Record<string, boolean>>({});
@@ -171,7 +142,7 @@
 			return [];
 		}
 
-		return environmentStore.available.filter((environment) => environment.enabled);
+		return environmentStore.available.filter((environment) => environment.enabled && !isLocalDockerDisabled(environment));
 	});
 
 	function canPruneInEnvironment(envId: string): boolean {
@@ -189,9 +160,20 @@
 	const loadableEnvironmentCards = $derived(environmentCards.filter(({ environment }) => shouldLoadEnvironment(environment)));
 	const loadableEnvironmentIds = $derived(new Set(loadableEnvironmentCards.map(({ environment }) => environment.id)));
 
+	const isMobile = new IsMobile();
+	const hasTwoCardColumns = new MediaQuery('(width >= 80rem)');
+	const boardViewPref = userPreferenceState('dashboardEnvironmentsView', 'table');
+	const boardView = $derived(resolveEnvironmentsBoardView(boardViewPref.current, environmentCards.length, isMobile.current));
+	const environmentsLayout = $derived<EnvironmentsLayoutOptions>({
+		view: boardView,
+		cardColumns: hasTwoCardColumns.current ? 2 : 1
+	});
+
 	let editingLayout = $state(false);
 	let draftLayout = $state.raw<DashboardWidget[]>([]);
-	const savedLayout = $derived(resolveDashboardLayout(userStore.current?.preferences?.dashboardLayout, environmentCards.length));
+	const savedLayout = $derived(
+		resolveDashboardLayout(userStore.current?.preferences?.dashboardLayout, environmentCards.length, environmentsLayout)
+	);
 	const layout = $derived(editingLayout ? draftLayout : savedLayout);
 	const hiddenWidgets = $derived(layout.filter((widget) => widget.hidden && !DASHBOARD_WIDGET_TYPES[widget.type].multi));
 	const widgetLimitReached = $derived(draftLayout.length >= MAX_DASHBOARD_WIDGETS);
@@ -207,10 +189,6 @@
 		return readableEnvironments(permission).filter((environment) => loadableEnvironmentIds.has(environment.id));
 	}
 
-	function dashboardQueryKey(domain: string, name: string, environments: EnvironmentRef[]) {
-		return [domain, environments.map((environment) => environment.id).join(','), 'dashboard', name];
-	}
-
 	function byEnvironmentId<C>(result: { byEnvironment: { environment: EnvironmentRef; data: C }[] } | undefined): Map<string, C> {
 		return new Map((result?.byEnvironment ?? []).map(({ environment, data }) => [environment.id, data]));
 	}
@@ -219,116 +197,39 @@
 		return value?.currentVersion !== undefined;
 	}
 
-	function combineByEnvironment<C>(
-		{ included, excluded }: { included: EnvironmentRef[]; excluded: EnvironmentRef[] },
-		results: CreateQueryResult<C>[]
-	) {
-		const settled = included.flatMap((environment, index) => {
-			const result = results[index];
-			return result ? [{ environment, result }] : [];
-		});
-		return {
-			data: {
-				byEnvironment: settled.flatMap(({ environment, result }) =>
-					result.data === undefined ? [] : [{ environment, data: result.data }]
-				),
-				failedEnvironments: settled.flatMap(({ environment, result }): EnvironmentFailure[] =>
-					result.error ? [{ environment, message: extractApiErrorMessage(result.error) }] : []
-				),
-				excludedEnvironments: excluded
-			},
-			error: null,
-			isPending: results.length > 0 && results.every((result) => result.isPending),
-			isError: results.length > 0 && results.every((result) => result.isError),
-			refetch: () => Promise.all(results.map((result) => result.refetch()))
-		};
-	}
+	const containersQuery = createQuery(() => ({
+		...dashboardContainerCountsQuery(loadableEnvironments('containers:list')),
+		placeholderData: keepPreviousData
+	}));
 
-	const containersQuery = createQuery(() => {
-		const environments = loadableEnvironments('containers:list');
-		return {
-			queryKey: dashboardQueryKey('containers', 'status-counts', environments),
-			queryFn: () =>
-				sumAcrossEnvironments(
-					environments,
-					(scope, config) => containerService.getContainerStatusCountsForEnvironment(scope, config),
-					EMPTY_CONTAINER_COUNTS
-				),
-			placeholderData: keepPreviousData
-		};
-	});
+	const projectsQuery = createQuery(() => ({
+		...dashboardProjectCountsQuery(loadableEnvironments('projects:list')),
+		placeholderData: keepPreviousData
+	}));
 
-	const projectsQuery = createQuery(() => {
-		const environments = loadableEnvironments('projects:list');
-		return {
-			queryKey: dashboardQueryKey('projects', 'status-counts', environments),
-			queryFn: () =>
-				sumAcrossEnvironments<Pick<ProjectStatusCounts, 'updatesAvailable'>>(
-					environments,
-					(scope, config) => projectService.getProjectStatusCountsForEnvironment(scope, config),
-					{ updatesAvailable: 0 }
-				),
-			placeholderData: keepPreviousData
-		};
-	});
+	const imagesQuery = createQuery(() => ({
+		...dashboardImageCountsQuery(loadableEnvironments('images:list')),
+		placeholderData: keepPreviousData
+	}));
 
-	const imagesQuery = createQuery(() => {
-		const environments = loadableEnvironments('images:list');
-		return {
-			queryKey: dashboardQueryKey('images', 'usage-counts', environments),
-			queryFn: () =>
-				sumAcrossEnvironments(
-					environments,
-					(scope, config) => imageService.getImageUsageCountsForEnvironment(scope, config),
-					EMPTY_IMAGE_COUNTS
-				),
-			placeholderData: keepPreviousData
-		};
-	});
+	const vulnerabilitiesQuery = createQuery(() => ({
+		...dashboardVulnerabilitySummaryQuery(
+			loadableEnvironments('vulnerabilities:list').filter((environment) =>
+				featureStore.isEnabled('vulnerabilityManagement', environment.id)
+			)
+		),
+		placeholderData: keepPreviousData
+	}));
 
-	const vulnerabilitiesQuery = createQuery(() => {
-		const environments = loadableEnvironments('vulnerabilities:list').filter((environment) =>
-			featureStore.isEnabled('vulnerabilityManagement', environment.id)
-		);
-		return {
-			queryKey: dashboardQueryKey('vulnerabilities', 'summary', environments),
-			queryFn: () =>
-				sumAcrossEnvironments<Pick<EnvironmentVulnerabilitySummary, 'actionableCount'>>(
-					environments,
-					(scope, config) => vulnerabilityService.getEnvironmentSummary(scope, config),
-					{ actionableCount: 0 }
-				),
-			placeholderData: keepPreviousData
-		};
-	});
+	const podmanQuery = createQuery(() => ({
+		...dashboardPodmanStatusQuery(loadableEnvironments('podman:read')),
+		placeholderData: keepPreviousData
+	}));
 
-	const podmanQuery = createQuery(() => {
-		const environments = loadableEnvironments('podman:read');
-		return {
-			queryKey: dashboardQueryKey('podman', 'status', environments),
-			queryFn: () =>
-				sumAcrossEnvironments<Pick<PodmanStatus, 'detected' | 'podCount'>>(
-					environments,
-					(scope, config) => podmanService.getStatus(scope, config),
-					{ detected: false, podCount: 0 }
-				),
-			placeholderData: keepPreviousData
-		};
-	});
-
-	const versionsQuery = createQuery(() => {
-		const environments = loadableEnvironments('environments:read');
-		return {
-			queryKey: dashboardQueryKey('environments', 'versions', environments),
-			queryFn: () =>
-				sumAcrossEnvironments<Partial<VersionInfo>>(
-					environments,
-					(scope, config) => environmentManagementService.getVersion(scope, config),
-					{}
-				),
-			placeholderData: keepPreviousData
-		};
-	});
+	const versionsQuery = createQuery(() => ({
+		...dashboardVersionsQuery(loadableEnvironments('environments:read')),
+		placeholderData: keepPreviousData
+	}));
 
 	const riskEnvironments = $derived(
 		loadableEnvironments('vulnerabilities:list').filter((environment) =>
@@ -336,80 +237,45 @@
 		)
 	);
 
-	const riskQuery = createQuery(() => {
-		const environments = riskEnvironments;
+	const riskQuery = createQuery(() => ({
+		...dashboardRiskQuery(riskEnvironments),
+		enabled: riskEnvironments.length > 0 && anyWidgetVisible(['risk', ...ATTENTION_WIDGETS]),
+		placeholderData: keepPreviousData
+	}));
+
+	const eventsQuery = createQuery(() => ({
+		...dashboardRecentEventsQuery(userStore.hasPermission('events:list') ? loadableEnvironments('events:list') : []),
+		enabled: anyWidgetVisible(ATTENTION_WIDGETS),
+		placeholderData: keepPreviousData
+	}));
+
+	const jobsQuery = createQuery(() => ({
+		...dashboardJobsQuery(loadableEnvironments('jobs:list')),
+		enabled: anyWidgetVisible(['jobs', ...ATTENTION_WIDGETS]),
+		placeholderData: keepPreviousData
+	}));
+
+	const diskUsageQuery = createQuery(() => ({
+		...dashboardDiskUsageQuery(loadableEnvironments('system:read')),
+		enabled: anyWidgetVisible(['reclaimable', 'reclaimableTotal', 'environments']),
+		placeholderData: keepPreviousData
+	}));
+
+	const topMemoryQuery = createQuery(() => {
+		const environments = loadableEnvironments('containers:read');
 		return {
-			queryKey: dashboardQueryKey('vulnerabilities', 'risk', environments),
-			queryFn: () => fetchRiskOverview(environments),
-			enabled: environments.length > 0 && anyWidgetVisible(['risk', ...ATTENTION_WIDGETS]),
+			...containerListQuery(environments.map((environment) => environment.id).join(','), environments, TOP_MEMORY_REQUEST),
+			enabled: anyWidgetVisible(['memory']),
 			placeholderData: keepPreviousData
 		};
 	});
 
-	const eventsQuery = createQueries(() => {
-		const environments = limitEnvironments(userStore.hasPermission('events:list') ? loadableEnvironments('events:list') : []);
-		const enabled = anyWidgetVisible(ATTENTION_WIDGETS);
-		return {
-			queries: environments.included.map((environment) => ({
-				queryKey: [...queryKeys.events.environmentList(environment.id, CONTAINER_FAILURE_EVENTS_REQUEST), 'starts'],
-				queryFn: async () => {
-					const [failures, starts] = await Promise.all([
-						eventService.getEnvironmentEvents(environment.id, CONTAINER_FAILURE_EVENTS_REQUEST, DASHBOARD_REQUEST_CONFIG),
-						eventService.getEnvironmentEvents(environment.id, CONTAINER_START_EVENTS_REQUEST, DASHBOARD_REQUEST_CONFIG)
-					]);
-					return { ...failures, data: [...failures.data, ...starts.data] };
-				},
-				enabled
-			})),
-			combine: (results) => combineByEnvironment(environments, results)
-		};
-	});
-
-	const jobsQuery = createQueries(() => {
-		const environments = limitEnvironments(loadableEnvironments('jobs:list'));
-		const enabled = anyWidgetVisible(['jobs', ...ATTENTION_WIDGETS]);
-		return {
-			queries: environments.included.map((environment) => ({
-				queryKey: queryKeys.jobs.list(environment.id),
-				queryFn: () => jobScheduleService.listJobs(environment.id, DASHBOARD_REQUEST_CONFIG),
-				enabled
-			})),
-			combine: (results) => combineByEnvironment(environments, results)
-		};
-	});
-
-	const diskUsageQuery = createQueries(() => {
-		const environments = limitEnvironments(loadableEnvironments('system:read'));
-		const enabled = anyWidgetVisible(['reclaimable', 'reclaimableTotal', 'environments']);
-		return {
-			queries: environments.included.map((environment) => ({
-				queryKey: queryKeys.system.diskUsage(environment.id),
-				queryFn: () => systemService.getDiskUsage(environment.id, DASHBOARD_REQUEST_CONFIG),
-				enabled
-			})),
-			combine: (results) => combineByEnvironment(environments, results)
-		};
-	});
-
-	const topMemoryQuery = createQueries(() => {
-		const environments = limitEnvironments(loadableEnvironments('containers:read'));
-		const enabled = anyWidgetVisible(['memory']);
-		return {
-			queries: environments.included.map((environment) => ({
-				...containerListQuery(environment.id, [environment], TOP_MEMORY_REQUEST),
-				enabled
-			})),
-			combine: (results) => combineByEnvironment(environments, results)
-		};
-	});
-
 	const apiKeysQuery = createQuery(() => ({
-		queryKey: queryKeys.apiKeys.list(ALL_API_KEYS),
-		queryFn: () => apiKeyService.getApiKeys(ALL_API_KEYS),
+		...apiKeyListQuery(EXPIRING_API_KEYS),
 		enabled: userStore.hasPermission('apikeys:list')
 	}));
 
-	const environmentQueries = [
+	const summaryQueries = [
 		containersQuery,
 		projectsQuery,
 		imagesQuery,
@@ -419,9 +285,9 @@
 		riskQuery,
 		eventsQuery,
 		jobsQuery,
-		diskUsageQuery,
 		topMemoryQuery
 	];
+	const environmentQueries = [...summaryQueries, diskUsageQuery];
 
 	const containersByEnvironment = $derived(byEnvironmentId(containersQuery.data));
 	const projectsByEnvironment = $derived(byEnvironmentId(projectsQuery.data));
@@ -433,7 +299,7 @@
 	const diskUsageByEnvironment = $derived(byEnvironmentId(diskUsageQuery.data));
 
 	const failedEnvironments = $derived.by((): EnvironmentFailure[] => {
-		const failures = environmentQueries.flatMap((query) => query.data?.failedEnvironments ?? []);
+		const failures = summaryQueries.flatMap((query) => query.data?.failedEnvironments ?? []);
 		return failures.filter(
 			(failure, index) => failures.findIndex((other) => other.environment.id === failure.environment.id) === index
 		);
@@ -442,7 +308,7 @@
 		new Map(
 			Array.from(
 				Map.groupBy(
-					environmentQueries.flatMap((query) => query.data?.failedEnvironments ?? []),
+					summaryQueries.flatMap((query) => query.data?.failedEnvironments ?? []),
 					(failure) => failure.environment.id
 				),
 				([environmentId, failures]): [string, string[]] => [environmentId, failures.map((failure) => failure.message)]
@@ -450,19 +316,13 @@
 		)
 	);
 	const queryErrors = $derived(
-		[...environmentQueries, apiKeysQuery].flatMap((query) => (query.error ? [extractApiErrorMessage(query.error)] : []))
+		[...summaryQueries, apiKeysQuery].flatMap((query) => (query.error ? [extractApiErrorMessage(query.error)] : []))
 	);
 	const excludedEnvironmentCount = $derived(
 		Math.max(0, ...environmentQueries.map((query) => query.data?.excludedEnvironments?.length ?? 0))
 	);
 
-	const expiringApiKeys = $derived.by(() => {
-		const cutoff = Temporal.Now.instant().add({ hours: API_KEY_EXPIRY_WINDOW_HOURS });
-		return (apiKeysQuery.data?.data ?? []).filter((apiKey) => {
-			const expiresAt = parseInstant(apiKey.expiresAt);
-			return expiresAt !== null && Temporal.Instant.compare(expiresAt, cutoff) <= 0;
-		});
-	});
+	const expiringApiKeys = $derived(apiKeysQuery.data?.data ?? []);
 
 	function buildEnvironmentOverview(environment: Environment): DashboardEnvironmentOverview {
 		const containers = containersByEnvironment.get(environment.id) ?? EMPTY_CONTAINER_COUNTS;
@@ -499,9 +359,7 @@
 
 		untrack(() => {
 			liveStats.sync(liveEnvironments);
-			for (const environment of environmentsToLoad) {
-				void featureStore.load(environment.id);
-			}
+			void featureStore.load(environmentsToLoad.map((environment) => environment.id));
 		});
 	});
 
@@ -561,16 +419,8 @@
 		return buttons;
 	}
 
-	const isMobile = new IsMobile();
-	const boardViewPref = new PersistedState<'auto' | 'cards' | 'table'>('dashboard-environments-view', 'table');
-	const boardView = $derived.by((): 'cards' | 'table' => {
-		if (isMobile.current) return 'cards';
-		if (boardViewPref.current !== 'auto') return boardViewPref.current;
-		return environmentCards.length > 6 ? 'table' : 'cards';
-	});
-
 	const environmentJobs = $derived(
-		jobsQuery.data.byEnvironment.flatMap(({ environment, data }): EnvironmentJob[] =>
+		(jobsQuery.data?.byEnvironment ?? []).flatMap(({ environment, data }): EnvironmentJob[] =>
 			data.jobs.flatMap((job) => [job, ...(job.children ?? [])]).map((job) => ({ environmentId: environment.id, job }))
 		)
 	);
@@ -589,8 +439,8 @@
 			environments: environmentCards.map(({ environment }) => environment),
 			containers: containersByEnvironment,
 			images: imagesByEnvironment,
-			events: eventsQuery.data.byEnvironment.flatMap(({ environment, data }) =>
-				data.data.map((event) => ({ environmentId: environment.id, event }))
+			events: (eventsQuery.data?.events ?? []).flatMap((event) =>
+				event.environmentId ? [{ environmentId: event.environmentId, event }] : []
 			),
 			findings: riskQuery.data?.riskiestFindings ?? [],
 			disk: liveStats.diskPressureByEnvironment,
@@ -638,6 +488,7 @@
 					podCount: loadedItem.podCount ?? null,
 					updates: loadedItem.updates,
 					reclaimable: diskUsageEntry ? totalReclaimableBytes(diskUsageEntry) : null,
+					reclaimableLoading: loadableEnvironmentIds.has(environment.id) && (diskUsageQuery.isFetching || pruneRunning),
 					risk: risk ? { score: risk.riskScore, band: risk.riskBand, status: risk.scoreStatus } : null,
 					versionText: vInfo ? vInfo.displayVersion || vInfo.currentTag || vInfo.currentVersion || 'unknown' : null,
 					updateAvailable: !!vInfo?.updateAvailable,
@@ -661,7 +512,8 @@
 	const offlineEnvironments = $derived(
 		environmentCards.filter(({ environment }) => !isEnvironmentOnline(environment)).map(({ environment }) => environment)
 	);
-	const diskUsage = $derived(diskUsageQuery.data.byEnvironment);
+	const diskUsage = $derived(diskUsageQuery.data?.byEnvironment ?? []);
+	const diskUsageFailures = $derived(diskUsageQuery.data?.failedEnvironments ?? []);
 
 	function handleAttentionAction(item: AttentionItem) {
 		if (item.target.kind === 'upgrade') {
@@ -681,10 +533,10 @@
 		}
 
 		const [onlyEnvironment] = prunableEnvironments;
-		const environmentId =
-			requestedId === 'all' && prunableEnvironments.length === 1 && onlyEnvironment
-				? onlyEnvironment.environment.id
-				: requestedId;
+		let environmentId = requestedId;
+		if (requestedId === 'all' && prunableEnvironments.length === 1 && onlyEnvironment) {
+			environmentId = onlyEnvironment.environment.id;
+		}
 		const targetIds = prunableEnvironments
 			.map((item) => item.environment.id)
 			.filter((id) => environmentId === 'all' || id === environmentId);
@@ -695,11 +547,17 @@
 		pruneTargetId = environmentId;
 		pruneDefaultsLoadingId = environmentId;
 		try {
-			const operationResult = await tryCatch(Promise.all(targetIds.map((id) => settingsService.getSettingsForEnvironment(id))));
-			if (operationResult.error !== null) {
+			const settings = await tryCatch(
+				readEachEnvironment(
+					prunableEnvironments.map((item) => item.environment).filter((env) => targetIds.includes(env.id)),
+					(scope, config) => settingsService.getSettingsForEnvironment(scope, config),
+					emptySettings
+				)
+			);
+			if (settings.error !== null || settings.data.failedEnvironments.length > 0) {
 				pruneDefaults = null;
 			} else {
-				const [first, ...rest] = operationResult.data.map((settings) => settings.values);
+				const [first, ...rest] = settings.data.byEnvironment.map(({ data }) => data.values);
 				pruneDefaults = Object.fromEntries(
 					PRUNE_SETTING_GROUPS.filter((group) =>
 						group.every((key) => rest.every((values) => values[key] === first?.[key]))
@@ -714,6 +572,22 @@
 			isPruneDialogOpen = true;
 		}
 	}
+
+	onMount(() => {
+		let finishedPrunes: Set<string> | undefined;
+		return activityStore.subscribeActivities((activities) => {
+			const prunes = activities.filter(
+				(activity) =>
+					activity.type === 'system_prune' && shownEnvironmentIds.has(activity.sourceEnvironmentId || activity.environmentId)
+			);
+			const finished = new Set(
+				prunes.filter((activity) => activity.status !== 'queued' && activity.status !== 'running').map((activity) => activity.id)
+			);
+			pruneRunning = finished.size < prunes.length;
+			if (finishedPrunes && [...finished].some((id) => !finishedPrunes?.has(id))) void diskUsageQuery.refetch();
+			finishedPrunes = finished;
+		});
+	});
 
 	function closePruneDialog() {
 		if (pruningEnvironmentId) {
@@ -742,10 +616,10 @@
 		};
 		const typesString = selectedTypes.map((type) => typeLabels[type]).join(', ');
 
-		const successMessage =
-			selectedTypes.length === 1
-				? m.dashboard_prune_success_one({ types: typesString })
-				: m.dashboard_prune_success_many({ types: typesString });
+		let successMessage = m.dashboard_prune_success_many({ types: typesString });
+		if (selectedTypes.length === 1) {
+			successMessage = m.dashboard_prune_success_one({ types: typesString });
+		}
 
 		pruningEnvironmentId = targetId;
 
@@ -765,28 +639,32 @@
 						...activityToastOptions(extractActivityId(data)),
 						description: target.environment.name
 					});
-					void diskUsageQuery.refetch();
 				}
 			});
 			return;
 		}
 
-		const results = await Promise.all(
-			targets.map((target) => tryCatch(systemService.pruneAllForEnvironment(target.environment.id, pruneRequest)))
+		const result = await tryCatch(
+			readEachEnvironment(
+				targets.map((target) => target.environment),
+				(scope, config) => systemService.pruneAllForEnvironment(scope, pruneRequest, config),
+				{}
+			)
 		);
 		pruningEnvironmentId = null;
 		isPruneDialogOpen = false;
 		pruneTargetId = null;
 		pruneDefaults = null;
-		void diskUsageQuery.refetch();
 
-		const failures = targets.flatMap((target, index) => {
-			const error = results[index]?.error;
-			return error ? [`${target.environment.name}: ${extractApiErrorMessage(error)}`] : [];
-		});
-		if (failures.length < targets.length) {
+		let succeeded = 0;
+		let failures = [extractApiErrorMessage(result.error)];
+		if (result.error === null) {
+			succeeded = result.data.byEnvironment.length;
+			failures = result.data.failedEnvironments.map(({ environment, message }) => `${environment.name}: ${message}`);
+		}
+		if (succeeded > 0) {
 			toast.success(successMessage, {
-				description: m.across_count_environments({ count: targets.length - failures.length })
+				description: m.across_count_environments({ count: succeeded })
 			});
 		}
 		if (failures.length > 0) {
@@ -825,7 +703,7 @@
 
 <div class="flex flex-col gap-4 pb-6">
 	<header class="flex flex-wrap items-start justify-between gap-4">
-		<h1 class="min-w-0 text-xl font-semibold tracking-tight sm:text-2xl">{heroGreeting}</h1>
+		<h1 class="min-w-0 text-2xl font-semibold tracking-tight">{heroGreeting}</h1>
 
 		<div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
 			{#if editingLayout}
@@ -860,7 +738,7 @@
 					action="base"
 					icon={ResetIcon}
 					customLabel={m.reset_to_default()}
-					onclick={() => (draftLayout = defaultDashboardLayout(environmentCards.length))}
+					onclick={() => (draftLayout = defaultDashboardLayout(environmentCards.length, environmentsLayout))}
 				/>
 				{#if layoutHasChanges}
 					<span class="mx-1 text-xs text-warning-foreground">{m.common_unsaved_changes()}</span>
@@ -964,6 +842,7 @@
 	<WidgetGrid
 		{layout}
 		editing={editingLayout}
+		environmentsView={boardView}
 		onChange={(next) => (draftLayout = next)}
 		onConfigure={(widget) => widgetSheet?.show(widget)}
 	>
@@ -991,7 +870,8 @@
 					reclaimable={{
 						bytes: diskUsageQuery.isError ? null : diskUsage.reduce((sum, entry) => sum + totalReclaimableBytes(entry.data), 0),
 						environments: diskUsage.length,
-						loading: loadableEnvironmentIds.size > 0 && diskUsageQuery.isPending
+						loading: loadableEnvironmentIds.size > 0 && (diskUsageQuery.isFetching || pruneRunning),
+						failedEnvironments: diskUsageFailures
 					}}
 				/>
 			{:else if item.type === 'environments'}
@@ -1020,6 +900,11 @@
 					{#if environmentCards.length === 0}
 						<div class="rounded-xl border border-dashed border-border/60 px-4 py-8 text-center">
 							<p class="text-sm text-muted-foreground">{m.dashboard_all_no_visible_environments()}</p>
+							{#if isLocalDockerDisabled(environmentStore.getLocalEnvironment())}
+								<a href={resolve('/(app)/agents')} class="mt-2 inline-block text-sm underline underline-offset-4">
+									{m.local_docker_disabled_add_agent()}
+								</a>
+							{/if}
 						</div>
 					{:else if boardView === 'table'}
 						<EnvironmentsTable
@@ -1053,13 +938,14 @@
 			{:else if item.type === 'reclaimable'}
 				<ReclaimableSpace
 					usage={diskUsage}
-					loading={diskUsageQuery.isPending && loadableEnvironmentIds.size > 0}
+					loading={(diskUsageQuery.isFetching || pruneRunning) && loadableEnvironmentIds.size > 0}
 					failed={diskUsageQuery.isError}
+					failedEnvironments={diskUsageFailures}
 					onPrune={prunableEnvironments.length > 0 ? () => void openPruneDialog('all') : undefined}
 				/>
 			{:else if item.type === 'memory'}
 				<TopMemory
-					containers={topMemoryQuery.data.byEnvironment.flatMap(({ data }) => data.data)}
+					containers={topMemoryQuery.data?.data ?? []}
 					loading={topMemoryQuery.isPending && loadableEnvironmentIds.size > 0}
 					failed={topMemoryQuery.isError}
 				/>

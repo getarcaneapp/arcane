@@ -22,7 +22,7 @@ import (
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
@@ -404,9 +404,11 @@ func (s *VariableService) syncEnvironments(ctx context.Context, targets []string
 		wg.Go(func() {
 			syncCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
 			defer cancel()
-			if target != environment.LocalEnvironmentID && s.tunnels.WaitForActive(syncCtx, target, agent.WaitForActiveOptions{Timeout: agent.DefaultTunnelAcquireTimeout}).IsAbsent() {
-				s.recordSyncPending(target)
-				return
+			if target != environment.LocalEnvironmentID {
+				if _, err := s.tunnels.Acquire(syncCtx, target, agent.AcquireOptions{}); err != nil {
+					s.recordSyncPending(target)
+					return
+				}
 			}
 			if err := s.SyncEnvironment(syncCtx, target); err != nil {
 				slog.WarnContext(syncCtx, "Failed to sync global variables to environment", "environmentId", target, "error", err)
@@ -432,31 +434,30 @@ func (s *VariableService) SyncStatuses() []types.EnvironmentSyncStatus {
 
 func (s *VariableService) recordSyncPending(envID string) {
 	s.statusMu.Lock()
-	status := types.EnvironmentSyncStatus{EnvironmentID: envID, Status: "pending"}
-	if previous, ok := s.syncStatus[envID]; ok {
-		status.LastSyncedAt = previous.LastSyncedAt
+	s.syncStatus[envID] = types.EnvironmentSyncStatus{
+		EnvironmentID: envID,
+		Status:        "pending",
+		LastSyncedAt:  s.syncStatus[envID].LastSyncedAt,
 	}
-	s.syncStatus[envID] = status
 	s.statusMu.Unlock()
 }
 
 func (s *VariableService) recordSyncStatus(envID string, err error) {
-	status := types.EnvironmentSyncStatus{EnvironmentID: envID, Status: "synced"}
-	if err != nil {
-		status.Status = "error"
-		status.Error = err.Error()
-	} else {
-		now := time.Now()
-		status.LastSyncedAt = &now
-	}
-
 	s.statusMu.Lock()
 	if err != nil {
-		if previous, ok := s.syncStatus[envID]; ok {
-			status.LastSyncedAt = previous.LastSyncedAt
+		s.syncStatus[envID] = types.EnvironmentSyncStatus{
+			EnvironmentID: envID,
+			Status:        "error",
+			Error:         err.Error(),
+			LastSyncedAt:  s.syncStatus[envID].LastSyncedAt,
+		}
+	} else {
+		s.syncStatus[envID] = types.EnvironmentSyncStatus{
+			EnvironmentID: envID,
+			Status:        "synced",
+			LastSyncedAt:  new(time.Now()),
 		}
 	}
-	s.syncStatus[envID] = status
 	s.statusMu.Unlock()
 }
 
@@ -479,13 +480,13 @@ func (s *VariableService) ReadLocalEnvFile(ctx context.Context) ([]types.EnvVari
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			slog.DebugContext(ctx, "Global variables file does not exist yet", "path", envPath)
-			return []types.EnvVariable{}, nil
+			return nil, nil
 		}
 		return nil, fmt.Errorf("failed to open global variables file: %w", err)
 	}
 
 	noInject := projects.ParseNoInjectDirectives(string(content))
-	vars := []types.EnvVariable{}
+	var vars []types.EnvVariable
 	scanner := bufio.NewScanner(bytes.NewReader(content))
 	lineNum := 0
 

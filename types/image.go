@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/moby/moby/api/types/image"
+	mobyImage "github.com/moby/moby/api/types/image"
 )
 
 type (
@@ -99,6 +99,7 @@ type (
 		ImageRef      string             `json:"imageRef"`
 		SubjectDigest string             `json:"subjectDigest"`
 		Platform      string             `json:"platform,omitempty"`
+		Source        string             `json:"source,omitempty"`
 		Attestations  []ImageAttestation `json:"attestations"`
 	}
 
@@ -261,13 +262,16 @@ type (
 )
 
 const (
+	ImageAttestationSourceDaemon   = "daemon"
+	ImageAttestationSourceRegistry = "registry"
+
 	HardenedImageSupported      HardenedImageSupportStatus = "supported"
 	HardenedImageEndingSoon     HardenedImageSupportStatus = "ending_soon"
 	HardenedImageEndOfLife      HardenedImageSupportStatus = "end_of_life"
 	HardenedImageSupportUnknown HardenedImageSupportStatus = "unknown"
 )
 
-func NewImagePruneReport(src image.PruneReport) ImagePruneReport {
+func NewImagePruneReport(src mobyImage.PruneReport) ImagePruneReport {
 	var spaceReclaimed int64
 	if src.SpaceReclaimed > uint64(math.MaxInt64) {
 		spaceReclaimed = math.MaxInt64
@@ -309,7 +313,7 @@ func (p ImagePullOptions) GetCredentials() []ContainerRegistryCredential {
 	return nil
 }
 
-func NewImageDetailSummary(src *image.InspectResponse) ImageDetailSummary {
+func NewImageDetailSummary(src *mobyImage.InspectResponse) ImageDetailSummary {
 	var out ImageDetailSummary
 	if src == nil {
 		return out

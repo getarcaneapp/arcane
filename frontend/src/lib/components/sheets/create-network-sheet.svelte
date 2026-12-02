@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { z } from 'zod/v4';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
+	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -10,11 +10,10 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
-	import { CloseIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { NetworkIPAMConfig, NetworkCreateOptions } from '#lib/types/network.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
-	import { parseKeyValuePairs } from '#lib/utils/form-parsers.js';
+	import { keyValueRowsToRecord, parseKeyValuePairs } from '#lib/utils/form-parsers.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
 	import SelectWithLabel from '../form/select-with-label.svelte';
@@ -64,30 +63,13 @@
 		gateway: ''
 	});
 
-	let labels = $state<{ key: string; value: string }[]>([{ key: '', value: '' }]);
-
-	function addLabel() {
-		labels = [...labels, { key: '', value: '' }];
-	}
-
-	function removeLabel(index: number) {
-		labels = labels.filter((_, i) => i !== index);
-	}
+	let labels = $state<KeyValueRow[]>([{ key: '', value: '' }]);
 
 	function handleSubmit() {
 		const data = form.validate();
 		if (!data) return;
 
-		const textareaLabels = parseKeyValuePairs(data.networkLabels || '');
-		const dynamicLabels: Record<string, string> = {};
-
-		labels.forEach((label) => {
-			if (label.key.trim()) {
-				dynamicLabels[label.key.trim()] = label.value.trim();
-			}
-		});
-
-		const finalLabels = { ...textareaLabels, ...dynamicLabels };
+		const finalLabels = { ...parseKeyValuePairs(data.networkLabels || ''), ...keyValueRowsToRecord(labels) };
 
 		const driverOptions = parseKeyValuePairs(data.driverOptions || '');
 
@@ -192,23 +174,13 @@
 					<div class="space-y-4 pt-4">
 						<div class="space-y-2">
 							<Label>{m.labels_key_value_label()}</Label>
-							{#each labels as label, index (label)}
-								<div class="flex items-center gap-2">
-									<Input type="text" placeholder={m.key()} bind:value={label.key} disabled={isLoading} class="flex-1" />
-									<Input type="text" placeholder={m.value()} bind:value={label.value} disabled={isLoading} class="flex-1" />
-									<ArcaneButton
-										action="base"
-										tone="ghost"
-										size="icon"
-										onclick={() => removeLabel(index)}
-										disabled={isLoading || labels.length <= 1}
-										class="text-destructive hover:text-destructive"
-										title={m.common_remove()}
-										icon={CloseIcon}
-									/>
-								</div>
-							{/each}
-							<ArcaneButton action="base" tone="outline" onclick={addLabel} disabled={isLoading} customLabel={m.add_label()} />
+							<KeyValueEditor
+								bind:rows={labels}
+								keyPlaceholder={m.key()}
+								valuePlaceholder={m.value()}
+								addLabel={m.add_label()}
+								disabled={isLoading}
+							/>
 						</div>
 
 						<div class="space-y-2">

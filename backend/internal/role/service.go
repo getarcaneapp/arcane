@@ -19,7 +19,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/normalization"
 
@@ -80,12 +80,12 @@ func (s *RoleService) EnsureBuiltInRoles(ctx context.Context) error {
 		desc string
 		perm []string
 	}{
-		authz.BuiltInRoleAdmin:         {"Admin", "Full administrative access", authz.AllPermissions()},
-		authz.BuiltInRoleEditor:        {"Editor", "Read and write on Docker resources", authz.BuiltInEditorPermissions()},
-		authz.BuiltInRoleNoShellEditor: {"No-Shell Editor", "Editor without interactive container shell access", authz.BuiltInNoShellEditorPermissions()},
-		authz.BuiltInRoleDeployer:      {"Deployer", "Deploy and lifecycle containers and projects", authz.BuiltInDeployerPermissions()},
-		authz.BuiltInRoleMonitor:       {"Monitor", "Observability-only access: logs, dashboards, events", authz.BuiltInMonitorPermissions()},
-		authz.BuiltInRoleViewer:        {"Viewer", "Read-only access to all resources", authz.BuiltInViewerPermissions()},
+		authz.BuiltInRoleAdmin:         {name: "Admin", desc: "Full administrative access", perm: authz.AllPermissions()},
+		authz.BuiltInRoleEditor:        {name: "Editor", desc: "Read and write on Docker resources", perm: authz.BuiltInEditorPermissions()},
+		authz.BuiltInRoleNoShellEditor: {name: "No-Shell Editor", desc: "Editor without interactive container shell access", perm: authz.BuiltInNoShellEditorPermissions()},
+		authz.BuiltInRoleDeployer:      {name: "Deployer", desc: "Deploy and lifecycle containers and projects", perm: authz.BuiltInDeployerPermissions()},
+		authz.BuiltInRoleMonitor:       {name: "Monitor", desc: "Observability-only access: logs, dashboards, events", perm: authz.BuiltInMonitorPermissions()},
+		authz.BuiltInRoleViewer:        {name: "Viewer", desc: "Read-only access to all resources", perm: authz.BuiltInViewerPermissions()},
 	}
 
 	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -261,6 +261,19 @@ func lockAssignedUserRows(tx *gorm.DB, roleID string) ([]string, error) {
 		Pluck("user_id", &ids).Error; err != nil {
 		return nil, fmt.Errorf("failed to list users assigned to role: %w", err)
 	}
+	var groupUserIDs []string
+	if err := tx.Table("group_members AS gm").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+		Where("gra.role_id = ?", roleID).
+		Distinct("gm.user_id").
+		Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to list group users assigned to role: %w", err)
+	}
+	for _, id := range groupUserIDs {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
 	if len(ids) == 0 {
 		return ids, nil
 	}
@@ -387,15 +400,30 @@ func (s *RoleService) DeleteRole(ctx context.Context, id string) error {
 }
 
 func (s *RoleService) CountUsersAssignedToRole(ctx context.Context, roleID string) (int, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).
-		Model(&UserRoleAssignment{}).
+	db := s.db.WithContext(ctx)
+	var directIDs []string
+	if err := db.Model(&UserRoleAssignment{}).
 		Distinct("user_id").
 		Where("role_id = ?", roleID).
-		Count(&count).Error; err != nil {
+		Pluck("user_id", &directIDs).Error; err != nil {
 		return 0, fmt.Errorf("failed to count users assigned to role: %w", err)
 	}
-	return int(count), nil
+	var groupUserIDs []string
+	if err := db.Table("group_members AS gm").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+		Where("gra.role_id = ?", roleID).
+		Distinct("gm.user_id").
+		Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
+		return 0, fmt.Errorf("failed to count group users assigned to role: %w", err)
+	}
+	seen := make(map[string]struct{}, len(directIDs)+len(groupUserIDs))
+	for _, id := range directIDs {
+		seen[id] = struct{}{}
+	}
+	for _, id := range groupUserIDs {
+		seen[id] = struct{}{}
+	}
+	return len(seen), nil
 }
 
 func (s *RoleService) ListUserAssignments(ctx context.Context, userID string) ([]UserRoleAssignment, error) {
@@ -410,46 +438,9 @@ func (s *RoleService) ListUserAssignments(ctx context.Context, userID string) ([
 }
 
 func (s *RoleService) ReplaceUserAssignments(ctx context.Context, userID, source string, desired []UserRoleAssignment) error {
-	seen := make(map[string]struct{}, len(desired))
-	desired = slices.DeleteFunc(desired, func(a UserRoleAssignment) bool {
-		key := assignmentKey(a)
-		if _, dup := seen[key]; dup {
-			return true
-		}
-		seen[key] = struct{}{}
-		return false
-	})
-	for i := range desired {
-		desired[i].UserID = userID
-		desired[i].Source = source
-	}
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.LockGlobalAdminGuard(tx); err != nil {
+		if err := s.ReplaceUserAssignmentsInDB(ctx, tx, userID, source, desired); err != nil {
 			return err
-		}
-		// Lock the user row so assignment swaps serialize with user-domain privilege checks.
-		var locked struct{ ID string }
-		if err := tx.Table("users").
-			Select("id").
-			Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ?", userID).
-			Take(&locked).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return common.ErrUserNotFound
-			}
-			return fmt.Errorf("failed to lock user for assignment update: %w", err)
-		}
-		if err := validateAssignmentsExist(tx, desired); err != nil {
-			return err
-		}
-		if err := tx.Where("user_id = ? AND source = ?", userID, source).
-			Delete(&UserRoleAssignment{}).Error; err != nil {
-			return fmt.Errorf("failed to clear %s assignments: %w", source, err)
-		}
-		if len(desired) > 0 {
-			if err := tx.Create(&desired).Error; err != nil {
-				return fmt.Errorf("failed to insert %s assignments: %w", source, err)
-			}
 		}
 		return s.AssertGlobalAdminExists(ctx, tx)
 	})
@@ -460,55 +451,122 @@ func (s *RoleService) ReplaceUserAssignments(ctx context.Context, userID, source
 	return nil
 }
 
-func assignmentKey(a UserRoleAssignment) string {
-	envID := ""
-	if a.EnvironmentID != nil {
-		envID = *a.EnvironmentID
+func (s *RoleService) ReplaceUserAssignmentsInDB(ctx context.Context, tx *gorm.DB, userID, source string, desired []UserRoleAssignment) error {
+	seen := make(map[string]struct{}, len(desired))
+	desired = slices.DeleteFunc(desired, func(a UserRoleAssignment) bool {
+		key := a.RoleID + "\x00" + kit.FromPtr(a.EnvironmentID) + "\x00" + kit.FromPtr(a.ResourceType) + "\x00" + kit.FromPtr(a.ResourceID)
+		if _, dup := seen[key]; dup {
+			return true
+		}
+		seen[key] = struct{}{}
+		return false
+	})
+	for i := range desired {
+		desired[i].UserID = userID
+		desired[i].Source = source
 	}
-	return a.RoleID + "\x00" + envID
+	tx = tx.WithContext(ctx)
+	if err := s.LockGlobalAdminGuard(tx); err != nil {
+		return err
+	}
+	// Lock the user row so assignment swaps serialize with user-domain privilege checks.
+	var locked struct{ ID string }
+	if err := tx.Table("users").
+		Select("id").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", userID).
+		Take(&locked).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return common.ErrUserNotFound
+		}
+		return fmt.Errorf("failed to lock user for assignment update: %w", err)
+	}
+	if err := validateAssignmentsExist(tx, desired); err != nil {
+		return err
+	}
+	if err := tx.Where("user_id = ? AND source = ?", userID, source).
+		Delete(&UserRoleAssignment{}).Error; err != nil {
+		return fmt.Errorf("failed to clear %s assignments: %w", source, err)
+	}
+	if len(desired) == 0 {
+		return nil
+	}
+	if err := tx.Create(&desired).Error; err != nil {
+		return fmt.Errorf("failed to insert %s assignments: %w", source, err)
+	}
+	return nil
+}
+
+func MappedAssignments(mappings []OidcRoleMapping, groups []string) []UserRoleAssignment {
+	desired := make([]UserRoleAssignment, 0, len(mappings))
+	for _, m := range mappings {
+		if !slices.Contains(groups, m.ClaimValue) {
+			continue
+		}
+		desired = append(desired, UserRoleAssignment{
+			RoleID:        m.RoleID,
+			EnvironmentID: m.EnvironmentID,
+		})
+	}
+	return desired
 }
 
 func validateAssignmentsExist(tx *gorm.DB, desired []UserRoleAssignment) error {
 	roleIDSet := make(map[string]struct{}, len(desired))
 	envIDSet := make(map[string]struct{}, len(desired))
 	for _, a := range desired {
+		if err := ValidateResourceScope(a.EnvironmentID, a.ResourceType, a.ResourceID); err != nil {
+			return err
+		}
 		roleIDSet[a.RoleID] = struct{}{}
 		if a.EnvironmentID != nil {
 			envIDSet[*a.EnvironmentID] = struct{}{}
 		}
 	}
 
-	if len(roleIDSet) > 0 {
-		roleIDs := slices.Collect(maps.Keys(roleIDSet))
-		var found []string
-		if err := tx.Model(&Role{}).Where("id IN ?", roleIDs).Pluck("id", &found).Error; err != nil {
-			return fmt.Errorf("failed to verify role ids: %w", err)
-		}
-		foundSet := make(map[string]struct{}, len(found))
-		for _, id := range found {
-			foundSet[id] = struct{}{}
-		}
-		for id := range roleIDSet {
-			if _, ok := foundSet[id]; !ok {
-				return common.Classify(common.ErrInvalidRoleAssignment, fmt.Errorf("invalid role assignment: role %q does not exist", id))
-			}
-		}
-	}
+	return ValidateRoleAndEnvIDsExist(tx, roleIDSet, envIDSet)
+}
 
-	if len(envIDSet) > 0 {
-		envIDs := slices.Collect(maps.Keys(envIDSet))
-		var found []string
-		if err := tx.Table("environments").Where("id IN ?", envIDs).Pluck("id", &found).Error; err != nil {
-			return fmt.Errorf("failed to verify environment ids: %w", err)
-		}
-		foundSet := make(map[string]struct{}, len(found))
-		for _, id := range found {
-			foundSet[id] = struct{}{}
-		}
-		for id := range envIDSet {
-			if _, ok := foundSet[id]; !ok {
-				return common.Classify(common.ErrInvalidRoleAssignment, fmt.Errorf("invalid role assignment: environment %q does not exist", id))
-			}
+func ValidateRoleAndEnvIDsExist(tx *gorm.DB, roleIDSet, envIDSet map[string]struct{}) error {
+	if err := VerifyIDsExist(tx.Model(&Role{}), roleIDSet, "role"); err != nil {
+		return err
+	}
+	return VerifyIDsExist(tx.Table("environments"), envIDSet, "environment")
+}
+
+func ValidateResourceScope(environmentID, resourceType, resourceID *string) error {
+	rt := strings.TrimSpace(kit.FromPtr(resourceType))
+	rid := strings.TrimSpace(kit.FromPtr(resourceID))
+	if rt == "" && rid == "" {
+		return nil
+	}
+	if rt == "" || rid == "" {
+		return common.Classify(common.ErrInvalidRoleAssignment, errors.New("invalid role assignment: resourceType and resourceId must both be set"))
+	}
+	if strings.TrimSpace(kit.FromPtr(environmentID)) == "" {
+		return common.Classify(common.ErrInvalidRoleAssignment, errors.New("invalid role assignment: resource-scoped assignments require an environmentId"))
+	}
+	if !authz.IsKnownResourceType(rt) {
+		return common.Classify(common.ErrInvalidRoleAssignment, fmt.Errorf("invalid role assignment: unknown resourceType %q", rt))
+	}
+	return nil
+}
+
+func VerifyIDsExist(query *gorm.DB, idSet map[string]struct{}, kind string) error {
+	if len(idSet) == 0 {
+		return nil
+	}
+	var found []string
+	if err := query.Where("id IN ?", slices.Collect(maps.Keys(idSet))).Pluck("id", &found).Error; err != nil {
+		return fmt.Errorf("failed to verify %s ids: %w", kind, err)
+	}
+	foundSet := make(map[string]struct{}, len(found))
+	for _, id := range found {
+		foundSet[id] = struct{}{}
+	}
+	for id := range idSet {
+		if _, ok := foundSet[id]; !ok {
+			return common.Classify(common.ErrInvalidRoleAssignment, fmt.Errorf("invalid role assignment: %s %q does not exist", kind, id))
 		}
 	}
 	return nil
@@ -526,13 +584,28 @@ func (s *RoleService) CountGlobalAdmins(ctx context.Context, tx *gorm.DB, exclud
 		Select("u.id AS user_id, r.permissions AS permissions").
 		Joins("INNER JOIN user_role_assignments ura ON ura.user_id = u.id AND ura.environment_id IS NULL").
 		Joins("INNER JOIN roles r ON r.id = ura.role_id").
-		Where("u.is_service_account = ?", false)
+		Where("u.is_service_account = ? AND u.disabled = ?", false, false)
 	if strings.TrimSpace(excludedUserID) != "" {
 		query = query.Where("u.id <> ?", excludedUserID)
 	}
 	if err := query.Scan(&rows).Error; err != nil {
 		return 0, fmt.Errorf("failed to list global role permissions for admin count: %w", err)
 	}
+	var groupRows []globalPermissionRow
+	groupQuery := tx.WithContext(ctx).
+		Table("users AS u").
+		Select("u.id AS user_id, r.permissions AS permissions").
+		Joins("INNER JOIN group_members gm ON gm.user_id = u.id").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id AND gra.environment_id IS NULL").
+		Joins("INNER JOIN roles r ON r.id = gra.role_id").
+		Where("u.is_service_account = ? AND u.disabled = ?", false, false)
+	if strings.TrimSpace(excludedUserID) != "" {
+		groupQuery = groupQuery.Where("u.id <> ?", excludedUserID)
+	}
+	if err := groupQuery.Scan(&groupRows).Error; err != nil {
+		return 0, fmt.Errorf("failed to list group global role permissions for admin count: %w", err)
+	}
+	rows = append(rows, groupRows...)
 
 	permissionsByUser := make(map[string]*authz.PermissionSet, len(rows))
 	for _, r := range rows {
@@ -584,26 +657,41 @@ func (s *RoleService) ResolveUserPermissionsInDB(_ context.Context, tx *gorm.DB,
 	// Scan permissions as a raw string; GORM cannot wire StringSlice on anonymous structs.
 	type row struct {
 		EnvironmentID *string `gorm:"column:environment_id"`
+		ResourceType  *string `gorm:"column:resource_type"`
+		ResourceID    *string `gorm:"column:resource_id"`
 		Permissions   string  `gorm:"column:permissions"`
 	}
 	var rows []row
 	if err := tx.Table("user_role_assignments AS ura").
-		Select("r.permissions AS permissions, ura.environment_id AS environment_id").
+		Select("r.permissions AS permissions, ura.environment_id AS environment_id, ura.resource_type AS resource_type, ura.resource_id AS resource_id").
 		Joins("INNER JOIN roles r ON r.id = ura.role_id").
 		Where("ura.user_id = ?", userID).
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to resolve user permissions: %w", err)
 	}
+	var groupRows []row
+	if err := tx.Table("group_members AS gm").
+		Select("r.permissions AS permissions, gra.environment_id AS environment_id, gra.resource_type AS resource_type, gra.resource_id AS resource_id").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+		Joins("INNER JOIN roles r ON r.id = gra.role_id").
+		Where("gm.user_id = ?", userID).
+		Scan(&groupRows).Error; err != nil {
+		return nil, fmt.Errorf("failed to resolve group permissions: %w", err)
+	}
+	rows = append(rows, groupRows...)
 	ps := authz.NewPermissionSet()
 	for _, r := range rows {
 		perms, err := decodePermissionsJSON(r.Permissions)
 		if err != nil {
 			return nil, fmt.Errorf("failed to decode role permissions: %w", err)
 		}
-		if r.EnvironmentID == nil {
-			ps.AddGlobal(perms...)
-		} else {
+		switch {
+		case r.EnvironmentID != nil && r.ResourceType != nil && r.ResourceID != nil && *r.ResourceType != "" && *r.ResourceID != "":
+			ps.AddResource(*r.EnvironmentID, *r.ResourceType, *r.ResourceID, perms...)
+		case r.EnvironmentID != nil:
 			ps.AddEnv(*r.EnvironmentID, perms...)
+		default:
+			ps.AddGlobal(perms...)
 		}
 	}
 	return ps, nil
@@ -671,6 +759,11 @@ func (s *RoleService) ResolveExecutionPermissions(ctx context.Context, userID, k
 	for permission := range permissions.PerEnv[*key.EnvironmentID] {
 		restricted.AddEnv(*key.EnvironmentID, permission)
 	}
+	for resKey, resPerms := range permissions.PerResource[*key.EnvironmentID] {
+		for permission := range resPerms {
+			restricted.AddResource(*key.EnvironmentID, resKey.Type, resKey.ID, permission)
+		}
+	}
 	return restricted, nil
 }
 
@@ -726,6 +819,16 @@ func (s *RoleService) resolveApiKeyPermissionsInDB(ctx context.Context, db *gorm
 				}
 			}
 		}
+		for envID, resources := range owner.PerResource {
+			if mo.PointerToOption(grant.EnvironmentID).OrElse(envID) != envID {
+				continue
+			}
+			for key, resourcePermissions := range resources {
+				if _, ok := resourcePermissions[grant.Permission]; ok {
+					permissions.AddResource(envID, key.Type, key.ID, grant.Permission)
+				}
+			}
+		}
 	}
 	return permissions, nil
 }
@@ -750,6 +853,9 @@ func (s *RoleService) SetApiKeyPermissionsInDB(ctx context.Context, tx *gorm.DB,
 	}
 	if len(grants) > 0 {
 		if err := tx.WithContext(ctx).Create(&grants).Error; err != nil {
+			if database.IsForeignKeyError(tx, err) {
+				return common.Classify(common.ErrValidation, errors.New("a permission grant references an environment that does not exist"))
+			}
 			return fmt.Errorf("failed to insert api key permissions: %w", err)
 		}
 	}
@@ -799,6 +905,20 @@ func (s *RoleService) CreateOidcMapping(ctx context.Context, claimValue, roleID 
 	return &mapping, nil
 }
 
+func loadEditableOidcMapping(tx *gorm.DB, id string) (*OidcRoleMapping, error) {
+	var existing OidcRoleMapping
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&existing).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, common.Classify(common.ErrOidcMappingNotFound, errors.New("OIDC role mapping not found"))
+		}
+		return nil, fmt.Errorf("failed to load mapping: %w", err)
+	}
+	if existing.Source == OidcMappingSourceEnv {
+		return nil, common.Classify(common.ErrOidcMappingEnvManaged, errors.New("OIDC role mapping is managed by ARCANE_OIDC_ROLE_MAPPINGS and cannot be edited at runtime"))
+	}
+	return &existing, nil
+}
+
 func (s *RoleService) UpdateOidcMapping(ctx context.Context, id, claimValue, roleID string, environmentID *string) (*OidcRoleMapping, error) {
 	claimValue = strings.TrimSpace(claimValue)
 	roleID = strings.TrimSpace(roleID)
@@ -810,26 +930,20 @@ func (s *RoleService) UpdateOidcMapping(ctx context.Context, id, claimValue, rol
 	}
 	var out OidcRoleMapping
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing OidcRoleMapping
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&existing).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return common.Classify(common.ErrOidcMappingNotFound, errors.New("OIDC role mapping not found"))
-			}
-			return fmt.Errorf("failed to load mapping: %w", err)
-		}
-		if existing.Source == OidcMappingSourceEnv {
-			return common.Classify(common.ErrOidcMappingEnvManaged, errors.New("OIDC role mapping is managed by ARCANE_OIDC_ROLE_MAPPINGS and cannot be edited at runtime"))
-		}
-		if err := validateAssignmentsExist(tx, []UserRoleAssignment{{RoleID: roleID, EnvironmentID: environmentID}}); err != nil {
+		existing, err := loadEditableOidcMapping(tx, id)
+		if err != nil {
 			return err
+		}
+		if validateErr := validateAssignmentsExist(tx, []UserRoleAssignment{{RoleID: roleID, EnvironmentID: environmentID}}); validateErr != nil {
+			return validateErr
 		}
 		existing.ClaimValue = claimValue
 		existing.RoleID = roleID
 		existing.EnvironmentID = environmentID
-		if err := tx.Save(&existing).Error; err != nil {
-			return fmt.Errorf("failed to update mapping: %w", err)
+		if saveErr := tx.Save(existing).Error; saveErr != nil {
+			return fmt.Errorf("failed to update mapping: %w", saveErr)
 		}
-		out = existing
+		out = *existing
 		return nil
 	})
 	if err != nil {
@@ -840,15 +954,8 @@ func (s *RoleService) UpdateOidcMapping(ctx context.Context, id, claimValue, rol
 
 func (s *RoleService) DeleteOidcMapping(ctx context.Context, id string) error {
 	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing OidcRoleMapping
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&existing).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return common.Classify(common.ErrOidcMappingNotFound, errors.New("OIDC role mapping not found"))
-			}
-			return fmt.Errorf("failed to load mapping: %w", err)
-		}
-		if existing.Source == OidcMappingSourceEnv {
-			return common.Classify(common.ErrOidcMappingEnvManaged, errors.New("OIDC role mapping is managed by ARCANE_OIDC_ROLE_MAPPINGS and cannot be edited at runtime"))
+		if _, err := loadEditableOidcMapping(tx, id); err != nil {
+			return err
 		}
 		if err := tx.Delete(&OidcRoleMapping{}, "id = ?", id).Error; err != nil {
 			return fmt.Errorf("failed to delete mapping: %w", err)
@@ -940,9 +1047,7 @@ func (s *RoleService) InvalidateApiKey(apiKeyID string) {
 func validatePermissions(perms []string) error {
 	for _, p := range perms {
 		if !authz.IsKnownPermission(p) {
-			return common.Classify(common.ErrUnknownPermission, errors.New("Unknown permission: "+
-
-				p))
+			return common.Classify(common.ErrUnknownPermission, errors.New("Unknown permission: "+p))
 		}
 	}
 	return nil
@@ -965,7 +1070,7 @@ func (s *RoleService) ValidateRoleAssignmentAgainstCaller(ctx context.Context, c
 	if validatePermissionsErr := validatePermissions(desired); validatePermissionsErr != nil {
 		return validatePermissionsErr
 	}
-	return validatePermissionSetAgainstCaller(caller, desired, mo.PointerToOption(environmentID).OrEmpty())
+	return validatePermissionSetAgainstCaller(caller, desired, kit.FromPtr(environmentID))
 }
 
 func validatePermissionSetAgainstCaller(caller *authz.PermissionSet, desired []string, environmentID string) error {
@@ -973,9 +1078,7 @@ func validatePermissionSetAgainstCaller(caller *authz.PermissionSet, desired []s
 		if len(desired) == 0 {
 			return nil
 		}
-		return common.Classify(common.ErrRolePermissionEscalation, errors.New("cannot grant a permission you do not hold: "+
-
-			desired[0]))
+		return common.Classify(common.ErrRolePermissionEscalation, errors.New("cannot grant a permission you do not hold: "+desired[0]))
 	}
 	if caller.Sudo {
 		return nil

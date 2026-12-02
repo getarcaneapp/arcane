@@ -7,11 +7,11 @@ import (
 
 	"github.com/samber/mo"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 )
 
 var (
-	commandRoutes = []commandRoute{
+	commandRoutes = []CommandRoute{
 		{Method: http.MethodGet, PathPattern: "/api/health", CommandName: "system.health"},
 		{Method: http.MethodHead, PathPattern: "/api/health", CommandName: "system.health"},
 		{Method: http.MethodGet, PathPattern: "/api/app/version", CommandName: "system.version"},
@@ -21,9 +21,13 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/backups/s3/sync", CommandName: "s3_destination.sync"},
 		{Method: http.MethodGet, PathPattern: "/api/backups/s3/{id}/usage", CommandName: "s3_destination.in_use"},
 		{Method: http.MethodPost, PathPattern: "/api/backups", CommandName: "system.backup.create"},
+		{Method: http.MethodGet, PathPattern: "/api/backups/projects/options", CommandName: "project.backup.global.options"},
+		{Method: http.MethodPut, PathPattern: "/api/backups/projects/config", CommandName: "project.backup.global.config.update"},
+		{Method: http.MethodPost, PathPattern: "/api/backups/projects/run", CommandName: "project.backup.global.run"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers", CommandName: "container.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/counts", CommandName: "container.counts"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/containers/swarm-tasks/hostnames", CommandName: "container.swarm_task_hostnames"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/containers", CommandName: "container.create"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/{containerId}", CommandName: "container.inspect"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/{containerId}/config", CommandName: "container.edit_config"},
@@ -62,6 +66,8 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/uploads/{kind}/{uploadId}", CommandName: "upload.session.get"},
 		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/uploads/{kind}/{uploadId}", CommandName: "upload.session.delete"},
 		{Method: http.MethodPut, PathPattern: "/api/agents/{id}/uploads/{kind}/{uploadId}/chunks/{index}", CommandName: "upload.session.chunk"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/uploads/{kind}/{uploadId}/chunks/{index}", CommandName: "upload.session.chunk.read"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/uploads/{kind}/{uploadId}/download", CommandName: "upload.session.download"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images/updates/check", CommandName: "image_update.check"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images/updates/check/{imageId}", CommandName: "image_update.check_one"},
@@ -98,6 +104,18 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}", CommandName: "project.action"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/deploy", CommandName: "project.deploy"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects", CommandName: "project.create"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/import", CommandName: "project.import"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/export", CommandName: "project.export"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/export", CommandName: "project.export.options"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/backup-options", CommandName: "project.backup.options"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/backups", CommandName: "project.backup.list"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/backups", CommandName: "project.backup.create"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/backups/policies", CommandName: "project.backup_policy.get"},
+		{Method: http.MethodPut, PathPattern: "/api/agents/{id}/projects/{projectId}/backups/policies", CommandName: "project.backup_policy.update"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/backups/{backupId}", CommandName: "project.backup.inspect"},
+		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/projects/{projectId}/backups/{backupId}", CommandName: "project.backup.delete"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/backups/{backupId}/restore", CommandName: "project.backup.restore"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/backups/{backupId}/restore-as-new", CommandName: "project.backup.restore.new"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}", CommandName: "project.inspect"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/compose", CommandName: "project.compose"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/workspace", CommandName: "project.workspace.list"},
@@ -109,6 +127,7 @@ var (
 		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/projects/{projectId}", CommandName: "project.destroy"},
 		{Method: http.MethodPatch, PathPattern: "/api/agents/{id}/projects/{projectId}", CommandName: "project.update"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/build", CommandName: "project.build"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/jobs/{jobName}/run", CommandName: "project.job.run"},
 		{Method: http.MethodPatch, PathPattern: "/api/agents/{id}/projects/{projectId}/tags", CommandName: "project.tags.update"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs", CommandName: "gitops_sync.list"},
@@ -133,6 +152,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/prune", CommandName: "volume.prune"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/{volumeName}/usage", CommandName: "volume.usage"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/{volumeName}/rename", CommandName: "volume.rename"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/{volumeName}/export", CommandName: "volume.export"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/sizes", CommandName: "volume.sizes"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/{volumeName}/workspace", CommandName: "volume.workspace.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/{volumeName}/workspace/file", CommandName: "volume.workspace.read_file"},
@@ -205,6 +225,11 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/system/upgrade/progress", CommandName: "system.upgrade.progress"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/diagnostics/actors", CommandName: "diagnostics.actors"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/diagnostics/goroutines", CommandName: "diagnostics.goroutines"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/debug/pprof/profile", CommandName: "diagnostics.pprof.cpu"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/debug/pprof/trace", CommandName: "diagnostics.pprof.trace"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/debug/pprof/{name}", CommandName: "diagnostics.pprof.named"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/debug/pprof", CommandName: "diagnostics.pprof.index"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/debug/pprof/symbol", CommandName: "diagnostics.pprof.symbol"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/services", CommandName: "swarm.service.list"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/services", CommandName: "swarm.service.create"},
@@ -303,7 +328,7 @@ func ResolveCommandName(method, requestPath string, stream bool) mo.Option[strin
 	return mo.Some(route.CommandName)
 }
 
-func (n *commandRouteNode) match(parts []string) *commandRoute {
+func (n *commandRouteNode) match(parts []string) *CommandRoute {
 	if n == nil {
 		return nil
 	}
@@ -319,7 +344,7 @@ func (n *commandRouteNode) match(parts []string) *commandRoute {
 	return n.param.match(parts[1:])
 }
 
-func buildCommandRouteIndex(routes []commandRoute) commandRouteIndex {
+func buildCommandRouteIndex(routes []CommandRoute) commandRouteIndex {
 	index := make(commandRouteIndex)
 	for i := range routes {
 		route := &routes[i]

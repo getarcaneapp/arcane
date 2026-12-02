@@ -14,7 +14,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -29,9 +29,13 @@ type (
 	// Sudo permission sets (internal agent proxies) bypass authorization.
 	AuthValidator func(ctx context.Context, c *echo.Context) (*authz.PermissionSet, *types.Actor, bool)
 
+	// SessionCheck fails once a session may no longer keep a proxied WebSocket open.
+	SessionCheck func(ctx context.Context, userID, sessionID string) error
+
 	EnvironmentMiddleware struct {
 		resolver      EnvResolver
 		authValidator AuthValidator
+		sessionCheck  SessionCheck
 		registry      *agent.TunnelRegistry
 		matcher       *authz.PermissionMatcher
 		// checkOrigin is the local WebSocket Origin validator, so proxied upgrades cannot ride a cross-origin session.
@@ -51,6 +55,7 @@ type (
 	EnvironmentProxyConfig struct {
 		Resolver      EnvResolver
 		AuthValidator AuthValidator
+		SessionCheck  SessionCheck
 		Matcher       *authz.PermissionMatcher
 		Registry      *agent.TunnelRegistry
 		CheckOrigin   func(*http.Request) bool
@@ -62,6 +67,8 @@ type (
 const (
 	apiEnvironmentsPrefix  = "/api/agents/"
 	environmentsPathMarker = "/agents/"
+
+	proxyForbiddenMessage = "You don't have permission to perform this action on this environment"
 )
 
 var managementEndpointSet = map[string]struct{}{
@@ -79,6 +86,7 @@ func NewEnvironmentProxyMiddleware(cfg EnvironmentProxyConfig) echo.MiddlewareFu
 		paramName:     cfg.ParamName,
 		resolver:      cfg.Resolver,
 		authValidator: cfg.AuthValidator,
+		sessionCheck:  cfg.SessionCheck,
 		registry:      cfg.Registry,
 		matcher:       cfg.Matcher,
 		checkOrigin:   cfg.CheckOrigin,
@@ -107,6 +115,9 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	suffix, ok := strings.CutPrefix(req.URL.Path, apiEnvironmentsPrefix+envID)
 	if !ok || len(suffix) <= 1 || suffix[0] != '/' || IsManagerLocalPath(req.Method, suffix) {
 		return next(c)
+	}
+	if escaped, found := strings.CutPrefix(req.URL.EscapedPath(), apiEnvironmentsPrefix+envID); found && strings.HasPrefix(escaped, "/") {
+		suffix = escaped
 	}
 
 	// SECURITY: Validate authentication BEFORE proxying to remote environments.
@@ -143,18 +154,19 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 		return writeProxyError(c, http.StatusBadRequest, "Environment is disabled")
 	}
 
-	if !m.proxyPermitted(c, perms, envID, suffix) {
-		return writeProxyError(c, http.StatusForbidden, "You don't have permission to perform this action on this environment")
+	allowed, status, message := m.proxyPermitted(c, perms, envID, suffix)
+	if !allowed {
+		return writeProxyError(c, status, message)
 	}
 
-	acquireTimeout := kit.Ternary(httpx.IsEnvironmentFanOutRequest(ctx), 0, agent.DefaultTunnelAcquireTimeout)
 	var lost *agent.AgentTunnel
 	for {
-		tunnel, connected := m.registry.WaitForActive(ctx, envID, agent.WaitForActiveOptions{
-			Except:  lost,
-			Timeout: kit.Ternary(lost != nil, agent.DefaultTunnelReconnectTimeout, acquireTimeout),
-		}).Get()
-		if !connected {
+		tunnel, acquireErr := m.registry.Acquire(ctx, envID, agent.AcquireOptions{Except: lost})
+		if errors.Is(acquireErr, agent.ErrAgentNotResponding) {
+			slog.WarnContext(ctx, "Agent tunnel is up but its readiness lease expired", "environmentId", envID)
+			return writeProxyError(c, http.StatusServiceUnavailable, "Agent is connected, but its readiness check is not responding (its Docker daemon may be down or slow)")
+		}
+		if acquireErr != nil {
 			slog.WarnContext(ctx, "No active agent tunnel for environment", "environmentId", envID)
 			return writeProxyError(c, http.StatusServiceUnavailable, "Agent is not connected")
 		}
@@ -163,7 +175,7 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 			accessToken: accessToken,
 			envID:       envID,
 			suffix:      suffix,
-			canRetry:    lost == nil && acquireTimeout > 0,
+			canRetry:    lost == nil && !httpx.IsEnvironmentFanOutRequest(ctx),
 		})
 		if !retry {
 			return forwardErr
@@ -199,7 +211,16 @@ func (m *EnvironmentMiddleware) forward(c *echo.Context, tunnel *agent.AgentTunn
 	if httpx.IsWebSocketUpgradeRequest(req) {
 		wsHeaders := http.Header{HeaderForwardedPermissions: req.Header.Values(HeaderForwardedPermissions)}
 		agent.SetAgentToken(wsHeaders, kit.FromPtr(route.accessToken))
-		if proxyErr := ws.ProxyHTTP(c.Response(), req, agent.HTTPToWebSocketURL(target), wsHeaders, m.checkOrigin, tunnel.HTTPClient); proxyErr != nil {
+		// Cancelling the request context ends both proxy pumps.
+		wsCtx, wsCancel := context.WithCancel(ctx)
+		defer wsCancel()
+		if sessionID, _ := c.Get(string(ContextKeyCurrentSessionID)).(string); sessionID != "" {
+			userID, _ := c.Get(string(ContextKeyUserID)).(string)
+			go ws.WatchAccess(wsCtx, wsCancel, func(checkCtx context.Context) error {
+				return m.sessionCheck(checkCtx, userID, sessionID)
+			})
+		}
+		if proxyErr := ws.ProxyHTTP(c.Response(), req.WithContext(wsCtx), agent.HTTPToWebSocketURL(target), wsHeaders, m.checkOrigin, tunnel.HTTPClient); proxyErr != nil {
 			slog.ErrorContext(ctx, "websocket proxy failed", "err", proxyErr)
 		}
 		return false, nil
@@ -269,9 +290,12 @@ func (m *EnvironmentMiddleware) forward(c *echo.Context, tunnel *agent.AgentTunn
 	return false, nil
 }
 
-func (m *EnvironmentMiddleware) proxyPermitted(c *echo.Context, ps *authz.PermissionSet, envID, suffix string) bool {
+// proxyPermitted reports whether the request may be proxied, with the status and
+// message to refuse it. It never writes, so Handle answers exactly once and a
+// malformed action (400) cannot be followed by a second 403.
+func (m *EnvironmentMiddleware) proxyPermitted(c *echo.Context, ps *authz.PermissionSet, envID, suffix string) (bool, int, string) {
 	if kit.FromPtr(ps).Sudo {
-		return true
+		return true, 0, ""
 	}
 
 	req := c.Request()
@@ -284,31 +308,48 @@ func (m *EnvironmentMiddleware) proxyPermitted(c *echo.Context, ps *authz.Permis
 		if len(segments) == 2 && method == http.MethodPost ||
 			len(segments) == 3 && (method == http.MethodGet || method == http.MethodDelete) ||
 			len(segments) == 5 && method == http.MethodPut && segments[3] == "chunks" {
+			if len(segments) == 3 && method == http.MethodDelete && segments[1] == types.UploadKindProjectArchive && ps.AllowsRoute(authz.PermProjectsExport, envID) {
+				return true, 0, ""
+			}
 			perms := authz.UploadKindConditions.Required("kind", segments[1])
 			denied := len(perms) == 0 || slices.ContainsFunc(perms, func(perm string) bool {
-				return !ps.Allows(perm, envID)
+				return !ps.AllowsRoute(perm, envID)
 			})
 			if denied {
 				slog.DebugContext(ctx, "Denying proxied upload session request: permission denied",
 					"method", method, "path", strings.ReplaceAll(strings.ReplaceAll(suffix, "\n", ""), "\r", ""), "environmentId", envID)
+				return false, http.StatusForbidden, proxyForbiddenMessage
 			}
-			return !denied
+			return true, 0, ""
 		}
 	}
 
 	perm, ok := m.matcher.Lookup(method, suffix, req.URL.Query()).Get()
 	if !ok {
+		// The route matched but its action value did not: that is a malformed
+		// request (the local environment answers 400), not a permission denial.
+		if param := m.matcher.ActionParam(method, suffix); param != "" {
+			return false, http.StatusBadRequest, "invalid " + param + ": " + req.URL.Query().Get(param)
+		}
+		// Still refused, but a route that does not exist is not a permission problem.
+		pathKnown, methodKnown := m.matcher.Registered(method, suffix)
+		if !pathKnown {
+			return false, http.StatusNotFound, "Not found"
+		}
+		if !methodKnown {
+			return false, http.StatusMethodNotAllowed, "Method not allowed"
+		}
 		slog.WarnContext(ctx, "Denying proxied request with no known permission mapping", "method", method, "path", suffix, "environmentId", envID)
-		return false
+		return false, http.StatusForbidden, proxyForbiddenMessage
 	}
 	if perm == "" {
-		return true
+		return true, 0, ""
 	}
-	if !ps.Allows(perm, kit.Ternary(authz.IsEnvScoped(perm), envID, "")) {
+	if !ps.AllowsRoute(perm, kit.Ternary(authz.IsEnvScoped(perm), envID, "")) {
 		slog.DebugContext(ctx, "Denying proxied request: permission denied", "method", method, "path", suffix, "permission", perm, "environmentId", envID)
-		return false
+		return false, http.StatusForbidden, proxyForbiddenMessage
 	}
-	return true
+	return true, 0, ""
 }
 
 func IsManagerLocalPath(method, suffix string) bool {
@@ -326,7 +367,7 @@ func IsManagerLocalPath(method, suffix string) bool {
 	}
 
 	switch method + " " + suffix {
-	case "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
+	case "GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
 		"POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
 		return true
 	}
@@ -334,6 +375,9 @@ func IsManagerLocalPath(method, suffix string) bool {
 	parts := strings.Split(strings.Trim(suffix, "/"), "/")
 	if len(parts) == 4 && parts[0] == "volumes" && parts[1] != "" && parts[2] == "backups" && parts[3] == "policy" {
 		return method == http.MethodGet || method == http.MethodPut
+	}
+	if len(parts) >= 3 && parts[0] == "projects" && parts[1] != "" && parts[2] == "transfer" {
+		return method == http.MethodPost && (len(parts) == 3 || (len(parts) == 4 && (parts[3] == "preflight" || parts[3] == "resources")))
 	}
 	if len(parts) < 3 || parts[0] != "swarm" || parts[1] != "nodes" {
 		return false

@@ -41,7 +41,7 @@
 	{:else if topContainers.length === 0}
 		<p class="py-2 text-sm text-muted-foreground">{failed ? m.common_unavailable() : m.no_running_containers()}</p>
 	{:else}
-		<ul class="divide-y divide-border/40">
+		<ul>
 			{#each topContainers as container (`${container.environmentId}:${container.id}`)}
 				<li>
 					<a
@@ -55,7 +55,7 @@
 							<EnvironmentCell value={container.environmentId} />
 						</span>
 						<span class="text-right text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-							{bytes.format(container.resourceSample?.memoryUsageBytes ?? 0, { unitSeparator: ' ' }) ?? '-'}
+							{bytes.format(container.resourceSample?.memoryUsageBytes ?? 0) ?? '-'}
 						</span>
 					</a>
 				</li>

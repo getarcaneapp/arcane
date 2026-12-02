@@ -39,7 +39,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Just
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just
 
@@ -50,7 +50,7 @@ jobs:
           configure-docker: true
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module.path }}/go.mod
           cache: false
@@ -109,7 +109,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module.name }}/go.mod
           cache: false
@@ -150,7 +150,7 @@ jobs:
           run-install: true
 
       - name: Setup Just
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just
 
@@ -168,9 +168,7 @@ jobs:
 
   e2e-tests:
     name: E2E Tests (${{ matrix.database.name }})
-    if: ${{ github.head_ref != 'l10n_crowdin' }}
     runs-on: depot-ubuntu-24.04-4
-    # Passing runs finish in about 17 minutes; a broken stack must not grind through retries for hours.
     timeout-minutes: 45
     env:
       PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY: g7r5wqb57k.registry.depot.dev/mirrors/playwright
@@ -185,11 +183,11 @@ jobs:
           - name: sqlite
             compose_file: setup/compose.yaml
             port: 3000
-            playwright_projects: --project=chromium --project=mobile-chromium --project=tablet-chromium --project=accessibility
+            test_projects: "--project='chromium*' --project=mobile-chromium --project=tablet-chromium --project=accessibility"
           - name: postgres
             compose_file: setup/compose-postgres.yaml
             port: 3001
-            playwright_projects: --project=chromium
+            test_projects: "--project='chromium*'"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,19 +215,19 @@ jobs:
 
       - name: Pull and save test images
         run: |
-          version="$(vp -C tests exec node -p 'require("@playwright/test/package.json").version')"
+          version="$(vp -C tests exec node -p 'require("playwright/package.json").version')"
           docker pull "$PLAYWRIGHT_DOCKER_IMAGE_REPOSITORY:v$version-noble"
           docker pull public.ecr.aws/nginx/nginx:stable-alpine
           docker pull public.ecr.aws/docker/library/busybox:1.37
-          docker pull cgr.dev/chainguard/minio:latest-dev@sha256:d7c906993247627c19f37fc1fa302c34cf2d209ae0e7dc7d52fb0be6ac2849ba
-          docker pull ghcr.io/rustic-rs/rustic:v0.11.2
+          docker pull ghcr.io/getarcaneapp/tools:latest
           docker save public.ecr.aws/nginx/nginx:stable-alpine public.ecr.aws/docker/library/busybox:1.37 > /tmp/test-images.tar
 
       - name: Run Playwright E2E tests
-        run: vp -C tests exec playwright test ${{ matrix.database.playwright_projects }}
+        timeout-minutes: 35
+        run: vp -C tests test run ${{ matrix.database.test_projects }}
         env:
           COMPOSE_FILE: ${{ matrix.database.compose_file }}
-          BASE_URL: http://localhost:${{ matrix.database.port }}
+          E2E_BASE_URL: http://localhost:${{ matrix.database.port }}
 
       - name: Upload Playwright HTML report
         if: always()
@@ -246,7 +244,6 @@ jobs:
 
   cli-e2e-tests:
     name: CLI E2E Tests
-    if: ${{ github.head_ref != 'l10n_crowdin' }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     permissions:
@@ -271,7 +268,7 @@ jobs:
           run-install: false
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: cli/go.mod
           cache: false
@@ -292,10 +289,10 @@ jobs:
         run: vp -C tests install
 
       - name: Run CLI E2E tests
-        run: vp -C tests exec playwright test --project=cli
+        run: vp -C tests test run --project=cli
         env:
           COMPOSE_FILE: setup/compose.yaml
-          BASE_URL: http://localhost:3000
+          E2E_BASE_URL: http://localhost:3000
           PLAYWRIGHT_DOCKER_BROWSER: '0'
           E2E_ADMIN_STATIC_API_KEY: ${{ secrets.E2E_ADMIN_STATIC_API_KEY }}
 

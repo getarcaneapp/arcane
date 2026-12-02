@@ -37,7 +37,8 @@ import {
 	CodeIcon,
 	MonitorIcon,
 	AgentIcon,
-	PaletteIcon
+	PaletteIcon,
+	ConnectionIcon
 } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -333,10 +334,22 @@ export const navigationItems: NavigationSections = {
 					accessSurfaceId: 'settings.category.roles'
 				},
 				{
+					title: m.groups(),
+					url: resolve('/(app)/system/groups'),
+					icon: UsersIcon,
+					accessSurfaceId: 'settings.category.groups'
+				},
+				{
 					title: m.branding(),
 					url: resolve('/(app)/system/branding'),
 					icon: PaletteIcon,
 					accessSurfaceId: 'settings.category.branding'
+				},
+				{
+					title: m.connectivity(),
+					url: resolve('/(app)/system/connectivity'),
+					icon: ConnectionIcon,
+					accessSurfaceId: 'settings.category.connectivity'
 				},
 				{
 					title: m.diagnostics(),
@@ -427,6 +440,9 @@ const defaultMobilePinnedItems: NavigationItem[] = [
 );
 
 export function getSwarmNavigationItems(swarmEnabled: boolean | undefined): NavigationItem[] {
+	if (environmentStore.shown.length === 0) {
+		return [];
+	}
 	if (swarmEnabled) {
 		return navigationItems.swarmItems;
 	}

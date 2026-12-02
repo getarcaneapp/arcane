@@ -3,8 +3,10 @@ package settings
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +24,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/validation"
 	"getarcane.dev/types/v3"
 )
@@ -78,8 +81,7 @@ func TestSettingsService_GetSettings_UsesCachedSnapshotWithoutDatabase(t *testin
 	// GetSettings should clone the in-memory snapshot and not touch the database.
 	svc.db = nil
 
-	settingsCfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	settingsCfg := svc.GetSettingsConfig()
 	require.Equal(t, "http://cached", settingsCfg.BaseServerURL.Value)
 }
 
@@ -96,8 +98,7 @@ func TestSettingsServiceUpdateSettingsRejectsOIDCIssuerChangeWithStoredSecret(t 
 	})
 	require.ErrorIs(t, err, common.ErrValidation)
 
-	current, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://issuer.example.com", current.OidcIssuerUrl.Value)
 	require.Equal(t, "old-client-secret", current.OidcClientSecret.Value)
 }
@@ -116,8 +117,7 @@ func TestSettingsServiceUpdateSettingsAllowsOIDCIssuerChangeWhenClearingSecret(t
 	})
 	require.NoError(t, err)
 
-	current, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://replacement.example.com", current.OidcIssuerUrl.Value)
 	require.Empty(t, current.OidcClientSecret.Value)
 }
@@ -135,8 +135,7 @@ func TestSettingsServiceUpdateSettingsRejectsEnablingOIDCWithoutSecret(t *testin
 	})
 	require.ErrorIs(t, err, common.ErrValidation)
 
-	current, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	current := svc.GetSettingsConfig()
 	require.Equal(t, "false", current.OidcEnabled.Value)
 }
 
@@ -174,6 +173,50 @@ func TestSettingsServiceUpdateSettingsRejectsDisablingEveryLoginMethod(t *testin
 	}))
 	require.Equal(t, "true", svc.GetSettingsConfig().AuthLocalEnabled.Value)
 	require.Equal(t, "false", svc.GetSettingsConfig().OidcEnabled.Value)
+}
+
+func TestSettingsServiceUpdateSettingsLdapValidation(t *testing.T) {
+	ctx := t.Context()
+	svc, err := newSettingsServiceForTest(t, ctx, setupSettingsTestDB(t))
+	require.NoError(t, err)
+
+	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
+		"ldapEnabled": "true",
+		"ldapUrl":     "ldaps://ldap.example.com",
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+	fieldErr, ok := errors.AsType[*types.FieldError](err)
+	require.True(t, ok)
+	require.Equal(t, "ldapBindDn", fieldErr.Field)
+	require.Equal(t, "false", svc.GetSettingsConfig().LdapEnabled.Value)
+
+	require.NoError(t, svc.UpdateSettings(ctx, types.SettingsUpdate{
+		"ldapEnabled":                       "true",
+		"ldapUrl":                           "ldaps://ldap.example.com",
+		"ldapBindDn":                        "cn=arcane,dc=example,dc=com",
+		"ldapBindPassword":                  "bind-secret",
+		"ldapBase":                          "dc=example,dc=com",
+		"ldapAttributeUserUniqueIdentifier": "entryUUID",
+		"ldapAttributeUserUsername":         "uid",
+		"authLocalEnabled":                  "false",
+	}))
+	require.Equal(t, "false", svc.GetSettingsConfig().AuthLocalEnabled.Value)
+
+	err = svc.UpdateSettings(ctx, types.SettingsUpdate{"ldapEnabled": "false"})
+	require.ErrorIs(t, err, common.ErrValidation)
+	fieldErr, ok = errors.AsType[*types.FieldError](err)
+	require.True(t, ok)
+	require.Equal(t, "ldapEnabled", fieldErr.Field)
+
+	err = svc.UpdateSettings(ctx, types.SettingsUpdate{"ldapUrl": "ldaps://attacker.example.com"})
+	require.ErrorIs(t, err, common.ErrValidation)
+	require.Equal(t, "ldaps://ldap.example.com", svc.GetSettingsConfig().LdapUrl.Value)
+
+	require.NoError(t, svc.UpdateSettings(ctx, types.SettingsUpdate{
+		"ldapUrl":          "ldaps://replacement.example.com",
+		"ldapBindPassword": "new-bind-secret",
+	}))
+	require.Equal(t, "ldaps://replacement.example.com", svc.GetSettingsConfig().LdapUrl.Value)
 }
 
 func TestSettingsServiceUpdateSettingsRejectsDisablingLocalAuthWhenEnvLocksOIDCOff(t *testing.T) {
@@ -280,8 +323,7 @@ func TestSettingsServiceUpdateSettingsAllowsOIDCIssuerChangeWithReplacementSecre
 	require.NoError(t, svc.UpdateSetting(ctx, "oidcClientSecret", "old-client-secret"))
 
 	require.NoError(t, svc.UpdateSetting(ctx, "oidcProviderName", "  Cafe\u0301 SSO  "))
-	before, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	before := svc.GetSettingsConfig()
 	require.Equal(t, "Café SSO", before.OidcProviderName.Value)
 
 	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
@@ -291,8 +333,7 @@ func TestSettingsServiceUpdateSettingsAllowsOIDCIssuerChangeWithReplacementSecre
 	})
 	require.NoError(t, err)
 
-	current, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://replacement.example.com", current.OidcIssuerUrl.Value)
 	require.Equal(t, "new-client-secret", current.OidcClientSecret.Value)
 	require.Equal(t, "Café Login", current.OidcProviderName.Value)
@@ -311,8 +352,7 @@ func TestSettingsServiceUpdateSettingsRejectsTrivyServerChangeWithStoredToken(t 
 	})
 	require.ErrorIs(t, err, common.ErrValidation)
 
-	current, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://trivy.example.com", current.TrivyServerUrl.Value)
 	require.Equal(t, "old-trivy-token", current.TrivyServerToken.Value)
 }
@@ -331,8 +371,7 @@ func TestSettingsServiceUpdateSettingsAllowsTrivyServerChangeWithReplacementToke
 	})
 	require.NoError(t, err)
 
-	current, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://replacement.example.com", current.TrivyServerUrl.Value)
 	require.Equal(t, "new-trivy-token", current.TrivyServerToken.Value)
 }
@@ -350,8 +389,7 @@ func TestSettingsServiceUpdateSettingsAllowsClearingTrivyServerWithStoredToken(t
 	})
 	require.NoError(t, err)
 
-	current, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	current := svc.GetSettingsConfig()
 	require.Empty(t, current.TrivyServerUrl.Value)
 	require.Equal(t, "old-trivy-token", current.TrivyServerToken.Value)
 }
@@ -368,8 +406,7 @@ func TestSettingsServiceUpdateSettingsAllowsTrivyServerChangeWithoutStoredToken(
 	})
 	require.NoError(t, err)
 
-	current, loadErr := svc.GetSettings(ctx)
-	require.NoError(t, loadErr)
+	current := svc.GetSettingsConfig()
 	require.Equal(t, "https://replacement.example.com", current.TrivyServerUrl.Value)
 }
 
@@ -406,8 +443,7 @@ func TestSettingsService_GetSettings_EnvOverride_OidcMergeAccounts(t *testing.T)
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	settingsCfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	settingsCfg := svc.GetSettingsConfig()
 	require.True(t, settingsCfg.OidcMergeAccounts.IsTrue())
 }
 
@@ -419,9 +455,23 @@ func TestSettingsService_GetSettings_EnvOverride_TrivyScanTimeout(t *testing.T) 
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	settingsCfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	settingsCfg := svc.GetSettingsConfig()
 	require.Equal(t, 1800, settingsCfg.TrivyScanTimeout.AsInt())
+}
+
+func TestSettingsService_GetSettings_EnvDockerAPITimeoutSeedsOperationTimeouts(t *testing.T) {
+	ctx := t.Context()
+	db := setupSettingsTestDB(t)
+	t.Setenv("ARCANE_DOCKER_API_TIMEOUT", "120")
+	require.NoError(t, db.Create(&SettingVariable{Key: "imageOperationTimeout", Value: "45"}).Error)
+
+	svc, err := newSettingsServiceForTest(t, ctx, db)
+	require.NoError(t, err)
+
+	settingsCfg := svc.GetSettingsConfig()
+	require.Equal(t, 120, settingsCfg.ContainerOperationTimeout.AsInt())
+	require.Equal(t, 45, settingsCfg.ImageOperationTimeout.AsInt())
+	require.Equal(t, 300, settingsCfg.GitSyncTimeout.AsInt())
 }
 
 func TestSettingsService_GetSettings_EnvOverride_TrivyResourceLimits(t *testing.T) {
@@ -434,8 +484,7 @@ func TestSettingsService_GetSettings_EnvOverride_TrivyResourceLimits(t *testing.
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	settingsCfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	settingsCfg := svc.GetSettingsConfig()
 	require.False(t, settingsCfg.TrivyResourceLimitsEnabled.IsTrue())
 	require.Equal(t, "2.5", settingsCfg.TrivyCpuLimit.Value)
 	require.Equal(t, 2048, settingsCfg.TrivyMemoryLimitMb.AsInt())
@@ -449,8 +498,7 @@ func TestSettingsService_GetSettings_EnvOverride_TrivyNetwork(t *testing.T) {
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	settingsCfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	settingsCfg := svc.GetSettingsConfig()
 	require.Equal(t, "arcane-external", settingsCfg.TrivyNetwork.Value)
 }
 
@@ -462,8 +510,7 @@ func TestSettingsService_GetSettings_EnvOverride_FollowProjectSymlinks(t *testin
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	settingsCfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	settingsCfg := svc.GetSettingsConfig()
 	require.True(t, settingsCfg.FollowProjectSymlinks.IsTrue())
 }
 
@@ -476,8 +523,7 @@ func TestSettingsService_GetSettings_EnvOverride_TrivyRuntimeSecurity(t *testing
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	settingsCfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	settingsCfg := svc.GetSettingsConfig()
 	require.Equal(t, "label=disable,\nlabel=type:container_runtime_t", settingsCfg.TrivySecurityOpts.Value)
 	require.True(t, settingsCfg.TrivyPrivileged.IsTrue())
 }
@@ -626,6 +672,9 @@ func TestSettingsService_UpdateSettingRejectsInvalidCronBeforePersistence(t *tes
 	require.NoError(t, svc.UpdateSetting(ctx, "pollingInterval", "*/5 * * * *"))
 	require.Error(t, svc.UpdateSetting(ctx, "pollingInterval", "not a cron schedule"))
 	require.Error(t, svc.UpdateSetting(ctx, "pollingInterval", "0 */5 * * * *"))
+	// The scheduler prepends CRON_TZ=, so a TZ= prefix becomes six fields and fails to install.
+	require.Error(t, svc.UpdateSetting(ctx, "pollingInterval", "TZ=Europe/Berlin 0 3 * * *"))
+	require.Error(t, svc.UpdateSetting(ctx, "pollingInterval", "@daily "))
 
 	var setting SettingVariable
 	require.NoError(t, svc.db.WithContext(ctx).Where("key = ?", "pollingInterval").First(&setting).Error)
@@ -642,10 +691,6 @@ func TestSettingsService_UpdateSetting_RefreshesCachedSnapshot(t *testing.T) {
 	require.NoError(t, svc.UpdateSetting(ctx, "baseServerUrl", "https://arcane.test"))
 
 	require.Equal(t, "https://arcane.test", svc.GetSettingsConfig().BaseServerURL.Value)
-
-	settingsCfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "https://arcane.test", settingsCfg.BaseServerURL.Value)
 }
 
 func TestSettingsService_UpdateSettings_PruneModesDoNotTriggerScheduledPruneCallback(t *testing.T) {
@@ -805,7 +850,12 @@ func TestSettingsServiceActorSerializesContainerExclusionUpdates(t *testing.T) {
 	for _, name := range []string{"api", "worker"} {
 		go func() {
 			<-start
-			results <- svc.SetContainerAutoUpdateExclusion(ctx, name, true)
+			results <- svc.SetContainerListed(ctx, ContainerListChange{
+				ListKey:       "autoUpdateExcludedContainers",
+				ModeKey:       "autoUpdateMode",
+				ContainerName: name,
+				Enabled:       false,
+			})
 		}()
 	}
 	close(start)
@@ -815,7 +865,7 @@ func TestSettingsServiceActorSerializesContainerExclusionUpdates(t *testing.T) {
 	require.ElementsMatch(t, []string{"api", "worker"}, strings.Split(svc.GetStringSetting(ctx, "autoUpdateExcludedContainers"), ","))
 }
 
-func BenchmarkSettingsService_GetSettings(b *testing.B) {
+func BenchmarkSettingsService_GetSettingsConfig(b *testing.B) {
 	ctx := b.Context()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -834,12 +884,8 @@ func BenchmarkSettingsService_GetSettings(b *testing.B) {
 	b.ResetTimer()
 
 	for b.Loop() {
-		settingsCfg, getSettingsErr := svc.GetSettings(ctx)
-		if getSettingsErr != nil {
-			require.FailNowf(b, "benchmark GetSettings failed", "%v", getSettingsErr)
-		}
-		if settingsCfg == nil {
-			require.FailNow(b, "GetSettings returned nil settings")
+		if svc.GetSettingsConfig() == nil {
+			require.FailNow(b, "GetSettingsConfig returned nil settings")
 		}
 	}
 }
@@ -1217,10 +1263,8 @@ func TestSettingsServiceEffectiveSnapshotMaterialized(t *testing.T) {
 	require.Equal(t, "/env/projects", svc.GetStringSetting(ctx, "projectsDirectory"))
 
 	// Reads share the materialized snapshot instead of cloning per call.
-	first, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
-	again, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	first := svc.GetSettingsConfig()
+	again := svc.GetSettingsConfig()
 	require.Same(t, first, again)
 
 	// A settings update rebuilds the snapshot: the new value is visible and
@@ -1229,8 +1273,7 @@ func TestSettingsServiceEffectiveSnapshotMaterialized(t *testing.T) {
 	require.Equal(t, "http://after.example", svc.GetStringSetting(ctx, "baseServerUrl"))
 	require.Equal(t, "/env/projects", svc.GetStringSetting(ctx, "projectsDirectory"))
 
-	refreshed, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	refreshed := svc.GetSettingsConfig()
 	require.NotSame(t, first, refreshed)
 }
 
@@ -1283,8 +1326,7 @@ func TestSettingsService_FeaturePersistenceAndEnvironmentIsolation(t *testing.T)
 	err = svc.UpdateSettings(ctx, types.SettingsUpdate{"featureVulnerabilityManagementEnabled": enabled})
 	require.NoError(t, err)
 	require.True(t, svc.IsFeatureEnabled(ctx, types.FeatureVulnerabilityManagement))
-	cfg, err := svc.GetSettings(ctx)
-	require.NoError(t, err)
+	cfg := svc.GetSettingsConfig()
 	require.Equal(t, scheduled, cfg.VulnerabilityScanEnabled.Value)
 	require.Equal(t, ignore, cfg.TrivyIgnore.Value)
 }
@@ -1435,4 +1477,47 @@ func TestSettingsServiceUpdateSettingsValidatesProjectsDirectories(t *testing.T)
 	err = svc.UpdateSettings(ctx, types.SettingsUpdate{"projectsDirectory": filepath.Join(extra, "primary")})
 	require.ErrorIs(t, err, common.ErrValidation)
 	require.NoDirExists(t, extra)
+}
+
+func TestSettingsService_AggregateEnvironmentSettingsKeepsEnvironmentBreakdown(t *testing.T) {
+	bodies := map[string]types.SettingsSnapshot{
+		"a": {
+			Settings: []types.SettingState{{Key: "trivyIgnoreUnfixed", Value: "true", Scope: "environment"}},
+			Runtime:  types.SettingsRuntime{BackupVolumeName: "a-backups"},
+		},
+		"b": {
+			Settings: []types.SettingState{{Key: "trivyIgnoreUnfixed", Value: "false", Scope: "environment"}},
+			ReadOnly: true,
+		},
+	}
+	ctx := httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
+		IDs:     []string{"a", "b", "c"},
+		Request: httptest.NewRequest(http.MethodGet, "/api/agents/a,b,c/settings", http.NoBody),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, ok := bodies[strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]]
+			if !ok {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"detail":"permission denied: environment-settings:read"}`))
+				return
+			}
+			_ = json.MarshalWrite(w, body)
+		}),
+		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
+			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
+		},
+	})
+
+	snapshot, err := (&SettingsService{}).AggregateEnvironmentSettings(ctx)
+	require.NoError(t, err)
+
+	require.Empty(t, snapshot.Settings)
+	require.False(t, snapshot.ReadOnly)
+	require.Equal(t, []types.EnvironmentData[types.SettingsSnapshot]{
+		{Environment: types.EnvironmentRef{ID: "a", Name: "Env a"}, Data: bodies["a"]},
+		{Environment: types.EnvironmentRef{ID: "b", Name: "Env b"}, Data: bodies["b"]},
+	}, snapshot.Environments)
+	require.Equal(t, []types.EnvironmentFailure{{
+		Environment: types.EnvironmentRef{ID: "c", Name: "c"},
+		Message:     "permission denied: environment-settings:read",
+	}}, snapshot.FailedEnvironments)
 }

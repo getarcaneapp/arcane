@@ -25,16 +25,19 @@ import (
 	"go.yaml.in/yaml/v4"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/concurrency"
+	"kit.getarcane.app/docker"
 	"kit.getarcane.app/normalization"
 	"kit.getarcane.app/sys/crypto"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/search"
+	"getarcane.dev/arcane/v3/pkg/containerlabel"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/validation"
@@ -45,6 +48,23 @@ type (
 	Source string
 
 	LockReason string
+
+	// ContainerListChange turns an automation on or off for one container by editing its container list,
+	// which skips the listed containers in exclude mode and acts only on them in include mode.
+	ContainerListChange struct {
+		ListKey       string
+		ModeKey       string
+		ContainerName string
+		Enabled       bool
+	}
+
+	// ContainerSelection decides which containers an automation acts on. Listed holds the names from
+	// the automation's container list, which excludes them or, with Include, is the list to act on.
+	ContainerSelection struct {
+		Listed  map[string]bool
+		Label   string
+		Include bool
+	}
 
 	snapshot struct {
 		values  *Settings
@@ -85,6 +105,10 @@ const (
 	minCiphertextBytes            = 28
 	sensitiveSettingsEncryptedKey = "sensitiveSettingsEncrypted"
 
+	// ContainerModeInclude makes an automation act only on listed or labelled containers. Any other
+	// mode value, including the default "exclude", skips the listed containers instead.
+	ContainerModeInclude = "include"
+
 	SourceDefault Source = "default"
 	SourceDB      Source = "db"
 	SourceEnv     Source = "env"
@@ -92,6 +116,15 @@ const (
 	LockReasonEnv      LockReason = "env"
 	LockReasonReadOnly LockReason = "readOnly"
 )
+
+var dockerAPITimeoutHeirs = []string{
+	"containerOperationTimeout",
+	"imageOperationTimeout",
+	"volumeOperationTimeout",
+	"networkOperationTimeout",
+	"swarmOperationTimeout",
+	"projectOperationTimeout",
+}
 
 func NewSettingsService(p SettingsServiceParams) (*SettingsService, error) {
 	svc := &SettingsService{
@@ -237,6 +270,10 @@ func (s *SettingsService) LoadDatabaseSettings(ctx context.Context) error {
 			rv.Field(field.index).FieldByName("Value").SetString(storedValue)
 		default:
 			sources[field.position] = SourceDefault
+			// These calls used dockerApiTimeout before they got their own settings, so an env override still applies until they are set.
+			if inherited, ok := s.env["dockerApiTimeout"]; ok && slices.Contains(dockerAPITimeoutHeirs, field.key) {
+				rv.Field(field.index).FieldByName("Value").SetString(inherited)
+			}
 		}
 	}
 
@@ -274,18 +311,6 @@ func (s *SettingsService) IsLocked(key string) (bool, LockReason) {
 	default:
 		return false, ""
 	}
-}
-
-func (s *SettingsService) GetSettings(_ context.Context) (*Settings, error) {
-	return s.GetSettingsConfig(), nil
-}
-
-func (s *SettingsService) GetSettingsOrDefaults(ctx context.Context) *Settings {
-	cfg, err := s.GetSettings(ctx)
-	if err != nil {
-		slog.WarnContext(ctx, "failed to load settings, falling back to defaults", "error", err)
-	}
-	return kit.Ternary(cfg == nil, &Settings{}, cfg)
 }
 
 func (s *SettingsService) UpdateSetting(ctx context.Context, key, value string) error {
@@ -443,40 +468,83 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 	}
 
 	for _, target := range []struct {
-		key  string
-		name string
+		key    string
+		name   string
+		secret string
 	}{
-		{key: "oidcIssuerUrl", name: "OIDC issuer URL"},
-		{key: "oidcAuthorizationEndpoint", name: "OIDC authorization endpoint"},
-		{key: "oidcTokenEndpoint", name: "OIDC token endpoint"},
-		{key: "oidcUserinfoEndpoint", name: "OIDC userinfo endpoint"},
-		{key: "oidcJwksEndpoint", name: "OIDC JWKS endpoint"},
-		{key: "oidcDeviceAuthorizationEndpoint", name: "OIDC device authorization endpoint"},
+		{
+			key:    "oidcIssuerUrl",
+			name:   "OIDC issuer URL",
+			secret: "oidcClientSecret",
+		},
+		{
+			key:    "oidcAuthorizationEndpoint",
+			name:   "OIDC authorization endpoint",
+			secret: "oidcClientSecret",
+		},
+		{
+			key:    "oidcTokenEndpoint",
+			name:   "OIDC token endpoint",
+			secret: "oidcClientSecret",
+		},
+		{
+			key:    "oidcUserinfoEndpoint",
+			name:   "OIDC userinfo endpoint",
+			secret: "oidcClientSecret",
+		},
+		{
+			key:    "oidcJwksEndpoint",
+			name:   "OIDC JWKS endpoint",
+			secret: "oidcClientSecret",
+		},
+		{
+			key:    "oidcDeviceAuthorizationEndpoint",
+			name:   "OIDC device authorization endpoint",
+			secret: "oidcClientSecret",
+		},
+		{
+			key:    "ldapUrl",
+			name:   "LDAP URL",
+			secret: "ldapBindPassword",
+		},
 	} {
 		current, _, _, _ := cfg.FieldByKey(target.key)
+		storedSecret, _, _, _ := cfg.FieldByKey(target.secret)
 		if err := validation.ValidateCredentialTargetChange(
 			target.name,
 			current,
 			submittedValue(target.key),
 			normalizeTargetURL,
-			map[string]bool{"oidcClientSecret": cfg.OidcClientSecret.Value != ""},
-			map[string]bool{"oidcClientSecret": submittedValue("oidcClientSecret") != nil},
+			map[string]bool{target.secret: storedSecret != ""},
+			map[string]bool{target.secret: submittedValue(target.secret) != nil},
 		); err != nil {
 			return err
 		}
 	}
 
-	if (submittedValue("authLocalEnabled") != nil || submittedValue("oidcEnabled") != nil) &&
-		effectiveValue("authLocalEnabled") != "true" && effectiveValue("oidcEnabled") != "true" {
-		return fieldErr(kit.Ternary(submittedValue("authLocalEnabled") != nil, "authLocalEnabled", "oidcEnabled"),
-			errors.New("local authentication and OIDC cannot both be disabled"))
+	for _, key := range []string{"authLocalEnabled", "oidcEnabled", "ldapEnabled"} {
+		if submittedValue(key) != nil &&
+			effectiveValue("authLocalEnabled") != "true" && effectiveValue("oidcEnabled") != "true" && effectiveValue("ldapEnabled") != "true" {
+			return fieldErr(key, errors.New("local authentication, OIDC, and LDAP cannot all be disabled"))
+		}
 	}
 
-	if effectiveValue("oidcEnabled") == "true" {
-		for _, key := range []string{"oidcClientId", "oidcClientSecret", "oidcIssuerUrl"} {
-			if strings.TrimSpace(effectiveValue(key)) == "" {
-				return fieldErr(key, fmt.Errorf("enabling OIDC requires %s", key))
-			}
+	for _, required := range []struct {
+		toggle string
+		key    string
+	}{
+		{toggle: "oidcEnabled", key: "oidcClientId"},
+		{toggle: "oidcEnabled", key: "oidcClientSecret"},
+		{toggle: "oidcEnabled", key: "oidcIssuerUrl"},
+		{toggle: "ldapEnabled", key: "ldapUrl"},
+		{toggle: "ldapEnabled", key: "ldapBindDn"},
+		{toggle: "ldapEnabled", key: "ldapBindPassword"},
+		{toggle: "ldapEnabled", key: "ldapBase"},
+		{toggle: "ldapEnabled", key: "ldapAttributeUserUniqueIdentifier"},
+		{toggle: "ldapEnabled", key: "ldapAttributeUserUsername"},
+	} {
+		if effectiveValue(required.toggle) == "true" && strings.TrimSpace(effectiveValue(required.key)) == "" {
+			return fieldErr(required.key, fmt.Errorf("%s is required when %s is on", required.key, required.toggle))
 		}
 	}
 
@@ -720,6 +788,24 @@ func (s *SettingsService) SettingsSnapshot(visibility SettingVisibility, scopes 
 	}
 }
 
+func (s *SettingsService) AggregateEnvironmentSettings(ctx context.Context) (types.SettingsSnapshot, error) {
+	collection, err := httpx.CollectEnvironments[types.SettingsSnapshot](ctx, nil)
+	if err != nil {
+		return types.SettingsSnapshot{}, err
+	}
+	environments := make([]types.EnvironmentData[types.SettingsSnapshot], 0, len(collection.Results))
+	for _, result := range collection.Results {
+		environments = append(environments, types.EnvironmentData[types.SettingsSnapshot]{
+			Environment: result.Environment,
+			Data:        result.Value,
+		})
+	}
+	return types.SettingsSnapshot{
+		Environments:       environments,
+		FailedEnvironments: collection.Failures,
+	}, nil
+}
+
 func (s *SettingsService) settingValue[T any](ctx context.Context, key string, parse func(string) (T, error)) T {
 	_, byKey := settingsFields()
 	value, _, _, lookupErr := s.GetSettingsConfig().FieldByKey(key)
@@ -738,18 +824,6 @@ func (s *SettingsService) GetBoolSetting(ctx context.Context, key string) bool {
 
 func (s *SettingsService) GetIntSetting(ctx context.Context, key string) int {
 	return s.settingValue(ctx, key, strconv.Atoi)
-}
-
-func (s *SettingsService) SystemVolumeBackupPolicies() (*types.SystemVolumeBackupPolicyCollection, error) {
-	var collection types.SystemVolumeBackupPolicyCollection
-	if raw := strings.TrimSpace(s.GetSettingsConfig().SystemVolumeBackupConfig.Value); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &collection); err != nil {
-			return nil, fmt.Errorf("decode system-managed volume backup policies: %w", err)
-		}
-	}
-	return &types.SystemVolumeBackupPolicyCollection{
-		Policies: kit.Ternary(collection.Policies == nil, []types.SystemVolumeBackupPolicy{}, collection.Policies),
-	}, nil
 }
 
 func (s *SettingsService) ProjectsDirectories() ([]types.ProjectsDirectoryEntry, error) {
@@ -776,25 +850,61 @@ func (s *SettingsService) SetIntSetting(ctx context.Context, key string, value i
 	return s.UpdateSetting(ctx, key, strconv.Itoa(value))
 }
 
-func (s *SettingsService) SetContainerAutoUpdateExclusion(ctx context.Context, containerName string, excluded bool) error {
+// SetContainerListed updates a container list for a container's automation setting. The mode is read
+// under the same lock as the list, so a concurrent mode change cannot flip the entry's meaning.
+func (s *SettingsService) SetContainerListed(ctx context.Context, change ContainerListChange) error {
 	s.writes.Lock()
 	defer s.writes.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	ordered := kit.Unique(kit.TrimNonEmpty(strings.Split(s.GetStringSetting(ctx, "autoUpdateExcludedContainers"), ",")))
-	if excluded {
-		ordered = kit.Unique(append(ordered, containerName))
+	listed := change.Enabled == (s.GetStringSetting(ctx, change.ModeKey) == ContainerModeInclude)
+	ordered := kit.Unique(kit.TrimNonEmpty(strings.Split(s.GetStringSetting(ctx, change.ListKey), ",")))
+	if listed {
+		ordered = kit.Unique(append(ordered, change.ContainerName))
 	} else {
-		ordered = slices.DeleteFunc(ordered, func(name string) bool { return name == containerName })
+		ordered = slices.DeleteFunc(ordered, func(name string) bool { return name == change.ContainerName })
 	}
 
-	values, err := s.prepareUpdateValues([]types.SettingUpdate{{Key: "autoUpdateExcludedContainers", Value: strings.Join(ordered, ",")}})
+	values, err := s.prepareUpdateValues([]types.SettingUpdate{{Key: change.ListKey, Value: strings.Join(ordered, ",")}})
 	if err != nil {
 		return err
 	}
 	return s.persistSettings(ctx, values)
+}
+
+// AutoUpdatePolicy returns which containers auto-update may install updates for. The
+// updater=false label is checked separately because it also applies in exclude mode.
+func (s *SettingsService) AutoUpdatePolicy(ctx context.Context) ContainerSelection {
+	// One snapshot keeps the list and the mode from the same saved configuration.
+	cfg := s.GetSettingsConfig()
+	return ContainerSelection{
+		Listed:  docker.ExcludedContainerNameSet(cfg.AutoUpdateExcludedContainers.Value),
+		Label:   labels.LabelUpdater,
+		Include: cfg.AutoUpdateMode.Value == ContainerModeInclude,
+	}
+}
+
+// AutoHealPolicy returns which containers auto-heal may restart.
+func (s *SettingsService) AutoHealPolicy(ctx context.Context) ContainerSelection {
+	cfg := s.GetSettingsConfig()
+	return ContainerSelection{
+		Listed:  docker.ExcludedContainerNameSet(cfg.AutoHealExcludedContainers.Value),
+		Label:   containerlabel.AutoHealLabel,
+		Include: cfg.AutoHealMode.Value == ContainerModeInclude,
+	}
+}
+
+// Allows reports whether the selection covers a container. In include mode the container must carry
+// Label=true or be listed. In exclude mode every container that is not listed qualifies.
+func (p ContainerSelection) Allows(containerLabels map[string]string, names []string) bool {
+	// ContainerNameExcluded is a generic name-set lookup despite its name.
+	listed := docker.ContainerNameExcluded(names, p.Listed)
+	if p.Include {
+		return listed || containerlabel.IsEnabled(containerLabels, p.Label)
+	}
+	return !listed
 }
 
 func (s *SettingsService) EnsureJwtSigningKey(ctx context.Context) (*mldsa.PrivateKey, error) {
@@ -974,7 +1084,7 @@ func (s *SettingsService) IsFeatureEnabled(ctx context.Context, id types.Feature
 	if !ok {
 		return false
 	}
-	cfg := s.GetSettingsOrDefaults(ctx)
+	cfg := s.GetSettingsConfig()
 	value, _, _, err := cfg.FieldByKey(definition.SettingKey)
 	if err != nil || value == "" {
 		return definition.DefaultEnabled

@@ -2,8 +2,11 @@ package upgrade
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,13 +14,11 @@ import (
 	"time"
 
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
-	"github.com/moby/moby/client"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
-
-	"kit.getarcane.app/docker/streams/bus"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -30,14 +31,15 @@ import (
 	"getarcane.dev/arcane/v3/internal/version"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
 
 func newUnreachableDockerService(t *testing.T) *dockerInternal.DockerClientService {
 	t.Helper()
 
-	return newSettingsDockerService(t, func() *client.Client {
-		cli, _ := client.New(client.WithHost("tcp://127.0.0.1:1"), client.WithAPIVersion("1.41"))
+	return newSettingsDockerService(t, func() *mobyClient.Client {
+		cli, _ := mobyClient.New(mobyClient.WithHost("tcp://127.0.0.1:1"), mobyClient.WithAPIVersion("1.41"))
 		return cli
 	}())
 }
@@ -225,7 +227,7 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 					DockerService:   newUnreachableDockerService(t),
 				}),
 			})
-			current := container.InspectResponse{Config: &container.Config{
+			current := mobyContainer.InspectResponse{Config: &mobyContainer.Config{
 				Image:  tt.runtime,
 				Labels: map[string]string{"com.docker.compose.project": "arcane", "com.docker.compose.service": "server"},
 			}}
@@ -825,7 +827,7 @@ func TestAcquireAgentSlotHonorsParallelSetting(t *testing.T) {
 	second()
 }
 
-func newSettingsDockerService(t *testing.T, dockerClient *client.Client) *dockerInternal.DockerClientService {
+func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -840,31 +842,79 @@ func newSettingsDockerService(t *testing.T, dockerClient *client.Client) *docker
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
-	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, bus.Config{}).WithClient(dockerClient)
+	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
+}
+
+func TestAggregateUpgradeChecksKeepsEnvironmentBreakdown(t *testing.T) {
+	bodies := map[string]types.UpgradeCheckResult{
+		"a": {CanUpgrade: true, Message: "System can be upgraded"},
+		"b": {Error: true, Message: "Failed to check for updates: docker socket is not accessible"},
+	}
+	ctx := httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
+		IDs:     []string{"a", "b", "c"},
+		Request: httptest.NewRequest(http.MethodGet, "/api/agents/a,b,c/system/upgrade/check", http.NoBody),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, ok := bodies[strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]]
+			if !ok {
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = w.Write([]byte(`{"detail":"environment offline"}`))
+				return
+			}
+			_ = json.MarshalWrite(w, body)
+		}),
+		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
+			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
+		},
+	})
+
+	body, err := (&Service{}).AggregateUpgradeChecks(ctx)
+	require.NoError(t, err)
+
+	require.False(t, body.CanUpgrade)
+	require.False(t, body.Error)
+	require.Equal(t, []types.EnvironmentData[types.UpgradeCheckResult]{
+		{Environment: types.EnvironmentRef{ID: "a", Name: "Env a"}, Data: bodies["a"]},
+		{Environment: types.EnvironmentRef{ID: "b", Name: "Env b"}, Data: bodies["b"]},
+	}, body.Environments)
+	require.Equal(t, []types.EnvironmentFailure{{Environment: types.EnvironmentRef{ID: "c", Name: "c"}, Message: "environment offline"}}, body.FailedEnvironments)
 }
 
 func TestUpgradeDataMountsWindowsContainer(t *testing.T) {
-	current := container.InspectResponse{
-		Platform: "windows",
-		Mounts: []container.MountPoint{
-			{Type: mount.TypeNamedPipe, Source: `\\.\pipe\docker_engine`, Destination: `\\.\pipe\docker_engine`},
-			{Type: mount.TypeVolume, Name: "arcane-agent-data", Destination: `c:\app\data`, RW: true},
-		},
-	}
-	binds, mounts := upgradeDataMounts(current)
-	require.Equal(t, []string{`arcane-agent-data:C:\app\data`}, binds)
-	require.Empty(t, mounts)
+	t.Run("named volume", func(t *testing.T) {
+		current := mobyContainer.InspectResponse{
+			Platform: "windows",
+			Mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeNamedPipe, Source: `\\.\pipe\docker_engine`, Destination: `\\.\pipe\docker_engine`},
+				{Type: mobyMount.TypeVolume, Name: "arcane-agent-data", Destination: `c:\app\data`, RW: true},
+			},
+		}
+		binds, mounts := upgradeDataMounts(current)
+		require.Equal(t, []string{`arcane-agent-data:C:\app\data`}, binds)
+		require.Empty(t, mounts)
+	})
+
+	t.Run("read-only forward-slash destination", func(t *testing.T) {
+		current := mobyContainer.InspectResponse{
+			Platform: "windows",
+			Mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeVolume, Name: "arcane-agent-data", Destination: "C:/app/data/", RW: false},
+			},
+		}
+		binds, mounts := upgradeDataMounts(current)
+		require.Equal(t, []string{`arcane-agent-data:C:\app\data:ro`}, binds)
+		require.Empty(t, mounts)
+	})
 }
 
 func TestUpgradeDataMountsLinuxContainer(t *testing.T) {
-	current := container.InspectResponse{
+	current := mobyContainer.InspectResponse{
 		Platform: "linux",
-		Mounts:   []container.MountPoint{{Type: mount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true}},
+		Mounts:   []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true}},
 	}
 	binds, mounts := upgradeDataMounts(current)
 	require.Empty(t, binds)
-	require.Equal(t, []mount.Mount{{
-		Type:   mount.TypeVolume,
+	require.Equal(t, []mobyMount.Mount{{
+		Type:   mobyMount.TypeVolume,
 		Source: "arcane-data",
 		Target: "/app/data",
 	}}, mounts)

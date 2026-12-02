@@ -18,7 +18,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/activity/children/pubsub"
@@ -29,7 +29,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/settings"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
@@ -96,9 +95,6 @@ func (s *ActivityService) Track(ctx context.Context, activityID string) context.
 
 	workCtx, cancel := context.WithCancelCause(ctx)
 	s.runningMu.Lock()
-	if s.running == nil {
-		s.running = map[string]context.CancelCauseFunc{}
-	}
 	if existing, ok := s.running[activityID]; ok {
 		// Replace any stale registration to avoid leaking the prior context.
 		existing(nil)
@@ -159,12 +155,12 @@ func (s *ActivityService) StartActivity(ctx context.Context, req StartActivityRe
 	model := &Activity{
 		ID:                   req.ID,
 		EnvironmentID:        environmentID,
-		BatchID:              copyPtr(kit.Ternary(req.BatchID != nil, req.BatchID, mo.EmptyableToOption(activitylib.ActivityBatchIDFromContext(ctx)).ToPointer())),
+		BatchID:              kit.Ternary(req.BatchID != nil, mo.PointerToOption(req.BatchID).ToPointer(), mo.EmptyableToOption(activitylib.ActivityBatchIDFromContext(ctx)).ToPointer()),
 		Type:                 cmp.Or(req.Type, types.ActivityTypeAutoUpdate),
 		Status:               status,
-		ResourceType:         copyPtr(req.ResourceType),
-		ResourceID:           copyPtr(req.ResourceID),
-		ResourceName:         copyPtr(req.ResourceName),
+		ResourceType:         mo.PointerToOption(req.ResourceType).ToPointer(),
+		ResourceID:           mo.PointerToOption(req.ResourceID).ToPointer(),
+		ResourceName:         mo.PointerToOption(req.ResourceName).ToPointer(),
 		StartedByUserID:      mo.EmptyableToOption(strings.TrimSpace(startedBy.ID)).ToPointer(),
 		StartedByUsername:    mo.EmptyableToOption(strings.TrimSpace(startedBy.Username)).ToPointer(),
 		StartedByDisplayName: mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(startedBy.DisplayName))).ToPointer(),
@@ -172,7 +168,7 @@ func (s *ActivityService) StartActivity(ctx context.Context, req StartActivityRe
 		Step:                 strings.TrimSpace(req.Step),
 		LatestMessage:        strings.TrimSpace(req.LatestMessage),
 		StartedAt:            now,
-		Metadata:             cloneJSON(req.Metadata),
+		Metadata:             database.JSONFromMap(req.Metadata),
 		CreatedAt:            now,
 	}
 
@@ -215,9 +211,6 @@ func (s *ActivityService) StartTrackedActivity(ctx context.Context, req StartAct
 		return nil, nil, err
 	}
 	workCtx, cancel := context.WithCancelCause(ctx)
-	if s.running == nil {
-		s.running = map[string]context.CancelCauseFunc{}
-	}
 	s.running[started.ID] = cancel
 	return started, workCtx, nil
 }
@@ -280,7 +273,7 @@ func (s *ActivityService) UpdateActivity(ctx context.Context, activityID string,
 		updates["error"] = strings.TrimSpace(*req.Error)
 	}
 	if req.Metadata != nil {
-		updates["metadata"] = cloneJSON(req.Metadata)
+		updates["metadata"] = database.JSONFromMap(req.Metadata)
 	}
 
 	// Hold the per-activity publish lock across commit and publish so this
@@ -337,7 +330,9 @@ func (s *ActivityService) AppendMessages(ctx context.Context, activityID string,
 
 	// The Writer drain cannot replay a lost batch, so retry like CompleteActivity.
 	var current Activity
+	updatedActive := false
 	if err := s.retryWrite(ctx, activityID, "message batch", func(tx *gorm.DB) error {
+		updatedActive = false
 		if err := tx.First(&current, "id = ?", activityID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errors.New("activity not found")
@@ -347,15 +342,19 @@ func (s *ActivityService) AppendMessages(ctx context.Context, activityID string,
 		if err := tx.Create(&messages).Error; err != nil {
 			return fmt.Errorf("failed to append activity message: %w", err)
 		}
-		result := tx.Model(&Activity{}).Where("id = ?", activityID).Updates(updates)
-		if result.Error != nil {
-			return fmt.Errorf("failed to update activity latest message: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return errors.New("activity not found")
-		}
-		if err := tx.First(&current, "id = ?", activityID).Error; err != nil {
-			return fmt.Errorf("failed to load updated activity: %w", err)
+		if !slices.Contains(terminalActivityStatuses, current.Status) {
+			result := tx.Model(&Activity{}).
+				Where("id = ? AND status NOT IN ?", activityID, terminalActivityStatuses).
+				Updates(updates)
+			if result.Error != nil {
+				return fmt.Errorf("failed to update activity latest message: %w", result.Error)
+			}
+			if result.RowsAffected > 0 {
+				if err := tx.First(&current, "id = ?", activityID).Error; err != nil {
+					return fmt.Errorf("failed to load updated activity: %w", err)
+				}
+				updatedActive = true
+			}
 		}
 		return nil
 	}); err != nil {
@@ -369,13 +368,15 @@ func (s *ActivityService) AppendMessages(ctx context.Context, activityID string,
 			ActivityID: message.ActivityID,
 			Level:      message.Level,
 			Message:    message.Message,
-			Payload:    cloneJSON(message.Payload),
+			Payload:    database.JSONFromMap(message.Payload),
 			CreatedAt:  message.CreatedAt,
 		}
 		s.pubsub.PublishMessage(current.EnvironmentID, current.Type, dto)
 		out = append(out, dto)
 	}
-	s.pubsub.PublishActivity(activityToDTO(&current))
+	if updatedActive {
+		s.pubsub.PublishActivity(activityToDTO(&current))
+	}
 	return out, nil
 }
 
@@ -400,7 +401,7 @@ func buildAppendBatch(activityID string, reqs []AppendActivityMessageRequest) ([
 			ActivityID: activityID,
 			Level:      level,
 			Message:    messageText,
-			Payload:    cloneJSON(req.Payload),
+			Payload:    database.JSONFromMap(req.Payload),
 			// Spread inside the shared timestamp so the created_at sort
 			// used for retrieval keeps the original line order.
 			CreatedAt: now.Add(time.Duration(len(messages)) * time.Microsecond),
@@ -712,7 +713,7 @@ func (s *ActivityService) PatchActivityMetadata(ctx context.Context, activityID 
 		if err := tx.First(&record, "id = ?", activityID).Error; err != nil {
 			return fmt.Errorf("failed to load activity: %w", err)
 		}
-		merged := cloneJSON(record.Metadata)
+		merged := database.JSONFromMap(record.Metadata)
 		if merged == nil {
 			merged = database.JSON{}
 		}
@@ -752,8 +753,8 @@ func completeActivityUpdates(startedAt time.Time, status types.ActivityStatus, f
 			updates["step"] = step
 		}
 	}
-	if errMessage != nil && strings.TrimSpace(*errMessage) != "" {
-		updates["error"] = strings.TrimSpace(*errMessage)
+	if trimmed := strings.TrimSpace(kit.FromPtr(errMessage)); trimmed != "" {
+		updates["error"] = trimmed
 	}
 	if status == types.ActivityStatusSuccess {
 		updates["progress"] = 100
@@ -832,7 +833,7 @@ func (s *ActivityService) GetActivityDetail(ctx context.Context, environmentID, 
 			ActivityID: message.ActivityID,
 			Level:      message.Level,
 			Message:    message.Message,
-			Payload:    cloneJSON(message.Payload),
+			Payload:    database.JSONFromMap(message.Payload),
 			CreatedAt:  message.CreatedAt,
 		})
 	}
@@ -937,12 +938,12 @@ func activityToDTO(model *Activity) types.Activity {
 		ID:                  model.ID,
 		EnvironmentID:       model.EnvironmentID,
 		SourceEnvironmentID: model.EnvironmentID,
-		BatchID:             copyPtr(model.BatchID),
+		BatchID:             mo.PointerToOption(model.BatchID).ToPointer(),
 		Type:                model.Type,
 		Status:              model.Status,
-		ResourceType:        copyPtr(model.ResourceType),
-		ResourceID:          copyPtr(model.ResourceID),
-		ResourceName:        copyPtr(model.ResourceName),
+		ResourceType:        mo.PointerToOption(model.ResourceType).ToPointer(),
+		ResourceID:          mo.PointerToOption(model.ResourceID).ToPointer(),
+		ResourceName:        mo.PointerToOption(model.ResourceName).ToPointer(),
 		Progress:            clampProgressPtr(model.Progress),
 		Step:                model.Step,
 		LatestMessage:       model.LatestMessage,
@@ -958,20 +959,13 @@ func activityToDTO(model *Activity) types.Activity {
 			}
 		}(),
 		StartedAt:  model.StartedAt,
-		EndedAt:    copyPtr(model.EndedAt),
-		DurationMs: copyPtr(model.DurationMs),
-		Error:      copyPtr(model.Error),
-		Metadata:   cloneJSON(model.Metadata),
+		EndedAt:    mo.PointerToOption(model.EndedAt).ToPointer(),
+		DurationMs: mo.PointerToOption(model.DurationMs).ToPointer(),
+		Error:      mo.PointerToOption(model.Error).ToPointer(),
+		Metadata:   database.JSONFromMap(model.Metadata),
 		CreatedAt:  model.CreatedAt,
-		UpdatedAt:  copyPtr(model.UpdatedAt),
+		UpdatedAt:  mo.PointerToOption(model.UpdatedAt).ToPointer(),
 	}
-}
-
-func copyPtr[T any](value *T) *T {
-	if value == nil {
-		return nil
-	}
-	return new(*value)
 }
 
 func clampProgressPtr(value *int) *int {
@@ -979,15 +973,6 @@ func clampProgressPtr(value *int) *int {
 		return nil
 	}
 	return new(min(max(*value, 0), 100))
-}
-
-func cloneJSON(input database.JSON) database.JSON {
-	if len(input) == 0 {
-		return nil
-	}
-	out := make(database.JSON, len(input))
-	maps.Copy(out, input)
-	return out
 }
 
 func deleteActivitiesByID(tx *gorm.DB, activityIDs []string) (int64, error) {
@@ -1248,7 +1233,7 @@ func (s *ActivityService) ListRemoteActivities(
 	params pagination.QueryParams,
 ) ([]types.Activity, pagination.Response, error) {
 	params = normalizeRemoteActivityParams(params)
-	window := kit.Ternary(params.Limit == -1, -1, params.Start+params.Limit+kit.Ternary(params.SkipCount, 1, 0))
+	window := params.FetchWindow()
 	activities, localTotal, err := collectActivityWindow(window, func(start, limit int) ([]types.Activity, int64, error) {
 		local := params
 		local.Start, local.Limit = start, limit
@@ -1286,18 +1271,23 @@ func (s *ActivityService) ListRemoteActivities(
 }
 
 func (s *ActivityService) AggregateActivities(ctx context.Context, params pagination.QueryParams) (types.Paginated[types.Activity], error) {
-	collection, err := httpx.CollectEnvironments[types.Paginated[types.Activity]](ctx, url.Values{"start": {"0"}, "limit": {"-1"}, "includeTotal": {"true"}})
+	collection, err := httpx.CollectEnvironments[types.Paginated[types.Activity]](ctx, url.Values{"includeTotal": {"true"}})
 	if err != nil {
 		return types.Paginated[types.Activity]{}, err
 	}
 
 	pages := make([]pagination.EnvironmentPage[types.Activity], 0, len(collection.Results))
+	var totalPages int64
+	var hasNextPage bool
 	for _, result := range collection.Results {
 		pages = append(pages, pagination.EnvironmentPage[types.Activity]{
 			Environment:    result.Environment,
 			Items:          result.Value.Data,
+			Total:          result.Value.Pagination.TotalItems,
 			TotalAvailable: cmp.Or(result.Value.Pagination.GrandTotalItems, result.Value.Pagination.TotalItems),
 		})
+		totalPages = max(totalPages, result.Value.Pagination.TotalPages)
+		hasNextPage = hasNextPage || result.Value.Pagination.HasNextPage
 	}
 	data, resp := pagination.MergeEnvironmentPages(pagination.Config[types.Activity]{
 		SortBindings: []pagination.SortBinding[types.Activity]{{
@@ -1312,14 +1302,22 @@ func (s *ActivityService) AggregateActivities(ctx context.Context, params pagina
 			Sort:  params.Sort,
 			Order: kit.Ternary(params.Sort == "", pagination.SortAsc, params.Order),
 		},
-		Params:  params.Params,
+		Params:  pagination.Params{Limit: -1},
 		Filters: params.Filters,
 	})
+	page := pagination.BuildResponse(resp.TotalItems, resp.GrandTotalItems, params)
 
 	return types.Paginated[types.Activity]{
-		Success:            true,
-		Data:               data,
-		Pagination:         handlerutil.PaginationResponse(resp),
+		Success: true,
+		Data:    data,
+		Pagination: types.PaginationResponse{
+			TotalPages:      max(totalPages, 1),
+			TotalItems:      page.TotalItems,
+			CurrentPage:     page.CurrentPage,
+			ItemsPerPage:    page.ItemsPerPage,
+			GrandTotalItems: page.GrandTotalItems,
+			HasNextPage:     hasNextPage,
+		},
 		FailedEnvironments: collection.Failures,
 	}, nil
 }

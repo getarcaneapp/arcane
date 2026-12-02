@@ -9,12 +9,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/client"
+	"github.com/docker/compose/v5/pkg/api"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
@@ -28,15 +29,17 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	scheduleutil "getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/internal/updater"
+	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	autoHealPlan struct {
-		Containers    []container.Summary `json:"containers"`
-		MaxRestarts   int                 `json:"maxRestarts"`
-		WindowMinutes int                 `json:"windowMinutes"`
+		Containers    []mobyContainer.Summary `json:"containers"`
+		MaxRestarts   int                     `json:"maxRestarts"`
+		WindowMinutes int                     `json:"windowMinutes"`
 	}
 
 	autoHealBaseline struct {
@@ -49,6 +52,7 @@ type (
 	}
 
 	AutoHealJob struct {
+		dockerService       *dockerInternal.DockerClientService
 		settingsService     *settings.SettingsService
 		eventService        *event.EventService
 		notificationService *notification.NotificationService
@@ -56,11 +60,12 @@ type (
 
 		restarts map[string]*restartRecord
 
-		getDockerClientFn  func(ctx context.Context) (*client.Client, error)
-		listContainers     func(ctx context.Context, dockerClient *client.Client) ([]container.Summary, error)
-		inspectContainerFn func(ctx context.Context, dockerClient *client.Client, containerID string) (container.InspectResponse, error)
-		restartContainerFn func(ctx context.Context, dockerClient *client.Client, containerID string) error
+		getDockerClientFn  func(ctx context.Context) (*mobyClient.Client, error)
+		listContainers     func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error)
+		inspectContainerFn func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) (mobyContainer.InspectResponse, error)
+		restartContainerFn func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) error
 		getSelfContainerID func() (string, error)
+		updaterStatus      func() types.UpdaterStatus
 		selfID             string
 
 		selfIDOnce sync.Once
@@ -76,6 +81,7 @@ type (
 		EventService        *event.EventService
 		NotificationService *notification.NotificationService
 		AdmissionGate       *runs.Admission
+		UpdaterService      *updater.UpdaterService
 	}
 )
 
@@ -88,6 +94,7 @@ const (
 
 func NewAutoHealJob(p AutoHealJobParams) (*AutoHealJob, error) {
 	return &AutoHealJob{
+		dockerService:       p.DockerClientService,
 		settingsService:     p.SettingsService,
 		eventService:        p.EventService,
 		notificationService: p.NotificationService,
@@ -97,6 +104,7 @@ func NewAutoHealJob(p AutoHealJobParams) (*AutoHealJob, error) {
 		listContainers:      listUnhealthyContainers,
 		inspectContainerFn:  inspectAutoHealContainer,
 		restartContainerFn:  restartAutoHealContainer,
+		updaterStatus:       p.UpdaterService.GetStatus,
 	}, nil
 }
 
@@ -105,7 +113,7 @@ func (j *AutoHealJob) Name() string {
 }
 
 func (j *AutoHealJob) ShouldSchedule(ctx context.Context) bool {
-	return j.settingsService.GetBoolSetting(ctx, "autoHealEnabled")
+	return j.dockerService.LocalDockerEnabled() && j.settingsService.GetBoolSetting(ctx, "autoHealEnabled")
 }
 
 func (j *AutoHealJob) Schedule(ctx context.Context) string {
@@ -142,13 +150,12 @@ func (j *AutoHealJob) Run(ctx context.Context) (types.SchedulerOutcome, error) {
 		return types.SchedulerOutcome{}, err
 	}
 
-	excludedContainers := j.parseExcludedContainers(ctx)
 	maxRestarts := j.settingsService.GetIntSetting(ctx, "autoHealMaxRestarts")
 	restartWindowMinutes := j.settingsService.GetIntSetting(ctx, "autoHealRestartWindow")
 	restartWindow := time.Duration(restartWindowMinutes) * time.Minute
 
 	selfID := j.selfContainerID(ctx)
-	candidates := j.filterCandidates(containers, excludedContainers, selfID)
+	candidates := j.filterCandidates(containers, j.settingsService.AutoHealPolicy(ctx), selfID)
 	frozen, err := json.Marshal(autoHealPlan{Containers: candidates, MaxRestarts: maxRestarts, WindowMinutes: restartWindowMinutes})
 	if err != nil {
 		return types.SchedulerOutcome{}, err
@@ -201,8 +208,9 @@ func (j *AutoHealJob) selfContainerID(ctx context.Context) string {
 	return j.selfID
 }
 
-func (j *AutoHealJob) filterCandidates(containers []container.Summary, excludedContainers map[string]struct{}, selfID string) []container.Summary {
-	candidates := make([]container.Summary, 0, len(containers))
+// filterCandidates keeps the containers auto-heal may restart under policy.
+func (j *AutoHealJob) filterCandidates(containers []mobyContainer.Summary, policy settings.ContainerSelection, selfID string) []mobyContainer.Summary {
+	candidates := make([]mobyContainer.Summary, 0, len(containers))
 	for _, c := range containers {
 		if selfID != "" && strings.HasPrefix(strings.ToLower(c.ID), selfID) {
 			continue
@@ -212,7 +220,11 @@ func (j *AutoHealJob) filterCandidates(containers []container.Summary, excludedC
 			continue
 		}
 
-		if _, excluded := excludedContainers[docker.ContainerNameFromNames(c.Names)]; excluded {
+		if c.Labels[api.HookLabel] != "" || c.Labels[projects.JobRunLabel] != "" {
+			continue
+		}
+
+		if !policy.Allows(c.Labels, c.Names) {
 			continue
 		}
 
@@ -224,8 +236,8 @@ func (j *AutoHealJob) filterCandidates(containers []container.Summary, excludedC
 
 func (j *AutoHealJob) processCandidate(
 	ctx context.Context,
-	dockerClient *client.Client,
-	candidate container.Summary,
+	dockerClient *mobyClient.Client,
+	candidate mobyContainer.Summary,
 	maxRestarts int,
 	restartWindow time.Duration,
 	restartWindowMinutes int,
@@ -258,10 +270,16 @@ func (j *AutoHealJob) processCandidate(
 		return target, err
 	}
 
-	if inspect.State == nil || inspect.State.Health == nil {
+	if kit.FromPtr(kit.FromPtr(inspect.State).Health).Status != mobyContainer.Unhealthy {
 		return target, nil
 	}
-	if inspect.State.Health.Status != container.Unhealthy {
+
+	// The updater is recreating this container or its Compose project; a restart would race it.
+	// The project check covers dependents recreated without their own ID being claimed.
+	updating := j.updaterStatus()
+	if slices.Contains(updating.ContainerIds, containerID) || slices.Contains(updating.ProjectIds, docker.ComposeProjectLabel(candidate.Labels)) {
+		slog.DebugContext(ctx, "auto-heal skipping container that is being updated", "container", containerName)
+		target.Message = "container is being updated"
 		return target, nil
 	}
 
@@ -319,11 +337,6 @@ func (j *AutoHealJob) postRestartActions(ctx context.Context, containerID, conta
 	}
 }
 
-func (j *AutoHealJob) Reschedule(ctx context.Context) error {
-	slog.InfoContext(ctx, "rescheduling auto-heal job in new scheduler; currently requires restart")
-	return nil
-}
-
 func (j *AutoHealJob) pruneRecordLocked(containerID string, cutoff time.Time) *restartRecord {
 	record, exists := j.restarts[containerID]
 	if !exists {
@@ -378,45 +391,30 @@ func (j *AutoHealJob) releaseRestartSlot(containerID string, reserved time.Time)
 	}
 }
 
-func (j *AutoHealJob) parseExcludedContainers(ctx context.Context) map[string]struct{} {
-	raw := j.settingsService.GetStringSetting(ctx, "autoHealExcludedContainers")
-	excluded := make(map[string]struct{})
-	if raw == "" {
-		return excluded
-	}
-	for name := range strings.SplitSeq(raw, ",") {
-		trimmed := strings.TrimSpace(name)
-		if trimmed != "" {
-			excluded[trimmed] = struct{}{}
-		}
-	}
-	return excluded
-}
-
-func inspectAutoHealContainer(ctx context.Context, dockerClient *client.Client, containerID string) (container.InspectResponse, error) {
-	inspect, err := compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, client.ContainerInspectOptions{})
+func inspectAutoHealContainer(ctx context.Context, dockerClient *mobyClient.Client, containerID string) (mobyContainer.InspectResponse, error) {
+	inspect, err := compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
 	if err != nil {
-		return container.InspectResponse{}, err
+		return mobyContainer.InspectResponse{}, err
 	}
 
 	return inspect.Container, nil
 }
 
-func restartAutoHealContainer(ctx context.Context, dockerClient *client.Client, containerID string) error {
-	_, err := dockerClient.ContainerRestart(ctx, containerID, client.ContainerRestartOptions{})
+func restartAutoHealContainer(ctx context.Context, dockerClient *mobyClient.Client, containerID string) error {
+	_, err := dockerClient.ContainerRestart(ctx, containerID, mobyClient.ContainerRestartOptions{})
 	return err
 }
 
 // autoHealListOptions filters unhealthy containers at the daemon, so
 // the common all-healthy case returns an empty list and nothing is inspected.
-func autoHealListOptions() client.ContainerListOptions {
-	return client.ContainerListOptions{
+func autoHealListOptions() mobyClient.ContainerListOptions {
+	return mobyClient.ContainerListOptions{
 		All:     false,
-		Filters: make(client.Filters).Add("health", string(container.Unhealthy)),
+		Filters: make(mobyClient.Filters).Add("health", string(mobyContainer.Unhealthy)),
 	}
 }
 
-func listUnhealthyContainers(ctx context.Context, dockerClient *client.Client) ([]container.Summary, error) {
+func listUnhealthyContainers(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
 	containerList, err := dockerClient.ContainerList(ctx, autoHealListOptions())
 	if err != nil {
 		return nil, err
@@ -463,7 +461,7 @@ func (j *AutoHealJob) Reconcile(ctx context.Context, previous types.SchedulerRun
 	return j.resumeHealingPlan(ctx, dockerClient, plan, previous)
 }
 
-func (j *AutoHealJob) confirmRestartTargets(ctx context.Context, dockerClient *client.Client, targets []types.TargetOutcome) (string, error) {
+func (j *AutoHealJob) confirmRestartTargets(ctx context.Context, dockerClient *mobyClient.Client, targets []types.TargetOutcome) (string, error) {
 	message := ""
 	for index, target := range targets {
 		if target.Status == types.RunStatusSucceeded || target.Status == types.RunStatusSkipped {
@@ -489,7 +487,7 @@ func (j *AutoHealJob) confirmRestartTargets(ctx context.Context, dockerClient *c
 	return message, nil
 }
 
-func (j *AutoHealJob) resumeHealingPlan(ctx context.Context, dockerClient *client.Client, plan autoHealPlan, previous types.SchedulerRun) (types.SchedulerOutcome, error) {
+func (j *AutoHealJob) resumeHealingPlan(ctx context.Context, dockerClient *mobyClient.Client, plan autoHealPlan, previous types.SchedulerRun) (types.SchedulerOutcome, error) {
 	outcome := types.SchedulerOutcome{Status: types.RunStatusSucceeded}
 	for _, candidate := range plan.Containers {
 		attempted := false

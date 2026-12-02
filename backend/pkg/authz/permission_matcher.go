@@ -6,9 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"kit.getarcane.app"
-
-	"getarcane.dev/types/v3"
+	kit "kit.getarcane.app"
 )
 
 type (
@@ -23,11 +21,14 @@ type (
 		perm        string
 		actionParam string
 		segments    []string // literal segment, or "*" for a path parameter
+		denied      bool     // registered but never proxied
 	}
 )
 
 func NewPermissionMatcher() *PermissionMatcher {
-	return &PermissionMatcher{}
+	return &PermissionMatcher{
+		aggregates: make(map[string]struct{}),
+	}
 }
 
 func (m *PermissionMatcher) Add(method, pathTemplate, perm string) {
@@ -36,10 +37,6 @@ func (m *PermissionMatcher) Add(method, pathTemplate, perm string) {
 		segments: templateSegments(pathTemplate),
 		perm:     perm,
 	})
-}
-
-func (m *PermissionMatcher) AddPublic(method, pathTemplate string) {
-	m.Add(method, pathTemplate, "")
 }
 
 func (m *PermissionMatcher) AddActions(method, pathTemplate, param string, perms map[string]string) {
@@ -51,10 +48,70 @@ func (m *PermissionMatcher) AddActions(method, pathTemplate, param string, perms
 	})
 }
 
+// AddDenied records a route that exists but is never proxied, so it answers 403 rather than 404.
+func (m *PermissionMatcher) AddDenied(method, pathTemplate string) {
+	m.routes = append(m.routes, permRoute{
+		method:   strings.ToUpper(method),
+		segments: templateSegments(pathTemplate),
+		denied:   true,
+	})
+}
+
 func (m *PermissionMatcher) Lookup(method, suffixPath string, query url.Values) mo.Option[string] {
-	reqSegs := pathSegments(suffixPath)
 	method = strings.ToUpper(method)
 
+	best, found := m.best(method, pathSegments(suffixPath))
+	if !found || best.denied {
+		return mo.None[string]()
+	}
+	if best.actionParam == "" {
+		return mo.Some(best.perm)
+	}
+	perm, ok := best.actionPerms[query.Get(best.actionParam)]
+	if !ok {
+		return mo.None[string]()
+	}
+	return mo.Some(perm)
+}
+
+// ActionParam reports the query parameter that selects the permission of the
+// best matching route, so callers can tell "this route takes an action, and the
+// value is unknown" apart from "this route is unmapped".
+func (m *PermissionMatcher) ActionParam(method, suffixPath string) string {
+	best, found := m.best(strings.ToUpper(method), pathSegments(suffixPath))
+	if !found {
+		return ""
+	}
+	return best.actionParam
+}
+
+// Registered reports whether any route serves the path, and whether one serves
+// it with this method, so an unmapped request can be told apart as 404, 405 or 403.
+func (m *PermissionMatcher) Registered(method, suffixPath string) (bool, bool) {
+	method = strings.ToUpper(method)
+	reqSegs := pathSegments(suffixPath)
+	pathKnown, methodKnown := false, false
+	for i := range m.routes {
+		r := m.routes[i]
+		if len(r.segments) != len(reqSegs) {
+			continue
+		}
+		match := true
+		for j, seg := range r.segments {
+			if seg != "*" && seg != reqSegs[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			pathKnown = true
+			methodKnown = methodKnown || r.method == method
+		}
+	}
+	return pathKnown, methodKnown
+}
+
+func (m *PermissionMatcher) best(method string, reqSegs []string) (permRoute, bool) {
 	bestScore := -1
 	var best permRoute
 	found := false
@@ -81,17 +138,7 @@ func (m *PermissionMatcher) Lookup(method, suffixPath string, query url.Values) 
 			found = true
 		}
 	}
-	if !found {
-		return mo.None[string]()
-	}
-	if best.actionParam == "" {
-		return mo.Some(best.perm)
-	}
-	perm, ok := best.actionPerms[query.Get(best.actionParam)]
-	if !ok {
-		return mo.None[string]()
-	}
-	return mo.Some(perm)
+	return best, found
 }
 
 func (m *PermissionMatcher) SupportsEnvironmentAggregation(method, suffix string) bool {
@@ -117,22 +164,10 @@ func templateSegments(t string) []string {
 	return segs
 }
 
-func VolumeWorkspaceRequiredPermissions(changes []types.VolumeWorkspaceFileChange) ([]string, bool) {
-	required := make([]string, 0, 3)
+func WorkspaceRequiredPermissions[T any](conditions PermissionConditions, changes []T, operation func(T) string) ([]string, bool) {
+	required := make([]string, 0, len(changes))
 	for _, change := range changes {
-		perms := VolumeWorkspaceConditions.Required("fileChanges.operation", change.Operation)
-		if len(perms) == 0 {
-			return nil, false
-		}
-		required = append(required, perms...)
-	}
-	return kit.Unique(required), true
-}
-
-func BuildWorkspaceRequiredPermissions(changes []types.WorkspaceFileChange) ([]string, bool) {
-	required := make([]string, 0, 2)
-	for _, change := range changes {
-		perms := BuildWorkspaceConditions.Required("fileChanges.operation", change.Operation)
+		perms := conditions.Required("fileChanges.operation", operation(change))
 		if len(perms) == 0 {
 			return nil, false
 		}

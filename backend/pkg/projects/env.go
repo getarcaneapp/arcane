@@ -17,7 +17,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/consts"
 	"github.com/compose-spec/compose-go/v2/dotenv"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/cache"
@@ -373,18 +373,19 @@ func WithTransientValidationEnvFile(ctx context.Context, projectPath string, eff
 		}
 
 		defer func() {
+			// The restore must survive a cancelled request, or the unsaved .env stays on disk.
+			restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
 			var restoreErr error
 			switch {
 			case originalExists:
-				restoreErr = WriteProjectFile(ctx, projectPath, projectPath, ".env", string(originalContent))
+				restoreErr = WriteProjectFile(restoreCtx, projectPath, projectPath, ".env", string(originalContent))
 			default:
-				restoreErr = acfs.Root{Path: projectPath}.Remove(ctx, "/.env")
+				restoreErr = acfs.Root{Path: projectPath}.Remove(restoreCtx, "/.env")
 			}
 
 			if restoreErr != nil && !errors.Is(restoreErr, os.ErrNotExist) {
-				if err == nil {
-					err = fmt.Errorf("restore env file after compose validation: %w", restoreErr)
-				}
+				err = errors.Join(err, fmt.Errorf("restore env file after compose validation: %w", restoreErr))
 			}
 		}()
 	}
@@ -396,13 +397,13 @@ func WithTransientValidationEnvFile(ctx context.Context, projectPath string, eff
 	return run()
 }
 
-func BuildEffectiveEnvContent(gitContent, overrideContent string) (string, error) {
-	contextEnv := make(EnvMap)
-
-	gitEnv, err := ParseProjectEnvContent(gitContent, contextEnv)
+func BuildEffectiveEnvContent(gitContent, overrideContent string, lookup EnvMap) (string, error) {
+	gitEnv, err := ParseProjectEnvContent(gitContent, lookup)
 	if err != nil {
 		return "", fmt.Errorf("parse git env content: %w", err)
 	}
+	contextEnv := make(EnvMap)
+	maps.Copy(contextEnv, lookup)
 	maps.Copy(contextEnv, gitEnv)
 
 	overrideEnv, err := ParseProjectEnvContent(overrideContent, contextEnv)
@@ -425,8 +426,8 @@ func BuildEffectiveEnvContent(gitContent, overrideContent string) (string, error
 		return concatenated, nil
 	}
 
-	candidateEnv, candidateErr := ParseProjectEnvContent(candidate, make(EnvMap))
-	expectedEnv, expectedErr := ParseProjectEnvContent(concatenated, make(EnvMap))
+	candidateEnv, candidateErr := ParseProjectEnvContent(candidate, lookup)
+	expectedEnv, expectedErr := ParseProjectEnvContent(concatenated, lookup)
 	if candidateErr == nil && expectedErr == nil && maps.Equal(candidateEnv, expectedEnv) {
 		return candidate, nil
 	}
@@ -653,7 +654,7 @@ func ReadProjectEnvState(ctx context.Context, projectPath string) (ProjectEnvSta
 		state.EditableContent = overrideContent
 
 		if !hasEffective {
-			mergedContent, mergeErr := BuildEffectiveEnvContent(gitContent, overrideContent)
+			mergedContent, mergeErr := BuildEffectiveEnvContent(gitContent, overrideContent, nil)
 			if mergeErr != nil {
 				return ProjectEnvState{}, mergeErr
 			}

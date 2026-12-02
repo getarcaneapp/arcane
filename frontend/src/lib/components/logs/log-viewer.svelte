@@ -38,7 +38,6 @@
 		showTimestamps?: boolean;
 		height?: string;
 		tailLines?: number;
-		onToggleAutoScroll?: () => void;
 		onStart?: () => void;
 		onStop?: () => void;
 		showParsedJson?: boolean;
@@ -59,7 +58,6 @@
 		showTimestamps = false,
 		height = '400px',
 		tailLines = 100,
-		onToggleAutoScroll,
 		onStart,
 		onStop,
 		showParsedJson = $bindable(false),
@@ -74,6 +72,8 @@
 	let pending: LogViewerEntry[] = [];
 	let flushFrame: number | null = null;
 	let seq = 0;
+	let lastTimestamp = '';
+	let resumeTimestamp = '';
 	let lastAppend: { from: LogViewerEntry[]; to: LogViewerEntry[]; batch: LogViewerEntry[] } | null = null;
 	let filterCache: { term: string; source: LogViewerEntry[]; result: LogViewerEntry[] } | null = null;
 
@@ -141,6 +141,8 @@
 	function resetLogState() {
 		clearBuffer();
 		seq = 0;
+		lastTimestamp = '';
+		resumeTimestamp = '';
 		expandedGroups.clear();
 		hasAutoEnabledStructuredView = false;
 	}
@@ -160,10 +162,6 @@
 		}
 	}
 
-	export function hardClearLogs(restart = false) {
-		clearLogs({ hard: true, restart });
-	}
-
 	let logContainer: HTMLElement | undefined = $state();
 	let isStreaming = $state(false);
 	let shouldBeStreaming = $state(false);
@@ -175,6 +173,15 @@
 	let streamSession = 0;
 	let currentStreamSession = 0;
 	let restartPending = false;
+	// Docker's follow stream has no end-of-history marker; history arrives right after open, so a quiet connected stream means no output.
+	let noOutputYet = $state(false);
+	let noOutputTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function resetNoOutput() {
+		if (noOutputTimer !== null) clearTimeout(noOutputTimer);
+		noOutputTimer = null;
+		noOutputYet = false;
+	}
 
 	function streamKey() {
 		if (type === 'project') return projectId ? `${environmentId}:project:${projectId}` : null;
@@ -206,6 +213,12 @@
 	}
 
 	async function buildLogWsEndpoint(): Promise<string> {
+		resumeTimestamp = lastTimestamp;
+		if (lastTimestamp) {
+			return buildWebSocketEndpoint(
+				`${logWsBasePath}?follow=true&tail=all&since=${encodeURIComponent(lastTimestamp)}&timestamps=true&format=json&batched=true`
+			);
+		}
 		return buildWebSocketEndpoint(`${logWsBasePath}?follow=true&tail=${tailLines}&timestamps=true&format=json&batched=true`);
 	}
 
@@ -227,20 +240,14 @@
 		const sessionId = ++streamSession;
 		currentStreamSession = sessionId;
 		try {
-			const requestResult1 = await tryCatch(
-				(async () => {
-					shouldBeStreaming = true;
-					error = null;
-					await startWebSocketStream(sessionId);
-					isStreaming = true;
-					onStart?.();
-					return;
-				})()
-			);
-			if (requestResult1.error !== null) {
-				const err = requestResult1.error;
-
-				console.error('Failed to start log stream:', err);
+			shouldBeStreaming = true;
+			error = null;
+			const started = await tryCatch(startWebSocketStream(sessionId));
+			if (started.error === null) {
+				isStreaming = true;
+				onStart?.();
+			} else {
+				console.error('Failed to start log stream:', started.error);
 				error = m.log_stream_failed_connect({ type: humanType });
 				isStreaming = false;
 				shouldBeStreaming = false;
@@ -260,6 +267,7 @@
 			} catch {}
 			wsClient = null;
 		}
+		resetNoOutput();
 
 		wsClient = new ReconnectingWebSocket<string>({
 			buildUrl: async () => {
@@ -278,6 +286,8 @@
 				if (dev) console.log(m.log_viewer_connected({ type: humanType }));
 				error = null;
 				isStreaming = true;
+				resetNoOutput();
+				noOutputTimer = setTimeout(() => (noOutputYet = true), 2000);
 			},
 			onMessage: (payload) => {
 				if (sessionId !== currentStreamSession) return;
@@ -296,6 +306,7 @@
 			onClose: () => {
 				if (sessionId !== currentStreamSession) return;
 				isStreaming = false;
+				resetNoOutput();
 				if (!error && shouldBeStreaming) {
 					error = m.log_stream_closed_by_server({ type: humanType });
 				}
@@ -309,10 +320,16 @@
 
 	function processLogObject(obj: unknown) {
 		if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+		const timestamp = 'timestamp' in obj && typeof obj.timestamp === 'string' ? obj.timestamp : '';
+		if (timestamp && !('level' in obj && obj.level === 'error')) {
+			if (timestamp === resumeTimestamp) return;
+			resumeTimestamp = '';
+			lastTimestamp = timestamp;
+		}
 		addLogEntry({
 			level: 'level' in obj && typeof obj.level === 'string' ? obj.level : 'stdout',
 			message: 'message' in obj && typeof obj.message === 'string' ? obj.message : '',
-			timestamp: 'timestamp' in obj && typeof obj.timestamp === 'string' ? obj.timestamp : nowInstantString(),
+			timestamp: timestamp || nowInstantString(),
 			service: 'service' in obj && typeof obj.service === 'string' ? obj.service : undefined,
 			containerId: 'containerId' in obj && typeof obj.containerId === 'string' ? obj.containerId : undefined
 		});
@@ -335,6 +352,7 @@
 		}
 
 		isStreaming = false;
+		resetNoOutput();
 		connecting = false;
 		if (notifyCallback) {
 			onStop?.();
@@ -359,6 +377,7 @@
 			showParsedJson = true;
 		}
 
+		resetNoOutput();
 		pending.push(entry);
 		if (pending.length > lineCap * 2) pending = pending.slice(-lineCap);
 		scheduleFlush();
@@ -368,19 +387,6 @@
 		cancelFlush();
 		stopLogStream(false);
 	});
-
-	export function toggleAutoScroll() {
-		autoScroll = !autoScroll;
-		onToggleAutoScroll?.();
-	}
-
-	export function getIsStreaming() {
-		return isStreaming;
-	}
-
-	export function getLogCount() {
-		return logs.length;
-	}
 
 	const VIRTUALIZE_THRESHOLD = 100;
 	const shouldVirtualize = $derived(displayLogs.length > VIRTUALIZE_THRESHOLD);
@@ -497,6 +503,8 @@
 						{m.log_viewer_no_selection({ type: humanType })}
 					{:else if !isStreaming}
 						{m.log_viewer_no_logs_available()}
+					{:else if noOutputYet && logs.length === 0}
+						{m.no_log_output_yet()}
 					{:else}
 						{m.log_viewer_waiting_for_logs()}
 					{/if}

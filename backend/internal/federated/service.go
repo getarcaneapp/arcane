@@ -24,7 +24,7 @@ import (
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -325,6 +325,7 @@ func (s *FederatedCredentialService) Delete(ctx context.Context, id string) erro
 	if err != nil {
 		return err
 	}
+	s.userService.InvalidateUser(credential.IdentityUserID)
 	s.roleService.InvalidateUser(credential.IdentityUserID)
 	s.tokens.InvalidateUser(credential.IdentityUserID)
 	return nil
@@ -407,7 +408,7 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 
 	var credentials []FederatedCredential
 	if findErr := s.db.WithContext(ctx).
-		Where("issuer_url = ? AND enabled = ?", issuer, true).
+		Where("issuer_url = ? AND enabled = ?", strings.TrimSuffix(issuer, "/"), true).
 		Order("created_at ASC").
 		Order("id ASC").
 		Find(&credentials).Error; findErr != nil {
@@ -474,6 +475,10 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 	if err != nil {
 		logReason = "identity_user_missing"
 		return nil, common.Classify(common.ErrFederatedCredentialInvalidGrant, fmt.Errorf("invalid federated token grant: %w", err))
+	}
+	if identityUser.Disabled {
+		logReason = "identity_user_disabled"
+		return nil, common.Classify(common.ErrFederatedCredentialInvalidGrant, errors.New("invalid federated token grant: identity user is disabled"))
 	}
 	userID, username = identityUser.ID, identityUser.Username
 

@@ -1,14 +1,12 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import ReleaseNotes from '#lib/components/release-notes.svelte';
+	import MarkdownContent from '#lib/components/markdown-content.svelte';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { ExternalLinkIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
-	import { imageService } from '#lib/services/image-service.js';
-	import type { ImageReleaseNotes } from '#lib/types/image.js';
+	import { imageReleaseNotesQuery } from '#lib/query/images.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 
 	interface Props {
@@ -21,9 +19,8 @@
 
 	let { open = $bindable(false), environmentId, imageRef, version, digest }: Props = $props();
 
-	const releaseNotesQuery = createQuery<ImageReleaseNotes>(() => ({
-		queryKey: queryKeys.images.releaseNotes(environmentId, imageRef, version ?? '', digest ?? ''),
-		queryFn: () => imageService.getImageReleaseNotes(environmentId, imageRef, { version, digest }),
+	const releaseNotesQuery = createQuery(() => ({
+		...imageReleaseNotesQuery(environmentId, imageRef, version, digest),
 		enabled: open && !!environmentId && !!imageRef,
 		retry: false,
 		staleTime: 10 * 60_000
@@ -78,7 +75,7 @@
 				{/if}
 			</div>
 		{:else if notes?.status === 'found'}
-			<ReleaseNotes markdown={notes.notes ?? ''} />
+			<MarkdownContent markdown={notes.notes ?? ''} />
 		{:else if notes?.status === 'not_found'}
 			<p class="text-sm text-muted-foreground">
 				{targetVersion ? m.image_release_notes_not_found({ version: targetVersion }) : m.image_release_notes_unknown_version()}

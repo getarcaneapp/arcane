@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"time"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/gitops"
@@ -159,10 +159,8 @@ func (ps *PlaywrightService) CreateTestGitOpsProject(ctx context.Context) error 
 		return fmt.Errorf("failed to verify GitOps test project: %w", err)
 	}
 	if details.Name != testProjectName ||
-		details.GitOpsManagedBy == nil ||
-		*details.GitOpsManagedBy != sync.ID ||
-		details.LastSyncCommit == nil ||
-		*details.LastSyncCommit != *sync.LastSyncCommit {
+		kit.FromPtr(details.GitOpsManagedBy) != sync.ID ||
+		kit.FromPtr(details.LastSyncCommit) != *sync.LastSyncCommit {
 		return errors.New("GitOps test project does not match its managed sync")
 	}
 	return nil

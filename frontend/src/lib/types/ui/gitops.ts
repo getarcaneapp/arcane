@@ -40,6 +40,7 @@ export type GitOpsSyncWritable =
 	| 'syncDirectory'
 	| 'pullImageAfterSync'
 	| 'redeployAfterSync'
+	| 'redeployPolicy'
 	| 'maxSyncFiles'
 	| 'maxSyncTotalSize'
 	| 'maxSyncBinarySize'

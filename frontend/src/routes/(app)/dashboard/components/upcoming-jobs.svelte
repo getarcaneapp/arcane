@@ -20,7 +20,8 @@
 		'system-backup',
 		'gitops-sync',
 		'auto-heal',
-		'auto-patch'
+		'auto-patch',
+		'ldap-sync'
 	]);
 
 	let {
@@ -39,9 +40,10 @@
 			.flatMap((entry) => {
 				const [group = ''] = entry.job.id.split(':');
 				const nextRun = parseInstant(entry.job.nextRun);
-				return USER_JOB_GROUPS.has(group) && entry.job.enabled && nextRun && Temporal.Instant.compare(nextRun, now) > 0
-					? [{ ...entry, nextRun }]
-					: [];
+				if (!USER_JOB_GROUPS.has(group) || !entry.job.enabled || !nextRun || Temporal.Instant.compare(nextRun, now) <= 0) {
+					return [];
+				}
+				return [{ ...entry, nextRun }];
 			})
 			.sort((a, b) => Temporal.Instant.compare(a.nextRun, b.nextRun))
 			.slice(0, JOB_LIMIT);
@@ -57,7 +59,7 @@
 	{:else if upcomingJobs.length === 0}
 		<p class="py-2 text-sm text-muted-foreground">{failed ? m.common_unavailable() : m.no_upcoming_jobs()}</p>
 	{:else}
-		<ul class="divide-y divide-border/40">
+		<ul>
 			{#each upcomingJobs as entry (`${entry.environmentId}:${entry.job.id}`)}
 				<li>
 					<a

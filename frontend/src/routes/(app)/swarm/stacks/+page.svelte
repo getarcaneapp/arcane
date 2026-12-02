@@ -4,16 +4,16 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
-	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import { LayersIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 	import { swarmStackListQuery, swarmStacksScope } from '#lib/query/swarm.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { createRefreshActionButtons } from '#lib/utils/resource-actions.js';
-	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmStacksTable from './components/stacks-table.svelte';
@@ -21,18 +21,11 @@
 	let { data } = $props();
 
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>(untrack(() => data.requestOptions));
-	const swarmQuery = createQuery(() => swarmEnvironmentsQueryOptions('swarm-stacks:list'));
+	const swarmQuery = createQuery(() => swarmEnvironmentsQuery('swarm-stacks:list'));
 	const swarm = $derived(swarmQuery.data ?? data.swarm);
 
 	const stacksScope = $derived(swarmStacksScope(swarm));
-	const stacksQuery = createQuery(() => {
-		const scope = stacksScope;
-		return {
-			...swarmStackListQuery(swarm, pageState.requestOptions),
-			placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
-			select: (value) => ({ envId: scope, value })
-		};
-	});
+	const stacksQuery = createQuery(() => scopedQueryOptions(stacksScope, swarmStackListQuery(swarm, pageState.requestOptions)));
 	const stacks = $derived(stacksQuery.data?.value ?? data.stacks);
 	const isRefreshing = $derived(stacksQuery.isFetching && !stacksQuery.isPending);
 
@@ -71,7 +64,7 @@
 	]);
 </script>
 
-<ResourcePageLayout title={m.swarm_stacks_title()} subtitle={m.swarm_stacks_subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.swarm_stacks_title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		<SwarmStacksTable
 			{stacks}

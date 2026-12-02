@@ -1,9 +1,3 @@
-export interface EventStreamEvent {
-	type: 'changed';
-	timestamp: string;
-	changes: EnvironmentChanges[];
-}
-
 export interface EnvironmentChanges {
 	kinds: Record<string, number>;
 	environmentId: string;
@@ -22,7 +16,7 @@ export interface Event {
 	userId?: string;
 	username?: string;
 	environmentId?: string;
-	metadata?: Record<string, any>;
+	metadata?: Record<string, unknown>;
 	timestamp: string;
 	createdAt: string;
 	updatedAt?: string;

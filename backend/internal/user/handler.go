@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
@@ -206,6 +206,9 @@ func (h *UserHandler) UpdateUser(ctx context.Context, input *UpdateUserInput) (*
 		if errors.Is(err, ErrEmailChangeBlocked) {
 			return nil, huma.Error403Forbidden(ErrEmailChangeBlocked.Error())
 		}
+		if errors.Is(err, ErrLdapManaged) {
+			return nil, handlerutil.APIError(err)
+		}
 		if errors.Is(err, common.ErrUserNotFound) {
 			return nil, huma.Error404NotFound("User not found")
 		}
@@ -216,10 +219,10 @@ func (h *UserHandler) UpdateUser(ctx context.Context, input *UpdateUserInput) (*
 	}
 
 	if input.Body.Password != "" {
-		caller, _ := handlerutil.CurrentUserFromContext(ctx)
-		currentSessionID, _ := middleware.GetCurrentSessionIDFromContext(ctx)
-		exceptSessionID := kit.Ternary(caller != nil && caller.ID == updatedUser.ID, currentSessionID, "")
-		if _, setPasswordErr := h.userService.SetPasswordAndRevokeSessionsExcept(ctx, updatedUser, input.Body.Password, exceptSessionID, callerPerms); setPasswordErr != nil {
+		if _, setPasswordErr := h.userService.SetPasswordAndRevokeSessionsExcept(ctx, updatedUser, input.Body.Password, "", callerPerms); setPasswordErr != nil {
+			if errors.Is(setPasswordErr, ErrLdapManaged) {
+				return nil, handlerutil.APIError(setPasswordErr)
+			}
 			return nil, huma.Error500InternalServerError("Failed to update password")
 		}
 	}
@@ -259,6 +262,9 @@ func (h *UserHandler) DeleteUser(ctx context.Context, input *DeleteUserInput) (*
 		if errors.Is(err, ErrCannotRemoveLastAdmin) {
 			return nil, huma.Error409Conflict(ErrCannotRemoveLastAdmin.Error())
 		}
+		if errors.Is(err, ErrLdapUserNotDisabled) {
+			return nil, handlerutil.APIError(err)
+		}
 		if errors.Is(err, common.ErrUserNotFound) {
 			return nil, huma.Error404NotFound("User not found")
 		}
@@ -294,6 +300,9 @@ func (h *UserHandler) GetUserAvatar(ctx context.Context, input *GetUserAvatarInp
 func (h *UserHandler) checkUpdateUserPrivileges(ctx context.Context, input *UpdateUserInput, targetID string) (*authz.PermissionSet, error) {
 	callerPerms, _ := middleware.PermissionsFromContext(ctx)
 	caller, _ := handlerutil.CurrentUserFromContext(ctx)
+	if input.Body.Password != "" && caller != nil && caller.ID == targetID {
+		return nil, huma.Error403Forbidden("use /auth/password to change your own password")
+	}
 	if callerPerms != nil && !callerPerms.IsGlobalAdmin() {
 		if input.Body.Password != "" && caller != nil && caller.ID != targetID {
 			return nil, huma.Error403Forbidden(ErrInsufficientPrivilege.Error())

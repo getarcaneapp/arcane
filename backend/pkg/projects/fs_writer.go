@@ -16,7 +16,7 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/cli"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
@@ -64,11 +64,6 @@ var (
 	ComposeOverrideFileCandidates = slices.Clone(cli.DefaultOverrideFileNames)
 )
 
-func detectExistingComposeFile(ctx context.Context, projectsRoot, dir string) string {
-	composePath, err := DetectComposeFile(ctx, projectsRoot, dir)
-	return kit.Ternary(err == nil, composePath, "")
-}
-
 func WriteComposeFile(ctx context.Context, write ComposeFileWrite) error {
 	dirPath := write.DirPath
 	if _, err := (acfs.Root{Path: write.ProjectsRoot}).LogicalPath(dirPath); err != nil {
@@ -79,8 +74,8 @@ func WriteComposeFile(ctx context.Context, write ComposeFileWrite) error {
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
 
-	composeFileName := DefaultComposeFileName
-	if existingFile := detectExistingComposeFile(ctx, cmp.Or(write.GlobalEnvDirectory, write.ProjectsRoot), dirPath); existingFile != "" {
+	composeFileName := cmp.Or(write.FileName, DefaultComposeFileName)
+	if existingFile, err := DetectComposeFile(ctx, cmp.Or(write.GlobalEnvDirectory, write.ProjectsRoot), dirPath); err == nil && existingFile != "" {
 		composeFileName = filepath.Base(existingFile)
 	}
 	if write.FileName != "" {
@@ -89,12 +84,23 @@ func WriteComposeFile(ctx context.Context, write ComposeFileWrite) error {
 			composeFileName = write.FileName
 		}
 	}
+	logicalPath := "/" + composeFileName
 	mode := kitfs.FilePerm
-	if entry, statErr := (acfs.Root{Path: dirPath}).Stat(ctx, "/"+composeFileName, types.StatOptions{}); statErr == nil {
+	if entry, statErr := (acfs.Root{Path: dirPath}).Stat(ctx, logicalPath, types.StatOptions{}); statErr == nil {
 		mode = os.FileMode(entry.UnixMode).Perm()
+		// Symlinks and directories fall through so Write keeps rejecting them.
+		if !entry.IsSymlink && !entry.IsDirectory {
+			existingContent, readErr := (acfs.Root{Path: dirPath}).ReadFile(ctx, logicalPath)
+			if readErr == nil && string(existingContent) == write.Content {
+				return nil
+			}
+			if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+				return fmt.Errorf("failed to read compose file %s: %w", filepath.Join(dirPath, composeFileName), readErr)
+			}
+		}
 	}
 
-	if err := (acfs.Root{Path: dirPath}).Write(ctx, "/"+composeFileName, []byte(write.Content), acfs.WriteOptions{Mode: mode, InPlace: true}); err != nil {
+	if err := (acfs.Root{Path: dirPath}).Write(ctx, logicalPath, []byte(write.Content), acfs.WriteOptions{Mode: mode, InPlace: true}); err != nil {
 		if errors.Is(err, fs.ErrPermission) {
 			return fmt.Errorf(
 				"failed to write compose file %s: not writable by uid %d gid %d (check the file owner matches PUID/PGID): %w",

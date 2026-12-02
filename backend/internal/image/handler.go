@@ -15,18 +15,20 @@ import (
 	"github.com/samber/mo"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	buildtypes "kit.getarcane.app/builds/types"
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/upload"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -34,7 +36,7 @@ import (
 
 type (
 	ImageHandler struct {
-		dockerService      *docker.DockerClientService
+		dockerService      *dockerInternal.DockerClientService
 		imageService       *ImageService
 		imageUpdateService *imageupdate.ImageUpdateService
 		settingsService    *settings.SettingsService
@@ -42,6 +44,17 @@ type (
 		activityService    *activity.ActivityService
 		uploadService      *upload.UploadService
 		appCtx             context.Context
+	}
+
+	imageStreamOperationConfig struct {
+		Metadata       database.JSON
+		Action         func(ctx context.Context, writer io.Writer) error
+		ActivityType   types.ActivityType
+		ResourceName   string
+		Step           string
+		StartMessage   string
+		FailureMessage string
+		SuccessMessage string
 	}
 
 	ListImagesOutput struct {
@@ -176,6 +189,9 @@ func (h *ImageHandler) ListImages(ctx context.Context, input *ListImagesInput) (
 }
 
 func (h *ImageHandler) GetImage(ctx context.Context, input *GetImageInput) (*handlerutil.Out[types.ImageDetailSummary], error) {
+	if err := h.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesRead, input.ImageID); err != nil {
+		return nil, err
+	}
 	out, err := h.imageService.GetImageDetail(ctx, input.ImageID)
 	if err != nil {
 		if errdefs.IsNotFound(err) {
@@ -197,8 +213,17 @@ func (h *ImageHandler) TagImage(ctx context.Context, input *TagImageInput) (*han
 	if err != nil {
 		return nil, err
 	}
+	if accessErr := h.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesTag, imageName); accessErr != nil {
+		return nil, accessErr
+	}
 	if strings.TrimSpace(input.Body.Repository) == "" {
 		return nil, huma.Error400BadRequest("repository is required")
+	}
+	target := strings.TrimSuffix(strings.TrimSpace(input.Body.Repository)+":"+strings.TrimSpace(input.Body.Tag), ":")
+	if exists, existsErr := h.imageService.ImageExistsLocally(ctx, target); existsErr != nil || exists {
+		if accessErr := h.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesTag, target); accessErr != nil {
+			return nil, accessErr
+		}
 	}
 
 	user, err := handlerutil.RequireUser(ctx)
@@ -217,6 +242,9 @@ func (h *ImageHandler) GetImageHistory(ctx context.Context, input *GetImageHisto
 	imageName, err := validateImageName(input.ImageName)
 	if err != nil {
 		return nil, err
+	}
+	if accessErr := h.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesRead, imageName); accessErr != nil {
+		return nil, accessErr
 	}
 
 	history, err := h.imageService.GetImageHistory(ctx, imageName)
@@ -254,6 +282,9 @@ func (h *ImageHandler) ExportImage(ctx context.Context, input *ExportImageInput)
 	if err != nil {
 		return nil, err
 	}
+	if accessErr := h.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesRead, imageName); accessErr != nil {
+		return nil, accessErr
+	}
 
 	reader, err := h.imageService.ExportImage(ctx, imageName)
 	if err != nil {
@@ -286,6 +317,9 @@ func validateImageName(raw string) (string, error) {
 }
 
 func (h *ImageHandler) RemoveImage(ctx context.Context, input *RemoveImageInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if err := h.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesDelete, input.ImageID); err != nil {
+		return nil, err
+	}
 	user, err := handlerutil.RequireUser(ctx)
 	if err != nil {
 		return nil, err
@@ -294,15 +328,58 @@ func (h *ImageHandler) RemoveImage(ctx context.Context, input *RemoveImageInput)
 	if removeImageErr := h.imageService.RemoveImage(ctx, input.ImageID, input.Force, *user); removeImageErr != nil {
 		switch {
 		case errdefs.IsConflict(removeImageErr):
-			return nil, huma.Error409Conflict("Failed to remove image: " + removeImageErr.Error())
+			return nil, huma.Error409Conflict(removeImageErr.Error())
 		case errdefs.IsNotFound(removeImageErr):
-			return nil, huma.Error404NotFound("Failed to remove image: " + removeImageErr.Error())
+			return nil, huma.Error404NotFound(removeImageErr.Error())
 		default:
-			return nil, huma.Error500InternalServerError("Failed to remove image: " + removeImageErr.Error())
+			return nil, huma.Error500InternalServerError(removeImageErr.Error())
 		}
 	}
 
 	return handlerutil.MessageOutput("Image removed successfully", ""), nil
+}
+
+func (h *ImageHandler) streamImageOperation(environmentID string, user *types.Actor, cfg imageStreamOperationConfig) *huma.StreamResponse {
+	return &huma.StreamResponse{
+		Body: func(humaCtx huma.Context) { //nolint:contextcheck // context is obtained from humaCtx.Context()
+			httpx.SetJSONStreamHeaders(humaCtx)
+
+			runtimeCtx := activitylib.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
+			rawWriter := humaCtx.BodyWriter()
+			activityID, runtimeCtx := activitylib.StartHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+				EnvironmentID: environmentID,
+				Type:          cfg.ActivityType,
+				ResourceType:  "image",
+				ResourceName:  cfg.ResourceName,
+				User:          user,
+				Step:          cfg.Step,
+				Message:       cfg.StartMessage,
+				Metadata:      cfg.Metadata,
+				Queue:         true,
+			})
+			activitylib.WriteStartedLine(rawWriter, activityID)
+			if f, ok := rawWriter.(http.Flusher); ok {
+				f.Flush()
+			}
+			activitylib.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
+
+			writer := activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
+				Service:     h.activityService,
+				ActivityID:  activityID,
+				Output:      rawWriter,
+				DefaultStep: cfg.Step,
+			})
+			if actionErr := cfg.Action(runtimeCtx, writer); actionErr != nil {
+				activitylib.FlushWriter(writer)
+				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.FailureMessage, actionErr)
+				activitylib.WriteErrorLine(rawWriter, actionErr)
+				return
+			}
+			activitylib.FlushWriter(writer)
+			activitylib.WriteDoneLine(rawWriter)
+			activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessMessage, nil)
+		},
+	}
 }
 
 func (h *ImageHandler) PullImage(ctx context.Context, input *PullImageInput) (*huma.StreamResponse, error) {
@@ -318,51 +395,23 @@ func (h *ImageHandler) PullImage(ctx context.Context, input *PullImageInput) (*h
 	fullImageName := input.Body.GetFullImageName()
 	credentials := input.Body.GetCredentials()
 
-	return &huma.StreamResponse{
-		Body: func(humaCtx huma.Context) { //nolint:contextcheck // context is obtained from humaCtx.Context()
-			httpx.SetJSONStreamHeaders(humaCtx)
-
-			runtimeCtx := activitylib.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
-			rawWriter := humaCtx.BodyWriter()
-			activityID, runtimeCtx := activitylib.StartHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
-				EnvironmentID: input.EnvironmentID,
-				Type:          types.ActivityTypeImagePull,
-				ResourceType:  "image",
-				ResourceName:  fullImageName,
-				User:          user,
-				Step:          "Pulling image",
-				Message:       "Image pull started",
-				Metadata:      database.JSON{"imageName": fullImageName},
-				Queue:         true,
-			})
-			activitylib.WriteStartedLine(rawWriter, activityID)
-			if f, ok := rawWriter.(http.Flusher); ok {
-				f.Flush()
-			}
-			activitylib.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, input.EnvironmentID)
-
-			writer := activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
-				Service:     h.activityService,
-				ActivityID:  activityID,
-				Output:      rawWriter,
-				DefaultStep: "Pulling image",
-			})
-			if pullImageErr := h.imageService.Pull(runtimeCtx, PullRequest{
+	return h.streamImageOperation(input.EnvironmentID, user, imageStreamOperationConfig{
+		ActivityType:   types.ActivityTypeImagePull,
+		ResourceName:   fullImageName,
+		Step:           "Pulling image",
+		StartMessage:   "Image pull started",
+		FailureMessage: "Image pull failed",
+		SuccessMessage: "Image pull completed",
+		Metadata:       database.JSON{"imageName": fullImageName},
+		Action: func(runtimeCtx context.Context, writer io.Writer) error {
+			return h.imageService.Pull(runtimeCtx, PullRequest{
 				Ref:         fullImageName,
 				Progress:    writer,
 				User:        *user,
 				Credentials: credentials,
-			}); pullImageErr != nil {
-				activitylib.FlushWriter(writer)
-				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "Image pull failed", pullImageErr)
-				activitylib.WriteErrorLine(rawWriter, pullImageErr)
-				return
-			}
-			activitylib.FlushWriter(writer)
-			activitylib.WriteDoneLine(rawWriter)
-			activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "Image pull completed", nil)
+			})
 		},
-	}, nil
+	}), nil
 }
 
 func (h *ImageHandler) BuildImage(ctx context.Context, input *BuildImageInput) (*huma.StreamResponse, error) {
@@ -375,46 +424,19 @@ func (h *ImageHandler) BuildImage(ctx context.Context, input *BuildImageInput) (
 		return nil, err
 	}
 
-	return &huma.StreamResponse{
-		Body: func(humaCtx huma.Context) { //nolint:contextcheck // context is obtained from humaCtx.Context()
-			httpx.SetJSONStreamHeaders(humaCtx)
-
-			runtimeCtx := activitylib.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
-			rawWriter := humaCtx.BodyWriter()
-			activityID, runtimeCtx := activitylib.StartHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
-				EnvironmentID: input.EnvironmentID,
-				Type:          types.ActivityTypeImageBuild,
-				ResourceType:  "image",
-				ResourceName:  kit.Ternary(strings.TrimSpace(strings.Join(input.Body.Tags, ", ")) == "", input.Body.ContextDir, strings.Join(input.Body.Tags, ", ")),
-				User:          user,
-				Step:          "Building image",
-				Message:       "Image build started",
-				Metadata:      database.JSON{"contextDir": input.Body.ContextDir, "tags": input.Body.Tags},
-				Queue:         true,
-			})
-			activitylib.WriteStartedLine(rawWriter, activityID)
-			if f, ok := rawWriter.(http.Flusher); ok {
-				f.Flush()
-			}
-			activitylib.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, input.EnvironmentID)
-
-			writer := activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
-				Service:     h.activityService,
-				ActivityID:  activityID,
-				Output:      rawWriter,
-				DefaultStep: "Building image",
-			})
-			if _, buildImageErr := h.buildService.BuildImage(runtimeCtx, input.EnvironmentID, input.Body, writer, "", user); buildImageErr != nil {
-				activitylib.FlushWriter(writer)
-				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "Image build failed", buildImageErr)
-				activitylib.WriteErrorLine(rawWriter, buildImageErr)
-				return
-			}
-			activitylib.FlushWriter(writer)
-			activitylib.WriteDoneLine(rawWriter)
-			activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "Image build completed", nil)
+	return h.streamImageOperation(input.EnvironmentID, user, imageStreamOperationConfig{
+		ActivityType:   types.ActivityTypeImageBuild,
+		ResourceName:   cmp.Or(strings.TrimSpace(strings.Join(input.Body.Tags, ", ")), input.Body.ContextDir),
+		Step:           "Building image",
+		StartMessage:   "Image build started",
+		FailureMessage: "Image build failed",
+		SuccessMessage: "Image build completed",
+		Metadata:       database.JSON{"contextDir": input.Body.ContextDir, "tags": input.Body.Tags},
+		Action: func(runtimeCtx context.Context, writer io.Writer) error {
+			_, buildImageErr := h.buildService.BuildImage(runtimeCtx, input.EnvironmentID, input.Body, writer, "", user)
+			return buildImageErr
 		},
-	}, nil
+	}), nil
 }
 
 func (h *ImageHandler) ListImageBuilds(ctx context.Context, input *ListImageBuildsInput) (*handlerutil.Page[types.ImageBuildRecord], error) {
@@ -439,6 +461,9 @@ func (h *ImageHandler) ListImageBuilds(ctx context.Context, input *ListImageBuil
 		return &handlerutil.Page[types.ImageBuildRecord]{Body: body}, nil
 	}
 
+	if ps, ok := middleware.PermissionsFromContext(ctx); ok && !ps.Allows(authz.PermImagesList, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermImagesList)
+	}
 	builds, paginationResp, err := h.buildService.ListImageBuildsByEnvironmentPaginated(ctx, input.EnvironmentID, params)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list build history: " + err.Error())
@@ -454,6 +479,9 @@ func (h *ImageHandler) ListImageBuilds(ctx context.Context, input *ListImageBuil
 }
 
 func (h *ImageHandler) GetImageBuild(ctx context.Context, input *GetImageBuildInput) (*handlerutil.Out[types.ImageBuildRecord], error) {
+	if ps, ok := middleware.PermissionsFromContext(ctx); ok && !ps.Allows(authz.PermImagesRead, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermImagesRead)
+	}
 	if input.EnvironmentID == "" {
 		return nil, huma.Error400BadRequest("Environment ID is required")
 	}
@@ -479,6 +507,13 @@ func (h *ImageHandler) GetImageBuild(ctx context.Context, input *GetImageBuildIn
 }
 
 func (h *ImageHandler) PruneImages(ctx context.Context, input *PruneImagesInput) (*handlerutil.Out[types.ImagePruneReport], error) {
+	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
+		body, err := h.imageService.AggregatePruneImages(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("Failed to prune images: " + err.Error())
+		}
+		return &handlerutil.Out[types.ImagePruneReport]{Body: body}, nil
+	}
 	report, err := h.imageService.PruneImages(ctx, types.PruneImagesOptions{
 		Mode: types.PruneImageMode(func() string {
 			if mode := strings.TrimSpace(kit.FromPtr(kit.FromPtr(input.Body).Mode)); mode != "" {
@@ -523,6 +558,10 @@ func (h *ImageHandler) GetImageUsageCounts(ctx context.Context, input *types.Env
 			return nil, huma.Error500InternalServerError("Failed to get image usage counts: " + err.Error())
 		}
 		return &handlerutil.Out[types.ImageUsageCounts]{Body: body}, nil
+	}
+
+	if ps, ok := middleware.PermissionsFromContext(ctx); ok && !ps.Allows(authz.PermImagesList, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermImagesList)
 	}
 
 	_, counts, err := h.dockerService.GetAllImages(ctx)

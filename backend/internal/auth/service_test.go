@@ -14,20 +14,20 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
-
-	"kit.getarcane.app/docker/streams/bus"
 
 	"getarcane.dev/arcane/v3/buildables"
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/group"
+	"getarcane.dev/arcane/v3/internal/ldap"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -54,6 +54,8 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 		&environment.Environment{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&apikey.ApiKey{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},
@@ -84,9 +86,9 @@ func newBootstrapTestVersionService(t *testing.T, db *database.DB) *version.Vers
 	require.NoError(t, versionSettings.SetBoolSetting(t.Context(), "updateCheckEnabled", false))
 	server := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
-	dockerClient, err := client.New(
-		client.WithHost(server.URL),
-		client.WithAPIVersion("1.41"),
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -95,7 +97,7 @@ func newBootstrapTestVersionService(t *testing.T, db *database.DB) *version.Vers
 	return version.NewVersionService(version.VersionServiceParams{
 		AppVersion:      "1.2.3",
 		Revision:        "revision",
-		DockerService:   docker.NewDockerClientService(t.Context(), nil, versionSettings, bus.Config{}).WithClient(dockerClient),
+		DockerService:   dockerInternal.NewDockerClientService(t.Context(), nil, versionSettings, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient),
 		SettingsService: versionSettings,
 	})
 }
@@ -885,6 +887,7 @@ func TestFindOrCreateOidcUser_MergeEnabled_EmailNotVerified_NoExistingUser_Creat
 	authSvc := newTestAuthService()
 	authSvc.userService = userSvc
 	authSvc.settingsService = settingsSvc
+	authSvc.db = db
 	authSvc.roleService = role.NewRoleService(db)
 
 	existing := &user.User{ID: "existing-canonical-identity", Username: "José", Email: new("néw@example.com")}
@@ -958,6 +961,7 @@ func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {
 			authSvc := newTestAuthService()
 			authSvc.userService = userSvc
 			authSvc.settingsService = settingsSvc
+			authSvc.db = db
 			authSvc.roleService = role.NewRoleService(db)
 
 			userInfo := types.OidcUserInfo{
@@ -1114,7 +1118,7 @@ func TestGetSessionBootstrap(t *testing.T) {
 			}).Error)
 			s := &AuthService{
 				userService:       userSvc,
-				environmentLister: environment.NewLister(db, agent.NewTunnelRegistry()),
+				environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}),
 				versionService:    newBootstrapTestVersionService(t, db),
 			}
 
@@ -1140,7 +1144,7 @@ func TestGetSessionBootstrap(t *testing.T) {
 				RoleService:          role.NewRoleService(db),
 				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
 			}),
-			environmentLister: environment.NewLister(db, agent.NewTunnelRegistry()),
+			environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}),
 			versionService:    newBootstrapTestVersionService(t, db),
 		}
 
@@ -1148,4 +1152,162 @@ func TestGetSessionBootstrap(t *testing.T) {
 
 		require.Error(t, err)
 	})
+}
+
+func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	roles := role.NewRoleService(db)
+	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
+	require.NoError(t, err)
+	userSvc := user.NewUserService(user.UserServiceParams{
+		DB:                   db,
+		RoleService:          roles,
+		SettingsService:      settingsSvc,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	s := newTestAuthService()
+	s.userService = userSvc
+	s.settingsService = settingsSvc
+	s.ldapService, err = ldap.NewLdapService(ldap.LdapServiceParams{
+		DB:              db,
+		SettingsService: settingsSvc,
+		UserService:     userSvc,
+		RoleService:     roles,
+		HTTPClient:      &http.Client{},
+		InvalidateUser:  s.tokens.InvalidateUser,
+	})
+	require.NoError(t, err)
+
+	hash, err := userSvc.HashPassword(t.Context(), "hunter22!")
+	require.NoError(t, err)
+	for _, u := range []*user.User{
+		{ID: "u-ldap", Username: "ldapuser", LdapID: new("uuid-ldap")},
+		{ID: "u-local", Username: "local", PasswordHash: hash},
+		{ID: "u-disabled", Username: "disabled", PasswordHash: hash, Disabled: true},
+	} {
+		require.NoError(t, db.Create(u).Error)
+	}
+
+	tests := []struct {
+		wantErr  error
+		settings map[string]string
+		name     string
+		login    string
+		password string
+		wantID   string
+	}{
+		{
+			name:     "ldap user with empty password is rejected before binding",
+			settings: map[string]string{"authLocalEnabled": "false", "ldapEnabled": "true", "ldapUrl": "ldap://127.0.0.1:1"},
+			login:    "ldapuser",
+			wantErr:  ErrInvalidCredentials,
+		},
+		{
+			name:     "unreachable directory looks like a wrong password",
+			settings: map[string]string{"authLocalEnabled": "false", "ldapEnabled": "true", "ldapUrl": "ldap://127.0.0.1:1"},
+			login:    "ldapuser",
+			password: "secret",
+			wantErr:  ErrInvalidCredentials,
+		},
+		{
+			name:     "local user is rejected while local auth is disabled",
+			settings: map[string]string{"authLocalEnabled": "false", "ldapEnabled": "true"},
+			login:    "local",
+			password: "hunter22!",
+			wantErr:  ErrInvalidCredentials,
+		},
+		{
+			name:     "local and ldap disabled",
+			settings: map[string]string{"authLocalEnabled": "false", "ldapEnabled": "false"},
+			login:    "local",
+			password: "hunter22!",
+			wantErr:  ErrLocalAuthDisabled,
+		},
+		{
+			name:     "ldap user cannot use a local password while ldap is disabled",
+			settings: map[string]string{"authLocalEnabled": "true", "ldapEnabled": "false"},
+			login:    "ldapuser",
+			password: "secret",
+			wantErr:  ErrInvalidCredentials,
+		},
+		{
+			name:     "local user still logs in",
+			settings: map[string]string{"authLocalEnabled": "true", "ldapEnabled": "true"},
+			login:    "local",
+			password: "hunter22!",
+			wantID:   "u-local",
+		},
+		{
+			name:     "disabled user is rejected after valid credentials",
+			settings: map[string]string{"authLocalEnabled": "true", "ldapEnabled": "false"},
+			login:    "disabled",
+			password: "hunter22!",
+			wantErr:  ErrUserDisabled,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			updates := make([]types.SettingUpdate, 0, len(tc.settings))
+			for key, value := range tc.settings {
+				updates = append(updates, types.SettingUpdate{Key: key, Value: value})
+			}
+			require.NoError(t, settingsSvc.UpdateSettingValues(t.Context(), updates))
+
+			got, authErr := s.AuthenticateLocalPrimary(t.Context(), tc.login, tc.password)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, authErr, tc.wantErr)
+				return
+			}
+			require.NoError(t, authErr)
+			require.Equal(t, tc.wantID, got.ID)
+		})
+	}
+}
+
+func TestCheckSessionActive(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	s := &AuthService{
+		userService: user.NewUserService(user.UserServiceParams{
+			DB:                   db,
+			RoleService:          role.NewRoleService(db),
+			RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+		}),
+		sessionService: session.NewSessionService(db),
+		tokens:         NewTokenCache(),
+	}
+	require.NoError(t, db.Create(&user.User{ID: "u-live", Username: "live"}).Error)
+	exp := time.Now().Add(5 * time.Minute)
+	revoked, _ := createTestSession(t, db, "u-live", exp)
+	kept, _ := createTestSession(t, db, "u-live", exp)
+
+	require.NoError(t, s.CheckSessionActive(t.Context(), "u-live", revoked.ID))
+	require.NoError(t, s.RevokeSession(t.Context(), revoked.ID))
+	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", revoked.ID), common.ErrSessionRevoked)
+
+	require.NoError(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID))
+	require.NoError(t, db.Model(&user.User{}).Where("id = ?", "u-live").Update("disabled", true).Error)
+	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID), ErrUserDisabled)
+}
+
+func TestVerifyToken_RejectsDisabledUser(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	userSvc := user.NewUserService(user.UserServiceParams{
+		DB:                   db,
+		RoleService:          role.NewRoleService(db),
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	s := newTestAuthService()
+	s.userService = userSvc
+	s.sessionService = session.NewSessionService(db)
+	require.NoError(t, db.Create(&user.User{ID: "u-off", Username: "off", Disabled: true}).Error)
+
+	exp := time.Now().Add(5 * time.Minute)
+	localSession, refreshJTI := createTestSession(t, db, "u-off", exp)
+	token := makeAccessToken(t, s.signingKey, "access", "u-off", "off", nil, "", "", exp, localSession.ID)
+
+	_, _, err := s.VerifyToken(t.Context(), token)
+	require.ErrorIs(t, err, common.ErrInvalidToken)
+
+	_, err = s.RefreshToken(t.Context(), makeRefreshToken(t, s.signingKey, refreshJTI, exp, "u-off", localSession.ID), types.SessionMeta{})
+	require.ErrorIs(t, err, common.ErrInvalidToken)
 }

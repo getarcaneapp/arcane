@@ -4,11 +4,11 @@
 	import { toast } from 'svelte-sonner';
 
 	import ServiceEditorDialog from '#lib/components/dialogs/service-editor-dialog.svelte';
-	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import { ContainersIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 	import { swarmServiceListQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SwarmServiceCreateSpec } from '#lib/types/swarm.js';
@@ -17,7 +17,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
 	import { createRefreshActionButtons } from '#lib/utils/resource-actions.js';
-	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmServicesTable from './components/services-table.svelte';
@@ -26,20 +26,15 @@
 	const queryClient = useQueryClient();
 
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>(untrack(() => data.requestOptions));
-	const swarmQuery = createQuery(() => swarmEnvironmentsQueryOptions('swarm-services:list'));
+	const swarmQuery = createQuery(() => swarmEnvironmentsQuery('swarm-services:list'));
 	const swarm = $derived(swarmQuery.data ?? data.swarm);
 	const isLoading = $state({ creating: false });
 	let showCreateDialog = $state(false);
 	let createEnvironmentId = $state('');
 
-	const servicesQuery = createQuery(() => {
-		const scope = swarm.scope;
-		return {
-			...swarmServiceListQuery(swarm, pageState.requestOptions),
-			placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
-			select: (value) => ({ envId: scope, value })
-		};
-	});
+	const servicesQuery = createQuery(() =>
+		scopedQueryOptions(swarm.scope, swarmServiceListQuery(swarm, pageState.requestOptions))
+	);
 	const services = $derived(servicesQuery.data?.value ?? data.services);
 	const isRefreshing = $derived(servicesQuery.isFetching && !servicesQuery.isPending);
 
@@ -114,7 +109,7 @@
 	/>
 {/if}
 
-<ResourcePageLayout title={m.services()} subtitle={m.swarm_services_subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.services()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		<SwarmServicesTable
 			{services}

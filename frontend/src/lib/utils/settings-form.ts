@@ -16,6 +16,7 @@ export interface SettingsFormConfig<T extends z.ZodType<SettingsPayload>> {
 	getCurrentSettings?: () => z.infer<T>;
 	onSave?: (data: z.infer<T>) => Promise<void>;
 	onSuccess?: () => void;
+	onInvalid?: () => void;
 	onReset?: () => void;
 	successMessage?: string;
 	errorMessage?: string;
@@ -29,6 +30,7 @@ export function createSettingsForm<T extends z.ZodType<SettingsPayload>>(config:
 		getCurrentSettings,
 		onSave,
 		onSuccess,
+		onInvalid,
 		onReset,
 		successMessage = m.common_update_success({ resource: m.settings() }),
 		errorMessage = m.common_update_failed({ resource: m.settings() }),
@@ -48,23 +50,20 @@ export function createSettingsForm<T extends z.ZodType<SettingsPayload>>(config:
 		const data = form.validate();
 		if (!data) {
 			toast.error(m.security_form_validation_error());
+			onInvalid?.();
 			return;
 		}
 		settingsForm.setLoading(true);
 
 		try {
-			const operationResult = await tryCatch(
-				(async () => {
-					await settingsForm.updateSettings(data);
-					toast.success(successMessage);
-					onSuccess?.();
-				})()
-			);
-			if (operationResult.error !== null) {
-				const error = operationResult.error;
-				applyApiFieldError(formInputs, error);
-				toast.error(errorMessage, { description: extractApiErrorMessage(error) });
+			const updated = await tryCatch(settingsForm.updateSettings(data));
+			if (updated.error !== null) {
+				applyApiFieldError(formInputs, updated.error);
+				toast.error(errorMessage, { description: extractApiErrorMessage(updated.error) });
+				return;
 			}
+			toast.success(successMessage);
+			onSuccess?.();
 		} finally {
 			settingsForm.setLoading(false);
 		}

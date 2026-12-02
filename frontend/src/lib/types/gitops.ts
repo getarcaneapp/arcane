@@ -23,6 +23,8 @@ export interface GitRepository {
 
 export type GitOpsSyncMode = 'deploy' | 'backup' | 'bidirectional';
 
+export type GitOpsRedeployPolicy = 'running' | 'always' | 'never';
+
 export type GitOpsBackupState = 'never' | 'pending' | 'backing_up' | 'backed_up' | 'paused' | 'failed' | 'needs_attention';
 
 export type GitOpsBackupFailureReason =
@@ -63,6 +65,7 @@ export interface GitOpsSync {
 	syncDirectory: boolean;
 	pullImageAfterSync: boolean;
 	redeployAfterSync: boolean;
+	redeployPolicy: GitOpsRedeployPolicy;
 	syncedFiles?: string;
 	maxSyncFiles: number;
 	maxSyncTotalSize: number;
@@ -113,21 +116,6 @@ export interface FileTreeNode {
 export interface GitOpsBrowseResponse {
 	path: string;
 	files: FileTreeNode[];
-}
-
-export interface GitOpsSyncStatus {
-	id: string;
-	autoSync: boolean;
-	nextSyncAt?: string;
-	lastSyncAt?: string;
-	lastSyncStatus?: string;
-	lastSyncError?: string;
-	lastSyncCommit?: string;
-	mode: GitOpsSyncMode;
-	backupState?: GitOpsBackupState;
-	backupPending: boolean;
-	backupFailureReason?: GitOpsBackupFailureReason;
-	lastBackupAt?: string;
 }
 
 export type GitOpsBackupPreviewState = 'clean' | 'changes' | 'conflict' | 'destination_occupied';
@@ -200,6 +188,7 @@ export interface ImportGitOpsSyncRequest {
 	projectName?: string;
 	pullImageAfterSync?: boolean;
 	redeployAfterSync?: boolean;
+	redeployPolicy?: GitOpsRedeployPolicy;
 	preDeployScriptPath?: string;
 	preDeployRunnerImage?: string;
 	preDeployEnv?: string;

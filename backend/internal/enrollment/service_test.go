@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/apikey"
@@ -210,6 +210,9 @@ func startEnrollmentTestAgent(t *testing.T, tunnels *agent.TunnelRegistry, envID
 	_, startErr := agent.NewTunnelClient(agent.TunnelClientConfig{
 		StreamWindowMiB: func() int {
 			return 16
+		},
+		ReadinessProbe: func(context.Context) error {
+			return nil
 		},
 		Config: &agent.Config{
 			MTLS:           agent.NewMTLS(agent.MTLSConfig{ManagerURL: managerServer.URL}),

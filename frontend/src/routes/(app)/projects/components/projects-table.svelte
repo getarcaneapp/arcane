@@ -13,6 +13,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import ProjectTransferDialog, { projectTransferTargets } from '#lib/components/dialogs/project-transfer-dialog.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
@@ -32,6 +33,7 @@
 		RedeployIcon
 	} from '#lib/icons/index.js';
 	import {
+		FolderMoveIcon,
 		FolderOpenIcon,
 		LayersIcon,
 		CalendarIcon,
@@ -92,19 +94,28 @@
 
 	const actionStatus = $state<Record<string, ActionStatus>>({});
 	let checkingProjectIds = $state<Record<string, boolean>>({});
+	let transferOpen = $state(false);
+	let transferProject = $state<ProjectRow | null>(null);
 	let tagCatalog = $derived(availableTags);
 
 	const isBulkLoading = $state({
 		up: false,
 		down: false,
 		redeploy: false,
-		archive: false
+		archive: false,
+		destroy: false
 	});
 
 	const queryClient = useQueryClient();
 
 	async function refreshProjects() {
 		await queryClient.invalidateQueries({ queryKey: queryKeys.projects.listPrefix(environmentStore.shownKey) });
+	}
+
+	async function checkProjectUpdates(project: ProjectRow) {
+		const result = await projectService.checkUpdates(project.id, project.environmentId);
+		summarizeUpdateCheckResult(result);
+		await refreshProjects();
 	}
 
 	async function handleCheckProjectUpdates(project: ProjectRow) {
@@ -118,14 +129,8 @@
 		};
 
 		try {
-			const operationResult = await tryCatch(
-				(async () => {
-					const result = await projectService.checkUpdates(project.id, project.environmentId);
-					summarizeUpdateCheckResult(result);
-					await refreshProjects();
-				})()
-			);
-			if (operationResult.error !== null) {
+			const checked = await tryCatch(checkProjectUpdates(project));
+			if (checked.error !== null) {
 				toast.error(m.containers_check_updates_failed());
 			}
 		} finally {
@@ -162,6 +167,7 @@
 	const canDeployProject = $derived(hasShownPermission('projects:deploy'));
 	const canDownProject = $derived(hasShownPermission('projects:down'));
 	const canArchiveProject = $derived(hasShownPermission('projects:archive'));
+	const canDeleteProject = $derived(hasShownPermission('projects:delete'));
 
 	const {
 		performProjectAction,
@@ -170,7 +176,8 @@
 		handleBulkUp,
 		handleBulkDown,
 		handleBulkRedeploy,
-		handleBulkArchive
+		handleBulkArchive,
+		handleBulkDestroy
 	} = createProjectActions({
 		getRequestOptions: () => requestOptions,
 		refreshProjects,
@@ -300,6 +307,15 @@
 			loading: isBulkLoading.archive,
 			disabled: !canArchiveProject || isAnyLoading || hasArchivedSelection || hasRunningSelection,
 			disabledReason: archiveDisabledReason
+		},
+		{
+			id: 'destroy',
+			label: m.destroy_count({ count: selectedIds?.length ?? 0 }),
+			action: 'remove',
+			onclick: handleBulkDestroy,
+			loading: isBulkLoading.destroy,
+			disabled: !canDeleteProject || isAnyLoading,
+			icon: TrashIcon
 		}
 	]);
 
@@ -613,6 +629,18 @@
 			{/if}
 		</IfPermitted>
 
+		{#if !item.isDiscovered && projectTransferTargets(envId).length > 0}
+			<ActionMenuItem
+				onclick={() => {
+					transferProject = item;
+					transferOpen = true;
+				}}
+				disabled={isBulkActionRunning || !!status}
+				icon={FolderMoveIcon}
+				label={m.copy_or_move()}
+			/>
+		{/if}
+
 		<IfPermitted perm="projects:delete" {envId}>
 			<ActionMenuItem
 				destructive
@@ -660,3 +688,5 @@
 	rowActions={RowActions}
 	mobileCard={ProjectMobileCardSnippet}
 />
+
+<ProjectTransferDialog bind:open={transferOpen} project={transferProject} environmentId={transferProject?.environmentId ?? ''} />

@@ -13,6 +13,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humaecho"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -27,27 +29,39 @@ type (
 
 	CreateUploadSessionInput struct {
 		EnvironmentID string `path:"id"`
-		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace"`
+		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace,project-archive"`
 		Body          types.CreateUploadSessionRequest
 	}
 
 	UploadChunkInput struct {
 		EnvironmentID string `path:"id"`
-		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace"`
+		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace,project-archive"`
 		UploadID      string `path:"uploadId"`
 		RawBody       []byte `contentType:"application/octet-stream"`
 		Index         int    `path:"index"`
 	}
 
+	ReadChunkInput struct {
+		EnvironmentID string `path:"id"`
+		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace,project-archive"`
+		UploadID      string `path:"uploadId"`
+		Index         int    `path:"index"`
+	}
+
+	ReadChunkOutput struct {
+		ContentType string `header:"Content-Type"`
+		Body        []byte
+	}
+
 	GetUploadSessionInput struct {
 		EnvironmentID string `path:"id"`
-		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace"`
+		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace,project-archive"`
 		UploadID      string `path:"uploadId"`
 	}
 
 	DeleteUploadSessionInput struct {
 		EnvironmentID string `path:"id"`
-		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace"`
+		Kind          string `path:"kind" enum:"image,volume-backup,build-workspace,project-archive"`
 		UploadID      string `path:"uploadId"`
 	}
 )
@@ -66,18 +80,23 @@ func SessionHTTPError(err error) error {
 	return nil
 }
 
-func requireUploadPermission(ctx context.Context, kind, environmentID string) error {
+func requireUploadPermission(ctx context.Context, kind, environmentID, target string) error {
 	perms := authz.UploadKindConditions.Required("kind", kind)
 	if len(perms) == 0 {
 		return huma.Error403Forbidden("permission denied: unknown upload kind " + kind)
 	}
-	ps, _ := middleware.PermissionsFromContext(ctx)
-	for _, perm := range perms {
-		if !ps.Allows(perm, environmentID) {
-			return huma.Error403Forbidden("permission denied: " + perm)
-		}
+	if kind == types.UploadKindVolumeBackup && target != "" {
+		return middleware.RequireResourcePermissions(ctx, environmentID, authz.ResourceTypeVolume, target, perms)
 	}
-	return nil
+	return middleware.RequirePermissions(ctx, environmentID, perms)
+}
+
+func (h *UploadHandler) requireSessionPermission(ctx context.Context, kind, environmentID, uploadID string) error {
+	session, err := h.uploadService.GetSession(ctx, kind, uploadID)
+	if err != nil {
+		return requireUploadPermission(ctx, kind, environmentID, "")
+	}
+	return requireUploadPermission(ctx, kind, environmentID, session.Target)
 }
 
 func sessionResponse(session *types.UploadSession) *handlerutil.Out[types.UploadSession] {
@@ -90,7 +109,7 @@ func sessionResponse(session *types.UploadSession) *handlerutil.Out[types.Upload
 }
 
 func (h *UploadHandler) CreateSession(ctx context.Context, input *CreateUploadSessionInput) (*handlerutil.Out[types.UploadSession], error) {
-	if err := requireUploadPermission(ctx, input.Kind, input.EnvironmentID); err != nil {
+	if err := requireUploadPermission(ctx, input.Kind, input.EnvironmentID, strings.TrimSpace(input.Body.Target)); err != nil {
 		return nil, err
 	}
 	session, err := h.uploadService.CreateSession(ctx, input.Kind, input.Body)
@@ -104,7 +123,7 @@ func (h *UploadHandler) CreateSession(ctx context.Context, input *CreateUploadSe
 }
 
 func (h *UploadHandler) UploadChunk(ctx context.Context, input *UploadChunkInput) (*handlerutil.Out[types.UploadSession], error) {
-	if err := requireUploadPermission(ctx, input.Kind, input.EnvironmentID); err != nil {
+	if err := h.requireSessionPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID); err != nil {
 		return nil, err
 	}
 	session, err := h.uploadService.WriteChunk(ctx, input.Kind, input.UploadID, input.Index, input.RawBody)
@@ -117,8 +136,25 @@ func (h *UploadHandler) UploadChunk(ctx context.Context, input *UploadChunkInput
 	return sessionResponse(session), nil
 }
 
+func (h *UploadHandler) ReadChunk(ctx context.Context, input *ReadChunkInput) (*ReadChunkOutput, error) {
+	if err := h.requireSessionPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID); err != nil {
+		return nil, err
+	}
+	data, err := h.uploadService.ReadChunk(ctx, input.Kind, input.UploadID, input.Index)
+	if err != nil {
+		if httpErr := SessionHTTPError(err); httpErr != nil {
+			return nil, httpErr
+		}
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &ReadChunkOutput{
+		ContentType: "application/octet-stream",
+		Body:        data,
+	}, nil
+}
+
 func (h *UploadHandler) GetSession(ctx context.Context, input *GetUploadSessionInput) (*handlerutil.Out[types.UploadSession], error) {
-	if err := requireUploadPermission(ctx, input.Kind, input.EnvironmentID); err != nil {
+	if err := h.requireSessionPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID); err != nil {
 		return nil, err
 	}
 	session, err := h.uploadService.GetSession(ctx, input.Kind, input.UploadID)
@@ -131,9 +167,38 @@ func (h *UploadHandler) GetSession(ctx context.Context, input *GetUploadSessionI
 	return sessionResponse(session), nil
 }
 
+func (h *UploadHandler) DownloadSession(ctx context.Context, input *GetUploadSessionInput) (*huma.StreamResponse, error) {
+	if input.Kind != types.UploadKindProjectArchive {
+		return nil, huma.Error403Forbidden("permission denied: " + input.Kind + " uploads cannot be downloaded")
+	}
+	source, err := h.uploadService.GetSession(ctx, input.Kind, input.UploadID)
+	if err != nil {
+		if httpErr := SessionHTTPError(err); httpErr != nil {
+			return nil, httpErr
+		}
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	if permErr := middleware.RequireResourcePermissions(ctx, input.EnvironmentID, authz.ResourceTypeProject, source.Target, []string{authz.PermProjectsExport}); permErr != nil {
+		return nil, permErr
+	}
+	reader, session, err := h.uploadService.DownloadSession(ctx, input.Kind, input.UploadID)
+	if err != nil {
+		if httpErr := SessionHTTPError(err); httpErr != nil {
+			return nil, httpErr
+		}
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return handlerutil.DownloadResponse(reader, session.Size, session.Filename), nil
+}
+
 func (h *UploadHandler) DeleteSession(ctx context.Context, input *DeleteUploadSessionInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := requireUploadPermission(ctx, input.Kind, input.EnvironmentID); err != nil {
-		return nil, err
+	session, _ := h.uploadService.GetSession(ctx, input.Kind, input.UploadID)
+	if input.Kind != types.UploadKindProjectArchive || middleware.RequireResourcePermissions(
+		ctx, input.EnvironmentID, authz.ResourceTypeProject, kit.FromPtr(session).Target, []string{authz.PermProjectsExport},
+	) != nil {
+		if err := h.requireSessionPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID); err != nil {
+			return nil, err
+		}
 	}
 	if err := h.uploadService.DeleteSession(ctx, input.Kind, input.UploadID); err != nil {
 		if httpErr := SessionHTTPError(err); httpErr != nil {
@@ -155,28 +220,31 @@ func LegacyMultipartMiddleware(api huma.API, service *UploadService, kind string
 				slog.WarnContext(ctx.Context(), "failed to write legacy upload error response", "error", err)
 			}
 		}
-		if err := requireUploadPermission(ctx.Context(), kind, authz.EnvIDFromPath(ctx.URL().Path)); err != nil {
+		if err := requireUploadPermission(ctx.Context(), kind, authz.EnvIDFromPath(ctx.URL().Path), ctx.Param("volumeName")); err != nil {
 			writeErr(http.StatusForbidden, "permission denied")
 			return
 		}
 
 		request := humaecho.Unwrap(ctx).Request()
-		if err := request.ParseMultipartForm(32 << 10); err != nil {
+		// Streamed, never spooled to disk: the size limit applies while the file part is written.
+		parts, err := request.MultipartReader()
+		if err != nil {
 			writeErr(http.StatusBadRequest, "Invalid multipart form: "+err.Error())
 			return
 		}
-		defer func() { _ = request.MultipartForm.RemoveAll() }()
-		file, header, err := request.FormFile("file")
+		file, err := parts.NextPart()
+		for err == nil && file.FormName() != "file" {
+			file, err = parts.NextPart()
+		}
 		if err != nil {
 			writeErr(http.StatusBadRequest, "No file uploaded")
 			return
 		}
-		defer func() { _ = file.Close() }()
 
 		slog.WarnContext(ctx.Context(), "Deprecated multipart upload used; migrate to chunked upload sessions",
-			"kind", kind, "path", ctx.URL().Path, "filename", header.Filename, "size", header.Size)
+			"kind", kind, "path", ctx.URL().Path, "filename", file.FileName())
 
-		session, err := service.IngestSession(ctx.Context(), kind, header.Filename, header.Size, file)
+		session, err := service.IngestStream(ctx.Context(), kind, file.FileName(), file)
 		if err != nil {
 			if httpErr := SessionHTTPError(err); httpErr != nil {
 				if statusErr, ok := errors.AsType[huma.StatusError](httpErr); ok {
@@ -184,7 +252,12 @@ func LegacyMultipartMiddleware(api huma.API, service *UploadService, kind string
 					return
 				}
 			}
-			writeErr(http.StatusInternalServerError, err.Error())
+			status := http.StatusInternalServerError
+			// The stream has no declared size, so the free-space rejection surfaces mid-write; keep the legacy 422.
+			if errors.Is(err, common.ErrInsufficientStorage) {
+				status = http.StatusUnprocessableEntity
+			}
+			writeErr(status, err.Error())
 			return
 		}
 

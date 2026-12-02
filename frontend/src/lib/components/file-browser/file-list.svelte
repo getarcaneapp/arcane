@@ -107,10 +107,6 @@
 		}
 	});
 
-	function formatBytes(value: number) {
-		return bytes.format(value, { unitSeparator: ' ' }) ?? '-';
-	}
-
 	async function handleDelete(file: WorkspaceFileEntry) {
 		if (!onDelete) return;
 		openConfirmDialog({
@@ -120,33 +116,22 @@
 				label: m.common_delete(),
 				destructive: true,
 				action: async () => {
-					const operationResult1 = await tryCatch(
-						(async () => {
-							const result = await onDelete(file);
-							toast.success(m.common_delete_success({ resource: file.name }), activityToastOptions(extractActivityId(result)));
-							onRefresh();
-						})()
-					);
-					if (operationResult1.error !== null) {
-						const e = operationResult1.error;
-
-						toast.error(e.message || m.common_delete_failed({ resource: file.name }));
+					const deleted = await tryCatch(onDelete(file));
+					if (deleted.error !== null) {
+						toast.error(deleted.error.message || m.common_delete_failed({ resource: file.name }));
+						return;
 					}
+					toast.success(m.common_delete_success({ resource: file.name }), activityToastOptions(extractActivityId(deleted.data)));
+					onRefresh();
 				}
 			}
 		});
 	}
 
 	async function handleDownload(file: WorkspaceFileEntry) {
-		const operationResult2 = await tryCatch(
-			(async () => {
-				await onDownload(file);
-			})()
-		);
-		if (operationResult2.error !== null) {
-			const e = operationResult2.error;
-
-			toast.error(e.message || m.common_failed());
+		const downloaded = await tryCatch(onDownload(file));
+		if (downloaded.error !== null) {
+			toast.error(downloaded.error.message || m.common_failed());
 		}
 	}
 
@@ -201,7 +186,7 @@
 
 {#snippet SizeCell({ item, value }: { item: WorkspaceFileEntry; value: unknown })}
 	<span class="text-sm text-muted-foreground">
-		{item.isDirectory ? '--' : formatBytes(Number(value))}
+		{item.isDirectory ? '--' : (bytes.format(Number(value)) ?? '-')}
 	</span>
 {/snippet}
 
@@ -253,7 +238,7 @@
 		fields={[
 			{
 				label: m.common_size(),
-				getValue: (item) => (item.isDirectory ? '--' : formatBytes(item.size)),
+				getValue: (item) => (item.isDirectory ? '--' : (bytes.format(item.size) ?? '-')),
 				icon: EyeOnIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['size'] ?? true

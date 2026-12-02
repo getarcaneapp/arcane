@@ -1,12 +1,13 @@
 package backup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -40,7 +41,7 @@ type (
 		Sort         string `query:"sort" default:"createdAt"`
 		Order        string `query:"order" default:"desc"`
 		Type         string `query:"type"`
-		ResourceType string `query:"resourceType" doc:"Resource filter: system or volume"`
+		ResourceType string `query:"resourceType" doc:"Resource filter: system, volume or project"`
 		Start        int    `query:"start" default:"0"`
 		Limit        int    `query:"limit" default:"20"`
 		IncludeTotal bool   `query:"includeTotal" doc:"Return exact totalItems and totalPages; otherwise they are -1 and hasNextPage reports whether more rows exist"`
@@ -53,6 +54,10 @@ type (
 
 	SystemBackupPoliciesOutput struct {
 		Body types.SystemBackupPolicyCollection
+	}
+
+	SystemBackupOptionsOutput struct {
+		Body []types.SystemBackupOption
 	}
 
 	UpdateSystemBackupPoliciesInput struct {
@@ -172,6 +177,14 @@ func (h *Handler) GetPolicies(ctx context.Context, _ *struct{}) (*SystemBackupPo
 	return &SystemBackupPoliciesOutput{Body: *policies}, nil
 }
 
+func (h *Handler) ListOptions(ctx context.Context, _ *struct{}) (*SystemBackupOptionsOutput, error) {
+	options, err := h.service.ListOptions(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &SystemBackupOptionsOutput{Body: options}, nil
+}
+
 func (h *Handler) UpdatePolicies(ctx context.Context, input *UpdateSystemBackupPoliciesInput) (*SystemBackupPoliciesOutput, error) {
 	user, err := handlerutil.RequireUser(ctx)
 	if err != nil {
@@ -234,15 +247,19 @@ func (h *Handler) Discover(ctx context.Context, input *DiscoverSystemBackupsInpu
 		return nil, err
 	}
 	count := 0
+	destination := cmp.Or(input.Body.Destination, types.SystemBackupDestinationS3)
 	_, err = activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
-		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: "s3", ResourceName: "Arcane", User: user,
-		Step: "Discovering system backups", Message: "Discovering Arcane system backups in S3", SuccessMessage: "Arcane system backup discovery completed",
-		Metadata: database.JSON{"action": "discover_system_backups", "s3DestinationId": input.Body.S3DestinationID},
+		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: string(destination), ResourceName: "Arcane", User: user,
+		Step: "Discovering system backups", Message: "Discovering Arcane system backups", SuccessMessage: "Arcane system backup discovery completed",
+		Metadata: database.JSON{"action": "discover_system_backups", "destination": destination, "s3DestinationId": input.Body.S3DestinationID},
 	}, func(activityCtx context.Context) error {
 		var discoverErr error
-		count, discoverErr = h.service.DiscoverRemoteBackups(activityCtx, input.Body)
+		count, discoverErr = h.service.DiscoverBackups(activityCtx, input.Body)
 		return discoverErr
 	})
+	if errors.Is(err, common.ErrConflict) {
+		return nil, huma.Error409Conflict(err.Error())
+	}
 	if err != nil {
 		return nil, huma.Error400BadRequest(err.Error())
 	}

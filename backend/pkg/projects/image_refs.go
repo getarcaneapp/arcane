@@ -7,15 +7,14 @@ import (
 	"slices"
 	"strings"
 
-	composetypes "github.com/compose-spec/compose-go/v2/types"
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/containerd/platforms"
+	"github.com/distribution/reference"
 	composeapi "github.com/docker/compose/v5/pkg/api"
-	"github.com/moby/moby/api/types/image"
-	"github.com/moby/moby/client"
+	mobyImage "github.com/moby/moby/api/types/image"
+	mobyClient "github.com/moby/moby/client"
 
-	"kit.getarcane.app"
-
-	"getarcane.dev/types/v3"
+	kit "kit.getarcane.app"
 )
 
 func ParseImageRefsJSON(raw string) []string {
@@ -38,25 +37,24 @@ func MarshalImageRefsJSON(refs []string) string {
 	return kit.Ternary(err != nil, "", string(data))
 }
 
-func ImageRefsFromComposeServices(services composetypes.Services) []string {
+func ImageRefsFromComposeServices(services composeTypes.Services) []string {
 	serviceNames := slices.Sorted(maps.Keys(services))
-
-	serviceConfigs := make([]composetypes.ServiceConfig, 0, len(services))
-	for _, name := range serviceNames {
-		serviceConfigs = append(serviceConfigs, services[name])
-	}
-
-	return ImageRefsFromComposeConfigs(serviceConfigs)
+	return uniqueImageRefs(len(serviceNames), func(yield func(string)) {
+		for _, name := range serviceNames {
+			yield(services[name].Image)
+		}
+	})
 }
 
-func BuildImageRefsFromComposeProject(project *composetypes.Project) []string {
+func BuildImageRefsFromComposeProject(project *composeTypes.Project) []string {
 	if project == nil {
 		return nil
 	}
 
 	serviceNames := slices.Sorted(maps.Keys(project.Services))
+	jobs := project.AllJobs()
 
-	return uniqueImageRefs(len(serviceNames), func(yield func(string)) {
+	return uniqueImageRefs(len(serviceNames)+len(jobs), func(yield func(string)) {
 		for _, name := range serviceNames {
 			svc := project.Services[name]
 			if svc.Build == nil {
@@ -65,21 +63,23 @@ func BuildImageRefsFromComposeProject(project *composetypes.Project) []string {
 			svc.Name = cmp.Or(svc.Name, name)
 			yield(composeapi.GetImageNameOrDefault(svc, project.Name))
 		}
-	})
-}
-
-func ImageRefsFromComposeConfigs(services []composetypes.ServiceConfig) []string {
-	return uniqueImageRefs(len(services), func(yield func(string)) {
-		for _, svc := range services {
-			yield(svc.Image)
+		for _, name := range slices.Sorted(maps.Keys(jobs)) {
+			if jobs[name].Build == nil {
+				continue
+			}
+			yield(composeapi.GetImageNameOrDefault(composeTypes.ServiceConfig{
+				Name:          name,
+				ContainerSpec: jobs[name].ContainerSpec,
+				WorkloadSpec:  jobs[name].WorkloadSpec,
+			}, project.Name))
 		}
 	})
 }
 
-func ImageRefsFromRuntimeServices(services []types.ProjectRuntimeService) []string {
+func ImageRefsFrom[T any](services []T, imageRef func(T) string) []string {
 	return uniqueImageRefs(len(services), func(yield func(string)) {
 		for _, svc := range services {
-			yield(svc.Image)
+			yield(imageRef(svc))
 		}
 	})
 }
@@ -90,12 +90,37 @@ func uniqueImageRefs(size int, collect func(yield func(string))) []string {
 	return kit.Unique(kit.TrimNonEmpty(refs))
 }
 
-func PullableImageRefs(project *composetypes.Project) []string {
+func canonicalImageRef(imageRef string) string {
+	trimmed := strings.TrimSpace(imageRef)
+	if trimmed == "" {
+		return ""
+	}
+	named, err := reference.ParseNormalizedNamed(trimmed)
+	if err != nil {
+		return trimmed
+	}
+	return reference.TagNameOnly(named).String()
+}
+
+func PullableImageRefs(project *composeTypes.Project) []string {
+	return pullableImageRefs(project, false)
+}
+
+// DefaultRedeployPullImageRefs returns pullable image references for services
+// and jobs that do not declare an explicit pull_policy in Compose.
+func DefaultRedeployPullImageRefs(project *composeTypes.Project) []string {
+	return pullableImageRefs(project, true)
+}
+
+func pullableImageRefs(project *composeTypes.Project, unsetPullPolicyOnly bool) []string {
 	if project == nil {
 		return nil
 	}
 	return uniqueImageRefs(len(project.Services), func(yield func(string)) {
 		for _, service := range project.Services {
+			if unsetPullPolicyOnly && NormalizePullPolicy(service.PullPolicy) != "" {
+				continue
+			}
 			if service.Build == nil {
 				yield(service.Image)
 			}
@@ -103,7 +128,20 @@ func PullableImageRefs(project *composetypes.Project) []string {
 				yield(image)
 			}
 			for _, volume := range service.Volumes {
-				if volume.Type == composetypes.VolumeTypeImage {
+				if volume.Type == composeTypes.VolumeTypeImage {
+					yield(volume.Source)
+				}
+			}
+		}
+		for _, job := range project.Jobs {
+			if unsetPullPolicyOnly && NormalizePullPolicy(job.PullPolicy) != "" {
+				continue
+			}
+			if job.Build == nil {
+				yield(job.Image)
+			}
+			for _, volume := range job.Volumes {
+				if volume.Type == composeTypes.VolumeTypeImage {
 					yield(volume.Source)
 				}
 			}
@@ -122,11 +160,11 @@ func RefreshComposeImageLabel(labels map[string]string, imageDigest string) {
 	}
 }
 
-func ComposeImageDigest(inspect client.ImageInspectResult) string {
+func ComposeImageDigest(inspect mobyClient.ImageInspectResult) string {
 	matcher := platforms.Default()
-	var available []image.ManifestSummary
+	var available []mobyImage.ManifestSummary
 	for _, m := range inspect.Manifests {
-		if m.Kind == image.ManifestKindImage && m.Available {
+		if m.Kind == mobyImage.ManifestKindImage && m.Available {
 			available = append(available, m)
 		}
 	}

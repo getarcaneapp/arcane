@@ -15,11 +15,12 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -49,11 +50,12 @@ type (
 		DefaultAdminUsername string `env:"ARCANE_DEFAULT_ADMIN_USERNAME" default:"arcane"`
 		DefaultAdminPassword string `env:"ARCANE_DEFAULT_ADMIN_PASSWORD" default:"" options:"file"`
 
-		PUID                string `env:"PUID" default:""`
-		PGID                string `env:"PGID" default:""`
-		DockerConfig        string `env:"DOCKER_CONFIG" default:""`
-		LogLevel            string `env:"ARCANE_LOG_LEVEL" default:"info" options:"toLower"`
-		AgentToken          string `env:"ARCANE_AGENT_TOKEN" default:"" options:"file"`
+		PUID         string `env:"PUID" default:""`
+		PGID         string `env:"PGID" default:""`
+		DockerConfig string `env:"DOCKER_CONFIG" default:""`
+		LogLevel     string `env:"ARCANE_LOG_LEVEL" default:"info" options:"toLower"`
+		AgentToken   string `env:"ARCANE_AGENT_TOKEN" default:"" options:"file"`
+		// ARCANE_MANAGER_API_URL is deprecated: enrollment tokens carry the manager URL. It remains as an override.
 		ManagerApiUrl       string `env:"ARCANE_MANAGER_API_URL" default:""`
 		AgentTransport      string `env:"ARCANE_AGENT_TRANSPORT" default:"auto" options:"toLower"`
 		AgentMTLSMode       string `env:"ARCANE_AGENT_MTLS_MODE" default:"disabled" options:"toLower"`
@@ -85,6 +87,7 @@ type (
 
 		AgentEnabled         bool `env:"ARCANE_AGENT" default:"false"`
 		UpgradeKeepContainer bool `env:"ARCANE_UPGRADE_KEEP_CONTAINER" default:"false"`
+		LocalDockerEnabled   bool `env:"ARCANE_LOCAL_DOCKER_ENABLED" default:"true"`
 	}
 )
 
@@ -92,6 +95,8 @@ const (
 	AppEnvironmentProduction  AppEnvironment = "production"
 	AppEnvironmentDevelopment AppEnvironment = "development"
 	AppEnvironmentTest        AppEnvironment = "test"
+
+	AgentHealthSocket = "data/agent-health.sock"
 )
 
 var ErrDirectAgentRemoved = errors.New("direct agents were removed in v3; set ARCANE_AGENT=true and ARCANE_MANAGER_API_URL, then re-enroll from the manager")
@@ -103,11 +108,20 @@ func Load() (*Config, error) {
 	}
 	applyOptions(cfg)
 	applyProxyDefaults(cfg)
+	// Enrollment tokens minted by a manager with ARCANE_APP_URL set carry the manager URL.
+	if cfg.AgentEnabled && cfg.AgentToken != "" && types.EnrollmentTokenManagerURL(cfg.AgentToken) == "" {
+		slog.WarnContext(context.Background(), //nolint:forbidigo // Configuration loads before any request context exists.
+			"ARCANE_AGENT_TOKEN does not carry the manager URL; this token format and ARCANE_MANAGER_API_URL are deprecated, set ARCANE_APP_URL on the manager and deploy the agent with a new enrollment token")
+	}
+	cfg.ManagerApiUrl = cmp.Or(cfg.ManagerApiUrl, types.EnrollmentTokenManagerURL(cfg.AgentToken))
 
 	key := strings.TrimSpace(cfg.EncryptionKey)
 	if cfg.Environment.IsProdEnvironment() && !cfg.AgentEnabled && key != "" &&
 		!strings.HasPrefix(key, "hex:") && !strings.HasPrefix(key, "base64:") && len(strings.TrimPrefix(key, "raw:")) < 32 {
 		return nil, errors.New("ARCANE_ENCRYPTION_KEY passphrase must be at least 32 characters in production (or use a hex:/base64: encoded 32-byte key)")
+	}
+	if cfg.AgentEnabled && !cfg.LocalDockerEnabled {
+		return nil, errors.New("ARCANE_LOCAL_DOCKER_ENABLED=false is only supported on the manager; an agent always manages its local Docker")
 	}
 
 	// Set global file permissions
@@ -171,10 +185,7 @@ func loadFromEnv(cfg *Config) error {
 			envValue, _, fromFile = kit.LookupEnvOrFile(envTag)
 		}
 		if !fromFile {
-			envValue = kit.TrimQuotes(envValue)
-			if envValue == "" {
-				envValue = fieldType.Tag.Get("default")
-			}
+			envValue = cmp.Or(kit.TrimQuotes(envValue), fieldType.Tag.Get("default"))
 		}
 
 		if err := setFieldValue(field, envValue); err != nil {
@@ -312,7 +323,7 @@ func (c *Config) Validate() error {
 		return ErrDirectAgentRemoved
 	}
 	if c.AgentEnabled && (c.ManagerApiUrl == "" || c.AgentToken == "") {
-		return errors.New("ARCANE_AGENT=true requires ARCANE_MANAGER_API_URL and ARCANE_AGENT_TOKEN")
+		return errors.New("ARCANE_AGENT=true requires ARCANE_AGENT_TOKEN, and ARCANE_MANAGER_API_URL when the token does not carry the manager URL")
 	}
 	if !slices.Contains([]string{agent.TransportAuto, agent.TransportGRPC, agent.TransportWebSocket}, c.AgentTransport) {
 		return fmt.Errorf("unsupported ARCANE_AGENT_TRANSPORT %q: use auto, grpc, or websocket", c.AgentTransport)

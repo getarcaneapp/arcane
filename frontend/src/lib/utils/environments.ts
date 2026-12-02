@@ -99,7 +99,12 @@ export function destinationEnvironmentId(
 	const permitted = environments.filter((env) => hasPermission(permission, env.id)).map((env) => env.id);
 	if (permitted.includes(picked)) return picked;
 	if (permitted.includes(LOCAL_DOCKER_ENVIRONMENT_ID)) return LOCAL_DOCKER_ENVIRONMENT_ID;
+	// With nothing permitted the server reports why, including when the manager's local Docker is off.
 	return permitted[0] ?? (picked || LOCAL_DOCKER_ENVIRONMENT_ID);
+}
+
+export function environmentScope(environments: EnvironmentRef[]): string {
+	return environments.map((env) => env.id).join(',');
 }
 
 export function listScopes(environmentIds: string[]): string[] {
@@ -112,7 +117,7 @@ export function acrossEnvironmentsNote(environments: EnvironmentRef[]): string {
 	return m.all_environments_confirm_note({ count: environments.length });
 }
 
-export async function collectAcrossEnvironments<T>(
+async function collectAcrossEnvironments<T>(
 	environments: EnvironmentRef[],
 	run: (environmentId: string, config: APIRequestConfig) => Promise<T>,
 	reportInline = true
@@ -142,13 +147,28 @@ export async function settleAcrossEnvironments<T>(
 	run: (environmentId: string) => Promise<T>
 ): Promise<{ environment: EnvironmentRef; value: T }[]> {
 	const { values, failures } = await collectAcrossEnvironments(environments, (id) => run(id), environments.length > 1);
+	toastEnvironmentFailures(failures);
+	return values;
+}
+
+export async function actAcrossEnvironments<C extends object>(
+	environments: EnvironmentRef[],
+	run: (scope: string, config?: APIRequestConfig) => Promise<C>
+): Promise<{ environment: EnvironmentRef; value: C }[]> {
+	const [only] = environments;
+	if (environments.length === 1 && only) return [{ environment: only, value: await run(only.id) }];
+	const { byEnvironment, failedEnvironments } = await readEachEnvironment(environments, run, {} as C);
+	toastEnvironmentFailures(failedEnvironments);
+	return byEnvironment.map(({ environment, data }) => ({ environment, value: data }));
+}
+
+export function toastEnvironmentFailures(failures: EnvironmentFailure[]) {
 	for (const { environment, message } of failures) {
 		toast.error(m.all_environments_request_failed({ environment: environment.name }), {
 			id: `environment-request-failed-${environment.id}`,
 			description: message
 		});
 	}
-	return values;
 }
 
 export function limitEnvironments(environments: EnvironmentRef[]): { included: EnvironmentRef[]; excluded: EnvironmentRef[] } {
@@ -165,7 +185,7 @@ export async function readAcrossEnvironments<T>(
 	const { included, excluded } = limitEnvironments(environments);
 	let reported: EnvironmentFailure[] = [];
 	const result = await tryCatch(
-		run(included.map((env) => env.id).join(','), {
+		run(environmentScope(included), {
 			suppressAccessDeniedToast: reportInline,
 			onFailedEnvironments: (failures) => {
 				reported = failures;
@@ -219,6 +239,34 @@ export async function sumAcrossEnvironments<C extends object>(
 	return { ...value, failedEnvironments: failures, excludedEnvironments: excluded, byEnvironment: breakdown ?? single };
 }
 
+export async function readEachEnvironment<C extends object>(
+	environments: EnvironmentRef[],
+	fetch: (scope: string, config: APIRequestConfig) => Promise<C>,
+	empty: C
+): Promise<{ byEnvironment: { environment: EnvironmentRef; data: C }[]; failedEnvironments: EnvironmentFailure[] }> {
+	const chunks: EnvironmentRef[][] = [];
+	for (let rest = environments; rest.length > 0;) {
+		const { included, excluded } = limitEnvironments(rest);
+		chunks.push(included);
+		rest = excluded;
+	}
+	const sums = await Promise.all(
+		chunks.map(async (chunk) => ({ chunk, result: await tryCatch(sumAcrossEnvironments(chunk, fetch, empty)) }))
+	);
+	const failures = sums.flatMap(({ chunk, result }) => {
+		if (result.error === null) return result.data.failedEnvironments;
+		const message = extractApiErrorMessage(result.error);
+		return chunk.map((environment) => ({ environment, message }));
+	});
+	if (failures.length > 0 && failures.length === environments.length) {
+		throw new Error(failures.map(({ environment, message }) => `${environment.name}: ${message}`).join('\n'));
+	}
+	return {
+		byEnvironment: sums.flatMap(({ result }) => (result.error === null ? result.data.byEnvironment : [])),
+		failedEnvironments: failures
+	};
+}
+
 /** Adds failures from related reads, such as counts or tags, to a list's inline alert, once per environment. */
 export function withFailedEnvironments<P extends { failedEnvironments?: EnvironmentFailure[] }>(
 	page: P,
@@ -241,23 +289,47 @@ export async function fetchAcrossEnvironments<
 >(
 	environments: EnvironmentRef[],
 	options: O,
-	fetch: (scope: string, options: O, config: APIRequestConfig) => Promise<P>
+	fetch: (scope: string, options: O, config: APIRequestConfig) => Promise<P>,
+	filterEnvironments: EnvironmentRef[] = environmentStore.shown
 ): Promise<EnvironmentPage<P>> {
 	const { [ENVIRONMENT_FILTER]: environmentFilter, ...filters } = options.filters ?? {};
-	// Picks are checked against every shown environment, so picking only ones this page skips shows nothing.
-	const picked = environmentFilterIds(environmentFilter);
+	// Picks are checked against filterEnvironments, so picking only ones this page skips shows nothing.
+	const picked = environmentFilterIds(environmentFilter, filterEnvironments);
 	const targets = picked.length > 0 ? environments.filter((env) => picked.includes(env.id)) : environments;
+	const pagination = { totalPages: 0, totalItems: 0, currentPage: 1, itemsPerPage: options.pagination?.limit ?? 0 };
 	if (targets.length === 0) {
-		const pagination = { totalPages: 0, totalItems: 0, currentPage: 1, itemsPerPage: options.pagination?.limit ?? 0 };
 		return { data: [], pagination, failedEnvironments: [], excludedEnvironments: [] } as unknown as EnvironmentPage<P>;
 	}
 	const sortsByEnvironment = options.sort?.column === ENVIRONMENT_FILTER && targets.length === 1;
 	const request: O = { ...options, filters: options.filters && filters, sort: sortsByEnvironment ? undefined : options.sort };
-	const {
-		value: page,
-		failures,
-		excluded
-	} = await readAcrossEnvironments(targets, (scope, config) => fetch(scope, request, config));
+	let reported: EnvironmentFailure[] = [];
+	const read = await tryCatch(
+		readAcrossEnvironments(targets, (scope, config) =>
+			fetch(scope, request, {
+				...config,
+				onFailedEnvironments: (failures) => {
+					reported = failures;
+					config.onFailedEnvironments?.(failures);
+				}
+			})
+		)
+	);
+	if (read.error !== null) {
+		if (picked.length === 0) throw read.error;
+		const { included, excluded } = limitEnvironments(targets);
+		const message = extractApiErrorMessage(read.error).replace(`${included[0]!.name}: `, '');
+		const attempted = reported.length > 0 ? reported : included.map((environment) => ({ environment, message }));
+		return {
+			data: [],
+			pagination,
+			failedEnvironments: attempted.map((failure) => ({
+				environment: included.find((env) => env.id === failure.environment.id) ?? failure.environment,
+				message: failure.message
+			})),
+			excludedEnvironments: excluded
+		} as unknown as EnvironmentPage<P>;
+	}
+	const { value: page, failures, excluded } = read.data;
 	return {
 		...page,
 		data: environmentRows(page.data, targets),

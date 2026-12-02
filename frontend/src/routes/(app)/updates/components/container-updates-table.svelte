@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import CheckedAtCell from '#lib/components/arcane-table/cells/checked-at-cell.svelte';
@@ -15,15 +16,14 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
-	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ResourceName from '#lib/components/resource-name.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { ContainersIcon, UpdateIcon, EyeOffIcon, EyeOnIcon, FileTextIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { refetchEnvironmentSettings } from '#lib/query/environments.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
@@ -37,7 +37,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
-	import { isAutoUpdateLabelDisabled, UPDATE_CHECK_LABEL } from '#lib/utils/container-auto-update.js';
+	import { AUTO_UPDATE_LABEL, UPDATE_CHECK_LABEL, autoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
 	import { hasShownPermission, listScopes, rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { blockedUpdateTitle, formatImageUpdateCheckedAt, formatImageUpdateValue } from '#lib/utils/image-updates.js';
@@ -60,7 +60,10 @@
 		checkedAt: string;
 		/** Automatic installation is off; checks and notifications still run. */
 		autoUpdateDisabled: boolean;
-		labelControlled: boolean;
+		/** Set when a Docker label, not the container lists, decides auto-update. */
+		labelTitle?: string;
+		/** Why the auto-update toggle is unavailable, or undefined while it can be used. */
+		lockReason?: string;
 		quadletHref?: string;
 		/** False when the agent omitted `autoUpdateEnabled`; toggling is then unavailable. */
 		statusAvailable: boolean;
@@ -114,17 +117,23 @@
 
 	function mapContainerRow(container: ContainerRow): ContainerUpdateRow {
 		const name = getContainerDisplayName(container);
-		const labelControlled = isAutoUpdateLabelDisabled(container.labels);
+		let labelTitle: string | undefined;
+		const labelControl = autoUpdateLabelControl(container);
+		if (labelControl === 'disabled') {
+			labelTitle = m.auto_update_controlled_by_label_checks_continue({ label: `${UPDATE_CHECK_LABEL}=false` });
+		} else if (labelControl === 'enabled') {
+			labelTitle = m.turned_on_by_label({ label: `${AUTO_UPDATE_LABEL}=true` });
+		}
 		const quadletHref = quadletUnitHref(container.labels, container.environmentId);
 		const statusAvailable = typeof container.autoUpdateEnabled === 'boolean';
 		const autoUpdateDisabled = container.autoUpdateEnabled === false;
-		let autoUpdateTitle = m.updates_disable_auto_update_description();
+		let autoUpdateTitle: string = m.updates_disable_auto_update_description();
 		if (!statusAvailable) {
 			autoUpdateTitle = m.auto_update_status_unavailable();
 		} else if (quadletHref) {
 			autoUpdateTitle = m.podman_quadlet_update_disabled();
-		} else if (labelControlled) {
-			autoUpdateTitle = m.auto_update_controlled_by_label_checks_continue({ label: `${UPDATE_CHECK_LABEL}=false` });
+		} else if (labelTitle) {
+			autoUpdateTitle = labelTitle;
 		} else if (autoUpdateDisabled) {
 			autoUpdateTitle = m.auto_update_disabled_checks_continue();
 		}
@@ -140,7 +149,8 @@
 			latestValue: formatImageUpdateValue(container.updateInfo, 'latest'),
 			checkedAt: container.updateInfo?.checkTime ?? '',
 			autoUpdateDisabled,
-			labelControlled,
+			labelTitle,
+			lockReason: statusAvailable ? labelTitle : m.auto_update_status_unavailable(),
 			quadletHref,
 			statusAvailable,
 			autoUpdateTitle,
@@ -191,24 +201,26 @@
 		});
 	}
 
+	async function reloadAfterAutoUpdate(environmentId: string) {
+		// The toggle edits the environment's container lists, so its cached settings must reload too.
+		await refetchEnvironmentSettings(queryClient, environmentId);
+		await onAutoUpdateChanged?.();
+		await refreshRows();
+	}
+
 	// Disabling only updates the shared exclusion setting; the row stays listed.
 	async function handleToggleAutoUpdate(item: ContainerUpdateRow) {
 		const enable = item.autoUpdateDisabled;
 		togglingAutoUpdateIds = { ...togglingAutoUpdateIds, [rowKey(item)]: true };
 		try {
-			const operationResult = await tryCatch(containerService.setAutoUpdate(item.containerId, enable, item.environmentId));
-			if (operationResult.error !== null) {
-				toast.error(m.auto_update_failed(), { description: extractApiErrorMessage(operationResult.error) });
+			const saved = await tryCatch(containerService.setAutoUpdate(item.containerId, enable, item.environmentId));
+			if (saved.error !== null) {
+				toast.error(m.auto_update_failed(), { description: extractApiErrorMessage(saved.error) });
 				return;
 			}
 			toast.success(enable ? m.auto_update_enabled_toast() : m.auto_update_disabled_toast());
 			// The setting is saved at this point; a failed reload must not read as a failed toggle.
-			const refreshResult = await tryCatch(
-				(async () => {
-					await onAutoUpdateChanged?.();
-					await refreshRows();
-				})()
-			);
+			const refreshResult = await tryCatch(reloadAfterAutoUpdate(item.environmentId));
 			if (refreshResult.error !== null) {
 				toast.error(m.common_refresh_failed({ resource: m.updates() }), {
 					description: extractApiErrorMessage(refreshResult.error)
@@ -246,21 +258,22 @@
 
 	const canApplyUpdates = $derived(hasShownPermission('image-updates:apply'));
 
-	const bulkActions = $derived<BulkAction[]>(
-		canApplyUpdates
-			? [
-					{
-						id: 'update',
-						label: m.updates_bulk_update({ count: selectedIds.length }),
-						action: 'update',
-						onclick: handleBulkUpdate,
-						loading: bulkUpdating,
-						disabled: bulkUpdating,
-						icon: UpdateIcon
-					}
-				]
-			: []
-	);
+	const bulkActions = $derived.by<BulkAction[]>(() => {
+		if (!canApplyUpdates) {
+			return [];
+		}
+		return [
+			{
+				id: 'update',
+				label: m.updates_bulk_update({ count: selectedIds.length }),
+				action: 'update',
+				onclick: handleBulkUpdate,
+				loading: bulkUpdating,
+				disabled: bulkUpdating,
+				icon: UpdateIcon
+			}
+		];
+	});
 </script>
 
 {#snippet NameCell({ item }: { item: ContainerUpdateRow })}
@@ -288,12 +301,7 @@
 			</Badge>
 		{/if}
 		{#if item.autoUpdateDisabled}
-			<Badge
-				variant="gray"
-				title={item.labelControlled
-					? m.auto_update_controlled_by_label_checks_continue({ label: `${UPDATE_CHECK_LABEL}=false` })
-					: m.auto_update_disabled_checks_continue()}
-			>
+			<Badge variant="gray" title={item.labelTitle ?? m.auto_update_disabled_checks_continue()}>
 				{m.updates_auto_update_disabled()}
 			</Badge>
 		{/if}
@@ -313,51 +321,75 @@
 	<code class="block font-mono text-xs whitespace-nowrap">{item.imageRef}</code>
 {/snippet}
 
+{#snippet AutoUpdateButton({ item }: { item: ContainerUpdateRow })}
+	<ArcaneButton
+		action="base"
+		tone="ghost"
+		size="icon"
+		class="size-7"
+		icon={item.autoUpdateDisabled ? EyeOnIcon : EyeOffIcon}
+		customLabel={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
+		title={item.lockReason ? undefined : item.autoUpdateTitle}
+		disabled={!!item.lockReason}
+		loading={!!togglingAutoUpdateIds[rowKey(item)]}
+		onclick={() => handleToggleAutoUpdate(item)}
+	/>
+{/snippet}
+
 {#snippet RowActions({ item }: { item: ContainerUpdateRow })}
 	<IfPermitted perm={['image-updates:read', 'image-updates:apply', 'containers:autoupdate']} envId={item.environmentId}>
-		<RowActionsMenu name={item.name}>
+		<div class="flex items-center justify-end gap-1">
 			{#if item.updateInfo?.hasUpdate}
 				<IfPermitted perm="image-updates:read" envId={item.environmentId}>
-					<DropdownMenu.Item
+					<ArcaneButton
+						action="base"
+						tone="ghost"
+						size="icon"
+						class="size-7"
+						icon={FileTextIcon}
+						customLabel={m.image_update_release_notes_button()}
+						title={m.image_update_release_notes_button()}
 						onclick={() => {
 							releaseNotesTarget = item;
 							releaseNotesOpen = true;
 						}}
-					>
-						<FileTextIcon class="size-4" />
-						{m.image_update_release_notes_button()}
-					</DropdownMenu.Item>
+					/>
 				</IfPermitted>
 			{/if}
 
 			<IfPermitted perm="image-updates:apply" envId={item.environmentId}>
-				<DropdownMenu.Item onclick={() => handleUpdateContainer(item.container)} disabled={!!updatingContainerIds[rowKey(item)]}>
-					{#if updatingContainerIds[rowKey(item)]}
-						<Spinner class="size-4" />
-					{:else}
-						<UpdateIcon class="size-4" />
-					{/if}
-					{m.update_container()}
-				</DropdownMenu.Item>
+				<ArcaneButton
+					action="base"
+					tone="ghost"
+					size="icon"
+					class="size-7"
+					icon={UpdateIcon}
+					customLabel={m.update_container()}
+					title={m.update_container()}
+					loading={!!updatingContainerIds[rowKey(item)]}
+					onclick={() => handleUpdateContainer(item.container)}
+				/>
 			</IfPermitted>
 
 			<IfPermitted perm="containers:autoupdate" envId={item.environmentId}>
-				<DropdownMenu.Item
-					onclick={() => handleToggleAutoUpdate(item)}
-					disabled={item.labelControlled || !item.statusAvailable || !!togglingAutoUpdateIds[rowKey(item)]}
-					title={item.autoUpdateTitle}
-				>
-					{#if togglingAutoUpdateIds[rowKey(item)]}
-						<Spinner class="size-4" />
-					{:else if item.autoUpdateDisabled}
-						<EyeOnIcon class="size-4" />
-					{:else}
-						<EyeOffIcon class="size-4" />
-					{/if}
-					{item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
-				</DropdownMenu.Item>
+				{#if item.lockReason}
+					<!-- A disabled button takes no pointer or focus, so the focusable trigger carries the lock reason. -->
+					<ArcaneTooltip.Root>
+						<ArcaneTooltip.Trigger
+							disabledChild
+							aria-label={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
+						>
+							{@render AutoUpdateButton({ item })}
+						</ArcaneTooltip.Trigger>
+						<ArcaneTooltip.Content>
+							<p class="max-w-xs text-xs break-words">{item.lockReason}</p>
+						</ArcaneTooltip.Content>
+					</ArcaneTooltip.Root>
+				{:else}
+					{@render AutoUpdateButton({ item })}
+				{/if}
 			</IfPermitted>
-		</RowActionsMenu>
+		</div>
 	</IfPermitted>
 {/snippet}
 

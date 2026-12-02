@@ -102,10 +102,13 @@ func (s *TunnelServer) serveMuxTunnel(ctx context.Context, tunnel *AgentTunnel, 
 	}
 
 	callbackCtx := context.WithoutCancel(ctx)
-	s.updateConnectionStatus(callbackCtx, tunnel, true)
+	s.updateConnectionStatus(callbackCtx, tunnel, ConnectionStateOnline)
 
+	handlers := http.NewServeMux()
+	handlers.Handle(muxEventsPath, s.muxEventHandler(callbackCtx, tunnel.EnvironmentID))
+	handlers.Handle("POST "+muxLeasePath, s.muxLeaseHandler(callbackCtx, tunnel))
 	events := &http.Server{
-		Handler:           s.muxEventHandler(callbackCtx, tunnel.EnvironmentID),
+		Handler:           handlers,
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
 	}
@@ -122,14 +125,17 @@ func (s *TunnelServer) serveMuxTunnel(ctx context.Context, tunnel *AgentTunnel, 
 	for {
 		select {
 		case <-ctx.Done():
+			_ = tunnel.CloseWithReason("connection to agent lost")
 			return nil
 		case <-session.CloseChan():
+			_ = tunnel.CloseWithReason("connection to agent lost")
 			return nil
 		case <-tunnel.done:
 			return nil
 		case <-ticker.C:
 			rtt, pingErr := keepaliveMuxSession(ctx, session, rw)
 			if pingErr != nil && ctx.Err() != nil {
+				_ = tunnel.CloseWithReason("connection to agent lost")
 				return nil
 			}
 			if pingErr != nil {
@@ -138,6 +144,7 @@ func (s *TunnelServer) serveMuxTunnel(ctx context.Context, tunnel *AgentTunnel, 
 			}
 			tunnel.mux.recordRTT(rtt)
 			tunnel.UpdateHeartbeat()
+			s.checkLease(callbackCtx, tunnel)
 		}
 	}
 }

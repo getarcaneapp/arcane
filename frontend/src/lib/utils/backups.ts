@@ -1,9 +1,11 @@
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
+import { APIError } from '#lib/services/api-service.js';
 import { systemBackupService } from '#lib/services/system-backup-service.js';
 import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+import userStore from '#lib/stores/user-store.svelte.js';
 import type {
 	SystemBackupDestination,
 	BackupManagementType,
@@ -12,7 +14,10 @@ import type {
 	BackupTrigger,
 	S3Destination
 } from '#lib/types/backup.js';
+import type { ProjectBackupVolume, ProjectVolume } from '#lib/types/project.js';
+import { GLOBAL_SCOPE } from '#lib/types/role.js';
 import type { BackupPolicy, BackupRun } from '#lib/types/ui/backup.js';
+import type { DiscoverVolumeBackupsResponse, VolumeBackupDestination } from '#lib/types/volume.js';
 import { extractApiErrorMessage } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -31,18 +36,23 @@ export function backupStatusVariant(status: BackupStatus): 'green' | 'red' | 'bl
 export function backupTriggerLabel(trigger: BackupTrigger): string {
 	if (trigger === 'scheduled') return m.backups_trigger_scheduled();
 	if (trigger === 'safety') return m.backups_trigger_safety();
+	if (trigger === 'discovered') return m.discovered();
 	if (trigger === 'manager') return m.manager();
 	return m.backups_trigger_manual();
 }
 
+// System is only ever Arcane's own backups; the global project and volume policies' backups are projects' and volumes'.
 export function backupManagementLabel(type?: BackupManagementType): string {
-	return type === 'system' ? m.backups_system_managed() : m.backups_volume_managed();
+	if (type === 'system') return m.system();
+	if (type === 'project') return m.project();
+	return m.resource_volume_cap();
 }
 
 export function backupManagementFilterOptions() {
 	return [
-		{ label: m.backups_system_managed(), value: 'system' },
-		{ label: m.backups_volume_managed(), value: 'volume' }
+		{ label: m.system(), value: 'system' },
+		{ label: m.project(), value: 'project' },
+		{ label: m.resource_volume_cap(), value: 'volume' }
 	];
 }
 
@@ -77,26 +87,24 @@ export function backupPolicyDestinationDisplay(policy: {
 }
 
 export function backupDestinationOptions(hasS3Destinations: boolean, descriptions = false) {
+	const local = {
+		label: m.volume_backup_destination_local(),
+		value: 'local',
+		description: descriptions ? m.volume_backup_destination_local_description() : undefined
+	};
+	if (!hasS3Destinations) return [local];
 	return [
+		local,
 		{
-			label: m.volume_backup_destination_local(),
-			value: 'local',
-			description: descriptions ? m.volume_backup_destination_local_description() : undefined
+			label: m.volume_backup_destination_s3(),
+			value: 's3',
+			description: descriptions ? m.volume_backup_destination_s3_description() : undefined
 		},
-		...(hasS3Destinations
-			? [
-					{
-						label: m.volume_backup_destination_s3(),
-						value: 's3',
-						description: descriptions ? m.volume_backup_destination_s3_description() : undefined
-					},
-					{
-						label: m.backups_destination_local_s3(),
-						value: 'local_s3',
-						description: descriptions ? m.volume_backup_destination_local_s3_description() : undefined
-					}
-				]
-			: [])
+		{
+			label: m.backups_destination_local_s3(),
+			value: 'local_s3',
+			description: descriptions ? m.volume_backup_destination_local_s3_description() : undefined
+		}
 	];
 }
 
@@ -132,6 +140,19 @@ export async function discoverDestinationBackups(destinationId: string): Promise
 	if (systemResult.error === null && systemResult.data > 0) {
 		toast.success(m.system_backups_discovered({ count: systemResult.data }));
 	}
+	if (userStore.hasPermission('system-backups:update', GLOBAL_SCOPE)) {
+		const projectResult = await tryCatch(systemBackupService.discoverProjectBackups(destinationId));
+		if (projectResult.error !== null) {
+			toast.error(m.failed_to_discover_project_backups(), { description: extractApiErrorMessage(projectResult.error) });
+		} else {
+			if (projectResult.data.count > 0) {
+				toast.success(m.found_project_backups({ count: projectResult.data.count }));
+			}
+			for (const failure of projectResult.data.errors ?? []) {
+				toast.warning(m.failed_to_discover_project_backups(), { description: failure });
+			}
+		}
+	}
 	const volumeResult = await tryCatch(volumeBackupService.discoverBackups(destinationId, LOCAL_DOCKER_ENVIRONMENT_ID));
 	if (volumeResult.error === null) {
 		if (volumeResult.data.count > 0) {
@@ -145,20 +166,61 @@ export async function discoverDestinationBackups(destinationId: string): Promise
 	}
 }
 
-export async function runAutomaticBackupDiscovery(destinations: { id: string }[]): Promise<boolean> {
-	const results = await Promise.allSettled([
-		...destinations.map((item) => systemBackupService.discover(item.id, '')),
-		...destinations.map((item) => volumeBackupService.discoverBackups(item.id, LOCAL_DOCKER_ENVIRONMENT_ID))
-	]);
-	let discovered = 0;
-	for (const [index, result] of results.entries()) {
-		if (result.status === 'rejected') {
-			toast.error(index < destinations.length ? m.system_backups_discover_failed() : m.volume_backups_discover_failed(), {
-				description: extractApiErrorMessage(result.reason)
-			});
-			continue;
+// Finds backups whose rows are missing on each S3 destination, and in local storage when `local` is set, such as after
+// a recovery key is imported following the loss of Arcane's data volume. Local project discovery runs first, so the S3
+// scans add their copies to the rows it records instead of racing it.
+export async function runAutomaticBackupDiscovery(
+	destinations: { id: string }[],
+	{ local }: { local: boolean }
+): Promise<boolean> {
+	const discover = (found: Promise<number>, failed: () => string) =>
+		found.catch((error: unknown) => {
+			if (!(error instanceof APIError && error.status === 409)) {
+				toast.error(failed(), { description: extractApiErrorMessage(error) });
+			}
+			return 0;
+		});
+	const discoverVolumes = (destinationId: string, destination: Exclude<VolumeBackupDestination, 'local_s3'>) =>
+		discover(
+			volumeBackupService.discoverBackups(destinationId, LOCAL_DOCKER_ENVIRONMENT_ID, destination).then((result) => result.count),
+			m.volume_backups_discover_failed
+		);
+	const discoverSystem = async () => {
+		let found = local ? await discover(systemBackupService.discover('', '', 'local'), m.system_backups_discover_failed) : 0;
+		for (const item of destinations) {
+			found += await discover(systemBackupService.discover(item.id, ''), m.system_backups_discover_failed);
 		}
-		discovered += typeof result.value === 'number' ? result.value : result.value.count;
-	}
-	return discovered > 0;
+		return found;
+	};
+	const reportProjectDiscovery = ({ count, errors }: DiscoverVolumeBackupsResponse) => {
+		for (const failure of errors ?? []) {
+			toast.warning(m.failed_to_discover_project_backups(), { description: failure });
+		}
+		return count;
+	};
+	const localProjects = local
+		? await discover(
+				systemBackupService.discoverProjectBackups('', 'local').then(reportProjectDiscovery),
+				m.failed_to_discover_project_backups
+			)
+		: 0;
+	const counts = await Promise.all([
+		discoverSystem(),
+		...(local ? [discoverVolumes('', 'local')] : []),
+		...destinations.flatMap((item) => [
+			discover(
+				systemBackupService.discoverProjectBackups(item.id).then(reportProjectDiscovery),
+				m.failed_to_discover_project_backups
+			),
+			discoverVolumes(item.id, 's3')
+		])
+	]);
+	return localProjects > 0 || counts.some((count) => count > 0);
+}
+
+// restorableVolumes lists the volumes whose data a project backup holds, as the volume checklist shows them.
+export function restorableVolumes(volumes: ProjectBackupVolume[]): ProjectVolume[] {
+	return volumes
+		.filter((volume) => volume.included)
+		.map((volume) => ({ key: volume.key, name: volume.name, kind: volume.kind ?? 'named', included: true }));
 }

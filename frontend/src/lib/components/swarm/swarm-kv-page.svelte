@@ -3,10 +3,11 @@
 	import { untrack } from 'svelte';
 
 	import SwarmKvFormSheet from '#lib/components/sheets/swarm-kv-form-sheet.svelte';
-	import { swarmEnvironmentsQueryOptions, type SwarmEnvironments } from '#lib/components/swarm/swarm-environments.js';
+	import type { SwarmEnvironments } from '#lib/components/swarm/swarm-environments.js';
 	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 	import { swarmKvListQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { Paginated } from '#lib/types/base.js';
@@ -16,7 +17,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { destinationEnvironmentId, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { createRefreshActionButtons } from '#lib/utils/resource-actions.js';
-	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 	import type { SwarmKvResource } from '#lib/utils/swarm-kv.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -35,7 +36,7 @@
 	} = $props();
 
 	const queryClient = useQueryClient();
-	const swarmQuery = createQuery(() => swarmEnvironmentsQueryOptions(resource.permissions.list));
+	const swarmQuery = createQuery(() => swarmEnvironmentsQuery(resource.permissions.list));
 	const swarm = $derived(swarmQuery.data ?? initialSwarm);
 
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>(untrack(() => initialRequestOptions));
@@ -44,14 +45,9 @@
 	let itemToEdit = $state<SwarmKvSummary | null>(null);
 	let sheetEnvironmentId = $state('');
 
-	const itemsQuery = createQuery(() => {
-		const scope = swarm.scope;
-		return {
-			...swarmKvListQuery(swarm, resource.kind, pageState.requestOptions),
-			placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
-			select: (value) => ({ envId: scope, value })
-		};
-	});
+	const itemsQuery = createQuery(() =>
+		scopedQueryOptions(swarm.scope, swarmKvListQuery(swarm, resource.kind, pageState.requestOptions))
+	);
 	const items = $derived(itemsQuery.data?.value ?? initialItems);
 	const refreshing = $derived(itemsQuery.isFetching && !itemsQuery.isPending);
 

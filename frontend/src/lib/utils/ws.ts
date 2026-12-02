@@ -7,10 +7,8 @@ import type {
 	Diagnostics,
 	DiagnosticsCommand,
 	DiagnosticsMessage,
-	LogEntry,
-	PprofProfile
+	LogEntry
 } from '#lib/types/system.js';
-import { downloadBlob } from '#lib/utils/browser-download.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 export interface ReconnectWSOptions<T> {
@@ -91,10 +89,11 @@ export class ReconnectingWebSocket<T = unknown> {
 		}
 
 		this.ws = socket;
+		let openedAt = 0;
 
 		socket.onopen = () => {
 			if (socket !== this.ws) return;
-			this.attempt = 0;
+			openedAt = Date.now();
 			this.connecting = false;
 			this.opts.onOpen?.();
 		};
@@ -105,8 +104,8 @@ export class ReconnectingWebSocket<T = unknown> {
 				const parser =
 					this.opts.parseMessage ??
 					((e: MessageEvent) => {
-						if (typeof e.data === 'string') return JSON.parse(e.data) as unknown as T;
-						return e.data as unknown as T;
+						if (typeof e.data === 'string') return JSON.parse(e.data) as T;
+						return e.data as T;
 					});
 				const msg = parser(evt);
 				this.opts.onMessage?.(msg);
@@ -122,6 +121,7 @@ export class ReconnectingWebSocket<T = unknown> {
 
 		socket.onclose = () => {
 			if (socket !== this.ws) return;
+			if (openedAt && Date.now() - openedAt >= 5000) this.attempt = 0;
 			this.opts.onClose?.();
 			this.ws = null;
 			this.connecting = false;
@@ -385,12 +385,7 @@ export function createDiagnosticsWebSocket(opts: {
 			rejectPending();
 		},
 		refresh: () => socket.send(JSON.stringify({ id: '', type: 'refresh' })),
-		request,
-		async downloadProfile(profile: PprofProfile) {
-			const msg = await request({ type: 'profile', name: profile });
-			const bytes = Uint8Array.from(atob(msg.data ?? ''), (char) => char.charCodeAt(0));
-			downloadBlob(bytes, `${profile}.${profile === 'trace' ? 'out' : 'pprof'}`);
-		}
+		request
 	};
 }
 

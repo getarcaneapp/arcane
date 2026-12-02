@@ -36,7 +36,9 @@ export const queryKeys = {
 			['swarm', scope, 'secrets', stableSerialize(options)] as const,
 		listPrefix: (scope: string, kind: 'services' | 'tasks' | 'stacks' | 'nodes' | 'configs' | 'secrets') =>
 			['swarm', scope, kind] as const,
+		service: (environmentId: string, serviceId: string) => ['swarm', environmentId, 'service', serviceId] as const,
 		stack: (environmentId: string, name: string) => ['swarm', environmentId, 'stack', name] as const,
+		stackSource: (environmentId: string, name: string) => ['swarm', environmentId, 'stack', name, 'source'] as const,
 		stackServices: (environmentId: string, name: string, options: SearchPaginationSortRequest) =>
 			['swarm', environmentId, 'stack', name, 'services', stableSerialize(options)] as const,
 		stackTasks: (environmentId: string, name: string, options: SearchPaginationSortRequest) =>
@@ -64,8 +66,10 @@ export const queryKeys = {
 		kubeGenerateSources: (environmentId: string) => ['podman', environmentId, 'kube', 'generate-sources'] as const
 	},
 	jobs: {
+		all: ['environment-jobs'] as const,
 		list: (environmentId: string) => ['environment-jobs', environmentId] as const,
 		schedules: (environmentId: string) => ['environment-jobs', environmentId, 'schedules'] as const,
+		automations: (environmentId: string) => ['environment-jobs', environmentId, 'automations'] as const,
 		runs: (environmentId: string, jobId: string, page: number) => ['job-runs', environmentId, jobId, page] as const,
 		run: (environmentId: string, jobId: string, runId: string | undefined) => ['job-run', environmentId, jobId, runId] as const
 	},
@@ -73,18 +77,27 @@ export const queryKeys = {
 		active: (environmentId: string, resourceKey: string, discoverFromHistory: boolean) =>
 			['backup-activities', environmentId, resourceKey, discoverFromHistory] as const
 	},
+	volumeBackupPolicies: {
+		list: (environmentId: string, volumeName: string) => ['volume-backup-policies', environmentId, volumeName] as const
+	},
 	auth: {
 		all: ['auth'] as const,
 		logout: () => ['auth', 'logout'] as const,
 		currentUser: () => ['auth', 'current-user'] as const,
 		sessionBootstrap: () => ['auth', 'session-bootstrap'] as const,
 		autoLoginConfig: () => ['auth', 'auto-login-config'] as const,
-		autoLoginAttempt: () => ['auth', 'auto-login-attempt'] as const
+		autoLoginAttempt: () => ['auth', 'auto-login-attempt'] as const,
+		passkeyLoginAvailability: () => ['auth', 'passkey-login-availability'] as const,
+		passkeys: () => ['auth', 'passkeys'] as const,
+		passkeyCapabilities: () => ['auth', 'passkey-capabilities'] as const,
+		mfaStatus: () => ['auth', 'mfa-status'] as const
 	},
 	settings: {
 		all: ['settings'] as const,
 		byEnvironment: (environmentId: string) => ['settings', environmentId] as const,
-		public: (environmentId: string) => ['settings', environmentId, 'public'] as const
+		public: (environmentId: string) => ['settings', environmentId, 'public'] as const,
+		publicAcross: ['settings-public-across'] as const,
+		categories: () => ['settings-categories'] as const
 	},
 	roles: {
 		root: ['roles'] as const,
@@ -93,12 +106,21 @@ export const queryKeys = {
 		detail: (roleId: string) => ['roles', 'detail', roleId] as const,
 		permissionsManifest: () => ['roles', 'permissions-manifest'] as const
 	},
+	groups: {
+		root: ['groups'] as const,
+		list: (options: SearchPaginationSortRequest) => ['groups', 'list', stableSerialize(options)] as const,
+		detail: (groupId: string) => ['groups', 'detail', groupId] as const,
+		members: (groupId: string) => ['groups', 'detail', groupId, 'members'] as const,
+		roles: (groupId: string) => ['groups', 'detail', groupId, 'roles'] as const,
+		idpMappings: (groupId?: string) => ['groups', 'idp-mappings', groupId ?? 'all'] as const
+	},
 	users: {
 		all: ['users'] as const,
 		list: (options: SearchPaginationSortRequest) => ['users', stableSerialize(options)] as const
 	},
 	apiKeys: {
 		all: ['api-keys'] as const,
+		mine: () => ['api-keys', 'mine'] as const,
 		list: (options: SearchPaginationSortRequest) => ['api-keys', stableSerialize(options)] as const
 	},
 	federatedCredentials: {
@@ -109,7 +131,9 @@ export const queryKeys = {
 		all: ['environments'] as const,
 		list: (options: SearchPaginationSortRequest) => ['environments', stableSerialize(options)] as const,
 		detail: (environmentId: string) => ['environment', environmentId] as const,
+		settingsAll: ['environment-settings'] as const,
 		settings: (environmentId: string) => ['environment-settings', environmentId] as const,
+		settingsAcross: (scope: string) => ['environment-settings', scope, 'across'] as const,
 		enrollmentTokens: ['enrollment-tokens'] as const
 	},
 	gitRepositories: {
@@ -147,7 +171,11 @@ export const queryKeys = {
 		history: (scope: string, options: SearchPaginationSortRequest) =>
 			['system-backups', 'history', scope, stableSerialize(options)] as const,
 		policies: () => ['system-backups', 'policies'] as const,
-		systemVolumeConfig: () => ['system-backups', 'system-volume-config'] as const
+		systemOptions: () => ['system-backups', 'system-options'] as const,
+		systemVolumeConfig: () => ['system-backups', 'system-volume-config'] as const,
+		systemVolumeOptions: () => ['system-backups', 'system-volume-options'] as const,
+		projectConfig: () => ['system-backups', 'project-config'] as const,
+		projectOptions: () => ['system-backups', 'project-options'] as const
 	},
 	s3Destinations: {
 		all: ['s3-destinations'] as const,
@@ -159,25 +187,23 @@ export const queryKeys = {
 		list: () => ['variables', 'list'] as const
 	},
 	notifications: {
-		settings: () => ['notification-settings'] as const
+		settings: () => ['notification-settings'] as const,
+		apnsStatus: () => ['notification-settings', 'apns-status'] as const
 	},
 	events: {
 		all: ['events'] as const,
 		global: ['events', 'global'] as const,
 		listGlobal: (options: SearchPaginationSortRequest) => ['events', 'global', stableSerialize(options)] as const,
-		statsGlobal: () => ['events', 'global', 'stats'] as const,
-		environmentList: (environmentId: string, options: SearchPaginationSortRequest) =>
-			['events', environmentId, stableSerialize(options)] as const,
-		deleteSelectedGlobal: () => ['events', 'delete-selected', 'global'] as const
+		statsGlobal: () => ['events', 'global', 'stats'] as const
 	},
 	system: {
 		appVersion: () => ['system', 'app-version'] as const,
+		latestRelease: () => ['github', 'getarcaneapp', 'arcane', 'latest-release'] as const,
 		upgradeAvailable: (scope: 'mobile-nav' | 'sidebar') => ['system', 'upgrade-available', scope] as const,
 		environmentUpgradeAvailable: (environmentId: string) => ['system', environmentId, 'upgrade-available'] as const,
-		upgradeHealth: (environmentId: string) => ['system', environmentId, 'upgrade-health'] as const,
 		versionInfo: (environmentId: string) => ['system', environmentId, 'version-info'] as const,
-		dockerInfo: (environmentId: string) => ['system', environmentId, 'docker-info'] as const,
-		diskUsage: (environmentId: string) => ['system', environmentId, 'disk-usage'] as const
+		environmentVersions: (scope: string) => ['environment-versions', scope] as const,
+		dockerInfo: (environmentId: string) => ['system', environmentId, 'docker-info'] as const
 	},
 	containers: {
 		all: ['containers'] as const,
@@ -227,11 +253,18 @@ export const queryKeys = {
 		directories: (environmentId: string, view: 'projects' | 'settings') =>
 			['projects', environmentId, 'directories', view] as const,
 		detail: (environmentId: string, projectId: string) => ['project', environmentId, projectId] as const,
+		exportOptions: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'export-options'] as const,
+		backupOptions: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'backup-options'] as const,
 		workspace: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'workspace'] as const,
 		workspaceFolder: (environmentId: string, projectId: string, path: string) =>
 			['project', environmentId, projectId, 'workspace', path] as const,
 		workspaceFile: (environmentId: string, projectId: string, relativePath: string) =>
-			['project', environmentId, projectId, 'workspace-file', relativePath] as const
+			['project', environmentId, projectId, 'workspace-file', relativePath] as const,
+		backupListPrefix: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'backups'] as const,
+		backupList: (environmentId: string, projectId: string, options: SearchPaginationSortRequest) =>
+			['project', environmentId, projectId, 'backups', stableSerialize(options)] as const,
+		backupPolicies: (environmentId: string, projectId: string) =>
+			['project', environmentId, projectId, 'backup-policies'] as const
 	},
 	networks: {
 		all: ['networks'] as const,
@@ -285,13 +318,22 @@ export const queryKeys = {
 	},
 	vulnerabilities: {
 		overviewByEnvironment: (environmentId: string) => ['vulnerabilities', environmentId, 'overview'] as const,
-		scanSummaries: (scope: string, imageKeys: string[]) => ['vulnerabilities', scope, 'scan-summaries', ...imageKeys] as const,
 		scanResult: (environmentId: string, imageId: string) => ['vulnerabilities', environmentId, 'scan-result', imageId] as const,
 		allPrefix: (scope: string) => ['vulnerabilities', scope, 'all'] as const,
 		allByEnvironment: (environmentId: string, request: SearchPaginationSortRequest) =>
 			['vulnerabilities', environmentId, 'all', stableSerialize(request)] as const,
 		imageRows: (environmentId: string, imageId: string, scanTime: string, request: SearchPaginationSortRequest) =>
 			['vulnerabilities', environmentId, 'image', imageId, scanTime, stableSerialize(request)] as const
+	},
+	diagnostics: {
+		goroutines: (environmentId: string) => ['diagnostics', environmentId, 'goroutines'] as const
+	},
+	dashboard: {
+		summary: (domain: string, scope: string, name: string) => [domain, scope, 'dashboard', name] as const,
+		resourceQuery: (kind: string | undefined, scope: string, request: unknown) =>
+			[kind, scope, 'dashboard', 'resource-query', request] as const,
+		resourcePicker: (kind: string | undefined, environmentId: string | undefined, term: string) =>
+			[kind, environmentId, 'dashboard', 'resource-picker', term] as const
 	},
 	buildWorkspace: {
 		workspace: (environmentId: string) => ['build-workspace', environmentId, 'workspace'] as const

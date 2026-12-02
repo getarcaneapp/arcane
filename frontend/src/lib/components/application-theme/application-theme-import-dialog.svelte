@@ -9,6 +9,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { THEME_TOKENS, type ThemeDefinition } from '#lib/types/ui/theme.js';
 	import type { CustomTheme, ThemePalette } from '#lib/types/user.js';
+	import { isRecord } from '#lib/utils/payload.js';
 	import { trySync } from '#lib/utils/try-catch.js';
 
 	type ThemeField = 'json' | 'id' | 'name' | 'light' | 'dark';
@@ -42,10 +43,6 @@
 		light: m.sidebar_light_mode(),
 		dark: m.sidebar_dark_mode()
 	};
-
-	function isRecord(value: unknown): value is Record<string, unknown> {
-		return typeof value === 'object' && value !== null && !Array.isArray(value);
-	}
 
 	function slugify(value: string): string {
 		return value
@@ -112,12 +109,11 @@
 		const { id: rawId, name: rawName, description, light, dark } = parsed.data;
 		const name = typeof rawName === 'string' ? rawName.trim() : '';
 		const id = typeof rawId === 'string' && rawId.startsWith('custom-') ? rawId : `custom-${slugify(name)}`.slice(0, MAX_LENGTH);
-		const idErrors = [
-			...(id.length > MAX_LENGTH || id.split('').some((character) => !ID_CHARACTERS.includes(character))
-				? [m.theme_id_invalid()]
-				: []),
-			...(customThemes.some((theme) => theme.id === id) ? [m.theme_id_in_use({ id })] : [])
-		];
+		const idErrors: string[] = [];
+		if (id.length > MAX_LENGTH || id.split('').some((character) => !ID_CHARACTERS.includes(character))) {
+			idErrors.push(m.theme_id_invalid());
+		}
+		if (customThemes.some((theme) => theme.id === id)) idErrors.push(m.theme_id_in_use({ id }));
 		const nameLength = [...name].length;
 
 		errors = Object.fromEntries(

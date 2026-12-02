@@ -1,6 +1,7 @@
 import Convert from 'ansi-to-html';
 import stripAnsi from 'strip-ansi';
 import { config } from 'zod/v4/core';
+import en from 'zod/v4/locales/en.js';
 
 import { getLocale, setLocale as setParaglideLocale, type Locale } from '#lib/paraglide/runtime.js';
 import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
@@ -8,6 +9,10 @@ import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
 export function capitalizeFirstLetter(string: string): string {
 	if (!string) return '';
 	return string.charAt(0).toUpperCase() + string.slice(1);
+}
+
+export function firstLine(value: string | undefined): string {
+	return value?.split('\n')[0]?.trim() ?? '';
 }
 
 export function truncateString(str: string | undefined, maxLength: number): string {
@@ -113,7 +118,7 @@ function formatBytes(value: number, options?: BytesFormatOptions): string | null
 
 	const magnitude = Math.abs(value);
 	const thousandsSeparator = options?.thousandsSeparator ?? '';
-	const unitSeparator = options?.unitSeparator ?? '';
+	const unitSeparator = options?.unitSeparator ?? ' ';
 	const decimalPlaces = options?.decimalPlaces !== undefined ? options.decimalPlaces : 2;
 	const fixedDecimals = Boolean(options?.fixedDecimals);
 	let unit = options?.unit ?? '';
@@ -251,7 +256,7 @@ export function plainDateToInstantString(value: Temporal.PlainDate, timeZone = l
 	return value.toZonedDateTime({ timeZone, plainTime: '00:00' }).toInstant().toString({ smallestUnit: 'millisecond' });
 }
 
-function dateTimeFormatterInternal(
+function dateTimeFormatter(
 	dateStyle: DateDisplayStyle | undefined,
 	includeTime: boolean,
 	includeSeconds: boolean,
@@ -281,16 +286,12 @@ function dateTimeFormatterInternal(
 	return formatter;
 }
 
-function formatAbsoluteDateTimeInternal(
-	value: InstantInput,
-	options: AbsoluteDateTimeFormatOptions,
-	includeTime: boolean
-): string {
+function formatAbsoluteDateTime(value: InstantInput, options: AbsoluteDateTimeFormatOptions, includeTime: boolean): string {
 	const instant = parseInstant(value);
 	if (!instant) return '';
 
 	const timeZone = options.timeZone ?? localTimeZoneId;
-	const formatter = dateTimeFormatterInternal(options.dateStyle, includeTime, options.includeSeconds ?? true, timeZone);
+	const formatter = dateTimeFormatter(options.dateStyle, includeTime, options.includeSeconds ?? true, timeZone);
 	return formatter.format(instant.epochMilliseconds);
 }
 
@@ -298,18 +299,18 @@ export function formatDate(
 	value: InstantInput,
 	options: Pick<AbsoluteDateTimeFormatOptions, 'dateStyle' | 'timeZone'> = { dateStyle: 'medium' }
 ): string {
-	return formatAbsoluteDateTimeInternal(value, { ...options, dateStyle: options.dateStyle ?? 'medium' }, false);
+	return formatAbsoluteDateTime(value, { ...options, dateStyle: options.dateStyle ?? 'medium' }, false);
 }
 
 export function formatDateTime(
 	value: InstantInput,
 	options: AbsoluteDateTimeFormatOptions = { dateStyle: 'medium', includeSeconds: true }
 ): string {
-	return formatAbsoluteDateTimeInternal(value, { ...options, dateStyle: options.dateStyle ?? 'medium' }, true);
+	return formatAbsoluteDateTime(value, { ...options, dateStyle: options.dateStyle ?? 'medium' }, true);
 }
 
 export function formatDateTimeShort(value: InstantInput): string {
-	return formatAbsoluteDateTimeInternal(value, { dateStyle: 'medium', includeSeconds: false }, true);
+	return formatAbsoluteDateTime(value, { dateStyle: 'medium', includeSeconds: false }, true);
 }
 
 export function formatOptionalDateTime(value: InstantInput, fallback = '-'): string {
@@ -323,10 +324,10 @@ export function isPastDate(value: InstantInput): boolean {
 }
 
 export function formatTime(value: InstantInput, options: { includeSeconds?: boolean } = {}): string {
-	return formatAbsoluteDateTimeInternal(value, { includeSeconds: options.includeSeconds ?? true }, true);
+	return formatAbsoluteDateTime(value, { includeSeconds: options.includeSeconds ?? true }, true);
 }
 
-function relativeTimeValueInternal(target: Temporal.Instant, base: Temporal.Instant): RelativeTimeValue {
+function relativeTimeValue(target: Temporal.Instant, base: Temporal.Instant): RelativeTimeValue {
 	const deltaSeconds = (target.epochMilliseconds - base.epochMilliseconds) / 1000;
 	const magnitude = Math.abs(deltaSeconds);
 	const direction = Math.sign(deltaSeconds) || 1;
@@ -351,7 +352,7 @@ function relativeTimeValueInternal(target: Temporal.Instant, base: Temporal.Inst
 	return { unit: 'year', value: round(365.2425 * 24 * 60 * 60) };
 }
 
-function relativeTimeFormatterInternal(numeric: 'always' | 'auto'): Intl.RelativeTimeFormat {
+function relativeTimeFormatter(numeric: 'always' | 'auto'): Intl.RelativeTimeFormat {
 	const locale = getLocale();
 	const key = `${locale}|${numeric}`;
 	const cached = relativeTimeFormatterCache.get(key);
@@ -362,22 +363,22 @@ function relativeTimeFormatterInternal(numeric: 'always' | 'auto'): Intl.Relativ
 	return formatter;
 }
 
-function relativeTimeContextInternal(value: InstantInput, options: RelativeTimeFormatOptions) {
+function relativeTimeContext(value: InstantInput, options: RelativeTimeFormatOptions) {
 	const target = parseInstant(value);
 	const base = options.base ? parseInstant(options.base) : Temporal.Now.instant();
 	if (!target || !base) return null;
-	return { target, base, relative: relativeTimeValueInternal(target, base) };
+	return { target, base, relative: relativeTimeValue(target, base) };
 }
 
 export function formatRelativeTime(value: InstantInput, options: RelativeTimeFormatOptions = {}): string {
-	const context = relativeTimeContextInternal(value, options);
+	const context = relativeTimeContext(value, options);
 	if (!context) return '';
 	const { relative } = context;
 	const numeric = relative.value === 0 ? 'auto' : 'always';
-	return relativeTimeFormatterInternal(numeric).format(relative.value, relative.unit);
+	return relativeTimeFormatter(numeric).format(relative.value, relative.unit);
 }
 
-function elapsedTimeFormatterInternal(unit: RelativeTimeUnit): Intl.NumberFormat {
+function elapsedTimeFormatter(unit: RelativeTimeUnit): Intl.NumberFormat {
 	const locale = getLocale();
 	const key = `${locale}|${unit}`;
 	const cached = elapsedTimeFormatterCache.get(key);
@@ -393,20 +394,51 @@ function elapsedTimeFormatterInternal(unit: RelativeTimeUnit): Intl.NumberFormat
 }
 
 export function formatElapsedTime(value: InstantInput, options: RelativeTimeFormatOptions = {}): string {
-	const context = relativeTimeContextInternal(value, options);
+	const context = relativeTimeContext(value, options);
 	if (!context) return '';
 	const { target, base, relative } = context;
-	const elapsedValue =
-		relative.value === 0
-			? Math.round(Math.abs(target.epochMilliseconds - base.epochMilliseconds) / 1000)
-			: Math.abs(relative.value);
-	return elapsedTimeFormatterInternal(relative.unit).format(elapsedValue);
+	if (relative.value !== 0) return elapsedTimeFormatter(relative.unit).format(Math.abs(relative.value));
+	const elapsedSeconds = Math.round(Math.abs(target.epochMilliseconds - base.epochMilliseconds) / 1000);
+	return elapsedTimeFormatter(relative.unit).format(elapsedSeconds);
 }
 
+const zodLocaleLoaders: Record<Exclude<Locale, 'en'>, () => Promise<{ default: typeof en }>> = {
+	cs: () => import('zod/v4/locales/cs.js'),
+	da: () => import('zod/v4/locales/da.js'),
+	de: () => import('zod/v4/locales/de.js'),
+	el: () => import('zod/v4/locales/el.js'),
+	eo: () => import('zod/v4/locales/eo.js'),
+	es: () => import('zod/v4/locales/es.js'),
+	fr: () => import('zod/v4/locales/fr.js'),
+	hu: () => import('zod/v4/locales/hu.js'),
+	id: () => import('zod/v4/locales/id.js'),
+	it: () => import('zod/v4/locales/it.js'),
+	ja: () => import('zod/v4/locales/ja.js'),
+	ko: () => import('zod/v4/locales/ko.js'),
+	nl: () => import('zod/v4/locales/nl.js'),
+	pl: () => import('zod/v4/locales/pl.js'),
+	'pt-BR': () => import('zod/v4/locales/pt-BR.js'),
+	'pt-PT': () => import('zod/v4/locales/pt.js'),
+	ru: () => import('zod/v4/locales/ru.js'),
+	sv: () => import('zod/v4/locales/sv.js'),
+	tr: () => import('zod/v4/locales/tr.js'),
+	uk: () => import('zod/v4/locales/uk.js'),
+	vi: () => import('zod/v4/locales/vi.js'),
+	'zh-CN': () => import('zod/v4/locales/zh-CN.js'),
+	'zh-TW': () => import('zod/v4/locales/zh-TW.js')
+};
+
 export function setLocale(locale: Locale, reload = true) {
-	void import(`../../../node_modules/zod/v4/locales/${locale}.js`)
-		.then((zodLocale) => config(zodLocale.default()))
-		.catch((error: unknown) => console.warn(`Failed to load zod locale for ${locale}:`, error));
+	if (locale === 'en') {
+		config(en());
+	} else {
+		const loadLocale = zodLocaleLoaders[locale];
+		if (loadLocale) {
+			void loadLocale()
+				.then((zodLocale) => config(zodLocale.default()))
+				.catch((error: unknown) => console.warn(`Failed to load zod locale for ${locale}:`, error));
+		}
+	}
 
 	void setParaglideLocale(locale, { reload });
 	document.documentElement.lang = locale;

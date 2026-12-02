@@ -26,7 +26,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -39,7 +39,7 @@ import (
 type (
 	EnvironmentResolver func(ctx context.Context, token string) (environmentID string, err error)
 
-	StatusUpdateCallback func(ctx context.Context, environmentID string, connected bool)
+	StatusUpdateCallback func(ctx context.Context, environmentID string, state ConnectionState)
 
 	EventCallback func(ctx context.Context, environmentID string, event *TunnelEvent) error
 )
@@ -47,6 +47,7 @@ type (
 const (
 	TunnelStaleTimeout       = 2 * time.Minute
 	tunnelStaleSweepInterval = time.Minute
+	errAgentTokenRequired    = "agent token required"
 )
 
 var observeAgentsOnce sync.Once
@@ -102,6 +103,9 @@ func (s *TunnelServer) GRPCServerOptions() []grpc.ServerOption {
 		ctx := ss.Context()
 		md, _ := metadata.FromIncomingContext(ctx)
 		token, _ := agentToken(md.Get)
+		if token == "" {
+			return status.Error(codes.Unauthenticated, errAgentTokenRequired)
+		}
 		envID, err := s.resolveEnvironment(ctx, token)
 		if err != nil {
 			return status.Error(codes.Unauthenticated, "invalid agent token")
@@ -170,6 +174,8 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 	}
 
 	tunnelConn := NewWebSocketTunnelConn(conn)
+	// Unauthenticated peers only get to send a small register message.
+	conn.SetReadLimit(maxWebSocketRegisterMessageSize)
 	reject := func(reason string) error {
 		if reason != "" {
 			_ = tunnelConn.Send(&TunnelMessage{Type: MessageTypeRegisterResponse, Error: reason})
@@ -193,7 +199,7 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 	token := cmp.Or(headerToken, strings.TrimSpace(registerMsg.AgentToken))
 	if token == "" {
 		slog.WarnContext(ctx, "Agent tunnel connection attempt without token")
-		return reject("agent token required")
+		return reject(errAgentTokenRequired)
 	}
 
 	envID, err := s.resolveEnvironment(ctx, token)
@@ -205,6 +211,7 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 		slog.WarnContext(ctx, "Rejected websocket agent tunnel with mismatched client certificate", "environmentId", envID, "error", identityErr)
 		return reject("client certificate does not match environment")
 	}
+	conn.SetReadLimit(maxWebSocketTunnelMessageSize)
 
 	s.manageConnectedTunnel(ctx, registerMsg, AgentTunnelConfig{
 		Conn:          tunnelConn,
@@ -263,7 +270,7 @@ func (s *TunnelServer) resolveEnvironment(ctx context.Context, token string) (st
 	}
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return "", errors.New("agent token required")
+		return "", errors.New(errAgentTokenRequired)
 	}
 	return s.resolver(ctx, token)
 }
@@ -309,16 +316,18 @@ func (s *TunnelServer) manageConnectedTunnel(ctx context.Context, registerMsg *T
 func (s *TunnelServer) serveConnectedTunnel(ctx context.Context, tunnel *AgentTunnel) error {
 	callbackCtx := context.WithoutCancel(ctx)
 	envID := tunnel.EnvironmentID
+	reject := func(reason string) {
+		_ = tunnel.Conn.Send(&TunnelMessage{Type: MessageTypeRegisterResponse, EnvironmentID: envID, Error: reason})
+		_ = tunnel.CloseWithReason(reason)
+	}
 	if !slices.Contains(tunnel.Capabilities, tunnelCapabilityMux) {
 		slog.WarnContext(ctx, "Rejected agent without multiplexed data plane support", "environmentId", envID, "agentInstanceId", tunnel.AgentInstance)
-		_ = tunnel.Conn.Send(&TunnelMessage{Type: MessageTypeRegisterResponse, EnvironmentID: envID, Error: errAgentMuxRequired.Error()})
-		_ = tunnel.CloseWithReason(errAgentMuxRequired.Error())
+		reject(errAgentMuxRequired.Error())
 		return errAgentMuxRequired
 	}
 	if !slices.Contains(tunnel.Capabilities, TunnelCapabilityForwardedPermissions) {
 		slog.WarnContext(ctx, "Rejected agent older than Arcane v3", "environmentId", envID, "agentInstanceId", tunnel.AgentInstance)
-		_ = tunnel.Conn.Send(&TunnelMessage{Type: MessageTypeRegisterResponse, EnvironmentID: envID, Error: errAgentV3Required.Error()})
-		_ = tunnel.CloseWithReason(errAgentV3Required.Error())
+		reject(errAgentV3Required.Error())
 		return errAgentV3Required
 	}
 
@@ -330,15 +339,14 @@ func (s *TunnelServer) serveConnectedTunnel(ctx context.Context, tunnel *AgentTu
 	}
 	if !registration.Accepted {
 		slog.WarnContext(ctx, "Rejected duplicate agent session", "environmentId", envID, "agentInstanceId", tunnel.AgentInstance, "reason", registration.Reason)
-		_ = tunnel.Conn.Send(&TunnelMessage{Type: MessageTypeRegisterResponse, EnvironmentID: envID, Error: registration.Reason})
-		_ = tunnel.CloseWithReason(registration.Reason)
+		reject(registration.Reason)
 		return errors.New(registration.Reason)
 	}
 
 	defer func() {
 		if s.registry.UnregisterCurrent(callbackCtx, tunnel) {
 			slog.InfoContext(ctx, "Agent disconnected", "environmentId", envID, "sessionId", tunnel.SessionID)
-			s.updateConnectionStatus(callbackCtx, tunnel, false)
+			s.updateConnectionStatus(callbackCtx, tunnel, ConnectionStateOffline)
 		}
 	}()
 
@@ -351,8 +359,9 @@ func (s *TunnelServer) serveConnectedTunnel(ctx context.Context, tunnel *AgentTu
 		EnvironmentID: envID,
 		SessionID:     tunnel.SessionID,
 		SecurityMode:  tunnel.SecurityMode,
-		Capabilities:  []string{tunnelCapabilityMuxGrant},
-		DrainPrevious: registration.DrainPrevious,
+		Capabilities: kit.Ternary(slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease),
+			[]string{tunnelCapabilityMuxGrant, tunnelCapabilityReadinessLease},
+			[]string{tunnelCapabilityMuxGrant}),
 	}); sendErr != nil {
 		slog.WarnContext(ctx, "Failed to send register response", "environmentId", envID, "error", sendErr)
 		_ = tunnel.CloseWithReason("")
@@ -372,7 +381,7 @@ func (s *TunnelServer) StartCleanupLoop(ctx context.Context) {
 		case <-ticker.C:
 			removed := s.registry.CleanupStale(ctx, TunnelStaleTimeout)
 			for _, tunnel := range removed {
-				s.updateConnectionStatus(context.WithoutCancel(ctx), tunnel, false)
+				s.updateConnectionStatus(context.WithoutCancel(ctx), tunnel, ConnectionStateOffline)
 			}
 			if len(removed) > 0 {
 				slog.InfoContext(ctx, "Cleaned up stale tunnels", "count", len(removed))
@@ -381,17 +390,17 @@ func (s *TunnelServer) StartCleanupLoop(ctx context.Context) {
 	}
 }
 
-func (s *TunnelServer) updateConnectionStatus(ctx context.Context, tunnel *AgentTunnel, connected bool) {
+func (s *TunnelServer) updateConnectionStatus(ctx context.Context, tunnel *AgentTunnel, state ConnectionState) {
 	if s.statusCallback == nil {
 		return
 	}
 
 	s.statusMu.Lock()
 	defer s.statusMu.Unlock()
-	if active, ok := s.registry.Active(tunnel.EnvironmentID).Get(); !connected && ok && active != tunnel {
+	if active, ok := s.registry.Active(tunnel.EnvironmentID).Get(); state != ConnectionStateOnline && ok && active != tunnel {
 		return
 	}
-	s.statusCallback(ctx, tunnel.EnvironmentID, connected)
+	s.statusCallback(ctx, tunnel.EnvironmentID, state)
 }
 
 func (s *contextualServerStream) Context() context.Context {

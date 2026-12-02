@@ -14,7 +14,7 @@ import (
 
 	"github.com/hashicorp/yamux"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -47,14 +47,19 @@ type (
 	DecodeError struct {
 		Err error
 	}
+
+	awaitDeadlineKey struct{}
 )
 
 const (
-	DefaultTunnelAcquireTimeout   = 4 * time.Second
 	DefaultTunnelReconnectTimeout = 10 * time.Second
 )
 
 var ErrEnvironmentUnavailable = errors.New("agent is not connected")
+
+func AwaitUntilDeadline(ctx context.Context) context.Context {
+	return context.WithValue(ctx, awaitDeadlineKey{}, true)
+}
 
 func (t *AgentTunnel) RetryAfterLoss(req *http.Request, err error) bool {
 	return (req.Method == http.MethodGet || req.Method == http.MethodHead) && req.ContentLength == 0 && req.Context().Err() == nil &&
@@ -67,12 +72,9 @@ func (r *TunnelRegistry) Do(ctx context.Context, req RemoteRequest) (*RemoteResp
 
 	var lost *AgentTunnel
 	for {
-		tunnel, ok := r.WaitForActive(ctx, req.EnvironmentID, WaitForActiveOptions{
-			Except:  lost,
-			Timeout: kit.Ternary(lost != nil, DefaultTunnelReconnectTimeout, DefaultTunnelAcquireTimeout),
-		}).Get()
-		if !ok {
-			return nil, &TransportError{Err: ErrEnvironmentUnavailable}
+		tunnel, err := r.Acquire(ctx, req.EnvironmentID, AcquireOptions{Except: lost})
+		if err != nil {
+			return nil, &TransportError{Err: err}
 		}
 		httpReq, err := http.NewRequestWithContext(ctx, req.Method, MuxAgentBaseURL+req.Path, bytes.NewReader(req.Body))
 		if err != nil {
@@ -80,7 +82,11 @@ func (r *TunnelRegistry) Do(ctx context.Context, req RemoteRequest) (*RemoteResp
 		}
 		maps.Copy(httpReq.Header, req.Headers.Clone())
 		failure := "tunnel request failed"
-		resp, err := tunnel.HTTPClient.Do(httpReq)
+		client := tunnel.HTTPClient
+		if _, awaits := ctx.Value(awaitDeadlineKey{}).(bool); awaits {
+			client = tunnel.deadlineClient
+		}
+		resp, err := client.Do(httpReq)
 		var body []byte
 		if err == nil {
 			failure = "read agent tunnel response"
@@ -137,7 +143,7 @@ func (e *TransportError) Unavailable() bool {
 	if e == nil || errors.Is(e.Err, context.Canceled) {
 		return false
 	}
-	if errors.Is(e.Err, context.DeadlineExceeded) || errors.Is(e.Err, ErrEnvironmentUnavailable) {
+	if errors.Is(e.Err, context.DeadlineExceeded) || errors.Is(e.Err, ErrEnvironmentUnavailable) || errors.Is(e.Err, ErrAgentNotResponding) {
 		return true
 	}
 	networkErr, ok := errors.AsType[net.Error](e.Err)

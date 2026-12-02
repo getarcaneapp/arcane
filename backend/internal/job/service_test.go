@@ -2,7 +2,11 @@ package job
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -15,6 +19,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/job/children/runtime"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/role"
@@ -23,6 +28,7 @@ import (
 	userdomain "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
 
@@ -143,21 +149,17 @@ func TestJobService_ListJobs_UsesRuntimeScheduleAndNextRun(t *testing.T) {
 	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	nextRun := time.Date(2026, time.July, 10, 8, 0, 0, 0, time.UTC)
-	fakeScheduler := newFakeJobScheduler("auto-update")
-	fakeScheduler.runtimeStates["auto-update"] = types.JobRuntimeState{
-		Schedule:  "0 8 * * *",
-		NextRun:   &nextRun,
-		Scheduled: true,
-	}
-
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
+	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, newFakeJobScheduler("auto-update"))
+	require.NoError(t, jobSvc.runs.Install(ctx, "auto-update", "0 8 * * *"))
+	_, nextRun, err := jobSvc.runs.ScheduleState(ctx, "auto-update")
+	require.NoError(t, err)
+	require.NotNil(t, nextRun)
 	jobs, err := jobSvc.ListJobs(ctx)
 	require.NoError(t, err)
 
 	autoUpdateJob := findJobStatusByID(t, jobs.Jobs, "auto-update")
 	require.Equal(t, "0 8 * * *", autoUpdateJob.Schedule)
-	require.Equal(t, nextRun, *autoUpdateJob.NextRun)
+	require.Equal(t, *nextRun, *autoUpdateJob.NextRun)
 
 	now := time.Now().UTC()
 	failed := types.SchedulerRun{
@@ -303,7 +305,7 @@ func TestJobService_ListJobs_ImageUpdateWatcherIsContinuousAndRespectsEnabled(t 
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "pollingEnabled", false))
 
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, newFakeJobScheduler())
+	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, newFakeJobScheduler())
 	jobs, err := jobSvc.ListJobs(ctx)
 	require.NoError(t, err)
 
@@ -471,8 +473,8 @@ func TestJobService_Submit_PersistsImageUpdateWatcherRun(t *testing.T) {
 	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 	fakeScheduler := newFakeJobScheduler()
-	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
-	require.NoError(t, db.AutoMigrate(&userdomain.User{}, &role.Role{}, &role.UserRoleAssignment{}))
+	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, fakeScheduler)
+	require.NoError(t, db.AutoMigrate(&userdomain.User{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{}))
 	require.NoError(t, db.Create(&userdomain.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
 	require.NoError(t, db.Create(&role.Role{
 		ID:          "jobs-manager",
@@ -491,6 +493,36 @@ func TestJobService_Submit_PersistsImageUpdateWatcherRun(t *testing.T) {
 	persisted, err := jobSvc.runs.Get(ctx, "0", "image-polling", run.ID)
 	require.NoError(t, err)
 	require.Equal(t, run.ID, persisted.ID)
+	require.Empty(t, fakeScheduler.busWatcherRuns)
+}
+
+func TestJobService_Submit_RejectsImagePollingWithoutLocalDocker(t *testing.T) {
+	ctx := t.Context()
+	db := setupSettingsTestDB(t)
+	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
+	require.NoError(t, err)
+	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "pollingEnabled", true))
+	fakeScheduler := newFakeJobScheduler()
+	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
+	require.NoError(t, db.AutoMigrate(&userdomain.User{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{}))
+	require.NoError(t, db.Create(&userdomain.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
+	require.NoError(t, db.Create(&role.Role{
+		ID:          "jobs-manager",
+		Name:        "Jobs manager",
+		Permissions: database.StringSlice{authz.PermJobsRun},
+	}).Error)
+	require.NoError(t, db.Create(&role.UserRoleAssignment{UserID: "operator", RoleID: "jobs-manager"}).Error)
+
+	_, err = jobSvc.Submit(ctx, types.SchedulerRequest{
+		JobID:         "image-polling",
+		EnvironmentID: "0",
+		Trigger:       "manual",
+		RequestedBy:   "operator",
+	})
+	require.ErrorContains(t, err, "job is disabled")
+	runList, err := jobSvc.runs.List(ctx, "0", "image-polling", 1, 10)
+	require.NoError(t, err)
+	require.Empty(t, runList.Runs)
 	require.Empty(t, fakeScheduler.busWatcherRuns)
 }
 
@@ -875,4 +907,56 @@ func TestJobActivityRestartRepairsFailedProjection(t *testing.T) {
 	require.Equal(t, "interrupted before applying updates", persisted.Outcome.Message)
 	require.NotNil(t, persisted.FinishedAt)
 	require.Equal(t, run.ActivityID, persisted.ActivityID)
+}
+
+func jobScopeContext(t *testing.T, bodies map[string]any) context.Context {
+	t.Helper()
+	return httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
+		IDs:     []string{"a", "b", "c"},
+		Request: httptest.NewRequest(http.MethodGet, "/api/agents/a,b,c/jobs", http.NoBody),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, ok := bodies[strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]]
+			if !ok {
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = w.Write([]byte(`{"detail":"environment offline"}`))
+				return
+			}
+			_ = json.MarshalWrite(w, body)
+		}),
+		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
+			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
+		},
+	})
+}
+
+func TestJobService_AggregateJobsKeepsEnvironmentBreakdown(t *testing.T) {
+	older := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Hour)
+	ctx := jobScopeContext(t, map[string]any{
+		"a": types.JobListResponse{
+			Jobs:        []types.JobStatus{{ID: "prune"}},
+			ObservedAt:  older,
+			DurableRuns: true,
+		},
+		"b": types.JobListResponse{
+			Jobs:        []types.JobStatus{{ID: "auto-heal"}},
+			ObservedAt:  newer,
+			DurableRuns: false,
+		},
+	})
+
+	body, err := (&JobService{}).AggregateJobs(ctx)
+	require.NoError(t, err)
+
+	require.Empty(t, body.Jobs)
+	require.True(t, body.ObservedAt.Equal(newer))
+	require.False(t, body.DurableRuns)
+	require.Len(t, body.Environments, 2)
+	byEnvironment := map[string][]types.JobStatus{}
+	for _, environment := range body.Environments {
+		byEnvironment[environment.Environment.ID] = environment.Data.Jobs
+	}
+	require.Equal(t, "prune", byEnvironment["a"][0].ID)
+	require.Equal(t, "auto-heal", byEnvironment["b"][0].ID)
+	require.Equal(t, []types.EnvironmentFailure{{Environment: types.EnvironmentRef{ID: "c", Name: "c"}, Message: "environment offline"}}, body.FailedEnvironments)
 }

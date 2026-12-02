@@ -1,5 +1,5 @@
 export type BackupStatus = 'running' | 'succeeded' | 'failed';
-export type BackupTrigger = 'manual' | 'scheduled' | 'safety' | 'manager';
+export type BackupTrigger = 'manual' | 'scheduled' | 'safety' | 'manager' | 'discovered';
 
 export type BackupFileEntry = {
 	path: string;
@@ -54,6 +54,8 @@ export type SystemBackupPolicy = {
 	schedule: string;
 	s3DestinationId?: string;
 	s3DestinationName?: string;
+	selectionMode: SystemVolumeSelectionMode;
+	environmentIds: string[];
 	retentionCount: number;
 	enabled: boolean;
 	localEnabled: boolean;
@@ -71,9 +73,21 @@ export type UpdateBackupPolicy = {
 	s3Enabled: boolean;
 };
 
+export type UpdateSystemBackupPolicy = UpdateBackupPolicy & {
+	selectionMode: SystemVolumeSelectionMode;
+	environmentIds: string[];
+};
+
+export type SystemBackupOption = {
+	id: string;
+	name: string;
+	available: boolean;
+};
+
 export type SystemBackupPolicyCollection = {
 	policies: SystemBackupPolicy[];
 	recoveryKeyStored: boolean;
+	localDockerEnabled?: boolean;
 };
 
 export type SystemBackupRecoveryKey = {
@@ -85,9 +99,11 @@ export type CreateSystemBackupRequest = {
 	s3DestinationId?: string;
 	recoveryKey?: string;
 	policyId?: string;
+	selectionMode?: SystemVolumeSelectionMode;
+	environmentIds?: string[];
 };
 
-export type BackupManagementType = 'system' | 'volume';
+export type BackupManagementType = 'system' | 'volume' | 'project';
 
 export type SystemVolumeSelectionMode = 'all' | 'allowlist' | 'blocklist';
 
@@ -156,6 +172,8 @@ export type SystemVolumeBackupHistoryEntry = {
 	type: BackupManagementType;
 	resourceType: string;
 	resourceName: string;
+	resourceId?: string;
+	resourceMissing?: boolean;
 	size: number;
 };
 

@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
-	dockerclient "github.com/moby/moby/client"
+	mobyNetwork "github.com/moby/moby/api/types/network"
+	mobyClient "github.com/moby/moby/client"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/types/v3"
@@ -34,39 +35,25 @@ var staleSwarmResourceRemoveBackoff = concurrency.Backoff{Base: 500 * time.Milli
 
 func cleanupStackResources(
 	ctx context.Context,
-	dockerClient *dockerclient.Client,
+	dockerClient *mobyClient.Client,
 	stackName string,
 	configMetaByKey map[string]resourceMeta,
 	secretMetaByKey map[string]resourceMeta,
 ) error {
-	desiredConfigNames := make(map[string]struct{}, len(configMetaByKey))
-	for _, meta := range configMetaByKey {
-		desiredConfigNames[meta.Name] = struct{}{}
-	}
-	if err := cleanupStaleManagedResources(
-		ctx,
-		stackName,
-		desiredConfigNames,
-		configFileResourceAdapter(dockerClient),
-		true,
-		true,
-	); err != nil {
-		return err
-	}
-
-	desiredSecretNames := make(map[string]struct{}, len(secretMetaByKey))
-	for _, meta := range secretMetaByKey {
-		desiredSecretNames[meta.Name] = struct{}{}
-	}
-	if err := cleanupStaleManagedResources(
-		ctx,
-		stackName,
-		desiredSecretNames,
-		secretFileResourceAdapter(dockerClient),
-		true,
-		true,
-	); err != nil {
-		return err
+	for _, target := range []struct {
+		meta    map[string]resourceMeta
+		adapter fileResourceAdapter
+	}{
+		{meta: configMetaByKey, adapter: configFileResourceAdapter(dockerClient)},
+		{meta: secretMetaByKey, adapter: secretFileResourceAdapter(dockerClient)},
+	} {
+		desiredNames := make(map[string]struct{}, len(target.meta))
+		for _, meta := range target.meta {
+			desiredNames[meta.Name] = struct{}{}
+		}
+		if err := cleanupStaleManagedResources(ctx, stackName, desiredNames, target.adapter, true, true); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -93,10 +80,10 @@ func cleanupStaleManagedResources(
 		resourceTypeLabels = []string{resourceTypeLabel, legacyResourceTypeLabel}
 	}
 
-	resources := make([]staleManagedResource, 0)
+	var resources []staleManagedResource
 	seenResourceIDs := make(map[string]struct{})
 	for _, typeLabel := range resourceTypeLabels {
-		filters := make(dockerclient.Filters)
+		filters := make(mobyClient.Filters)
 		filters.Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
 		if typeLabel != "" {
 			filters.Add("label", typeLabel+"="+adapter.ResourceType)
@@ -152,7 +139,7 @@ func removeStaleSwarmResource(ctx context.Context, tolerateInUse bool, remove fu
 	return kit.Ternary(tolerateInUse, nil, err)
 }
 
-func RemoveStackResources(ctx context.Context, dockerClient *dockerclient.Client, stackName string) error {
+func RemoveStackResources(ctx context.Context, dockerClient *mobyClient.Client, stackName string) error {
 	stackName = strings.TrimSpace(stackName)
 	if stackName == "" {
 		return invalidStackError(errors.New("stack name is required"))
@@ -166,21 +153,21 @@ func RemoveStackResources(ctx context.Context, dockerClient *dockerclient.Client
 		return err
 	}
 
-	filters := make(dockerclient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
-	networksResult, err := dockerClient.NetworkList(ctx, dockerclient.NetworkListOptions{Filters: filters})
+	filters := make(mobyClient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
+	networksResult, err := dockerClient.NetworkList(ctx, mobyClient.NetworkListOptions{Filters: filters})
 	if err != nil {
 		return fmt.Errorf("failed to list stack networks: %w", err)
 	}
 	networks := networksResult.Items
-	sort.Slice(networks, func(i, j int) bool {
-		return networks[i].Name < networks[j].Name
+	slices.SortFunc(networks, func(a, b mobyNetwork.Summary) int {
+		return strings.Compare(a.Name, b.Name)
 	})
 	for _, stackNetwork := range networks {
 		if stackNetwork.Ingress {
 			continue
 		}
 		if removeStaleSwarmResourceErr := removeStaleSwarmResource(ctx, false, func(ctx context.Context) error {
-			_, networkRemoveErr := dockerClient.NetworkRemove(ctx, stackNetwork.ID, dockerclient.NetworkRemoveOptions{})
+			_, networkRemoveErr := dockerClient.NetworkRemove(ctx, stackNetwork.ID, mobyClient.NetworkRemoveOptions{})
 			return networkRemoveErr
 		}); removeStaleSwarmResourceErr != nil {
 			return fmt.Errorf("failed to remove stack network %s: %w", stackNetwork.Name, removeStaleSwarmResourceErr)

@@ -2,10 +2,12 @@ package prune
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -14,19 +16,19 @@ import (
 	"time"
 
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app/docker/streams/bus"
-
 	"getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/volume"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
 
@@ -58,11 +60,11 @@ func TestPruneVolumesSkipsBackupVolume(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	dialer := &net.Dialer{}
-	dockerClient, err := client.New(
-		client.WithHost(server.URL),
-		client.WithAPIVersion("1.41"),
-		client.WithHTTPClient(server.Client()),
-		client.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+		mobyClient.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return dialer.DialContext(ctx, "tcp", server.Listener.Addr().String())
 		}),
 	)
@@ -78,8 +80,10 @@ func TestPruneVolumesSkipsBackupVolume(t *testing.T) {
 	volumeService := volume.NewVolumeService(volume.VolumeServiceParams{
 		Config:        &config.Config{},
 		DB:            db,
+		Policies:      backup.NewPolicies(db),
 		DockerService: dockerService,
 		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		Repository:    backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
 	})
 	service := NewService(ServiceParams{
 		Location:      time.UTC,
@@ -97,35 +101,47 @@ func TestPruneVolumesSkipsBackupVolume(t *testing.T) {
 }
 
 func TestGetDiskUsageSumsReclaimableResources(t *testing.T) {
+	var mu sync.Mutex
+	var containerQuery url.Values
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/system/df") {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/system/df"):
+			if slices.Contains(r.URL.Query()["type"], "container") {
+				http.Error(w, "unexpected container disk usage request", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{`+
+				`"Images":[`+
+				`{"Id":"sha256:unused","Containers":0,"Size":500,"SharedSize":100},`+
+				`{"Id":"sha256:used","Containers":1,"Size":900,"SharedSize":0}],`+
+				`"Volumes":[`+
+				`{"Name":"orphan","Driver":"local","UsageData":{"RefCount":0,"Size":100}},`+
+				`{"Name":"mounted","Driver":"local","UsageData":{"RefCount":1,"Size":50}},`+
+				`{"Name":"arcane-backups","Driver":"local","UsageData":{"RefCount":0,"Size":200}}],`+
+				`"BuildCache":[`+
+				`{"ID":"idle","InUse":false,"Size":10},`+
+				`{"ID":"busy","InUse":true,"Size":20}]}`)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
+			if strings.Contains(r.URL.Query().Get("filters"), "status") {
+				mu.Lock()
+				containerQuery = r.URL.Query()
+				mu.Unlock()
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `[{"Id":"stopped","State":"exited","SizeRw":30}]`)
+		default:
 			http.Error(w, "unexpected request "+r.Method+" "+r.URL.Path, http.StatusNotFound)
-			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{`+
-			`"Images":[`+
-			`{"Id":"sha256:unused","Containers":0,"Size":500,"SharedSize":100},`+
-			`{"Id":"sha256:used","Containers":1,"Size":900,"SharedSize":0}],`+
-			`"Containers":[`+
-			`{"Id":"stopped","State":"exited","SizeRw":30},`+
-			`{"Id":"running","State":"running","SizeRw":70}],`+
-			`"Volumes":[`+
-			`{"Name":"orphan","Driver":"local","UsageData":{"RefCount":0,"Size":100}},`+
-			`{"Name":"mounted","Driver":"local","UsageData":{"RefCount":1,"Size":50}},`+
-			`{"Name":"arcane-backups","Driver":"local","UsageData":{"RefCount":0,"Size":200}}],`+
-			`"BuildCache":[`+
-			`{"ID":"idle","InUse":false,"Size":10},`+
-			`{"ID":"busy","InUse":true,"Size":20}]}`)
 	}))
 	t.Cleanup(server.Close)
 
 	dialer := &net.Dialer{}
-	dockerClient, err := client.New(
-		client.WithHost(server.URL),
-		client.WithAPIVersion("1.41"),
-		client.WithHTTPClient(server.Client()),
-		client.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+		mobyClient.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return dialer.DialContext(ctx, "tcp", server.Listener.Addr().String())
 		}),
 	)
@@ -141,8 +157,10 @@ func TestGetDiskUsageSumsReclaimableResources(t *testing.T) {
 	volumeService := volume.NewVolumeService(volume.VolumeServiceParams{
 		Config:        &config.Config{},
 		DB:            db,
+		Policies:      backup.NewPolicies(db),
 		DockerService: dockerService,
 		EventService:  event.NewEventService(db, &config.Config{}, nil),
+		Repository:    backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
 	})
 	service := NewService(ServiceParams{
 		Location:      time.UTC,
@@ -158,9 +176,23 @@ func TestGetDiskUsageSumsReclaimableResources(t *testing.T) {
 		UnusedVolumesBytes:     100,
 		StoppedContainersBytes: 30,
 	}, usage)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, "1", containerQuery.Get("all"))
+	require.Equal(t, "1", containerQuery.Get("size"))
+	var filters mobyClient.Filters
+	require.NoError(t, json.Unmarshal([]byte(containerQuery.Get("filters")), &filters))
+	require.Equal(t, mobyClient.Filters{
+		"status": {
+			"created":  true,
+			"removing": true,
+			"exited":   true,
+			"dead":     true,
+		},
+	}, filters)
 }
 
-func newSettingsDockerService(t *testing.T, dockerClient *client.Client) *docker.DockerClientService {
+func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -175,7 +207,7 @@ func newSettingsDockerService(t *testing.T, dockerClient *client.Client) *docker
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
-	return docker.NewDockerClientService(t.Context(), db, settingsService, bus.Config{}).WithClient(dockerClient)
+	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
 }
 
 func TestPreparePrunePlanRequestsOnlySelectedUsageTypes(t *testing.T) {
@@ -223,11 +255,11 @@ func newPruneTestService(t *testing.T, handler http.Handler) *Service {
 	t.Cleanup(server.Close)
 
 	dialer := &net.Dialer{}
-	dockerClient, err := client.New(
-		client.WithHost(server.URL),
-		client.WithAPIVersion("1.41"),
-		client.WithHTTPClient(server.Client()),
-		client.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+		mobyClient.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return dialer.DialContext(ctx, "tcp", server.Listener.Addr().String())
 		}),
 	)
@@ -302,11 +334,11 @@ func newVolumeFallbackService(t *testing.T) (*Service, func() []string) {
 	t.Cleanup(server.Close)
 
 	dialer := &net.Dialer{}
-	dockerClient, err := client.New(
-		client.WithHost(server.URL),
-		client.WithAPIVersion("1.41"),
-		client.WithHTTPClient(server.Client()),
-		client.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+		mobyClient.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return dialer.DialContext(ctx, "tcp", server.Listener.Addr().String())
 		}),
 	)
@@ -326,8 +358,10 @@ func newVolumeFallbackService(t *testing.T) (*Service, func() []string) {
 		VolumeService: volume.NewVolumeService(volume.VolumeServiceParams{
 			Config:        &config.Config{},
 			DB:            db,
+			Policies:      backup.NewPolicies(db),
 			DockerService: dockerService,
 			EventService:  event.NewEventService(db, &config.Config{}, nil),
+			Repository:    backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
 		}),
 	})
 	return service, func() []string {
@@ -335,4 +369,54 @@ func newVolumeFallbackService(t *testing.T) (*Service, func() []string) {
 		defer mu.Unlock()
 		return slices.Clone(deleted)
 	}
+}
+
+func diskUsageScopeContext(t *testing.T, bodies map[string]any) context.Context {
+	t.Helper()
+	return httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
+		IDs:     []string{"a", "b", "c"},
+		Request: httptest.NewRequest(http.MethodGet, "/api/agents/a,b,c/system/df", http.NoBody),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, ok := bodies[strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]]
+			if !ok {
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = w.Write([]byte(`{"detail":"environment offline"}`))
+				return
+			}
+			_ = json.MarshalWrite(w, body)
+		}),
+		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
+			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
+		},
+	})
+}
+
+func TestAggregateDiskUsageSumsEnvironments(t *testing.T) {
+	ctx := diskUsageScopeContext(t, map[string]any{
+		"a": types.ApiResponse[types.SystemDiskUsage]{Success: true, Data: types.SystemDiskUsage{
+			UnusedImagesBytes:      1,
+			BuildCacheBytes:        2,
+			UnusedVolumesBytes:     3,
+			StoppedContainersBytes: 4,
+		}},
+		"b": types.ApiResponse[types.SystemDiskUsage]{Success: true, Data: types.SystemDiskUsage{
+			UnusedImagesBytes:      10,
+			BuildCacheBytes:        20,
+			UnusedVolumesBytes:     30,
+			StoppedContainersBytes: 40,
+		}},
+	})
+
+	body, err := (&Service{}).AggregateDiskUsage(ctx)
+	require.NoError(t, err)
+
+	require.True(t, body.Success)
+	require.Equal(t, types.SystemDiskUsage{
+		UnusedImagesBytes:      11,
+		BuildCacheBytes:        22,
+		UnusedVolumesBytes:     33,
+		StoppedContainersBytes: 44,
+	}, body.Data)
+	require.Len(t, body.Environments, 2)
+	require.Equal(t, []types.EnvironmentFailure{{Environment: types.EnvironmentRef{ID: "c", Name: "c"}, Message: "environment offline"}}, body.FailedEnvironments)
 }

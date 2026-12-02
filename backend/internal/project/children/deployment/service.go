@@ -11,7 +11,7 @@ import (
 	"maps"
 	"slices"
 
-	composetypes "github.com/compose-spec/compose-go/v2/types"
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
 
 	"kit.getarcane.app/acfs"
@@ -19,7 +19,7 @@ import (
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/updater/refs"
 
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -33,12 +33,12 @@ type (
 
 	Service struct {
 		imageService  *image.ImageService
-		dockerService *docker.DockerClientService
+		dockerService *dockerInternal.DockerClientService
 		buildService  Builder
 	}
 )
 
-func New(imageService *image.ImageService, dockerService *docker.DockerClientService, buildService Builder) *Service {
+func New(imageService *image.ImageService, dockerService *dockerInternal.DockerClientService, buildService Builder) *Service {
 	return &Service{
 		imageService:  imageService,
 		dockerService: dockerService,
@@ -46,7 +46,7 @@ func New(imageService *image.ImageService, dockerService *docker.DockerClientSer
 	}
 }
 
-func (s *Service) NamespaceDependents(ctx context.Context, compProj *composetypes.Project, services []string) (running, stopped []string) {
+func (s *Service) NamespaceDependents(ctx context.Context, compProj *composeTypes.Project, services []string) (running, stopped []string) {
 	if len(services) == 0 {
 		return nil, nil
 	}
@@ -54,9 +54,13 @@ func (s *Service) NamespaceDependents(ctx context.Context, compProj *composetype
 	if len(deps) == 0 {
 		return nil, nil
 	}
+	dockerHost, err := s.dockerService.DockerHost()
+	if err != nil {
+		return deps, nil
+	}
 	summaries, err := projects.ComposePs(ctx, types.ComposePsOptions{
 		Project:    compProj,
-		DockerHost: s.dockerService.DockerHost(),
+		DockerHost: dockerHost,
 		Services:   deps,
 		All:        true,
 	})
@@ -102,10 +106,10 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 
 // PrepareProjectBindDirectories creates missing bind sources as Arcane's user, not root (#4132).
 func PrepareProjectBindDirectories(projectPath string) projects.PrepareProjectFunc {
-	return func(ctx context.Context, project *composetypes.Project) error {
+	return func(ctx context.Context, project *composeTypes.Project) error {
 		for _, serviceName := range slices.Sorted(maps.Keys(project.Services)) {
 			for _, volume := range project.Services[serviceName].Volumes {
-				if volume.Type != composetypes.VolumeTypeBind || volume.Source == "" {
+				if volume.Type != composeTypes.VolumeTypeBind || volume.Source == "" {
 					continue
 				}
 				if volume.Bind != nil && !bool(volume.Bind.CreateHostPath) {

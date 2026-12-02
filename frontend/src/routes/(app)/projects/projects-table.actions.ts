@@ -20,6 +20,7 @@ type BulkLoadingState = {
 	down: boolean;
 	redeploy: boolean;
 	archive: boolean;
+	destroy: boolean;
 };
 
 type ActionDeps = {
@@ -52,6 +53,7 @@ type ProjectActions = {
 	handleBulkDown: (ids: string[]) => Promise<void>;
 	handleBulkRedeploy: (ids: string[]) => Promise<void>;
 	handleBulkArchive: (ids: string[]) => Promise<void>;
+	handleBulkDestroy: (ids: string[]) => void;
 };
 
 const projectActionConfigs: Record<ProjectActionKind, ProjectActionConfig> = {
@@ -112,22 +114,20 @@ export async function runProjectAction({
 	const config = projectActionConfigs[action];
 	setStatus(config.status);
 
-	const operationResult = await tryCatch(
-		(async () => {
-			await handleApiResultWithCallbacks({
-				result: await tryCatch(config.run(projectId, environmentId)),
-				message: config.failure(),
-				setLoadingState: (value) => {
-					setStatus(value ? config.status : '');
-				},
-				onSuccess: async (data) => {
-					toast.success(config.success(), activityToastOptions(extractActivityId(data)));
-					await onRefresh();
-				}
-			});
-		})()
+	const handled = await tryCatch(
+		handleApiResultWithCallbacks({
+			result: await tryCatch(config.run(projectId, environmentId)),
+			message: config.failure(),
+			setLoadingState: (value) => {
+				setStatus(value ? config.status : '');
+			},
+			onSuccess: async (data) => {
+				toast.success(config.success(), activityToastOptions(extractActivityId(data)));
+				await onRefresh();
+			}
+		})
 	);
-	if (operationResult.error !== null) {
+	if (handled.error !== null) {
 		toast.error(m.common_action_failed());
 		setStatus('');
 	}
@@ -289,6 +289,30 @@ export function createProjectActions({
 		});
 	}
 
+	function handleBulkDestroy(ids: string[]): void {
+		bulkConfirmAndRun({
+			ids,
+			title: m.destroy_count_projects({ count: ids.length }),
+			message: m.destroy_projects_confirm_message({ count: ids.length }),
+			confirmLabel: m.compose_destroy(),
+			destructive: true,
+			checkboxes: [{ id: 'volumes', label: m.confirm_remove_volumes_warning(), initialState: false }],
+			runInEnvironment: (id, environmentId, checkboxStates) =>
+				projectService.destroyProject(id, !!checkboxStates['volumes'], environmentId),
+			messages: {
+				success: (count) => m.destroyed_count_projects({ count }),
+				partial: (success, total, failed) => m.destroyed_projects_partial({ success, total, failed }),
+				failure: () => m.compose_destroy_failed()
+			},
+			setLoading: (loading) => {
+				isBulkLoading.destroy = loading;
+			},
+			onComplete: () => refreshProjects(getRequestOptions()),
+			clearSelection: () => setSelectedIds([]),
+			sequential: true
+		});
+	}
+
 	return {
 		performProjectAction,
 		handleDestroyProject,
@@ -296,6 +320,7 @@ export function createProjectActions({
 		handleBulkUp,
 		handleBulkDown,
 		handleBulkRedeploy,
-		handleBulkArchive
+		handleBulkArchive,
+		handleBulkDestroy
 	};
 }

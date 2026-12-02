@@ -3,19 +3,23 @@ package scheduler
 import (
 	"context"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/libtnb/sqlite"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/client"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	"kit.getarcane.app/docker"
 
 	"getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/notification"
@@ -35,40 +39,40 @@ func TestAutoHeal_FilterCandidates_SkipsSelfContainer(t *testing.T) {
 	job := newTestAutoHealJob()
 
 	selfFullID := "407163929c492b5c4b01a3981f5de4774c37aa8300bd214b4d62412a3dc56468"
-	containers := []container.Summary{
+	containers := []mobyContainer.Summary{
 		{ID: selfFullID, Names: []string{"/arcane"}},
 		{ID: "aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999", Names: []string{"/other"}},
 	}
 
 	// Hostname-based detection yields the short 12-char ID.
-	candidates := job.filterCandidates(containers, nil, selfFullID[:12])
+	candidates := job.filterCandidates(containers, settings.ContainerSelection{}, selfFullID[:12])
 	require.Len(t, candidates, 1)
 	require.Equal(t, "/other", candidates[0].Names[0])
 
 	// cgroup/mountinfo-based detection yields the full ID.
-	candidates = job.filterCandidates(containers, nil, selfFullID)
+	candidates = job.filterCandidates(containers, settings.ContainerSelection{}, selfFullID)
 	require.Len(t, candidates, 1)
 	require.Equal(t, "/other", candidates[0].Names[0])
 
 	// Outside Docker no self ID is detected and the guard is a no-op.
-	candidates = job.filterCandidates(containers, nil, "")
+	candidates = job.filterCandidates(containers, settings.ContainerSelection{}, "")
 	require.Len(t, candidates, 2)
 }
 
 func TestAutoHeal_ProcessCandidate_SkipsQuadletContainers(t *testing.T) {
 	job := &AutoHealJob{
 		restarts: make(map[string]*restartRecord),
-		inspectContainerFn: func(context.Context, *client.Client, string) (container.InspectResponse, error) {
+		inspectContainerFn: func(context.Context, *mobyClient.Client, string) (mobyContainer.InspectResponse, error) {
 			t.Fatal("quadlet-managed containers must not be inspected")
-			return container.InspectResponse{}, nil
+			return mobyContainer.InspectResponse{}, nil
 		},
-		restartContainerFn: func(context.Context, *client.Client, string) error {
+		restartContainerFn: func(context.Context, *mobyClient.Client, string) error {
 			t.Fatal("quadlet-managed containers must not be restarted")
 			return nil
 		},
 	}
 
-	target, err := job.processCandidate(t.Context(), nil, container.Summary{
+	target, err := job.processCandidate(t.Context(), nil, mobyContainer.Summary{
 		ID:     "quadlet-id",
 		Names:  []string{"/web"},
 		Labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"},
@@ -147,7 +151,8 @@ func TestAutoHeal_ShouldSchedule(t *testing.T) {
 	ctx := t.Context()
 	_, settingsSvc, _ := setupAnalyticsStateServices(t)
 	job, err := NewAutoHealJob(AutoHealJobParams{
-		SettingsService: settingsSvc,
+		DockerClientService: &dockerInternal.DockerClientService{},
+		SettingsService:     settingsSvc,
 	})
 	require.NoError(t, err)
 
@@ -201,12 +206,15 @@ func TestAutoHeal_Run_UsesBoundedConcurrency(t *testing.T) {
 		AdmissionGate: gate,
 	})
 	require.NoError(t, err)
-	job.getDockerClientFn = func(context.Context) (*client.Client, error) { return nil, nil }
-	job.listContainers = func(ctx context.Context, dockerClient *client.Client) ([]container.Summary, error) {
-		return []container.Summary{
+	job.getDockerClientFn = func(context.Context) (*mobyClient.Client, error) { return nil, nil }
+	job.updaterStatus = func() types.UpdaterStatus {
+		return types.UpdaterStatus{ContainerIds: []string{"c4"}, ProjectIds: []string{"stack"}}
+	}
+	job.listContainers = func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
+		return []mobyContainer.Summary{
 			{ID: "c1", Names: []string{"/one"}},
 			{ID: "c2", Names: []string{"/two"}},
-			{ID: "c3", Names: []string{"/three"}},
+			{ID: "c3", Names: []string{"/three"}, Labels: map[string]string{docker.ComposeProjectLabelKey: "stack"}},
 			{ID: "c4", Names: []string{"/four"}},
 			{ID: "c5", Names: []string{"/five"}},
 			{ID: "c6", Names: []string{"/six"}},
@@ -216,9 +224,10 @@ func TestAutoHeal_Run_UsesBoundedConcurrency(t *testing.T) {
 
 	var current atomic.Int32
 	var maxConcurrent atomic.Int32
-	var restarts atomic.Int32
+	var restartMu sync.Mutex
+	var restarted []string
 
-	job.inspectContainerFn = func(ctx context.Context, dockerClient *client.Client, containerID string) (container.InspectResponse, error) {
+	job.inspectContainerFn = func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) (mobyContainer.InspectResponse, error) {
 		active := current.Add(1)
 		for {
 			maxSeen := maxConcurrent.Load()
@@ -232,15 +241,17 @@ func TestAutoHeal_Run_UsesBoundedConcurrency(t *testing.T) {
 
 		switch containerID {
 		case "c5":
-			return container.InspectResponse{State: &container.State{}}, nil
+			return mobyContainer.InspectResponse{State: &mobyContainer.State{}}, nil
 		case "c6":
-			return container.InspectResponse{State: &container.State{Health: &container.Health{Status: container.Healthy}}}, nil
+			return mobyContainer.InspectResponse{State: &mobyContainer.State{Health: &mobyContainer.Health{Status: mobyContainer.Healthy}}}, nil
 		default:
-			return container.InspectResponse{State: &container.State{Health: &container.Health{Status: container.Unhealthy}}}, nil
+			return mobyContainer.InspectResponse{State: &mobyContainer.State{Health: &mobyContainer.Health{Status: mobyContainer.Unhealthy}}}, nil
 		}
 	}
-	job.restartContainerFn = func(ctx context.Context, dockerClient *client.Client, containerID string) error {
-		restarts.Add(1)
+	job.restartContainerFn = func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) error {
+		restartMu.Lock()
+		defer restartMu.Unlock()
+		restarted = append(restarted, containerID)
 		return nil
 	}
 
@@ -249,5 +260,6 @@ func TestAutoHeal_Run_UsesBoundedConcurrency(t *testing.T) {
 
 	require.Greater(t, maxConcurrent.Load(), int32(1))
 	require.LessOrEqual(t, maxConcurrent.Load(), int32(autoHealInspectConcurrency))
-	require.Equal(t, int32(4), restarts.Load())
+	// c4 is mid-update and c3 belongs to a project being updated, so both are left to the updater.
+	require.ElementsMatch(t, []string{"c1", "c2"}, restarted)
 }

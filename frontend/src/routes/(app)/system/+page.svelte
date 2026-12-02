@@ -12,7 +12,6 @@
 <SettingsIndexPage
 	rootUrl={resolve('/(app)/system')}
 	title={m.system()}
-	subtitle={m.system_subtitle()}
 	searchPlaceholder={m.search_system_settings()}
 	groups={[
 		{
@@ -20,6 +19,7 @@
 			title: m.access(),
 			urls: [
 				resolve('/(app)/system/users'),
+				resolve('/(app)/system/groups'),
 				resolve('/(app)/system/roles'),
 				resolve('/(app)/system/api-keys'),
 				resolve('/(app)/system/authentication')
@@ -36,11 +36,14 @@
 			urls: [resolve('/(app)/system/backups'), resolve('/(app)/system/backups/s3')]
 		},
 		{ id: 'branding', title: m.branding(), urls: [resolve('/(app)/system/branding')] },
+		{ id: 'connectivity', title: m.connectivity(), urls: [resolve('/(app)/system/connectivity')] },
 		{ id: 'diagnostics', title: m.diagnostics(), urls: [resolve('/(app)/system/diagnostics')] }
 	]}
 	navOnlyDescriptions={{
 		[resolve('/(app)/system/branding')]: m.branding_description,
+		[resolve('/(app)/system/connectivity')]: m.connectivity_description,
 		[resolve('/(app)/system/roles')]: m.roles_subtitle,
+		[resolve('/(app)/system/groups')]: m.groups_subtitle,
 		[resolve('/(app)/system/diagnostics')]: m.diagnostics_description
 	}}
 	user={data.user}

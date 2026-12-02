@@ -1,14 +1,17 @@
 package di
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 	"uuid"
 
-	"github.com/moby/moby/api/types/events"
+	mobyEvents "github.com/moby/moby/api/types/events"
+	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
 
 	"kit.getarcane.app/concurrency"
@@ -19,16 +22,19 @@ import (
 	"getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/internal/network"
 	"getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/role"
+	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -37,10 +43,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/template"
 	"getarcane.dev/arcane/v3/internal/updater"
 	"getarcane.dev/arcane/v3/internal/volume"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
+	"getarcane.dev/arcane/v3/internal/webhook"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/francis"
-	"getarcane.dev/arcane/v3/pkg/oidc"
 	"getarcane.dev/types/v3"
 )
 
@@ -53,6 +59,19 @@ type (
 		ImageService *image.ImageService
 		Roles        *role.RoleService
 		Config       *config.Config
+		Docker       *dockerInternal.DockerClientService
+		DB           *database.DB
+	}
+
+	volumeRepositoryParams struct {
+		fx.In
+
+		Config         *config.Config
+		Docker         *dockerInternal.DockerClientService
+		Engine         *backup.Engine
+		Settings       *settings.SettingsService
+		S3Destinations *s3.S3DestinationService
+		RecoveryKeys   *backup.RecoveryKeyStore
 	}
 
 	actorRuntimeParams struct {
@@ -84,6 +103,7 @@ type (
 		DB            *database.DB
 		LocalSettings *settings.SettingsService
 		EventService  *event.EventService
+		Config        *config.Config
 	}
 
 	authMiddlewareParams struct {
@@ -96,6 +116,29 @@ type (
 		Config      *config.Config
 	}
 
+	projectModuleParams struct {
+		fx.In
+
+		Ctx          context.Context
+		Scheduler    types.DynamicScheduler
+		Admission    *runs.Admission
+		Service      *project.ProjectService
+		Activity     *activity.ActivityService
+		Engine       *flow.Engine
+		Environments *environment.EnvironmentService
+		Transport    environment.RemoteTransport
+		Tunnels      *agent.TunnelRegistry
+		Backups      *backup.Engine
+		Webhooks     *webhook.WebhookService
+		Volumes      *volume.VolumeService
+		Networks     *network.NetworkService
+
+		Repository     *backup.VolumeRepository
+		Policies       *backup.Policies
+		Containers     *backup.Containers
+		S3Destinations *s3.S3DestinationService
+	}
+
 	filesystemWatcherJobParams struct {
 		fx.In
 
@@ -104,6 +147,10 @@ type (
 		LocalProject  *project.ProjectService
 		LocalTemplate *template.TemplateService
 		LocalSettings *settings.SettingsService
+	}
+
+	workflowRegistrar interface {
+		RegisterWorkflows(*flow.Engine) error
 	}
 )
 
@@ -119,13 +166,93 @@ func provideBackupEngine(p backupEngineParams) *backup.Engine {
 		if err != nil {
 			return err
 		}
-		if !permissions.Allows(requester.Permission, requester.EnvironmentID) {
+		var allowed bool
+		if requester.ResourceType != "" && requester.ResourceID != "" {
+			allowed = permissions.AllowsResource(requester.Permission, requester.EnvironmentID, requester.ResourceType, requester.ResourceID)
+		} else {
+			allowed = permissions.Allows(requester.Permission, requester.EnvironmentID)
+		}
+		if !allowed && requester.ResourceType == authz.ResourceTypeVolume {
+			allowed = projectGrantsVolume(ctx, p, permissions, requester)
+		}
+		if !allowed {
 			return errors.New("requesting user no longer has permission for this backup")
 		}
 		return nil
 	})
 	p.Lifecycle.Append(fx.Hook{OnStop: engine.Stop})
 	return engine
+}
+
+func projectGrantsVolume(ctx context.Context, p backupEngineParams, permissions *authz.PermissionSet, requester types.BackupRequester) bool {
+	dockerClient, err := p.Docker.GetClient(ctx)
+	if err != nil {
+		return false
+	}
+	inspected, err := dockerClient.VolumeInspect(ctx, requester.ResourceID, mobyClient.VolumeInspectOptions{})
+	if err != nil {
+		return false
+	}
+	return middleware.RequireComposeResourcePermission(context.WithValue(ctx, middleware.ContextKeyUserPermissions, permissions), p.DB, middleware.ComposeResourceAccessInput{
+		Labels:       inspected.Volume.Labels,
+		EnvID:        requester.EnvironmentID,
+		Permission:   requester.Permission,
+		ResourceType: authz.ResourceTypeVolume,
+		ResourceID:   requester.ResourceID,
+		ResourceName: requester.ResourceID,
+	}) == nil
+}
+
+func provideVolumeRepository(p volumeRepositoryParams) *backup.VolumeRepository {
+	return backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{
+		Docker:           p.Docker,
+		Engine:           p.Engine,
+		Settings:         p.Settings,
+		S3Destinations:   p.S3Destinations,
+		RecoveryKeys:     p.RecoveryKeys,
+		BackupVolumeName: cmp.Or(strings.TrimSpace(p.Config.BackupVolumeName), "arcane-backups"),
+		EncryptionKey:    p.Config.EncryptionKey,
+	})
+}
+
+func provideBackupContainers(dockerService *dockerInternal.DockerClientService, containers *container.ContainerService) *backup.Containers {
+	return &backup.Containers{Docker: dockerService, Stop: containers.StopContainer, Start: containers.StartContainer}
+}
+
+func provideProjectModule(p projectModuleParams) (*project.Module, error) {
+	module := project.New(project.ModuleParams{
+		Service:  p.Service,
+		Activity: p.Activity,
+		Transfer: project.TransferDependencies{
+			Transport:        p.Transport,
+			Tunnels:          p.Tunnels,
+			Backups:          p.Backups,
+			RetargetWebhooks: p.Webhooks.RetargetProjectWebhooks,
+			CountWebhooks:    p.Webhooks.CountProjectWebhooks,
+			VolumeSizes:      p.Volumes.GetVolumeSizes,
+			ArchiveVolumes:   p.Volumes.ArchiveVolumes,
+			RestoreVolume:    p.Volumes.RestoreVolumeUpload,
+			DeleteVolume:     p.Volumes.DeleteVolume,
+			CreateVolume:     p.Volumes.CreateVolume,
+			CreateNetwork:    p.Networks.CreateNetwork,
+		},
+		Backups: project.BackupDependencies{
+			Ctx:            p.Ctx,
+			Scheduler:      p.Scheduler,
+			Admission:      p.Admission,
+			Environments:   p.Environments,
+			Engine:         p.Backups,
+			Repository:     p.Repository,
+			Policies:       p.Policies,
+			Containers:     p.Containers,
+			S3Destinations: p.S3Destinations,
+			LockVolumes:    p.Volumes.LockVolumes,
+		},
+	})
+	if err := module.RegisterWorkflows(p.Engine); err != nil {
+		return nil, err
+	}
+	return module, nil
 }
 
 func provideActorRuntime(p actorRuntimeParams) (*francis.Runtime, error) {
@@ -189,11 +316,14 @@ func provideTunnelRegistry(lc fx.Lifecycle) *agent.TunnelRegistry {
 	return registry
 }
 
-func provideDockerClientService(p dockerClientServiceParams) *docker.DockerClientService {
-	service := docker.NewDockerClientService(p.Ctx, p.DB, p.LocalSettings, bus.Config{OnDrop: func(message events.Message) {
-		// Overflow is recovered synchronously, applying backpressure instead of losing log entries.
-		p.EventService.RecordDockerEvent(p.Ctx, message)
-	}})
+func provideDockerClientService(p dockerClientServiceParams) *dockerInternal.DockerClientService {
+	service := dockerInternal.NewDockerClientService(p.Ctx, p.DB, p.LocalSettings, dockerInternal.ClientServiceOptions{
+		EventBus: bus.Config{OnDrop: func(message mobyEvents.Message) {
+			// Overflow is recovered synchronously, applying backpressure instead of losing log entries.
+			p.EventService.RecordDockerEvent(p.Ctx, message)
+		}},
+		LocalDockerDisabled: !p.Config.LocalDockerEnabled,
+	})
 	var stopStream, stopLog func(context.Context) error
 	var unsubscribe func()
 	p.Lifecycle.Append(fx.Hook{
@@ -204,6 +334,9 @@ func provideDockerClientService(p dockerClientServiceParams) *docker.DockerClien
 				Run:  run,
 				Name: "Docker event log",
 			}).Stop
+			if !service.LocalDockerEnabled() {
+				return nil
+			}
 			stopStream = concurrency.Supervise(p.Ctx, concurrency.SuperviseConfig{
 				Run: func(runCtx context.Context) error {
 					service.WatchEvents(runCtx)
@@ -231,28 +364,15 @@ func provideDockerClientService(p dockerClientServiceParams) *docker.DockerClien
 	return service
 }
 
-func provideImageUpdateService(p imageupdate.ImageUpdateServiceParams, engine *flow.Engine) (*imageupdate.ImageUpdateService, error) {
-	service := imageupdate.NewImageUpdateService(p)
-	if err := service.RegisterWorkflows(engine); err != nil {
-		return nil, err
+func provideWithWorkflows[P any, S workflowRegistrar](ctor func(P) S) func(P, *flow.Engine) (S, error) {
+	return func(p P, engine *flow.Engine) (S, error) {
+		service := ctor(p)
+		if err := service.RegisterWorkflows(engine); err != nil {
+			var zero S
+			return zero, err
+		}
+		return service, nil
 	}
-	return service, nil
-}
-
-func provideImageService(p image.ImageServiceParams, engine *flow.Engine) (*image.ImageService, error) {
-	service := image.NewImageService(p)
-	if err := service.RegisterWorkflows(engine); err != nil {
-		return nil, err
-	}
-	return service, nil
-}
-
-func provideVulnerabilityService(p vulnerability.VulnerabilityServiceParams, engine *flow.Engine) (*vulnerability.VulnerabilityService, error) {
-	service := vulnerability.NewVulnerabilityService(p)
-	if err := service.RegisterWorkflows(engine); err != nil {
-		return nil, err
-	}
-	return service, nil
 }
 
 func provideUpdaterService(p updater.UpdaterServiceParams, engine *flow.Engine) (*updater.UpdaterService, error) {
@@ -264,12 +384,6 @@ func provideUpdaterService(p updater.UpdaterServiceParams, engine *flow.Engine) 
 		return nil, registerWorkflowsErr
 	}
 	return service, nil
-}
-
-func provideJWKSetManager(ctx context.Context, lc fx.Lifecycle) *oidc.KeySetManager {
-	manager := oidc.NewKeySetManager(ctx)
-	lc.Append(fx.Hook{OnStop: manager.Shutdown})
-	return manager
 }
 
 func provideAuthMiddleware(p authMiddlewareParams) *auth.AuthMiddleware {
@@ -308,11 +422,12 @@ func provideFilesystemWatcherJob(p filesystemWatcherJobParams) (
 	return job, nil
 }
 
-func provideGitOpsSyncService(p gitops.GitOpsSyncServiceParams, engine *flow.Engine) (*gitops.GitOpsSyncService, error) {
-	service := gitops.NewGitOpsSyncService(p)
+func provideImageUpdateService(lc fx.Lifecycle, p imageupdate.ImageUpdateServiceParams, engine *flow.Engine) (*imageupdate.ImageUpdateService, error) {
+	service := imageupdate.NewImageUpdateService(p)
 	if err := service.RegisterWorkflows(engine); err != nil {
 		return nil, err
 	}
+	lc.Append(fx.Hook{OnStop: service.Stop})
 	return service, nil
 }
 

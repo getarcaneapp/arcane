@@ -8,22 +8,21 @@ import BaseAPIService, { type APIRequestConfig } from './api-service';
 class EventService extends BaseAPIService {
 	async getEvents(options?: SearchPaginationSortRequest): Promise<Paginated<Event>> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get('/events', { params });
+		const res = await this.api.get<Paginated<Event>>('/events', { params });
 		return res.data;
 	}
 
-	async getEnvironmentEvents(
-		environmentId: string,
-		options?: SearchPaginationSortRequest,
+	async getRecentEnvironmentEvents(
+		scope: string,
+		request: { types: string[]; limit: number },
 		config?: APIRequestConfig
-	): Promise<Paginated<Event>> {
-		const params = transformPaginationParams(options);
-		const res = await this.api.get(`/events/agent/${environmentId}`, { ...config, params });
-		return res.data;
+	): Promise<Event[]> {
+		const params = new URLSearchParams([...request.types.map((type) => ['type', type]), ['limit', String(request.limit)]]);
+		return this.handleResponse(this.api.get(`/agents/${scope}/events`, { ...config, params }));
 	}
 
 	async getEventStats(): Promise<EventSeverityCounts> {
-		const res = await this.api.get('/events/stats');
+		const res = await this.api.get<{ data: EventSeverityCounts }>('/events/stats');
 		return res.data.data;
 	}
 

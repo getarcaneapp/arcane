@@ -12,7 +12,6 @@
 	import type { ContainerStats, ContainerStatsHistorySample } from '#lib/types/container.js';
 	import { calculateCPUPercent, calculateMemoryUsage } from '#lib/utils/docker.js';
 	import { bytes } from '#lib/utils/formatting.js';
-	import { refreshLogViewerStream, startLogViewerStream, stopLogViewerStream } from '#lib/utils/log-viewer.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import ContainerLogStatMonitor from './container-log-stat-monitor.svelte';
@@ -60,15 +59,15 @@
 			return `${rounded} ${cpuLimit === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus()}`;
 		}
 		const onlineCpus = stats?.cpu_stats?.online_cpus ?? 0;
-		return onlineCpus > 0
-			? `${onlineCpus} ${onlineCpus === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus()}`
-			: m.common_na();
+		if (onlineCpus <= 0) return m.common_na();
+		const unit = onlineCpus === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus();
+		return `${onlineCpus} ${unit}`;
 	});
-	const memoryValue = $derived(isRunning ? (bytes.format(memoryUsageBytes, { unitSeparator: ' ' }) ?? '') : m.common_na());
+	const memoryValue = $derived(isRunning ? (bytes.format(memoryUsageBytes) ?? '') : m.common_na());
 	const memoryDetail = $derived.by(() => {
 		if (!isRunning) return m.common_na();
 		if (!memoryLimitBytes) return m.common_na();
-		return bytes.format(memoryLimitBytes, { unitSeparator: ' ' }) ?? '';
+		return bytes.format(memoryLimitBytes) ?? '';
 	});
 
 	function percentFromTenths(tenths: number | undefined): number {
@@ -97,8 +96,8 @@
 
 	function toMemoryHistoryPoint(sample: ContainerStatsHistorySample): StatHistoryPoint {
 		const percent = percentFromTenths(sample.memoryTenths);
-		const usage = bytes.format(sample.memoryUsageBytes || 0, { unitSeparator: ' ' });
-		const limit = memoryLimitBytes ? bytes.format(memoryLimitBytes, { unitSeparator: ' ' }) : '';
+		const usage = bytes.format(sample.memoryUsageBytes || 0);
+		const limit = memoryLimitBytes ? bytes.format(memoryLimitBytes) : '';
 
 		return {
 			percent,
@@ -107,15 +106,15 @@
 	}
 
 	function handleStart() {
-		startLogViewerStream(viewer);
+		viewer?.startLogStream();
 	}
 
 	function handleStop() {
-		stopLogViewerStream(viewer);
+		viewer?.stopLogStream();
 	}
 
 	async function handleRefresh() {
-		await refreshLogViewerStream(viewer);
+		await viewer?.clearLogs({ hard: true, restart: true });
 	}
 
 	async function handleDownload() {

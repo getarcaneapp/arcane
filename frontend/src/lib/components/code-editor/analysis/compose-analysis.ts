@@ -202,7 +202,7 @@ function toSchemaDiagnostic(error: ErrorObject, doc: YamlDocLike, source: string
 	return {
 		from: range.from,
 		to: range.to,
-		severity: 'error',
+		severity: 'warning',
 		message
 	};
 }
@@ -417,7 +417,7 @@ export async function analyzeComposeContent(
 		strict: true,
 		uniqueKeys: false,
 		merge: true
-	}) as unknown as YamlDocLike;
+	}) as YamlDocLike;
 
 	const diagnostics: Diagnostic[] = [];
 	diagnostics.push(...buildTabDiagnostics(source));

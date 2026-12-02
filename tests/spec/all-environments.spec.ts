@@ -45,14 +45,38 @@ type Preferences = Record<string, unknown>;
 async function withPreferences(
 	page: Page,
 	preferences: () => Preferences,
-	environments?: object[]
+	environments?: object[],
+	onSave?: (patch: Preferences) => void
 ) {
+	let localPrefs: Preferences = { tablePreferences: {} };
+	let currentUser = (await (await page.request.get('/api/auth/me')).json()).data as {
+		preferences?: Preferences;
+	};
+	const mergePrefs = (base: Preferences | undefined, patch: Preferences): Preferences => {
+		const merged: Preferences = { ...base, ...patch };
+		if (patch.tablePreferences && typeof patch.tablePreferences === 'object') {
+			merged.tablePreferences = {
+				...(base?.tablePreferences as Record<string, unknown> | undefined),
+				...(patch.tablePreferences as Record<string, unknown>)
+			};
+		}
+		return merged;
+	};
+	const applyPrefs = (user: { preferences?: Preferences }) => ({
+		...user,
+		preferences: mergePrefs(
+			mergePrefs({ ...user.preferences, tablePreferences: {} }, localPrefs),
+			preferences()
+		)
+	});
+
 	await page.route(/\/api\/auth\/(?:me|bootstrap)(?:\?.*)?$/, async (route) => {
 		const response = await route.fetch();
 		const body = await response.json();
 		const bootstrap = new URL(route.request().url()).pathname.endsWith('/bootstrap');
 		const user = bootstrap ? body.data.user : body.data;
-		const patchedUser = { ...user, preferences: { ...user.preferences, ...preferences() } };
+		currentUser = user;
+		const patchedUser = applyPrefs(user);
 		await route.fulfill({
 			response,
 			json: {
@@ -64,6 +88,17 @@ async function withPreferences(
 							environments: environments ? paginated(environments) : body.data.environments
 						}
 					: patchedUser
+			}
+		});
+	});
+	await page.route(/\/api\/auth\/me\/profile(?:\?.*)?$/, async (route) => {
+		const patch = (route.request().postDataJSON()?.preferences ?? {}) as Preferences;
+		localPrefs = mergePrefs(localPrefs, patch);
+		onSave?.(patch);
+		await route.fulfill({
+			json: {
+				success: true,
+				data: applyPrefs(currentUser)
 			}
 		});
 	});
@@ -136,17 +171,14 @@ async function mockRemoteEnvironment(page: Page, preferences: Preferences = {}) 
 test.describe('All environments', () => {
 	test('the environment label style is saved to the user preferences', async ({ page }) => {
 		let saved: Preferences = {};
-		await withPreferences(page, () => saved);
-		await page.route(/\/api\/auth\/me\/profile(?:\?.*)?$/, async (route) => {
-			saved = { ...saved, ...route.request().postDataJSON().preferences };
-			const me = await (await page.request.get('/api/auth/me')).json();
-			await route.fulfill({
-				json: {
-					success: true,
-					data: { ...me.data, preferences: { ...me.data.preferences, ...saved } }
-				}
-			});
-		});
+		await withPreferences(
+			page,
+			() => saved,
+			undefined,
+			(patch) => {
+				saved = { ...saved, ...patch };
+			}
+		);
 
 		await page.goto('/account?tab=preferences');
 		const labelStyle = page.locator('#account-environment-label-style');
@@ -203,15 +235,43 @@ test.describe('All environments', () => {
 		remote.failure = 'remote unavailable';
 
 		await page.goto('/containers');
-		const alert = page.getByRole('alert').filter({ hasText: remoteEnvironment.name });
-		await expect(alert).toBeVisible();
+		const indicator = page.getByRole('button', { name: '1 unavailable', exact: true });
+		await indicator.click();
+		const issues = page
+			.locator('[data-slot="popover-content"]')
+			.filter({ hasText: remoteEnvironment.name });
+		await expect(issues).toContainText('remote unavailable');
 		await expect(page.getByRole('row').filter({ hasText: 'remote-preview-web' })).toHaveCount(0);
 
 		remote.failure = undefined;
-		await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+		await issues.getByRole('button', { name: 'Retry', exact: true }).click();
 
 		await expect(page.getByRole('row').filter({ hasText: 'remote-preview-web' })).toBeVisible();
-		await expect(alert).toHaveCount(0);
+		await expect(indicator).toHaveCount(0);
+	});
+
+	test('the build history popup warns when an agent fails and no builds are returned', async ({
+		page
+	}) => {
+		await mockRemoteEnvironment(page);
+		await page.route(
+			new RegExp(`/api/agents/0(?:,|%2C)${remoteEnvironment.id}/images/builds(?:\\?.*)?$`),
+			(route) =>
+				route.fulfill({
+					json: {
+						...paginated([]),
+						failedEnvironments: [{ environment: remoteEnvironment, message: 'remote unavailable' }]
+					}
+				})
+		);
+
+		await page.goto('/images/builds');
+		await page.getByRole('button', { name: 'Build History', exact: true }).click();
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('alert')).toContainText(
+			`${remoteEnvironment.name} (remote unavailable)`
+		);
+		await expect(menu.getByText('No builds yet', { exact: true })).toHaveCount(0);
 	});
 
 	test('page-wide confirmations count environments without listing them', async ({ page }) => {

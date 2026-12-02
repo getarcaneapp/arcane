@@ -20,7 +20,7 @@ func RegisterRoutes(api huma.API, h *Handler) {
 	if h.service != nil {
 		policiesService, browserService, restoreService = h.service.policies, h.service.browser, h.service.restore
 	}
-	policies.RegisterRoutes(api, policies.NewHandler(policiesService, h.activityService, h.environmentService, h.appCtx))
+	policies.RegisterRoutes(api, policies.NewHandler(policiesService, h.activityService, h.environmentService, h.appCtx, h.checkVolumeAccess))
 
 	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "list-volume-backups",
@@ -41,7 +41,17 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		Security:      handlerutil.DefaultOperationSecurity(),
 	}, authz.PermVolumesBackup, h.CreateBackup)
 
-	restore.RegisterRoutes(api, restore.NewHandler(restoreService, h.activityService, h.uploadService, h.appCtx))
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "export-volume-archive",
+		Method:      http.MethodPost,
+		Path:        "/agents/{id}/volumes/{volumeName}/export",
+		Summary:     "Export volume archive",
+		Description: "Package the volume's contents as a tar.gz into a complete volume-backup upload session",
+		Tags:        []string{"Volume Backup"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermVolumesBackup, h.ExportVolumeArchive)
+
+	restore.RegisterRoutes(api, restore.NewHandler(restoreService, h.activityService, h.uploadService, h.appCtx, h.checkVolumeAccess))
 
 	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "delete-volume-backup",
@@ -56,7 +66,7 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		OperationID: "discover-volume-backups",
 		Method:      http.MethodPost,
 		Path:        "/agents/{id}/volumes/backups/discover",
-		Summary:     "Discover volume backups on an S3 destination",
+		Summary:     "Discover volume backups in local storage or on an S3 destination",
 		Description: "Import existing volume backups stored on the destination by this or other Arcane instances",
 		Tags:        []string{"Volume Backup"},
 		Security:    handlerutil.DefaultOperationSecurity(),
@@ -81,5 +91,5 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		Security:    handlerutil.DefaultOperationSecurity(),
 	}, authz.PermVolumesRead, h.DownloadBackup)
 
-	browser.RegisterRoutes(api, browser.NewHandler(browserService))
+	browser.RegisterRoutes(api, browser.NewHandler(browserService, h.checkVolumeAccess))
 }

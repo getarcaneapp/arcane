@@ -15,7 +15,7 @@ import { createAbortLifecycle } from '#lib/utils/abort-lifecycle.js';
  * on its own — it has to be told. Without this stream the environment list is
  * frozen at whatever the root layout load happened to see.
  */
-function createEnvironmentStatusStoreInternal() {
+function createEnvironmentStatusStore() {
 	const lifecycle = createAbortLifecycle();
 
 	return {
@@ -41,10 +41,9 @@ function createEnvironmentStatusStoreInternal() {
 								if (event.type !== 'snapshot' || !event.environments) {
 									return;
 								}
-								for (const environmentId of environmentStore.applyLiveEnvironments(event.environments)) {
-									void featureStore.refresh(environmentId);
-									clientStream.invalidateEnvironment(environmentId);
-								}
+								const changed = environmentStore.applyLiveEnvironments(event.environments);
+								if (changed.length > 0) void featureStore.refresh(changed);
+								for (const environmentId of changed) clientStream.invalidateEnvironment(environmentId);
 							}
 						}),
 						clientStream.watchChanges()
@@ -67,4 +66,4 @@ function createEnvironmentStatusStoreInternal() {
 	};
 }
 
-export const environmentStatusStore = createEnvironmentStatusStoreInternal();
+export const environmentStatusStore = createEnvironmentStatusStore();

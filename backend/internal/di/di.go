@@ -2,19 +2,17 @@ package di
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"os"
 
-	"github.com/moby/moby/client"
+	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/apns"
-	"getarcane.dev/arcane/v3/internal/appimages"
 	"getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/build"
@@ -22,11 +20,9 @@ import (
 	"getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/diagnostics"
-	"getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/enrollment"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/federated"
 	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/health"
@@ -34,14 +30,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/job"
 	"getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/ldap"
 	"getarcane.dev/arcane/v3/internal/network"
 	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/oidc"
-	"getarcane.dev/arcane/v3/internal/passkey"
 	"getarcane.dev/arcane/v3/internal/podman"
 	"getarcane.dev/arcane/v3/internal/port"
 	"getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/registry"
+	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	s3domain "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler"
@@ -84,19 +79,19 @@ var (
 			job.NewJobService,
 			fx.Annotate(role.NewRoleService, fx.OnStop((*role.RoleService).Stop)),
 			fx.Annotate(apikey.NewApiKeyService, fx.OnStop((*apikey.ApiKeyService).Stop)),
-			func(db *database.DB, roles *role.RoleService, settingsService *settings.SettingsService) *user.UserService {
-				return user.NewUserService(user.UserServiceParams{
-					DB:                   db,
-					RoleService:          roles,
-					SettingsService:      settingsService,
-					RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-				})
-			},
-			federated.NewFederatedCredentialService,
+			fx.Annotate(
+				func(db *database.DB, roles *role.RoleService, settingsService *settings.SettingsService) *user.UserService {
+					return user.NewUserService(user.UserServiceParams{
+						DB:                   db,
+						RoleService:          roles,
+						SettingsService:      settingsService,
+						RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+					})
+				},
+				fx.OnStop((*user.UserService).Stop),
+			),
 			kv.NewKVService,
-			appimages.NewApplicationImagesService,
 			session.NewSessionService,
-			passkey.NewPasskeyService,
 			environment.NewLister,
 			fx.Annotate(environment.NewRemoteTransport, fx.As(fx.Self()), fx.As(new(environment.RemoteProxy))),
 			func(roles *role.RoleService, tokens *auth.TokenCache) environment.UserInvalidator {
@@ -112,75 +107,70 @@ var (
 			),
 			apns.NewApnsService,
 			notification.NewNotificationService,
-			fx.Annotate(provideVulnerabilityService, fx.As(fx.Self()), fx.As(new(updater.VulnerabilityScanner))),
+			fx.Annotate(provideWithWorkflows(vulnerability.NewVulnerabilityService), fx.As(fx.Self()), fx.As(new(updater.VulnerabilityScanner))),
 			provideImageUpdateService,
-			provideImageService,
+			provideWithWorkflows(image.NewImageService),
 			build.NewBuildService,
 			project.NewLifecycleService,
 			container.NewContainerService,
 			network.NewNetworkService,
 			port.NewPortService,
 			swarm.NewSwarmService,
-			enrollment.NewEnrollmentService,
 			template.NewTemplateService,
-			oidc.NewOidcService,
 			fx.Annotate(provideSystemService, fx.As(fx.Self()), fx.As(new(updater.SelfUpgrader))),
 			diagnostics.NewDiagnosticsService,
-			provideGitOpsSyncService,
+			provideWithWorkflows(gitops.NewGitOpsSyncService),
 			fx.Annotate(variable.NewVariableService, fx.As(fx.Self()), fx.As(new(environment.VariableSyncer))),
 			backup.NewRecoveryKeyStore,
+			backup.NewPolicies,
 			upload.NewUploadService,
 			health.NewService,
 			fx.Annotate(auth.NewTokenCache, fx.OnStop((*auth.TokenCache).Stop)),
 			auth.NewAuthService,
+			ldap.NewLdapService,
 			settings.NewSettingsSearchService,
 			fx.Annotate(settings.NewSettingsService, fx.OnStop(func(ctx context.Context, service *settings.SettingsService) error { return service.Stop(ctx) })),
 			provideVolumeService,
-			fx.Annotate(webhook.NewWebhookService,
-				fx.OnStart(func(ctx context.Context, service *webhook.WebhookService) error { return service.LoadTokenHashes(ctx) }),
-				fx.OnStop(func(ctx context.Context, service *webhook.WebhookService) {
-					if err := service.DrainActions(ctx); err != nil {
-						slog.WarnContext(ctx, "shutdown proceeding with webhook actions still in flight", "error", err)
-					}
-				}),
-			),
+			webhook.NewWebhookService,
 		),
 		fx.Provide(
-			provideJWKSetManager,
 			provideDockerClientService,
 			func(
 				db *database.DB,
 				localSettings *settings.SettingsService,
 				localEvent *event.EventService,
 				localImage *image.ImageService,
-				localDocker *docker.DockerClientService,
+				localDocker *dockerInternal.DockerClientService,
 				localBuild *build.BuildService,
 				lifecycleService *project.LifecycleService,
 				localKv *kv.KVService,
-				localRegistry *registry.ContainerRegistryService,
-				localEnvironment *environment.EnvironmentService,
+				localRegistry *registryInternal.ContainerRegistryService,
+				localUploads *upload.UploadService,
 				cfg *config.Config,
 			) *project.ProjectService {
 				return project.NewProjectService(project.ProjectServiceParams{
-					DB:                          db,
-					SettingsService:             localSettings,
-					EventService:                localEvent,
-					ImageService:                localImage,
-					DockerService:               localDocker,
-					BuildService:                localBuild,
-					LifecycleService:            lifecycleService,
-					ContainerRegistryService:    localRegistry,
-					Config:                      cfg,
-					KVService:                   localKv,
-					RegistryCredentialsProvider: localEnvironment.GetEnabledRegistryCredentials,
+					DB:                       db,
+					SettingsService:          localSettings,
+					EventService:             localEvent,
+					ImageService:             localImage,
+					DockerService:            localDocker,
+					BuildService:             localBuild,
+					LifecycleService:         lifecycleService,
+					ContainerRegistryService: localRegistry,
+					Uploads:                  localUploads,
+					Config:                   cfg,
+					KVService:                localKv,
 				})
 			},
 			provideBackupEngine,
+			provideVolumeRepository,
+			provideBackupContainers,
 			func(
 				httpClient *http.Client,
 				cfg *config.Config,
-				localRegistry *registry.ContainerRegistryService,
-				localDocker *docker.DockerClientService,
+				localRegistry *registryInternal.ContainerRegistryService,
+				localDocker *dockerInternal.DockerClientService,
+				eventService *event.EventService,
 				imageUpdate *imageupdate.ImageUpdateService,
 				settingsService *settings.SettingsService,
 			) *version.VersionService {
@@ -190,6 +180,7 @@ var (
 					Revision:                 config.Revision,
 					ContainerRegistryService: localRegistry,
 					DockerService:            localDocker,
+					EventService:             eventService,
 					ImageUpdateService:       imageUpdate,
 					SettingsService:          settingsService,
 				})
@@ -200,20 +191,23 @@ var (
 			func(db *database.DB, localEnvironment *environment.EnvironmentService) *s3domain.S3DestinationService {
 				return s3domain.NewS3DestinationService(db, localEnvironment.CheckS3DestinationReferences)
 			},
-			func(db *database.DB, localDocker *docker.DockerClientService, kvService *kv.KVService, settingsService *settings.SettingsService) *registry.ContainerRegistryService {
-				return registry.NewContainerRegistryService(registry.ContainerRegistryServiceParams{
-					DB:              db,
-					DockerClient:    func(ctx context.Context) (registry.RegistryDaemonClient, error) { return localDocker.GetClient(ctx) },
+			func(db *database.DB, localDocker *dockerInternal.DockerClientService, kvService *kv.KVService, settingsService *settings.SettingsService) *registryInternal.ContainerRegistryService {
+				return registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
+					DB: db,
+					DockerClient: func(ctx context.Context) (registryInternal.RegistryDaemonClient, error) {
+						return localDocker.GetClient(ctx)
+					},
+					Engine:          localDocker.Engine,
 					KVService:       kvService,
 					SettingsService: settingsService,
 				})
 			},
-			func(localDocker *docker.DockerClientService, notificationService *notification.NotificationService) *podman.Service {
+			func(localDocker *dockerInternal.DockerClientService, notificationService *notification.NotificationService) *podman.Service {
 				return podman.NewService(podman.Config{
 					Engine: localDocker.Engine,
 					ContainerLabels: func(ctx context.Context, containerRef string) (map[string]string, error) {
-						inspect, err := localDocker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ContainerInspectResult, error) {
-							return dockerClient.ContainerInspect(ctx, containerRef, client.ContainerInspectOptions{})
+						inspect, err := localDocker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+							return dockerClient.ContainerInspect(ctx, containerRef, mobyClient.ContainerInspectOptions{})
 						})
 						if err != nil {
 							return nil, err
@@ -222,10 +216,12 @@ var (
 					},
 					Host: localDocker.DockerHost,
 					NewSystemd: func(rootless bool) libpodman.Systemd {
+						// Podman detection resolved the host before it asks for systemd.
+						host, _ := localDocker.DockerHost()
 						return libpodman.NewSystemd(libpodman.SystemdConfig{
 							Getenv:   os.Getenv,
 							Stat:     os.Stat,
-							Host:     localDocker.DockerHost(),
+							Host:     host,
 							Rootless: rootless,
 						})
 					},
@@ -237,25 +233,17 @@ var (
 		),
 		fx.Provide(
 			event.New,
-			role.New,
-			apikey.New,
-			template.New,
 			gitrepo.New,
 			job.New,
-			environment.New,
 			image.New,
 			container.New,
 			swarm.New,
-			enrollment.New,
 			podman.New,
 			system.New,
 			volume.New,
 			updater.New,
-			webhook.New,
-			apns.New,
-			notification.New,
 			vulnerability.New,
-			project.New,
+			provideProjectModule,
 			gitops.New,
 			variable.New,
 			upload.New,
@@ -288,18 +276,13 @@ var (
 					localEnvironment.QueueRemoteSync(ctx, "S3 destinations", localEnvironment.SyncS3DestinationsToEnvironment)
 				})
 			},
-			func(service *registry.ContainerRegistryService, localEnvironment *environment.EnvironmentService) *registry.Module {
-				return registry.New(service, func(ctx context.Context) {
+			func(service *registryInternal.ContainerRegistryService, localEnvironment *environment.EnvironmentService) *registryInternal.Module {
+				return registryInternal.New(service, func(ctx context.Context) {
 					localEnvironment.QueueRemoteSync(ctx, "registries", localEnvironment.SyncRegistriesToEnvironment)
 				})
 			},
-			func(service *auth.AuthService, userService *user.UserService, settingsService *settings.SettingsService, passkeyService *passkey.PasskeyService) *auth.Module {
-				return auth.New(service, userService, settingsService, passkeyService.BeginMFAAuthentication)
-			},
-			func(service *user.UserService, tokens *auth.TokenCache, settingsService *settings.SettingsService) *user.Module {
-				return user.New(service, tokens.InvalidateUser, settingsService)
-			},
 		),
+		managerServiceOptions,
 	)
 
 	JobOptions = fx.Options(
@@ -310,7 +293,6 @@ var (
 			scheduler.NewAnalyticsJob,
 			scheduler.NewEventCleanupJob,
 			scheduler.NewPruningVolumeHelperJob,
-			scheduler.NewExpiredSessionsCleanupJob,
 			scheduler.NewScheduledPruneJob,
 			provideFilesystemWatcherJob,
 			fx.Annotate(scheduler.NewVulnerabilityScanJob, fx.ResultTags(`name:"vulnerability-scan"`)),
@@ -321,8 +303,9 @@ var (
 			scheduler.NewUploadSessionsCleanupJob,
 			scheduler.NewGitCloneCleanupJob,
 			scheduler.NewBackupRepositoryPruneJob,
+			scheduler.NewProjectBackupDiscoveryJob,
 			fx.Annotate(scheduler.NewUpgradeLogCleanupJob, fx.ResultTags(`name:"upgrade-log-cleanup"`)),
-			scheduler.NewApnsOutboxJob,
 		),
+		managerJobOptions,
 	)
 )

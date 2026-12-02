@@ -135,10 +135,8 @@ type (
 	}
 
 	DiagnosticsCommand struct {
-		ID      string `json:"id"`
-		Type    string `json:"type"`
-		Name    string `json:"name,omitempty"`
-		Seconds int    `json:"seconds,omitempty"`
+		ID   string `json:"id"`
+		Type string `json:"type"`
 	}
 
 	DiagnosticsMessage struct {
@@ -146,9 +144,7 @@ type (
 		LeakReport *GoroutineLeakReport `json:"leakReport,omitempty"`
 		Type       string               `json:"type"`
 		ID         string               `json:"id,omitempty"`
-		Text       string               `json:"text,omitempty"`
 		Error      string               `json:"error,omitempty"`
-		Data       []byte               `json:"data,omitempty"`
 	}
 
 	DockerRunCommand struct {
@@ -294,9 +290,11 @@ type (
 	}
 
 	UpgradeCheckResult struct {
-		Message    string `json:"message"`
-		CanUpgrade bool   `json:"canUpgrade"`
-		Error      bool   `json:"error"`
+		Message            string                                `json:"message"`
+		Environments       []EnvironmentData[UpgradeCheckResult] `json:"environments,omitempty" doc:"Per-environment upgrade checks behind a multi-environment response"`
+		FailedEnvironments []EnvironmentFailure                  `json:"failedEnvironments,omitempty" doc:"Environments whose results are missing from a multi-environment response"`
+		CanUpgrade         bool                                  `json:"canUpgrade"`
+		Error              bool                                  `json:"error"`
 	}
 
 	UpgradeJobResult struct {
@@ -326,10 +324,6 @@ type (
 		ManagerDigestAtStart  string             `json:"managerDigestAtStart"`
 		ManagerTargetVersion  string             `json:"managerTargetVersion"`
 		Results               []UpgradeJobResult `json:"results,omitempty"`
-	}
-
-	StartUpgradeJobRequest struct {
-		EnvironmentIDs []string `json:"environmentIds,omitempty" doc:"Environments to upgrade; empty upgrades every enabled environment"`
 	}
 
 	UpgradeProgressEvent struct {

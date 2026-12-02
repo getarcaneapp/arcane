@@ -28,8 +28,8 @@ type (
 
 	//nolint:recvcheck // Rows read the tag by value and set it through a pointer.
 	EnvironmentTag struct {
-		EnvironmentID   string `json:"environmentId,omitempty" doc:"Environment the row came from in a multi-environment list"`
-		EnvironmentName string `json:"environmentName,omitempty" doc:"Display name of the environment the row came from"`
+		EnvironmentID   string `json:"environmentId,omitempty" readOnly:"true" doc:"Environment the row came from in a multi-environment list"`
+		EnvironmentName string `json:"environmentName,omitempty" readOnly:"true" doc:"Display name of the environment the row came from"`
 	}
 
 	FieldError struct {

@@ -1,8 +1,28 @@
-import { expect, type Locator } from '@playwright/test';
-import playwrightConfig from '../playwright.config';
+import { expect, type Locator, type Page } from 'playwright/test';
+import { baseURL } from './report';
+
+export async function patchUserPreferences(page: Page, preferences: Record<string, unknown>) {
+	const response = await page.request.patch('/api/auth/me/profile', {
+		data: { preferences }
+	});
+	if (!response.ok()) {
+		throw new Error(
+			`Failed to patch user preferences: ${response.status()} ${await response.text()}`
+		);
+	}
+}
+
+export async function getUserPreferences<T = Record<string, unknown>>(page: Page): Promise<T> {
+	const response = await page.request.get('/api/auth/me');
+	if (!response.ok()) {
+		throw new Error(`Failed to get current user: ${response.status()} ${await response.text()}`);
+	}
+	const body = (await response.json()) as { data?: { preferences?: T } };
+	return (body.data?.preferences ?? {}) as T;
+}
 
 export async function createTestApiKeys(count: number = 2) {
-	const url = new URL('/api/playwright/apikeys', playwrightConfig.use!.baseURL);
+	const url = new URL('/api/playwright/apikeys', baseURL);
 
 	const response = await fetch(url, {
 		method: 'POST',
@@ -20,7 +40,7 @@ export async function createTestApiKeys(count: number = 2) {
 }
 
 export async function deleteTestApiKeys() {
-	const url = new URL('/api/playwright/apikeys', playwrightConfig.use!.baseURL);
+	const url = new URL('/api/playwright/apikeys', baseURL);
 
 	const response = await fetch(url, {
 		method: 'DELETE'

@@ -10,6 +10,7 @@
 	import { InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -54,30 +55,29 @@
 		isCommitting = true;
 		let didCommit = false;
 		try {
-			const operationResult = await tryCatch(
-				(async () => {
-					const result = await containerService.commitContainer(
-						containerId,
-						{
-							repository: data.repository.trim() || undefined,
-							tag: data.tag?.trim() || undefined,
-							comment: data.comment.trim() || undefined,
-							author: data.author.trim() || undefined,
-							noPause: data.noPause
-						},
-						environmentId
-					);
-					toast.success(m.containers_commit_success({ imageId: result.id }));
-					didCommit = true;
-					open = false;
-					onOpenChange?.(false);
-				})()
+			const committed = await tryCatch(
+				containerService.commitContainer(
+					containerId,
+					{
+						repository: data.repository.trim() || undefined,
+						tag: data.tag?.trim() || undefined,
+						comment: data.comment.trim() || undefined,
+						author: data.author.trim() || undefined,
+						noPause: data.noPause
+					},
+					environmentId
+				)
 			);
-			if (operationResult.error !== null) {
-				const error = operationResult.error;
-
-				console.error('Failed to commit container:', error);
-				toast.error(m.containers_commit_failed({ name: containerName }));
+			if (committed.error !== null) {
+				console.error('Failed to commit container:', committed.error);
+				toast.error(m.containers_commit_failed({ name: containerName }), {
+					description: extractApiErrorMessage(committed.error)
+				});
+			} else {
+				toast.success(m.containers_commit_success({ imageId: committed.data.id }));
+				didCommit = true;
+				open = false;
+				onOpenChange?.(false);
 			}
 		} finally {
 			isCommitting = false;

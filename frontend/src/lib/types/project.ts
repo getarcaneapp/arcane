@@ -1,4 +1,6 @@
+import type { SystemBackupDestination, SystemVolumeSelectionMode, UpdateBackupPolicy } from './backup';
 import type { ImageUpdateInfo } from './image';
+import type { BackupRun } from './ui/backup';
 import type { WorkspaceFileChange } from './workspace';
 
 export interface ProjectIncludeFile {
@@ -24,6 +26,13 @@ export interface ServiceVolume {
 	bind?: Record<string, unknown>;
 }
 
+export interface ProjectPreStartHook {
+	image?: string;
+	command?: string[] | string | null;
+	per_replica?: boolean;
+	[key: string]: unknown;
+}
+
 export interface ProjectService {
 	name?: string;
 	image?: string;
@@ -41,7 +50,23 @@ export interface ProjectService {
 	labels?: Record<string, string>;
 	healthcheck?: Record<string, unknown>;
 	deploy?: Record<string, unknown>;
+	pre_start?: ProjectPreStartHook[];
 	[key: string]: unknown;
+}
+
+export interface ProjectJobSchedule {
+	cron: string;
+	timezone?: string;
+}
+
+export interface ProjectJob {
+	name: string;
+	image?: string;
+	profiles?: string[];
+	schedules: ProjectJobSchedule[];
+	manualAllowed: boolean;
+	disabled: boolean;
+	hasBuild: boolean;
 }
 
 export type ProjectTagSource = 'ui' | 'compose';
@@ -103,6 +128,11 @@ export type ProjectConfigurationError = {
 	blocksOperations: boolean;
 };
 
+export interface ProjectUrl {
+	url: string;
+	label?: string;
+}
+
 export interface Project {
 	id: string;
 	name: string;
@@ -112,7 +142,7 @@ export interface Project {
 	path: string;
 	iconLightUrl?: string;
 	iconDarkUrl?: string;
-	urls?: string[];
+	urls?: ProjectUrl[];
 	tags: ProjectTag[];
 	runningCount: number;
 	serviceCount: number;
@@ -135,6 +165,7 @@ export interface Project {
 	updateInfo?: ProjectUpdateInfo;
 	services?: ProjectService[];
 	runtimeServices?: ProjectRuntimeService[];
+	jobs?: ProjectJob[];
 	composeContent?: string;
 	composeFileName?: string;
 	composeFiles?: string[];
@@ -171,4 +202,180 @@ export interface ProjectsDirectoryStatus {
 	enabled: boolean;
 	exists: boolean;
 	error?: string;
+	notMounted?: boolean;
+}
+
+export type ProjectTransferMode = 'copy' | 'move';
+
+export interface ProjectTransferRequest {
+	targetEnvironmentId: string;
+	mode: ProjectTransferMode;
+	name: string;
+	includeVolumes: boolean;
+	start: boolean;
+}
+
+export interface ProjectTransferVolume {
+	key: string;
+	sourceName: string;
+	targetName: string;
+}
+
+export interface ProjectTransferCheck {
+	code: string;
+	severity: 'error' | 'warning';
+	message: string;
+	resource?: string;
+}
+
+export interface ProjectTransferResource {
+	targetEnvironmentId: string;
+	kind: 'volume' | 'network';
+	name: string;
+}
+
+export interface ProjectTransferPreflight {
+	projectName: string;
+	volumes: ProjectTransferVolume[];
+	checks: ProjectTransferCheck[];
+	sourceRunning: boolean;
+	allowed: boolean;
+}
+
+export interface ProjectTransferStarted {
+	activityId: string;
+}
+
+export type ProjectVolumeKind = 'named' | 'external' | 'driverOpts';
+
+export interface ProjectVolume {
+	key: string;
+	name: string;
+	kind: ProjectVolumeKind;
+	driver?: string;
+	labels?: Record<string, string>;
+	archive?: string;
+	included: boolean;
+	missing?: boolean;
+	inUse?: boolean;
+	backupStore?: boolean;
+}
+
+export interface ProjectExportOptions {
+	volumes: ProjectVolume[];
+	running: boolean;
+}
+
+export interface ExportProjectArchiveRequest {
+	volumes?: string[];
+	stopProject?: boolean;
+}
+
+export interface CreateProjectBackupRequest {
+	volumes?: string[];
+	stopContainers?: boolean;
+	destination?: SystemBackupDestination;
+	s3DestinationId?: string;
+}
+
+export interface ProjectBackupVolume {
+	key: string;
+	name: string;
+	kind?: ProjectVolumeKind;
+	included: boolean;
+}
+
+export interface RestoreProjectBackupRequest {
+	files?: boolean;
+	volumes?: string[];
+	redeploy?: boolean;
+}
+
+export interface RestoreProjectBackupAsNewRequest {
+	name: string;
+	volumes?: string[];
+	start?: boolean;
+	shareExternalVolumes?: boolean;
+}
+
+export type ProjectBackup = BackupRun & {
+	projectId: string;
+	projectName: string;
+	composeName: string;
+	completedAt?: string;
+	volumes: ProjectBackupVolume[];
+	stoppedContainers: boolean;
+	files: boolean;
+};
+
+export interface ProjectBackupPolicy {
+	lastRun?: ProjectBackup;
+	id: string;
+	projectId: string;
+	schedule: string;
+	s3DestinationId?: string;
+	s3DestinationName?: string;
+	/** Omitted follows the volumes a manual backup includes by default; empty backs up only the files. */
+	volumes?: string[];
+	retentionCount: number;
+	enabled: boolean;
+	stopContainers: boolean;
+	localEnabled: boolean;
+	s3Enabled: boolean;
+}
+
+export interface ProjectBackupPolicyCollection {
+	policies: ProjectBackupPolicy[];
+	s3Available: boolean;
+}
+
+export type UpdateProjectBackupPolicy = UpdateBackupPolicy & { volumes?: string[] };
+
+/** Backs up all or selected projects on this server; a project's own enabled policy replaces it for that project. */
+export interface GlobalProjectBackupPolicy {
+	lastRun?: ProjectBackup;
+	id: string;
+	schedule: string;
+	s3DestinationId?: string;
+	s3DestinationName?: string;
+	selectionMode: SystemVolumeSelectionMode;
+	projectIds: string[];
+	volumeSelectionMode: SystemVolumeSelectionMode;
+	volumes: GlobalProjectVolume[];
+	retentionCount: number;
+	enabled: boolean;
+	stopContainers: boolean;
+	localEnabled: boolean;
+	s3Enabled: boolean;
+}
+
+export interface GlobalProjectBackupPolicyCollection {
+	policies: GlobalProjectBackupPolicy[];
+}
+
+export type UpdateGlobalProjectBackupPolicy = UpdateBackupPolicy & {
+	selectionMode: SystemVolumeSelectionMode;
+	projectIds: string[];
+	volumeSelectionMode: SystemVolumeSelectionMode;
+	volumes: GlobalProjectVolume[];
+};
+
+export interface GlobalProjectVolume {
+	environmentId?: string;
+	projectId: string;
+	key: string;
+}
+
+export interface GlobalProjectBackupOption {
+	environmentId?: string;
+	environmentName?: string;
+	id: string;
+	name: string;
+	volumes: ProjectVolume[];
+	available: boolean;
+}
+
+export interface ImportProjectArchiveRequest {
+	name: string;
+	start?: boolean;
 }

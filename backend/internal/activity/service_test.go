@@ -22,7 +22,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/registry"
+	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/settings"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
@@ -898,7 +898,7 @@ func TestSyncResourcesToEnvironmentOutcomes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupActivityServiceTestDB(t)
-			require.NoError(t, db.AutoMigrate(&environment.Environment{}, &registry.ContainerRegistry{}, &gitrepo.GitRepository{}, &s3.S3Destination{}))
+			require.NoError(t, db.AutoMigrate(&environment.Environment{}, &registryInternal.ContainerRegistry{}, &gitrepo.GitRepository{}, &s3.S3Destination{}))
 			sqlDB, err := db.DB.DB()
 			require.NoError(t, err)
 			sqlDB.SetMaxOpenConns(1)
@@ -941,6 +941,9 @@ func TestSyncResourcesToEnvironmentOutcomes(t *testing.T) {
 			_, startErr := agent.NewTunnelClient(agent.TunnelClientConfig{
 				StreamWindowMiB: func() int {
 					return 16
+				},
+				ReadinessProbe: func(context.Context) error {
+					return nil
 				},
 				Config: &agent.Config{
 					MTLS:           agent.NewMTLS(agent.MTLSConfig{ManagerURL: managerServer.URL}),
@@ -1066,3 +1069,41 @@ func (activityTestVariableSyncer) SyncEnvironment(context.Context, string) error
 }
 
 func (activityTestVariableSyncer) ForgetSyncState(string) {}
+
+func TestAggregateActivitiesLimitsEachEnvironment(t *testing.T) {
+	now := time.Now()
+	var requested sync.Map
+	ctx := httpx.WithEnvironmentScope(t.Context(), &httpx.EnvironmentScope{
+		IDs:     []string{"a", "b"},
+		Request: httptest.NewRequest(http.MethodGet, "/api/agents/a,b/activities?start=0&limit=1", http.NoBody),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]
+			requested.Store(id, r.URL.Query().Get("limit"))
+			_ = json.MarshalWrite(w, types.Paginated[types.Activity]{
+				Success: true,
+				Data: []types.Activity{{
+					ID:        "newest-" + id,
+					Status:    types.ActivityStatusSuccess,
+					CreatedAt: now,
+				}},
+				Pagination: types.PaginationResponse{TotalItems: 5},
+			})
+		}),
+		Resolve: func(_ context.Context, id string) (types.EnvironmentRef, error) {
+			return types.EnvironmentRef{ID: id, Name: "Env " + id}, nil
+		},
+	})
+
+	body, err := (&ActivityService{}).AggregateActivities(ctx, pagination.QueryParams{
+		SortParams: pagination.SortParams{Order: pagination.SortDesc},
+		Params:     pagination.Params{Limit: 1},
+	})
+	require.NoError(t, err)
+
+	limitA, _ := requested.Load("a")
+	limitB, _ := requested.Load("b")
+	require.Equal(t, "1", limitA)
+	require.Equal(t, "1", limitB)
+	require.ElementsMatch(t, []string{"newest-a", "newest-b"}, []string{body.Data[0].ID, body.Data[1].ID})
+	require.EqualValues(t, 10, body.Pagination.GrandTotalItems)
+}

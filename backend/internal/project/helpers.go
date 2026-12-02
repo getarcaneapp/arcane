@@ -5,16 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/samber/mo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	buildtypes "kit.getarcane.app/builds/types"
 
+	"getarcane.dev/arcane/v3/internal/imageupdate"
 	projectsync "getarcane.dev/arcane/v3/internal/project/children/sync"
-	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -26,16 +28,14 @@ type (
 	}
 
 	projectMetadataEnv struct {
-		settings    *settings.Settings
-		gitOpsSyncs map[string]GitOpsSync
-		pathMapper  func() *projects.PathMapper
-
-		composeFiles      map[string]string
-		projectsDirectory string
-		projectsRoots     []types.ProjectsDirectoryStatus
-
-		composeFilesMu sync.Mutex
-		autoInjectEnv  bool
+		projectsDirectoryErr error
+		gitOpsSyncs          map[string]GitOpsSync
+		pathMapper           func() *projects.PathMapper
+		projectsRoots        func() []types.ProjectsDirectoryStatus
+		composeFiles         map[string]string
+		projectsDirectory    string
+		composeFilesMu       sync.Mutex
+		autoInjectEnv        bool
 	}
 
 	composeNameCache struct {
@@ -81,10 +81,6 @@ func (c *composeNameCache) projectID(normalizedName string) mo.Option[string] {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	if c.byName == nil {
-		return mo.None[string]()
-	}
-
 	projectID, ok := c.byName[normalizedName]
 	return mo.TupleToOption(projectID, ok)
 }
@@ -97,9 +93,6 @@ func (c *composeNameCache) put(normalizedName, projectID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.byName == nil {
-		c.byName = make(map[string]string)
-	}
 	c.byName[normalizedName] = projectID
 }
 
@@ -120,6 +113,15 @@ func (c *composeNameCache) replace(byName map[string]string) {
 	c.mu.Unlock()
 }
 
+// knownServices drops services the Compose files no longer name: Compose rejects the whole command for one, and an empty list would mean every service.
+func knownServices(model *composeTypes.Project, services []string) []string {
+	all := model.AllServices()
+	return slices.DeleteFunc(slices.Clone(services), func(name string) bool {
+		_, ok := all[name]
+		return !ok
+	})
+}
+
 func deleteProjectWithTags(tx *gorm.DB, projectID string) error {
 	if err := tx.Where("project_id = ?", projectID).Delete(&ProjectTag{}).Error; err != nil {
 		return fmt.Errorf("delete project tags: %w", err)
@@ -129,6 +131,10 @@ func deleteProjectWithTags(tx *gorm.DB, projectID string) error {
 	}
 	if err := tx.Delete(&Project{}, "id = ?", projectID).Error; err != nil {
 		return fmt.Errorf("delete project: %w", err)
+	}
+	// After the project row: that delete waits for an update check holding the row lock, so its rows are visible here.
+	if err := tx.Where("project_id = ?", projectID).Delete(&imageupdate.ImageUpdateRecord{}).Error; err != nil {
+		return fmt.Errorf("delete project image updates: %w", err)
 	}
 	return nil
 }

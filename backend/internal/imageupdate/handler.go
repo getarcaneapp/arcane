@@ -2,15 +2,17 @@ package imageupdate
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
 
@@ -51,6 +53,9 @@ func (h *ImageUpdateHandler) CheckImageUpdate(ctx context.Context, input *CheckI
 	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	result, err := h.imageUpdateService.CheckImageUpdate(runtimeCtx, input.ImageRef)
 	if err != nil {
+		if errors.Is(err, common.ErrValidation) {
+			return nil, huma.Error400BadRequest("Failed to check image update: " + err.Error())
+		}
 		return nil, huma.Error500InternalServerError("Failed to check image update: " + err.Error())
 	}
 
@@ -84,6 +89,13 @@ func (h *ImageUpdateHandler) CheckImageUpdateByID(ctx context.Context, input *Ch
 func (h *ImageUpdateHandler) CheckImages(ctx context.Context, input *CheckImagesActionInput) (*handlerutil.Out[types.ImageUpdateBatchResponse], error) {
 	if input.Action == "batch" && len(kit.FromPtr(input.Body).ImageRefs) == 0 {
 		return nil, huma.Error400BadRequest("imageRefs is required for action=batch")
+	}
+	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
+		body, err := h.imageUpdateService.AggregateCheckImages(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("Failed to check image updates: " + err.Error())
+		}
+		return &handlerutil.Out[types.ImageUpdateBatchResponse]{Body: body}, nil
 	}
 
 	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)

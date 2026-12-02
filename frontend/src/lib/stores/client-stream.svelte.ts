@@ -29,7 +29,7 @@ const VOLUME_DOMAINS = ['volumes', 'volume', 'volume-sizes', 'volume-backup-name
 const NETWORK_DOMAINS = ['networks', 'network'];
 const MANAGER_GLOBAL_DOMAINS = new Set(['users', 'roles', 'federated-credentials', 'api-keys']);
 
-export const KIND_QUERY_DOMAINS: Record<string, readonly string[]> = {
+const KIND_QUERY_DOMAINS: Record<string, readonly string[]> = {
 	container: [...CONTAINER_DOMAINS, 'images', 'image', 'volumes', 'volume', ...NETWORK_DOMAINS, 'system', 'podman'],
 	image: [...IMAGE_DOMAINS, 'system'],
 	project: ['projects', 'project', 'containers', 'container', 'gitops-syncs'],
@@ -48,7 +48,17 @@ export const KIND_QUERY_DOMAINS: Record<string, readonly string[]> = {
 	activity: ['backup-activities', 'volume-backups', 'environment-jobs', 'job-runs', 'job-run'],
 	build: ['images', 'image', 'build-workspace', 'system'],
 	vulnerability: ['vulnerabilities', 'images', 'image'],
-	image_update: ['containers', 'container', 'projects', 'project', 'images', 'image', 'image-update', 'vulnerabilities']
+	image_update: [
+		'containers',
+		'container',
+		'projects',
+		'project',
+		'images',
+		'image',
+		'image-update',
+		'vulnerabilities',
+		'environment-versions'
+	]
 };
 
 const ALL_DOMAINS = [...new Set([...Object.values(KIND_QUERY_DOMAINS).flat(), ...MANAGER_GLOBAL_DOMAINS])];
@@ -160,7 +170,7 @@ function createChangeInvalidator() {
 	};
 }
 
-function createClientStreamInternal() {
+function createClientStream() {
 	const subscribers = new Set<ChannelSubscriber>();
 	let params: Record<string, string> = {};
 	const changes = createChangeInvalidator();
@@ -267,4 +277,4 @@ function createClientStreamInternal() {
 	};
 }
 
-export const clientStream = createClientStreamInternal();
+export const clientStream = createClientStream();

@@ -17,10 +17,11 @@
 	import { CloseIcon, VolumesIcon, LocalFolderComputerIcon, SearchIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { environmentSettingsQuery } from '#lib/query/environments.js';
 	import { imageListQuery, imageUsageCountsQuery } from '#lib/query/images.js';
+	import { imageUploadLimitQuery } from '#lib/query/images.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
+	import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { ImageUsageCounts } from '#lib/types/image.js';
 	import type { ChunkedUploadProgress } from '#lib/types/ui/upload.js';
@@ -30,16 +31,17 @@
 	import { pinViewAction } from '#lib/utils/dashboard-layout.js';
 	import {
 		acrossEnvironmentsNote,
+		actAcrossEnvironments,
 		actionEnvironments,
 		destinationEnvironmentId,
 		hasShownPermission,
 		listScopes,
 		readableEnvironments,
-		settleAcrossEnvironments,
+		readEachEnvironment,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
 	import { bytes } from '#lib/utils/formatting.js';
-	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import ImageTable from './components/image-table.svelte';
@@ -63,14 +65,12 @@
 		totalImageSize: 0
 	};
 
-	const imagesQuery = createQuery(() => {
-		const scope = pageState.scope;
-		return {
-			...imageListQuery(scope, readableEnvironments('images:list'), pageState.requestOptions),
-			placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
-			select: (value) => ({ envId: scope, value })
-		};
-	});
+	const imagesQuery = createQuery(() =>
+		scopedQueryOptions(
+			pageState.scope,
+			imageListQuery(pageState.scope, readableEnvironments('images:list'), pageState.requestOptions)
+		)
+	);
 
 	const usageCountsQuery = createQuery(() => {
 		const scope = pageState.scope;
@@ -97,13 +97,14 @@
 	const pruneImagesMutation = createMutation(() => ({
 		mutationKey: ['images', 'prune', pageState.scope],
 		mutationFn: (_requestedScope: string) =>
-			settleAcrossEnvironments(actionEnvironments('images:prune'), (id) =>
+			actAcrossEnvironments(actionEnvironments('images:prune'), (scope, config) =>
 				imageService.pruneImages(
 					{
 						mode: imagePruneMode,
 						...(imagePruneMode === 'olderThan' ? { until: imagePruneUntil } : {})
 					},
-					id
+					scope,
+					config
 				)
 			),
 		onSuccess: async (results, requestedScope) => {
@@ -119,7 +120,9 @@
 	const checkUpdatesMutation = createMutation(() => ({
 		mutationKey: ['images', 'check-updates', pageState.scope],
 		mutationFn: () =>
-			settleAcrossEnvironments(actionEnvironments('image-updates:check'), (id) => imageService.checkAllImages(id)),
+			actAcrossEnvironments(actionEnvironments('image-updates:check'), (scope, config) =>
+				imageService.checkAllImages(scope, config)
+			),
 		onSuccess: async (results) => {
 			toast.success(m.images_update_check_completed(), activityToastOptions(extractActivityId(results[0]?.value)));
 			await invalidateEnvironmentImages(results);
@@ -133,9 +136,7 @@
 	const uploadEnvironmentId = $derived(destinationEnvironmentId(pickedUploadEnvironmentId, 'images:upload'));
 	// Merged lists carry one environment's upload limit, so the destination's own is read while uploading.
 	const uploadLimitQuery = createQuery(() => ({
-		queryKey: queryKeys.images.uploadLimit(uploadEnvironmentId),
-		queryFn: async () =>
-			(await imageService.getImagesForEnvironment(uploadEnvironmentId, { pagination: { page: 1, limit: 1 } })).maxImageUploadSize,
+		...imageUploadLimitQuery(uploadEnvironmentId),
 		enabled: isUploadDialogOpen,
 		retry: false
 	}));
@@ -146,14 +147,13 @@
 		mutationFn: async ({ files, requestedEnvId }: { files: File[]; requestedEnvId: string }) => {
 			for (const file of files) {
 				try {
-					const operationResult = await tryCatch(
-						(async () => {
-							await imageService.uploadImage(file, requestedEnvId, (progress) => (uploadProgress = progress));
-							toast.success(m.images_upload_success());
-						})()
+					const uploaded = await tryCatch(
+						imageService.uploadImage(file, requestedEnvId, (progress) => (uploadProgress = progress))
 					);
-					if (operationResult.error !== null) {
+					if (uploaded.error !== null) {
 						toast.error(m.images_upload_failed());
+					} else {
+						toast.success(m.images_upload_success());
 					}
 				} finally {
 					uploadProgress = null;
@@ -199,14 +199,25 @@
 	}
 
 	async function openPruneDialog() {
+		const environments = actionEnvironments('images:prune');
+		const settingsReadable = environments.filter((env) => hasPermission('environment-settings:read', env.id));
 		const result = await tryCatch(
-			Promise.all(
-				actionEnvironments('images:prune').map((env) =>
-					queryClient.fetchQuery(environmentSettingsQuery(env.id, hasPermission('environment-settings:read', env.id)))
+			Promise.all([
+				readEachEnvironment(
+					settingsReadable,
+					(environmentScope, config) => settingsService.getSettingsForEnvironment(environmentScope, config),
+					emptySettings
+				),
+				readEachEnvironment(
+					environments.filter((env) => !settingsReadable.includes(env)),
+					(environmentScope, config) => settingsService.getPublicSettingsForEnvironment(environmentScope, config),
+					emptySettings
 				)
-			)
+			])
 		);
-		const [first, ...rest] = (result.data ?? []).map((settings) => settings.values);
+		const complete = result.data?.every((sum) => sum.failedEnvironments.length === 0) === true;
+		const environmentValues = (result.data ?? []).flatMap((sum) => sum.byEnvironment.map(({ data }) => data.values));
+		const [first, ...rest] = complete ? environmentValues : [];
 		const agreed = rest.every(
 			(values) => values.pruneImageMode === first?.pruneImageMode && values.pruneImageUntil === first?.pruneImageUntil
 		);
@@ -312,14 +323,14 @@
 		},
 		{
 			title: m.images_total_size(),
-			value: String(bytes.format(imageUsageCounts.totalImageSize, { unitSeparator: ' ' })),
+			value: String(bytes.format(imageUsageCounts.totalImageSize)),
 			icon: LocalFolderComputerIcon,
 			iconColor: 'text-warning'
 		}
 	]);
 </script>
 
-<ResourcePageLayout title={m.images()} subtitle={m.images_subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.images()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
 			{#key pageState.scope}

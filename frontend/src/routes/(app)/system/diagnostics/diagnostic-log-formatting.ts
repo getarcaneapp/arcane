@@ -1,6 +1,4 @@
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
+import { isRecord } from '#lib/utils/payload.js';
 
 function formatAttrValue(value: unknown): string {
 	if (value === undefined) return '';

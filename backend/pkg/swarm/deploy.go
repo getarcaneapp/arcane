@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	composegotypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/moby/moby/api/types/swarm"
-	dockerclient "github.com/moby/moby/client"
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobyClient "github.com/moby/moby/client"
+
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -31,7 +33,7 @@ type (
 	}
 )
 
-func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts StackDeployOptions) error {
+func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts StackDeployOptions) error {
 	stackName := strings.TrimSpace(opts.Name)
 	if err := ValidateStackName(stackName); err != nil {
 		return invalidStackError(err)
@@ -53,9 +55,7 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 	if err != nil {
 		return invalidStackError(err)
 	}
-	if project.Name == "" {
-		project.Name = stackName
-	}
+	project.Name = cmp.Or(project.Name, stackName)
 
 	stackLabels := map[string]string{types.SwarmStackNamespaceLabel: stackName}
 
@@ -68,7 +68,7 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		return ensureSwarmVolumesErr
 	}
 
-	configPlans, err := planConfigs(ctx, project, ns)
+	configPlans, err := planManagedFileResources(ctx, project.Configs, ns, project.WorkingDir, project.Environment, "config")
 	if err != nil {
 		return invalidStackError(err)
 	}
@@ -82,7 +82,7 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		return err
 	}
 
-	secretPlans, err := planSecrets(ctx, project, ns)
+	secretPlans, err := planManagedFileResources(ctx, project.Secrets, ns, project.WorkingDir, project.Environment, "secret")
 	if err != nil {
 		return invalidStackError(err)
 	}
@@ -124,7 +124,7 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 			if _, ok := desiredServices[name]; ok {
 				continue
 			}
-			if _, serviceRemoveErr := dockerClient.ServiceRemove(ctx, svc.ID, dockerclient.ServiceRemoveOptions{}); serviceRemoveErr != nil {
+			if _, serviceRemoveErr := dockerClient.ServiceRemove(ctx, svc.ID, mobyClient.ServiceRemoveOptions{}); serviceRemoveErr != nil {
 				return fmt.Errorf("failed to remove swarm service %s: %w", name, serviceRemoveErr)
 			}
 		}
@@ -139,14 +139,14 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 
 func reconcileStackServices(
 	ctx context.Context,
-	dockerClient *dockerclient.Client,
-	project *composegotypes.Project,
+	dockerClient *mobyClient.Client,
+	project *composeTypes.Project,
 	ns namespace,
 	stackLabels map[string]string,
 	networkNameByKey map[string]string,
 	configMetaByKey map[string]resourceMeta,
 	secretMetaByKey map[string]resourceMeta,
-	existingServices map[string]swarm.Service,
+	existingServices map[string]mobySwarm.Service,
 	opts StackDeployOptions,
 	resolveMode string,
 ) (map[string]struct{}, error) {
@@ -176,15 +176,15 @@ func reconcileStackServices(
 	return desiredServices, nil
 }
 
-func listStackServices(ctx context.Context, dockerClient *dockerclient.Client, stackName string) (map[string]swarm.Service, error) {
-	filter := make(dockerclient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
-	servicesResult, err := dockerClient.ServiceList(ctx, dockerclient.ServiceListOptions{Filters: filter})
+func listStackServices(ctx context.Context, dockerClient *mobyClient.Client, stackName string) (map[string]mobySwarm.Service, error) {
+	filter := make(mobyClient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
+	servicesResult, err := dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{Filters: filter})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list swarm services: %w", err)
 	}
 	services := servicesResult.Items
 
-	byName := make(map[string]swarm.Service, len(services))
+	byName := make(map[string]mobySwarm.Service, len(services))
 	for _, service := range services {
 		byName[service.Spec.Name] = service
 	}
@@ -193,8 +193,8 @@ func listStackServices(ctx context.Context, dockerClient *dockerclient.Client, s
 
 func createSwarmService(
 	ctx context.Context,
-	dockerClient *dockerclient.Client,
-	spec swarm.ServiceSpec,
+	dockerClient *mobyClient.Client,
+	spec mobySwarm.ServiceSpec,
 	withRegistryAuth bool,
 	registryAuthForImage func(context.Context, string) (string, error),
 	resolveMode string,
@@ -204,11 +204,11 @@ func createSwarmService(
 		return err
 	}
 	queryRegistry := encodedRegistryAuth != "" || (resolveMode == resolveImageAlways || resolveMode == resolveImageChanged)
-	opts := dockerclient.ServiceCreateOptions{
-		Spec:          spec,
-		QueryRegistry: queryRegistry,
+	opts := mobyClient.ServiceCreateOptions{
+		Spec:                spec,
+		QueryRegistry:       queryRegistry,
+		EncodedRegistryAuth: encodedRegistryAuth,
 	}
-	opts.EncodedRegistryAuth = cmp.Or(encodedRegistryAuth, opts.EncodedRegistryAuth)
 	if _, serviceCreateErr := dockerClient.ServiceCreate(ctx, opts); serviceCreateErr != nil {
 		return fmt.Errorf("failed to create swarm service %s: %w", spec.Name, serviceCreateErr)
 	}
@@ -217,9 +217,9 @@ func createSwarmService(
 
 func updateSwarmService(
 	ctx context.Context,
-	dockerClient *dockerclient.Client,
-	existing swarm.Service,
-	spec swarm.ServiceSpec,
+	dockerClient *mobyClient.Client,
+	existing mobySwarm.Service,
+	spec mobySwarm.ServiceSpec,
 	withRegistryAuth bool,
 	registryAuthForImage func(context.Context, string) (string, error),
 	resolveMode string,
@@ -235,16 +235,12 @@ func updateSwarmService(
 	// Do not force task rescheduling on no-op updates.
 	spec.TaskTemplate.ForceUpdate = existing.Spec.TaskTemplate.ForceUpdate
 
-	opts := dockerclient.ServiceUpdateOptions{
-		Version:       existing.Version,
-		Spec:          spec,
-		QueryRegistry: queryRegistry,
-	}
-	if encodedRegistryAuth != "" {
-		opts.EncodedRegistryAuth = encodedRegistryAuth
-		opts.RegistryAuthFrom = swarm.RegistryAuthFromSpec
-	} else {
-		opts.RegistryAuthFrom = swarm.RegistryAuthFromPreviousSpec
+	opts := mobyClient.ServiceUpdateOptions{
+		Version:             existing.Version,
+		Spec:                spec,
+		QueryRegistry:       queryRegistry,
+		EncodedRegistryAuth: encodedRegistryAuth,
+		RegistryAuthFrom:    kit.Ternary(encodedRegistryAuth != "", mobySwarm.RegistryAuthFromSpec, mobySwarm.RegistryAuthFromPreviousSpec),
 	}
 
 	if _, serviceUpdateErr := dockerClient.ServiceUpdate(ctx, existing.ID, opts); serviceUpdateErr != nil {
@@ -273,31 +269,24 @@ func normalizeResolveImageMode(value string) (string, error) {
 	}
 }
 
-func shouldQueryRegistryOnUpdate(resolveMode string, existing swarm.Service, desired swarm.ServiceSpec) bool {
+func shouldQueryRegistryOnUpdate(resolveMode string, existing mobySwarm.Service, desired mobySwarm.ServiceSpec) bool {
 	switch resolveMode {
 	case resolveImageAlways:
 		return true
 	case resolveImageChanged:
-		desiredImage := stripImageDigest(resolveServiceImage(desired))
-		existingImage := stripImageDigest(resolveServiceImage(existing.Spec))
+		desiredImage := stripImageDigest(kit.FromPtr(desired.TaskTemplate.ContainerSpec).Image)
+		existingImage := stripImageDigest(kit.FromPtr(existing.Spec.TaskTemplate.ContainerSpec).Image)
 		return desiredImage != "" && desiredImage != existingImage
 	default:
 		return false
 	}
 }
 
-func resolveServiceImage(spec swarm.ServiceSpec) string {
-	if spec.TaskTemplate.ContainerSpec == nil {
-		return ""
-	}
-	return spec.TaskTemplate.ContainerSpec.Image
-}
-
-func preserveExistingResolvedImage(spec *swarm.ServiceSpec, existing swarm.Service) {
+func preserveExistingResolvedImage(spec *mobySwarm.ServiceSpec, existing mobySwarm.Service) {
 	if spec.TaskTemplate.ContainerSpec == nil || existing.Spec.TaskTemplate.ContainerSpec == nil {
 		return
 	}
-	if stripImageDigest(resolveServiceImage(*spec)) == stripImageDigest(resolveServiceImage(existing.Spec)) {
+	if stripImageDigest(spec.TaskTemplate.ContainerSpec.Image) == stripImageDigest(existing.Spec.TaskTemplate.ContainerSpec.Image) {
 		spec.TaskTemplate.ContainerSpec.Image = existing.Spec.TaskTemplate.ContainerSpec.Image
 	}
 }
@@ -309,7 +298,7 @@ func stripImageDigest(image string) string {
 
 func resolveRegistryAuthForSpec(
 	ctx context.Context,
-	spec swarm.ServiceSpec,
+	spec mobySwarm.ServiceSpec,
 	withRegistryAuth bool,
 	registryAuthForImage func(context.Context, string) (string, error),
 ) (string, error) {
@@ -317,7 +306,7 @@ func resolveRegistryAuthForSpec(
 		return "", nil
 	}
 
-	image := resolveServiceImage(spec)
+	image := kit.FromPtr(spec.TaskTemplate.ContainerSpec).Image
 	if strings.TrimSpace(image) == "" {
 		return "", nil
 	}

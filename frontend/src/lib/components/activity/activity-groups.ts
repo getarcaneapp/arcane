@@ -3,7 +3,7 @@ import type { Activity, ActivityStatus } from '#lib/types/activity.js';
 import type { ActivityGroup } from '#lib/types/ui/activity.js';
 import { formatDate, plainDateFromInstant } from '#lib/utils/formatting.js';
 
-import { activityTitle } from './activity-labels';
+import { activityTarget, activityTitle } from './activity-labels';
 
 export type ActivitySection = {
 	id: string;
@@ -35,11 +35,7 @@ export function activityGroupTitle(group: ActivityGroup): string {
 }
 
 export function activityGroupTarget(group: ActivityGroup): string {
-	const lead = activityGroupLead(group);
-	if (group.kind === 'batch') {
-		return lead.type === 'job_run' && lead.resourceName ? lead.resourceName : m.activity_batch_items({ count: group.total });
-	}
-	return lead.resourceName || lead.resourceId || '';
+	return group.kind === 'batch' ? m.activity_batch_items({ count: group.total }) : activityTarget(group.activity);
 }
 
 export function activityGroupEnvironment(group: ActivityGroup): string {
@@ -55,7 +51,7 @@ export function findActivityGroup(groups: ActivityGroup[], key: string): Activit
 	return groups.find((group) => activityGroupKey(group) === key);
 }
 
-function dayLabelInternal(value: string): { id: string; label: string } {
+function dayLabel(value: string): { id: string; label: string } {
 	const date = plainDateFromInstant(value);
 	const today = plainDateFromInstant(Temporal.Now.instant());
 	if (!date || !today) return { id: 'unknown', label: m.common_na() };
@@ -74,7 +70,7 @@ export function buildActivitySections(running: ActivityGroup[], history: Activit
 	const days = new Map<string, ActivitySection>();
 	for (const group of history) {
 		const lead = activityGroupLead(group);
-		const day = dayLabelInternal(lead.endedAt || lead.startedAt);
+		const day = dayLabel(lead.endedAt || lead.startedAt);
 		const existing = days.get(day.id);
 		if (existing) {
 			existing.groups.push(group);

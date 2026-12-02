@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,15 +21,21 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
+	dockertypes "kit.getarcane.app/docker/types"
 	"kit.getarcane.app/sys/crypto"
 
+	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/internal/settings"
+	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
@@ -39,7 +46,7 @@ func setupWebhookServiceTestDB(t *testing.T) *database.DB {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Webhook{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&Webhook{}, &event.Event{}, &activity.Activity{}, &activity.ActivityMessage{}))
 
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -57,10 +64,11 @@ func initWebhookTokenCryptoForTests() {
 }
 
 func newTestWebhookService(db *database.DB) *WebhookService {
-	return &WebhookService{
-		db:           db,
-		eventService: event.NewEventService(db, &config.Config{}, nil),
-	}
+	return NewWebhookService(WebhookServiceParams{
+		DB:              db,
+		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		ActivityService: activity.NewActivityService(db, nil),
+	})
 }
 
 func fetchWebhook(t *testing.T, db *database.DB, id string) Webhook {
@@ -393,7 +401,7 @@ func TestListWebhookSummaries_ResolvesTargetNames(t *testing.T) {
 	_, _, err = svc.CreateWebhook(ctx, "gitops-hook", WebhookTargetTypeGitOps, WebhookActionTypeSync, "sync-1", types.LocalDockerEnvironmentID, types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
-	summaries, err := svc.ListWebhookSummaries(ctx, types.LocalDockerEnvironmentID)
+	summaries, _, err := svc.ListWebhookSummaries(ctx, types.LocalDockerEnvironmentID, pagination.QueryParams{})
 	require.NoError(t, err)
 	require.Len(t, summaries, 3)
 
@@ -425,7 +433,7 @@ func TestListWebhookSummaries_DefaultsLegacyActionType(t *testing.T) {
 	}
 	require.NoError(t, db.WithContext(ctx).Create(legacyWebhook).Error)
 
-	summaries, err := svc.ListWebhookSummaries(ctx, types.LocalDockerEnvironmentID)
+	summaries, _, err := svc.ListWebhookSummaries(ctx, types.LocalDockerEnvironmentID, pagination.QueryParams{})
 	require.NoError(t, err)
 	require.Len(t, summaries, 1)
 	assert.Equal(t, WebhookActionTypeUpdate, summaries[0].ActionType)
@@ -557,6 +565,100 @@ func TestCreateWebhook_RequiresTargetActionPermission(t *testing.T) {
 	require.ErrorIs(t, err, ErrWebhookForbidden)
 	_, err = svc.UpdateWebhook(ctx, wh.ID, "env-1", types.Webhook{}, map[string]bool{"enabled": true}, types.Actor{}, allowed)
 	require.NoError(t, err)
+
+	projectsUpdateOnly := authz.NewPermissionSet()
+	projectsUpdateOnly.AddEnv("env-1", authz.PermProjectsUpdate, authz.PermWebhooksCreate, authz.PermWebhooksUpdate)
+	_, _, err = svc.CreateWebhook(ctx, "proj-upd", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, projectsUpdateOnly)
+	require.ErrorIs(t, err, ErrWebhookForbidden)
+
+	applyOnly := authz.NewPermissionSet()
+	applyOnly.AddEnv("env-1", authz.PermImageUpdatesApply)
+	_, _, err = svc.CreateWebhook(ctx, "proj-upd", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, applyOnly)
+	require.ErrorIs(t, err, ErrWebhookForbidden)
+
+	updateAllowed := authz.NewPermissionSet()
+	updateAllowed.AddEnv("env-1", authz.PermImageUpdatesCheck, authz.PermImageUpdatesApply)
+	updHook, _, err := svc.CreateWebhook(ctx, "proj-upd", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, updateAllowed)
+	require.NoError(t, err)
+
+	_, err = svc.UpdateWebhook(ctx, updHook.ID, "env-1", types.Webhook{}, map[string]bool{"enabled": true}, types.Actor{}, projectsUpdateOnly)
+	require.ErrorIs(t, err, ErrWebhookForbidden)
+	_, err = svc.UpdateWebhook(ctx, updHook.ID, "env-1", types.Webhook{}, map[string]bool{"enabled": true}, types.Actor{}, updateAllowed)
+	require.NoError(t, err)
+}
+
+func TestRunWebhookActivity_RecordsAndCompletesActivity(t *testing.T) {
+	ctx := t.Context()
+	db := setupWebhookServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+
+	localSettings, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settings.Env{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, localSettings.Stop(context.WithoutCancel(t.Context()))) })
+	require.NoError(t, localSettings.SetIntSetting(ctx, "maxConcurrentActivities", 1))
+
+	actSvc := activity.NewActivityService(db, localSettings)
+	svc := NewWebhookService(WebhookServiceParams{
+		DB:              db,
+		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		ActivityService: actSvc,
+	})
+
+	wh := &Webhook{TargetID: "proj-1", EnvironmentID: types.LocalDockerEnvironmentID}
+	redeployCfg := projectWebhookActivities[WebhookActionTypeRedeploy]
+	opts := webhookHandlerOptions(wh, "project", "proj-1", "my-stack", database.JSON{"projectID": "proj-1"}, redeployCfg)
+
+	var sawWriter bool
+	err = svc.runWebhookActivity(ctx, opts, redeployCfg, func(opCtx context.Context) error {
+		sawWriter = opCtx.Value(dockertypes.ProgressWriterKey{}) != nil
+		assert.NotEmpty(t, activitylib.IDFromContext(opCtx))
+		return nil
+	})
+	require.NoError(t, err)
+	assert.True(t, sawWriter)
+
+	var recorded activity.Activity
+	require.NoError(t, db.WithContext(ctx).First(&recorded).Error)
+	assert.Equal(t, types.ActivityTypeProjectRedeploy, recorded.Type)
+	assert.Equal(t, types.ActivityStatusSuccess, recorded.Status)
+	assert.Equal(t, "Project redeploy completed", recorded.LatestMessage)
+	require.NotNil(t, recorded.ResourceID)
+	assert.Equal(t, "proj-1", *recorded.ResourceID)
+	require.NotNil(t, recorded.ResourceName)
+	assert.Equal(t, "my-stack", *recorded.ResourceName)
+	require.NotNil(t, recorded.StartedByUsername)
+	assert.Equal(t, types.SystemUser.Username, *recorded.StartedByUsername)
+
+	wantErr := errors.New("boom")
+	restartCfg := containerWebhookActivities[WebhookActionTypeRestart]
+	err = svc.runWebhookActivity(ctx, webhookHandlerOptions(wh, "container", "c-1", "web", database.JSON{"containerID": "c-1"}, restartCfg), restartCfg, func(_ context.Context) error {
+		return wantErr
+	})
+	require.ErrorIs(t, err, wantErr)
+
+	var failed activity.Activity
+	require.NoError(t, db.WithContext(ctx).Where("resource_id = ?", "c-1").First(&failed).Error)
+	assert.Equal(t, types.ActivityTypeContainerRestart, failed.Type)
+	assert.Equal(t, types.ActivityStatusFailed, failed.Status)
+	require.NotNil(t, failed.Error)
+	assert.Equal(t, "boom", *failed.Error)
+
+	assert.Panics(t, func() {
+		_ = svc.runWebhookActivity(ctx, webhookHandlerOptions(wh, "project", "proj-panic", "panic-stack", database.JSON{"projectID": "proj-panic"}, redeployCfg), redeployCfg, func(_ context.Context) error {
+			panic("unexpected crash")
+		})
+	})
+
+	var panicked activity.Activity
+	require.NoError(t, db.WithContext(ctx).Where("resource_id = ?", "proj-panic").First(&panicked).Error)
+	assert.Equal(t, types.ActivityStatusFailed, panicked.Status)
+	require.NotNil(t, panicked.Error)
+	assert.Contains(t, *panicked.Error, "unexpected crash")
 }
 
 func TestUpdateWebhook_NotFoundForUnknownID(t *testing.T) {
@@ -713,6 +815,8 @@ func TestRemoteWebhookRequest(t *testing.T) {
 		actionType string
 		wantMethod string
 		wantPath   string
+		wantBody   string
+		wantBefore []string
 		wh         Webhook
 		wantResult bool
 	}{
@@ -732,11 +836,14 @@ func TestRemoteWebhookRequest(t *testing.T) {
 			wantPath:   "/api/agents/0/containers/abc123?action=start",
 		},
 		{
-			name:       "project update maps to updateservices action",
+			name:       "project update checks then runs the scoped updater",
 			wh:         Webhook{TargetType: WebhookTargetTypeProject, TargetID: "p1"},
 			actionType: WebhookActionTypeUpdate,
+			wantBefore: []string{"POST /api/agents/0/updater/projects/p1/check"},
 			wantMethod: "POST",
-			wantPath:   "/api/agents/0/projects/p1?action=updateservices",
+			wantPath:   "/api/agents/0/updater/run",
+			wantBody:   `{"type":"project","resourceIds":["p1"],"forceUpdate":false,"dryRun":false}`,
+			wantResult: true,
 		},
 		{
 			name:       "gitops sync",
@@ -763,15 +870,21 @@ func TestRemoteWebhookRequest(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			method, path, wantResult, err := remoteWebhookRequest(&tt.wh, tt.actionType)
+			calls, err := remoteWebhookRequest(&tt.wh, tt.actionType)
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantMethod, method)
-			assert.Equal(t, tt.wantPath, path)
-			assert.Equal(t, tt.wantResult, wantResult)
+			require.Len(t, calls, len(tt.wantBefore)+1)
+			for i, before := range tt.wantBefore {
+				assert.Equal(t, before, calls[i].Method+" "+calls[i].Path)
+			}
+			call := calls[len(calls)-1]
+			assert.Equal(t, tt.wantMethod, call.Method)
+			assert.Equal(t, tt.wantPath, call.Path)
+			assert.Equal(t, tt.wantBody, string(call.Body))
+			assert.Equal(t, tt.wantResult, call.WantResult)
 		})
 	}
 }
@@ -799,17 +912,17 @@ func webhookScopeContext(t *testing.T, target string, bodies map[string]any) con
 func TestAggregateWebhookSummariesMergesEnvironments(t *testing.T) {
 	now := time.Now()
 	ctx := webhookScopeContext(t, "/api/agents/a,b,c/webhooks", map[string]any{
-		"a": types.ApiResponse[[]types.Webhook]{
+		"a": types.Paginated[types.Webhook]{
 			Success: true,
 			Data:    []types.Webhook{{ID: "old", CreatedAt: now.Add(-time.Hour)}},
 		},
-		"b": types.ApiResponse[[]types.Webhook]{
+		"b": types.Paginated[types.Webhook]{
 			Success: true,
 			Data:    []types.Webhook{{ID: "new", CreatedAt: now}},
 		},
 	})
 
-	body, err := (&WebhookService{}).AggregateWebhookSummaries(ctx)
+	body, err := handlerutil.AggregatePaginated(ctx, webhookPagination, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "createdAt", Order: pagination.SortDesc}})
 	require.NoError(t, err)
 
 	require.Len(t, body.Data, 2)

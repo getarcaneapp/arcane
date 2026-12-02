@@ -3,18 +3,18 @@
 	import { onMount, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
-	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { AlertIcon, UsersIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { swarmEnvironmentsQuery } from '#lib/query/swarm.js';
 	import { swarmNodeListQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { createRefreshActionButtons } from '#lib/utils/resource-actions.js';
-	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmNodesTable from './components/nodes-table.svelte';
@@ -22,17 +22,10 @@
 	let { data } = $props();
 
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>(untrack(() => data.requestOptions));
-	const swarmQuery = createQuery(() => swarmEnvironmentsQueryOptions('swarm-nodes:list'));
+	const swarmQuery = createQuery(() => swarmEnvironmentsQuery('swarm-nodes:list'));
 	const swarm = $derived(swarmQuery.data ?? data.swarm);
 
-	const nodesQuery = createQuery(() => {
-		const scope = swarm.scope;
-		return {
-			...swarmNodeListQuery(swarm, pageState.requestOptions),
-			placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
-			select: (value) => ({ envId: scope, value })
-		};
-	});
+	const nodesQuery = createQuery(() => scopedQueryOptions(swarm.scope, swarmNodeListQuery(swarm, pageState.requestOptions)));
 	const nodes = $derived(nodesQuery.data?.value ?? data.nodes);
 	const isRefreshing = $derived(nodesQuery.isFetching && !nodesQuery.isPending);
 
@@ -91,7 +84,7 @@
 	]);
 </script>
 
-<ResourcePageLayout title={m.nodes()} subtitle={m.swarm_nodes_subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.nodes()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		<div class="space-y-4">
 			{#if uncoveredNodeCount > 0}

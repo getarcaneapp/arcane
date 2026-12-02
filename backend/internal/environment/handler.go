@@ -21,7 +21,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
@@ -721,7 +721,9 @@ func (h *EnvironmentHandler) DeleteEnrollmentToken(ctx context.Context, input *D
 
 func (h *EnvironmentHandler) GetEnvironmentVersion(ctx context.Context, input *GetEnvironmentVersionInput) (*handlerutil.Out[types.VersionInfo], error) {
 	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
-		body, err := h.environmentService.AggregateVersions(ctx)
+		body, err := httpx.CollectEnvironmentData(ctx, nil, func([]types.EnvironmentData[types.VersionInfo]) types.VersionInfo {
+			return types.VersionInfo{}
+		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("Failed to get environment versions: " + err.Error())
 		}

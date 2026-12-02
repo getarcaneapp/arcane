@@ -1,11 +1,14 @@
 package upgrade
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
+
+	kit "kit.getarcane.app"
 )
 
 // preserveWindowsVolumeBinds pins the volumes of a Windows container like
@@ -13,20 +16,29 @@ import (
 // breaks drive letters, so it misses name:C:\path binds and adds a second mount on
 // the same path, which Windows refuses. Volumes are kept as -v binds here, which
 // Docker also matches against VOLUME paths declared by the image.
-func preserveWindowsVolumeBinds(binds []string, mounts []mount.Mount, mountPoints []container.MountPoint) ([]string, []mount.Mount) {
+func preserveWindowsVolumeBinds(binds []string, mounts []mobyMount.Mount, mountPoints []mobyContainer.MountPoint) ([]string, []mobyMount.Mount, error) {
 	binds = slices.Clone(binds)
 	mounts = slices.Clone(mounts)
 
+	cleanDest := func(p string) string {
+		return strings.TrimRight(strings.ReplaceAll(p, "/", `\`), `\`)
+	}
+
 	for _, mp := range mountPoints {
-		volumeName := strings.TrimSpace(mp.Name)
-		if mp.Type != mount.TypeVolume || volumeName == "" {
+		if mp.Type != mobyMount.TypeVolume {
 			continue
 		}
-		if i := slices.IndexFunc(mounts, func(m mount.Mount) bool {
-			return strings.EqualFold(strings.TrimRight(m.Target, `\/`), strings.TrimRight(mp.Destination, `\/`))
+		volumeName := strings.TrimSpace(mp.Name)
+		if volumeName == "" {
+			return nil, nil, fmt.Errorf("volume mounted at %s has no volume name", mp.Destination)
+		}
+		dest := cleanDest(mp.Destination)
+
+		if i := slices.IndexFunc(mounts, func(m mobyMount.Mount) bool {
+			return strings.EqualFold(cleanDest(m.Target), dest)
 		}); i >= 0 {
-			if mounts[i].Type == mount.TypeVolume {
-				mounts[i] = mount.Mount{
+			if mounts[i].Type == mobyMount.TypeVolume {
+				mounts[i] = mobyMount.Mount{ //exhaustruct:enforce
 					Type:           mounts[i].Type,
 					Source:         volumeName,
 					Target:         mounts[i].Target,
@@ -41,28 +53,38 @@ func preserveWindowsVolumeBinds(binds []string, mounts []mount.Mount, mountPoint
 			}
 			continue
 		}
-		if i := slices.IndexFunc(binds, func(bind string) bool {
+
+		matchedBind := false
+		for i, bind := range binds {
 			parts := splitWindowsBind(bind)
-			return strings.EqualFold(strings.TrimRight(parts[min(1, len(parts)-1)], `\/`), strings.TrimRight(mp.Destination, `\/`))
-		}); i >= 0 {
-			// An anonymous volume bind holds only the destination.
-			if len(splitWindowsBind(binds[i])) == 1 {
-				binds[i] = volumeName + ":" + binds[i]
+			if !strings.EqualFold(cleanDest(parts[min(1, len(parts)-1)]), dest) {
+				continue
 			}
+			// An anonymous volume bind holds only the destination.
+			if len(parts) == 1 {
+				binds[i] = volumeName + ":" + bind
+			}
+			matchedBind = true
+			break
+		}
+		if matchedBind {
 			continue
 		}
+
 		// Image-declared volume without a bind: name it explicitly.
-		binds = append(binds, volumeName+":"+mp.Destination)
+		binds = append(binds, volumeName+":"+mp.Destination+kit.Ternary(mp.RW, "", ":ro"))
 	}
-	return binds, mounts
+	return binds, mounts, nil
 }
 
-// splitWindowsBind splits source:destination[:mode], keeping drive letters (C:\...) whole.
+// splitWindowsBind splits source:destination[:mode], keeping drive letters (C:\... or C:/...) whole.
 func splitWindowsBind(bind string) []string {
 	raw := strings.Split(bind, ":")
 	parts := make([]string, 0, len(raw))
 	for i := 0; i < len(raw); i++ {
-		if len(raw[i]) == 1 && i+1 < len(raw) && strings.HasPrefix(raw[i+1], `\`) {
+		if len(raw[i]) == 1 && i+1 < len(raw) &&
+			((raw[i][0] >= 'a' && raw[i][0] <= 'z') || (raw[i][0] >= 'A' && raw[i][0] <= 'Z')) &&
+			(strings.HasPrefix(raw[i+1], `\`) || strings.HasPrefix(raw[i+1], "/")) {
 			parts = append(parts, raw[i]+":"+raw[i+1])
 			i++
 			continue

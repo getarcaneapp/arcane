@@ -19,8 +19,9 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
+	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/normalization"
 
@@ -30,6 +31,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
+	usergroup "getarcane.dev/arcane/v3/internal/group"
+	"getarcane.dev/arcane/v3/internal/ldap"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -53,11 +56,13 @@ type (
 	}
 
 	AuthService struct {
+		db                *database.DB
 		userService       *user.UserService
 		settingsService   *settings.SettingsService
 		eventService      *event.EventService
 		sessionService    *session.SessionService
 		roleService       *role.RoleService
+		ldapService       *ldap.LdapService
 		environmentLister *environment.Lister
 		versionService    *version.VersionService
 		signingKey        *mldsa.PrivateKey
@@ -73,11 +78,13 @@ type (
 	AuthServiceParams struct {
 		fx.In
 
+		DB                *database.DB
 		UserService       *user.UserService
 		SettingsService   *settings.SettingsService
 		EventService      *event.EventService
 		SessionService    *session.SessionService
 		RoleService       *role.RoleService
+		LdapService       *ldap.LdapService
 		EnvironmentLister *environment.Lister
 		TokenCache        *TokenCache
 		VersionService    *version.VersionService
@@ -101,6 +108,7 @@ var (
 	ErrLocalAuthDisabled  = errors.New("local authentication is disabled")
 	ErrOidcAuthDisabled   = errors.New("OIDC authentication is disabled")
 	ErrMFARequired        = errors.New("multi-factor authentication is required")
+	ErrUserDisabled       = common.Classify(common.ErrForbidden, errors.New("user account is disabled"))
 
 	ErrPasswordChangeRequired = common.Classify(common.ErrForbidden, errors.New("password change required"))
 
@@ -130,11 +138,13 @@ func (s *AuthService) dummyPasswordHash(ctx context.Context) (string, error) {
 
 func NewAuthService(p AuthServiceParams) *AuthService {
 	return &AuthService{
+		db:                p.DB,
 		userService:       p.UserService,
 		settingsService:   p.SettingsService,
 		eventService:      p.EventService,
 		sessionService:    p.SessionService,
 		roleService:       p.RoleService,
+		ldapService:       p.LdapService,
 		environmentLister: p.EnvironmentLister,
 		versionService:    p.VersionService,
 		refreshExpiry:     p.Config.JWTRefreshExpiry,
@@ -198,47 +208,12 @@ func (s *AuthService) GetOidcConfigurationStatus(_ context.Context) (*types.Oidc
 	}, nil
 }
 
-func (s *AuthService) GetSessionTimeout(ctx context.Context) (int, error) {
-	localSettings, err := s.settingsService.GetSettings(ctx)
-	if err != nil {
-		return 60, err
-	}
-
-	minutes := localSettings.AuthSessionTimeout.AsInt()
-	if minutes <= 0 {
-		minutes = 60
-	}
-
-	if minutes < 15 {
-		minutes = 15
-	} else if minutes > 525600 {
-		minutes = 525600
-	}
-
-	return minutes, nil
-}
-
-func (s *AuthService) IsLocalAuthEnabled(ctx context.Context) (bool, error) {
-	localSettings, err := s.settingsService.GetSettings(ctx)
-	if err != nil {
-		return true, err
-	}
-	return localSettings.AuthLocalEnabled.IsTrue(), nil
-}
-
-func (s *AuthService) IsOidcEnabled(ctx context.Context) (bool, error) {
-	localSettings, err := s.settingsService.GetSettings(ctx)
-	if err != nil {
-		return false, err
-	}
-	return localSettings.OidcEnabled.IsTrue(), nil
+func (s *AuthService) IsOidcEnabled() bool {
+	return s.settingsService.GetSettingsConfig().OidcEnabled.IsTrue()
 }
 
 func (s *AuthService) GetOidcConfig(ctx context.Context) (*settings.OidcConfig, error) {
-	appSettings, err := s.settingsService.GetSettings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get settings: %w", err)
-	}
+	appSettings := s.settingsService.GetSettingsConfig()
 	if !appSettings.OidcEnabled.IsTrue() || (appSettings.OidcClientId.Value == "" && appSettings.OidcIssuerUrl.Value == "") {
 		return nil, ErrOidcAuthDisabled
 	}
@@ -259,11 +234,10 @@ func (s *AuthService) GetOidcConfig(ctx context.Context) (*settings.OidcConfig, 
 }
 
 func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, password string) (*user.User, error) {
-	localEnabled, err := s.IsLocalAuthEnabled(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !localEnabled {
+	localSettings := s.settingsService.GetSettingsConfig()
+	localEnabled := localSettings.AuthLocalEnabled.IsTrue()
+	ldapEnabled := localSettings.LdapEnabled.IsTrue()
+	if !localEnabled && !ldapEnabled {
 		return nil, ErrLocalAuthDisabled
 	}
 
@@ -286,24 +260,25 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 			localUser = emailUser
 		}
 	}
-	if localUser == nil {
-		dummyHash, dummyErr := s.dummyPasswordHash(ctx)
-		if dummyErr != nil {
-			return nil, dummyErr
+
+	ldapID := kit.Ternary(ldapEnabled, kit.FromPtr(localUser).LdapID, nil)
+	localHash := kit.Ternary(localEnabled && ldapID == nil, kit.FromPtr(localUser).PasswordHash, "")
+	dummyHash, err := s.dummyPasswordHash(ctx)
+	if err != nil {
+		return nil, err
+	}
+	passwordErr := s.userService.ValidatePassword(ctx, cmp.Or(localHash, dummyHash), password)
+	if ldapID != nil {
+		passwordErr = s.ldapService.Authenticate(ctx, *ldapID, password)
+		if passwordErr != nil && !errors.Is(passwordErr, ldap.ErrInvalidCredentials) {
+			slog.ErrorContext(ctx, "LDAP login failed", "username", localUser.Username, "error", passwordErr)
 		}
-		_ = s.userService.ValidatePassword(ctx, dummyHash, password)
+	}
+	if passwordErr != nil || (ldapID == nil && localHash == "") {
 		return nil, ErrInvalidCredentials
 	}
-	passwordHash := localUser.PasswordHash
-	if passwordHash == "" {
-		dummyHash, dummyErr := s.dummyPasswordHash(ctx)
-		if dummyErr != nil {
-			return nil, dummyErr
-		}
-		passwordHash = dummyHash
-	}
-	if validatePasswordErr := s.userService.ValidatePassword(ctx, passwordHash, password); validatePasswordErr != nil {
-		return nil, ErrInvalidCredentials
+	if localUser.Disabled {
+		return nil, ErrUserDisabled
 	}
 
 	userID := localUser.ID
@@ -330,21 +305,23 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *user.User, m
 	if localUser == nil {
 		return nil, common.ErrUserNotFound
 	}
-	if strings.TrimSpace(source) == "" {
-		source = session.UserSessionSourceLocal
+	if localUser.Disabled {
+		return nil, ErrUserDisabled
 	}
+	source = cmp.Or(strings.TrimSpace(source), session.UserSessionSourceLocal)
 	mfaMethod = strings.TrimSpace(mfaMethod)
 	if localUser.PasskeyMFAEnabled && source != session.UserSessionSourcePasskey && mfaMethod != session.PasskeyMFAMethod && mfaMethod != session.RecoveryCodeMFAMethod {
 		return nil, ErrMFARequired
 	}
-	meta.Source = source
-	meta.MFAMethod = mfaMethod
-	if meta.MFAMethod != "" && meta.MFAVerifiedAt == nil {
-		now := time.Now()
-		meta.MFAVerifiedAt = &now
+	sessionMeta := types.SessionMeta{
+		UserAgent:     meta.UserAgent,
+		IPAddress:     meta.IPAddress,
+		Source:        source,
+		MFAMethod:     mfaMethod,
+		MFAVerifiedAt: cmp.Or(meta.MFAVerifiedAt, kit.Ternary(mfaMethod != "", new(time.Now()), nil)),
 	}
 
-	localSession, refreshJTI, err := s.sessionService.CreateSession(ctx, localUser.ID, time.Now().Add(s.refreshExpiry), meta)
+	localSession, refreshJTI, err := s.sessionService.CreateSession(ctx, localUser.ID, time.Now().Add(s.refreshExpiry), sessionMeta)
 	if err != nil {
 		return nil, err
 	}
@@ -357,8 +334,8 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *user.User, m
 	if len(eventMetadata) > 0 {
 		maps.Copy(metadata, eventMetadata[0])
 	}
-	if meta.MFAMethod != "" {
-		metadata["mfa"] = meta.MFAMethod
+	if mfaMethod != "" {
+		metadata["mfa"] = mfaMethod
 	}
 	logUserID := localUser.ID
 	logUsername := localUser.Username
@@ -378,24 +355,6 @@ func (s *AuthService) Login(ctx context.Context, username, password string, meta
 		return nil, nil, ErrMFARequired
 	}
 	tokenPair, err := s.CompleteLogin(ctx, localUser, meta, session.UserSessionSourceLocal, "")
-	if err != nil {
-		return nil, nil, err
-	}
-	return localUser, tokenPair, nil
-}
-
-func (s *AuthService) OidcLogin(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse, meta types.SessionMeta) (*user.User, *TokenPair, error) {
-	localUser, isNewUser, err := s.PrepareOidcLogin(ctx, userInfo, tokenResp)
-	if err != nil {
-		return nil, nil, err
-	}
-	if localUser.PasskeyMFAEnabled {
-		return nil, nil, ErrMFARequired
-	}
-	tokenPair, err := s.CompleteLogin(ctx, localUser, meta, session.UserSessionSourceOidc, "", database.JSON{
-		"newUser": isNewUser,
-		"subject": userInfo.Subject,
-	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -432,34 +391,32 @@ func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.O
 		return updated, false, updateErr
 	}
 
-	if userInfo.Email != "" {
-		if localSettings, settingsErr := s.settingsService.GetSettings(ctx); settingsErr == nil && localSettings.OidcMergeAccounts.IsTrue() {
-			existingUser, emailErr := s.userService.GetUserByEmail(ctx, userInfo.Email)
-			switch {
-			case emailErr != nil && !errors.Is(emailErr, common.ErrUserNotFound):
-				return nil, false, emailErr
-			case existingUser == nil:
-			case !userInfo.EmailVerified:
-				// Only a provider-verified email may claim an existing account.
-				return nil, false, common.Classify(common.ErrForbidden, errors.New("email not verified by OIDC provider; cannot merge accounts"))
-			default:
-				slog.InfoContext(ctx, "Merging OIDC account with existing user", "email", userInfo.Email, "subject", userInfo.Subject)
-				// Perform the merge atomically to avoid races when multiple OIDC subjects share the same email
-				merged, mergeErr := s.userService.AttachOidcSubjectTransactional(ctx, existingUser.ID, userInfo.Subject, func(u *user.User) {
-					if userInfo.Name != "" && u.DisplayName == nil {
-						u.DisplayName = new(userInfo.Name)
-					}
-					s.persistOidcTokens(u, tokenResp)
-					u.LastLogin = new(time.Now())
-				})
-				if mergeErr != nil {
-					return nil, false, mergeErr
+	if userInfo.Email != "" && s.settingsService.GetSettingsConfig().OidcMergeAccounts.IsTrue() {
+		existingUser, emailErr := s.userService.GetUserByEmail(ctx, userInfo.Email)
+		switch {
+		case emailErr != nil && !errors.Is(emailErr, common.ErrUserNotFound):
+			return nil, false, emailErr
+		case existingUser == nil:
+		case !userInfo.EmailVerified:
+			// Only a provider-verified email may claim an existing account.
+			return nil, false, common.Classify(common.ErrForbidden, errors.New("email not verified by OIDC provider; cannot merge accounts"))
+		default:
+			slog.InfoContext(ctx, "Merging OIDC account with existing user", "email", userInfo.Email, "subject", userInfo.Subject)
+			// Perform the merge atomically to avoid races when multiple OIDC subjects share the same email
+			merged, mergeErr := s.userService.AttachOidcSubjectTransactional(ctx, existingUser.ID, userInfo.Subject, func(u *user.User) {
+				if userInfo.Name != "" && u.DisplayName == nil {
+					u.DisplayName = new(userInfo.Name)
 				}
-				if syncErr := s.syncOidcRoleAssignments(ctx, merged, userInfo, tokenResp); syncErr != nil {
-					return nil, false, fmt.Errorf("failed to sync OIDC role assignments on user merge: %w", syncErr)
-				}
-				return merged, false, nil
+				s.persistOidcTokens(u, tokenResp)
+				u.LastLogin = new(time.Now())
+			})
+			if mergeErr != nil {
+				return nil, false, mergeErr
 			}
+			if syncErr := s.syncOidcRoleAssignments(ctx, merged, userInfo, tokenResp); syncErr != nil {
+				return nil, false, fmt.Errorf("failed to sync OIDC role assignments on user merge: %w", syncErr)
+			}
+			return merged, false, nil
 		}
 	}
 
@@ -525,15 +482,8 @@ func (s *AuthService) createOidcUser(ctx context.Context, userInfo types.OidcUse
 }
 
 func (s *AuthService) resolveOidcUsername(ctx context.Context, userInfo types.OidcUserInfo) (string, error) {
-	var username string
-	if userInfo.PreferredUsername == "" {
-		username = generateUsernameFromEmail(userInfo.Email, userInfo.Subject)
-	} else {
-		username = userInfo.PreferredUsername
-	}
-
 	// CreateUser trims usernames; check availability using the same value.
-	username = strings.TrimSpace(username)
+	username := strings.TrimSpace(cmp.Or(userInfo.PreferredUsername, generateUsernameFromEmail(userInfo.Email, userInfo.Subject)))
 
 	if _, lookupErr := s.userService.GetUserByUsername(ctx, username); errors.Is(lookupErr, common.ErrUserNotFound) {
 		return username, nil
@@ -589,44 +539,37 @@ func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *us
 		return fmt.Errorf("list oidc mappings: %w", err)
 	}
 
-	groupSet := make(map[string]struct{}, len(groups))
-	for _, g := range groups {
-		groupSet[g] = struct{}{}
-	}
-
-	var desired []role.UserRoleAssignment
-	seen := make(map[string]struct{})
-	for _, m := range mappings {
-		if _, ok := groupSet[m.ClaimValue]; !ok {
-			continue
+	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, localUser.ID, role.RoleAssignmentSourceOidc, role.MappedAssignments(mappings, groups)); assignErr != nil {
+			return assignErr
 		}
-		key := m.RoleID + "|"
-		if m.EnvironmentID != nil {
-			key += *m.EnvironmentID
+		claimGroups, loadErr := usergroup.LoadClaimGroupsInDB(ctx, tx)
+		if loadErr != nil {
+			return loadErr
 		}
-		if _, dup := seen[key]; dup {
-			continue
+		if groupErr := usergroup.SyncUserMembershipsInDB(ctx, tx, usergroup.MembershipSync{
+			ClaimGroups: claimGroups,
+			UserID:      localUser.ID,
+			Source:      usergroup.SourceOidc,
+			Claims:      groups,
+		}); groupErr != nil {
+			return groupErr
 		}
-		seen[key] = struct{}{}
-		desired = append(desired, role.UserRoleAssignment{
-			RoleID:        m.RoleID,
-			EnvironmentID: m.EnvironmentID,
-		})
-	}
-
-	err = s.roleService.ReplaceUserAssignments(ctx, localUser.ID, role.RoleAssignmentSourceOidc, desired)
+		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+	})
 	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
 		slog.WarnContext(ctx, "OIDC role sync would remove the last global admin; keeping existing assignments", "userId", localUser.ID)
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	s.roleService.InvalidateUser(localUser.ID)
+	return nil
 }
 
-func (s *AuthService) extractOidcGroups(ctx context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) []string {
-	claim := "groups"
-	if localSettings, err := s.settingsService.GetSettings(ctx); err == nil {
-		claim = cmp.Or(strings.TrimSpace(localSettings.OidcGroupsClaim.Value), "groups")
-	}
+func (s *AuthService) extractOidcGroups(_ context.Context, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) []string {
+	claim := cmp.Or(strings.TrimSpace(s.settingsService.GetSettingsConfig().OidcGroupsClaim.Value), "groups")
 
 	if v, ok := oidc.GetByPath(userInfo.Extra, claim).Get(); ok {
 		if groups := oidc.GetStringSliceClaim(map[string]any{"groups": v}, "groups"); len(groups) > 0 {
@@ -737,6 +680,9 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, met
 	if err != nil {
 		return nil, err
 	}
+	if localUser.Disabled {
+		return nil, common.ErrInvalidToken
+	}
 
 	rotatedSession, refreshJTI, err := s.sessionService.RotateRefreshToken(ctx, claims.SessionID, claims.ID, meta)
 	if err != nil {
@@ -800,6 +746,9 @@ func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, c
 	if err != nil {
 		return nil, "", kit.Ternary[error](errors.Is(err, common.ErrUserNotFound), common.ErrInvalidToken, err)
 	}
+	if dbUser.Disabled {
+		return nil, "", common.ErrInvalidToken
+	}
 
 	userSession, err := s.sessionService.GetSessionByID(ctx, claims.SessionID)
 	if err != nil {
@@ -820,6 +769,22 @@ func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, c
 	})
 
 	return dbUser, userSession.ID, nil
+}
+
+// CheckSessionActive fails once the session is revoked or expired, or its user is disabled or deleted.
+func (s *AuthService) CheckSessionActive(ctx context.Context, userID, sessionID string) error {
+	localUser, err := s.userService.GetUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if localUser.Disabled {
+		return ErrUserDisabled
+	}
+	userSession, err := s.sessionService.GetSessionByID(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	return session.ValidateActive(userSession)
 }
 
 func (s *AuthService) RequirePasswordChanged(localUser *user.User, operationID string) error {
@@ -882,8 +847,48 @@ func (s *AuthService) LogoutAllOtherSessions(ctx context.Context, userID, curren
 	return nil
 }
 
+func signSessionJWT(jwtID, subject, userID, sessionID string, issuedAt, expiresAt time.Time, extra map[string]any, signOption jwt.SignOption) (string, error) {
+	builder := jwt.NewBuilder().
+		JwtID(jwtID).
+		Subject(subject).
+		IssuedAt(issuedAt).
+		Expiration(expiresAt).
+		Claim(claimSessionID, sessionID).
+		Claim(claimUserID, userID)
+	for key, val := range extra {
+		builder.Claim(key, val)
+	}
+	if config.Version != "" {
+		builder.Claim(claimAppVersion, config.Version)
+	}
+	token, err := builder.Build()
+	if err != nil {
+		return "", err
+	}
+	signed, err := jwt.Sign(token, signOption)
+	if err != nil {
+		return "", err
+	}
+	return string(signed), nil
+}
+
+func userIdentityClaims(localUser *user.User) map[string]any {
+	claims := map[string]any{}
+	if localUser.Username != "" {
+		claims[claimUsername] = localUser.Username
+	}
+	if email := kit.FromPtr(localUser.Email); email != "" {
+		claims[claimEmail] = email
+	}
+	if displayName := kit.FromPtr(localUser.DisplayName); displayName != "" {
+		claims[claimDisplayName] = displayName
+	}
+	return claims
+}
+
 func (s *AuthService) buildTokenPair(ctx context.Context, localUser *user.User, localSession *session.UserSession, refreshJTI string) (*TokenPair, error) {
-	sessionTimeout, _ := s.GetSessionTimeout(ctx)
+	minutes := s.settingsService.GetSettingsConfig().AuthSessionTimeout.AsInt()
+	sessionTimeout := kit.Ternary(minutes <= 0, 60, min(max(minutes, 15), 525600))
 	now := time.Now()
 	accessTokenExpiry := now.Add(time.Duration(sessionTimeout) * time.Minute)
 
@@ -891,50 +896,13 @@ func (s *AuthService) buildTokenPair(ctx context.Context, localUser *user.User, 
 	if err != nil {
 		return nil, err
 	}
+	mldsaOpt := jwt.WithKey(jwa.MLDSA87(), signingKey)
 
-	accessBuilder := jwt.NewBuilder().
-		JwtID(localUser.ID).
-		Subject(accessTokenSubject).
-		IssuedAt(now).
-		Expiration(accessTokenExpiry).
-		Claim(claimSessionID, localSession.ID).
-		Claim(claimUserID, localUser.ID)
-	if localUser.Username != "" {
-		accessBuilder.Claim(claimUsername, localUser.Username)
-	}
-	if kit.FromPtr(localUser.Email) != "" {
-		accessBuilder.Claim(claimEmail, *localUser.Email)
-	}
-	if kit.FromPtr(localUser.DisplayName) != "" {
-		accessBuilder.Claim(claimDisplayName, *localUser.DisplayName)
-	}
-	if config.Version != "" {
-		accessBuilder.Claim(claimAppVersion, config.Version)
-	}
-	accessToken, err := accessBuilder.Build()
+	accessToken, err := signSessionJWT(localUser.ID, accessTokenSubject, localUser.ID, localSession.ID, now, accessTokenExpiry, userIdentityClaims(localUser), mldsaOpt)
 	if err != nil {
 		return nil, err
 	}
-	accessTokenBytes, err := jwt.Sign(accessToken, jwt.WithKey(jwa.MLDSA87(), signingKey))
-	if err != nil {
-		return nil, err
-	}
-
-	refreshBuilder := jwt.NewBuilder().
-		JwtID(refreshJTI).
-		Subject(refreshTokenSubject).
-		IssuedAt(now).
-		Expiration(localSession.ExpiresAt).
-		Claim(claimUserID, localUser.ID).
-		Claim(claimSessionID, localSession.ID)
-	if config.Version != "" {
-		refreshBuilder.Claim(claimAppVersion, config.Version)
-	}
-	refreshToken, err := refreshBuilder.Build()
-	if err != nil {
-		return nil, err
-	}
-	refreshTokenBytes, err := jwt.Sign(refreshToken, jwt.WithKey(jwa.MLDSA87(), signingKey))
+	refreshToken, err := signSessionJWT(refreshJTI, refreshTokenSubject, localUser.ID, localSession.ID, now, localSession.ExpiresAt, nil, mldsaOpt)
 	if err != nil {
 		return nil, err
 	}
@@ -943,49 +911,22 @@ func (s *AuthService) buildTokenPair(ctx context.Context, localUser *user.User, 
 	if err != nil {
 		return nil, err
 	}
-	browserBuilder := jwt.NewBuilder().
-		JwtID(uuid.New().String()).
-		Subject(browserTokenSubject).
-		IssuedAt(now).
-		Expiration(accessTokenExpiry).
-		Claim(claimSessionID, localSession.ID).
-		Claim(claimUserID, localUser.ID)
-	if config.Version != "" {
-		browserBuilder.Claim(claimAppVersion, config.Version)
-	}
-	browserToken, err := browserBuilder.Build()
-	if err != nil {
-		return nil, err
-	}
-	browserTokenBytes, err := jwt.Sign(browserToken, jwt.WithKey(jwa.HS512(), browserSigningKey))
-	if err != nil {
-		return nil, err
-	}
+	hs512Opt := jwt.WithKey(jwa.HS512(), browserSigningKey)
 
-	browserRefreshBuilder := jwt.NewBuilder().
-		JwtID(refreshJTI).
-		Subject(browserRefreshSubject).
-		IssuedAt(now).
-		Expiration(localSession.ExpiresAt).
-		Claim(claimUserID, localUser.ID).
-		Claim(claimSessionID, localSession.ID)
-	if config.Version != "" {
-		browserRefreshBuilder.Claim(claimAppVersion, config.Version)
-	}
-	browserRefresh, err := browserRefreshBuilder.Build()
+	browserToken, err := signSessionJWT(uuid.New().String(), browserTokenSubject, localUser.ID, localSession.ID, now, accessTokenExpiry, nil, hs512Opt)
 	if err != nil {
 		return nil, err
 	}
-	browserRefreshBytes, err := jwt.Sign(browserRefresh, jwt.WithKey(jwa.HS512(), browserSigningKey))
+	browserRefresh, err := signSessionJWT(refreshJTI, browserRefreshSubject, localUser.ID, localSession.ID, now, localSession.ExpiresAt, nil, hs512Opt)
 	if err != nil {
 		return nil, err
 	}
 
 	return &TokenPair{
-		AccessToken:      string(accessTokenBytes),
-		BrowserToken:     string(browserTokenBytes),
-		RefreshToken:     string(refreshTokenBytes),
-		BrowserRefresh:   string(browserRefreshBytes),
+		AccessToken:      accessToken,
+		BrowserToken:     browserToken,
+		RefreshToken:     refreshToken,
+		BrowserRefresh:   browserRefresh,
 		ExpiresAt:        accessTokenExpiry,
 		RefreshExpiresAt: localSession.ExpiresAt,
 	}, nil
@@ -1009,38 +950,17 @@ func (s *AuthService) IssueFederatedToken(ctx context.Context, localUser *user.U
 	if err != nil {
 		return nil, err
 	}
-	builder := jwt.NewBuilder().
-		JwtID(localUser.ID).
-		Subject(accessTokenSubject).
-		IssuedAt(now).
-		Expiration(accessTokenExpiry).
-		Claim(claimSessionID, federatedSession.ID).
-		Claim(claimUserID, localUser.ID).
-		Claim(claimTokenType, session.UserSessionSourceFederated).
-		Claim(claimFederatedCredentialID, credentialID)
-	if localUser.Username != "" {
-		builder.Claim(claimUsername, localUser.Username)
-	}
-	if kit.FromPtr(localUser.Email) != "" {
-		builder.Claim(claimEmail, *localUser.Email)
-	}
-	if kit.FromPtr(localUser.DisplayName) != "" {
-		builder.Claim(claimDisplayName, *localUser.DisplayName)
-	}
-	if config.Version != "" {
-		builder.Claim(claimAppVersion, config.Version)
-	}
-	accessToken, err := builder.Build()
-	if err != nil {
-		return nil, err
-	}
-	accessTokenBytes, err := jwt.Sign(accessToken, jwt.WithKey(jwa.MLDSA87(), signingKey))
+	claims := userIdentityClaims(localUser)
+	claims[claimTokenType] = session.UserSessionSourceFederated
+	claims[claimFederatedCredentialID] = credentialID
+
+	accessToken, err := signSessionJWT(localUser.ID, accessTokenSubject, localUser.ID, federatedSession.ID, now, accessTokenExpiry, claims, jwt.WithKey(jwa.MLDSA87(), signingKey))
 	if err != nil {
 		return nil, err
 	}
 
 	return &TokenPair{
-		AccessToken: string(accessTokenBytes),
+		AccessToken: accessToken,
 		ExpiresAt:   accessTokenExpiry,
 	}, nil
 }

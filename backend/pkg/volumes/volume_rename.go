@@ -12,9 +12,10 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/client"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 
@@ -24,7 +25,8 @@ import (
 
 type (
 	dockerProjectVolumeRenameMigration struct {
-		dockerClient   *client.Client
+		dockerClient   *mobyClient.Client
+		usageCache     *docker.VolumeUsageCache
 		oldComposeName string
 		newComposeName string
 		toolsImage     string
@@ -38,11 +40,20 @@ type (
 	}
 
 	MigrationConfig struct {
-		DockerClient *client.Client
+		DockerClient *mobyClient.Client
+		UsageCache   *docker.VolumeUsageCache
 		OldProject   string
 		NewProject   string
 		ToolsImage   string
 		Entries      []types.VolumeRenameEntry
+	}
+
+	PlanRenameConfig struct {
+		DockerClient *mobyClient.Client
+		UsageCache   *docker.VolumeUsageCache
+		OldName      string
+		NewName      string
+		ToolsImage   string
 	}
 )
 
@@ -58,6 +69,7 @@ func NewMigration(cfg MigrationConfig) types.VolumeMigration {
 	}
 	return &dockerProjectVolumeRenameMigration{
 		dockerClient:   cfg.DockerClient,
+		usageCache:     cfg.UsageCache,
 		entries:        cfg.Entries,
 		oldComposeName: cfg.OldProject,
 		newComposeName: cfg.NewProject,
@@ -65,9 +77,9 @@ func NewMigration(cfg MigrationConfig) types.VolumeMigration {
 	}
 }
 
-func PlanRename(ctx context.Context, dockerClient *client.Client, oldName, newName, toolsImage string) (types.VolumeMigration, error) {
-	oldName = strings.TrimSpace(oldName)
-	newName = strings.TrimSpace(newName)
+func PlanRename(ctx context.Context, cfg PlanRenameConfig) (types.VolumeMigration, error) {
+	oldName := strings.TrimSpace(cfg.OldName)
+	newName := strings.TrimSpace(cfg.NewName)
 	if oldName == "" || newName == "" {
 		return nil, errors.New("source and target volume names are required")
 	}
@@ -75,14 +87,14 @@ func PlanRename(ctx context.Context, dockerClient *client.Client, oldName, newNa
 		return nil, errors.New("source and target volume names must differ")
 	}
 
-	oldVolume, err := dockerClient.VolumeInspect(ctx, oldName, client.VolumeInspectOptions{})
+	oldVolume, err := cfg.DockerClient.VolumeInspect(ctx, oldName, mobyClient.VolumeInspectOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("inspect source volume %s: %w", oldName, err)
 	}
-	if ensureRenameSourceDetachedErr := EnsureRenameSourceDetached(ctx, dockerClient, oldName); ensureRenameSourceDetachedErr != nil {
+	if ensureRenameSourceDetachedErr := EnsureRenameSourceDetached(ctx, cfg.DockerClient, oldName); ensureRenameSourceDetachedErr != nil {
 		return nil, ensureRenameSourceDetachedErr
 	}
-	if ensureRenameTargetAbsentErr := EnsureRenameTargetAbsent(ctx, dockerClient, newName); ensureRenameTargetAbsentErr != nil {
+	if ensureRenameTargetAbsentErr := EnsureRenameTargetAbsent(ctx, cfg.DockerClient, newName); ensureRenameTargetAbsentErr != nil {
 		return nil, ensureRenameTargetAbsentErr
 	}
 
@@ -90,7 +102,7 @@ func PlanRename(ctx context.Context, dockerClient *client.Client, oldName, newNa
 		OldName:   oldName,
 		NewName:   newName,
 		OldVolume: oldVolume.Volume,
-		CreateOptions: client.VolumeCreateOptions{
+		CreateOptions: mobyClient.VolumeCreateOptions{
 			Name:       newName,
 			Driver:     oldVolume.Volume.Driver,
 			DriverOpts: cloneStringMap(oldVolume.Volume.Options),
@@ -99,9 +111,10 @@ func PlanRename(ctx context.Context, dockerClient *client.Client, oldName, newNa
 	}
 
 	return NewMigration(MigrationConfig{
-		DockerClient: dockerClient,
+		DockerClient: cfg.DockerClient,
+		UsageCache:   cfg.UsageCache,
 		Entries:      []types.VolumeRenameEntry{entry},
-		ToolsImage:   toolsImage,
+		ToolsImage:   cfg.ToolsImage,
 	}), nil
 }
 
@@ -118,8 +131,8 @@ func (m *dockerProjectVolumeRenameMigration) Apply(ctx context.Context) error {
 	}
 
 	for _, entry := range m.entries {
-		if createProjectRenamedVolumeErr := createProjectRenamedVolume(ctx, dockerClient, entry); createProjectRenamedVolumeErr != nil {
-			return errors.Join(createProjectRenamedVolumeErr, m.rollbackCreatedTargetsPreserving(ctx, dockerClient, nil))
+		if _, volumeCreateErr := dockerClient.VolumeCreate(ctx, entry.CreateOptions); volumeCreateErr != nil {
+			return errors.Join(fmt.Errorf("create target volume %s: %w", entry.NewName, volumeCreateErr), m.rollbackCreatedTargetsPreserving(ctx, dockerClient, nil))
 		}
 		m.createdNew = append(m.createdNew, entry)
 
@@ -128,7 +141,9 @@ func (m *dockerProjectVolumeRenameMigration) Apply(ctx context.Context) error {
 		}
 	}
 
-	docker.InvalidateVolumeUsageCache(dockerClient)
+	if m.usageCache != nil {
+		m.usageCache.Invalidate(dockerClient)
+	}
 	slog.InfoContext(ctx, "copied project compose volumes for rename", "oldProject", m.oldComposeName, "newProject", m.newComposeName, "count", len(m.entries))
 	return nil
 }
@@ -145,13 +160,15 @@ func (m *dockerProjectVolumeRenameMigration) Commit(ctx context.Context) error {
 	}
 
 	for _, entry := range m.entries {
-		if err := removeProjectVolumeWithRetry(ctx, dockerClient, entry.OldName, client.VolumeRemoveOptions{Force: false}); err != nil {
+		if err := removeProjectVolumeWithRetry(ctx, dockerClient, entry.OldName, mobyClient.VolumeRemoveOptions{Force: false}); err != nil {
 			return NewSourceCleanupError(entry.OldName, err)
 		}
 		m.removedOld = append(m.removedOld, entry)
 	}
 
-	docker.InvalidateVolumeUsageCache(dockerClient)
+	if m.usageCache != nil {
+		m.usageCache.Invalidate(dockerClient)
+	}
 	slog.InfoContext(ctx, "renamed project compose volumes", "oldProject", m.oldComposeName, "newProject", m.newComposeName, "count", len(m.entries))
 	return nil
 }
@@ -229,13 +246,13 @@ func (m *dockerProjectVolumeRenameMigration) Rollback(ctx context.Context) error
 	}
 
 	rollbackErr = errors.Join(rollbackErr, m.rollbackCreatedTargetsPreserving(ctx, dockerClient, preservedTargets))
-	if rollbackErr == nil {
-		docker.InvalidateVolumeUsageCache(dockerClient)
+	if rollbackErr == nil && m.usageCache != nil {
+		m.usageCache.Invalidate(dockerClient)
 	}
 	return rollbackErr
 }
 
-func (m *dockerProjectVolumeRenameMigration) rollbackCreatedTargetsPreserving(ctx context.Context, dockerClient *client.Client, preservedTargets map[string]struct{}) error {
+func (m *dockerProjectVolumeRenameMigration) rollbackCreatedTargetsPreserving(ctx context.Context, dockerClient *mobyClient.Client, preservedTargets map[string]struct{}) error {
 	var rollbackErr error
 	remainingCreated := make([]types.VolumeRenameEntry, 0, len(preservedTargets))
 	for _, entry := range slices.Backward(m.createdNew) {
@@ -248,7 +265,7 @@ func (m *dockerProjectVolumeRenameMigration) rollbackCreatedTargetsPreserving(ct
 			remainingCreated = append(remainingCreated, entry)
 			continue
 		}
-		if err := removeProjectVolumeWithRetry(ctx, dockerClient, entry.NewName, client.VolumeRemoveOptions{Force: true}); err != nil {
+		if err := removeProjectVolumeWithRetry(ctx, dockerClient, entry.NewName, mobyClient.VolumeRemoveOptions{Force: true}); err != nil {
 			rollbackErr = errors.Join(rollbackErr, fmt.Errorf("remove target volume %s: %w", entry.NewName, err))
 			remainingCreated = append(remainingCreated, entry)
 		}
@@ -258,8 +275,8 @@ func (m *dockerProjectVolumeRenameMigration) rollbackCreatedTargetsPreserving(ct
 	return rollbackErr
 }
 
-func EnsureRenameTargetAbsent(ctx context.Context, dockerClient *client.Client, newName string) error {
-	_, err := dockerClient.VolumeInspect(ctx, newName, client.VolumeInspectOptions{})
+func EnsureRenameTargetAbsent(ctx context.Context, dockerClient *mobyClient.Client, newName string) error {
+	_, err := dockerClient.VolumeInspect(ctx, newName, mobyClient.VolumeInspectOptions{})
 	if err != nil {
 		if cerrdefs.IsNotFound(err) {
 			return nil
@@ -269,7 +286,7 @@ func EnsureRenameTargetAbsent(ctx context.Context, dockerClient *client.Client, 
 	return common.Classify(common.ErrConflict, &types.ProjectVolumeRenameConflictError{VolumeName: newName})
 }
 
-func EnsureRenameSourceDetached(ctx context.Context, dockerClient *client.Client, oldName string) error {
+func EnsureRenameSourceDetached(ctx context.Context, dockerClient *mobyClient.Client, oldName string) error {
 	containerIDs, err := docker.GetContainersUsingVolume(ctx, dockerClient, oldName)
 	if err != nil {
 		return fmt.Errorf("inspect containers using source volume %s: %w", oldName, err)
@@ -280,22 +297,17 @@ func EnsureRenameSourceDetached(ctx context.Context, dockerClient *client.Client
 	return nil
 }
 
-func createProjectRenamedVolume(ctx context.Context, dockerClient *client.Client, entry types.VolumeRenameEntry) error {
-	if _, err := dockerClient.VolumeCreate(ctx, entry.CreateOptions); err != nil {
-		return fmt.Errorf("create target volume %s: %w", entry.NewName, err)
-	}
-	return nil
-}
-
-func removeProjectVolumeHelperContainers(ctx context.Context, dockerClient *client.Client, volumeName string) error {
-	containers, err := dockerClient.ContainerList(ctx, client.ContainerListOptions{All: true})
+func removeProjectVolumeHelperContainers(ctx context.Context, dockerClient *mobyClient.Client, volumeName string) error {
+	containers, err := dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 	if err != nil {
 		return fmt.Errorf("list containers for helper cleanup: %w", err)
 	}
 
 	var removeErr error
 	for _, c := range containers.Items {
-		if !IsHelperContainer(c) || !containerSummaryMountsVolume(c, volumeName) {
+		if !IsHelperContainer(c) || !slices.ContainsFunc(c.Mounts, func(m mobyContainer.MountPoint) bool {
+			return m.Name == volumeName || m.Source == volumeName
+		}) {
 			continue
 		}
 		if _, containerRemoveErr := dockerClient.ContainerRemove(ctx, c.ID, RemoveOptions()); containerRemoveErr != nil && !cerrdefs.IsNotFound(containerRemoveErr) {
@@ -305,16 +317,7 @@ func removeProjectVolumeHelperContainers(ctx context.Context, dockerClient *clie
 	return removeErr
 }
 
-func containerSummaryMountsVolume(c container.Summary, volumeName string) bool {
-	for _, mount := range c.Mounts {
-		if mount.Name == volumeName || mount.Source == volumeName {
-			return true
-		}
-	}
-	return false
-}
-
-func removeProjectVolumeWithRetry(ctx context.Context, dockerClient *client.Client, volumeName string, options client.VolumeRemoveOptions) error {
+func removeProjectVolumeWithRetry(ctx context.Context, dockerClient *mobyClient.Client, volumeName string, options mobyClient.VolumeRemoveOptions) error {
 	var err error
 	for attempt := range 3 {
 		_, err = dockerClient.VolumeRemove(ctx, volumeName, options)
@@ -331,7 +334,7 @@ func removeProjectVolumeWithRetry(ctx context.Context, dockerClient *client.Clie
 	return err
 }
 
-func copyProjectVolumeData(ctx context.Context, dockerClient *client.Client, copyRuntime projectVolumeCopyRuntime, sourceVolume, targetVolume string) error {
+func copyProjectVolumeData(ctx context.Context, dockerClient *mobyClient.Client, copyRuntime projectVolumeCopyRuntime, sourceVolume, targetVolume string) error {
 	sourceID, cleanupSource, err := createProjectVolumeCopyHolderContainer(ctx, dockerClient, copyRuntime, sourceVolume, true)
 	if err != nil {
 		return err
@@ -344,7 +347,7 @@ func copyProjectVolumeData(ctx context.Context, dockerClient *client.Client, cop
 	}
 	defer cleanupTarget()
 
-	copyResult, err := dockerClient.CopyFromContainer(ctx, sourceID, client.CopyFromContainerOptions{
+	copyResult, err := dockerClient.CopyFromContainer(ctx, sourceID, mobyClient.CopyFromContainerOptions{
 		SourcePath: projectVolumeCopyMountPath + "/.",
 	})
 	if err != nil {
@@ -352,7 +355,7 @@ func copyProjectVolumeData(ctx context.Context, dockerClient *client.Client, cop
 	}
 	defer func() { _ = copyResult.Content.Close() }()
 
-	_, err = dockerClient.CopyToContainer(ctx, targetID, client.CopyToContainerOptions{
+	_, err = dockerClient.CopyToContainer(ctx, targetID, mobyClient.CopyToContainerOptions{
 		DestinationPath: projectVolumeCopyMountPath,
 		Content:         copyResult.Content,
 	})
@@ -371,7 +374,7 @@ func copyProjectVolumeData(ctx context.Context, dockerClient *client.Client, cop
 }
 
 func createProjectVolumeCopyHolderContainer(ctx context.Context,
-	dockerClient *client.Client,
+	dockerClient *mobyClient.Client,
 	copyRuntime projectVolumeCopyRuntime,
 	volumeName string,
 	readOnly bool) (string,
@@ -383,19 +386,18 @@ func createProjectVolumeCopyHolderContainer(ctx context.Context,
 		bind += ":ro"
 	}
 
-	config := &container.Config{
-		Image:           copyRuntime.Image,
-		Cmd:             []string{"sleep", "infinity"},
-		NetworkDisabled: true,
-		Labels:          Labels(),
-	}
-
-	hostConfig := HostConfig(copyRuntime.Image, []string{bind}, nil)
-	hostConfig.AutoRemove = false
-
-	resp, err := dockerClient.ContainerCreate(ctx, client.ContainerCreateOptions{
-		Config:     config,
-		HostConfig: hostConfig,
+	resp, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
+		Config: &mobyContainer.Config{
+			Image:           copyRuntime.Image,
+			Cmd:             []string{"sleep", "infinity"},
+			NetworkDisabled: true,
+			Labels:          Labels(),
+		},
+		HostConfig: HostConfig(HelperHost{
+			Image: copyRuntime.Image,
+			Binds: []string{bind},
+			Keep:  true,
+		}),
 	})
 	if err != nil {
 		return "", nil, fmt.Errorf("create volume copy holder: %w", err)
@@ -412,7 +414,7 @@ func createProjectVolumeCopyHolderContainer(ctx context.Context,
 	return resp.ID, cleanup, nil
 }
 
-func getProjectVolumeCopyRuntime(ctx context.Context, dockerClient *client.Client, toolsImage string) (projectVolumeCopyRuntime, error) {
+func getProjectVolumeCopyRuntime(ctx context.Context, dockerClient *mobyClient.Client, toolsImage string) (projectVolumeCopyRuntime, error) {
 	image, err := ResolveHelperImage(ctx, dockerClient, toolsImage)
 	if err != nil {
 		return projectVolumeCopyRuntime{}, err
@@ -433,7 +435,7 @@ func isProjectVolumeCopyNoSpaceError(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "no space left on device")
 }
 
-func EnsureTargetsReadyForCleanup(ctx context.Context, dockerClient *client.Client, volumes []types.VolumeJournalVolume) error {
+func EnsureTargetsReadyForCleanup(ctx context.Context, dockerClient *mobyClient.Client, volumes []types.VolumeJournalVolume) error {
 	if len(volumes) == 0 {
 		return nil
 	}
@@ -473,97 +475,72 @@ func EnsureTargetsReadyForCleanup(ctx context.Context, dockerClient *client.Clie
 	return nil
 }
 
-func RemoveSourceVolumes(ctx context.Context, dockerClient *client.Client, volumes []types.VolumeJournalVolume) error {
+func RemoveSourceVolumes(ctx context.Context, dockerClient *mobyClient.Client, volumes []types.VolumeJournalVolume) error {
 	for _, vol := range volumes {
-		if err := removeProjectVolumeWithRetry(ctx, dockerClient, vol.OldName, client.VolumeRemoveOptions{Force: false}); err != nil {
+		if err := removeProjectVolumeWithRetry(ctx, dockerClient, vol.OldName, mobyClient.VolumeRemoveOptions{Force: false}); err != nil {
 			return NewSourceCleanupError(vol.OldName, err)
 		}
 	}
-	docker.InvalidateVolumeUsageCache(dockerClient)
 	return nil
 }
 
-func RollbackVolumes(ctx context.Context, dockerClient *client.Client, volumes []types.VolumeJournalVolume) error {
+func RollbackVolumes(ctx context.Context, dockerClient *mobyClient.Client, volumes []types.VolumeJournalVolume) error {
 	var rollbackErr error
 	for _, vol := range slices.Backward(volumes) {
-		if err := RollbackVolume(ctx, dockerClient, vol); err != nil {
+		if err := reconcileRollbackTargetVolume(ctx, dockerClient, vol, true); err != nil {
 			rollbackErr = errors.Join(rollbackErr, err)
 		}
-	}
-	if len(volumes) > 0 {
-		docker.InvalidateVolumeUsageCache(dockerClient)
 	}
 	return rollbackErr
 }
 
-func RollbackVolume(ctx context.Context, dockerClient *client.Client, vol types.VolumeJournalVolume) error {
-	oldExists, err := VolumeExists(ctx, dockerClient, vol.OldName)
-	if err != nil {
-		return NewTargetPreservedDuringRollbackError(vol, fmt.Errorf("inspect source rollback volume %s: %w", vol.OldName, err))
-	}
-	newExists, err := VolumeExists(ctx, dockerClient, vol.NewName)
-	if err != nil {
-		return NewTargetPreservedDuringRollbackError(vol, fmt.Errorf("inspect target rollback volume %s: %w", vol.NewName, err))
-	}
-
-	switch {
-	case oldExists && newExists:
-		return removeProjectRenameJournalTargetVolume(ctx, dockerClient, vol.NewName, oldExists, newExists)
-	case !oldExists && newExists:
-		return NewTargetPreservedDuringRollbackError(vol, errProjectRenameRollbackSourceMissing)
-	case !oldExists:
-		slog.WarnContext(ctx, "project rename source and target volumes are missing during rollback", "sourceVolume", vol.OldName, "targetVolume", vol.NewName)
-	}
-	return nil
-}
-
-func CleanupRollbackTargetVolumes(ctx context.Context, dockerClient *client.Client, volumes []types.VolumeJournalVolume) error {
+func CleanupRollbackTargetVolumes(ctx context.Context, dockerClient *mobyClient.Client, volumes []types.VolumeJournalVolume) error {
 	var cleanupErr error
 	for _, vol := range slices.Backward(volumes) {
-		if err := cleanupProjectRenameRollbackTargetVolume(ctx, dockerClient, vol); err != nil {
+		if err := reconcileRollbackTargetVolume(ctx, dockerClient, vol, false); err != nil {
 			cleanupErr = errors.Join(cleanupErr, err)
 		}
 	}
 	return cleanupErr
 }
 
-func cleanupProjectRenameRollbackTargetVolume(ctx context.Context, dockerClient *client.Client, vol types.VolumeJournalVolume) error {
+func reconcileRollbackTargetVolume(ctx context.Context, dockerClient *mobyClient.Client, vol types.VolumeJournalVolume, preserveInspectErrors bool) error {
+	phase := kit.Ternary(preserveInspectErrors, "rollback", "cleanup")
+	wrapInspectErr := func(role, name string, err error) error {
+		wrapped := fmt.Errorf("inspect %s %s volume %s: %w", role, phase, name, err)
+		if preserveInspectErrors {
+			return NewTargetPreservedDuringRollbackError(vol, wrapped)
+		}
+		return wrapped
+	}
+
 	oldExists, err := VolumeExists(ctx, dockerClient, vol.OldName)
 	if err != nil {
-		return fmt.Errorf("inspect source cleanup volume %s: %w", vol.OldName, err)
+		return wrapInspectErr("source", vol.OldName, err)
 	}
 	newExists, err := VolumeExists(ctx, dockerClient, vol.NewName)
 	if err != nil {
-		return fmt.Errorf("inspect target cleanup volume %s: %w", vol.NewName, err)
+		return wrapInspectErr("target", vol.NewName, err)
 	}
 
 	switch {
 	case oldExists && newExists:
-		return removeProjectRenameJournalTargetVolume(ctx, dockerClient, vol.NewName, oldExists, newExists)
+		if removeHelpersErr := removeProjectVolumeHelperContainers(ctx, dockerClient, vol.NewName); removeHelpersErr != nil {
+			return removeHelpersErr
+		}
+		if removeVolErr := removeProjectVolumeWithRetry(ctx, dockerClient, vol.NewName, mobyClient.VolumeRemoveOptions{Force: true}); removeVolErr != nil {
+			return fmt.Errorf("remove rollback target volume %s: %w", vol.NewName, removeVolErr)
+		}
 	case !oldExists && newExists:
 		return NewTargetPreservedDuringRollbackError(vol, errProjectRenameRollbackSourceMissing)
 	case !oldExists:
-		slog.WarnContext(ctx, "project rename source and target volumes are missing during rollback cleanup", "sourceVolume", vol.OldName, "targetVolume", vol.NewName)
+		slog.WarnContext(ctx, "project rename source and target volumes are missing", "phase", phase, "sourceVolume", vol.OldName, "targetVolume", vol.NewName)
 	}
 	return nil
 }
 
-func removeProjectRenameJournalTargetVolume(ctx context.Context, dockerClient *client.Client, newName string, oldExists, newExists bool) error {
-	if !oldExists || !newExists {
-		return nil
-	}
-
-	if err := removeProjectVolumeHelperContainers(ctx, dockerClient, newName); err != nil {
-		return err
-	}
-	if err := removeProjectVolumeWithRetry(ctx, dockerClient, newName, client.VolumeRemoveOptions{Force: true}); err != nil {
-		return fmt.Errorf("remove rollback target volume %s: %w", newName, err)
-	}
-	return nil
-}
-
-func VolumeExists(ctx context.Context, dockerClient *client.Client, name string) (bool, error) {
-	_, err := dockerClient.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
+func VolumeExists(ctx context.Context, dockerClient *mobyClient.Client, name string) (bool, error) {
+	_, err := dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
 	if err == nil {
 		return true, nil
 	}
@@ -613,7 +590,5 @@ func cloneStringMap(values map[string]string) map[string]string {
 	if len(values) == 0 {
 		return nil
 	}
-	cloned := make(map[string]string, len(values))
-	maps.Copy(cloned, values)
-	return cloned
+	return maps.Clone(values)
 }

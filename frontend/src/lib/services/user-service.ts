@@ -9,7 +9,7 @@ import BaseAPIService from './api-service';
 class UserAPIService extends BaseAPIService {
 	async getUsers(options?: SearchPaginationSortRequest): Promise<Paginated<User>> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get('/users', { params });
+		const res = await this.api.get<Paginated<User>>('/users', { params });
 		return res.data;
 	}
 
@@ -31,6 +31,10 @@ class UserAPIService extends BaseAPIService {
 
 	async delete(id: string): Promise<void> {
 		return this.handleResponse(this.api.delete(`/users/${id}`)) as Promise<void>;
+	}
+
+	async syncLdap(): Promise<void> {
+		await this.api.post('/ldap/sync');
 	}
 
 	async changePassword(data: { currentPassword: string; newPassword: string }): Promise<void> {

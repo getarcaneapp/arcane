@@ -1,10 +1,12 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from 'playwright/test';
+import { expect as vitestExpect } from 'vite-plus/test';
 import { ContainerSummary } from 'types/containers.type';
 import { ImageSummary, ImageUsageCounts } from 'types/image.type';
 import { NetworkSummary, NetworkUsageCounts } from 'types/networks.type';
 import { Project, ProjectStatusCounts } from 'types/project.type';
 import { VolumeUsageCounts } from 'types/volumes.type';
 import { ApiKey } from 'types/api-key.type';
+import { Activity } from 'types/activity.type';
 
 export type Paginated<T> = { data: T[]; pagination?: { totalItems?: number } };
 
@@ -235,7 +237,7 @@ export async function fetchApiKeysWithRetry(
 }
 
 export async function removeApiResource(
-	page: Page,
+	page: Pick<Page, 'request'>,
 	path: string,
 	options?: Parameters<APIRequestContext['delete']>[1]
 ) {
@@ -271,12 +273,56 @@ export async function removeApiResource(
 			}
 			return;
 		}
-		const detail = `DELETE ${path}: ${response.status()} ${await response.text()}`;
-		await test.info().attach('cleanup-error', { body: detail, contentType: 'text/plain' });
-		expect.soft(false, detail).toBe(true);
+		vitestExpect
+			.soft(false, `DELETE ${path}: ${response.status()} ${await response.text()}`)
+			.toBe(true);
 	} catch (error) {
-		expect.soft(false, `DELETE ${path}: ${String(error)}`).toBe(true);
+		vitestExpect.soft(false, `DELETE ${path}: ${String(error)}`).toBe(true);
 	}
+}
+
+export async function createVolumeViaApi(page: Page, volumeName: string) {
+	const response = await page.request.post('/api/agents/0/volumes', {
+		data: { name: volumeName, driver: 'local' }
+	});
+	if (!response.ok()) {
+		throw new Error(
+			`Failed to create volume ${volumeName}: ${response.status()} ${await response.text()}`
+		);
+	}
+}
+
+export async function removeVolumeViaApi(page: Page, volumeName: string) {
+	await removeApiResource(
+		page,
+		`/api/agents/0/volumes/${encodeURIComponent(volumeName)}?force=true`
+	);
+}
+
+export async function waitForActivity(
+	page: Page,
+	activityId: string,
+	timeout: number
+): Promise<Activity> {
+	let last: Activity | undefined;
+	await expect
+		.poll(
+			async () => {
+				last = (
+					await readApiData<{ activity: Activity }>(
+						await page.request.get(`/api/agents/0/activities/${activityId}`),
+						`Read activity ${activityId}`
+					)
+				).activity;
+				return last.status;
+			},
+			{ timeout }
+		)
+		.toMatch(/^(success|failed|cancelled)$/);
+	expect(last?.status, `activity ${activityId} failed: ${last?.error ?? last?.latestMessage}`).toBe(
+		'success'
+	);
+	return last as Activity;
 }
 
 export async function removeCreatedEnvironments(

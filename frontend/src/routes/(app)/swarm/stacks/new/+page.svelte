@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -22,6 +23,7 @@
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { AlertIcon, ArrowLeftIcon, CreateFileIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SwarmSyncFile } from '#lib/types/swarm.js';
 	import type { SwarmStackSourceUpdate, SwarmStackSourceWritable } from '#lib/types/ui/swarm.js';
@@ -47,6 +49,8 @@
 	import EditableName from '../../../projects/components/editable-name.svelte';
 
 	let { data } = $props();
+
+	const queryClient = useQueryClient();
 	let destinationId = $state(untrack(() => data.envId));
 	const destinationSettings = useEnvironmentSettings(() => destinationId);
 	const workspaceMaxFileSizeMb = $derived(destinationSettings.current?.values.projectWorkspaceMaxFileSizeMb ?? 10);
@@ -140,38 +144,31 @@
 		planMove: planWorkspaceFileMove
 	});
 	const stackFileEntries = $derived(stackWorkspace.entries);
-	const stackWorkspaceLeadingRows = $derived.by(() => [
-		{ key: 'compose', label: 'compose.yaml', iconClass: 'text-info', locked: true },
-		...(overrideActive
-			? [
-					{
-						key: 'override',
-						label: 'compose.override.yaml',
-						iconClass: 'text-purple',
-						locked: true,
-						menuItems: [
-							{
-								id: 'remove',
-								label: m.compose_override_remove(),
-								icon: TrashIcon,
-								destructive: true,
-								onSelect: removeOverride
-							}
-						]
-					}
-				]
-			: []),
-		...(envActive
-			? [
-					{
-						key: 'env',
-						label: '.env',
-						iconClass: 'text-success',
-						menuItems: [{ id: 'remove', label: m.common_delete(), icon: TrashIcon, destructive: true, onSelect: removeEnv }]
-					}
-				]
-			: [])
-	]);
+	const stackWorkspaceLeadingRows = $derived.by(() => {
+		const composeRow = { key: 'compose', label: 'compose.yaml', iconClass: 'text-info', locked: true };
+		const overrideRow = {
+			key: 'override',
+			label: 'compose.override.yaml',
+			iconClass: 'text-purple',
+			locked: true,
+			menuItems: [
+				{
+					id: 'remove',
+					label: m.compose_override_remove(),
+					icon: TrashIcon,
+					destructive: true,
+					onSelect: removeOverride
+				}
+			]
+		};
+		const envRow = {
+			key: 'env',
+			label: '.env',
+			iconClass: 'text-success',
+			menuItems: [{ id: 'remove', label: m.common_delete(), icon: TrashIcon, destructive: true, onSelect: removeEnv }]
+		};
+		return [composeRow, overrideActive ? overrideRow : null, envActive ? envRow : null].filter((row) => row !== null);
+	});
 	const stackWorkspaceRootMenuItems = $derived(
 		[
 			{
@@ -232,6 +229,18 @@
 		stackWorkspace.closeTab('override');
 	}
 
+	function handleCreateStackFile(parentPath: string, name: string) {
+		if (!parentPath && name === '.env' && !envActive) {
+			addEnv();
+			return;
+		}
+		if (!parentPath && name === 'compose.override.yaml' && !overrideActive) {
+			addOverride();
+			return;
+		}
+		stackWorkspace.createFile(parentPath, name);
+	}
+
 	function buildStackFilePayload(): SwarmSyncFile[] {
 		return stackWorkspace.files
 			.filter((file) => !file.isDirectory)
@@ -278,6 +287,7 @@
 			failureMessage: (name) => m.common_create_failed({ resource: `${m.swarm_stack()} "${name}"` }),
 			onSuccess: async (_result, { name }) => {
 				toast.success(m.common_create_success({ resource: `${m.swarm_stack()} "${name}"` }));
+				await queryClient.invalidateQueries({ queryKey: queryKeys.swarm.stackSource(destinationId, name) });
 				goto(resolve('/(app)/swarm/stacks'), { refreshAll: true });
 			}
 		});
@@ -309,6 +319,7 @@
 			failureMessage: (name) => m.common_update_failed({ resource: `${m.swarm_stack()} "${name}"` }),
 			onSuccess: async (_result, { name }) => {
 				toast.success(m.common_update_success({ resource: `${m.swarm_stack()} "${name}"` }));
+				await queryClient.invalidateQueries({ queryKey: queryKeys.swarm.stackSource(destinationId, name) });
 				goto(resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(destinationId)}`, { name: encodeURIComponent(name) }), {
 					refreshAll: true
 				});
@@ -332,6 +343,26 @@
 	);
 </script>
 
+{#snippet stackNameControl(variant: 'inline' | 'block', nameClass?: string)}
+	<EnvironmentDestinationSelect
+		bind:value={destinationId}
+		permission={isEditMode ? 'swarm-stacks:update' : 'swarm-stacks:create'}
+		environments={data.environments}
+		variant="prefix"
+		readonly={isEditMode}
+	/>
+	<EditableName
+		bind:value={inputs.name.value}
+		bind:ref={nameInputRef}
+		{variant}
+		error={inputs.name.error ?? undefined}
+		originalValue={initialName}
+		placeholder={m.compose_project_name_placeholder()}
+		canEdit={!isEditMode && !ui.saving && !ui.isLoadingTemplateContent}
+		class={nameClass}
+	/>
+{/snippet}
+
 <div class="flex h-full min-h-0 flex-col">
 	<div class="sticky top-0 mb-2 border-b">
 		<div class="mx-auto flex h-16 max-w-full items-center justify-between gap-4 px-6">
@@ -346,23 +377,7 @@
 				/>
 				<div class="hidden h-4 w-px bg-border sm:block"></div>
 				<div class="hidden items-center sm:flex">
-					<EnvironmentDestinationSelect
-						bind:value={destinationId}
-						permission={isEditMode ? 'swarm-stacks:update' : 'swarm-stacks:create'}
-						environments={data.environments}
-						variant="prefix"
-						readonly={isEditMode}
-					/>
-					<EditableName
-						bind:value={inputs.name.value}
-						bind:ref={nameInputRef}
-						variant="inline"
-						error={inputs.name.error ?? undefined}
-						originalValue={initialName}
-						placeholder={m.compose_project_name_placeholder()}
-						canEdit={!isEditMode && !ui.saving && !ui.isLoadingTemplateContent}
-						class="hidden sm:block"
-					/>
+					{@render stackNameControl('inline', 'hidden sm:block')}
 				</div>
 			</div>
 
@@ -399,22 +414,7 @@
 		<div class="mx-auto h-full w-full max-w-full min-w-0">
 			<div class="flex h-full min-h-0 flex-col">
 				<div class="flex flex-shrink-0 items-center px-2 py-4 sm:hidden sm:px-6">
-					<EnvironmentDestinationSelect
-						bind:value={destinationId}
-						permission={isEditMode ? 'swarm-stacks:update' : 'swarm-stacks:create'}
-						environments={data.environments}
-						variant="prefix"
-						readonly={isEditMode}
-					/>
-					<EditableName
-						bind:value={inputs.name.value}
-						bind:ref={nameInputRef}
-						variant="block"
-						error={inputs.name.error ?? undefined}
-						originalValue={initialName}
-						placeholder={m.compose_project_name_placeholder()}
-						canEdit={!isEditMode && !ui.saving && !ui.isLoadingTemplateContent}
-					/>
+					{@render stackNameControl('block')}
 				</div>
 
 				<form class="flex h-full min-h-0 flex-1 flex-col gap-3 px-2 pb-4 sm:px-6" onsubmit={preventDefault(handleSubmit)}>
@@ -494,7 +494,7 @@
 									selectedFile={stackWorkspace.selectedKey}
 									disabled={ui.saving || ui.isLoadingTemplateContent}
 									onSelect={stackWorkspace.openTab}
-									onCreateFile={stackWorkspace.createFile}
+									onCreateFile={handleCreateStackFile}
 									onCreateFolder={stackWorkspace.createFolder}
 									onUpload={(parentPath, files) => stackWorkspace.uploadFile(parentPath, files, workspaceMaxFileSizeMb)}
 									validateName={(name) => validateWorkspaceFileName(name)}

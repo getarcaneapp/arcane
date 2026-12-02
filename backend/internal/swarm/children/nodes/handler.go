@@ -6,7 +6,7 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/moby/moby/api/types/swarm"
+	mobySwarm "github.com/moby/moby/api/types/swarm"
 
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
@@ -130,7 +130,7 @@ func NewHandler(p HandlerParams) *Handler {
 func (h *Handler) ListNodes(ctx context.Context, input *ListSwarmNodesInput) (*handlerutil.Page[types.SwarmNode], error) {
 	params := handlerutil.PaginationParams(input.Start, input.Limit, input.Sort, input.Order, input.Search)
 	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
-		body, err := h.service.Aggregate(ctx, params)
+		body, err := handlerutil.AggregatePaginated(ctx, h.service.buildNodePaginationConfig(), params)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("Failed to list swarm nodes: " + err.Error())
 		}
@@ -307,15 +307,15 @@ func (h *Handler) DeleteNode(ctx context.Context, input *DeleteSwarmNodeInput) (
 
 func (h *Handler) RunNodeAction(ctx context.Context, input *SwarmNodeActionInput) (*handlerutil.Out[types.MessageResponse], error) {
 	action := map[string]struct {
-		Role           swarm.NodeRole
+		Role           mobySwarm.NodeRole
 		SuccessMessage string
 	}{
 		"promote": {
-			Role:           swarm.NodeRoleManager,
+			Role:           mobySwarm.NodeRoleManager,
 			SuccessMessage: "Swarm node promoted successfully",
 		},
 		"demote": {
-			Role:           swarm.NodeRoleWorker,
+			Role:           mobySwarm.NodeRoleWorker,
 			SuccessMessage: "Swarm node demoted successfully",
 		},
 	}[input.Action]
@@ -339,6 +339,15 @@ func (h *Handler) ListNodeTasks(ctx context.Context, input *ListSwarmNodeTasksIn
 }
 
 func (h *Handler) GetJoinCandidates(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[[]types.SwarmJoinCandidate], error) {
+	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
+		body, err := httpx.CollectEnvironmentData(ctx, nil, func([]types.EnvironmentData[[]types.SwarmJoinCandidate]) []types.SwarmJoinCandidate {
+			return nil
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError("Failed to list Easy Join candidates: " + err.Error())
+		}
+		return &handlerutil.Out[[]types.SwarmJoinCandidate]{Body: body}, nil
+	}
 	if err := requireEasyJoinManagerPermissions(ctx, input.EnvironmentID); err != nil {
 		return nil, err
 	}

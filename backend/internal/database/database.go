@@ -21,7 +21,7 @@ import (
 	"gorm.io/gorm/logger"
 	"gorm.io/plugin/opentelemetry/metrics"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/arcane/v3/internal/database/migrations"
@@ -47,7 +47,6 @@ const (
 	latestMigrationVersion int64 = -1
 	// Bound prepared statements so variable SQL does not retain an unbounded cache.
 	preparedStmtMaxSize = 256
-	preparedStmtTTL     = 15 * time.Minute
 )
 
 var (
@@ -99,13 +98,15 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 				break
 			}
 		}
-		if !options.AgentMode {
-			readDSN = sqliteReadDSN(connString)
-		}
+		readDSN = sqliteReadDSN(connString)
 		dialector = sqlite.Open(connString)
 	case strings.HasPrefix(databaseURL, "postgres"):
 		dbProvider = dbProviderPostgres
 		dialector = postgres.Open(databaseURL)
+		// Deprecated: remove PostgreSQL support for agents in v4.
+		if options.AgentMode {
+			slog.WarnContext(ctx, "PostgreSQL on agents is deprecated and will be removed in v4; agents will only support SQLite")
+		}
 	default:
 		err = fmt.Errorf("unsupported database type in URL: %s", databaseURL)
 	}
@@ -124,9 +125,6 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 			NowFunc: func() time.Time {
 				return time.Now().UTC()
 			},
-			PrepareStmt:                      readDSN == "",
-			PrepareStmtMaxSize:               preparedStmtMaxSize,
-			PrepareStmtTTL:                   preparedStmtTTL,
 			SkipDefaultTransaction:           true,
 			IgnoreRelationshipsWhenMigrating: true,
 		})
@@ -184,7 +182,7 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 		return nil, fmt.Errorf("failed to register database instrumentation: %w", err)
 	}
 	if dbProvider == dbProviderPostgres {
-		sqlDB.SetMaxIdleConns(4)
+		sqlDB.SetMaxIdleConns(16)
 		sqlDB.SetMaxOpenConns(50)
 		sqlDB.SetConnMaxLifetime(5 * time.Minute)
 		sqlDB.SetConnMaxIdleTime(3 * time.Minute)
@@ -209,9 +207,15 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 		return nil, fmt.Errorf("failed to run migrations: %w", migrationErr)
 	}
 	if readDSN == "" {
+		var pool *stmtCachePool
+		if pool, err = newStmtCachePool(ctx, sqlDB); err != nil {
+			return nil, err
+		}
+		gormDB.ConnPool = pool
+		gormDB.Statement.ConnPool = pool
 		return db, nil
 	}
-	if db.reader, err = attachSQLiteReadPool(gormDB, sqlDB, readDSN); err != nil {
+	if db.reader, err = attachSQLiteReadPool(ctx, gormDB, sqlDB, readDSN); err != nil {
 		return nil, err
 	}
 	return db, nil
@@ -389,6 +393,14 @@ func IsDuplicateKeyError(db *gorm.DB, err error) bool {
 	}
 	translator, ok := db.Dialector.(gorm.ErrorTranslator)
 	return ok && errors.Is(translator.Translate(err), gorm.ErrDuplicatedKey)
+}
+
+func IsForeignKeyError(db *gorm.DB, err error) bool {
+	if errors.Is(err, gorm.ErrForeignKeyViolated) {
+		return true
+	}
+	translator, ok := db.Dialector.(gorm.ErrorTranslator)
+	return ok && errors.Is(translator.Translate(err), gorm.ErrForeignKeyViolated)
 }
 
 func (db *DB) Close() error {

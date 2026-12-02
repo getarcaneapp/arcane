@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/sys/crypto"
 
@@ -31,7 +31,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment/children/enrollment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
-	"getarcane.dev/arcane/v3/internal/registry"
+	"getarcane.dev/arcane/v3/internal/group"
+	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
@@ -134,13 +135,15 @@ func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 	require.NoError(t, db.AutoMigrate(
 		&Environment{},
 		&enrollment.Token{},
-		&registry.ContainerRegistry{},
+		&registryInternal.ContainerRegistry{},
 		&s3.S3Destination{},
 		&settings.SettingVariable{},
 		&user.User{},
 		&apikey.ApiKey{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&role.ApiKeyPermission{},
 		&event.Event{},
 		&testProjectRow{},
@@ -228,6 +231,9 @@ func startTestAgent(t *testing.T, tunnels *agent.TunnelRegistry, envID string, h
 	_, startErr := agent.NewTunnelClient(agent.TunnelClientConfig{
 		StreamWindowMiB: func() int {
 			return 16
+		},
+		ReadinessProbe: func(context.Context) error {
+			return nil
 		},
 		Config: &agent.Config{
 			MTLS:           agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL}),
@@ -415,7 +421,7 @@ func createTestRegistry(t *testing.T, db *database.DB, id string) {
 	require.NoError(t, err)
 
 	now := time.Now()
-	localRegistry := &registry.ContainerRegistry{
+	localRegistry := &registryInternal.ContainerRegistry{
 		BaseModel: database.BaseModel{
 			ID:        id,
 			CreatedAt: now,
@@ -426,7 +432,7 @@ func createTestRegistry(t *testing.T, db *database.DB, id string) {
 		Token:        encryptedToken,
 		Enabled:      true,
 		Insecure:     false,
-		RegistryType: registry.RegistryTypeGeneric,
+		RegistryType: registryInternal.RegistryTypeGeneric,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -441,7 +447,7 @@ func createTestECRRegistry(t *testing.T, db *database.DB, id string) {
 	require.NoError(t, err)
 
 	now := time.Now()
-	localRegistry := &registry.ContainerRegistry{
+	localRegistry := &registryInternal.ContainerRegistry{
 		BaseModel: database.BaseModel{
 			ID:        id,
 			CreatedAt: now,
@@ -449,7 +455,7 @@ func createTestECRRegistry(t *testing.T, db *database.DB, id string) {
 		},
 		URL:                "123456789012.dkr.ecr.us-east-1.amazonaws.com",
 		Enabled:            true,
-		RegistryType:       registry.RegistryTypeECR,
+		RegistryType:       registryInternal.RegistryTypeECR,
 		AWSAccessKeyID:     "AKIA1234567890EXAMPLE",
 		AWSSecretAccessKey: encryptedSecret,
 		AWSRegion:          "us-east-1",
@@ -591,7 +597,7 @@ func TestEnvironmentService_SyncRegistriesToEnvironment_IncludesECRFields(t *tes
 		}
 
 		syncedRegistry := syncReq.Registries[0]
-		if !assert.Equal(t, registry.RegistryTypeECR, syncedRegistry.RegistryType) {
+		if !assert.Equal(t, registryInternal.RegistryTypeECR, syncedRegistry.RegistryType) {
 			return
 		}
 		if !assert.Equal(t, "123456789012.dkr.ecr.us-east-1.amazonaws.com", syncedRegistry.URL) {
@@ -867,6 +873,44 @@ func TestEnvironmentService_ReconcileAgentStatusesOnStartup(t *testing.T) {
 	require.Equal(t, string(EnvironmentStatusOnline), local.Status)
 }
 
+func TestEnvironmentService_ReconcileAgentStatusesOnStartup_SeedsLeases(t *testing.T) {
+	tunnels := agent.NewTunnelRegistry()
+	db := setupEnvironmentServiceTestDB(t)
+	svc := NewEnvironmentService(EnvironmentServiceParams{
+		Tunnels:         tunnels,
+		VariableSyncer:  &environmentTestVariableSyncer{},
+		DB:              db,
+		RemoteTransport: NewRemoteTransport(db, nil, tunnels),
+		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		Config:          &config.Config{},
+		Ctx:             t.Context(),
+		Scheduler:       &environmentTestScheduler{},
+	})
+
+	tests := []struct {
+		id     string
+		status EnvironmentStatus
+		want   agent.Readiness
+	}{
+		{id: "agent-online", status: EnvironmentStatusOnline, want: agent.ReadinessReconnecting},
+		{id: "agent-offline", status: EnvironmentStatusOffline, want: agent.ReadinessNotReady},
+		{id: "agent-error", status: EnvironmentStatusError, want: agent.ReadinessNotReady},
+		{id: "agent-pending", status: EnvironmentStatusPending, want: agent.ReadinessNotReady},
+		{id: LocalEnvironmentID, status: EnvironmentStatusOnline, want: agent.ReadinessNotReady},
+	}
+	for _, tt := range tests {
+		createTestEnvironmentWithState(t, db, tt.id, "agent://"+tt.id, string(tt.status), nil)
+	}
+
+	require.NoError(t, svc.ReconcileAgentStatusesOnStartup(t.Context()))
+
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			assert.Equal(t, tt.want, tunnels.Readiness(tt.id).State)
+		})
+	}
+}
+
 func TestEnvironmentService_UpdateEnvironmentConnectionState(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
 	ctx := t.Context()
@@ -884,7 +928,7 @@ func TestEnvironmentService_UpdateEnvironmentConnectionState(t *testing.T) {
 
 	createTestEnvironmentWithState(t, db, "agent-runtime", "agent://runtime", string(EnvironmentStatusOffline), nil)
 
-	err := svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", true)
+	err := svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", EnvironmentStatusOnline)
 	require.NoError(t, err)
 
 	var env Environment
@@ -894,7 +938,7 @@ func TestEnvironmentService_UpdateEnvironmentConnectionState(t *testing.T) {
 
 	lastSeen := env.LastSeen
 
-	err = svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", false)
+	err = svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", EnvironmentStatusOffline)
 	require.NoError(t, err)
 
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-runtime").First(&env).Error)
@@ -985,6 +1029,14 @@ func TestEnvironmentService_ResolveAgentEnvironmentByToken_CachesAndInvalidatesO
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "invalid agent token")
+
+	// An in-flight resolve re-caches the old token after the rotation.
+	svc.agentTokens.sync("agent-auth", oldToken)
+	_, err = svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "invalid agent token")
+	_, tokenStillCached := svc.agentTokens.byToken.Peek(oldToken)
+	require.False(t, tokenStillCached)
 
 	envID, err = svc.ResolveAgentEnvironmentByToken(ctx, newToken)
 	require.NoError(t, err)
@@ -1419,7 +1471,7 @@ func TestEnvironmentService_ListMethods_ExcludeHiddenEnvironments(t *testing.T) 
 		DB:              db,
 		RemoteTransport: NewRemoteTransport(db, nil, tunnels),
 		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		Lister:          NewLister(db, tunnels),
+		Lister:          NewLister(db, tunnels, &config.Config{LocalDockerEnabled: true}),
 		Config:          &config.Config{},
 		Ctx:             t.Context(),
 		Scheduler:       &environmentTestScheduler{},
@@ -1578,7 +1630,7 @@ func setupSyncDB(t *testing.T) *database.DB {
 		t,
 		db.AutoMigrate(
 			&Environment{},
-			&registry.ContainerRegistry{},
+			&registryInternal.ContainerRegistry{},
 			&gitrepo.GitRepository{},
 			&s3.S3Destination{},
 		),
@@ -1618,11 +1670,11 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 			var syncResource func(context.Context, string) error
 			switch kind {
 			case "registry token", "ECR secret":
-				require.NoError(t, db.Create(&registry.ContainerRegistry{
+				require.NoError(t, db.Create(&registryInternal.ContainerRegistry{
 					ID:                 "bad-credential",
 					URL:                "registry.example.com",
 					Token:              "invalid-ciphertext",
-					RegistryType:       kit.Ternary(kind == "ECR secret", registry.RegistryTypeECR, registry.RegistryTypeGeneric),
+					RegistryType:       kit.Ternary(kind == "ECR secret", registryInternal.RegistryTypeECR, registryInternal.RegistryTypeGeneric),
 					AWSSecretAccessKey: kit.Ternary(kind == "ECR secret", "invalid-ciphertext", ""),
 				}).Error)
 				syncResource = service.SyncRegistriesToEnvironment
@@ -1708,12 +1760,12 @@ func TestSyncSkipsUnchangedPayloadUntilForgotten(t *testing.T) {
 	})
 	token, err := crypto.Encrypt("secret")
 	require.NoError(t, err)
-	require.NoError(t, db.Create(&registry.ContainerRegistry{
+	require.NoError(t, db.Create(&registryInternal.ContainerRegistry{
 		ID:           "ghcr",
 		URL:          "ghcr.io",
 		Username:     "user",
 		Token:        token,
-		RegistryType: registry.RegistryTypeGeneric,
+		RegistryType: registryInternal.RegistryTypeGeneric,
 	}).Error)
 	require.NoError(t, db.Create(&Environment{
 		ID:          "remote",
@@ -1732,7 +1784,7 @@ func TestSyncSkipsUnchangedPayloadUntilForgotten(t *testing.T) {
 	})
 	localSync := func() error { return service.SyncRegistriesToEnvironment(t.Context(), "remote") }
 	changeRegistry := func(url string) {
-		require.NoError(t, db.Model(&registry.ContainerRegistry{}).Where("id = ?", "ghcr").Update("url", url).Error)
+		require.NoError(t, db.Model(&registryInternal.ContainerRegistry{}).Where("id = ?", "ghcr").Update("url", url).Error)
 	}
 
 	require.NoError(t, localSync())
@@ -1827,7 +1879,9 @@ func TestAggregateVersionsReportsEachEnvironment(t *testing.T) {
 		},
 	})
 
-	body, err := (&EnvironmentService{}).AggregateVersions(ctx)
+	body, err := httpx.CollectEnvironmentData(ctx, nil, func([]types.EnvironmentData[types.VersionInfo]) types.VersionInfo {
+		return types.VersionInfo{}
+	})
 	require.NoError(t, err)
 
 	require.Equal(t, []types.EnvironmentData[types.VersionInfo]{
@@ -1861,7 +1915,7 @@ func TestListerApplyRuntimeState_MapsAgentHostAndTunnelStats(t *testing.T) {
 		tunnels.Unregister(envID)
 	})
 
-	env := NewLister(nil, tunnels).ApplyRuntimeState(types.Environment{ID: envID, Status: string(EnvironmentStatusOffline)})
+	env := NewLister(nil, tunnels, &config.Config{LocalDockerEnabled: true}).ApplyRuntimeState(types.Environment{ID: envID, Status: string(EnvironmentStatusOffline)})
 
 	assert.Equal(t, &types.AgentHostInfo{
 		Hostname:      "edge-1",
@@ -1894,7 +1948,7 @@ func TestListerApplyRuntimeState_DisconnectedAgentKeepsTunnelHistory(t *testing.
 	require.NoError(t, tunnel.CloseWithReason("agent tunnel keepalive failed"))
 	require.True(t, tunnels.UnregisterCurrent(t.Context(), tunnel))
 
-	env := NewLister(nil, tunnels).ApplyRuntimeState(types.Environment{ID: envID, Status: string(EnvironmentStatusOnline)})
+	env := NewLister(nil, tunnels, &config.Config{LocalDockerEnabled: true}).ApplyRuntimeState(types.Environment{ID: envID, Status: string(EnvironmentStatusOnline)})
 
 	assert.Nil(t, env.AgentHost)
 	require.NotNil(t, env.AgentTunnelStats)
@@ -1907,7 +1961,7 @@ func TestListerApplyRuntimeState_DisconnectedAgentKeepsTunnelHistory(t *testing.
 
 func TestListerApplyRuntimeState_OmitsTunnelStatsWithoutHistory(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
-	env := NewLister(nil, tunnels).ApplyRuntimeState(types.Environment{ID: "env-runtime-never-connected", Status: string(EnvironmentStatusOffline)})
+	env := NewLister(nil, tunnels, &config.Config{LocalDockerEnabled: true}).ApplyRuntimeState(types.Environment{ID: "env-runtime-never-connected", Status: string(EnvironmentStatusOffline)})
 
 	assert.Nil(t, env.AgentHost)
 	assert.Nil(t, env.AgentTunnelStats)
@@ -1993,6 +2047,7 @@ func TestEnvironmentService_CreateEnrollmentToken(t *testing.T) {
 	svc := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:      tunnels,
 		DB:           db,
+		Config:       &config.Config{AppUrl: "https://manager.example.com/"},
 		EventService: event.NewEventService(db, &config.Config{}, nil),
 	})
 	actor := types.Actor{
@@ -2010,6 +2065,7 @@ func TestEnvironmentService_CreateEnrollmentToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(plain.Token, types.EnrollmentTokenPrefix))
 	assert.Equal(t, 3, kit.FromPtr(plain.MaxUses))
+	assert.Equal(t, "https://manager.example.com", types.EnrollmentTokenManagerURL(plain.Token))
 
 	unlimited, err := svc.CreateEnrollmentToken(t.Context(), CreateEnrollmentTokenParams{
 		Request: types.CreateEnrollmentTokenRequest{Name: "Secure"},

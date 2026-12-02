@@ -1,13 +1,36 @@
+import type { QueryClient } from '@tanstack/svelte-query';
+
 import { LockIcon, TemplateIcon, type IconType } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
-import type { SwarmKvKind } from '#lib/types/ui/swarm.js';
+import { queryKeys } from '#lib/query/query-keys.js';
+import { swarmEnvironmentsQuery, swarmKvListQuery } from '#lib/query/swarm.js';
+import { swarmService } from '#lib/services/swarm-service.js';
+import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+import type { SwarmKvKind, SwarmKvSummary } from '#lib/types/ui/swarm.js';
+import { throwPageLoadError } from '#lib/utils/api.js';
+import type { EnvironmentRow } from '#lib/utils/environments.js';
+import { resolveInitialListPageRequest } from '#lib/utils/tables.js';
+import { tryCatch } from '#lib/utils/try-catch.js';
 
-export type SwarmKvResource = {
-	kind: SwarmKvKind;
+export type KvTableResource<T extends { id: string; createdAt: string; updatedAt: string }> = {
 	persistKey: string;
-	permissions: Record<'list' | 'read' | 'create' | 'update' | 'delete', string>;
+	permissions: Record<'read' | 'delete', string>;
 	icon: IconType;
 	resource: () => string;
+	deleteConfirm: (name: string) => string;
+	deleteSuccess: (name: string) => string;
+	deleteFailed: (name: string) => string;
+	name: (item: T) => string;
+	labels: (item: T) => Record<string, string> | null | undefined;
+	driver?: { value: (item: T) => string; sortable: boolean };
+	mobileFields: ('id' | 'driver' | 'labels')[];
+	remove: (item: EnvironmentRow<T>) => Promise<unknown>;
+	listKey: (scope: string) => readonly unknown[];
+};
+
+export type SwarmKvResource = KvTableResource<SwarmKvSummary> & {
+	kind: SwarmKvKind;
+	permissions: Record<'list' | 'read' | 'create' | 'update' | 'delete', string>;
 	title: () => string;
 	subtitle: () => string;
 	createLabel: () => string;
@@ -18,9 +41,6 @@ export type SwarmKvResource = {
 	immutableNotice: () => string;
 	createSuccess: (name: string) => string;
 	createFailed: () => string;
-	deleteConfirm: (name: string) => string;
-	deleteSuccess: (name: string) => string;
-	deleteFailed: (name: string) => string;
 };
 
 export const swarmKvResources: Record<SwarmKvKind, SwarmKvResource> = {
@@ -48,7 +68,13 @@ export const swarmKvResources: Record<SwarmKvKind, SwarmKvResource> = {
 		createFailed: m.swarm_secrets_create_failed,
 		deleteConfirm: (name) => m.swarm_secrets_delete_confirm({ name }),
 		deleteSuccess: (name) => m.swarm_secrets_delete_success({ name }),
-		deleteFailed: (name) => m.swarm_secrets_delete_failed({ name })
+		deleteFailed: (name) => m.swarm_secrets_delete_failed({ name }),
+		name: (item) => item.spec.Name,
+		labels: (item) => item.spec.Labels,
+		driver: { value: (item) => item.spec.Driver?.Name ?? '', sortable: false },
+		mobileFields: ['labels'],
+		remove: (item) => swarmService.removeKvItem('secrets', item.id, item.environmentId),
+		listKey: (scope) => queryKeys.swarm.listPrefix(scope, 'secrets')
 	},
 	configs: {
 		kind: 'configs',
@@ -74,7 +100,12 @@ export const swarmKvResources: Record<SwarmKvKind, SwarmKvResource> = {
 		createFailed: m.swarm_configs_create_failed,
 		deleteConfirm: (name) => m.swarm_configs_delete_confirm({ name }),
 		deleteSuccess: (name) => m.swarm_configs_delete_success({ name }),
-		deleteFailed: (name) => m.swarm_configs_delete_failed({ name })
+		deleteFailed: (name) => m.swarm_configs_delete_failed({ name }),
+		name: (item) => item.spec.Name,
+		labels: (item) => item.spec.Labels,
+		mobileFields: ['labels'],
+		remove: (item) => swarmService.removeKvItem('configs', item.id, item.environmentId),
+		listKey: (scope) => queryKeys.swarm.listPrefix(scope, 'configs')
 	}
 };
 
@@ -95,4 +126,28 @@ export function encodeTextToBase64(value: string): string {
 		binary += String.fromCharCode(byte);
 	}
 	return btoa(binary);
+}
+
+export async function loadSwarmKvPage(parent: () => Promise<{ queryClient: QueryClient }>, kind: SwarmKvKind) {
+	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
+	const resource = swarmKvResources[kind];
+	const requestOptions = resolveInitialListPageRequest(resource.persistKey, {
+		column: 'name',
+		direction: 'asc'
+	});
+
+	const swarm = await tryCatch(queryClient.query(swarmEnvironmentsQuery(resource.permissions.list)));
+	if (swarm.error !== null) {
+		throwPageLoadError(swarm.error, m.common_load_failed({ resource: resource.title() }));
+	}
+	const items = await tryCatch(queryClient.query(swarmKvListQuery(swarm.data, resource.kind, requestOptions)));
+	if (items.error !== null) {
+		throwPageLoadError(items.error, m.common_load_failed({ resource: resource.title() }));
+	}
+
+	return {
+		swarm: swarm.data,
+		items: items.data,
+		requestOptions
+	};
 }

@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -24,11 +24,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -91,6 +93,9 @@ func startSwarmTestAgent(t *testing.T, tunnels *agent.TunnelRegistry, envID stri
 	_, startErr := agent.NewTunnelClient(agent.TunnelClientConfig{
 		StreamWindowMiB: func() int {
 			return 16
+		},
+		ReadinessProbe: func(context.Context) error {
+			return nil
 		},
 		Config: &agent.Config{
 			MTLS:           agent.NewMTLS(agent.MTLSConfig{ManagerURL: managerServer.URL}),
@@ -297,7 +302,7 @@ func TestAggregateMergesEnvironments(t *testing.T) {
 		},
 	})
 
-	body, err := (&Service{}).Aggregate(ctx, pagination.QueryParams{Params: pagination.Params{Limit: 20}})
+	body, err := handlerutil.AggregatePaginated(ctx, (&Service{}).buildNodePaginationConfig(), pagination.QueryParams{Params: pagination.Params{Limit: 20}})
 	require.NoError(t, err)
 
 	require.Len(t, body.Data, 2)
@@ -311,7 +316,10 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
 	ctx := t.Context()
 	db := setupSwarmServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&apikey.ApiKey{}, &role.Role{}, &role.UserRoleAssignment{}, &role.ApiKeyPermission{}, &user.User{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(
+		&apikey.ApiKey{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{},
+		&role.ApiKeyPermission{}, &user.User{}, &event.Event{},
+	))
 	sqlDB, err := db.DB.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
@@ -418,4 +426,31 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 	var nodeEnvs int64
 	require.NoError(t, db.Model(&environment.Environment{}).Where("swarm_node_id = ?", "workernode3").Count(&nodeEnvs).Error)
 	assert.EqualValues(t, 1, nodeEnvs)
+}
+
+func TestAggregateJoinCandidatesKeepsManagerBreakdown(t *testing.T) {
+	ctx := nodesScopeContext(t, "/api/agents/a,b,c/swarm/join/candidates", map[string]any{
+		"a": types.ApiResponse[[]types.SwarmJoinCandidate]{
+			Success: true,
+			Data:    []types.SwarmJoinCandidate{{EnvironmentID: "x"}},
+		},
+		"b": types.ApiResponse[[]types.SwarmJoinCandidate]{
+			Success: true,
+			Data:    []types.SwarmJoinCandidate{{EnvironmentID: "y"}},
+		},
+	})
+
+	body, err := httpx.CollectEnvironmentData(ctx, nil, func([]types.EnvironmentData[[]types.SwarmJoinCandidate]) []types.SwarmJoinCandidate {
+		return nil
+	})
+	require.NoError(t, err)
+
+	require.Empty(t, body.Data)
+	require.Len(t, body.Environments, 2)
+	require.Equal(t, "a", body.Environments[0].Environment.ID)
+	require.Equal(t, "x", body.Environments[0].Data[0].EnvironmentID)
+	require.Equal(t, "b", body.Environments[1].Environment.ID)
+	require.Equal(t, "y", body.Environments[1].Data[0].EnvironmentID)
+	require.Len(t, body.FailedEnvironments, 1)
+	require.Equal(t, "c", body.FailedEnvironments[0].Environment.ID)
 }

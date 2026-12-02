@@ -15,6 +15,8 @@
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import ProjectExportDialog from '#lib/components/dialogs/project-export-dialog.svelte';
+	import ProjectTransferDialog, { projectTransferTargets } from '#lib/components/dialogs/project-transfer-dialog.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ProjectDirectorySelect from '#lib/components/form/project-directory-select.svelte';
@@ -49,12 +51,21 @@
 		ExternalLinkIcon,
 		SearchIcon,
 		ResetIcon,
-		GitBranchIcon
+		GitBranchIcon,
+		BackupIcon,
+		FolderMoveIcon,
+		DownloadIcon
 	} from '#lib/icons/index.js';
 	import { RefreshIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
+	import { gitOpsSyncDetailQuery } from '#lib/query/gitops.js';
+	import {
+		projectDetailQuery,
+		projectTagsQuery,
+		projectWorkspaceFolderQuery,
+		type ProjectTagOptions
+	} from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
@@ -87,6 +98,7 @@
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 	import {
 		buildWorkspaceMultipartUpdate,
+		isWorkspaceEntryLocked,
 		isWorkspaceFileSelectionUnder,
 		planWorkspaceFileMove,
 		workspaceFileBasename,
@@ -102,6 +114,8 @@
 	} from '#lib/utils/workspace-files.js';
 
 	import EditableName from '../components/editable-name.svelte';
+	import ProjectBackupsPanel from '../components/project-backups-panel.svelte';
+	import ProjectJobsPanel from '../components/project-jobs-panel.svelte';
 	import ProjectsLogsPanel from '../components/project-logs-panel.svelte';
 	import ProjectServicesPanel from '../components/project-services-panel.svelte';
 	import {
@@ -109,10 +123,9 @@
 		planProjectWorkspaceFileRename,
 		validateProjectWorkspaceFileName
 	} from '../components/project-workspace-utils';
-	import { fetchProjectTags, type ProjectTagOptions } from '../projects-table.helpers';
 
 	let { data } = $props();
-	let projectId = $derived(data.projectId);
+	const { envId, projectId, project: initialProject } = untrack(() => data);
 	const queryClient = useQueryClient();
 
 	const isLoading = $state({
@@ -129,10 +142,11 @@
 		archiving: false
 	});
 
-	const envId = $derived(data.envId);
 	const canUpdateProject = $derived(hasPermission('projects:update', envId));
 	const canArchiveProject = $derived(hasPermission('projects:archive', envId));
 	const canViewProjectLogs = $derived(hasPermission('projects:logs', envId));
+	let transferOpen = $state(false);
+	let exportOpen = $state(false);
 
 	let includeFilesState = $state<Record<string, string>>({});
 	let loadedIncludeFileContents = $state<Record<string, string>>({});
@@ -150,17 +164,13 @@
 	const projectSettings = useEnvironmentSettings(() => envId);
 	const projectWorkspaceMaxFileSizeMb = $derived(projectSettings.current?.values.projectWorkspaceMaxFileSizeMb ?? 10);
 
-	const projectDetailQuery = createQuery(() => ({
-		queryKey: queryKeys.projects.detail(envId, projectId),
-		queryFn: () => projectService.getProjectForEnvironment(envId, projectId),
-		initialData: data.project,
+	const detailQuery = createQuery(() => ({
+		...projectDetailQuery(envId, projectId),
+		initialData: initialProject,
 		refetchOnMount: (query) => query.state.isInvalidated
 	}));
-	const projectTagsQuery = createQuery(() => ({
-		queryKey: queryKeys.projects.tags(envId),
-		queryFn: () => fetchProjectTags([{ id: envId, name: environmentName(envId) }])
-	}));
-	const availableProjectTags = $derived(projectTagsQuery.data?.tags ?? []);
+	const tagsQuery = createQuery(() => projectTagsQuery(envId, [{ id: envId, name: environmentName(envId) }]));
+	const availableProjectTags = $derived(tagsQuery.data?.tags ?? []);
 
 	async function handleProjectTagToggle(name: string, attached: boolean, color: ProjectTagColor) {
 		const response = await projectService.updateProjectTag(projectId, name, attached, color, envId);
@@ -170,13 +180,15 @@
 		if (attached) {
 			queryClient.setQueryData<ProjectTagOptions>(
 				queryKeys.projects.tags(envId),
-				(current = { tags: [], failedEnvironments: [] }) =>
-					current.tags.some((tag) => tag.name === name)
-						? current
-						: {
-								...current,
-								tags: [...current.tags, { name, color }].sort((a, b) => a.name.localeCompare(b.name))
-							}
+				(current = { tags: [], failedEnvironments: [] }) => {
+					if (current.tags.some((tag) => tag.name === name)) {
+						return current;
+					}
+					return {
+						...current,
+						tags: [...current.tags, { name, color }].sort((a, b) => a.name.localeCompare(b.name))
+					};
+				}
 			);
 		}
 		return response.tags;
@@ -189,10 +201,9 @@
 	});
 
 	const lifecycleSyncQuery = createQuery(() => {
-		const syncId = data.project?.gitOpsManagedBy;
+		const syncId = detailQuery.data.gitOpsManagedBy;
 		return {
-			queryKey: queryKeys.gitOpsSyncs.detail(envId, syncId ?? 'none'),
-			queryFn: () => gitOpsSyncService.getSync(envId, syncId!),
+			...gitOpsSyncDetailQuery(envId, syncId),
 			enabled: !!syncId,
 			staleTime: 30_000
 		};
@@ -216,12 +227,13 @@
 		overrideContent: z.string().optional().default('')
 	});
 
-	const initialFormData = untrack(() => ({
-		name: data.editorState.originalName,
-		composeContent: data.editorState.originalComposeContent,
-		envContent: data.editorState.originalEnvContent || '',
-		overrideContent: data.editorState.originalOverrideContent || ''
-	}));
+	const initialProjectDetail = queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
+	const initialFormData = {
+		name: initialProjectDetail.name ?? '',
+		composeContent: initialProjectDetail.composeContent ?? '',
+		envContent: initialProjectDetail.envContent ?? '',
+		overrideContent: initialProjectDetail.overrideContent ?? ''
+	};
 
 	const form = createForm<typeof formSchema>(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
@@ -239,7 +251,7 @@
 	}
 
 	const project = $derived.by(() => {
-		const detail = projectDetailQuery.data ?? data.project;
+		const detail = detailQuery.data ?? initialProject;
 		if (!detail) return null;
 		return withLoadedProjectIncludeContent(detail);
 	});
@@ -278,13 +290,12 @@
 	const projectWorkspaceEntries = $derived.by(() =>
 		projectWorkspaceFolders.displayFiles.map((file) => {
 			const metadata = projectWorkspaceFileMetadata[file.relativePath];
-			const editable = metadata?.editable ?? file.editable;
-			return {
+			const entry = {
 				...file,
-				editable,
-				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason,
-				locked: !file.isDirectory && editable === false
+				editable: metadata?.editable ?? file.editable,
+				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason
 			};
+			return { ...entry, locked: isWorkspaceEntryLocked(entry) };
 		})
 	);
 	const projectWorkspacePaths = $derived.by(() => new Set(projectWorkspaceEntries.map((file) => file.relativePath)));
@@ -335,6 +346,9 @@
 	let envExists = $derived(!!project?.envFileExists);
 	let envActive = $derived(envExists || envEditorRequested);
 	let canRemoveEnv = $derived(canEditEnv && !gitOwnsFiles);
+	const creatableManagedRootNames = $derived(
+		new Set([...(canEditEnv && !envActive ? ['.env'] : []), ...(canEditOverride && !overrideActive ? [overrideFileName] : [])])
+	);
 
 	const overrideWorkspaceRows = $derived.by(() => {
 		if (overrideActive) {
@@ -409,19 +423,19 @@
 		...overrideWorkspaceRows,
 		...envWorkspaceRows
 	]);
-	let archiveRequiresStopped = $derived(
+	let projectRunning = $derived(
 		!!project &&
-			!project.isArchived &&
 			(Number(project.runningCount) > 0 ||
 				project.status === 'running' ||
 				project.status === 'partially running' ||
 				project.status === 'deploying' ||
 				project.status === 'restarting')
 	);
+	let archiveRequiresStopped = $derived(!!project && !project.isArchived && projectRunning);
 
 	let autoScrollStackLogs = $state(true);
 
-	type ProjectTab = 'services' | 'compose' | 'backup' | 'logs';
+	type ProjectTab = 'services' | 'compose' | 'backup' | 'backups' | 'logs';
 	let selectedTab = $state<ProjectTab>('compose');
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
@@ -455,11 +469,13 @@
 	let projectWorkspaceValidationReady = $state<Record<string, boolean>>({});
 	const includeFilePaths = $derived.by(() => new Set((project?.includeFiles ?? []).map((file) => file.relativePath)));
 	const directoryFilePaths = $derived.by(() => new Set(projectWorkspaceEntries.map((file) => file.relativePath)));
-	const lifecycleFilePath = $derived(
-		hasLifecycleHook && lifecycleSync?.preDeployScriptPath && directoryFilePaths.has(lifecycleSync.preDeployScriptPath)
-			? lifecycleSync.preDeployScriptPath
-			: undefined
-	);
+	const lifecycleFilePath = $derived.by(() => {
+		const scriptPath = lifecycleSync?.preDeployScriptPath;
+		if (hasLifecycleHook && scriptPath && directoryFilePaths.has(scriptPath)) {
+			return scriptPath;
+		}
+		return undefined;
+	});
 	const selectedFile = $derived.by(() => {
 		const current = selectedFilePreference;
 		if (current === 'override') return overrideActive ? 'override' : 'compose';
@@ -475,11 +491,12 @@
 		return includeFilePaths.has(current) ? current : 'compose';
 	});
 	const selectedProjectWorkspacePath = $derived(selectedFile.startsWith('file:') ? selectedFile.slice(5) : '');
-	const selectedProjectWorkspaceEntry = $derived.by(() =>
-		selectedProjectWorkspacePath
-			? projectWorkspaceEntries.find((file) => file.relativePath === selectedProjectWorkspacePath)
-			: undefined
-	);
+	const selectedProjectWorkspaceEntry = $derived.by(() => {
+		if (!selectedProjectWorkspacePath) {
+			return undefined;
+		}
+		return projectWorkspaceEntries.find((file) => file.relativePath === selectedProjectWorkspacePath);
+	});
 	const selectedProjectWorkspaceMetadata = $derived(
 		selectedProjectWorkspacePath ? projectWorkspaceFileMetadata[selectedProjectWorkspacePath] : undefined
 	);
@@ -546,33 +563,35 @@
 
 	let canSave = $derived(canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked);
 
-	const tabItems = $derived<TabItem[]>([
-		{
-			value: 'services',
-			label: m.services(),
-			icon: LayersIcon,
-			badge: project?.serviceCount
-		},
-		{
-			value: 'compose',
-			label: m.common_configuration(),
-			icon: SettingsIcon
-		},
-		...(gitOwnsFiles
-			? []
-			: [
-					{
-						value: 'backup',
-						label: gitSyncsBothWays ? m.git_sync() : m.git_backup(),
-						icon: GitBranchIcon
-					}
-				])
-	]);
+	const tabItems = $derived.by(() => {
+		const items: TabItem[] = [
+			{
+				value: 'services',
+				label: m.services(),
+				icon: LayersIcon,
+				badge: project?.serviceCount
+			},
+			{
+				value: 'compose',
+				label: m.common_configuration(),
+				icon: SettingsIcon
+			}
+		];
+		if (!gitOwnsFiles) {
+			items.push({
+				value: 'backup',
+				label: gitSyncsBothWays ? m.git_sync() : m.git_backup(),
+				icon: GitBranchIcon
+			});
+		}
+		items.push({ value: 'backups', label: m.backups(), icon: BackupIcon });
+		return items;
+	});
 
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 
 	type ComposeUIPrefs = {
-		tab: 'services' | 'compose' | 'backup' | 'logs';
+		tab: ProjectTab;
 		composeOpen: boolean;
 		overrideOpen: boolean;
 		envOpen: boolean;
@@ -713,17 +732,9 @@
 		};
 	}
 
-	async function syncProjectQueries(updatedProject: Project) {
-		const currentEnvId = envId;
-
-		// The save response is slim (no directory walks), so merge it into the
-		// cached detail instead of replacing it wholesale.
-		queryClient.setQueryData(
-			queryKeys.projects.detail(currentEnvId, updatedProject.id),
-			(old: Project | undefined) => ({ ...old, ...updatedProject }) as Project
-		);
-		await Promise.all(
-			listScopes([currentEnvId]).flatMap((scope) => [
+	function invalidateProjectListQueries(targetEnvId: string) {
+		return Promise.all(
+			listScopes([targetEnvId]).flatMap((scope) => [
 				queryClient.invalidateQueries({
 					queryKey: queryKeys.projects.listPrefix(scope)
 				}),
@@ -734,23 +745,25 @@
 		);
 	}
 
+	async function syncProjectQueries(updatedProject: Project) {
+		const currentEnvId = envId;
+
+		// The save response is slim (no directory walks), so merge it into the
+		// cached detail instead of replacing it wholesale.
+		queryClient.setQueryData(
+			queryKeys.projects.detail(currentEnvId, updatedProject.id),
+			(old: Project | undefined) => ({ ...old, ...updatedProject }) as Project
+		);
+		await invalidateProjectListQueries(currentEnvId);
+	}
+
 	const checkProjectUpdatesMutation = createMutation(() => ({
 		mutationKey: queryKeys.projects.detailCheckUpdates(envId, projectId),
 		mutationFn: () => projectService.checkUpdates(projectId, envId),
 		onSuccess: async (result) => {
 			const currentEnvId = envId;
 			summarizeUpdateCheckResult(result);
-			await Promise.all([
-				refreshProjectDetails(),
-				...listScopes([currentEnvId]).flatMap((scope) => [
-					queryClient.invalidateQueries({
-						queryKey: queryKeys.projects.listPrefix(scope)
-					}),
-					queryClient.invalidateQueries({
-						queryKey: queryKeys.projects.statusCounts(scope)
-					})
-				])
-			]);
+			await Promise.all([refreshProjectDetails(), invalidateProjectListQueries(currentEnvId)]);
 		},
 		onError: () => {
 			toast.error(m.containers_check_updates_failed());
@@ -812,6 +825,15 @@
 
 	afterNavigate(initializeProjectPreferences);
 
+	async function saveProjectConfiguration(projectUpdate: Partial<Pick<ProjectUpdate, ProjectWritable>>) {
+		const updatedProject = await projectService.updateProject(projectId, projectUpdate, envId);
+		rebaseEditorDraft(updatedProject, {
+			preserveProjectWorkspaceContents: true
+		});
+		await syncProjectQueries(updatedProject);
+		toast.success(m.common_update_success({ resource: m.project() }), activityToastOptions(extractActivityId(updatedProject)));
+	}
+
 	async function handleSaveChanges(): Promise<boolean> {
 		if (!project) return false;
 		if (!hasChanges) return true;
@@ -824,11 +846,22 @@
 			return false;
 		}
 
-		const formValues = form.data();
-		const validated = gitOwnsFiles ? formValues : form.validate();
-		if (!validated) return false;
+		if (!gitOwnsFiles && !form.validate()) return false;
 
-		const { composeContent, envContent, overrideContent } = validated;
+		// The form trims strings, so file contents are read from the editors verbatim.
+		// Trimmed contents never match the server copy and resubmit unchanged files.
+		const composeContent = inputs.composeContent.value;
+		const envContent = inputs.envContent.value;
+		const overrideContent = inputs.overrideContent.value;
+		let editedFields: Pick<ProjectUpdate, ProjectWritable> = {
+			name: effectiveName,
+			composeContent,
+			envContent,
+			overrideContent
+		};
+		if (gitOwnsFiles) {
+			editedFields = { envContent };
+		}
 		const projectUpdate = changedFields<ProjectUpdate, ProjectWritable>(
 			{
 				name: serverName,
@@ -836,14 +869,7 @@
 				envContent: serverEnvContent,
 				overrideContent: serverOverrideContent
 			},
-			gitOwnsFiles
-				? { envContent }
-				: {
-						name: effectiveName,
-						composeContent,
-						envContent,
-						overrideContent
-					}
+			editedFields
 		);
 		const workspaceUpdate = buildWorkspaceMultipartUpdate(
 			projectWorkspaceChanges,
@@ -852,62 +878,50 @@
 			projectWorkspaceStagedFiles,
 			projectWorkspaceStagedUploadedText
 		);
-		let workspaceCommitted = false;
+		const workspaceChanged = workspaceUpdate.fileChanges.length > 0;
 		isLoading.saving = true;
 		try {
-			const operationResult = await tryCatch(
-				(async () => {
-					if (workspaceUpdate.fileChanges.length > 0) {
-						await projectWorkspaceService.updateWorkspace(
-							projectId,
-							{ fileChanges: workspaceUpdate.fileChanges },
-							workspaceUpdate.files,
-							envId
-						);
-						workspaceCommitted = true;
-						projectWorkspaceFolders.keepSaved(projectWorkspaceEntries);
-
-						loadedProjectWorkspaceContents = {
-							...loadedProjectWorkspaceContents,
-							...projectWorkspaceContents
-						};
-						loadedIncludeFileContents = {
-							...loadedIncludeFileContents,
-							...Object.fromEntries(
-								changedIncludeFilePaths.flatMap((relativePath) => {
-									const content = includeFilesState[relativePath];
-									return content === undefined ? [] : [[relativePath, content] as const];
-								})
-							)
-						};
-						projectWorkspaceChanges = [];
-						projectWorkspaceStagedFiles = {};
-						projectWorkspaceStagedUploadedText = {};
-						await queryClient.invalidateQueries({ queryKey: queryKeys.projects.workspace(envId, projectId) });
-					}
-
-					const updatedProject = await projectService.updateProject(projectId, projectUpdate, envId);
-					rebaseEditorDraft(updatedProject, {
-						preserveProjectWorkspaceContents: true
-					});
-					await syncProjectQueries(updatedProject);
-					toast.success(
-						m.common_update_success({ resource: m.project() }),
-						activityToastOptions(extractActivityId(updatedProject))
-					);
-				})()
-			);
-			if (operationResult.error !== null) {
-				const error = operationResult.error;
-
-				const message = error instanceof Error ? error.message : m.common_save_failed();
-				toast.error(
-					workspaceCommitted
-						? m.projects_workspace_saved_configuration_failed({
-								error: message
-							})
-						: message
+			if (workspaceChanged) {
+				const workspaceSaved = await tryCatch(
+					projectWorkspaceService.updateWorkspace(
+						projectId,
+						{ fileChanges: workspaceUpdate.fileChanges },
+						workspaceUpdate.files,
+						envId
+					)
 				);
+				if (workspaceSaved.error !== null) {
+					toast.error(workspaceSaved.error.message || m.common_save_failed());
+					return false;
+				}
+				projectWorkspaceFolders.keepSaved(projectWorkspaceEntries);
+
+				loadedProjectWorkspaceContents = {
+					...loadedProjectWorkspaceContents,
+					...projectWorkspaceContents
+				};
+				loadedIncludeFileContents = {
+					...loadedIncludeFileContents,
+					...Object.fromEntries(
+						changedIncludeFilePaths.flatMap((relativePath) => {
+							const content = includeFilesState[relativePath];
+							return content === undefined ? [] : [[relativePath, content] as const];
+						})
+					)
+				};
+				projectWorkspaceChanges = [];
+				projectWorkspaceStagedFiles = {};
+				projectWorkspaceStagedUploadedText = {};
+				await queryClient.invalidateQueries({ queryKey: queryKeys.projects.workspace(envId, projectId) });
+			}
+
+			const updated = await tryCatch(saveProjectConfiguration(projectUpdate));
+			if (updated.error !== null) {
+				let message = updated.error.message || m.common_save_failed();
+				if (workspaceChanged) {
+					message = m.projects_workspace_saved_configuration_failed({ error: message });
+				}
+				toast.error(message);
 				return false;
 			}
 			return true;
@@ -943,17 +957,7 @@
 				onSuccess: async () => {
 					toast.success(archiving ? m.compose_archive_success() : m.compose_unarchive_success());
 					await refreshProjectDetails();
-					const currentEnvId = envId;
-					await Promise.all(
-						listScopes([currentEnvId]).flatMap((scope) => [
-							queryClient.invalidateQueries({
-								queryKey: queryKeys.projects.listPrefix(scope)
-							}),
-							queryClient.invalidateQueries({
-								queryKey: queryKeys.projects.statusCounts(scope)
-							})
-						])
-					);
+					await invalidateProjectListQueries(envId);
 				}
 			});
 		} finally {
@@ -1057,10 +1061,12 @@
 			}
 		}
 
-		const targetFile =
-			kind === 'include'
-				? project?.includeFiles?.find((file) => file.relativePath === relativePath)
-				: projectWorkspaceEntries.find((file) => file.relativePath === relativePath);
+		let targetFile;
+		if (kind === 'include') {
+			targetFile = project?.includeFiles?.find((file) => file.relativePath === relativePath);
+		} else {
+			targetFile = projectWorkspaceEntries.find((file) => file.relativePath === relativePath);
+		}
 
 		if (!targetFile) {
 			throw new Error(m.workspace_file_not_found());
@@ -1098,7 +1104,7 @@
 
 		const requestedEnvId = envId;
 		const pendingFiles = projectWorkspaceFilePromises;
-		const promise = (async () => {
+		const fetchWorkspaceFile = async () => {
 			const file = await projectWorkspaceService.getWorkspaceFile(currentProjectId, serverPath, requestedEnvId);
 			if (
 				kind !== 'workspace' &&
@@ -1109,7 +1115,8 @@
 				updateLoadedProjectWorkspaceSource(kind, relativePath, file.content ?? '');
 			}
 			return file;
-		})().finally(() => {
+		};
+		const promise = fetchWorkspaceFile().finally(() => {
 			delete pendingFiles[requestKey];
 		});
 
@@ -1246,41 +1253,32 @@
 		};
 		projectWorkspaceLoadErrors = removeWorkspaceFileRecord(projectWorkspaceLoadErrors, relativePath);
 
-		try {
-			const operationResult = await tryCatch(
-				(async () => {
-					if (kind === 'workspace') {
-						const file = await getProjectWorkspaceFileResource(kind, relativePath);
-						if (
-							requestedProjectId !== projectId ||
-							requestedEnvId !== envId ||
-							pendingFiles !== projectWorkspaceFilePromises ||
-							requestedServerPath !== workspaceFileServerPath(projectWorkspaceChanges, relativePath)
-						)
-							return;
-						projectWorkspaceFileMetadata = {
-							...projectWorkspaceFileMetadata,
-							[relativePath]: file
-						};
-						if (file.editable) updateLoadedProjectWorkspaceFile(relativePath, file.content ?? '');
-					} else {
-						await getProjectWorkspaceFileResource(kind, relativePath);
-					}
-				})()
-			);
-			if (operationResult.error !== null) {
-				if (
-					requestedProjectId !== projectId ||
-					requestedEnvId !== envId ||
-					pendingFiles !== projectWorkspaceFilePromises ||
-					requestedServerPath !== workspaceFileServerPath(projectWorkspaceChanges, relativePath)
-				)
-					return;
-				const error = operationResult.error;
+		const isStale = () =>
+			requestedProjectId !== projectId ||
+			requestedEnvId !== envId ||
+			pendingFiles !== projectWorkspaceFilePromises ||
+			requestedServerPath !== workspaceFileServerPath(projectWorkspaceChanges, relativePath);
 
+		const applyProjectWorkspaceFile = async () => {
+			if (kind !== 'workspace') {
+				await getProjectWorkspaceFileResource(kind, relativePath);
+				return;
+			}
+			const file = await getProjectWorkspaceFileResource(kind, relativePath);
+			if (isStale()) return;
+			projectWorkspaceFileMetadata = {
+				...projectWorkspaceFileMetadata,
+				[relativePath]: file
+			};
+			if (file.editable) updateLoadedProjectWorkspaceFile(relativePath, file.content ?? '');
+		};
+
+		try {
+			const applied = await tryCatch(applyProjectWorkspaceFile());
+			if (applied.error !== null && !isStale()) {
 				projectWorkspaceLoadErrors = {
 					...projectWorkspaceLoadErrors,
-					[relativePath]: error instanceof Error ? error.message : String(error)
+					[relativePath]: applied.error.message || String(applied.error)
 				};
 			}
 		} finally {
@@ -1390,6 +1388,14 @@
 	}
 
 	async function createProjectWorkspaceFile(parentPath: string, name: string, content = '', stagedFile?: File) {
+		if (!parentPath && name === '.env' && canEditEnv && !envActive) {
+			handleAddEnv();
+			return;
+		}
+		if (!parentPath && name === overrideFileName && canEditOverride && !overrideActive) {
+			handleAddOverride();
+			return;
+		}
 		if (!(await projectWorkspaceFolders.load(parentPath))) return;
 		const relativePath = planProjectWorkspaceFileCreate(projectWorkspacePaths, parentPath, name, composeFileName);
 		if (!relativePath) return;
@@ -1465,15 +1471,9 @@
 	async function downloadProjectWorkspaceFile(relativePath: string) {
 		const serverPath = workspaceFileServerPath(projectWorkspaceChanges, relativePath);
 		if (serverPath === null) return;
-		const operationResult = await tryCatch(
-			(async () => {
-				await projectWorkspaceService.downloadWorkspaceFile(projectId, serverPath, envId);
-			})()
-		);
-		if (operationResult.error !== null) {
-			const error = operationResult.error;
-
-			toast.error(error instanceof Error ? error.message : m.common_download_error());
+		const downloaded = await tryCatch(projectWorkspaceService.downloadWorkspaceFile(projectId, serverPath, envId));
+		if (downloaded.error !== null) {
+			toast.error(downloaded.error.message || m.common_download_error());
 		}
 	}
 
@@ -1693,6 +1693,26 @@
 				onclick: handleArchiveToggle
 			});
 		}
+		if (projectTransferTargets(envId).length > 0) {
+			list.push({
+				id: 'copy-or-move',
+				action: 'base',
+				label: m.copy_or_move(),
+				icon: FolderMoveIcon,
+				group: 'manage',
+				onclick: () => (transferOpen = true)
+			});
+		}
+		if (!project?.isDiscovered && hasPermission('projects:export', envId)) {
+			list.push({
+				id: 'export',
+				action: 'base',
+				label: m.images_export(),
+				icon: DownloadIcon,
+				group: 'manage',
+				onclick: () => (exportOpen = true)
+			});
+		}
 		list.push(
 			pinDashboardAction('pin-dashboard', m.pin_to_dashboard(), () =>
 				createDashboardWidget('resource', {
@@ -1806,7 +1826,13 @@
 										onCreateFolder={createProjectWorkspaceFolder}
 										onUpload={uploadProjectWorkspaceFiles}
 										onDownload={downloadProjectWorkspaceFile}
-										validateName={(name, parentPath) => validateProjectWorkspaceFileName(name, parentPath, composeFileName)}
+										validateName={(name, parentPath, mode) =>
+											validateProjectWorkspaceFileName(
+												name,
+												parentPath,
+												composeFileName,
+												mode === 'create_file' ? creatableManagedRootNames : undefined
+											)}
 										onRename={renameProjectWorkspaceFile}
 										onMove={moveProjectWorkspaceFile}
 										onDelete={deleteProjectWorkspaceFile}
@@ -2046,6 +2072,25 @@
 	</Tabs.Content>
 {/snippet}
 
+{#snippet projectServiceAndJobPanels(project: Project)}
+	<div class="flex h-full min-h-0 flex-col">
+		<div class="flex min-h-0 flex-1 flex-col">
+			<ProjectServicesPanel
+				services={project.runtimeServices}
+				{projectId}
+				environmentId={envId}
+				updateInfoByRef={project.updateInfo?.updateInfoByRef}
+				onRefresh={() => refreshProjectDetails()}
+			/>
+		</div>
+		{#if project.jobs?.length}
+			<div class="flex max-h-1/2 min-h-0 shrink-0 flex-col">
+				<ProjectJobsPanel jobs={project.jobs} {projectId} environmentId={envId} />
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
 {#snippet projectServicesTab(project: Project)}
 	<Tabs.Content value="services" class="h-full min-h-0">
 		<div class="flex h-full min-h-0 flex-col">
@@ -2068,13 +2113,7 @@
 						persistStorage="local"
 					>
 						{#snippet first()}
-							<ProjectServicesPanel
-								services={project.runtimeServices}
-								{projectId}
-								environmentId={envId}
-								updateInfoByRef={project.updateInfo?.updateInfoByRef}
-								onRefresh={() => refreshProjectDetails()}
-							/>
+							{@render projectServiceAndJobPanels(project)}
 						{/snippet}
 						{#snippet second()}
 							<div class="flex h-full min-h-0 flex-col overflow-hidden">
@@ -2087,13 +2126,7 @@
 				</div>
 			{:else}
 				<div class="flex min-h-0 flex-1 flex-col">
-					<ProjectServicesPanel
-						services={project.runtimeServices}
-						{projectId}
-						environmentId={envId}
-						updateInfoByRef={project.updateInfo?.updateInfoByRef}
-						onRefresh={() => refreshProjectDetails()}
-					/>
+					{@render projectServiceAndJobPanels(project)}
 				</div>
 			{/if}
 		</div>
@@ -2104,7 +2137,7 @@
 	{@const includeFile = project?.includeFiles?.find((f) => f.relativePath === selectedIncludeTab)}
 	{@const workspaceEntry = projectWorkspaceEntries.find((f) => f.relativePath === selectedIncludeTab)}
 	{@const dirFile = !includeFile ? workspaceEntry : undefined}
-	{@const sourceLocked = workspaceEntry?.locked === true}
+	{@const sourceLocked = workspaceEntry?.editable === false}
 	{#if projectWorkspaceLoadErrors[selectedIncludeTab]}
 		<div class="flex h-full min-h-0 items-center justify-center rounded-lg border px-4 text-sm text-destructive">
 			{projectWorkspaceLoadErrors[selectedIncludeTab]}
@@ -2466,7 +2499,7 @@
 
 			{#if project.urls && project.urls.length > 0}
 				<div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
-					{#each project.urls as url (url)}
+					{#each project.urls as { url, label } (url)}
 						<a
 							class="inline-flex h-6 max-w-40 min-w-0 items-center gap-1.5 rounded-lg border border-info/20 bg-background/70 px-2.5 text-xs font-semibold ring-offset-background transition-colors hover:border-info/40 hover:bg-info/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:max-w-56 md:max-w-72 dark:bg-info/20 dark:hover:bg-info/30"
 							href={toSafeHref(url)}
@@ -2475,7 +2508,7 @@
 							title={url}
 						>
 							<GlobeIcon class="size-3 text-info" />
-							<span class="truncate">{formatUrlLabel(url)}</span>
+							<span class="truncate">{label || formatUrlLabel(url)}</span>
 						</a>
 					{/each}
 				</div>
@@ -2566,6 +2599,24 @@
 			{@render projectComposeTab(project)}
 
 			{@render projectBackupTab(project)}
+
+			<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
+				<ProjectBackupsPanel
+					projectId={project.id}
+					environmentId={envId}
+					running={projectRunning}
+					onRestored={async ({ files, succeeded }) => {
+						if (!files || !succeeded) {
+							await refreshProjectDetails();
+							return;
+						}
+						await refreshProjectDetails({ forceRebaseDraft: true, preserveEditableDrafts: true, clearLoadedFileCache: true });
+						await queryClient.invalidateQueries({
+							queryKey: queryKeys.projects.workspace(envId, projectId)
+						});
+					}}
+				/>
+			</Tabs.Content>
 		{/snippet}
 	</TabbedPageLayout>
 {:else}
@@ -2593,3 +2644,6 @@
 		</div>
 	</div>
 {/if}
+
+<ProjectTransferDialog bind:open={transferOpen} {project} environmentId={envId} />
+<ProjectExportDialog bind:open={exportOpen} {project} environmentId={envId} />

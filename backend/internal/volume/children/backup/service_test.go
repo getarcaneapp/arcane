@@ -11,16 +11,15 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
-	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/volume/children/backup/children/policies"
 	"getarcane.dev/types/v3"
 )
 
@@ -85,10 +84,11 @@ func TestVolumeBackupPolicy_RetentionCountsFailedRunsSeparately(t *testing.T) {
 func TestVolumeBackupPolicy_ScheduledRunCreatesActivity(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-scheduled-activity?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&policies.VolumeBackupPolicy{}, &activity.Activity{}, &activity.ActivityMessage{}))
+	require.NoError(t, gormDB.AutoMigrate(&backup.Policy{}, &activity.Activity{}, &activity.ActivityMessage{}))
 	db := &database.DB{DB: gormDB}
-	policy := &policies.VolumeBackupPolicy{
-		VolumeName:     "app-data",
+	policy := &backup.Policy{
+		SubjectKind:    backup.PolicyVolume,
+		SubjectID:      "app-data",
 		Enabled:        true,
 		Schedule:       "0 2 * * *",
 		RetentionCount: 7,
@@ -105,8 +105,10 @@ func TestVolumeBackupPolicy_ScheduledRunCreatesActivity(t *testing.T) {
 	jobScheduler := &volumeBackupPolicyScheduler{jobs: make(map[string]types.SchedulerJob)}
 	service := NewService(Dependencies{
 		DB:             db,
+		Policies:       backup.NewPolicies(db),
 		Engine:         engine,
 		AlreadyRunning: errors.New("a backup is already running for this volume"),
+		Docker:         &dockerInternal.DockerClientService{},
 		Ctx:            t.Context(),
 		Scheduler:      jobScheduler,
 		Admission:      gate,
@@ -117,19 +119,16 @@ func TestVolumeBackupPolicy_ScheduledRunCreatesActivity(t *testing.T) {
 	service.RegisterJobsOnStartup(t.Context())
 	job, registered := jobScheduler.jobs["volume-backup:"+policy.ID]
 	require.True(t, registered)
-	// Holding the volume's admission lease skips the scheduled run, which still completes its activity.
-	lease, admitted, err := engine.TryAcquireRun(t.Context(), backup.VolumeAdmissionScope, policy.VolumeName)
-	require.NoError(t, err)
-	require.True(t, admitted)
-	defer lease.Release(t.Context())
+	// Disabling the policy after registration ends the scheduled run before a backup, which still completes its activity.
+	require.NoError(t, gormDB.Model(policy).Update("enabled", false).Error)
 
 	outcome, scheduledBackupErr := job.Run(t.Context())
 	require.NoError(t, scheduledBackupErr)
-	require.Equal(t, types.RunStatusSkipped, outcome.Status)
+	require.Equal(t, types.RunStatusCanceled, outcome.Status)
 
 	var backupActivity activity.Activity
 	require.NoError(t, gormDB.Where("resource_type = ?", "volume_backup").First(&backupActivity).Error)
-	require.Equal(t, types.ActivityStatusSuccess, backupActivity.Status)
+	require.Equal(t, types.ActivityStatusCancelled, backupActivity.Status)
 	require.Equal(t, "scheduled_volume_backup", backupActivity.Metadata["action"])
 	require.Equal(t, policy.Schedule, backupActivity.Metadata["schedule"])
 }
@@ -137,8 +136,8 @@ func TestVolumeBackupPolicy_ScheduledRunCreatesActivity(t *testing.T) {
 func TestVolumeBackup_ValidationErrors(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-validation?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&policies.VolumeBackupPolicy{}))
-	service := NewService(Dependencies{DB: &database.DB{DB: gormDB}})
+	require.NoError(t, gormDB.AutoMigrate(&backup.Policy{}))
+	service := NewService(Dependencies{DB: &database.DB{DB: gormDB}, Policies: backup.NewPolicies(&database.DB{DB: gormDB})})
 	ctx := t.Context()
 
 	_, err = service.policies.UpdateBackupPolicies(ctx, "app-data", []types.UpdateBackupPolicy{{Schedule: "not a cron", LocalEnabled: true}})
@@ -152,29 +151,6 @@ func TestVolumeBackup_ValidationErrors(t *testing.T) {
 
 	_, err = service.StartBackup(ctx, "0", "app-data", types.Actor{}, types.CreateVolumeBackupRequest{Destination: types.VolumeBackupDestinationS3})
 	require.EqualError(t, err, "select an S3 destination for the volume backup")
-}
-
-func TestVolumeBackupPasswordPrefersRecoveryKey(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-password?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&backup.SystemBackupRecoveryConfig{}))
-	crypto.InitEncryption(crypto.Config{EncryptionKey: "volume-backup-password-test-key-32bytes", Environment: "test"})
-	recoveryKeys := backup.NewRecoveryKeyStore(&database.DB{DB: gormDB})
-	service := NewService(Dependencies{
-		DB:            &database.DB{DB: gormDB},
-		EncryptionKey: "legacy-instance-secret",
-		RecoveryKeys:  recoveryKeys,
-	})
-
-	password, err := service.volumeBackupPassword(t.Context(), nil)
-	require.NoError(t, err)
-	require.Equal(t, kit.SHA256Hex(legacyVolumePasswordSalt+service.deps.EncryptionKey), password)
-
-	recoveryKey := "QWERTY-ABCDEF-234567-GHIJKL-MNOPQR-STUVWX-YZ2345-ZXCVBN"
-	require.NoError(t, recoveryKeys.Set(t.Context(), backup.RecoveryKeyConfigID, recoveryKey))
-	password, err = service.volumeBackupPassword(t.Context(), nil)
-	require.NoError(t, err)
-	require.Equal(t, recoveryKey, password)
 }
 
 func TestDiscoveredVolumeBackupMapping(t *testing.T) {
@@ -198,10 +174,24 @@ func TestDiscoveredVolumeBackupMapping(t *testing.T) {
 	// map to a volume backup.
 	require.Nil(t, discoveredVolumeBackup("destination-1", "instance-a", backup.DiscoveredSnapshot{ID: "x"}))
 	require.Nil(t, discoveredVolumeBackup("destination-1", "instance-a", backup.DiscoveredSnapshot{ID: "x", Label: "arcane-system-recovery"}))
+	require.Nil(t, discoveredVolumeBackup("destination-1", "instance-a", backup.DiscoveredSnapshot{ID: "x", Label: "web", Tags: []string{backup.ProjectSnapshotTag, "arcane-project:p1"}}))
 
 	fallback := discoveredVolumeBackup("d", "r", backup.DiscoveredSnapshot{ID: "x", Label: "vol"})
 	require.NotNil(t, fallback)
 	require.False(t, fallback.CreatedAt.IsZero())
+
+	local := discoveredVolumeBackup("", "", backup.DiscoveredSnapshot{ID: "abc123", Label: "app-data", Tags: []string{"daily", backup.RunSnapshotTag("backup-1")}})
+	require.NotNil(t, local)
+	require.Equal(t, "backup-1", local.ID)
+	require.Equal(t, types.VolumeBackupTriggerDiscovered, local.Trigger)
+	require.Equal(t, types.VolumeBackupDestinationLocal, local.Destination)
+	require.Equal(t, "abc123", local.LocalSnapshotID)
+	require.Empty(t, local.RemoteSnapshotID)
+	require.Empty(t, local.S3DestinationID)
+
+	untagged := discoveredVolumeBackup("", "", backup.DiscoveredSnapshot{ID: "def456", Label: "app-data"})
+	require.NotNil(t, untagged)
+	require.Equal(t, "local-def456", untagged.ID)
 }
 
 func TestDiscoveredSnapshotDecodesRusticLabel(t *testing.T) {
@@ -233,9 +223,10 @@ func TestOrphanedVolumeBackupIDs(t *testing.T) {
 		{ID: "manual-deleted-system-policy", VolumeName: "app-data", PolicyID: systemSeries("weekly"), Trigger: manual},
 		{ID: "removed-volume", VolumeName: "old-data", Trigger: manual},
 		{ID: "removed-volume-with-policy", VolumeName: "old-data", PolicyID: systemSeries("nightly"), Trigger: scheduled},
+		{ID: "discovered-removed-volume", VolumeName: "old-data", Trigger: types.VolumeBackupTriggerDiscovered},
 	}
 
-	orphaned := orphanedVolumeBackupIDs(candidates, []string{"app-data"}, []string{"policy-1"}, []string{"manual", "nightly"})
+	orphaned := orphanedVolumeBackupIDs(candidates, []string{"app-data"}, []string{"policy-1", "nightly"})
 
 	require.Equal(t, []string{"deleted-volume-policy", "deleted-system-policy", "removed-volume", "removed-volume-with-policy"}, orphaned)
 }

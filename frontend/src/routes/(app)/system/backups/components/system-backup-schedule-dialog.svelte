@@ -1,10 +1,15 @@
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { AlertIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { systemBackupOptionsQuery, systemProjectBackupOptionsQuery } from '#lib/query/backups.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
+	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type {
 		UpdateBackupPolicy,
 		S3Destination,
@@ -12,60 +17,150 @@
 		SystemVolumeBackupOption,
 		SystemVolumeBackupPolicy,
 		SystemVolumeSelectionMode,
+		UpdateSystemBackupPolicy,
 		UpdateSystemVolumeBackupPolicy
 	} from '#lib/types/backup.js';
+	import type {
+		GlobalProjectBackupOption,
+		GlobalProjectBackupPolicy,
+		UpdateGlobalProjectBackupPolicy
+	} from '#lib/types/project.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { backupPolicyUpdateFromPolicy } from '#lib/utils/backups.js';
 
-	import SystemVolumeScopeFields from './system-volume-scope-fields.svelte';
+	import BackupScopeFields, {
+		normalizeProjectSelectionId,
+		parseProjectVolumeValue,
+		projectOptionValue,
+		projectVolumeValue
+	} from './backup-scope-fields.svelte';
 
-	type BackupType = 'system' | 'volume';
+	type BackupType = 'system' | 'project' | 'volume';
 
 	let {
 		open = $bindable(),
 		initialType,
 		policyId,
 		systemPolicies,
+		projectPolicies,
 		volumePolicies,
 		recoveryKeyStored,
+		localDockerDisabled = false,
 		destinations,
 		volumeOptions,
 		volumeOptionsLoading,
 		onLoadVolumeOptions,
 		onSystemSaved,
+		onProjectSaved,
 		onVolumeSaved
 	}: {
 		open: boolean;
 		initialType: BackupType;
 		policyId?: string;
 		systemPolicies: SystemBackupPolicy[];
+		projectPolicies: GlobalProjectBackupPolicy[];
 		volumePolicies: SystemVolumeBackupPolicy[];
 		recoveryKeyStored: boolean;
+		localDockerDisabled?: boolean;
 		destinations: S3Destination[];
 		volumeOptions: SystemVolumeBackupOption[];
 		volumeOptionsLoading: boolean;
 		onLoadVolumeOptions: () => Promise<void>;
 		onSystemSaved: (policies: SystemBackupPolicy[]) => void;
+		onProjectSaved: (policies: GlobalProjectBackupPolicy[]) => void;
 		onVolumeSaved: (policies: SystemVolumeBackupPolicy[]) => void;
 	} = $props();
 
 	const editing = untrack(() => Boolean(policyId));
 	let backupType = $state<BackupType>(untrack(() => initialType));
-	const initialVolumePolicy = untrack(() => volumePolicies.find((policy) => policy.id === policyId));
-	let selectionMode = $state<SystemVolumeSelectionMode>(initialVolumePolicy?.selectionMode ?? 'all');
-	let volumeNames = $state<string[]>([...(initialVolumePolicy?.volumeNames ?? [])]);
-	let ignoreAnonymous = $state(initialVolumePolicy?.ignoreAnonymous ?? true);
+	const initialSystemPolicy = untrack(() =>
+		initialType === 'system' ? systemPolicies.find((item) => item.id === policyId) : undefined
+	);
+	const initialProjectPolicy = untrack(() =>
+		initialType === 'project' ? projectPolicies.find((item) => item.id === policyId) : undefined
+	);
+	const initialScope = untrack(() => {
+		if (initialType === 'system') {
+			if (!policyId && localDockerDisabled) {
+				return {
+					selectionMode: 'blocklist' as SystemVolumeSelectionMode,
+					selected: [LOCAL_DOCKER_ENVIRONMENT_ID],
+					ignoreAnonymous: true
+				};
+			}
+			return {
+				selectionMode: initialSystemPolicy?.selectionMode,
+				selected: initialSystemPolicy?.environmentIds,
+				ignoreAnonymous: true
+			};
+		}
+		if (initialType === 'project') {
+			return {
+				selectionMode: initialProjectPolicy?.selectionMode,
+				selected: (initialProjectPolicy?.projectIds ?? []).map(normalizeProjectSelectionId),
+				ignoreAnonymous: true
+			};
+		}
+		const policy = volumePolicies.find((item) => item.id === policyId);
+		return { selectionMode: policy?.selectionMode, selected: policy?.volumeNames, ignoreAnonymous: policy?.ignoreAnonymous };
+	});
+	let selectionMode = $state<SystemVolumeSelectionMode>(initialScope.selectionMode ?? 'all');
+	let selected = $state<string[]>([...(initialScope.selected ?? [])]);
+	let ignoreAnonymous = $state(initialScope.ignoreAnonymous ?? true);
+	let volumeSelectionMode = $state<SystemVolumeSelectionMode>(initialProjectPolicy?.volumeSelectionMode ?? 'all');
+	let selectedVolumes = $state<string[]>((initialProjectPolicy?.volumes ?? []).map(projectVolumeValue));
+	const systemOptionsQuery = createQuery(() => ({ ...systemBackupOptionsQuery(), enabled: backupType === 'system' }));
+	const projectOptionsQuery = createQuery(() => ({ ...systemProjectBackupOptionsQuery(), enabled: backupType === 'project' }));
+	const projectVolumeOptions = $derived((projectOptionsQuery.data ?? []).filter((project) => projectSelected(project)));
+	const scopeOptions = $derived.by(() => {
+		if (backupType === 'system') return systemOptionsQuery.data ?? [];
+		if (backupType === 'project') return projectOptionsQuery.data ?? [];
+		return volumeOptions;
+	});
+	const scopeLoading = $derived.by(() => {
+		if (backupType === 'system') return systemOptionsQuery.isFetching;
+		if (backupType === 'project') return projectOptionsQuery.isFetching;
+		return volumeOptionsLoading;
+	});
+	const scopeError = $derived.by(() => {
+		if (backupType === 'system') return systemOptionsQuery.error;
+		if (backupType === 'project') return projectOptionsQuery.error;
+		return null;
+	});
 	const typeOptions = $derived([
-		{ label: m.system(), value: 'system', description: m.system_backups_type_system_description() },
-		{ label: m.resource_volume_cap(), value: 'volume', description: m.system_backups_type_volume_description() }
+		{ label: m.system(), value: 'system', description: m.arcane_only_backup_description() },
+		{ label: m.project(), value: 'project', description: m.back_up_selected_projects() },
+		...(localDockerDisabled
+			? []
+			: [{ label: m.resource_volume_cap(), value: 'volume', description: m.system_backups_type_volume_description() }])
 	]);
 
 	function changeType(value: string) {
 		if (editing) return;
 		backupType = value as BackupType;
 		if (backupType === 'volume') void onLoadVolumeOptions();
-		selectionMode = 'all';
-		volumeNames = [];
+		if (backupType === 'system' && localDockerDisabled) {
+			selectionMode = 'blocklist';
+			selected = [LOCAL_DOCKER_ENVIRONMENT_ID];
+		} else {
+			selectionMode = 'all';
+			selected = [];
+		}
 		ignoreAnonymous = true;
+		volumeSelectionMode = 'all';
+		selectedVolumes = [];
+	}
+
+	function projectSelected(project: GlobalProjectBackupOption): boolean {
+		const key = projectOptionValue(project);
+		switch (selectionMode) {
+			case 'allowlist':
+				return selected.includes(key);
+			case 'blocklist':
+				return !selected.includes(key);
+			default:
+				return true;
+		}
 	}
 
 	function volumePayload(policy: SystemVolumeBackupPolicy): UpdateSystemVolumeBackupPolicy {
@@ -82,13 +177,53 @@
 			...update,
 			stopContainers: update.stopContainers ?? false,
 			selectionMode,
-			volumeNames,
+			volumeNames: selected,
 			ignoreAnonymous
 		};
 	}
 
-	async function updateSystemPolicies(policies: UpdateBackupPolicy[]) {
+	function projectPayload(policy: GlobalProjectBackupPolicy): UpdateGlobalProjectBackupPolicy {
+		return {
+			...backupPolicyUpdateFromPolicy(policy, true),
+			selectionMode: policy.selectionMode,
+			projectIds: policy.projectIds,
+			volumeSelectionMode: policy.volumeSelectionMode,
+			volumes: policy.volumes
+		};
+	}
+
+	function extendProjectUpdate(update: UpdateBackupPolicy): UpdateGlobalProjectBackupPolicy {
+		return {
+			...update,
+			selectionMode,
+			projectIds: selected,
+			volumeSelectionMode,
+			volumes: selectedVolumes.map(parseProjectVolumeValue)
+		};
+	}
+
+	function systemPayload(policy: SystemBackupPolicy): UpdateSystemBackupPolicy {
+		return {
+			...backupPolicyUpdateFromPolicy(policy, false),
+			selectionMode: policy.selectionMode ?? 'all',
+			environmentIds: policy.environmentIds ?? []
+		};
+	}
+
+	function extendSystemUpdate(update: UpdateBackupPolicy): UpdateSystemBackupPolicy {
+		return {
+			...update,
+			selectionMode,
+			environmentIds: selected
+		};
+	}
+
+	async function updateSystemPolicies(policies: UpdateSystemBackupPolicy[]) {
 		return (await systemBackupService.updatePolicies(policies)).policies;
+	}
+
+	async function updateProjectPolicies(policies: UpdateGlobalProjectBackupPolicy[]) {
+		return (await systemBackupService.updateProjectConfig(policies)).policies;
 	}
 
 	async function updateVolumePolicies(policies: UpdateSystemVolumeBackupPolicy[]) {
@@ -108,20 +243,41 @@
 	/>
 {/snippet}
 
-{#snippet VolumeScope()}
-	<SystemVolumeScopeFields
-		idPrefix="system-volume-backup-schedule"
+{#snippet Scope()}
+	{#if scopeError}
+		<Alert.Root variant="destructive" size="sm">
+			<AlertIcon class="size-4" />
+			<Alert.Description>{extractApiErrorMessage(scopeError)}</Alert.Description>
+		</Alert.Root>
+	{/if}
+	<BackupScopeFields
+		idPrefix={`system-${backupType}-backup-schedule`}
+		kind={backupType}
 		{selectionMode}
-		{volumeNames}
+		{selected}
 		{ignoreAnonymous}
-		options={volumeOptions}
-		loading={volumeOptionsLoading}
+		options={scopeOptions}
+		loading={scopeLoading}
 		onChange={(values) => {
 			selectionMode = values.selectionMode ?? selectionMode;
-			volumeNames = values.volumeNames ?? volumeNames;
+			selected = values.selected ?? selected;
 			ignoreAnonymous = values.ignoreAnonymous ?? ignoreAnonymous;
 		}}
 	/>
+	{#if backupType === 'project'}
+		<BackupScopeFields
+			idPrefix="system-project-volume-backup-schedule"
+			kind="projectVolume"
+			selectionMode={volumeSelectionMode}
+			selected={selectedVolumes}
+			options={projectVolumeOptions}
+			loading={projectOptionsQuery.isFetching}
+			onChange={(values) => {
+				volumeSelectionMode = values.selectionMode ?? volumeSelectionMode;
+				selectedVolumes = values.selected ?? selectedVolumes;
+			}}
+		/>
+	{/if}
 {/snippet}
 
 {#if backupType === 'system'}
@@ -138,6 +294,9 @@
 		defaultEnabled={recoveryKeyStored}
 		{destinations}
 		beforeFields={TypeField}
+		afterFields={Scope}
+		policyPayload={systemPayload}
+		extendUpdate={extendSystemUpdate}
 		updatePolicies={updateSystemPolicies}
 		messages={{
 			saved: m.system_backups_policy_saved(),
@@ -145,6 +304,34 @@
 			removed: m.system_backups_schedule_removed()
 		}}
 		onSaved={onSystemSaved}
+		contentClass="sm:max-w-190"
+	/>
+{:else if backupType === 'project'}
+	<BackupPolicyDialog
+		bind:open
+		idPrefix="global-project-backup-policy"
+		policies={projectPolicies}
+		{policyId}
+		addTitle={m.system_backups_add_schedule()}
+		description={m.system_backups_schedule_type_description()}
+		enabledDescription={m.back_up_selected_projects_on_schedule()}
+		defaultSchedule="0 2 * * *"
+		showStopContainers
+		stopContainersDescription={m.stop_each_project_during_snapshot()}
+		retentionDescription={m.keep_newest_successful_backups_per_project()}
+		defaultStopContainers
+		{destinations}
+		beforeFields={TypeField}
+		afterFields={Scope}
+		policyPayload={projectPayload}
+		extendUpdate={extendProjectUpdate}
+		updatePolicies={updateProjectPolicies}
+		messages={{
+			saved: m.backup_schedules_saved(),
+			saveFailed: m.failed_to_save_backup_schedules(),
+			removed: m.backup_schedule_removed()
+		}}
+		onSaved={onProjectSaved}
 		contentClass="sm:max-w-190"
 	/>
 {:else}
@@ -160,7 +347,7 @@
 		showStopContainers
 		{destinations}
 		beforeFields={TypeField}
-		afterFields={VolumeScope}
+		afterFields={Scope}
 		policyPayload={volumePayload}
 		extendUpdate={extendVolumeUpdate}
 		updatePolicies={updateVolumePolicies}

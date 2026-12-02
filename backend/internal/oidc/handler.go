@@ -9,7 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -155,11 +155,7 @@ func (h *OidcHandler) GetOidcConfig(ctx context.Context, input *GetOidcConfigInp
 }
 
 func (h *OidcHandler) GetOidcAuthUrl(ctx context.Context, input *GetOidcAuthUrlInput) (*GetOidcAuthUrlOutput, error) {
-	enabled, err := h.authService.IsOidcEnabled(ctx)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to check OIDC status")
-	}
-	if !enabled {
+	if !h.authService.IsOidcEnabled() {
 		return nil, huma.Error400BadRequest("OIDC authentication is disabled")
 	}
 
@@ -173,7 +169,7 @@ func (h *OidcHandler) GetOidcAuthUrl(ctx context.Context, input *GetOidcAuthUrlI
 		}
 	}
 
-	authUrl, stateCookieValue, err := h.oidcService.GenerateAuthURL(ctx, input.Body.RedirectUri, origin, mobileRedirectURI)
+	authUrl, stateCookieValue, err := h.oidcService.GenerateAuthURL(ctx, origin, mobileRedirectURI)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to generate OIDC auth URL: " + err.Error())
 	}
@@ -277,11 +273,7 @@ func (h *OidcHandler) HandleOidcCallback(ctx context.Context, input *HandleOidcC
 }
 
 func (h *OidcHandler) InitiateDeviceAuth(ctx context.Context, _ *InitiateDeviceAuthInput) (*InitiateDeviceAuthOutput, error) {
-	enabled, err := h.authService.IsOidcEnabled(ctx)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to check OIDC status")
-	}
-	if !enabled {
+	if !h.authService.IsOidcEnabled() {
 		return nil, huma.Error400BadRequest("OIDC authentication is disabled")
 	}
 

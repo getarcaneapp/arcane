@@ -9,12 +9,12 @@ import BaseAPIService from './api-service';
 class RoleAPIService extends BaseAPIService {
 	async getRoles(options?: SearchPaginationSortRequest): Promise<Paginated<Role>> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get('/roles', { params });
+		const res = await this.api.get<Paginated<Role>>('/roles', { params });
 		return res.data;
 	}
 
 	async getAll(): Promise<Role[]> {
-		const res = await this.api.get('/roles', {
+		const res = await this.api.get<{ data?: Role[] }>('/roles', {
 			params: { limit: 1000, sort: 'name', order: 'asc' }
 		});
 		return res.data.data ?? [];
@@ -38,10 +38,6 @@ class RoleAPIService extends BaseAPIService {
 
 	async getPermissionsManifest(): Promise<PermissionsManifest> {
 		return this.handleResponse(this.api.get('/roles/permissions')) as Promise<PermissionsManifest>;
-	}
-
-	async getUserAssignments(userId: string): Promise<RoleAssignment[]> {
-		return this.handleResponse(this.api.get(`/users/${userId}/roles`)) as Promise<RoleAssignment[]>;
 	}
 
 	async setUserAssignments(userId: string, payload: SetUserRoleAssignments): Promise<RoleAssignment[]> {

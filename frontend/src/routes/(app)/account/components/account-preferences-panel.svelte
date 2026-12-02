@@ -11,16 +11,16 @@
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import ThemeModeSelector from '#lib/components/theme-mode/theme-mode-selector.svelte';
 	import TimeFormatPicker from '#lib/components/time-format-picker.svelte';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { DEFAULT_LANDING_PAGE, getLandingPageNavItems } from '#lib/config/navigation-config.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLayoutMode, layoutModeStore, type LayoutMode } from '#lib/stores/layout-mode.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { EditorTabWidth, ProjectEditorLayout, ToastPosition, UserPreferences } from '#lib/types/user.js';
+	import type { EditorTabWidth, ProjectEditorLayout, ToastPosition } from '#lib/types/user.js';
 	import type { ApplicationTheme, IconCatalog } from '#lib/types/user.js';
 	import { applyAccentColor, applyGlassEffects, applyInterfaceAnimations, applyOledMode } from '#lib/utils/theme.svelte.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
-	import { debounced } from '#lib/utils/ws.js';
 
 	import AccountBackdropSettings from './account-backdrop-settings.svelte';
 	import AllEnvironmentsPreferences from './all-environments-preferences.svelte';
@@ -74,23 +74,40 @@
 		{ value: 'bottom-center', label: m.toast_position_bottom_center() },
 		{ value: 'bottom-right', label: m.toast_position_bottom_right() }
 	]);
+	const presetShells = ['auto', '/bin/sh', '/bin/bash', '/bin/ash', '/bin/zsh'];
+	const defaultShellOptions = $derived([
+		{ value: 'environment', label: m.environment_default() },
+		{ value: 'auto', label: m.auto(), description: m.auto_shell_description() },
+		...presetShells.slice(1).map((shell) => ({ value: shell, label: shell })),
+		{ value: 'custom', label: m.custom(), description: m.docker_shell_custom_description() }
+	]);
+	let customDefaultShell = $state(false);
+	const defaultShellValue = $derived.by(() => {
+		const current = preferences.defaultShell ?? '';
+		if (customDefaultShell) return 'custom';
+		if (current === '') return 'environment';
+		if (presetShells.includes(current)) return current;
+		return 'custom';
+	});
+
+	function handleDefaultShellChange(value: string) {
+		customDefaultShell = value === 'custom';
+		if (customDefaultShell) return;
+		void saveUserPreferences({ defaultShell: value === 'environment' ? '' : value });
+	}
+
+	function handleCustomDefaultShellChange(value: string) {
+		const shell = value.trim();
+		if (!shell) return;
+		customDefaultShell = false;
+		void saveUserPreferences({ defaultShell: shell });
+	}
+
 	const landingPageOptions = $derived(getLandingPageNavItems().map((item) => ({ value: item.url, label: item.title })));
 	const landingValue = $derived.by(() => {
 		const current = preferences.defaultLandingPage ?? DEFAULT_LANDING_PAGE;
 		return landingPageOptions.some((option) => option.value === current) ? current : DEFAULT_LANDING_PAGE;
 	});
-
-	let pendingPreferences: Partial<UserPreferences> = {};
-	const flushPreferences = debounced(() => {
-		const patch = pendingPreferences;
-		pendingPreferences = {};
-		void saveUserPreferences(patch);
-	}, 400);
-
-	function savePreferencesDebounced(patch: Partial<UserPreferences>) {
-		pendingPreferences = { ...pendingPreferences, ...patch };
-		flushPreferences();
-	}
 </script>
 
 <div class="space-y-8">
@@ -105,7 +122,7 @@
 				<ApplicationThemePicker
 					selectedTheme={applicationThemeValue}
 					accentColor={accentColorValue}
-					onSelect={(value) => savePreferencesDebounced({ applicationTheme: value })}
+					onSelect={(value) => void saveUserPreferences({ applicationTheme: value })}
 					aria-describedby={describedBy}
 				/>
 			{/snippet}
@@ -117,7 +134,7 @@
 					selectedColor={accentColorValue}
 					onSelect={(value) => {
 						applyAccentColor(value);
-						savePreferencesDebounced({ accentColor: value });
+						void saveUserPreferences({ accentColor: value });
 					}}
 					aria-describedby={describedBy}
 				/>
@@ -163,7 +180,7 @@
 	</SettingsSection>
 
 	<SettingsSection title={m.background_and_effects()}>
-		<AccountBackdropSettings {savePreferencesDebounced} />
+		<AccountBackdropSettings />
 		<SettingsRow label={m.glass_effects()} description={m.glass_effects_description()} layout="switch">
 			{#snippet children({ describedBy })}
 				<Switch
@@ -337,6 +354,35 @@
 						onValueChange={(value) => void saveUserPreferences({ editorTabWidth: Number(value) as EditorTabWidth })}
 						aria-describedby={describedBy}
 					/>
+				</div>
+			{/snippet}
+		</SettingsRow>
+	</SettingsSection>
+
+	<SettingsSection title={m.containers()}>
+		<SettingsRow label={m.docker_default_shell_label()} description={m.default_shell_preference_description()} layout="switch">
+			{#snippet children({ describedBy })}
+				<div class="w-52">
+					<SelectWithLabel
+						id="account-default-shell"
+						label={m.docker_default_shell_label()}
+						hideLabel
+						triggerSize="sm"
+						value={defaultShellValue}
+						options={defaultShellOptions}
+						onValueChange={handleDefaultShellChange}
+						aria-describedby={describedBy}
+					/>
+					{#if defaultShellValue === 'custom'}
+						<Input
+							class="mt-2"
+							value={presetShells.includes(preferences.defaultShell ?? '') ? '' : preferences.defaultShell}
+							placeholder={m.shell_custom_placeholder()}
+							aria-label={m.custom()}
+							aria-describedby={describedBy}
+							onchange={(e) => handleCustomDefaultShellChange(e.currentTarget.value)}
+						/>
+					{/if}
 				</div>
 			{/snippet}
 		</SettingsRow>

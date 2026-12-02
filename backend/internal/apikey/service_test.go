@@ -12,9 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -49,6 +50,8 @@ func setupAPIKeyServiceTestDB(t *testing.T) *database.DB {
 		&testEnvironmentRow{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&ApiKey{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},
@@ -1138,4 +1141,65 @@ func TestApiKeyGrantsExpandToRequiredPermissionsInTheirScope(t *testing.T) {
 		authz.PermSwarmNodesRead + "@env-b",
 		authz.PermSwarmNodesPromote + "@env-b",
 	}, grantStrings(updated.Permissions))
+}
+
+func TestListApiKeysFiltersByExpiryWindow(t *testing.T) {
+	db := setupAPIKeyServiceTestDB(t)
+	service := NewApiKeyService(db, user.NewUserService(user.UserServiceParams{
+		DB:                   db,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	}), role.NewRoleService(db))
+
+	now := time.Now()
+	apiKeys := []ApiKey{
+		{
+			ID:        "never",
+			Name:      "never",
+			KeyHash:   "hash",
+			KeyPrefix: "arc_0001",
+			Kind:      ApiKeyKindScoped,
+		},
+		{
+			ID:        "expired",
+			Name:      "expired",
+			KeyHash:   "hash",
+			KeyPrefix: "arc_0002",
+			Kind:      ApiKeyKindScoped,
+			ExpiresAt: new(now.Add(-time.Hour)),
+		},
+		{
+			ID:        "soon",
+			Name:      "soon",
+			KeyHash:   "hash",
+			KeyPrefix: "arc_0003",
+			Kind:      ApiKeyKindScoped,
+			ExpiresAt: new(now.AddDate(0, 0, 3)),
+		},
+		{
+			ID:        "later",
+			Name:      "later",
+			KeyHash:   "hash",
+			KeyPrefix: "arc_0004",
+			Kind:      ApiKeyKindScoped,
+			ExpiresAt: new(now.AddDate(0, 0, 30)),
+		},
+	}
+	require.NoError(t, db.Create(&apiKeys).Error)
+
+	listIDs := func(filters map[string]string) []string {
+		result, _, err := service.ListApiKeys(t.Context(), pagination.QueryParams{
+			Filters: filters,
+			Params:  pagination.Params{Limit: -1},
+		})
+		require.NoError(t, err)
+		ids := make([]string, len(result))
+		for i, apiKey := range result {
+			ids[i] = apiKey.ID
+		}
+		return ids
+	}
+
+	require.ElementsMatch(t, []string{"expired", "soon"}, listIDs(map[string]string{"expiresWithinDays": "14"}))
+	require.ElementsMatch(t, []string{"never", "expired", "soon", "later"}, listIDs(map[string]string{"expiresWithinDays": "0"}))
+	require.ElementsMatch(t, []string{"never", "expired", "soon", "later"}, listIDs(nil))
 }

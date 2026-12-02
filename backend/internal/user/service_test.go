@@ -15,10 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -39,6 +41,8 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 		&session.UserSession{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},
 	))
@@ -926,4 +930,131 @@ func TestBackdropUploadRejectsInvalidImages(t *testing.T) {
 
 	_, _, err = userSvc.GetBackdrop(ctx, "u-invalid")
 	require.ErrorIs(t, err, common.ErrNotFound)
+}
+
+func TestLdapManagedUserGuards(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	ctx := t.Context()
+	roleSvc := role.NewRoleService(db)
+	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
+	settingsEnv, err := settings.LoadEnv()
+	require.NoError(t, err)
+	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsEnv,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context())))
+	})
+	userSvc := userdomain.NewUserService(userdomain.UserServiceParams{
+		DB:                   db,
+		RoleService:          roleSvc,
+		SettingsService:      settingsSvc,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	admin := createTestUser(t, userSvc, "admin-1", "arcane")
+	grantGlobalAdmin(t, roleSvc, admin.ID)
+	ldapUser, err := userSvc.CreateUser(ctx, &userdomain.User{
+		ID:          "ldap-1",
+		Username:    "alice",
+		DisplayName: new("Alice"),
+		LdapID:      new("uuid-alice"),
+	})
+	require.NoError(t, err)
+	setLdapEnabled := func(enabled bool) {
+		require.NoError(t, settingsSvc.SetBoolSetting(ctx, "ldapEnabled", enabled))
+	}
+
+	setLdapEnabled(true)
+	_, err = userSvc.UpdateUser(ctx, &userdomain.User{BaseModel: ldapUser.BaseModel, Username: "renamed", DisplayName: ldapUser.DisplayName}, nil)
+	require.ErrorIs(t, err, userdomain.ErrLdapManaged)
+	_, err = userSvc.UpdateUser(ctx, &userdomain.User{BaseModel: ldapUser.BaseModel, Username: "alice", DisplayName: new("Someone")}, nil)
+	require.ErrorIs(t, err, userdomain.ErrLdapManaged)
+	_, err = userSvc.UpdateUser(ctx, &userdomain.User{BaseModel: ldapUser.BaseModel, Username: "alice", DisplayName: ldapUser.DisplayName, Email: new("a@example.com")}, nil)
+	require.ErrorIs(t, err, userdomain.ErrLdapManaged)
+	updated, err := userSvc.UpdateUser(ctx, &userdomain.User{BaseModel: ldapUser.BaseModel, Username: "alice", DisplayName: ldapUser.DisplayName, Locale: new("de")}, nil)
+	require.NoError(t, err)
+	require.Equal(t, "de", kit.FromPtr(updated.Locale))
+	_, err = userSvc.SetPasswordAndRevokeSessionsExcept(ctx, &userdomain.User{BaseModel: ldapUser.BaseModel}, "Sup3r-secret!", "", nil)
+	require.ErrorIs(t, err, userdomain.ErrLdapManaged)
+	require.ErrorIs(t, userSvc.DeleteUser(ctx, ldapUser.ID, nil), userdomain.ErrLdapUserNotDisabled)
+
+	setLdapEnabled(false)
+	_, err = userSvc.UpdateUser(ctx, &userdomain.User{BaseModel: ldapUser.BaseModel, Username: "renamed", DisplayName: ldapUser.DisplayName}, nil)
+	require.NoError(t, err)
+
+	setLdapEnabled(true)
+	require.NoError(t, db.Model(&userdomain.User{}).Where("id = ?", ldapUser.ID).Update("disabled", true).Error)
+	require.NoError(t, userSvc.DeleteUser(ctx, ldapUser.ID, nil))
+}
+
+func TestUpdateProfileMergesTableAndSplitPreferencesAndInvalidatesCache(t *testing.T) {
+	ctx := t.Context()
+	db := setupAuthServiceTestDB(t)
+	roleSvc := role.NewRoleService(db)
+	settingsEnv, err := settings.LoadEnv()
+	require.NoError(t, err)
+	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsEnv,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context())))
+	})
+	userSvc := userdomain.NewUserService(userdomain.UserServiceParams{
+		DB:                   db,
+		RoleService:          roleSvc,
+		SettingsService:      settingsSvc,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	t.Cleanup(userSvc.Stop)
+
+	u := createTestUser(t, userSvc, "prefs-user-1", "alice")
+
+	// Prime the cache before updating.
+	cached, err := userSvc.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.Nil(t, cached.Preferences.TablePreferences)
+
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"containers": {Limit: new(25)},
+			}),
+			SplitPaneSizes: new(map[string]int{
+				"pane-a": 240,
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	// A second browser sends only its changed entry; existing entries must survive.
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"images": {Limit: new(50)},
+			}),
+			SplitPaneSizes: new(map[string]int{
+				"pane-b": 360,
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	reloaded, err := userSvc.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]types.TablePreferences{
+		"containers": {Limit: new(25)},
+		"images":     {Limit: new(50)},
+	}, kit.FromPtr(reloaded.Preferences.TablePreferences))
+	require.Equal(t, map[string]int{
+		"pane-a": 240,
+		"pane-b": 360,
+	}, kit.FromPtr(reloaded.Preferences.SplitPaneSizes))
 }

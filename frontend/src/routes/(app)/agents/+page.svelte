@@ -12,7 +12,7 @@
 	import { TabBar } from '#lib/components/tab-bar/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { ApiKeyIcon, DownloadIcon, EnvironmentsIcon, SettingsIcon, UpdateIcon } from '#lib/icons/index.js';
+	import { ApiKeyIcon, DownloadIcon, EnvironmentsIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentListQuery } from '#lib/query/environments.js';
@@ -22,14 +22,13 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { downloadFromUrl } from '#lib/utils/browser-download.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 
 	import EnrollmentTokensTab from './components/enrollment-tokens-tab.svelte';
-	import EnvironmentSettingsDialog from './components/environment-settings-dialog.svelte';
 	import EnvironmentTable from './components/environment-table.svelte';
 
 	let { data } = $props();
@@ -48,7 +47,6 @@
 	});
 	let environmentSession = $state(0);
 	let showUpdateAllDialog = $state(false);
-	let showSettingsDialog = $state(false);
 	let isDeleting = $state(false);
 	const isRefreshing = $derived(environmentsQuery.isFetching && !environmentsQuery.isPending);
 
@@ -127,84 +125,65 @@
 		toast.success(m.common_create_success({ resource: m.resource_environment() }));
 	}
 
-	const actionButtons: ActionButton[] = $derived([
-		...(pageState.selectedIds.length > 0 && canDeleteEnvironment
-			? [
-					{
-						id: 'remove-selected',
-						action: 'remove' as const,
-						group: 'danger' as const,
-						destructive: true,
-						label: m.common_remove_selected(),
-						onclick: handleBulkDelete,
-						loading: isDeleting,
-						disabled: isDeleting
-					}
-				]
-			: []),
-		...(canCreateEnvironment
-			? [
-					{
-						id: 'create',
-						action: 'create' as const,
-						placement: 'primary' as const,
-						label: m.common_add_button({ resource: m.resource_environment_cap() }),
-						onclick: () => {
-							environmentSession += 1;
-							pageState.isCreateDialogOpen = true;
-						}
-					}
-				]
-			: []),
-		...(canCreateEnvironment && settingsStore.runtime.agentMTLSManagerCAAvailable
-			? [
-					{
-						id: 'download-agent-ca',
-						action: 'save' as const,
-						label: m.environments_download_agent_ca(),
-						onclick: () => downloadFromUrl('/api/agent/mtls/ca'),
-						icon: DownloadIcon
-					}
-				]
-			: []),
-		...(canUpdateEnvironments
-			? [
-					{
-						id: 'update-all',
-						action: 'update' as const,
-						label: m.update_all(),
-						icon: UpdateIcon,
-						onclick: () => (showUpdateAllDialog = true)
-					}
-				]
-			: []),
-		...(isGlobalAdmin()
-			? [
-					{
-						id: 'settings',
-						action: 'edit' as const,
-						placement: 'secondary' as const,
-						iconOnly: true,
-						label: m.settings(),
-						icon: SettingsIcon,
-						onclick: () => (showSettingsDialog = true)
-					}
-				]
-			: []),
-		{
+	const actionButtons: ActionButton[] = $derived.by(() => {
+		const buttons: ActionButton[] = [];
+		if (pageState.selectedIds.length > 0 && canDeleteEnvironment) {
+			buttons.push({
+				id: 'remove-selected',
+				action: 'remove',
+				group: 'danger',
+				destructive: true,
+				label: m.common_remove_selected(),
+				onclick: handleBulkDelete,
+				loading: isDeleting,
+				disabled: isDeleting
+			});
+		}
+		if (canCreateEnvironment) {
+			buttons.push({
+				id: 'create',
+				action: 'create',
+				placement: 'primary',
+				label: m.common_add_button({ resource: m.resource_environment_cap() }),
+				onclick: () => {
+					environmentSession += 1;
+					pageState.isCreateDialogOpen = true;
+				}
+			});
+		}
+		if (canCreateEnvironment && settingsStore.runtime.agentMTLSManagerCAAvailable) {
+			buttons.push({
+				id: 'download-agent-ca',
+				action: 'save',
+				label: m.environments_download_agent_ca(),
+				onclick: () => downloadFromUrl('/api/agent/mtls/ca'),
+				icon: DownloadIcon
+			});
+		}
+		if (canUpdateEnvironments) {
+			buttons.push({
+				id: 'update-all',
+				action: 'update',
+				label: m.update_all(),
+				icon: UpdateIcon,
+				onclick: () => (showUpdateAllDialog = true)
+			});
+		}
+		buttons.push({
 			id: 'refresh',
-			action: 'refresh' as const,
+			action: 'refresh',
 			placement: 'secondary',
 			iconOnly: true,
 			label: m.common_refresh(),
 			onclick: refresh,
 			loading: isRefreshing,
 			disabled: environmentsQuery.isFetching
-		}
-	]);
+		});
+		return buttons;
+	});
 </script>
 
-<ResourcePageLayout title={m.environments_title()} subtitle={m.environments_subtitle()} {actionButtons}>
+<ResourcePageLayout title={m.environments_title()} {actionButtons}>
 	{#snippet mainContent()}
 		<Tabs.Root value={urlTab.value}>
 			<div class="pb-6">
@@ -237,6 +216,5 @@
 			{/key}
 		{/if}
 		<UpdateAllDialog bind:open={showUpdateAllDialog} debugDemo={updateAllDemo} onFinished={refresh} />
-		<EnvironmentSettingsDialog bind:open={showSettingsDialog} />
 	{/snippet}
 </ResourcePageLayout>

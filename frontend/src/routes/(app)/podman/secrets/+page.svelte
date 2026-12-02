@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 
 	import PodmanSecretFormSheet from '#lib/components/sheets/podman-secret-form-sheet.svelte';
+	import SwarmKvTable from '#lib/components/swarm/swarm-kv-table.svelte';
 	import { LockIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -14,10 +15,9 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
 	import { shownPodmanEnvironments } from '#lib/utils/podman.js';
-	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
+	import type { KvTableResource } from '#lib/utils/swarm-kv.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-
-	import SecretsTable from './components/secrets-table.svelte';
 
 	let { data } = $props();
 	const queryClient = useQueryClient();
@@ -29,14 +29,25 @@
 	let sheetSession = $state(0);
 	let secretToEdit = $state<EnvironmentRow<PodmanSecret> | null>(null);
 
-	const secretsQuery = createQuery(() => {
-		const scope = pageState.scope;
-		return {
-			...podmanSecretListQuery(scope, podmanEnvironments, pageState.requestOptions),
-			placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
-			select: (value) => ({ envId: scope, value })
-		};
-	});
+	const secretResource: KvTableResource<PodmanSecret> = {
+		persistKey: 'arcane-podman-secrets-table',
+		permissions: { read: 'podman-secrets:read', delete: 'podman-secrets:delete' },
+		icon: LockIcon,
+		resource: m.swarm_secret,
+		deleteConfirm: (name) => m.swarm_secrets_delete_confirm({ name }),
+		deleteSuccess: (name) => m.swarm_secrets_delete_success({ name }),
+		deleteFailed: (name) => m.swarm_secrets_delete_failed({ name }),
+		name: (item) => item.spec.name,
+		labels: (item) => item.spec.labels,
+		driver: { value: (item) => item.spec.driver.name, sortable: true },
+		mobileFields: ['id', 'driver'],
+		remove: (item) => podmanService.removeSecret(item.spec.name, item.environmentId),
+		listKey: (scope) => queryKeys.podman.secretsPrefix(scope)
+	};
+
+	const secretsQuery = createQuery(() =>
+		scopedQueryOptions(pageState.scope, podmanSecretListQuery(pageState.scope, podmanEnvironments, pageState.requestOptions))
+	);
 
 	const resourcesReady = $derived(secretsQuery.data?.envId === pageState.scope);
 	const secrets = $derived(secretsQuery.data?.value ?? data.secrets);
@@ -97,12 +108,14 @@
 	]);
 </script>
 
-<ResourcePageLayout title={m.podman_secrets_title()} subtitle={m.podman_secrets_subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.podman_secrets_title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		{#if resourcesReady}
 			{#key pageState.scope}
-				<SecretsTable
-					{secrets}
+				<SwarmKvTable
+					resource={secretResource}
+					items={secrets}
+					scope={pageState.scope}
 					bind:requestOptions={pageState.requestOptions}
 					onRetry={() => secretsQuery.refetch()}
 					onEdit={openEditSheet}

@@ -1,23 +1,42 @@
 import { m } from '#lib/paraglide/messages.js';
 import type { MessageResponse, Paginated } from '#lib/types/base.js';
 import type {
+	CreateProjectBackupRequest,
+	ExportProjectArchiveRequest,
+	ImportProjectArchiveRequest,
 	Project,
 	ProjectDeployOptions,
+	ProjectBackup,
+	ProjectBackupPolicyCollection,
+	ProjectExportOptions,
 	ProjectStatusCounts,
 	ProjectsDirectoryStatus,
 	ProjectTag,
 	ProjectTagColor,
 	ProjectTagOption,
-	ProjectUpdateInfo
+	ProjectTransferPreflight,
+	ProjectTransferRequest,
+	ProjectTransferResource,
+	ProjectTransferStarted,
+	ProjectUpdateInfo,
+	ProjectUrl,
+	RestoreProjectBackupAsNewRequest,
+	RestoreProjectBackupRequest,
+	UpdateProjectBackupPolicy
 } from '#lib/types/project.js';
 import type { OperationStreamFrame } from '#lib/types/stream.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { ProjectUpdate } from '#lib/types/ui/project.js';
+import type { UploadProgressCallback } from '#lib/types/ui/upload.js';
 import type { WorkspaceFileDraft } from '#lib/types/ui/workspace.js';
+import type { UploadSession } from '#lib/types/upload.js';
+import { downloadFromUrl } from '#lib/utils/browser-download.js';
 import { readNdjsonStream } from '#lib/utils/streaming.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
+import { tryCatch } from '#lib/utils/try-catch.js';
 
 import BaseAPIService, { type APIRequestConfig, withSessionSignal } from './api-service';
+import { uploadService } from './upload-service';
 
 class ProjectService extends BaseAPIService {
 	async getProjectsForEnvironment(
@@ -26,7 +45,7 @@ class ProjectService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<Paginated<Project>> {
 		const params = transformPaginationParams(options);
-		const res = await this.api.get(`/agents/${environmentId}/projects`, { ...config, params });
+		const res = await this.api.get<Paginated<Project>>(`/agents/${environmentId}/projects`, { ...config, params });
 		return res.data;
 	}
 
@@ -50,11 +69,14 @@ class ProjectService extends BaseAPIService {
 		optionsOrEnvironmentId: ProjectDeployOptions | string | undefined,
 		maybeEnvironmentId?: string
 	): Promise<Project> {
-		const onLine = typeof onLineOrOptions === 'function' ? onLineOrOptions : undefined;
-		const options = onLine
-			? (optionsOrEnvironmentId as ProjectDeployOptions | undefined)
-			: (onLineOrOptions as ProjectDeployOptions);
-		const environmentId = (onLine ? maybeEnvironmentId : optionsOrEnvironmentId) as string;
+		let onLine: ((data: unknown) => void) | undefined;
+		let options = onLineOrOptions as ProjectDeployOptions | undefined;
+		let environmentId = optionsOrEnvironmentId as string;
+		if (typeof onLineOrOptions === 'function') {
+			onLine = onLineOrOptions;
+			options = optionsOrEnvironmentId as ProjectDeployOptions | undefined;
+			environmentId = maybeEnvironmentId as string;
+		}
 		const url = `/api/agents/${environmentId}/projects/${projectId}/deploy?action=${mode}`;
 
 		await this.postProjectStream(url, options ?? {}, onLine, {
@@ -120,10 +142,11 @@ class ProjectService extends BaseAPIService {
 			this.getProjectSection(`${basePath}/updates`)
 		]);
 
+		const project = { ...summary, ...compose, ...runtime };
+
 		return {
-			...summary,
-			...compose,
-			...runtime,
+			...project,
+			urls: project.urls?.map((entry: ProjectUrl | string) => (typeof entry === 'string' ? { url: entry } : entry)),
 			updateInfo: updates.updateInfo ?? compose.updateInfo ?? summary.updateInfo
 		};
 	}
@@ -175,7 +198,7 @@ class ProjectService extends BaseAPIService {
 	}
 
 	async getProjectStatusCountsForEnvironment(environmentId: string, config?: APIRequestConfig): Promise<ProjectStatusCounts> {
-		const res = await this.api.get(`/agents/${environmentId}/projects/counts`, config);
+		const res = await this.api.get<{ data: ProjectStatusCounts }>(`/agents/${environmentId}/projects/counts`, config);
 		return res.data.data;
 	}
 
@@ -232,6 +255,17 @@ class ProjectService extends BaseAPIService {
 		await this.readProjectStream(res.body, onLine, () => m.images_pull_failed());
 	}
 
+	async runProjectJob(projectId: string, jobName: string, onLine: (data: unknown) => void, environmentId: string): Promise<void> {
+		const url = `/api/agents/${environmentId}/projects/${projectId}/jobs/${encodeURIComponent(jobName)}/run`;
+
+		const res = await fetch(url, { method: 'POST', signal: withSessionSignal() });
+		if (!res.ok || !res.body) {
+			throw new Error(m.failed_to_start_job_run({ status: String(res.status) }));
+		}
+
+		await this.readProjectStream(res.body, onLine, () => m.job_run_failed());
+	}
+
 	async buildProjectImages(
 		projectId: string,
 		options: { services?: string[]; provider?: 'local' | 'depot'; push?: boolean; load?: boolean } | undefined,
@@ -244,6 +278,116 @@ class ProjectService extends BaseAPIService {
 			startFailed: (status) => `Failed to start project build (${status})`,
 			streamFailed: () => m.build_failed()
 		});
+	}
+
+	async preflightTransfer(
+		projectId: string,
+		request: ProjectTransferRequest,
+		environmentId: string
+	): Promise<ProjectTransferPreflight> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}/transfer/preflight`, request));
+	}
+
+	async startTransfer(
+		projectId: string,
+		request: ProjectTransferRequest,
+		environmentId: string
+	): Promise<ProjectTransferStarted> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}/transfer`, request));
+	}
+
+	async createTransferResource(projectId: string, resource: ProjectTransferResource, environmentId: string): Promise<void> {
+		await this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}/transfer/resources`, resource));
+	}
+
+	async getExportOptions(projectId: string, environmentId: string): Promise<ProjectExportOptions> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/${projectId}/export`));
+	}
+
+	async getBackupOptions(projectId: string, environmentId: string): Promise<ProjectExportOptions> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/${projectId}/backup-options`));
+	}
+
+	async listBackups(
+		projectId: string,
+		options: SearchPaginationSortRequest | undefined,
+		environmentId: string
+	): Promise<Paginated<ProjectBackup>> {
+		const res = await this.api.get<Paginated<ProjectBackup>>(`/agents/${environmentId}/projects/${projectId}/backups`, {
+			params: transformPaginationParams(options)
+		});
+		return res.data;
+	}
+
+	async getBackup(projectId: string, backupId: string, environmentId: string): Promise<ProjectBackup> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/${projectId}/backups/${backupId}`));
+	}
+
+	async createBackup(projectId: string, request: CreateProjectBackupRequest, environmentId: string): Promise<ProjectBackup> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}/backups`, request));
+	}
+
+	async getBackupPolicies(projectId: string, environmentId: string): Promise<ProjectBackupPolicyCollection> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/${projectId}/backups/policies`));
+	}
+
+	async updateBackupPolicies(
+		projectId: string,
+		policies: UpdateProjectBackupPolicy[],
+		environmentId: string
+	): Promise<ProjectBackupPolicyCollection> {
+		return this.handleResponse(this.api.put(`/agents/${environmentId}/projects/${projectId}/backups/policies`, { policies }));
+	}
+
+	async deleteBackup(projectId: string, backupId: string, environmentId: string): Promise<MessageResponse> {
+		return this.handleResponse(this.api.delete(`/agents/${environmentId}/projects/${projectId}/backups/${backupId}`));
+	}
+
+	async restoreBackup(
+		projectId: string,
+		backupId: string,
+		request: RestoreProjectBackupRequest,
+		environmentId: string
+	): Promise<MessageResponse> {
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/projects/${projectId}/backups/${backupId}/restore`, request)
+		);
+	}
+
+	async restoreBackupAsNew(
+		projectId: string,
+		backupId: string,
+		request: RestoreProjectBackupAsNewRequest,
+		environmentId: string
+	): Promise<Project> {
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/projects/${projectId}/backups/${backupId}/restore-as-new`, request)
+		);
+	}
+
+	async exportProject(projectId: string, request: ExportProjectArchiveRequest, environmentId: string): Promise<void> {
+		const session = await this.handleResponse<UploadSession>(
+			this.api.post(`/agents/${environmentId}/projects/${projectId}/export`, request)
+		);
+		downloadFromUrl(
+			`${this.api.defaults.baseURL}/agents/${environmentId}/uploads/${session.kind}/${session.id}/download`,
+			session.filename
+		);
+	}
+
+	async importProject(
+		file: File,
+		request: ImportProjectArchiveRequest,
+		environmentId: string,
+		onProgress?: UploadProgressCallback
+	): Promise<Project> {
+		const uploadId = await uploadService.uploadFile(environmentId, 'project-archive', file, onProgress);
+		const result = await tryCatch(
+			this.handleResponse<Project>(this.api.post(`/agents/${environmentId}/projects/import`, { ...request, uploadId }))
+		);
+		if (result.error === null) return result.data;
+		await tryCatch(uploadService.deleteSession(environmentId, 'project-archive', uploadId));
+		throw result.error;
 	}
 
 	async destroyProject(projectName: string, removeVolumes = false, environmentId: string): Promise<void> {

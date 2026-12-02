@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	composetypes "github.com/compose-spec/compose-go/v2/types"
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/labstack/echo/v5"
-	"github.com/moby/moby/api/types/network"
-	"github.com/moby/moby/api/types/swarm"
+	mobyNetwork "github.com/moby/moby/api/types/network"
+	mobySwarm "github.com/moby/moby/api/types/swarm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -110,9 +110,9 @@ func TestSchemaRegistry_PointerMatchesValue(t *testing.T) {
 func TestSchemaRegistry_AliasesCollidingDockerTypes(t *testing.T) {
 	registry := SetupAPIForSpec().OpenAPI().Components.Schemas
 
-	require.Equal(t, "#/components/schemas/DockerSwarmPlacement", registry.Schema(reflect.TypeFor[swarm.Placement](), true, "").Ref)
-	require.Equal(t, "#/components/schemas/DockerNetworkConfigReference", registry.Schema(reflect.TypeFor[*network.ConfigReference](), true, "").Ref)
-	require.Equal(t, "#/components/schemas/Placement", registry.Schema(reflect.TypeFor[composetypes.Placement](), true, "").Ref)
+	require.Equal(t, "#/components/schemas/DockerSwarmPlacement", registry.Schema(reflect.TypeFor[mobySwarm.Placement](), true, "").Ref)
+	require.Equal(t, "#/components/schemas/DockerNetworkConfigReference", registry.Schema(reflect.TypeFor[*mobyNetwork.ConfigReference](), true, "").Ref)
+	require.Equal(t, "#/components/schemas/Placement", registry.Schema(reflect.TypeFor[composeTypes.Placement](), true, "").Ref)
 }
 
 func TestSchemaRegistry_DisambiguatesGenericDomainTypes(t *testing.T) {
@@ -328,20 +328,20 @@ func TestSetupAPIForSpec_HiddenOperationsKeepAccess(t *testing.T) {
 	}
 
 	for key, want := range map[string]string{
-		"POST /events":                   authz.EndpointAccessAgentToken,
-		"POST /tunnel/mtls/enroll":       authz.EndpointAccessAgentToken,
-		"POST /webhooks/trigger/{token}": authz.EndpointAccessWebhookToken,
-		"POST /auth/federated/token":     authz.EndpointAccessSubjectToken,
-		"POST /telemetry/{signal}":       authz.EndpointAccessPublic,
-		"GET /docs":                      authz.EndpointAccessPublic,
-		"GET /docs/scalar.js":            authz.EndpointAccessPublic,
-		"GET /debug/pprof/{name}":        authz.EndpointAccessPermission,
-		"POST /debug/pprof/symbol":       authz.EndpointAccessPermission,
+		"POST /events":                         authz.EndpointAccessAgentToken,
+		"POST /tunnel/mtls/enroll":             authz.EndpointAccessAgentToken,
+		"POST /webhooks/trigger/{token}":       authz.EndpointAccessWebhookToken,
+		"POST /auth/federated/token":           authz.EndpointAccessSubjectToken,
+		"POST /telemetry/{signal}":             authz.EndpointAccessPublic,
+		"GET /docs":                            authz.EndpointAccessPublic,
+		"GET /docs/scalar.js":                  authz.EndpointAccessPublic,
+		"GET /agents/{id}/debug/pprof/{name}":  authz.EndpointAccessPermission,
+		"POST /agents/{id}/debug/pprof/symbol": authz.EndpointAccessPermission,
 	} {
 		require.Equal(t, want, access[key].Access, key)
 	}
-	require.Equal(t, authz.PermDiagnosticsProfile, access["GET /debug/pprof/{name}"].Permission)
-	require.Equal(t, authz.PermDiagnosticsProfile, access["POST /debug/pprof/symbol"].Permission)
+	require.Equal(t, authz.PermDiagnosticsProfile, access["GET /agents/{id}/debug/pprof/{name}"].Permission)
+	require.Equal(t, authz.PermDiagnosticsProfile, access["POST /agents/{id}/debug/pprof/symbol"].Permission)
 	require.Nil(t, api.OpenAPI().Paths["/docs"])
 	require.Nil(t, api.OpenAPI().Paths["/webhooks/trigger/{token}"])
 }

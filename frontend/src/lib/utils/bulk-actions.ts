@@ -2,13 +2,13 @@ import { toast } from 'svelte-sonner';
 
 import { markActivityToastShown } from '#lib/components/activity/activity-completion-toasts.js';
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-import { runWithActivityBatchId } from '#lib/services/api-service.js';
+import { isSessionCancelledError, runWithActivityBatchId } from '#lib/services/api-service.js';
 import { activityStore } from '#lib/stores/activity.store.svelte.js';
 import type { Activity } from '#lib/types/activity.js';
 import type { ConfirmDialogOptions } from '#lib/types/ui/confirmdialog.js';
 import type { Result } from '#lib/types/ui/result.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { parseEnvironmentRowKey, parseRowKey } from '#lib/utils/environments.js';
 import { streamCacheBuster } from '#lib/utils/streaming.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -62,10 +62,13 @@ async function runBulkOperation<T>({
 
 	let firstActivityId: string | undefined;
 	const activityIds: string[] = [];
+	let sessionCancelled = false;
+	let firstError: Error | undefined;
 	const tally = (key: string, outcome: Result<T>) => {
 		const { id } = parseRowKey(key);
 		if (outcome.error) {
 			result.failed += 1;
+			firstError ??= outcome.error;
 			onItemFailure?.(id, outcome.error);
 		} else {
 			result.success += 1;
@@ -95,15 +98,23 @@ async function runBulkOperation<T>({
 		};
 		if (sequential) {
 			for (const id of ids) {
-				tally(id, await startRun(id));
+				const outcome = await startRun(id);
+				if (isSessionCancelledError(outcome.error)) {
+					sessionCancelled = true;
+					break;
+				}
+				tally(id, outcome);
 			}
 		} else {
 			const outcomes = await Promise.all(ids.map(async (id) => [id, await startRun(id)] as const));
+			sessionCancelled = outcomes.some(([, outcome]) => isSessionCancelledError(outcome.error));
 			for (const [id, outcome] of outcomes) tally(id, outcome);
 		}
 	} finally {
 		setLoading?.(false);
 	}
+
+	if (sessionCancelled) return result;
 
 	// The summary toast below covers every spawned activity; suppress the
 	// per-activity completion toasts for all of them, not just the linked one.
@@ -117,9 +128,12 @@ async function runBulkOperation<T>({
 		else toast.success(messages.success(result.success), options);
 	} else if (result.success > 0) {
 		const options = activityLink ? activityToastOptions(firstActivityId, !acceptanceOnly) : undefined;
-		toast.warning(messages.partial(result.success, total, result.failed), options);
+		toast.warning(messages.partial(result.success, total, result.failed), {
+			...options,
+			description: extractApiErrorMessage(firstError)
+		});
 	} else {
-		toast.error(messages.failure());
+		toast.error(messages.failure(), { description: extractApiErrorMessage(firstError) });
 	}
 
 	await onComplete?.(result);

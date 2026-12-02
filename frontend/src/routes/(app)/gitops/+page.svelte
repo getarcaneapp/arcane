@@ -18,7 +18,7 @@
 	import type { GitOpsSyncCreate, GitOpsSyncUpdate } from '#lib/types/ui/gitops.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { destinationEnvironmentId, hasShownPermission, readableEnvironments } from '#lib/utils/environments.js';
-	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SyncTable from './components/sync-table.svelte';
@@ -36,16 +36,14 @@
 	const createEnvironmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'gitops:create'));
 	const canCreate = $derived(hasShownPermission('gitops:create'));
 
-	const syncsQuery = createQuery(() => {
-		const scope = pageState.scope;
-		return {
-			...gitOpsSyncListQuery(scope, readableEnvironments('gitops:list'), pageState.requestOptions),
-			placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
-			select: (value) => ({ scope, value })
-		};
-	});
+	const syncsQuery = createQuery(() =>
+		scopedQueryOptions(
+			pageState.scope,
+			gitOpsSyncListQuery(pageState.scope, readableEnvironments('gitops:list'), pageState.requestOptions)
+		)
+	);
 	const syncs = $derived(syncsQuery.data?.value ?? data.syncs);
-	const resourcesReady = $derived(syncsQuery.data?.scope === pageState.scope || data.scope === pageState.scope);
+	const resourcesReady = $derived(syncsQuery.data?.envId === pageState.scope || data.scope === pageState.scope);
 	const isRefreshing = $derived(syncsQuery.isFetching && !syncsQuery.isPending);
 
 	const saveSyncMutation = createMutation(() => ({
@@ -57,26 +55,27 @@
 			sync: GitOpsSyncCreate | GitOpsSyncUpdate;
 			target: GitOpsSync | null;
 			environmentId: string;
-		}) =>
-			target
-				? gitOpsSyncService.updateSync(target.environmentId, target.id, sync as GitOpsSyncUpdate)
-				: gitOpsSyncService.createSync(environmentId, sync as GitOpsSyncCreate),
+		}) => {
+			if (target) {
+				return gitOpsSyncService.updateSync(target.environmentId, target.id, sync as GitOpsSyncUpdate);
+			}
+			return gitOpsSyncService.createSync(environmentId, sync as GitOpsSyncCreate);
+		},
 		onSuccess: async (_result, { target }) => {
-			toast.success(
-				target
-					? m.common_update_success({ resource: m.resource_sync() })
-					: m.common_create_success({ resource: m.resource_sync() })
-			);
+			if (target) {
+				toast.success(m.common_update_success({ resource: m.resource_sync() }));
+			} else {
+				toast.success(m.common_create_success({ resource: m.resource_sync() }));
+			}
 			await queryClient.invalidateQueries({ queryKey: queryKeys.gitOpsSyncs.listPrefix(pageState.scope) });
 			isSyncDialogOpen = false;
 		},
 		onError: (error, { target }) => {
-			toast.error(
-				target
-					? m.common_update_failed({ resource: m.resource_sync() })
-					: m.common_create_failed({ resource: m.resource_sync() }),
-				{ description: extractApiErrorMessage(error) }
-			);
+			let headline = m.common_create_failed({ resource: m.resource_sync() });
+			if (target) {
+				headline = m.common_update_failed({ resource: m.resource_sync() });
+			}
+			toast.error(headline, { description: extractApiErrorMessage(error) });
 		}
 	}));
 
@@ -197,32 +196,33 @@
 		importSyncsMutation.mutate({ syncs, environmentId: createEnvironmentId });
 	}
 
-	const actionButtons: ActionButton[] = $derived(
-		[
-			canCreate
-				? {
-						id: 'create',
-						action: 'create',
-						placement: 'primary',
-						label: m.common_add_button({ resource: m.resource_sync_cap() }),
-						onclick: () => {
-							pickedEnvironmentId = '';
-							openCreateSyncDialog();
-						}
+	const actionButtons: ActionButton[] = $derived.by(() => {
+		const buttons: ActionButton[] = [];
+		if (canCreate) {
+			buttons.push(
+				{
+					id: 'create',
+					action: 'create',
+					placement: 'primary',
+					label: m.common_add_button({ resource: m.resource_sync_cap() }),
+					onclick: () => {
+						pickedEnvironmentId = '';
+						openCreateSyncDialog();
 					}
-				: null,
-			canCreate
-				? {
-						id: 'import',
-						action: 'create',
-						label: m.git_sync_import_open_button(),
-						icon: UploadIcon,
-						onclick: () => {
-							pickedEnvironmentId = '';
-							isImportDialogOpen = true;
-						}
+				},
+				{
+					id: 'import',
+					action: 'create',
+					label: m.git_sync_import_open_button(),
+					icon: UploadIcon,
+					onclick: () => {
+						pickedEnvironmentId = '';
+						isImportDialogOpen = true;
 					}
-				: null,
+				}
+			);
+		}
+		buttons.push(
 			{
 				id: 'manage-repos',
 				action: 'edit',
@@ -240,8 +240,9 @@
 				loading: isRefreshing,
 				disabled: syncsQuery.isFetching
 			}
-		].filter((button) => button !== null) as ActionButton[]
-	);
+		);
+		return buttons;
+	});
 
 	const statCards = $derived<StatCardConfig[]>([
 		{
@@ -268,7 +269,7 @@
 	]);
 </script>
 
-<ResourcePageLayout title={m.git_syncs_title()} subtitle={m.git_subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.git_syncs_title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
 		<SyncTable
 			{syncs}

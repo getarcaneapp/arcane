@@ -14,7 +14,7 @@ import (
 
 	"github.com/samber/mo"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/compat"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -34,7 +34,7 @@ type (
 		ContainerLabels func(ctx context.Context, containerRef string) (map[string]string, error)
 		NewSystemd      func(rootless bool) libpodman.Systemd
 		NotifyUpdates   func(context.Context, []notifications.ContainerUpdateBatchEntry) error
-		Host            func() string
+		Host            func() (string, error)
 	}
 
 	Service struct {
@@ -134,6 +134,14 @@ func (s *Service) Info(ctx context.Context) (types.PodmanInfo, error) {
 		return types.PodmanInfo{}, err
 	}
 	return rt.Client.Info(ctx)
+}
+
+func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.ContainerProcesses, error) {
+	rt, err := s.detect(ctx)
+	if err != nil {
+		return types.ContainerProcesses{}, err
+	}
+	return rt.Client.ContainerTop(ctx, containerID)
 }
 
 func (s *Service) PodCount(ctx context.Context) mo.Option[int] {
@@ -337,7 +345,10 @@ func (s *Service) AutoUpdate(ctx context.Context, opts types.PodmanAutoUpdateOpt
 }
 
 func (s *detector) detect(ctx context.Context) (libpodman.Runtime, error) {
-	host := s.config.Host()
+	host, err := s.config.Host()
+	if err != nil {
+		return libpodman.Runtime{}, err
+	}
 	s.mu.Lock()
 	cached, fresh := s.cached, s.cachedHost == host && time.Since(s.cachedAt) < detectionTTL
 	s.mu.Unlock()

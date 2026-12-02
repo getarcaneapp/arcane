@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 	"uuid"
 
@@ -12,7 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 )
 
@@ -46,10 +47,19 @@ type (
 		Timeout time.Duration
 	}
 
+	AcquireOptions struct {
+		Except *AgentTunnel
+	}
+
+	TunnelReadiness struct {
+		Tunnel    *AgentTunnel
+		State     Readiness
+		LeaseLeft time.Duration
+	}
+
 	RegisterResult struct {
-		Reason        string
-		Accepted      bool
-		DrainPrevious bool
+		Reason   string
+		Accepted bool
 	}
 
 	registerSessionResult struct {
@@ -67,20 +77,21 @@ func NewAgentTunnel(cfg AgentTunnelConfig) *AgentTunnel {
 		closed: make(chan struct{}),
 	}
 	return &AgentTunnel{
-		ConnectedAt:   now,
-		LastHeartbeat: now,
-		Conn:          cfg.Conn,
-		HTTPClient:    newMuxHTTPClient(mux.dial),
-		done:          make(chan struct{}),
-		mux:           mux,
-		Host:          cfg.Host,
-		EnvironmentID: cfg.EnvironmentID,
-		SessionID:     cmp.Or(cfg.SessionID, uuid.New().String()),
-		AgentInstance: cfg.AgentInstance,
-		SecurityMode:  cfg.SecurityMode,
-		State:         "connected",
-		RemoteAddr:    cfg.RemoteAddr,
-		Capabilities:  cfg.Capabilities,
+		ConnectedAt:    now,
+		LastHeartbeat:  now,
+		Conn:           cfg.Conn,
+		HTTPClient:     newMuxHTTPClient(mux.dial, ProxyResponseHeaderTimeout),
+		deadlineClient: newMuxHTTPClient(mux.dial, 0),
+		done:           make(chan struct{}),
+		mux:            mux,
+		Host:           cfg.Host,
+		EnvironmentID:  cfg.EnvironmentID,
+		SessionID:      cmp.Or(cfg.SessionID, uuid.New().String()),
+		AgentInstance:  cfg.AgentInstance,
+		SecurityMode:   cfg.SecurityMode,
+		State:          "connected",
+		RemoteAddr:     cfg.RemoteAddr,
+		Capabilities:   cfg.Capabilities,
 	}
 }
 
@@ -124,7 +135,7 @@ func (t *AgentTunnel) CloseWithReason(reason string) error {
 	}
 	t.mu.Lock()
 	t.State = "closed"
-	t.DisconnectErr = cmp.Or(reason, t.DisconnectErr)
+	t.DisconnectErr = cmp.Or(t.DisconnectErr, reason)
 	t.mu.Unlock()
 	t.closeOnce.Do(func() { close(t.done) })
 	t.mux.close()
@@ -281,10 +292,9 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 
 		tunnels[envID] = tunnel
 		return registerSessionResult{
-			Accepted:      true,
-			DrainPrevious: sameAgentInstance,
-			previous:      existing,
-			stored:        true,
+			Accepted: true,
+			previous: existing,
+			stored:   true,
 		}, true, nil
 	})
 	if err != nil {
@@ -293,6 +303,9 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 	if result.previous != nil {
 		_ = result.previous.CloseWithReason("replaced by newer agent tunnel session")
 		r.recordDisconnect(ctx, result.previous)
+	}
+	if result.stored && slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease) {
+		r.GrantLeases([]string{envID})
 	}
 	if result.stored {
 		r.recordSession(ctx, envID)

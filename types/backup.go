@@ -1,6 +1,7 @@
 package types
 
 import (
+	"errors"
 	"strings"
 	"time"
 )
@@ -18,6 +19,11 @@ type (
 		SelectAll bool     `json:"selectAll,omitempty"`
 	}
 
+	DiscoverBackupsRequest struct {
+		Destination     VolumeBackupDestination `json:"destination,omitempty" enum:"local,s3" doc:"Repository to scan; s3 when omitted"`
+		S3DestinationID string                  `json:"s3DestinationId,omitempty" doc:"S3 destination to scan for this instance's existing backups"`
+	}
+
 	BackupRepositoryObservation struct {
 		Reason            string
 		Available         bool
@@ -29,6 +35,8 @@ type (
 		APIKeyID      string `json:"apiKeyId,omitempty"`
 		EnvironmentID string `json:"environmentId"`
 		Permission    string `json:"permission"`
+		ResourceType  string `json:"resourceType,omitempty"`
+		ResourceID    string `json:"resourceId,omitempty"`
 	}
 
 	S3DestinationUsage struct {
@@ -75,15 +83,17 @@ type (
 	}
 
 	SystemBackupPolicy struct {
-		LastRun           *SystemBackupRun `json:"lastRun,omitempty"`
-		ID                string           `json:"id"`
-		Schedule          string           `json:"schedule"`
-		S3DestinationID   string           `json:"s3DestinationId,omitempty"`
-		S3DestinationName string           `json:"s3DestinationName,omitempty"`
-		RetentionCount    int              `json:"retentionCount"`
-		Enabled           bool             `json:"enabled"`
-		LocalEnabled      bool             `json:"localEnabled"`
-		S3Enabled         bool             `json:"s3Enabled"`
+		LastRun           *SystemBackupRun          `json:"lastRun,omitempty"`
+		ID                string                    `json:"id"`
+		Schedule          string                    `json:"schedule"`
+		S3DestinationID   string                    `json:"s3DestinationId,omitempty"`
+		S3DestinationName string                    `json:"s3DestinationName,omitempty"`
+		SelectionMode     SystemVolumeSelectionMode `json:"selectionMode"`
+		EnvironmentIDs    []string                  `json:"environmentIds"`
+		RetentionCount    int                       `json:"retentionCount"`
+		Enabled           bool                      `json:"enabled"`
+		LocalEnabled      bool                      `json:"localEnabled"`
+		S3Enabled         bool                      `json:"s3Enabled"`
 	}
 
 	UpdateBackupPolicy struct {
@@ -97,13 +107,27 @@ type (
 		S3Enabled       bool   `json:"s3Enabled"`
 	}
 
+	UpdateSystemBackupPolicy struct {
+		SelectionMode  SystemVolumeSelectionMode `json:"selectionMode,omitempty"`
+		EnvironmentIDs []string                  `json:"environmentIds,omitempty"`
+		UpdateBackupPolicy
+	}
+
 	SystemBackupPolicyCollection struct {
 		Policies          []SystemBackupPolicy `json:"policies"`
 		RecoveryKeyStored bool                 `json:"recoveryKeyStored"`
+		// Lets users who cannot list environments still see that system backups need the manager's Docker.
+		LocalDockerEnabled bool `json:"localDockerEnabled"`
 	}
 
 	UpdateSystemBackupPolicies struct {
-		Policies []UpdateBackupPolicy `json:"policies"`
+		Policies []UpdateSystemBackupPolicy `json:"policies"`
+	}
+
+	SystemBackupOption struct {
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		Available bool   `json:"available"`
 	}
 
 	SystemBackupRecoveryKeyStatus struct {
@@ -115,11 +139,13 @@ type (
 	}
 
 	CreateSystemBackupRequest struct {
-		ID              string                  `json:"id,omitempty"`
-		Destination     SystemBackupDestination `json:"destination,omitempty"`
-		S3DestinationID string                  `json:"s3DestinationId,omitempty"`
-		RecoveryKey     string                  `json:"recoveryKey,omitempty"`
-		PolicyID        string                  `json:"policyId,omitempty"`
+		ID              string                    `json:"id,omitempty"`
+		Destination     SystemBackupDestination   `json:"destination,omitempty"`
+		S3DestinationID string                    `json:"s3DestinationId,omitempty"`
+		RecoveryKey     string                    `json:"recoveryKey,omitempty"`
+		PolicyID        string                    `json:"policyId,omitempty"`
+		SelectionMode   SystemVolumeSelectionMode `json:"selectionMode,omitempty"`
+		EnvironmentIDs  []string                  `json:"environmentIds,omitempty"`
 	}
 
 	RestoreSystemBackupFilesRequest struct {
@@ -137,8 +163,9 @@ type (
 	}
 
 	DiscoverSystemBackupsRequest struct {
-		S3DestinationID string `json:"s3DestinationId"`
-		RecoveryKey     string `json:"recoveryKey"`
+		Destination     SystemBackupDestination `json:"destination,omitempty" enum:"local,s3" doc:"Repository to scan; s3 when omitted"`
+		S3DestinationID string                  `json:"s3DestinationId"`
+		RecoveryKey     string                  `json:"recoveryKey"`
 	}
 
 	BackupManagementType string
@@ -229,6 +256,8 @@ type (
 		Type              BackupManagementType    `json:"type" sortable:"true"`
 		ResourceType      string                  `json:"resourceType"`
 		ResourceName      string                  `json:"resourceName" sortable:"true"`
+		ResourceID        string                  `json:"resourceId,omitempty" doc:"ID of the backed up project"`
+		ResourceMissing   bool                    `json:"resourceMissing,omitempty" doc:"True when the backed up project no longer exists"`
 		Size              int64                   `json:"size" sortable:"true"`
 	}
 
@@ -245,10 +274,9 @@ type (
 
 	// UnmanagedBackupSweep's Within, when set, limits a recheck to the batch it already locked.
 	UnmanagedBackupSweep struct {
-		Now                   time.Time
-		SystemVolumePolicyIDs []string
-		Within                []string
-		Retention             time.Duration
+		Now       time.Time
+		Within    []string
+		Retention time.Duration
 	}
 )
 
@@ -267,23 +295,41 @@ const (
 
 	BackupManagementTypeSystem     BackupManagementType      = "system"
 	BackupManagementTypeVolume     BackupManagementType      = "volume"
+	BackupManagementTypeProject    BackupManagementType      = "project"
 	SystemVolumePolicyPrefix                                 = "system-volume:"
+	GlobalProjectPolicyPrefix                                = "global-project:"
 	SystemVolumeManualSeriesOwner                            = "manual"
 	SystemVolumeSelectionAll       SystemVolumeSelectionMode = "all"
 	SystemVolumeSelectionAllowlist SystemVolumeSelectionMode = "allowlist"
 	SystemVolumeSelectionBlocklist SystemVolumeSelectionMode = "blocklist"
 
-	VolumeBackupStatusRunning    = "running"
-	VolumeBackupStatusSucceeded  = "succeeded"
-	VolumeBackupStatusFailed     = "failed"
-	VolumeBackupTriggerManual    = "manual"
-	VolumeBackupTriggerScheduled = "scheduled"
-	VolumeBackupTriggerSafety    = "safety"
+	VolumeBackupStatusRunning     = "running"
+	VolumeBackupStatusSucceeded   = "succeeded"
+	VolumeBackupStatusFailed      = "failed"
+	VolumeBackupTriggerManual     = "manual"
+	VolumeBackupTriggerScheduled  = "scheduled"
+	VolumeBackupTriggerSafety     = "safety"
+	VolumeBackupTriggerDiscovered = "discovered"
 )
 
+func (r DiscoverBackupsRequest) Validate() error {
+	if r.Destination != VolumeBackupDestinationLocal && strings.TrimSpace(r.S3DestinationID) == "" {
+		return &FieldError{Field: "s3DestinationId", Err: errors.New("select an S3 destination to discover")}
+	}
+	return nil
+}
+
+func (m SystemVolumeSelectionMode) Valid() bool {
+	return m == SystemVolumeSelectionAll || m == SystemVolumeSelectionAllowlist || m == SystemVolumeSelectionBlocklist
+}
+
+func (m SystemVolumeSelectionMode) Selects(listed bool) bool {
+	return m == SystemVolumeSelectionAll || (m == SystemVolumeSelectionAllowlist && listed) || (m == SystemVolumeSelectionBlocklist && !listed)
+}
+
 func BackupManagementTypeForPolicy(policyID string) BackupManagementType {
-	if strings.HasPrefix(policyID, SystemVolumePolicyPrefix) {
-		return BackupManagementTypeSystem
+	if strings.HasPrefix(policyID, GlobalProjectPolicyPrefix) {
+		return BackupManagementTypeProject
 	}
 	return BackupManagementTypeVolume
 }

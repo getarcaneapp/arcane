@@ -33,16 +33,17 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageDetailQuery } from '#lib/query/images.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { imageScanResultQuery } from '#lib/query/vulnerabilities.js';
+	import { APIError } from '#lib/services/api-service.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import type { VulnerabilityScanResult } from '#lib/types/vulnerability.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { handleApiResultWithCallbacks, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { stabilizeFailedVulnerabilitySummary, isVulnerabilityScanInProgress } from '#lib/utils/docker.js';
+	import { isVulnerabilityScanInProgress } from '#lib/utils/docker.js';
 	import { parseImageRef } from '#lib/utils/docker.js';
 	import { bytes, formatDateTimeShort, nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -57,7 +58,9 @@
 
 	const queryClient = useQueryClient();
 	const detailQuery = createQuery(() => imageDetailQuery(data.envId, data.imageId));
-	const image = $derived(detailQuery.data ?? data.image);
+	const image = $derived(
+		detailQuery.error instanceof APIError && detailQuery.error.status === 404 ? undefined : (detailQuery.data ?? data.image)
+	);
 
 	const currentEnvId = $derived(data.envId);
 	const vulnerabilityManagementEnabled = $derived(featureStore.isEnabled('vulnerabilityManagement', currentEnvId));
@@ -67,7 +70,7 @@
 			{ value: 'overview', label: m.common_overview(), icon: ImagesIcon },
 			{ value: 'history', label: m.images_history_title(), icon: LayersIcon },
 			{ value: 'attestations', label: m.images_attestations_title(), icon: InspectIcon },
-			{ value: 'hardened', label: m.docker_hardened_image(), icon: ShieldCheckIcon, visible: !!image.hardened },
+			{ value: 'hardened', label: m.docker_hardened_image(), icon: ShieldCheckIcon, visible: !!image?.hardened },
 			{ value: 'vulnerabilities', label: m.vuln_title(), icon: ShieldCheckIcon, visible: vulnerabilityManagementEnabled }
 		],
 		defaultTab: () => 'overview'
@@ -99,37 +102,15 @@
 		const environmentId = currentEnvId;
 		const imageId = image?.id ?? '';
 		const scope = `${environmentId}:${imageId}`;
-		const fetchScanResult = async (signal: AbortSignal) => {
-			await environmentStore.ready;
-			signal.throwIfAborted();
-			const result = await vulnerabilityService.getScanResult(imageId, environmentId);
-			if (result.status !== 'failed' || scanRequest?.scope !== scope) return result;
-			const { data: summary } = await tryCatch(
-				stabilizeFailedVulnerabilitySummary(imageId, result, (id) => vulnerabilityService.getScanSummary(id, environmentId), {
-					scanRequestedAt: scanRequest.time
-				})
-			);
-			if (!summary || summary.status === 'failed') return result;
-			if (!isVulnerabilityScanInProgress(summary.status)) return vulnerabilityService.getScanResult(imageId, environmentId);
-			return {
-				...result,
-				scanTime: summary.scanTime,
-				status: summary.status,
-				scanPhase: summary.scanPhase,
-				summary: summary.summary,
-				error: summary.error
-			};
-		};
 		return {
-			queryKey: queryKeys.vulnerabilities.scanResult(environmentId, imageId),
-			queryFn: async ({ signal }) => {
-				const result = await fetchScanResult(signal);
-				if (completionToastScope === scope && !isVulnerabilityScanInProgress(result.status)) {
+			...imageScanResultQuery(environmentId, imageId, {
+				requestedAt: () => (scanRequest?.scope === scope ? scanRequest.time : undefined),
+				onResult: (result) => {
+					if (completionToastScope !== scope || isVulnerabilityScanInProgress(result.status)) return;
 					completionToastScope = null;
 					toastVulnerabilityScanStatus(result);
 				}
-				return result;
-			},
+			}),
 			enabled: vulnerabilityManagementEnabled && !!imageId && hasPermission('vulnerabilities:read', environmentId),
 			retry: false
 		};
@@ -258,7 +239,7 @@
 	const pullableTag = $derived(pullableTags.find((tag) => !tag.includes('@')) ?? pullableTags[0]);
 
 	async function handlePullImage() {
-		if (!pullableTag || isLoading.pulling) return;
+		if (!image || !pullableTag || isLoading.pulling) return;
 		const repoTag = pullableTag;
 		const environmentId = currentEnvId;
 		const routeImageId = data.imageId;
@@ -303,6 +284,7 @@
 
 	const actions: ActionButton[] = $derived.by(() => {
 		const list: ActionButton[] = [];
+		if (!image) return list;
 		if (canTagImage) {
 			list.push({
 				id: 'tag',

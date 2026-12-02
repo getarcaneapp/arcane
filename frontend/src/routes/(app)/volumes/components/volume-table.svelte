@@ -20,7 +20,7 @@
 	import { TrashIcon, InspectIcon, VolumesIcon, CalendarIcon, EditIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { settingsService } from '#lib/services/settings-service.js';
+	import { volumeBackupVolumeNamesQuery, volumeSizesQuery } from '#lib/query/volumes.js';
 	import { volumeService } from '#lib/services/volume-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -31,14 +31,11 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import {
-		collectAcrossEnvironments,
 		type EnvironmentPage,
 		type EnvironmentRow,
-		environmentRows,
 		hasShownPermission,
 		parseRowKey,
 		readableEnvironments,
-		readAcrossEnvironments,
 		rowKey,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
@@ -121,19 +118,7 @@
 	const backupVolumeNamesQuery = createQuery(() => {
 		const environments = readableEnvironments('volumes:list');
 		return {
-			queryKey: queryKeys.volumes.backupVolumeNames(scope),
-			queryFn: async () => {
-				const { values, failures } = await collectAcrossEnvironments(environments, (id) =>
-					queryClient.ensureQueryData({
-						queryKey: queryKeys.settings.byEnvironment(id),
-						queryFn: () => settingsService.getSettingsForEnvironmentMerged(id)
-					})
-				);
-				const names = new Map(
-					values.map(({ environment, value }) => [environment.id, value.runtime.backupVolumeName || 'arcane-backups'])
-				);
-				return { names, failures };
-			},
+			...volumeBackupVolumeNamesQuery(scope, environments),
 			enabled: environments.length > 0,
 			refetchOnWindowFocus: false
 		};
@@ -150,13 +135,7 @@
 		const queryScope = scope;
 		const environments = readableEnvironments('volumes:list');
 		return {
-			queryKey: queryKeys.volumes.sizes(queryScope),
-			queryFn: async () => {
-				const readable = environments.filter((env) => hasPermission('volumes:read', env.id));
-				if (readable.length === 0) return [];
-				const { value } = await readAcrossEnvironments(readable, (scope, config) => volumeService.getVolumeSizes(scope, config));
-				return environmentRows(value, readable);
-			},
+			...volumeSizesQuery(queryScope, environments),
 			enabled: sizesEnabled,
 			refetchOnWindowFocus: false,
 			retry: false
@@ -319,17 +298,17 @@
 {#snippet SizeCell({ item }: { item: VolumeRow })}
 	{@const sizeInfo = sizesMap.get(rowKey(item))}
 	{#if sizeInfo && sizeInfo.size >= 0}
-		<span class="text-sm tabular-nums">{bytes.format(sizeInfo.size, { unitSeparator: ' ' })}</span>
+		<span class="text-sm tabular-nums">{bytes.format(sizeInfo.size)}</span>
 	{:else if sizesLoading && sizesMap.size === 0}
 		{#if item.size > 0}
-			<span class="text-sm tabular-nums">{bytes.format(item.size, { unitSeparator: ' ' })}</span>
+			<span class="text-sm tabular-nums">{bytes.format(item.size)}</span>
 		{:else}
 			<span class="flex items-center justify-end gap-1 text-sm text-muted-foreground">
 				<Spinner class="size-4" />
 			</span>
 		{/if}
 	{:else if item.size > 0}
-		<span class="text-sm tabular-nums">{bytes.format(item.size, { unitSeparator: ' ' })}</span>
+		<span class="text-sm tabular-nums">{bytes.format(item.size)}</span>
 	{:else if sizesEnabled && sizesQuery.isError}
 		<span
 			class="text-sm text-muted-foreground"

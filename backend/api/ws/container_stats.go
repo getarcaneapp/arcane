@@ -6,12 +6,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/labstack/echo/v5"
 
+	"getarcane.dev/arcane/v3/pkg/authz"
 	wshub "getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
@@ -21,9 +21,12 @@ const (
 )
 
 func (h *WebSocketHandler) ContainerStats(c *echo.Context) error {
-	containerID := c.Param("containerId")
-	if strings.TrimSpace(containerID) == "" {
-		return c.JSON(http.StatusBadRequest, map[string]any{"success": false, "error": "Container ID is required"})
+	containerID, ok, err := requireWSParam(c, "containerId", "Container ID")
+	if !ok {
+		return err
+	}
+	if accessErr := h.containerService.CheckContainerAccess(c.Request().Context(), c.Param("id"), authz.PermContainersRead, containerID); accessErr != nil {
+		return c.JSON(http.StatusForbidden, map[string]any{"success": false, "error": "permission denied: " + authz.PermContainersRead})
 	}
 
 	conn, onRemove, ok := h.acceptWS(c, types.WSKindContainerStats, containerID)

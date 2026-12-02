@@ -20,7 +20,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import { environmentName } from '#lib/utils/environments.js';
-	import { finishNavigation, startPageView } from '#lib/utils/telemetry.js';
+	import { finishNavigation, setTelemetry, startPageView } from '#lib/utils/telemetry.js';
 
 	import type { LayoutProps } from './$types';
 
@@ -32,6 +32,17 @@
 		if (!dev && 'serviceWorker' in navigator) {
 			navigator.serviceWorker.register('/service-worker.js', { type: 'module' });
 		}
+	});
+
+	$effect(() => {
+		void setTelemetry(
+			{
+				traces: settingsStore.runtime.frontendTracingEnabled ?? false,
+				metrics: settingsStore.runtime.frontendMetricsEnabled ?? false,
+				logs: settingsStore.runtime.frontendLogsEnabled ?? false
+			},
+			data.versionInformation.currentVersion
+		);
 	});
 
 	beforeNavigate((navigation) => {
@@ -132,7 +143,7 @@
 				actionButton: 'bg-primary text-primary-foreground hover:bg-primary/90',
 				cancelButton: 'bg-muted text-muted-foreground hover:bg-muted/80',
 				closeButton: 'text-muted-foreground hover:text-foreground',
-				icon: 'size-6! justify-center! rounded-full [&>svg]:size-3.5',
+				icon: 'size-6! items-center! justify-center! rounded-full [&_svg]:m-0! [&>svg]:size-3.5',
 				success: '[&_[data-icon]]:bg-success/15 [&_[data-icon]]:text-success',
 				error: '[&_[data-icon]]:bg-destructive/15 [&_[data-icon]]:text-destructive',
 				warning: '[&_[data-icon]]:bg-warning/15 [&_[data-icon]]:text-warning',

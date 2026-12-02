@@ -14,19 +14,22 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/mount"
-	"github.com/moby/moby/client"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyClient "github.com/moby/moby/client"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/scheduler/runs"
+	"getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/pkg/backupbrowser"
+	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -34,27 +37,54 @@ import (
 type (
 	// Dependencies are the backup runtime, storage, and helper-container operations restores run through.
 	Dependencies struct {
-		Docker          *docker.DockerClientService
+		Docker          *dockerInternal.DockerClientService
 		Engine          *backup.Engine
 		Events          *event.EventService
 		Locks           *concurrency.KeyedMutex
 		Run             func(ctx context.Context, backupID string) (*types.VolumeBackup, error)
-		Repository      func(ctx context.Context, dockerClient *client.Client, entry *types.VolumeBackup) (backup.Repository, string, error)
-		Password        func(ctx context.Context, dockerClient *client.Client, repositories ...backup.Repository) (string, error)
-		StopContainers  func(ctx context.Context, volumeName string, user types.Actor, refuseArcaneWriters bool) ([]container.Summary, error)
-		StartContainers func(ctx context.Context, stopped []container.Summary, user types.Actor) ([]container.Summary, error)
+		Repository      func(ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup) (backup.Repository, string, error)
+		Password        func(ctx context.Context, dockerClient *mobyClient.Client, repositories ...backup.Repository) (string, error)
+		Containers      *backup.Containers
 		SafetyBackup    func(ctx context.Context, volumeName string, user types.Actor) (string, error)
 		ArchivePaths    func(ctx context.Context, backupID string) ([]string, error)
 		ArchiveFilename func(backupID string) (string, error)
 		HelperImage     func(ctx context.Context) (string, error)
-		StorageMount    func(ctx context.Context, dockerClient *client.Client, target string, readOnly bool) (mount.Mount, error)
+		StorageMount    func(ctx context.Context, dockerClient *mobyClient.Client, target string, readOnly bool) (mobyMount.Mount, error)
+		StopHelper      func(ctx context.Context, volumeName string) error
+		HoldLocal       func(ctx context.Context) (context.Context, func(), error)
+		TempContainer   func(ctx context.Context, target mobyMount.Mount) (string, func(), error)
 		AcquireHelper   func(ctx context.Context, volumeName string) (string, func(), error)
+		AcquireRun      func(ctx context.Context, volumeName string) (*runs.Lease, error)
+		Uploads         *upload.UploadService
 		Exec            func(ctx context.Context, containerID, execUser string, cmd []string) (string, string, error)
 	}
 
 	// Service restores volume backups, selected backup files, and uploaded archives into volumes.
 	Service struct {
 		deps Dependencies
+	}
+
+	runOptions struct {
+		Prepare    func(ctx context.Context) error
+		Write      func(ctx context.Context) error
+		User       types.Actor
+		VolumeName string
+		Repository string
+		Create     []mobyClient.VolumeCreateOptions
+	}
+
+	snapshotSource struct {
+		snapshotID string
+		password   string
+		repository backup.Repository
+	}
+
+	uploadWrite struct {
+		archive     io.ReadSeeker
+		root        *tar.Header
+		volumeName  string
+		archiveRoot bool
+		newVolume   bool
 	}
 
 	selectionPlan struct {
@@ -93,11 +123,13 @@ set -- "$tmp"
 ` + replaceVolumeScript
 )
 
+var errBackupRunning = common.Classify(common.ErrConflict, errors.New("only finished backups can be restored"))
+
 func NewService(deps Dependencies) *Service {
 	return &Service{deps: deps}
 }
 
-func (s *Service) RestoreBackup(ctx context.Context, volumeName, backupID string, user types.Actor) (err error) {
+func (s *Service) RestoreBackup(ctx context.Context, volumeName, backupID string, user types.Actor) error {
 	entry, err := s.deps.Run(ctx, backupID)
 	if err != nil {
 		return err
@@ -105,88 +137,43 @@ func (s *Service) RestoreBackup(ctx context.Context, volumeName, backupID string
 	if entry.VolumeName != volumeName {
 		return common.ErrVolumeBackupWrongVolume
 	}
+	if entry.Status == types.VolumeBackupStatusRunning {
+		return errBackupRunning
+	}
 	unlock := s.deps.Locks.Lock(volumeName)
 	defer unlock()
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
 	if err != nil {
 		return err
 	}
-	var repository backup.Repository
-	var snapshotID, password string
+	var source snapshotSource
 	if entry.Format != types.VolumeBackupFormatArchive {
-		repository, snapshotID, err = s.deps.Repository(ctx, dockerClient, entry)
-		if err != nil {
-			return err
-		}
-		password, err = s.deps.Password(ctx, dockerClient, repository)
-		if err != nil {
+		if source, err = s.snapshotSource(ctx, dockerClient, entry); err != nil {
 			return err
 		}
 	}
-	stopped, err := s.deps.StopContainers(ctx, volumeName, user, true)
-	containersStopped := len(stopped) > 0
-	defer func() {
-		if containersStopped {
-			_, restartErr := s.deps.StartContainers(context.WithoutCancel(ctx), stopped, user)
-			err = errors.Join(err, restartErr)
-		}
-	}()
+	_, exists, err := backup.InspectVolume(ctx, dockerClient, volumeName)
+	if err != nil {
+		return fmt.Errorf("failed to inspect volume for restore: %w", err)
+	}
+	safetyID, err := s.run(ctx, dockerClient, runOptions{
+		VolumeName: volumeName,
+		User:       user,
+		Create:     kit.Ternary(exists, nil, []mobyClient.VolumeCreateOptions{{Name: volumeName}}),
+		Write: func(ctx context.Context) error {
+			if entry.Format == types.VolumeBackupFormatArchive {
+				return s.restoreArchiveBackup(ctx, dockerClient, volumeName, backupID, nil)
+			}
+			return s.restoreSnapshot(ctx, dockerClient, volumeName, source)
+		},
+		Repository: source.repository.ID,
+	})
 	if err != nil {
 		return err
 	}
-	// A discovered backup may target a volume missing on this instance; create it and skip the safety backup of an empty volume.
-	preBackupID := ""
-	var createdVolume bool
-	if _, inspectErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.VolumeInspectResult, error) {
-		return dockerClient.VolumeInspect(ctx, volumeName, client.VolumeInspectOptions{})
-	}); inspectErr != nil {
-		if !errdefs.IsNotFound(inspectErr) {
-			return fmt.Errorf("failed to inspect volume for restore: %w", inspectErr)
-		}
-		if _, createErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.VolumeCreateResult, error) {
-			return dockerClient.VolumeCreate(ctx, client.VolumeCreateOptions{Name: volumeName})
-		}); createErr != nil {
-			return fmt.Errorf("failed to create missing volume for restore: %w", createErr)
-		}
-		createdVolume = true
-		slog.InfoContext(ctx, "Created missing volume for restore", "volume", volumeName)
-	} else {
-		preBackupID, err = s.deps.SafetyBackup(ctx, volumeName, user)
-		if err != nil {
-			return fmt.Errorf("failed to create pre-restore backup: %w", err)
-		}
-	}
-	if entry.Format == types.VolumeBackupFormatArchive {
-		if restoreArchiveBackupErr := s.restoreArchiveBackup(ctx, dockerClient, volumeName, backupID, nil); restoreArchiveBackupErr != nil {
-			return restoreArchiveBackupErr
-		}
-	} else if restoreSnapshotErr := s.deps.Engine.RestoreSnapshot(
-		ctx,
-		dockerClient,
-		repository,
-		password,
-		snapshotID,
-		mount.Mount{
-			Type:   mount.TypeVolume,
-			Source: volumeName,
-			Target: "/volume",
-		},
-		backup.RestoreOptions{
-			DeleteExtra: true,
-		},
-	); restoreSnapshotErr != nil {
-		return fmt.Errorf("failed to restore Rustic snapshot: %w", restoreSnapshotErr)
-	}
-	if containersStopped {
-		stopped, err = s.deps.StartContainers(context.WithoutCancel(ctx), stopped, user)
-		containersStopped = len(stopped) > 0
-		if err != nil {
-			return err
-		}
-	}
-	metadata := database.JSON{"action": "backup_restore", "backup_id": backupID, "created_volume": createdVolume}
-	if preBackupID != "" {
-		metadata["pre_restore_backupId"] = preBackupID
+	metadata := database.JSON{"action": "backup_restore", "backup_id": backupID, "created_volume": !exists}
+	if safetyID != "" {
+		metadata["pre_restore_backupId"] = safetyID
 	}
 	if logErr := s.deps.Events.LogResourceEvent(ctx, event.ResourceEvent{
 		Type:          event.EventTypeVolumeBackupRestore,
@@ -203,9 +190,188 @@ func (s *Service) RestoreBackup(ctx context.Context, volumeName, backupID string
 	return nil
 }
 
+func (s *Service) run(ctx context.Context, dockerClient *mobyClient.Client, opts runOptions) (string, error) {
+	lease, leaseErr := s.deps.AcquireRun(ctx, opts.VolumeName)
+	if leaseErr != nil {
+		return "", leaseErr
+	}
+	defer lease.Release(ctx)
+	if opts.Prepare != nil {
+		if err := opts.Prepare(ctx); err != nil {
+			return "", err
+		}
+	}
+	var stopped []mobyContainer.Summary
+	var safetyID string
+	steps := backup.RestoreSteps{
+		Subject: "the volume",
+		Hold: func(ctx context.Context) (context.Context, func(), error) {
+			if len(opts.Create) > 0 {
+				return ctx, func() {}, nil
+			}
+			held, releaseLocal, err := s.deps.HoldLocal(ctx)
+			if err != nil || opts.Repository == "" {
+				return held, releaseLocal, err
+			}
+			source, releaseSource, err := s.deps.Engine.HoldRepository(held, opts.Repository)
+			if err != nil {
+				releaseLocal()
+				return nil, nil, err
+			}
+			return source, func() {
+				releaseSource()
+				releaseLocal()
+			}, nil
+		},
+		Stop: func(ctx context.Context, _ backup.RestoreState) error {
+			if len(opts.Create) > 0 {
+				return nil
+			}
+			more, err := s.deps.Containers.StopContainers(ctx, backup.ContainerScope{Volumes: []string{opts.VolumeName}, RefuseArcaneWriters: true}, opts.User)
+			stopped = append(stopped, more...)
+			return err
+		},
+		Deploy: func(ctx context.Context) error {
+			if len(stopped) == 0 {
+				return nil
+			}
+			left, err := s.deps.Containers.StartContainers(context.WithoutCancel(ctx), stopped, opts.User)
+			if err != nil && len(left) > 0 {
+				remaining, retryErr := s.deps.Containers.StartContainers(context.WithoutCancel(ctx), left, opts.User)
+				left, err = remaining, kit.Ternary(retryErr == nil, nil, errors.Join(err, retryErr))
+			}
+			stopped = left
+			return err
+		},
+		Safety: func(ctx context.Context) (string, error) {
+			if len(opts.Create) > 0 {
+				return "", nil
+			}
+			id, err := s.deps.SafetyBackup(ctx, opts.VolumeName, opts.User)
+			safetyID = id
+			return id, err
+		},
+		InUse: func(ctx context.Context) error {
+			if len(opts.Create) > 0 {
+				return nil
+			}
+			return backup.CheckNoWriters(ctx, s.deps.Docker, []string{opts.VolumeName})
+		},
+		Docker: s.deps.Docker,
+		Write: func(ctx context.Context, safety string) error {
+			if safety == "" {
+				if safetyID != "" {
+					_, remove, checkErr := s.ownerHelper(ctx, mobyMount.Mount{
+						Type:   mobyMount.TypeVolume,
+						Source: opts.VolumeName,
+						Target: "/volume",
+					})
+					if checkErr != nil {
+						return checkErr
+					}
+					remove()
+				}
+				return opts.Write(ctx)
+			}
+			entry, err := s.deps.Run(ctx, safety)
+			if err != nil {
+				return err
+			}
+			return s.RestoreSnapshot(ctx, dockerClient, entry, opts.VolumeName)
+		},
+		DeleteVolume: func(ctx context.Context, name string, _ types.Actor) error {
+			if err := s.deps.StopHelper(ctx, name); err != nil && !errdefs.IsNotFound(err) {
+				return err
+			}
+			_, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
+				return dockerClient.VolumeRemove(ctx, name, mobyClient.VolumeRemoveOptions{})
+			})
+			return err
+		},
+		User: opts.User,
+	}
+	if applyErr := steps.Apply(ctx, backup.RestoreState{
+		Redeploy: new(false),
+		Create:   opts.Create,
+		MayStop:  true,
+		Running:  true,
+	}); applyErr != nil {
+		return safetyID, applyErr
+	}
+	if deployErr := steps.Deploy(ctx); deployErr != nil {
+		return safetyID, fmt.Errorf("the volume was restored, but its containers could not be started again: %w", deployErr)
+	}
+	return safetyID, nil
+}
+
+func (s *Service) snapshotSource(ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup) (snapshotSource, error) {
+	repository, snapshotID, err := s.deps.Repository(ctx, dockerClient, entry)
+	if err != nil {
+		return snapshotSource{}, err
+	}
+	password, err := s.deps.Password(ctx, dockerClient, repository)
+	if err != nil {
+		return snapshotSource{}, err
+	}
+	return snapshotSource{
+		repository: repository,
+		snapshotID: snapshotID,
+		password:   password,
+	}, nil
+}
+
+func (s *Service) RestoreSnapshot(ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup, volumeName string) error {
+	source, err := s.snapshotSource(ctx, dockerClient, entry)
+	if err != nil {
+		return err
+	}
+	return s.restoreSnapshot(ctx, dockerClient, volumeName, source)
+}
+
+func (s *Service) restoreSnapshot(ctx context.Context, dockerClient *mobyClient.Client, volumeName string, source snapshotSource) error {
+	snapshot, _, err := s.deps.Engine.FindRunSnapshot(ctx, dockerClient, source.repository, source.password, "", source.snapshotID)
+	if err != nil {
+		return fmt.Errorf("%w (%w)", err, backup.ErrRestoreUnchanged)
+	}
+	target := mobyMount.Mount{
+		Type:   mobyMount.TypeVolume,
+		Source: volumeName,
+		Target: "/volume",
+	}
+	owner, recorded := backup.VolumeOwnerFromTags(snapshot.Tags)
+	var containerID string
+	if recorded {
+		helperID, remove, helperErr := s.ownerHelper(ctx, target)
+		if helperErr != nil {
+			return helperErr
+		}
+		defer remove()
+		containerID = helperID
+	}
+	if err = s.deps.Engine.RestoreSnapshot(ctx, dockerClient, source.repository, source.password, source.snapshotID, target, backup.RestoreOptions{DeleteExtra: true}); err != nil {
+		return fmt.Errorf("failed to restore Rustic snapshot: %w", err)
+	}
+	if !recorded {
+		return nil
+	}
+	return owner.Apply(ctx, s.deps.Exec, containerID)
+}
+
+func (s *Service) ownerHelper(ctx context.Context, target mobyMount.Mount) (string, func(), error) {
+	helperID, remove, err := s.deps.TempContainer(ctx, target)
+	if err != nil {
+		return "", nil, fmt.Errorf("%w (%w)", err, backup.ErrRestoreUnchanged)
+	}
+	if _, _, err = s.deps.Exec(ctx, helperID, "", []string{"sh", "-c", "type chown && type chmod"}); err != nil {
+		remove()
+		return "", nil, fmt.Errorf("the helper image cannot restore the volume owner, so pull the latest tools image and try again: %w (%w)", err, backup.ErrRestoreUnchanged)
+	}
+	return helperID, remove, nil
+}
+
 func (s *Service) resolveRestoreSelection(
 	ctx context.Context,
-	dockerClient *client.Client,
+	dockerClient *mobyClient.Client,
 	entry *types.VolumeBackup,
 	repository backup.Repository,
 	snapshotID string,
@@ -274,7 +440,7 @@ func archiveMembersForSelection(paths []string, selected []types.BackupFileEntry
 
 func (s *Service) restoreSelection(
 	ctx context.Context,
-	dockerClient *client.Client,
+	dockerClient *mobyClient.Client,
 	volumeName, backupID string,
 	entry *types.VolumeBackup,
 	repository backup.Repository,
@@ -289,13 +455,10 @@ func (s *Service) restoreSelection(
 	if err != nil {
 		return err
 	}
-	target := mount.Mount{Type: mount.TypeVolume, Source: volumeName, Target: "/volume"}
 	if selection.globalRoot {
-		if restoreSnapshotErr := s.deps.Engine.RestoreSnapshot(ctx, dockerClient, repository, password, snapshotID, target, backup.RestoreOptions{DeleteExtra: true}); restoreSnapshotErr != nil {
-			return fmt.Errorf("failed to restore Rustic snapshot: %w", restoreSnapshotErr)
-		}
-		return nil
+		return s.restoreSnapshot(ctx, dockerClient, volumeName, snapshotSource{repository: repository, snapshotID: snapshotID, password: password})
 	}
+	target := mobyMount.Mount{Type: mobyMount.TypeVolume, Source: volumeName, Target: "/volume"}
 	for _, selectedEntry := range selection.entries {
 		sourcePath := selectedEntry.Path
 		if selectedEntry.IsDirectory {
@@ -309,13 +472,16 @@ func (s *Service) restoreSelection(
 	return nil
 }
 
-func (s *Service) RestoreBackupFiles(ctx context.Context, volumeName, backupID string, selection types.BackupRestoreSelection, user types.Actor) (err error) {
+func (s *Service) RestoreBackupFiles(ctx context.Context, volumeName, backupID string, selection types.BackupRestoreSelection, user types.Actor) error {
 	entry, err := s.deps.Run(ctx, backupID)
 	if err != nil {
 		return err
 	}
 	if entry.VolumeName != volumeName {
 		return common.ErrVolumeBackupWrongVolume
+	}
+	if entry.Status == types.VolumeBackupStatusRunning {
+		return errBackupRunning
 	}
 	unlock := s.deps.Locks.Lock(volumeName)
 	defer unlock()
@@ -335,39 +501,16 @@ func (s *Service) RestoreBackupFiles(ctx context.Context, volumeName, backupID s
 	if err != nil {
 		return err
 	}
-	stopped, err := s.deps.StopContainers(ctx, volumeName, user, true)
-	containersStopped := len(stopped) > 0
-	defer func() {
-		if containersStopped {
-			_, restartErr := s.deps.StartContainers(context.WithoutCancel(ctx), stopped, user)
-			err = errors.Join(err, restartErr)
-		}
-	}()
+	preBackupID, err := s.run(ctx, dockerClient, runOptions{
+		VolumeName: volumeName,
+		User:       user,
+		Write: func(ctx context.Context) error {
+			return s.restoreSelection(ctx, dockerClient, volumeName, backupID, entry, repository, snapshotID, resolvedSelection)
+		},
+		Repository: repository.ID,
+	})
 	if err != nil {
 		return err
-	}
-	preBackupID, err := s.deps.SafetyBackup(ctx, volumeName, user)
-	if err != nil {
-		return fmt.Errorf("failed to create pre-restore backup: %w", err)
-	}
-	if restoreSelectionErr := s.restoreSelection(
-		ctx,
-		dockerClient,
-		volumeName,
-		backupID,
-		entry,
-		repository,
-		snapshotID,
-		resolvedSelection,
-	); restoreSelectionErr != nil {
-		return restoreSelectionErr
-	}
-	if containersStopped {
-		stopped, err = s.deps.StartContainers(context.WithoutCancel(ctx), stopped, user)
-		containersStopped = len(stopped) > 0
-		if err != nil {
-			return err
-		}
 	}
 	metadata := database.JSON{
 		"action":               "backup_restore_files",
@@ -395,7 +538,7 @@ func (s *Service) RestoreBackupFiles(ctx context.Context, volumeName, backupID s
 }
 
 // restoreArchiveBackup restores a legacy archive into volumeName: all of it when members is nil, otherwise only members.
-func (s *Service) restoreArchiveBackup(ctx context.Context, dockerClient *client.Client, volumeName, backupID string, members []string) error {
+func (s *Service) restoreArchiveBackup(ctx context.Context, dockerClient *mobyClient.Client, volumeName, backupID string, members []string) (err error) {
 	filename, err := s.deps.ArchiveFilename(backupID)
 	if err != nil {
 		return err
@@ -416,27 +559,39 @@ func (s *Service) restoreArchiveBackup(ctx context.Context, dockerClient *client
 		"sh",
 		path.Join("/backups", filename),
 	}
-	resp, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ContainerCreateResult, error) {
-		return dockerClient.ContainerCreate(ctx, client.ContainerCreateOptions{
-			Config: &container.Config{
+	resp, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+		return dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
+			Config: &mobyContainer.Config{
 				Image:           helperImage,
 				Cmd:             kit.Ternary(members == nil, fullRestoreCmd, []string{"sleep", "infinity"}),
 				NetworkDisabled: true,
 				Labels:          volumes.Labels(),
 			},
-			HostConfig: volumes.HostConfig(helperImage, []string{volumeName + ":/volume"}, []mount.Mount{backupMount}),
+			HostConfig: volumes.HostConfig(volumes.HelperHost{
+				Image:  helperImage,
+				Binds:  []string{volumeName + ":/volume"},
+				Mounts: []mobyMount.Mount{backupMount},
+				Keep:   true,
+			}),
 		})
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create restore container: %w", err)
 	}
 	defer func() {
-		_, _ = s.deps.Docker.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *client.Client) (client.ContainerRemoveResult, error) {
+		_, removeErr := s.deps.Docker.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
 		})
+		switch {
+		case removeErr == nil:
+		case err != nil:
+			err = errors.Join(err, fmt.Errorf("remove restore container: %w", removeErr))
+		default:
+			slog.WarnContext(ctx, "Failed to remove the restore helper container", "containerId", resp.ID, "error", removeErr)
+		}
 	}()
-	if _, containerStartErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ContainerStartResult, error) {
-		return dockerClient.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{})
+	if _, containerStartErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+		return dockerClient.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
 		return fmt.Errorf("failed to start restore container: %w", containerStartErr)
 	}
@@ -450,8 +605,8 @@ func (s *Service) restoreArchiveBackup(ctx context.Context, dockerClient *client
 		}
 		return nil
 	}
-	waitResult := dockerClient.ContainerWait(ctx, resp.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
-	var waitBody container.WaitResponse
+	waitResult := dockerClient.ContainerWait(context.WithoutCancel(ctx), resp.ID, mobyClient.ContainerWaitOptions{Condition: mobyContainer.WaitConditionNotRunning})
+	var waitBody mobyContainer.WaitResponse
 	select {
 	case waitHelperErr := <-waitResult.Error:
 		if waitHelperErr != nil {
@@ -474,49 +629,101 @@ func (s *Service) RestoreArchiveMembers(ctx context.Context, containerID, filena
 		args = append(args, "./"+cleaned)
 	}
 	_, stderr, err := s.deps.Exec(ctx, containerID, "", args)
+	if err != nil && strings.Contains(err.Error(), "exited with code 44") {
+		return stderr, fmt.Errorf("failed to restore files: %w (%w)", err, backup.ErrRestoreUnchanged)
+	}
 	if err != nil {
 		return stderr, fmt.Errorf("failed to restore files: %w", err)
 	}
 	return stderr, nil
 }
 
-func (s *Service) UploadAndRestore(ctx context.Context, volumeName string, archive io.ReadSeeker, filename string, user types.Actor) (err error) {
-	slog.DebugContext(ctx, "volume service: upload and restore", "volume", volumeName, "filename", filename, "user", user.ID)
-
-	gzr, err := gzip.NewReader(archive)
-	if err != nil {
-		return fmt.Errorf("invalid archive: %w", err)
-	}
-	if _, nextErr := tar.NewReader(gzr).Next(); nextErr != nil {
-		_ = gzr.Close()
-		return fmt.Errorf("invalid archive: %w", nextErr)
-	}
-	_ = gzr.Close()
+func (s *Service) UploadAndRestore(ctx context.Context, volumeName, uploadID string, composeVolume *types.ComposeVolumeTarget, user types.Actor) error {
+	slog.DebugContext(ctx, "volume service: upload and restore", "volume", volumeName, "uploadId", uploadID, "user", user.ID)
 
 	unlock := s.deps.Locks.Lock(volumeName)
 	defer unlock()
-	stopped, err := s.deps.StopContainers(ctx, volumeName, user, true)
-	containersStopped := len(stopped) > 0
-	defer func() {
-		if containersStopped {
-			_, restartErr := s.deps.StartContainers(context.WithoutCancel(ctx), stopped, user)
-			err = errors.Join(err, restartErr)
-		}
-	}()
-	if err != nil {
-		return err
-	}
-	preBackupID, err := s.deps.SafetyBackup(ctx, volumeName, user)
-	if err != nil {
-		return fmt.Errorf("failed to create pre-restore backup: %w", err)
-	}
-
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
 	if err != nil {
 		return err
 	}
+	var create []mobyClient.VolumeCreateOptions
+	if composeVolume != nil {
+		createOptions, optionsErr := projects.ComposeVolumeTargetCreateOptions(volumeName, *composeVolume)
+		if optionsErr != nil {
+			return optionsErr
+		}
+		create = []mobyClient.VolumeCreateOptions{createOptions}
+	}
+	var archive io.ReadSeeker
+	var session *types.UploadSession
+	var first *tar.Header
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	preBackupID, err := s.run(ctx, dockerClient, runOptions{
+		VolumeName: volumeName,
+		User:       user,
+		Create:     create,
+		Prepare: func(ctx context.Context) error {
+			file, consumed, cleanup, consumeErr := s.deps.Uploads.Consume(ctx, types.UploadKindVolumeBackup, uploadID)
+			if consumeErr != nil {
+				return consumeErr
+			}
+			archive, session, release = file, consumed, cleanup
+			gzr, gzipErr := gzip.NewReader(file)
+			if gzipErr != nil {
+				return fmt.Errorf("invalid archive: %w", gzipErr)
+			}
+			header, nextErr := tar.NewReader(gzr).Next()
+			_ = gzr.Close()
+			if nextErr != nil {
+				return fmt.Errorf("invalid archive: %w", nextErr)
+			}
+			first = header
+			return nil
+		},
+		Write: func(ctx context.Context) error {
+			return s.writeUpload(ctx, dockerClient, uploadWrite{
+				archive:     archive,
+				root:        first,
+				volumeName:  volumeName,
+				archiveRoot: first.Typeflag == tar.TypeDir && path.Clean(first.Name) == ".",
+				newVolume:   composeVolume != nil,
+			})
+		},
+	})
+	if err != nil {
+		return err
+	}
 
-	containerID, cleanup, err := s.deps.AcquireHelper(ctx, volumeName)
+	metadata := database.JSON{
+		"action":               "backup_upload_restore",
+		"filename":             session.Filename,
+		"pre_restore_backupId": preBackupID,
+		"created_volume":       composeVolume != nil,
+	}
+	if logErr := s.deps.Events.LogResourceEvent(ctx, event.ResourceEvent{
+		Type:          event.EventTypeVolumeBackupRestore,
+		ResourceType:  "volume",
+		ResourceID:    volumeName,
+		ResourceName:  volumeName,
+		UserID:        user.ID,
+		Username:      user.Username,
+		EnvironmentID: "0",
+		Metadata:      metadata,
+	}); logErr != nil {
+		slog.WarnContext(ctx, "could not log volume backup upload restore event", "volume", volumeName, "error", logErr.Error())
+	}
+
+	return nil
+}
+
+func (s *Service) writeUpload(ctx context.Context, dockerClient *mobyClient.Client, job uploadWrite) (err error) {
+	containerID, cleanup, err := s.deps.AcquireHelper(ctx, job.volumeName)
 	if err != nil {
 		return err
 	}
@@ -532,29 +739,40 @@ func (s *Service) UploadAndRestore(ctx context.Context, volumeName string, archi
 		if !replaceStarted {
 			_, _, cleanupErr := s.deps.Exec(context.WithoutCancel(ctx), containerID, "", []string{"rm", "-rf", "--", tmpDir})
 			err = errors.Join(err, cleanupErr)
+			if err != nil && cleanupErr == nil && !job.newVolume {
+				err = fmt.Errorf("%w (%w)", err, backup.ErrRestoreUnchanged)
+			}
 		}
 	}()
 	if strings.TrimSpace(stderr) != "" {
-		slog.DebugContext(ctx, "volume service: restore temp dir stderr", "volume", volumeName, "stderr", strings.TrimSpace(stderr))
+		slog.DebugContext(ctx, "volume service: restore temp dir stderr", "volume", job.volumeName, "stderr", strings.TrimSpace(stderr))
 	}
 
-	if _, seekErr := archive.Seek(0, io.SeekStart); seekErr != nil {
+	if _, seekErr := job.archive.Seek(0, io.SeekStart); seekErr != nil {
 		return fmt.Errorf("failed to read uploaded archive: %w", seekErr)
 	}
-	_, err = dockerClient.CopyToContainer(ctx, containerID, client.CopyToContainerOptions{
-		DestinationPath: tmpDir,
-		Content:         archive,
-	})
-	if err != nil {
+	if _, err = dockerClient.CopyToContainer(ctx, containerID, mobyClient.CopyToContainerOptions{DestinationPath: tmpDir, Content: job.archive}); err != nil {
 		return fmt.Errorf("failed to restore from uploaded archive: %w", err)
 	}
 
-	_, stderr, err = s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", `test -n "$(find "$1" -mindepth 1 -maxdepth 1)"`, "sh", tmpDir})
-	if err != nil {
-		return fmt.Errorf("uploaded archive appears empty or invalid: %w", err)
+	if !job.newVolume || !job.archiveRoot {
+		_, stderr, err = s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", `test -n "$(find "$1" -mindepth 1 -maxdepth 1)"`, "sh", tmpDir})
+		if err != nil {
+			return fmt.Errorf("uploaded archive appears empty or invalid: %w", err)
+		}
+		if strings.TrimSpace(stderr) != "" {
+			slog.DebugContext(ctx, "volume service: restore validate stderr", "volume", job.volumeName, "stderr", strings.TrimSpace(stderr))
+		}
 	}
-	if strings.TrimSpace(stderr) != "" {
-		slog.DebugContext(ctx, "volume service: restore validate stderr", "volume", volumeName, "stderr", strings.TrimSpace(stderr))
+	if job.newVolume && job.archiveRoot {
+		owner := backup.VolumeOwner{
+			UID:  uint32(job.root.Uid),
+			GID:  uint32(job.root.Gid),
+			Mode: job.root.Mode,
+		}
+		if applyErr := owner.Apply(ctx, s.deps.Exec, containerID); applyErr != nil {
+			return applyErr
+		}
 	}
 
 	replaceStarted = true
@@ -563,34 +781,7 @@ func (s *Service) UploadAndRestore(ctx context.Context, volumeName string, archi
 		return fmt.Errorf("failed to replace volume contents: %w", err)
 	}
 	if strings.TrimSpace(stderr) != "" {
-		slog.DebugContext(ctx, "volume service: restore replace stderr", "volume", volumeName, "stderr", strings.TrimSpace(stderr))
+		slog.DebugContext(ctx, "volume service: restore replace stderr", "volume", job.volumeName, "stderr", strings.TrimSpace(stderr))
 	}
-
-	if containersStopped {
-		stopped, err = s.deps.StartContainers(context.WithoutCancel(ctx), stopped, user)
-		containersStopped = len(stopped) > 0
-		if err != nil {
-			return err
-		}
-	}
-
-	metadata := database.JSON{
-		"action":               "backup_upload_restore",
-		"filename":             filename,
-		"pre_restore_backupId": preBackupID,
-	}
-	if logErr := s.deps.Events.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeVolumeBackupRestore,
-		ResourceType:  "volume",
-		ResourceID:    volumeName,
-		ResourceName:  volumeName,
-		UserID:        user.ID,
-		Username:      user.Username,
-		EnvironmentID: "0",
-		Metadata:      metadata,
-	}); logErr != nil {
-		slog.WarnContext(ctx, "could not log volume backup upload restore event", "volume", volumeName, "error", logErr.Error())
-	}
-
 	return nil
 }

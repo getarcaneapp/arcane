@@ -1,6 +1,7 @@
 package container
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -8,20 +9,19 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	dockercontainer "github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/network"
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 	"github.com/samber/mo"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 	dockertypes "kit.getarcane.app/docker/types"
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/container/children/stats"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/docker"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -33,8 +33,7 @@ import (
 type (
 	ContainerHandler struct {
 		containerService *ContainerService
-		dockerService    *docker.DockerClientService
-		settingsService  *settings.SettingsService
+		dockerService    *dockerInternal.DockerClientService
 		activityService  *activity.ActivityService
 		appCtx           context.Context
 	}
@@ -83,6 +82,13 @@ type (
 	GetContainerInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ContainerID   string `path:"containerId" doc:"Container ID"`
+	}
+
+	GetSwarmTaskHostnamesInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		Body          struct {
+			ContainerIDs []string `json:"containerIds" minItems:"1" maxItems:"100"`
+		}
 	}
 
 	ContainerActionInput struct {
@@ -191,6 +197,10 @@ func (h *ContainerHandler) GetContainerStatusCounts(ctx context.Context, input *
 		return &handlerutil.Out[types.ContainerStatusCounts]{Body: body}, nil
 	}
 
+	if ps, ok := middleware.PermissionsFromContext(ctx); ok && !ps.Allows(authz.PermContainersList, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermContainersList)
+	}
+
 	counts, err := h.containerService.GetContainerStatusCounts(ctx, StatusCountOptions{
 		IncludeInternal: input.IncludeInternal,
 		IncludeHidden:   input.IncludeHidden,
@@ -213,18 +223,18 @@ func (h *ContainerHandler) CreateContainer(ctx context.Context, input *CreateCon
 		return nil, err
 	}
 
-	exposedPorts := network.PortSet{}
-	portBindings := network.PortMap{}
+	exposedPorts := mobyNetwork.PortSet{}
+	portBindings := mobyNetwork.PortMap{}
 	for containerPort, hostPort := range input.Body.Ports {
-		port, parsePortErr := network.ParsePort(containerPort + "/tcp")
+		port, parsePortErr := mobyNetwork.ParsePort(containerPort + "/tcp")
 		if parsePortErr != nil {
 			return nil, huma.Error400BadRequest("Invalid port format: " + parsePortErr.Error())
 		}
 		exposedPorts[port] = struct{}{}
-		portBindings[port] = []network.PortBinding{{HostPort: hostPort}}
+		portBindings[port] = []mobyNetwork.PortBinding{{HostPort: hostPort}}
 	}
 	for portSpec := range input.Body.ExposedPorts {
-		port, parsePortErr := network.ParsePort(kit.Ternary(strings.Contains(portSpec, "/"), portSpec, portSpec+"/tcp"))
+		port, parsePortErr := mobyNetwork.ParsePort(kit.Ternary(strings.Contains(portSpec, "/"), portSpec, portSpec+"/tcp"))
 		if parsePortErr != nil {
 			return nil, huma.Error400BadRequest("Invalid port format: " + parsePortErr.Error())
 		}
@@ -243,17 +253,17 @@ func (h *ContainerHandler) CreateContainer(ctx context.Context, input *CreateCon
 		}
 	}
 
-	endpoints := map[string]*network.EndpointSettings{}
+	endpoints := map[string]*mobyNetwork.EndpointSettings{}
 	for name, endpoint := range kit.FromPtr(input.Body.NetworkingConfig).EndpointsConfig {
 		ipam, ipamErr := endpointIPAMFromCreate(endpoint)
 		if ipamErr != nil {
 			return nil, huma.Error400BadRequest("Invalid network configuration: " + ipamErr.Error())
 		}
-		endpoints[name] = &network.EndpointSettings{Aliases: endpoint.Aliases, IPAMConfig: ipam}
+		endpoints[name] = &mobyNetwork.EndpointSettings{Aliases: endpoint.Aliases, IPAMConfig: ipam}
 	}
 	if len(endpoints) == 0 {
 		for _, networkName := range input.Body.Networks {
-			endpoints[networkName] = &network.EndpointSettings{}
+			endpoints[networkName] = &mobyNetwork.EndpointSettings{}
 		}
 	}
 
@@ -262,7 +272,7 @@ func (h *ContainerHandler) CreateContainer(ctx context.Context, input *CreateCon
 
 	containerJSON, err := h.containerService.CreateContainer(
 		ctx,
-		&dockercontainer.Config{
+		&mobyContainer.Config{
 			Image:           input.Body.Image,
 			Cmd:             kit.Ternary(len(input.Body.Command) > 0, input.Body.Command, input.Body.Cmd),
 			Entrypoint:      input.Body.Entrypoint,
@@ -282,12 +292,12 @@ func (h *ContainerHandler) CreateContainer(ctx context.Context, input *CreateCon
 			StdinOnce:       input.Body.StdinOnce,
 			NetworkDisabled: input.Body.NetworkDisabled,
 		},
-		&dockercontainer.HostConfig{
+		&mobyContainer.HostConfig{
 			Binds:        kit.Ternary(len(hostConfig.Binds) > 0, hostConfig.Binds, input.Body.Volumes),
-			NetworkMode:  dockercontainer.NetworkMode(hostConfig.NetworkMode),
+			NetworkMode:  mobyContainer.NetworkMode(hostConfig.NetworkMode),
 			PortBindings: portBindings,
-			RestartPolicy: dockercontainer.RestartPolicy{
-				Name:              dockercontainer.RestartPolicyMode(kit.Ternary(hostConfig.RestartPolicy != nil, kit.FromPtr(hostConfig.RestartPolicy).Name, input.Body.RestartPolicy)),
+			RestartPolicy: mobyContainer.RestartPolicy{
+				Name:              mobyContainer.RestartPolicyMode(kit.Ternary(hostConfig.RestartPolicy != nil, kit.FromPtr(hostConfig.RestartPolicy).Name, input.Body.RestartPolicy)),
 				MaximumRetryCount: kit.FromPtr(hostConfig.RestartPolicy).MaximumRetryCount,
 			},
 			AutoRemove:      mo.PointerToOption(hostConfig.AutoRemove).OrElse(input.Body.AutoRemove),
@@ -302,11 +312,11 @@ func (h *ContainerHandler) CreateContainer(ctx context.Context, input *CreateCon
 			CPUShares:       max(hostConfig.CPUShares, 0),
 			Mounts:          kit.Ternary(len(hostConfig.Mounts) > 0, mergeEditMounts(nil, hostConfig.Mounts), nil),
 		},
-		func() *network.NetworkingConfig {
+		func() *mobyNetwork.NetworkingConfig {
 			if len(endpoints) == 0 {
 				return nil
 			}
-			return &network.NetworkingConfig{EndpointsConfig: endpoints}
+			return &mobyNetwork.NetworkingConfig{EndpointsConfig: endpoints}
 		}(),
 		input.Body.Name,
 		*user,
@@ -331,6 +341,9 @@ func (h *ContainerHandler) CreateContainer(ctx context.Context, input *CreateCon
 }
 
 func (h *ContainerHandler) GetContainer(ctx context.Context, input *GetContainerInput) (*handlerutil.Out[types.ContainerDetails], error) {
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, input.ContainerID); err != nil {
+		return nil, err
+	}
 	details, err := h.containerService.GetContainerDetails(ctx, input.ContainerID)
 	if err != nil {
 		apiErr := common.ToAPIError(common.ClassifyDockerError(err))
@@ -345,7 +358,28 @@ func (h *ContainerHandler) GetContainer(ctx context.Context, input *GetContainer
 	}, nil
 }
 
+func (h *ContainerHandler) GetSwarmTaskHostnames(ctx context.Context, input *GetSwarmTaskHostnamesInput) (*handlerutil.Out[map[string]string], error) {
+	for _, containerID := range input.Body.ContainerIDs {
+		if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, containerID); err != nil {
+			return nil, err
+		}
+	}
+	hostnames, err := h.containerService.GetSwarmTaskHostnames(ctx, input.Body.ContainerIDs)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("Failed to retrieve Swarm task hostnames", err)
+	}
+	return &handlerutil.Out[map[string]string]{
+		Body: types.ApiResponse[map[string]string]{
+			Success: true,
+			Data:    hostnames,
+		},
+	}, nil
+}
+
 func (h *ContainerHandler) GetContainerProcesses(ctx context.Context, input *GetContainerInput) (*handlerutil.Out[types.ContainerProcesses], error) {
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, input.ContainerID); err != nil {
+		return nil, err
+	}
 	processes, err := h.containerService.GetContainerProcesses(ctx, input.ContainerID)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
@@ -361,6 +395,9 @@ func (h *ContainerHandler) GetContainerProcesses(ctx context.Context, input *Get
 }
 
 func (h *ContainerHandler) DownloadContainerLogs(ctx context.Context, input *GetContainerInput) (*huma.StreamResponse, error) {
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersLogs, input.ContainerID); err != nil {
+		return nil, err
+	}
 	reader, filename, err := h.containerService.DownloadLogs(ctx, input.ContainerID)
 	if err != nil {
 		apiErr := common.ToAPIError(common.ClassifyDockerError(err))
@@ -370,7 +407,17 @@ func (h *ContainerHandler) DownloadContainerLogs(ctx context.Context, input *Get
 }
 
 func (h *ContainerHandler) GenerateCompose(ctx context.Context, input *GenerateComposeInput) (*handlerutil.Out[types.ContainerGenerateComposeResponse], error) {
-	composeContent, err := projects.ComposeGenerate(ctx, h.dockerService.DockerHost(), "", input.Body.ContainerIDs)
+	for _, containerID := range input.Body.ContainerIDs {
+		if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, containerID); err != nil {
+			return nil, err
+		}
+	}
+	dockerHost, err := h.dockerService.DockerHost()
+	if err != nil {
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+	}
+	composeContent, err := projects.ComposeGenerate(ctx, dockerHost, "", input.Body.ContainerIDs)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to generate compose file: " + err.Error())
 	}
@@ -384,6 +431,19 @@ func (h *ContainerHandler) GenerateCompose(ctx context.Context, input *GenerateC
 }
 
 func (h *ContainerHandler) RunContainerAction(ctx context.Context, input *ContainerActionInput) (*handlerutil.Out[types.MessageResponse], error) {
+	actionPerm := map[string]string{
+		"start":   authz.PermContainersStart,
+		"stop":    authz.PermContainersStop,
+		"restart": authz.PermContainersRestart,
+		"kill":    authz.PermContainersKill,
+		"pause":   authz.PermContainersPause,
+		"unpause": authz.PermContainersPause,
+	}[input.Action]
+	if actionPerm != "" {
+		if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, actionPerm, input.ContainerID); err != nil {
+			return nil, err
+		}
+	}
 	cfg := map[string]containerActionConfig{
 		"start": {
 			ActivityType:    types.ActivityTypeContainerStart,
@@ -447,10 +507,10 @@ func (h *ContainerHandler) RunContainerAction(ctx context.Context, input *Contai
 
 func (h *ContainerHandler) containerActivityName(ctx context.Context, containerID string) string {
 	name, err := h.containerService.GetContainerNameByReference(ctx, containerID)
-	if err != nil || name == "" {
+	if err != nil {
 		return containerID
 	}
-	return name
+	return cmp.Or(name, containerID)
 }
 
 func (h *ContainerHandler) runContainerAction(ctx context.Context, input *ContainerActionInput, cfg containerActionConfig) (*handlerutil.Out[types.MessageResponse], error) {
@@ -489,6 +549,24 @@ func (h *ContainerHandler) CommitContainer(ctx context.Context, input *CommitCon
 	if strings.TrimSpace(input.ContainerID) == "" {
 		return nil, huma.Error400BadRequest("container ID is required")
 	}
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, input.ContainerID); err != nil {
+		return nil, err
+	}
+	if ps, ok := middleware.PermissionsFromContext(ctx); ok && !ps.Allows(authz.PermImagesCommit, input.EnvironmentID) {
+		details, err := h.containerService.GetContainerDetails(ctx, input.ContainerID)
+		if err != nil || (!ps.AllowsResource(authz.PermImagesCommit, input.EnvironmentID, authz.ResourceTypeImage, details.ImageID) &&
+			!ps.AllowsResource(authz.PermImagesCommit, input.EnvironmentID, authz.ResourceTypeImage, details.Image)) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermImagesCommit)
+		}
+	}
+	if repository := strings.TrimSpace(input.Body.Repository); repository != "" {
+		reference := strings.TrimSuffix(repository+":"+strings.TrimSpace(input.Body.Tag), ":")
+		if exists, existsErr := h.containerService.imageService.ImageExistsLocally(ctx, reference); existsErr != nil || exists {
+			if accessErr := h.containerService.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesCommit, reference); accessErr != nil {
+				return nil, accessErr
+			}
+		}
+	}
 
 	user, err := handlerutil.RequireUser(ctx)
 	if err != nil {
@@ -509,6 +587,9 @@ func (h *ContainerHandler) CommitContainer(ctx context.Context, input *CommitCon
 }
 
 func (h *ContainerHandler) RedeployContainer(ctx context.Context, input *GetContainerInput) (*handlerutil.Out[types.ContainerDetails], error) {
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRedeploy, input.ContainerID); err != nil {
+		return nil, err
+	}
 	user, err := handlerutil.RequireUser(ctx)
 	if err != nil {
 		return nil, err
@@ -550,19 +631,24 @@ func (h *ContainerHandler) RedeployContainer(ctx context.Context, input *GetCont
 	activitylib.FlushWriter(activityWriter)
 	activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "Container redeployed", nil)
 
-	details, inspectErr := h.containerService.GetContainerDetails(runtimeCtx, newContainerID)
+	return h.recreatedContainerOutput(runtimeCtx, newContainerID, activityID), nil
+}
+
+func (h *ContainerHandler) recreatedContainerOutput(ctx context.Context, containerID, activityID string) *handlerutil.Out[types.ContainerDetails] {
+	trimmedActivityID := mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer()
+	details, inspectErr := h.containerService.GetContainerDetails(ctx, containerID)
 	if inspectErr != nil {
-		// Container was redeployed successfully, but we couldn't fetch full details.
+		// Container was recreated successfully, but we couldn't fetch full details.
 		// Return minimal response with just the ID so frontend can still navigate.
 		return &handlerutil.Out[types.ContainerDetails]{
 			Body: types.ApiResponse[types.ContainerDetails]{
 				Success: true,
 				Data: types.ContainerDetails{
-					ID:         newContainerID,
-					ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+					ID:         containerID,
+					ActivityID: trimmedActivityID,
 				},
 			},
-		}, nil
+		}
 	}
 
 	return &handlerutil.Out[types.ContainerDetails]{
@@ -586,15 +672,19 @@ func (h *ContainerHandler) RedeployContainer(ctx context.Context, input *GetCont
 				IconDarkURL:       details.IconDarkURL,
 				RedeployDisabled:  details.RedeployDisabled,
 				AutoUpdateEnabled: details.AutoUpdateEnabled,
+				AutoUpdateInclude: details.AutoUpdateInclude,
 				UpdateInfo:        details.UpdateInfo,
 				Hardened:          details.Hardened,
-				ActivityID:        mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:        trimmedActivityID,
 			},
 		},
-	}, nil
+	}
 }
 
 func (h *ContainerHandler) GetContainerEditConfig(ctx context.Context, input *GetContainerEditConfigInput) (*handlerutil.Out[types.ContainerEditConfig], error) {
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, input.ContainerID); err != nil {
+		return nil, err
+	}
 	editConfig, err := h.containerService.GetContainerEditConfig(ctx, input.ContainerID)
 	if err != nil {
 		apiErr := common.ToAPIError(common.ClassifyDockerError(err))
@@ -610,6 +700,9 @@ func (h *ContainerHandler) GetContainerEditConfig(ctx context.Context, input *Ge
 }
 
 func (h *ContainerHandler) EditContainer(ctx context.Context, input *EditContainerInput) (*handlerutil.Out[types.ContainerDetails], error) {
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersUpdate, input.ContainerID); err != nil {
+		return nil, err
+	}
 	user, err := handlerutil.RequireUser(ctx)
 	if err != nil {
 		return nil, err
@@ -650,51 +743,13 @@ func (h *ContainerHandler) EditContainer(ctx context.Context, input *EditContain
 	activitylib.FlushWriter(activityWriter)
 	activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "Container edited", nil)
 
-	details, inspectErr := h.containerService.GetContainerDetails(runtimeCtx, newContainerID)
-	if inspectErr != nil {
-		// Container was recreated successfully, but we couldn't fetch full details.
-		// Return minimal response with just the ID so frontend can still navigate.
-		return &handlerutil.Out[types.ContainerDetails]{
-			Body: types.ApiResponse[types.ContainerDetails]{
-				Success: true,
-				Data: types.ContainerDetails{
-					ID:         newContainerID,
-					ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
-				},
-			},
-		}, nil
-	}
-
-	return &handlerutil.Out[types.ContainerDetails]{
-		Body: types.ApiResponse[types.ContainerDetails]{
-			Success: true,
-			Data: types.ContainerDetails{ //exhaustruct:enforce
-				ID:                details.ID,
-				Name:              details.Name,
-				Image:             details.Image,
-				ImageID:           details.ImageID,
-				Created:           details.Created,
-				State:             details.State,
-				Config:            details.Config,
-				HostConfig:        details.HostConfig,
-				NetworkSettings:   details.NetworkSettings,
-				Ports:             details.Ports,
-				Mounts:            details.Mounts,
-				Labels:            details.Labels,
-				ComposeInfo:       details.ComposeInfo,
-				IconLightURL:      details.IconLightURL,
-				IconDarkURL:       details.IconDarkURL,
-				RedeployDisabled:  details.RedeployDisabled,
-				AutoUpdateEnabled: details.AutoUpdateEnabled,
-				UpdateInfo:        details.UpdateInfo,
-				Hardened:          details.Hardened,
-				ActivityID:        mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
-			},
-		},
-	}, nil
+	return h.recreatedContainerOutput(runtimeCtx, newContainerID, activityID), nil
 }
 
 func (h *ContainerHandler) DeleteContainer(ctx context.Context, input *DeleteContainerInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersDelete, input.ContainerID); err != nil {
+		return nil, err
+	}
 	user, err := handlerutil.RequireUser(ctx)
 	if err != nil {
 		return nil, err
@@ -733,13 +788,12 @@ func (h *ContainerHandler) DeleteContainer(ctx context.Context, input *DeleteCon
 }
 
 func (h *ContainerHandler) SetAutoUpdate(ctx context.Context, input *SetAutoUpdateInput) (*handlerutil.Out[types.MessageResponse], error) {
-	containerName, err := h.containerService.GetContainerNameByReference(ctx, input.ContainerID)
-	if err != nil {
-		return nil, huma.Error404NotFound("container not found")
+	if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersAutoUpdate, input.ContainerID); err != nil {
+		return nil, err
 	}
-
-	if setContainerAutoUpdateExclusionErr := h.settingsService.SetContainerAutoUpdateExclusion(ctx, containerName, !input.Body.Enabled); setContainerAutoUpdateExclusionErr != nil {
-		return nil, huma.Error500InternalServerError("failed to update auto-update setting")
+	if err := h.containerService.SetAutoUpdate(ctx, SetAutoUpdateOptions{Reference: input.ContainerID, Enabled: input.Body.Enabled}); err != nil {
+		apiErr := common.ToAPIError(common.ClassifyDockerError(err))
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to update auto-update setting: "+apiErr.Message)
 	}
 
 	return handlerutil.MessageOutput(kit.Ternary(input.Body.Enabled, "Auto-update enabled", "Auto-update disabled"), ""), nil

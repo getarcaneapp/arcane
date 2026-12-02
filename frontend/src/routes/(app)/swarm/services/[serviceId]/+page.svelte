@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ServiceEditorDialog from '#lib/components/dialogs/service-editor-dialog.svelte';
+	import { LabelsList } from '#lib/components/labels/index.js';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
@@ -25,10 +27,12 @@
 		EditIcon,
 		LayersIcon,
 		RedeployIcon,
+		TagIcon,
 		TrashIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { swarmServiceQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type {
 		SwarmServiceInspect,
@@ -63,7 +67,8 @@
 	import ServiceTasksPanel from '../components/service-tasks-panel.svelte';
 
 	let { data } = $props();
-	let service = $derived(data?.service as SwarmServiceInspect);
+	const serviceQuery = createQuery(() => swarmServiceQuery(data.envId, data.serviceId));
+	const service = $derived<SwarmServiceInspect>(serviceQuery.data ?? data.service);
 
 	let scaleDialogOpen = $state(false);
 	let userScaleReplicas = $state<number | null>(null);
@@ -171,7 +176,7 @@
 	const hasEnvVars = $derived(envVars.length > 0);
 	const hasLabels = $derived(Object.keys(labels).length > 0);
 	const hasAdvancedConfig = $derived(command.length > 0 || args.length > 0 || !!workingDir || !!user || !!hostname);
-	const showConfiguration = $derived(hasEnvVars || hasLabels || hasAdvancedConfig);
+	const showConfiguration = $derived(hasEnvVars || hasAdvancedConfig);
 	const hasPorts = $derived(endpointPorts.length > 0);
 	const hasNetworks = $derived(specNetworks.length > 0 || virtualIPs.length > 0);
 	const showNetworkTab = $derived(hasPorts || hasNetworks);
@@ -182,57 +187,55 @@
 	const canDeleteService = $derived(hasPermission('swarm-services:delete', envId));
 	const canScaleService = $derived(canUpdateService && showsReplicas);
 
-	const serviceActions = $derived<ActionButton[]>([
-		...(canScaleService
-			? [
-					{
-						id: 'scale',
-						action: 'base' as const,
-						placement: 'primary' as const,
-						label: m.swarm_service_scale(),
-						icon: LayersIcon,
-						disabled: isLoading.scale,
-						onclick: () => (scaleDialogOpen = true)
-					}
-				]
-			: []),
-		...(canUpdateService
-			? [
-					{
-						id: 'edit',
-						action: 'edit' as const,
-						placement: canScaleService ? ('secondary' as const) : ('primary' as const),
-						label: m.common_edit(),
-						icon: EditIcon,
-						disabled: isLoading.update,
-						onclick: openEdit
-					},
-					{
-						id: 'rollback',
-						action: 'redeploy' as const,
-						group: 'deploy' as const,
-						label: m.swarm_service_rollback(),
-						icon: RedeployIcon,
-						disabled: isLoading.rollback,
-						onclick: handleRollback
-					}
-				]
-			: []),
-		...(canDeleteService
-			? [
-					{
-						id: 'delete',
-						action: 'remove' as const,
-						group: 'danger' as const,
-						destructive: true,
-						label: m.common_delete(),
-						icon: TrashIcon,
-						disabled: isLoading.remove,
-						onclick: handleDelete
-					}
-				]
-			: [])
-	]);
+	const serviceActions = $derived.by(() => {
+		const actions: ActionButton[] = [];
+		if (canScaleService) {
+			actions.push({
+				id: 'scale',
+				action: 'base',
+				placement: 'primary',
+				label: m.swarm_service_scale(),
+				icon: LayersIcon,
+				disabled: isLoading.scale,
+				onclick: () => (scaleDialogOpen = true)
+			});
+		}
+		if (canUpdateService) {
+			actions.push(
+				{
+					id: 'edit',
+					action: 'edit',
+					placement: canScaleService ? 'secondary' : 'primary',
+					label: m.common_edit(),
+					icon: EditIcon,
+					disabled: isLoading.update,
+					onclick: openEdit
+				},
+				{
+					id: 'rollback',
+					action: 'redeploy',
+					group: 'deploy',
+					label: m.swarm_service_rollback(),
+					icon: RedeployIcon,
+					disabled: isLoading.rollback,
+					onclick: handleRollback
+				}
+			);
+		}
+		if (canDeleteService) {
+			actions.push({
+				id: 'delete',
+				action: 'remove',
+				group: 'danger',
+				destructive: true,
+				label: m.common_delete(),
+				icon: TrashIcon,
+				disabled: isLoading.remove,
+				onclick: handleDelete
+			});
+		}
+		return actions;
+	});
 	const canViewServiceLogs = $derived(hasPermission('swarm-services:logs', envId));
 
 	const tabItems = $derived<TabItem[]>([
@@ -240,6 +243,7 @@
 		...(canViewServiceLogs ? [{ value: 'logs', label: m.common_logs(), icon: FileTextIcon }] : []),
 		{ value: 'tasks', label: m.tasks(), icon: JobsIcon },
 		...(showConfiguration ? [{ value: 'config', label: m.common_configuration(), icon: SettingsIcon }] : []),
+		...(hasLabels ? [{ value: 'labels', label: m.common_labels(), icon: TagIcon }] : []),
 		...(showNetworkTab ? [{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon }] : []),
 		...(hasMounts ? [{ value: 'storage', label: m.storage(), icon: VolumesIcon }] : [])
 	]);
@@ -394,18 +398,13 @@
 
 			{#if showConfiguration}
 				<Tabs.Content value="config" class="h-full">
-					<ServiceConfiguration
-						{envVars}
-						{labels}
-						{command}
-						{args}
-						{workingDir}
-						{user}
-						{hostname}
-						{hasEnvVars}
-						{hasLabels}
-						{hasAdvancedConfig}
-					/>
+					<ServiceConfiguration {envVars} {command} {args} {workingDir} {user} {hostname} {hasEnvVars} {hasAdvancedConfig} />
+				</Tabs.Content>
+			{/if}
+
+			{#if hasLabels}
+				<Tabs.Content value="labels" class="h-full">
+					<LabelsList {labels} />
 				</Tabs.Content>
 			{/if}
 

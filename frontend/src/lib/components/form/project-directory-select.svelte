@@ -3,6 +3,7 @@
 	import { Select as SelectPrimitive } from 'bits-ui';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { AlertIcon, ArrowDownIcon, FolderOpenIcon } from '#lib/icons/index.js';
@@ -25,14 +26,13 @@
 	const options = $derived(directories.filter((directory) => directory.enabled));
 	const primary = $derived(directories.find((directory) => directory.primary));
 	const current = $derived(options.find((directory) => directory.containerPath === value) ?? primary);
-	const loadError = $derived(
-		directoriesQuery.error
-			? m.compose_optional_resource_load_failed({
-					resource: m.project_directory(),
-					message: extractApiErrorMessage(directoriesQuery.error)
-				})
-			: null
-	);
+	const loadError = $derived.by(() => {
+		if (!directoriesQuery.error) return null;
+		return m.compose_optional_resource_load_failed({
+			resource: m.project_directory(),
+			message: extractApiErrorMessage(directoriesQuery.error)
+		});
+	});
 
 	function pick(containerPath: string) {
 		value = containerPath === primary?.containerPath ? '' : containerPath;
@@ -43,6 +43,19 @@
 	<span class="text-sm text-muted-foreground/60">/</span>
 {/snippet}
 
+{#if current?.notMounted && !readonly}
+	<ArcaneTooltip.Root>
+		<ArcaneTooltip.Trigger
+			class="inline-flex shrink-0 items-center pr-2 text-warning"
+			aria-label={m.directory_not_mounted_in_container()}
+		>
+			<AlertIcon class="size-4" />
+		</ArcaneTooltip.Trigger>
+		<ArcaneTooltip.Content>
+			{m.directory_not_mounted_in_container()}
+		</ArcaneTooltip.Content>
+	</ArcaneTooltip.Root>
+{/if}
 {#if loadError}
 	<div class="flex min-w-0 items-center gap-2 pr-2 text-sm text-warning" title={loadError}>
 		<span class="inline-flex min-w-0 items-center gap-1.5">

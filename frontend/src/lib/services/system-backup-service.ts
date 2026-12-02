@@ -2,11 +2,13 @@ import type {
 	BackupFileEntry,
 	BackupRestoreSelection,
 	CreateSystemBackupRequest,
+	SystemBackupDestination,
+	SystemBackupOption,
 	SystemVolumeBackupHistoryEntry,
 	SystemBackupPolicyCollection,
 	SystemBackupRecoveryKey,
 	SystemBackupRun,
-	UpdateBackupPolicy,
+	UpdateSystemBackupPolicy,
 	SystemVolumeBackupPolicyCollection,
 	UpdateSystemVolumeBackupPolicy,
 	SystemVolumeBackupOption,
@@ -14,15 +16,21 @@ import type {
 	RunSystemVolumeBackupsRequest
 } from '#lib/types/backup.js';
 import type { MessageResponse, Paginated } from '#lib/types/base.js';
+import type {
+	GlobalProjectBackupOption,
+	GlobalProjectBackupPolicyCollection,
+	UpdateGlobalProjectBackupPolicy
+} from '#lib/types/project.js';
 import type { BackupFileBrowseRequest } from '#lib/types/ui/backup.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import type { DiscoverVolumeBackupsResponse } from '#lib/types/volume.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 
 class SystemBackupService extends BaseAPIService {
 	async list(options?: SearchPaginationSortRequest): Promise<Paginated<SystemBackupRun>> {
-		const response = await this.api.get('/backups', { params: transformPaginationParams(options) });
+		const response = await this.api.get<Paginated<SystemBackupRun>>('/backups', { params: transformPaginationParams(options) });
 		return response.data;
 	}
 
@@ -30,7 +38,10 @@ class SystemBackupService extends BaseAPIService {
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
 	): Promise<Paginated<SystemVolumeBackupHistoryEntry>> {
-		const response = await this.api.get('/backups/history', { ...config, params: transformPaginationParams(options) });
+		const response = await this.api.get<Paginated<SystemVolumeBackupHistoryEntry>>('/backups/history', {
+			...config,
+			params: transformPaginationParams(options)
+		});
 		return response.data;
 	}
 
@@ -39,7 +50,7 @@ class SystemBackupService extends BaseAPIService {
 		options?: SearchPaginationSortRequest,
 		config?: APIRequestConfig
 	): Promise<Paginated<SystemVolumeBackupHistoryEntry>> {
-		const response = await this.api.get(`/agents/${environmentId}/backups/history`, {
+		const response = await this.api.get<Paginated<SystemVolumeBackupHistoryEntry>>(`/agents/${environmentId}/backups/history`, {
 			...config,
 			params: transformPaginationParams(options)
 		});
@@ -62,12 +73,39 @@ class SystemBackupService extends BaseAPIService {
 		return this.handleResponse(this.api.post('/backups/volumes/run', request));
 	}
 
+	async getProjectConfig(): Promise<GlobalProjectBackupPolicyCollection> {
+		return this.handleResponse(this.api.get('/backups/projects/config'));
+	}
+
+	async updateProjectConfig(policies: UpdateGlobalProjectBackupPolicy[]): Promise<GlobalProjectBackupPolicyCollection> {
+		return this.handleResponse(this.api.put('/backups/projects/config', { policies }));
+	}
+
+	async listProjectOptions(): Promise<GlobalProjectBackupOption[]> {
+		return this.handleResponse(this.api.get('/backups/projects/options'));
+	}
+
+	async runProjectBackups(policyId: string): Promise<BackupRunAccepted> {
+		return this.handleResponse(this.api.post('/backups/projects/run', { policyId }));
+	}
+
+	async discoverProjectBackups(
+		s3DestinationId: string,
+		destination: 'local' | 's3' = 's3'
+	): Promise<DiscoverVolumeBackupsResponse> {
+		return this.handleResponse(this.api.post('/backups/projects/discover', { destination, s3DestinationId }));
+	}
+
 	async getPolicies(): Promise<SystemBackupPolicyCollection> {
 		return this.handleResponse(this.api.get('/backups/policies'));
 	}
 
-	async updatePolicies(policies: UpdateBackupPolicy[]): Promise<SystemBackupPolicyCollection> {
+	async updatePolicies(policies: UpdateSystemBackupPolicy[]): Promise<SystemBackupPolicyCollection> {
 		return this.handleResponse(this.api.put('/backups/policies', { policies }));
+	}
+
+	async listSystemOptions(): Promise<SystemBackupOption[]> {
+		return this.handleResponse(this.api.get('/backups/options'));
 	}
 
 	async generateRecoveryKey(): Promise<SystemBackupRecoveryKey> {
@@ -94,7 +132,7 @@ class SystemBackupService extends BaseAPIService {
 		recoveryKey: string,
 		request: BackupFileBrowseRequest
 	): Promise<Paginated<BackupFileEntry>> {
-		const response = await this.api.post(
+		const response = await this.api.post<Paginated<BackupFileEntry>>(
 			`/agents/${environmentId}/backups/${id}/files/browse`,
 			{ recoveryKey },
 			{ params: request }
@@ -125,8 +163,12 @@ class SystemBackupService extends BaseAPIService {
 		await this.handleResponse(this.api.delete(`/agents/${environmentId}/backups/${id}`, { data: { recoveryKey } }));
 	}
 
-	async discover(s3DestinationId: string, recoveryKey: string): Promise<number> {
-		return this.handleResponse(this.api.post('/backups/discover', { s3DestinationId, recoveryKey }));
+	async discover(
+		s3DestinationId: string,
+		recoveryKey: string,
+		destination: Exclude<SystemBackupDestination, 'local_s3'> = 's3'
+	): Promise<number> {
+		return this.handleResponse(this.api.post('/backups/discover', { destination, s3DestinationId, recoveryKey }));
 	}
 }
 

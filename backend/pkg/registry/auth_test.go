@@ -3,24 +3,10 @@ package registry
 import (
 	"testing"
 
-	dockerauthconfig "github.com/moby/moby/api/pkg/authconfig"
+	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestExtractRegistryHost(t *testing.T) {
-	t.Run("explicit registry", func(t *testing.T) {
-		assert.Equal(t, "ghcr.io", ExtractRegistryHost("ghcr.io/getarcaneapp/arcane:latest"))
-	})
-
-	t.Run("implicit docker hub", func(t *testing.T) {
-		assert.Equal(t, "docker.io", ExtractRegistryHost("redis:latest"))
-	})
-
-	t.Run("digest reference", func(t *testing.T) {
-		assert.Equal(t, "registry.example.com", ExtractRegistryHost("registry.example.com/team/app@sha256:abcdef"))
-	})
-}
 
 func TestSplitRegistryURL(t *testing.T) {
 	tests := []struct{ in, host, namespace string }{
@@ -50,7 +36,7 @@ func TestEncodeAuthHeader(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, encoded)
 
-	cfg, err := dockerauthconfig.Decode(encoded)
+	cfg, err := mobyAuthConfig.Decode(encoded)
 	require.NoError(t, err)
 	assert.Equal(t, "user", cfg.Username)
 	assert.Equal(t, "token", cfg.Password)

@@ -5,22 +5,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
-	"github.com/moby/moby/api/types/swarm"
-	"github.com/moby/moby/client"
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobyClient "github.com/moby/moby/client"
 
-	"getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/pkg/handlerutil"
-	"getarcane.dev/arcane/v3/pkg/httpx"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Service struct {
-		docker        *docker.DockerClientService
+		docker        *dockerInternal.DockerClientService
 		ensureManager func(ctx context.Context) error
 	}
 )
@@ -47,7 +44,7 @@ var secretPagination = pagination.Config[types.SwarmSecret]{
 	},
 }
 
-func NewService(dockerService *docker.DockerClientService, ensureManager func(ctx context.Context) error) *Service {
+func NewService(dockerService *dockerInternal.DockerClientService, ensureManager func(ctx context.Context) error) *Service {
 	return &Service{docker: dockerService, ensureManager: ensureManager}
 }
 
@@ -56,8 +53,8 @@ func (s *Service) ListSecrets(ctx context.Context, params pagination.QueryParams
 		return nil, pagination.Response{}, err
 	}
 
-	listResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.SecretListResult, error) {
-		return dockerClient.SecretList(ctx, client.SecretListOptions{})
+	listResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretListResult, error) {
+		return dockerClient.SecretList(ctx, mobyClient.SecretListOptions{})
 	})
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to list swarm secrets: %w", err)
@@ -71,37 +68,13 @@ func (s *Service) ListSecrets(ctx context.Context, params pagination.QueryParams
 	return result.Items, pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params), nil
 }
 
-func (s *Service) Aggregate(ctx context.Context, params pagination.QueryParams) (types.Paginated[types.SwarmSecret], error) {
-	collection, err := httpx.CollectEnvironments[types.Paginated[types.SwarmSecret]](ctx, url.Values{"start": {"0"}, "limit": {"-1"}})
-	if err != nil {
-		return types.Paginated[types.SwarmSecret]{}, err
-	}
-
-	pages := make([]pagination.EnvironmentPage[types.SwarmSecret], 0, len(collection.Results))
-	for _, result := range collection.Results {
-		pages = append(pages, pagination.EnvironmentPage[types.SwarmSecret]{
-			Environment:    result.Environment,
-			Items:          result.Value.Data,
-			TotalAvailable: cmp.Or(result.Value.Pagination.GrandTotalItems, result.Value.Pagination.TotalItems),
-		})
-	}
-	data, resp := pagination.MergeEnvironmentPages(secretPagination, pages, params)
-
-	return types.Paginated[types.SwarmSecret]{
-		Success:            true,
-		Data:               data,
-		Pagination:         handlerutil.PaginationResponse(resp),
-		FailedEnvironments: collection.Failures,
-	}, nil
-}
-
 func (s *Service) GetSecret(ctx context.Context, secretID string) (*types.SwarmSecret, error) {
 	if err := s.ensureManager(ctx); err != nil {
 		return nil, err
 	}
 
-	secretResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.SecretInspectResult, error) {
-		return dockerClient.SecretInspect(ctx, secretID, client.SecretInspectOptions{})
+	secretResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretInspectResult, error) {
+		return dockerClient.SecretInspect(ctx, secretID, mobyClient.SecretInspectOptions{})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to inspect swarm secret: %w", err)
@@ -119,8 +92,8 @@ func (s *Service) CreateSecret(ctx context.Context, secret types.SwarmSecret) (*
 		return nil, errors.New("secret spec name is required")
 	}
 
-	createResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.SecretCreateResult, error) {
-		return dockerClient.SecretCreate(ctx, client.SecretCreateOptions{Spec: secret.Spec})
+	createResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretCreateResult, error) {
+		return dockerClient.SecretCreate(ctx, mobyClient.SecretCreateOptions{Spec: secret.Spec})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create swarm secret: %w", err)
@@ -135,11 +108,11 @@ func (s *Service) UpdateSecret(ctx context.Context, secretID string, req types.S
 		return nil, err
 	}
 
-	if _, updateErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.SecretUpdateResult, error) {
-		return dockerClient.SecretUpdate(ctx, current.ID, client.SecretUpdateOptions{
-			Version: swarm.Version{Index: cmp.Or(req.Version, current.Version.Index)},
-			Spec: swarm.SecretSpec{
-				Annotations: swarm.Annotations{
+	if _, updateErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretUpdateResult, error) {
+		return dockerClient.SecretUpdate(ctx, current.ID, mobyClient.SecretUpdateOptions{
+			Version: mobySwarm.Version{Index: cmp.Or(req.Version, current.Version.Index)},
+			Spec: mobySwarm.SecretSpec{
+				Annotations: mobySwarm.Annotations{
 					Name:   current.Spec.Name,
 					Labels: req.Labels,
 				},
@@ -159,8 +132,8 @@ func (s *Service) RemoveSecret(ctx context.Context, secretID string) error {
 		return err
 	}
 
-	if _, secretRemoveErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.SecretRemoveResult, error) {
-		return dockerClient.SecretRemove(ctx, secretID, client.SecretRemoveOptions{})
+	if _, secretRemoveErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretRemoveResult, error) {
+		return dockerClient.SecretRemove(ctx, secretID, mobyClient.SecretRemoveOptions{})
 	}); secretRemoveErr != nil {
 		return fmt.Errorf("failed to remove swarm secret: %w", secretRemoveErr)
 	}

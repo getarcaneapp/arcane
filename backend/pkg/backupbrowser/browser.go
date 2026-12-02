@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
-	"kit.getarcane.app"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -128,6 +127,10 @@ func ParentEntries(selection types.BackupRestoreSelection, list func(folder stri
 	if selection.SelectAll || len(folders) > maxParentFolders {
 		return list("", true)
 	}
+	return ListParents(normalizedPaths, func(folder string) ([]types.BackupFileEntry, error) { return list(folder, false) })
+}
+
+func ListParents(paths []string, list func(folder string) ([]types.BackupFileEntry, error)) ([]types.BackupFileEntry, error) {
 	listed := make(map[string][]types.BackupFileEntry)
 	var eligible []types.BackupFileEntry
 	var listParent func(child string) ([]types.BackupFileEntry, error)
@@ -136,7 +139,7 @@ func ParentEntries(selection types.BackupRestoreSelection, list func(folder stri
 		if entries, ok := listed[folder]; ok {
 			return entries, nil
 		}
-		entries, err := list(folder, false)
+		entries, err := list(folder)
 		if err != nil {
 			if folder == "" {
 				return nil, err
@@ -155,7 +158,7 @@ func ParentEntries(selection types.BackupRestoreSelection, list func(folder stri
 		eligible = append(eligible, entries...)
 		return entries, nil
 	}
-	for _, normalized := range normalizedPaths {
+	for _, normalized := range paths {
 		if _, err := listParent(normalized); err != nil {
 			return nil, err
 		}
@@ -224,18 +227,12 @@ func explicitSelectionCandidates(requestedPaths []string, eligible []types.Backu
 }
 
 func collapseSelectionCandidates(candidates []types.BackupFileEntry) []types.BackupFileEntry {
-	sort.SliceStable(candidates, func(i, j int) bool {
-		leftDepth := strings.Count(candidates[i].Path, "/")
-		rightDepth := strings.Count(candidates[j].Path, "/")
-		if leftDepth != rightDepth {
-			return leftDepth < rightDepth
-		}
-		leftPath := strings.ToLower(candidates[i].Path)
-		rightPath := strings.ToLower(candidates[j].Path)
-		if leftPath != rightPath {
-			return leftPath < rightPath
-		}
-		return candidates[i].Path < candidates[j].Path
+	slices.SortStableFunc(candidates, func(a, b types.BackupFileEntry) int {
+		return cmp.Or(
+			cmp.Compare(strings.Count(a.Path, "/"), strings.Count(b.Path, "/")),
+			strings.Compare(strings.ToLower(a.Path), strings.ToLower(b.Path)),
+			strings.Compare(a.Path, b.Path),
+		)
 	})
 	result := make([]types.BackupFileEntry, 0, len(candidates))
 	selectedDirectories := make([]string, 0, len(candidates))
