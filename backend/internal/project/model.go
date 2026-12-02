@@ -88,6 +88,7 @@ type (
 		// "deploy" is the original pull direction).
 		Mode                string               `json:"mode" gorm:"column:mode;default:'deploy'" sortable:"true" search:"mode,backup,deploy,direction"`
 		BackupDirectory     string               `json:"backupDirectory" gorm:"column:backup_directory" sortable:"true" search:"backup,directory,destination,folder"`
+		RedeployPolicy      string               `json:"redeployPolicy" gorm:"column:redeploy_policy;not null;default:'running'"`
 		BackupPaths         database.StringSlice `json:"backupPaths" gorm:"column:backup_paths;type:text"`
 		SyncInterval        int                  `json:"syncInterval" sortable:"true" search:"interval,frequency,schedule,cron,minutes"` // in minutes
 		MaxSyncFiles        int                  `json:"maxSyncFiles" gorm:"column:max_sync_files"`                                      // 0 = unlimited; env var overrides take precedence
@@ -124,6 +125,17 @@ func (Project) TableName() string {
 
 func (ProjectTag) TableName() string {
 	return "project_tags"
+}
+
+func (s GitOpsSync) EffectiveRedeployPolicy() string {
+	switch s.RedeployPolicy {
+	case types.GitOpsRedeployPolicyAlways, types.GitOpsRedeployPolicyNever, types.GitOpsRedeployPolicyRunning:
+		return s.RedeployPolicy
+	}
+	if s.RedeployAfterSync {
+		return types.GitOpsRedeployPolicyAlways
+	}
+	return types.GitOpsRedeployPolicyRunning
 }
 
 func (s GitOpsSync) BackupState() string {

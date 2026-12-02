@@ -443,7 +443,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		return out
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 129))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
 	checker := expanded("image-updates:check", "image-updates:apply")
 	assert.Equal(t, map[string][]string{
 		"r1": {"containers:list"},
@@ -1816,7 +1816,33 @@ func TestMigration00128_SeedOperationTimeoutsUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
-func TestMigration129_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
+func TestMigration00129_GitOpsRedeployPolicyUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-gitops-redeploy-policy.db")
+	rawDB.SetMaxOpenConns(1)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 128))
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO git_repositories (id, name, url, auth_type) VALUES ('r1', 'repo', 'https://example.com/repo.git', 'none')`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO gitops_syncs (id, name, environment_id, repository_id, branch, compose_path, project_name, redeploy_after_sync) VALUES
+		('s1', 'default-sync', '0', 'r1', 'main', 'compose.yaml', 'app1', 0),
+		('s2', 'always-sync', '0', 'r1', 'main', 'compose.yaml', 'app2', 1)`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 129))
+	var policy1, policy2 string
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT redeploy_policy FROM gitops_syncs WHERE id = 's1'`).Scan(&policy1))
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT redeploy_policy FROM gitops_syncs WHERE id = 's2'`).Scan(&policy2))
+	assert.Equal(t, "running", policy1)
+	assert.Equal(t, "always", policy2)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 128))
+	var hasCol int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('gitops_syncs') WHERE name = 'redeploy_policy'`).Scan(&hasCol))
+	assert.Zero(t, hasCol)
+}
+
+func TestMigration130_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-secret-sources.db")
 	schemaObjects := func() int {
@@ -1834,7 +1860,7 @@ func TestMigration129_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
 	})
 	require.Len(t, secretSourcePermissions, 6)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 128))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 129))
 	priorJSON, err := json.Marshal(priorPermissions)
 	require.NoError(t, err)
 	almostPermissions := append(slices.Clone(priorPermissions[1:]), "unknown:one")
@@ -1871,7 +1897,7 @@ func TestMigration129_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
 		return admin, editor, adminKeyGrants, variablesKeyGrants
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 129))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
 	assert.Equal(t, 4, schemaObjects())
 	admin, editor, adminKeyGrants, variablesKeyGrants := state()
 	assert.ElementsMatch(t, authz.AllPermissions(), admin, "full admins keep global admin status")
@@ -1892,7 +1918,7 @@ func TestMigration129_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
 	_, err = rawDB.ExecContext(ctx, `INSERT INTO webhooks (id, name, token_hash, token_prefix, target_type, target_id) VALUES ('w1', 'refresh', 'h1', 'p1', 'secretsource', 's1')`)
 	require.NoError(t, err)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 128))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 129))
 	assert.Zero(t, schemaObjects())
 	admin, _, adminKeyGrants, _ = state()
 	assert.ElementsMatch(t, priorPermissions, admin)

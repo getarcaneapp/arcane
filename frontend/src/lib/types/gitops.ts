@@ -23,6 +23,8 @@ export interface GitRepository {
 
 export type GitOpsSyncMode = 'deploy' | 'backup' | 'bidirectional';
 
+export type GitOpsRedeployPolicy = 'running' | 'always' | 'never';
+
 export type GitOpsBackupState = 'never' | 'pending' | 'backing_up' | 'backed_up' | 'paused' | 'failed' | 'needs_attention';
 
 export type GitOpsBackupFailureReason =
@@ -63,6 +65,7 @@ export interface GitOpsSync {
 	syncDirectory: boolean;
 	pullImageAfterSync: boolean;
 	redeployAfterSync: boolean;
+	redeployPolicy: GitOpsRedeployPolicy;
 	syncedFiles?: string;
 	maxSyncFiles: number;
 	maxSyncTotalSize: number;
@@ -185,6 +188,7 @@ export interface ImportGitOpsSyncRequest {
 	projectName?: string;
 	pullImageAfterSync?: boolean;
 	redeployAfterSync?: boolean;
+	redeployPolicy?: GitOpsRedeployPolicy;
 	preDeployScriptPath?: string;
 	preDeployRunnerImage?: string;
 	preDeployEnv?: string;
