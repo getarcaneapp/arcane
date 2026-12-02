@@ -82,7 +82,9 @@ jobs:
 
       - name: Cross-compile for Windows
         if: matrix.module.name == 'backend'
-        run: just build single windows
+        run: |
+          just build single windows
+          just lint windows
 
       - name: Upload coverage artifact
         if: always()

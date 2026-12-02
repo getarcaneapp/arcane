@@ -5,7 +5,7 @@ set working-directory := '..'
 list:
     @{{ just_executable() }} --justfile {{ justfile() }} --list build
 
-# Application code: frontend, backend, all
+# Application code: frontend, backend, windows, all
 mod single 'build/single.just'
 
 # Container images: manager, agent [tag] [--push]

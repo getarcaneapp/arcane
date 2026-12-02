@@ -518,8 +518,7 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 			Config: &mobyContainer.Config{
 				Image: prepared.pullImage,
 				Cmd:   upgradeCmd,
-				// Root for the Docker socket: the short-lived upgrader never goes through the runtime-identity drop.
-				// Windows images already run as ContainerAdministrator, which can open the engine pipe.
+				// Root for the Docker socket; Windows images already run as ContainerAdministrator.
 				User: kit.Ternary(strings.EqualFold(prepared.current.Platform, "windows"), "", "0:0"),
 				Env:  containerEnv,
 				Labels: map[string]string{
@@ -534,8 +533,7 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 				NetworkMode: networkMode,
 				SecurityOpt: securityOpt,
 				Privileged:  kit.FromPtr(prepared.current.HostConfig).Privileged,
-				// Windows only mounts the engine named pipe under process isolation, which the
-				// daemon default (hyperv on Windows 10/11) would not give the upgrader.
+				// Windows only mounts the engine named pipe under process isolation.
 				Isolation: kit.FromPtr(prepared.current.HostConfig).Isolation,
 			},
 			NetworkingConfig: selfcontainer.UpgraderNetworking(networkMode),
@@ -1746,8 +1744,7 @@ func (s *Service) PruneUpgradeLogs(ctx context.Context, dataDir string, now time
 	return removed, errors.Join(failures...)
 }
 
-// upgradeDataMounts mirrors the current container's data mount into the upgrader.
-// Windows gets a -v bind: Docker matches binds, not Mounts targets, against image VOLUME paths case-insensitively.
+// Windows needs a -v bind so Docker matches image VOLUME paths case-insensitively.
 func upgradeDataMounts(current mobyContainer.InspectResponse) ([]string, []mobyMount.Mount) {
 	if !strings.EqualFold(current.Platform, "windows") {
 		dataMount := docker.MountForDestination(current.Mounts, selfcontainer.UpgradeLogDirectory, selfcontainer.UpgradeLogDirectory)

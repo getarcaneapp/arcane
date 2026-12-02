@@ -708,10 +708,23 @@ func TestRetainedVolumeMountPoints(t *testing.T) {
 		{Type: mobyMount.TypeVolume, Name: "image-other", Destination: "/image-volume"},
 	}
 
-	retained := retainedVolumeMountPoints(original, updated, mountPoints)
+	retained := retainedVolumeMountPoints("linux", original, updated, mountPoints)
 
 	require.Len(t, retained, 3)
 	require.Equal(t, []string{"anon-cache", "anon-mount", "image-data"}, []string{retained[0].Name, retained[1].Name, retained[2].Name})
+
+	winRetained := retainedVolumeMountPoints("windows",
+		mobyContainer.HostConfig{Binds: []string{`C:\cache`, `removed:C:\removed`, `kept:C:\kept`}},
+		mobyContainer.HostConfig{Binds: []string{`C:/cache`, `kept:C:\kept`}},
+		[]mobyContainer.MountPoint{
+			{Type: mobyMount.TypeVolume, Name: "anon-cache", Destination: `c:\cache`},
+			{Type: mobyMount.TypeVolume, Name: "removed", Destination: `c:\removed`},
+			{Type: mobyMount.TypeVolume, Name: "kept", Destination: `c:\kept`},
+			{Type: mobyMount.TypeVolume, Name: "image-data", Destination: `c:\data`},
+		},
+	)
+	require.Len(t, winRetained, 2)
+	require.Equal(t, []string{"anon-cache", "image-data"}, []string{winRetained[0].Name, winRetained[1].Name})
 }
 
 func TestContainerServiceCreateExec(t *testing.T) {
@@ -1212,8 +1225,6 @@ func TestContainerServiceGetContainerProcesses(t *testing.T) {
 			var gotArgs []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodGet && dockerTestPath(r.URL.Path) == "/containers/container-1/json" {
-					// Only serve inspect when the case sets a platform; otherwise it
-					// behaves like a non-Windows container.
 					if tt.platform == "" {
 						http.NotFound(w, r)
 						return

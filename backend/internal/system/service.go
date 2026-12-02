@@ -480,15 +480,9 @@ func resolveUpgraderRuntimeOptions(
 	isRunningInDocker func() bool,
 	selectReachableNetwork func(context.Context, *mobyContainer.InspectResponse, string) string,
 ) ([]string, []mobyMount.Mount, mobyContainer.NetworkMode, error) {
-	// Windows agents reach the engine through a named pipe, mounted into the upgrader at the same
-	// target. The host pipe may be mounted into this container under a name that differs from its
-	// host path, so take the real host source from the current container's mounts when present
-	// instead of assuming it matches DOCKER_HOST.
-	if scheme, addr, ok := strings.Cut(strings.TrimSpace(dockerHost), "://"); ok && strings.EqualFold(scheme, "npipe") {
-		pipePath := strings.ReplaceAll(strings.TrimSpace(addr), "/", `\`)
-		if pipePath == "" {
-			return nil, nil, "", fmt.Errorf("resolve docker host %q: missing named pipe path", dockerHost)
-		}
+	// Resolve the host pipe source from the container's mounts in case it was mounted under another name.
+	if parsed, parseErr := mobyClient.ParseHostURL(strings.TrimSpace(dockerHost)); parseErr == nil && strings.EqualFold(parsed.Scheme, "npipe") {
+		pipePath := strings.ReplaceAll(strings.TrimSpace(parsed.Host), "/", `\`)
 		source := pipePath
 		for _, m := range kit.FromPtr(currentContainer).Mounts {
 			if m.Type == mobyMount.TypeNamedPipe &&

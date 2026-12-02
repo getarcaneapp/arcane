@@ -134,8 +134,6 @@ func TestResolveSystemUpgraderRuntimeOptions_NamedPipeDockerHost(t *testing.T) {
 }
 
 func TestResolveSystemUpgraderRuntimeOptions_NamedPipeRenamed(t *testing.T) {
-	// The host engine pipe is mounted into this container under a different name; the upgrader
-	// must mount the real host pipe (the mount source), not the DOCKER_HOST target name.
 	current := &mobyContainer.InspectResponse{
 		Mounts: []mobyContainer.MountPoint{{
 			Type:        mobyMount.TypeNamedPipe,
@@ -173,7 +171,6 @@ func TestResolveSystemUpgraderRuntimeOptions_NamedPipeMissingPath(t *testing.T) 
 		nil,
 	)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "missing named pipe path")
 }
 
 func TestResolveSystemUpgraderRuntimeOptions_UnixDockerHostResolutionError(t *testing.T) {
