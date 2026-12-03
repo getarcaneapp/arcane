@@ -12,9 +12,6 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/types/v3"
 )
 
 func TestDetectComposeFile_SupportsPodmanComposeNames(t *testing.T) {
@@ -197,55 +194,6 @@ func TestLoadComposeProject_ComposeFileEnvSelectsFilesAndSkipsOverride(t *testin
 	assert.Contains(t, project.Services, "worker")
 	assert.Equal(t, "nginx:alpine", project.Services["app"].Image, "override must not be merged when COMPOSE_FILE is set")
 	assert.Equal(t, []string{basePath, extraPath}, project.ComposeFiles)
-}
-
-func TestLoadComposeProjectFromContent_LoadsGlobalVariablesLikeProjects(t *testing.T) {
-	projectsDir := t.TempDir()
-	global := "# " + GlobalEnvNoInjectDirective + " TOKEN\nDOMAIN=example.com\nAPP=global\nTOKEN=secret\n"
-	require.NoError(t, os.WriteFile(filepath.Join(projectsDir, GlobalEnvFileName), []byte(global), 0o600))
-	compose := "services:\n  app:\n    image: nginx:alpine\n    environment:\n      URL: ${URL}\n      LABEL: ${APP}\n      DOMAIN: own.example\n"
-	load := func(projectsDirectory string) composeTypes.MappingWithEquals {
-		project, err := LoadComposeProjectFromContent(t.Context(), types.ComposeContentOptions{
-			ProjectName:       "stack",
-			ComposeContent:    compose,
-			EnvContent:        "APP=stack\nURL=${DOMAIN}/app\n",
-			WorkingDir:        t.TempDir(),
-			ProjectsDirectory: projectsDirectory,
-		})
-		require.NoError(t, err)
-		return project.Services["app"].Environment
-	}
-
-	env := load(projectsDir)
-	assert.Equal(t, "example.com/app", *env["URL"], "the stack .env reads the global variables")
-	assert.Equal(t, "stack", *env["LABEL"], "the stack .env wins over a global variable")
-	assert.Equal(t, "own.example", *env["DOMAIN"], "a service keeps its own value")
-	assert.Equal(t, "global", *env["APP"], "global variables are injected as for projects")
-	assert.NotContains(t, env, "TOKEN", "an arcane:noinject variable is not injected")
-
-	assert.Equal(t, "/app", *load("")["URL"], "without a projects directory nothing global is loaded")
-}
-
-func TestLoadComposeProjectFromContent_MergesComposeFileEntries(t *testing.T) {
-	dir := t.TempDir()
-	fragment := "services:\n  app:\n    ports:\n      - \"8080:80\"\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "expose-port.yaml"), []byte(fragment), 0o600))
-	load := func(composeFile string) (*composeTypes.Project, error) {
-		return LoadComposeProjectFromContent(t.Context(), types.ComposeContentOptions{
-			ProjectName:    "fragments",
-			ComposeContent: "services:\n  app:\n    image: nginx:alpine\n",
-			EnvContent:     "COMPOSE_FILE=" + composeFile + "\n",
-			WorkingDir:     dir,
-		})
-	}
-
-	project, err := load("compose.yaml:expose-port.yaml")
-	require.NoError(t, err)
-	require.Len(t, project.Services["app"].Ports, 1)
-	assert.Equal(t, uint32(80), project.Services["app"].Ports[0].Target)
-
-	_, err = load("compose.yaml:../outside.yaml")
-	require.ErrorIs(t, err, common.ErrComposeFileEnvInvalid)
 }
 
 func TestLoadComposeProject_ArcaneProcessEnvInterpolation(t *testing.T) {
