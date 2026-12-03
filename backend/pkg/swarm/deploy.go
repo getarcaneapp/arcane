@@ -296,10 +296,13 @@ func preserveExistingResolvedImage(spec *mobySwarm.ServiceSpec, existing mobySwa
 	if existingPlacement == nil || len(existingPlacement.Platforms) == 0 {
 		return
 	}
-	if spec.TaskTemplate.Placement == nil {
-		spec.TaskTemplate.Placement = &mobySwarm.Placement{}
+	placement := kit.FromPtr(spec.TaskTemplate.Placement)
+	spec.TaskTemplate.Placement = &mobySwarm.Placement{ //exhaustruct:enforce
+		Constraints: placement.Constraints,
+		Preferences: placement.Preferences,
+		MaxReplicas: placement.MaxReplicas,
+		Platforms:   existingPlacement.Platforms,
 	}
-	spec.TaskTemplate.Placement.Platforms = existingPlacement.Platforms
 }
 
 func stripImageDigest(image string) string {
