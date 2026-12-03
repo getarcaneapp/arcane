@@ -355,6 +355,11 @@ func (s *Service) syncTarget(
 	var err error
 	switch {
 	case sync.TargetType == "swarm_stack":
+		// A single-file sync saves only the compose, override and .env: files listed in COMPOSE_FILE would be lost.
+		if !sync.SyncDirectory && projects.ComposeEnvRequiresDirectorySync(sync.ComposePath, source.overrideFileName, source.envContent) {
+			return nil, nil, false, s.failSync(ctx, result, sync, actor, "COMPOSE_FILE or COMPOSE_ENV_FILES references additional files",
+				errors.New("the synced .env references additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
+		}
 		swarmFiles := make([]types.SwarmSyncFile, len(syncFiles))
 		for i, file := range syncFiles {
 			swarmFiles[i] = types.SwarmSyncFile{RelativePath: file.RelativePath, Content: file.Content}
