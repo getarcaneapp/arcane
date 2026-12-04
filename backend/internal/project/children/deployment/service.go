@@ -84,6 +84,21 @@ func (s *Service) NamespaceDependents(ctx context.Context, compProj *composeType
 	return running, stopped
 }
 
+// RebuildSourceServices rebuilds the selected build services whose Git source has moved on.
+func (s *Service) RebuildSourceServices(ctx context.Context, compProj *composeTypes.Project, services []string, progress io.Writer, user *types.Actor) error {
+	selected := projects.NormalizeBuildSelections(services)
+	for _, name := range slices.Sorted(maps.Keys(compProj.Services)) {
+		svc := compProj.Services[name]
+		if svc.Build == nil || svc.Image == "" || !projects.ServiceSelected(selected, name) {
+			continue
+		}
+		if _, err := s.buildService.RebuildFromSource(ctx, svc.Image, progress, cmp.Or(user, &types.SystemUser), nil); err != nil {
+			return fmt.Errorf("rebuild service %s from source: %w", name, err)
+		}
+	}
+	return nil
+}
+
 func (s *Service) ImageOperations(user *types.Actor, credentials []types.ContainerRegistryCredential, pinnedImages map[string]string) types.ComposeImageOperations {
 	return types.ComposeImageOperations{
 		Exists:     s.imageService.ImageExistsLocally,
