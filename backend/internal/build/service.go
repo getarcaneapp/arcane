@@ -482,12 +482,12 @@ func (s *BuildService) RebuildFromSource(
 	imageRef string,
 	options SourceRebuildOptions,
 ) (handled bool, err error) {
-	inspect := func() (mobyClient.ImageInspectResult, error) {
+	inspect := func(ref string) (mobyClient.ImageInspectResult, error) {
 		return s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-			return dockerClient.ImageInspect(ctx, imageRef)
+			return dockerClient.ImageInspect(ctx, ref)
 		})
 	}
-	replaced, err := inspect()
+	replaced, err := inspect(imageRef)
 	// Hold the lock of the build that still owns the tag once locked, so the check,
 	// rebuild, acceptance and rollback never overlap another rebuild of its tags.
 	release := func() {}
@@ -500,7 +500,7 @@ func (s *BuildService) RebuildFromSource(
 		if lockErr != nil {
 			return true, lockErr
 		}
-		if replaced, err = inspect(); err == nil && kit.FromPtr(replaced.Config).Labels[imageref.SourceBuildLabel] == buildID {
+		if replaced, err = inspect(imageRef); err == nil && kit.FromPtr(replaced.Config).Labels[imageref.SourceBuildLabel] == buildID {
 			release = unlock
 			break
 		}
@@ -539,7 +539,7 @@ func (s *BuildService) RebuildFromSource(
 		})
 	})
 	defer s.holdReplacedImage(ctx, imageRef, replaced.ID)()
-	_, err = s.BuildImage(ctx, build.EnvironmentID, buildtypes.BuildRequest{ //exhaustruct:enforce
+	result, err := s.BuildImage(ctx, build.EnvironmentID, buildtypes.BuildRequest{ //exhaustruct:enforce
 		BuildArgs:        build.BuildArgs.ToStringMap(),
 		Labels:           build.Labels.ToStringMap(),
 		Ulimits:          build.Ulimits.ToStringMap(),
@@ -566,7 +566,12 @@ func (s *BuildService) RebuildFromSource(
 	if err != nil {
 		return true, err
 	}
-	rebuilt, err := inspect()
+	// The build's own image, not whatever the mutable tag points to by now.
+	builtID := kit.FromPtr(result).Digest
+	rebuilt, err := inspect(cmp.Or(builtID, imageRef))
+	if builtID != "" && errdefs.IsNotFound(err) {
+		rebuilt, err = inspect(imageRef)
+	}
 	if err != nil {
 		return true, fmt.Errorf("failed to inspect rebuilt image: %w", err)
 	}
@@ -607,6 +612,13 @@ func (s *BuildService) holdReplacedImage(ctx context.Context, imageRef, imageID 
 func (s *BuildService) restoreReplacedImage(ctx context.Context, tags []string, replacedID, rebuiltID string) {
 	ctx = context.WithoutCancel(ctx)
 	for _, tag := range tags {
+		// A tag another build has since moved keeps that build's image.
+		current, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			return dockerClient.ImageInspect(ctx, tag)
+		})
+		if inspectErr == nil && current.ID != rebuiltID {
+			continue
+		}
 		if _, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageTagResult, error) {
 			return dockerClient.ImageTag(ctx, mobyClient.ImageTagOptions{Source: replacedID, Target: tag})
 		}); err != nil {
