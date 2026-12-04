@@ -93,7 +93,11 @@ func (s *Service) RebuildSourceServices(ctx context.Context, compProj *composeTy
 		if svc.Build == nil || svc.Image == "" || !projects.ServiceSelected(selected, name) {
 			continue
 		}
-		if _, err := s.buildService.RebuildFromSource(ctx, svc.Image, build.SourceRebuildOptions{Progress: progress, User: cmp.Or(user, &types.SystemUser), ScanCurrent: false}); err != nil {
+		if _, err := s.buildService.RebuildFromSource(ctx, svc.Image, build.SourceRebuildOptions{
+			Progress:    progress,
+			User:        cmp.Or(user, &types.SystemUser),
+			ScanCurrent: false,
+		}); err != nil {
 			return fmt.Errorf("rebuild service %s from source: %w", name, err)
 		}
 	}
@@ -105,7 +109,11 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 		Exists:     s.imageService.ImageExistsLocally,
 		LastTagged: s.imageService.ImageLastTagTime,
 		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
-			if handled, err := s.buildService.RebuildFromSource(ctx, ref, build.SourceRebuildOptions{Progress: progress, User: cmp.Or(user, &types.SystemUser), ScanCurrent: false}); handled || err != nil {
+			if handled, err := s.buildService.RebuildFromSource(ctx, ref, build.SourceRebuildOptions{
+				Progress:    progress,
+				User:        cmp.Or(user, &types.SystemUser),
+				ScanCurrent: false,
+			}); handled || err != nil {
 				return err
 			}
 			return s.imageService.Pull(ctx, image.PullRequest{
