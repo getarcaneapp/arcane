@@ -2202,85 +2202,6 @@ func newTestNotificationService(t *testing.T, db *database.DB) *notification.Not
 	})
 }
 
-func TestEvaluateVulnerabilityGate(t *testing.T) {
-	tests := []struct {
-		name    string
-		wantErr string
-		found   types.VulnerabilitySeveritySummary
-		limits  types.VulnerabilitySeveritySummary
-	}{
-		{
-			name: "unlimited severities never block",
-			found: types.VulnerabilitySeveritySummary{
-				Critical: 9,
-				High:     40,
-				Medium:   100,
-				Low:      500,
-			},
-			limits: types.VulnerabilitySeveritySummary{
-				Critical: -1,
-				High:     -1,
-				Medium:   -1,
-				Low:      -1,
-			},
-		},
-		{
-			name: "counts at the limit pass",
-			found: types.VulnerabilitySeveritySummary{
-				Critical: 0,
-				High:     5,
-				Medium:   10,
-				Low:      20,
-			},
-			limits: types.VulnerabilitySeveritySummary{
-				Critical: 0,
-				High:     5,
-				Medium:   10,
-				Low:      20,
-			},
-		},
-		{
-			name:  "one severity over the limit blocks",
-			found: types.VulnerabilitySeveritySummary{Critical: 1},
-			limits: types.VulnerabilitySeveritySummary{
-				Critical: 0,
-				High:     -1,
-				Medium:   -1,
-				Low:      -1,
-			},
-			wantErr: "update blocked by vulnerability gate: 1 critical (limit 0)",
-		},
-		{
-			name: "every exceeded severity is reported",
-			found: types.VulnerabilitySeveritySummary{
-				Critical: 3,
-				High:     12,
-				Medium:   2,
-				Low:      7,
-			},
-			limits: types.VulnerabilitySeveritySummary{
-				Critical: 0,
-				High:     5,
-				Medium:   -1,
-				Low:      6,
-			},
-			wantErr: "update blocked by vulnerability gate: 3 critical (limit 0), 12 high (limit 5), 7 low (limit 6)",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := evaluateVulnerabilityGate(tt.found, tt.limits)
-
-			if tt.wantErr == "" {
-				require.NoError(t, err)
-				return
-			}
-			require.EqualError(t, err, tt.wantErr)
-			assert.ErrorIs(t, err, common.ErrForbidden)
-		})
-	}
-}
-
 func (f *fakeVulnerabilityScanner) ScanImageAndWait(_ context.Context, _, imageID string, _ types.Actor) (*types.VulnerabilityScanResult, error) {
 	f.scanned = append(f.scanned, imageID)
 	return f.result, f.err
@@ -2355,7 +2276,7 @@ func newGateDockerServer(t *testing.T, digest string) (*httptest.Server, *gateDo
 	return server, calls
 }
 
-func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, scanner VulnerabilityScanner) *UpdaterService {
+func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, scanner vulnerability.ImageScanner) *UpdaterService {
 	t.Helper()
 	ctx := t.Context()
 	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kv.KVEntry{}))
@@ -2471,7 +2392,7 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 		{
 			name:        "rejected image is removed and its update blocked",
 			scanner:     &fakeVulnerabilityScanner{result: &types.VulnerabilityScanResult{Summary: &types.VulnerabilitySeveritySummary{Critical: 1}}},
-			wantErr:     vulnerabilityGateBlockedPrefix + "1 critical (limit 0)",
+			wantErr:     vulnerability.UpdateGateBlockedPrefix + "1 critical (limit 0)",
 			wantPulls:   []string{digestRef},
 			wantRemoved: []string{digestRef},
 			wantBlocked: "1 critical (limit 0)",
@@ -2480,7 +2401,7 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 		{
 			name:        "scan error fails without a block",
 			scanner:     &fakeVulnerabilityScanner{err: errors.New("trivy unavailable")},
-			wantErr:     vulnerabilityGateScanFailedPrefix + "trivy unavailable",
+			wantErr:     vulnerability.UpdateGateScanFailedPrefix + "trivy unavailable",
 			wantPulls:   []string{digestRef},
 			wantRemoved: []string{digestRef},
 		},

@@ -46,6 +46,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/middleware"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -67,6 +68,7 @@ type (
 		gitProbeFn      func(context.Context, string, git.AuthConfig) error
 		gitCloneFn      func(context.Context, string, string, git.AuthConfig) (string, error)
 		gitCleanupFn    func(string) error
+		vulnerabilities *vulnerability.VulnerabilityService
 		// sourceRebuilds serializes rebuilds per source build, whose tags they share.
 		sourceRebuilds concurrency.KeyedMutex
 	}
@@ -74,12 +76,20 @@ type (
 	BuildServiceParams struct {
 		fx.In
 
-		DB              *database.DB
-		LocalSettings   *settings.SettingsService
-		DockerService   *dockerInternal.DockerClientService
-		RegistryService *registryInternal.ContainerRegistryService
-		GitRepository   *gitrepo.GitRepositoryService
-		EventService    *event.EventService
+		DB                   *database.DB
+		LocalSettings        *settings.SettingsService
+		DockerService        *dockerInternal.DockerClientService
+		RegistryService      *registryInternal.ContainerRegistryService
+		GitRepository        *gitrepo.GitRepositoryService
+		EventService         *event.EventService
+		VulnerabilityService *vulnerability.VulnerabilityService
+	}
+
+	SourceRebuildOptions struct {
+		Progress io.Writer
+		User     *types.Actor
+		// ScanCurrent gates an already-current image too, for callers moving older containers onto it.
+		ScanCurrent bool
 	}
 
 	SourceCheck struct {
@@ -106,6 +116,7 @@ func NewBuildService(p BuildServiceParams) (*BuildService, error) {
 		gitProbeFn:      p.GitRepository.ProbeRemote,
 		gitCloneFn:      p.GitRepository.CloneRef,
 		gitCleanupFn:    os.RemoveAll,
+		vulnerabilities: p.VulnerabilityService,
 		workspace:       workspace.NewService(p.LocalSettings),
 	}
 
@@ -469,9 +480,7 @@ func (s *BuildService) CheckSource(ctx context.Context, imageRef string, labels 
 func (s *BuildService) RebuildFromSource(
 	ctx context.Context,
 	imageRef string,
-	progress io.Writer,
-	user *types.Actor,
-	accept func(ctx context.Context, imageID string) error,
+	options SourceRebuildOptions,
 ) (handled bool, err error) {
 	inspect := func() (mobyClient.ImageInspectResult, error) {
 		return s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
@@ -506,12 +515,16 @@ func (s *BuildService) RebuildFromSource(
 	if !check.Tracked || err != nil {
 		return check.Tracked, err
 	}
-	// An already-current tag still needs accepting: older containers may be moving onto it.
-	if !check.HasUpdate {
-		if accept == nil {
-			return true, nil
+	gate := vulnerability.NewUpdateGate(ctx, s.settings)
+	scan := func(imageID string, current bool) error {
+		if !gate.Enabled || (current && !options.ScanCurrent) {
+			return nil
 		}
-		return true, accept(ctx, replaced.ID)
+		writeBuildProgressStatus(ctx, options.Progress, "", "Scanning "+imageRef+" for vulnerabilities")
+		return gate.Check(ctx, s.vulnerabilities, imageID, *cmp.Or(options.User, &types.SystemUser))
+	}
+	if !check.HasUpdate {
+		return true, scan(replaced.ID, true)
 	}
 
 	var build ImageBuild
@@ -549,8 +562,8 @@ func (s *BuildService) RebuildFromSource(
 		Privileged:       build.Privileged,
 		Push:             build.Push,
 		Load:             build.Load,
-	}, progress, "", user)
-	if err != nil || accept == nil {
+	}, options.Progress, "", options.User)
+	if err != nil {
 		return true, err
 	}
 	rebuilt, err := inspect()
@@ -558,9 +571,9 @@ func (s *BuildService) RebuildFromSource(
 		return true, fmt.Errorf("failed to inspect rebuilt image: %w", err)
 	}
 	if rebuilt.ID == replaced.ID {
-		return true, accept(ctx, rebuilt.ID)
+		return true, scan(rebuilt.ID, true)
 	}
-	if err = accept(ctx, rebuilt.ID); err != nil {
+	if err = scan(rebuilt.ID, false); err != nil {
 		s.restoreReplacedImage(ctx, tags, replaced.ID, rebuilt.ID)
 	}
 	return true, err

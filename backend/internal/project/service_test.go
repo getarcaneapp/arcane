@@ -49,6 +49,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/backup"
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -119,7 +120,7 @@ func (testBuildBuilder) BuildSettings() buildtypes.BuildSettings {
 	return buildtypes.BuildSettings{}
 }
 
-func (testBuildBuilder) RebuildFromSource(context.Context, string, io.Writer, *types.Actor, func(context.Context, string) error) (bool, error) {
+func (testBuildBuilder) RebuildFromSource(context.Context, string, build.SourceRebuildOptions) (bool, error) {
 	return false, nil
 }
 

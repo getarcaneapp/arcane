@@ -19,6 +19,7 @@ import (
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/updater/refs"
 
+	"getarcane.dev/arcane/v3/internal/build"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -29,7 +30,7 @@ type (
 	Builder interface {
 		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
 		BuildSettings() buildtypes.BuildSettings
-		RebuildFromSource(ctx context.Context, imageRef string, progress io.Writer, user *types.Actor, accept func(context.Context, string) error) (bool, error)
+		RebuildFromSource(ctx context.Context, imageRef string, options build.SourceRebuildOptions) (bool, error)
 	}
 
 	Service struct {
@@ -92,7 +93,7 @@ func (s *Service) RebuildSourceServices(ctx context.Context, compProj *composeTy
 		if svc.Build == nil || svc.Image == "" || !projects.ServiceSelected(selected, name) {
 			continue
 		}
-		if _, err := s.buildService.RebuildFromSource(ctx, svc.Image, progress, cmp.Or(user, &types.SystemUser), nil); err != nil {
+		if _, err := s.buildService.RebuildFromSource(ctx, svc.Image, build.SourceRebuildOptions{Progress: progress, User: cmp.Or(user, &types.SystemUser), ScanCurrent: false}); err != nil {
 			return fmt.Errorf("rebuild service %s from source: %w", name, err)
 		}
 	}
@@ -104,7 +105,7 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 		Exists:     s.imageService.ImageExistsLocally,
 		LastTagged: s.imageService.ImageLastTagTime,
 		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
-			if handled, err := s.buildService.RebuildFromSource(ctx, ref, progress, cmp.Or(user, &types.SystemUser), nil); handled || err != nil {
+			if handled, err := s.buildService.RebuildFromSource(ctx, ref, build.SourceRebuildOptions{Progress: progress, User: cmp.Or(user, &types.SystemUser), ScanCurrent: false}); handled || err != nil {
 				return err
 			}
 			return s.imageService.Pull(ctx, image.PullRequest{

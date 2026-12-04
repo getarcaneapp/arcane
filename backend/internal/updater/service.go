@@ -56,6 +56,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/updater/children/execution"
 	"getarcane.dev/arcane/v3/internal/updater/children/recovery"
+	"getarcane.dev/arcane/v3/internal/vulnerability"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -90,7 +91,7 @@ type (
 		Notifications          *notification.NotificationService
 		SelfUpgrade            SelfUpgrader
 		Activity               *activity.ActivityService
-		Vulnerabilities        VulnerabilityScanner
+		Vulnerabilities        vulnerability.ImageScanner
 		Builds                 *build.BuildService
 		SystemUser             types.Actor
 	}
@@ -99,10 +100,6 @@ type (
 		// TriggerUpgradeViaCLI returns the spawned upgrader container's ID, which this
 		// service does not need — only update-all's manager step uses it.
 		TriggerUpgradeViaCLI(ctx context.Context, user types.Actor, target updater.SelfUpdateTarget) (string, error)
-	}
-
-	VulnerabilityScanner interface {
-		ScanImageAndWait(ctx context.Context, envID, imageID string, user types.Actor) (*types.VulnerabilityScanResult, error)
 	}
 
 	approvedImages struct {
@@ -157,7 +154,7 @@ type (
 		Config               *config.Config
 		Admission            *runs.Admission
 		RoleService          *role.RoleService
-		VulnerabilityService VulnerabilityScanner
+		VulnerabilityService vulnerability.ImageScanner
 		BuildService         *build.BuildService
 	}
 )
@@ -953,17 +950,12 @@ func (s *UpdaterService) PullImage(ctx context.Context, imageRef string, progres
 		DefaultStep: "Pulling updated images",
 	})
 	defer activitylib.FlushWriter(writer)
-	gate := s.vulnerabilityGate(ctx)
-	if handled, err := s.deps.Builds.RebuildFromSource(ctx, imageRef, writer, &s.deps.SystemUser, func(ctx context.Context, imageID string) error {
-		if !gate.enabled {
-			return nil
-		}
-		s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Scanning "+imageRef+" for vulnerabilities", "Scanning updated images", 30)
-		scanned, scanErr := s.deps.Vulnerabilities.ScanImageAndWait(ctx, types.LocalDockerEnvironmentID, imageID, s.deps.SystemUser)
-		if scanErr != nil {
-			return fmt.Errorf("%s%w", vulnerabilityGateScanFailedPrefix, scanErr)
-		}
-		return evaluateVulnerabilityGate(kit.FromPtr(scanned.Summary), gate.limits)
+	gate := vulnerability.NewUpdateGate(ctx, s.deps.Settings)
+	// A pending update moves containers onto the tag, so even an already-current image is scanned.
+	if handled, err := s.deps.Builds.RebuildFromSource(ctx, imageRef, build.SourceRebuildOptions{
+		Progress:    writer,
+		User:        &s.deps.SystemUser,
+		ScanCurrent: true,
 	}); handled || err != nil {
 		s.recordGateBlock(ctx, imageRef, "", gate, err)
 		return err
@@ -987,7 +979,7 @@ func (s *UpdaterService) PullImage(ctx context.Context, imageRef string, progres
 	}); pullErr != nil {
 		return pullErr
 	}
-	if approved, ok := ctx.Value(approvedImagesKey{}).(*approvedImages); ok && gate.enabled {
+	if approved, ok := ctx.Value(approvedImagesKey{}).(*approvedImages); ok && gate.Enabled {
 		approved.mu.Lock()
 		approved.refs[refs.NormalizeImageUpdateRef(imageRef)] = gatedRef
 		approved.mu.Unlock()
@@ -995,17 +987,17 @@ func (s *UpdaterService) PullImage(ctx context.Context, imageRef string, progres
 	return nil
 }
 
-func (s *UpdaterService) recordGateBlock(ctx context.Context, imageRef, digest string, gate vulnerabilityGate, err error) {
+func (s *UpdaterService) recordGateBlock(ctx context.Context, imageRef, digest string, gate vulnerability.UpdateGate, err error) {
 	if err == nil {
 		return
 	}
-	reason, blocked := strings.CutPrefix(err.Error(), vulnerabilityGateBlockedPrefix)
+	reason, blocked := strings.CutPrefix(err.Error(), vulnerability.UpdateGateBlockedPrefix)
 	if !blocked {
 		return
 	}
 	if markErr := s.deps.ImageUpdates.MarkImageRefBlocked(ctx, imageRef, imageupdate.UpdateBlock{
 		Reason: reason,
-		Policy: gate.policy,
+		Policy: gate.Policy,
 		Digest: digest,
 	}); markErr != nil {
 		slog.WarnContext(ctx, "failed to record update blocked by vulnerability gate", "imageRef", imageRef, "error", markErr)
@@ -1022,27 +1014,13 @@ func approvedImageRefs(ctx context.Context) map[string]string {
 	return maps.Clone(approved.refs)
 }
 
-func (s *UpdaterService) vulnerabilityGate(ctx context.Context) vulnerabilityGate {
-	limits := types.VulnerabilitySeveritySummary{
-		Critical: s.deps.Settings.GetIntSetting(ctx, "vulnerabilityUpdateGateMaxCritical"),
-		High:     s.deps.Settings.GetIntSetting(ctx, "vulnerabilityUpdateGateMaxHigh"),
-		Medium:   s.deps.Settings.GetIntSetting(ctx, "vulnerabilityUpdateGateMaxMedium"),
-		Low:      s.deps.Settings.GetIntSetting(ctx, "vulnerabilityUpdateGateMaxLow"),
-	}
-	return vulnerabilityGate{
-		policy:  fmt.Sprintf("critical=%d;high=%d;medium=%d;low=%d", limits.Critical, limits.High, limits.Medium, limits.Low),
-		limits:  limits,
-		enabled: s.deps.Settings.IsFeatureEnabled(ctx, types.FeatureVulnerabilityManagement) && s.deps.Settings.GetBoolSetting(ctx, "vulnerabilityUpdateGateEnabled"),
-	}
-}
-
-func (s *UpdaterService) scanBeforeUpdate(ctx context.Context, pulledRef string, progress io.Writer, gate vulnerabilityGate) (string, error) {
-	if !gate.enabled {
+func (s *UpdaterService) scanBeforeUpdate(ctx context.Context, pulledRef string, progress io.Writer, gate vulnerability.UpdateGate) (string, error) {
+	if !gate.Enabled {
 		return pulledRef, nil
 	}
 	digestRef, err := s.resolveGateDigestRef(ctx, pulledRef)
 	if err != nil {
-		return "", fmt.Errorf("%s%w", vulnerabilityGateScanFailedPrefix, err)
+		return "", fmt.Errorf("%s%w", vulnerability.UpdateGateScanFailedPrefix, err)
 	}
 	_, absentErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return cli.ImageInspect(ctx, digestRef)
@@ -1056,13 +1034,9 @@ func (s *UpdaterService) scanBeforeUpdate(ctx context.Context, pulledRef string,
 			return cli.ImageInspect(ctx, digestRef)
 		})
 		if inspectErr != nil {
-			return fmt.Errorf("%sinspect %s: %w", vulnerabilityGateScanFailedPrefix, digestRef, inspectErr)
+			return fmt.Errorf("%sinspect %s: %w", vulnerability.UpdateGateScanFailedPrefix, digestRef, inspectErr)
 		}
-		scanned, scanErr := s.deps.Vulnerabilities.ScanImageAndWait(ctx, types.LocalDockerEnvironmentID, inspected.ID, s.deps.SystemUser)
-		if scanErr != nil {
-			return fmt.Errorf("%s%w", vulnerabilityGateScanFailedPrefix, scanErr)
-		}
-		return evaluateVulnerabilityGate(kit.FromPtr(scanned.Summary), gate.limits)
+		return gate.Check(ctx, s.deps.Vulnerabilities, inspected.ID, s.deps.SystemUser)
 	}()
 	if gateErr == nil {
 		return digestRef, nil
@@ -1101,29 +1075,6 @@ func (s *UpdaterService) pullForScan(ctx context.Context, digestRef string, prog
 		return fmt.Errorf("image pull timed out for %s (increase DOCKER_IMAGE_PULL_TIMEOUT or setting): %w", digestRef, context.DeadlineExceeded)
 	}
 	return err
-}
-
-func evaluateVulnerabilityGate(found, limits types.VulnerabilitySeveritySummary) error {
-	checks := []struct {
-		severity string
-		found    int
-		limit    int
-	}{
-		{severity: "critical", found: found.Critical, limit: limits.Critical},
-		{severity: "high", found: found.High, limit: limits.High},
-		{severity: "medium", found: found.Medium, limit: limits.Medium},
-		{severity: "low", found: found.Low, limit: limits.Low},
-	}
-	exceeded := make([]string, 0, len(checks))
-	for _, check := range checks {
-		if check.limit >= 0 && check.found > check.limit {
-			exceeded = append(exceeded, fmt.Sprintf("%d %s (limit %d)", check.found, check.severity, check.limit))
-		}
-	}
-	if len(exceeded) == 0 {
-		return nil
-	}
-	return common.Classify(common.ErrForbidden, errors.New(vulnerabilityGateBlockedPrefix+strings.Join(exceeded, ", ")))
 }
 
 func (s *UpdaterService) PendingImageUpdates(ctx context.Context) ([]updater.ImageUpdateRecord, error) {
@@ -1755,7 +1706,7 @@ func resultFromModule(result *updater.Result) *types.UpdaterResult {
 	}
 	items := make([]types.UpdaterResourceResult, 0, len(result.Items))
 	for _, item := range result.Items {
-		_, blockedReason, blocked := strings.Cut(kit.Ternary(item.Status == updater.StatusFailed, item.Error, ""), vulnerabilityGateBlockedPrefix)
+		_, blockedReason, blocked := strings.Cut(kit.Ternary(item.Status == updater.StatusFailed, item.Error, ""), vulnerability.UpdateGateBlockedPrefix)
 		items = append(items, types.UpdaterResourceResult{
 			ResourceID:      item.ResourceID,
 			ResourceName:    item.ResourceName,
@@ -1963,7 +1914,7 @@ func (s *UpdaterService) PruneHistory(ctx context.Context, retentionDays int) (i
 func (s *UpdaterService) RecordUpdateRun(ctx context.Context, result updater.ResourceResult) error {
 	now := time.Now()
 	errorText := s.skipReason(ctx, result.Error)
-	_, blockedReason, blocked := strings.Cut(kit.Ternary(result.Status == updater.StatusFailed, result.Error, ""), vulnerabilityGateBlockedPrefix)
+	_, blockedReason, blocked := strings.Cut(kit.Ternary(result.Status == updater.StatusFailed, result.Error, ""), vulnerability.UpdateGateBlockedPrefix)
 	recordErr := s.deps.DB.WithContext(ctx).Create(&AutoUpdateRecord{
 		ResourceID:       result.ResourceID,
 		ResourceType:     string(result.ResourceType),
@@ -2655,10 +2606,10 @@ func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) 
 	}
 	seenAt := make(map[string]*time.Time, len(seen))
 	stillBlocked := map[string]string{}
-	gate := s.vulnerabilityGate(ctx)
+	gate := vulnerability.NewUpdateGate(ctx, s.deps.Settings)
 	for _, record := range seen {
 		seenAt[record.ID] = record.LatestSeenAt
-		if gate.enabled && kit.FromPtr(record.BlockedReason) != "" && kit.FromPtr(record.BlockedPolicy) == gate.policy {
+		if gate.Enabled && kit.FromPtr(record.BlockedReason) != "" && kit.FromPtr(record.BlockedPolicy) == gate.Policy {
 			stillBlocked[record.ID] = kit.FromPtr(record.BlockedReason)
 		}
 	}
