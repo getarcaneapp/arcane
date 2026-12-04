@@ -242,10 +242,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		slog.WarnContext(ctx, "failed to persist swarm stack source", "environmentId", cmp.Or(strings.TrimSpace(environmentID), "0"), "stackName", stackName, "error", upsertStackSourceErr)
 	}
 
-	workingDir := req.WorkingDir
-	if workingDir == "" || len(req.Files) > 0 {
-		workingDir = stackSourceDir
-	}
+	workingDir := cmp.Or(req.WorkingDir, stackSourceDir)
 
 	pm := projects.NewPathMapperForConfiguredDirectory(
 		ctx,
