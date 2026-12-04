@@ -73,7 +73,7 @@ type (
 		vulnerabilities *vulnerability.VulnerabilityService
 		// gated remembers the limits each image passed the update gate under.
 		gated *cache.Cache[string, string]
-		// sourceRebuilds serializes rebuilds per source build, whose tags they share.
+		// sourceRebuilds serializes source rebuilds per image tag they check or move.
 		sourceRebuilds concurrency.KeyedMutex
 	}
 
@@ -496,20 +496,26 @@ func (s *BuildService) RebuildFromSource(
 			return dockerClient.ImageInspect(ctx, ref)
 		})
 	}
-	replaced, err := inspect(imageRef)
-	// Hold the lock of the build that still owns the tag once locked, so the check,
-	// rebuild, acceptance and rollback never overlap another rebuild of its tags.
-	release := func() {}
-	for err == nil {
-		buildID := kit.FromPtr(replaced.Config).Labels[imageref.SourceBuildLabel]
-		if buildID == "" {
-			break
+	tagKeys := func(image mobyClient.ImageInspectResult) []string {
+		keys := []string{refs.NormalizeImageUpdateRef(imageRef)}
+		for _, tag := range image.RepoTags {
+			keys = append(keys, refs.NormalizeImageUpdateRef(tag))
 		}
-		unlock, lockErr := s.sourceRebuilds.LockContext(ctx, buildID)
+		slices.Sort(keys)
+		return slices.Compact(keys)
+	}
+	replaced, err := inspect(imageRef)
+	// Hold the lock of every tag the image still has once locked, so the check, rebuild,
+	// acceptance and rollback never overlap another rebuild of them, even one arriving
+	// after the tags moved to an image that is not accepted yet.
+	release := func() {}
+	for err == nil && kit.FromPtr(replaced.Config).Labels[imageref.SourceBuildLabel] != "" {
+		keys := tagKeys(replaced)
+		unlock, lockErr := s.lockSourceTags(ctx, keys)
 		if lockErr != nil {
 			return true, lockErr
 		}
-		if replaced, err = inspect(imageRef); err == nil && kit.FromPtr(replaced.Config).Labels[imageref.SourceBuildLabel] == buildID {
+		if replaced, err = inspect(imageRef); err == nil && slices.Equal(keys, tagKeys(replaced)) {
 			release = unlock
 			break
 		}
@@ -617,6 +623,25 @@ func (s *BuildService) gateSourceImage(ctx context.Context, imageRef, imageID st
 	}
 	s.gated.Set(cache.Entry[string, string]{Key: imageID, Value: gate.Policy})
 	return nil
+}
+
+// lockSourceTags locks keys in their sorted order, so rebuilds sharing tags cannot deadlock.
+func (s *BuildService) lockSourceTags(ctx context.Context, keys []string) (func(), error) {
+	unlocks := make([]func(), 0, len(keys))
+	release := func() {
+		for _, unlock := range slices.Backward(unlocks) {
+			unlock()
+		}
+	}
+	for _, key := range keys {
+		unlock, err := s.sourceRebuilds.LockContext(ctx, key)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		unlocks = append(unlocks, unlock)
+	}
+	return release, nil
 }
 
 func (s *BuildService) holdReplacedImage(ctx context.Context, imageRef, imageID string) func() {
