@@ -71,7 +71,7 @@ type (
 		gitCloneFn      func(context.Context, string, string, git.AuthConfig) (string, error)
 		gitCleanupFn    func(string) error
 		vulnerabilities *vulnerability.VulnerabilityService
-		// gated remembers the limits each image passed the update gate under.
+		// gated remembers the limits and scan settings each image passed the update gate under.
 		gated *cache.Cache[string, string]
 		// sourceRebuilds serializes source rebuilds per image tag they check or move.
 		sourceRebuilds concurrency.KeyedMutex
@@ -599,7 +599,8 @@ func (s *BuildService) gateSourceImage(ctx context.Context, imageRef, imageID st
 	if !gate.Enabled {
 		return nil
 	}
-	if policy, _, _ := s.gated.Get(imageID); policy == gate.Policy {
+	approval := gate.Policy + ";" + s.vulnerabilities.ScanPolicy()
+	if passed, _, _ := s.gated.Get(imageID); passed == approval {
 		return nil
 	}
 	if current && !options.ScanCurrent {
@@ -621,7 +622,7 @@ func (s *BuildService) gateSourceImage(ctx context.Context, imageRef, imageID st
 	if err := gate.Check(ctx, s.vulnerabilities, imageID, *cmp.Or(options.User, &types.SystemUser)); err != nil {
 		return err
 	}
-	s.gated.Set(cache.Entry[string, string]{Key: imageID, Value: gate.Policy})
+	s.gated.Set(cache.Entry[string, string]{Key: imageID, Value: approval})
 	return nil
 }
 
