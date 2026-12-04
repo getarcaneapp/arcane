@@ -33,7 +33,9 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 	gitkit "kit.getarcane.app/git"
+	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/refs"
+	updatertypes "kit.getarcane.app/updater/types"
 
 	"getarcane.dev/arcane/v3/internal/build/children/workspace"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -404,21 +406,49 @@ func (s *BuildService) resolveGitBuildAuth(ctx context.Context, rawURL string) (
 	return authConfig, true, nil
 }
 
-func (s *BuildService) CheckSource(ctx context.Context, imageRef string, labels map[string]string) (SourceCheck, error) {
+// SourceBuild returns the Git source of the successful build that labels name when imageRef
+// is one of that build's tags. Images that only inherit a stamped base's labels have none.
+func (s *BuildService) SourceBuild(ctx context.Context, imageRef string, labels map[string]string) (*contextsource.GitBuildContextSource, bool, error) {
 	revision, buildID := labels[imageref.SourceRevisionLabel], labels[imageref.SourceBuildLabel]
 	if revision == "" || buildID == "" {
-		return SourceCheck{}, nil
+		return nil, false, nil
 	}
 	var build ImageBuild
 	if err := s.db.WithContext(ctx).Omit("output").Where("id = ? AND status = ?", buildID, ImageBuildStatusSuccess).Limit(1).Find(&build).Error; err != nil {
-		return SourceCheck{}, fmt.Errorf("failed to load source build: %w", err)
+		return nil, false, fmt.Errorf("failed to load source build: %w", err)
 	}
 	wanted := refs.NormalizeImageUpdateRef(imageRef)
 	source, isGit, err := contextsource.ParseGitBuildContextSource(build.ContextDir)
 	if err != nil || !isGit || wanted == "" || !slices.ContainsFunc(build.Tags, func(tag string) bool { return refs.NormalizeImageUpdateRef(tag) == wanted }) {
-		return SourceCheck{}, nil
+		return nil, false, nil
+	}
+	return source, true, nil
+}
+
+// TagPolicy returns the update selection policy of a container running imageRef. A tag of a
+// Git build recorded here updates by rebuilding from its source, so it keeps digest selection.
+func (s *BuildService) TagPolicy(ctx context.Context, imageRef string, labels map[string]string) updatertypes.Policy {
+	policy := updater.DefaultLabelPolicy().TagPolicy(labels)
+	if labels[imageref.SourceBuildLabel] == "" || policy == (updatertypes.Policy{}) {
+		return policy
+	}
+	_, found, err := s.SourceBuild(ctx, imageRef, labels)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to look up the source build of an image; keeping its tag policy", "imageRef", imageRef, "error", err)
+	}
+	if !found {
+		return policy
+	}
+	return updatertypes.Policy{Strategy: "digest", Constraint: "", TagPattern: ""}
+}
+
+func (s *BuildService) CheckSource(ctx context.Context, imageRef string, labels map[string]string) (SourceCheck, error) {
+	source, found, err := s.SourceBuild(ctx, imageRef, labels)
+	if err != nil || !found {
+		return SourceCheck{}, err
 	}
 
+	revision := labels[imageref.SourceRevisionLabel]
 	current := revision[:min(12, len(revision))]
 	authConfig, _, err := s.resolveGitBuildAuth(ctx, source.RepositoryURL)
 	if err != nil {

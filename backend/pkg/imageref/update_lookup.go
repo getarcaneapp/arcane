@@ -14,7 +14,6 @@ import (
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	"getarcane.dev/arcane/v3/pkg/containerlabel"
 )
@@ -108,21 +107,11 @@ func ParseUpdateLookup(imageRef string) (originalRef, tag string, repositoryCand
 	return trimmedRef, tag, repositoryCandidates, true
 }
 
-// TagPolicy returns a container's update selection policy. Images built from a
-// Git source have no registry tags to select, so they always update by digest
-// and reach the source rebuild path.
-func TagPolicy(labels map[string]string) updatertypes.Policy {
-	if labels[SourceBuildLabel] != "" {
-		return updatertypes.Policy{Strategy: "digest", Constraint: "", TagPattern: ""}
-	}
-	return updater.DefaultLabelPolicy().TagPolicy(labels)
-}
-
 // UpdatePolicyKey identifies the configured reference, selection policy, and
 // monitoring eligibility a stored check result belongs to. Automatic
 // installation eligibility is deliberately not part of the key.
 func UpdatePolicyKey(imageRef string, labels map[string]string) string {
-	policy := TagPolicy(labels)
+	policy := updater.DefaultLabelPolicy().TagPolicy(labels)
 	if resolved, err := tagpolicy.Resolve(imageRef, policy); err == nil {
 		policy = resolved
 	}

@@ -24,6 +24,7 @@ import (
 
 	buildtypes "kit.getarcane.app/builds/types"
 	"kit.getarcane.app/sys/crypto"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -608,6 +609,30 @@ func TestBuildService_PruneHistory_DeletesOnlyOldTerminalBuilds(t *testing.T) {
 	deleted, err = svc.PruneHistory(t.Context(), 0)
 	require.NoError(t, err)
 	assert.Zero(t, deleted)
+}
+
+func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testing.T) {
+	db, err := setupBuildHistoryTestDB()
+	require.NoError(t, err)
+	require.NoError(t, db.WithContext(t.Context()).Create(&ImageBuild{
+		ID:            "git-build",
+		EnvironmentID: "0",
+		Status:        ImageBuildStatusSuccess,
+		ContextDir:    "https://github.com/getarcaneapp/example.git#main",
+		Tags:          database.StringSlice{"app:1.2.3"},
+	}).Error)
+	svc := &BuildService{db: db}
+	stamped := map[string]string{
+		labels.LabelUpdateStrategy:   "tag",
+		imageref.SourceBuildLabel:    "git-build",
+		imageref.SourceRevisionLabel: "0123456789abcdef",
+	}
+
+	assert.Equal(t, "digest", svc.TagPolicy(t.Context(), "app:1.2.3", stamped).Strategy)
+	// An image built from the stamped base inherits its labels but is not a tag of its build.
+	assert.Equal(t, "tag", svc.TagPolicy(t.Context(), "registry.example.com/derived:2.0.0", stamped).Strategy)
+	stamped[imageref.SourceBuildLabel] = "other-environment-build"
+	assert.Equal(t, "tag", svc.TagPolicy(t.Context(), "app:1.2.3", stamped).Strategy)
 }
 
 func setupBuildHistoryTestDB() (*database.DB, error) {

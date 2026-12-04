@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"kit.getarcane.app/updater/labels"
-	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 )
 
 func TestIsUpdateCheckDisabled(t *testing.T) {
@@ -58,15 +57,4 @@ func TestUpdatePolicyKeyTracksMonitoringNotInstallation(t *testing.T) {
 			},
 		),
 	)
-}
-
-func TestTagPolicyKeepsGitBuiltImagesOnDigestSelection(t *testing.T) {
-	tagged := map[string]string{labels.LabelUpdateStrategy: "auto"}
-	resolved, err := tagpolicy.Resolve("app:1.2.3", TagPolicy(tagged))
-	require.NoError(t, err)
-	require.Equal(t, "tag", resolved.Strategy)
-
-	resolved, err = tagpolicy.Resolve("app:1.2.3", TagPolicy(map[string]string{labels.LabelUpdateStrategy: "auto", SourceBuildLabel: "build-1"}))
-	require.NoError(t, err)
-	require.Equal(t, "digest", resolved.Strategy)
 }

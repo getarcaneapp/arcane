@@ -2254,7 +2254,8 @@ func (s *ImageUpdateService) checkContainerTagUpdates(
 			}
 			return nil
 		},
-		Save: s.saveContainerTagResult,
+		TagPolicy: s.buildService.TagPolicy,
+		Save:      s.saveContainerTagResult,
 	})
 }
 

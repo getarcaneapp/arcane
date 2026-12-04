@@ -33,6 +33,7 @@ import (
 	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -69,6 +70,7 @@ type (
 		registryService      *registryInternal.ContainerRegistryService
 		vulnerabilityService *vulnerability.VulnerabilityService
 		eventService         *event.EventService
+		buildService         *build.BuildService
 
 		settingsService *settings.SettingsService
 		patch           *patch.Service
@@ -98,6 +100,7 @@ type (
 		EventService         *event.EventService
 		SettingsService      *settings.SettingsService
 		ActivityService      *activity.ActivityService
+		BuildService         *build.BuildService
 		Config               *config.Config
 	}
 
@@ -132,6 +135,7 @@ func NewImageService(p ImageServiceParams) *ImageService {
 		vulnerabilityService: p.VulnerabilityService,
 		eventService:         p.EventService,
 		settingsService:      p.SettingsService,
+		buildService:         p.BuildService,
 		patch: patch.NewService(patch.ServiceParams{
 			DB:                   p.DB,
 			DockerService:        p.DockerService,
@@ -955,7 +959,7 @@ func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers
 		if cnt.ID == "" || imageref.IsUpdateCheckDisabled(cnt.Labels) {
 			continue
 		}
-		policy, policyErr := tagpolicy.Resolve(cnt.Image, imageref.TagPolicy(cnt.Labels))
+		policy, policyErr := tagpolicy.Resolve(cnt.Image, s.buildService.TagPolicy(ctx, cnt.Image, cnt.Labels))
 		if policyErr == nil && policy.Strategy == "digest" {
 			if imageID := strings.TrimSpace(cnt.ImageID); imageID != "" {
 				digestImageIDs[cnt.ID] = imageID

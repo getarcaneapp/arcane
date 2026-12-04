@@ -176,7 +176,6 @@ var (
 		"container_update": event.EventTypeContainerUpdate,
 	}
 	updateLabelPolicy = updater.LabelPolicy{
-		TagPolicyFunc: imageref.TagPolicy,
 		UnmanagedReasonFunc: func(l map[string]string) string {
 			switch {
 			case types.QuadletUnit(l) != "":
@@ -1238,7 +1237,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 			configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 				return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 			})
-			resolved, policyErr := tagpolicy.Resolve(configured, imageref.TagPolicy(cnt.Labels))
+			resolved, policyErr := tagpolicy.Resolve(configured, s.deps.Builds.TagPolicy(ctx, configured, cnt.Labels))
 			if policyErr != nil || resolved.Strategy == "tag" {
 				continue
 			}
@@ -1368,7 +1367,7 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 		configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 			return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 		})
-		resolved, policyErr := tagpolicy.Resolve(configured, imageref.TagPolicy(cnt.Labels))
+		resolved, policyErr := tagpolicy.Resolve(configured, s.deps.Builds.TagPolicy(ctx, configured, cnt.Labels))
 		if !isProject && (policyErr != nil || resolved.Strategy == "tag") {
 			continue
 		}
@@ -2139,6 +2138,22 @@ func (p *updateProgress) completeBatch(ctx context.Context, options types.Update
 }
 
 func (s *UpdaterService) ListTags(ctx context.Context, imageRef string) ([]string, error) {
+	inspected, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		return dockerClient.ImageInspect(ctx, imageRef)
+	})
+	if err != nil && !errdefs.IsNotFound(err) {
+		return nil, fmt.Errorf("inspect image %s for its source build: %w", imageRef, err)
+	}
+	if err == nil {
+		_, sourceBuilt, sourceErr := s.deps.Builds.SourceBuild(ctx, imageRef, kit.FromPtr(inspected.Config).Labels)
+		if sourceErr != nil {
+			return nil, sourceErr
+		}
+		// A Git-built tag has no registry versions: offering only itself sends it to the source rebuild.
+		if parsed, parseErr := refs.NormalizeReference(imageRef); sourceBuilt && parseErr == nil {
+			return []string{parsed.Tag}, nil
+		}
+	}
 	return s.deps.RegistryDigestResolver.ListImageTags(ctx, imageRef, nil)
 }
 

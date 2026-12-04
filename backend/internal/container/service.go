@@ -40,6 +40,7 @@ import (
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/container/children/stats"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -57,7 +58,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
-	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	libpodman "getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -75,6 +75,7 @@ type (
 		projectService  *project.ProjectService
 		kvService       *kv.KVService
 		podmanService   *podman.Service
+		buildService    *build.BuildService
 		stats           *stats.Service
 		// opLock serializes mutating operations on the same container.
 		opLock concurrency.KeyedMutex
@@ -136,6 +137,7 @@ type (
 		ProjectService  *project.ProjectService
 		KVService       *kv.KVService
 		PodmanService   *podman.Service
+		BuildService    *build.BuildService
 	}
 
 	// SetAutoUpdateOptions names the container to change and whether auto-update should be on.
@@ -186,6 +188,7 @@ func NewContainerService(p ContainerServiceParams) *ContainerService {
 		projectService:  p.ProjectService,
 		kvService:       p.KVService,
 		podmanService:   p.PodmanService,
+		buildService:    p.BuildService,
 		stats: stats.New(stats.Params{
 			GetClient:  p.DockerService.GetClient,
 			DockerHost: p.DockerService.DockerHost,
@@ -2390,7 +2393,7 @@ func (s *ContainerService) BuildSummaries(
 	autoUpdatePolicy := s.settingsService.AutoUpdatePolicy(ctx)
 	for _, dc := range containers {
 		summary := types.NewContainerSummary(dc)
-		policy := imageref.TagPolicy(dc.Labels)
+		policy := s.buildService.TagPolicy(ctx, dc.Image, dc.Labels)
 		resolved, policyErr := tagpolicy.Resolve(dc.Image, policy)
 		hidden, _ := kit.ParseBool(dc.Labels[selfcontainer.HiddenResourceLabel])
 		items = append(items, types.ContainerSummary{ //exhaustruct:enforce
