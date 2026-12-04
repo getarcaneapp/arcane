@@ -42,8 +42,19 @@ export default defineConfig({
 		'{backend,cli,types}/**/*': "sh -c 'just format go --check'"
 	},
 	test: {
-		exclude: ['**/node_modules/**', 'tests/**'],
-		passWithNoTests: true
+		// Frontend unit tests import SvelteKit aliases, so they use the frontend Vite config.
+		// Playwright coverage stays in tests/ and is started with `vp -C tests`.
+		projects: [
+			{
+				extends: './frontend/vite.config.ts',
+				test: {
+					name: 'frontend',
+					root: './frontend',
+					include: ['src/**/*.test.ts'],
+					passWithNoTests: true
+				}
+			}
+		]
 	},
 	lint: {
 		ignorePatterns: ['backend/resources/scalar/**'],
