@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
@@ -29,6 +30,7 @@ import (
 	"kit.getarcane.app/builds/api"
 	"kit.getarcane.app/builds/pkg/contextsource"
 	buildtypes "kit.getarcane.app/builds/types"
+	"kit.getarcane.app/cache"
 	"kit.getarcane.app/capture"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
@@ -69,6 +71,8 @@ type (
 		gitCloneFn      func(context.Context, string, string, git.AuthConfig) (string, error)
 		gitCleanupFn    func(string) error
 		vulnerabilities *vulnerability.VulnerabilityService
+		// gated remembers the limits each image passed the update gate under.
+		gated *cache.Cache[string, string]
 		// sourceRebuilds serializes rebuilds per source build, whose tags they share.
 		sourceRebuilds concurrency.KeyedMutex
 	}
@@ -88,7 +92,8 @@ type (
 	SourceRebuildOptions struct {
 		Progress io.Writer
 		User     *types.Actor
-		// ScanCurrent gates an already-current image too, for callers moving older containers onto it.
+		// ScanCurrent gates an already-current image whatever its containers run, for callers
+		// that know they move older containers onto it.
 		ScanCurrent bool
 	}
 
@@ -103,6 +108,9 @@ type (
 const (
 	buildHistoryOutputLimitBytes = 2 * 1024 * 1024
 	deleteBuildsBatchSize        = 500
+	gatedImagesCapacity          = 256
+	// gatedImageTTL covers an update handing its gated image on without trusting an old scan.
+	gatedImageTTL = time.Hour
 )
 
 func NewBuildService(p BuildServiceParams) (*BuildService, error) {
@@ -117,6 +125,7 @@ func NewBuildService(p BuildServiceParams) (*BuildService, error) {
 		gitCloneFn:      p.GitRepository.CloneRef,
 		gitCleanupFn:    os.RemoveAll,
 		vulnerabilities: p.VulnerabilityService,
+		gated:           &cache.Cache[string, string]{Capacity: gatedImagesCapacity, TTL: gatedImageTTL},
 		workspace:       workspace.NewService(p.LocalSettings),
 	}
 
@@ -515,16 +524,8 @@ func (s *BuildService) RebuildFromSource(
 	if !check.Tracked || err != nil {
 		return check.Tracked, err
 	}
-	gate := vulnerability.NewUpdateGate(ctx, s.settings)
-	scan := func(imageID string, current bool) error {
-		if !gate.Enabled || (current && !options.ScanCurrent) {
-			return nil
-		}
-		writeBuildProgressStatus(ctx, options.Progress, "", "Scanning "+imageRef+" for vulnerabilities")
-		return gate.Check(ctx, s.vulnerabilities, imageID, *cmp.Or(options.User, &types.SystemUser))
-	}
 	if !check.HasUpdate {
-		return true, scan(replaced.ID, true)
+		return true, s.gateSourceImage(ctx, imageRef, replaced.ID, options, true)
 	}
 
 	var build ImageBuild
@@ -576,12 +577,46 @@ func (s *BuildService) RebuildFromSource(
 		return true, fmt.Errorf("failed to inspect rebuilt image: %w", err)
 	}
 	if rebuilt.ID == replaced.ID {
-		return true, scan(rebuilt.ID, true)
+		return true, s.gateSourceImage(ctx, imageRef, rebuilt.ID, options, true)
 	}
-	if err = scan(rebuilt.ID, false); err != nil {
+	if err = s.gateSourceImage(ctx, imageRef, rebuilt.ID, options, false); err != nil {
 		s.restoreReplacedImage(ctx, tags, replaced.ID, rebuilt.ID)
 	}
 	return true, err
+}
+
+// gateSourceImage holds the image a source rebuild leaves on imageRef to the update gate. An
+// image the tag already had is gated when containers created from the tag still run another
+// image, and an image that passed is not scanned again by the update handing it on.
+func (s *BuildService) gateSourceImage(ctx context.Context, imageRef, imageID string, options SourceRebuildOptions, current bool) error {
+	gate := vulnerability.NewUpdateGate(ctx, s.settings)
+	if !gate.Enabled {
+		return nil
+	}
+	if policy, _, _ := s.gated.Get(imageID); policy == gate.Policy {
+		return nil
+	}
+	if current && !options.ScanCurrent {
+		wanted := refs.NormalizeImageUpdateRef(imageRef)
+		behind, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (bool, error) {
+			listed, listErr := dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
+			return slices.ContainsFunc(listed.Items, func(summary mobyContainer.Summary) bool {
+				return summary.ImageID != imageID && refs.NormalizeImageUpdateRef(imageref.ConfiguredImage(ctx, dockerClient, summary)) == wanted
+			}), listErr
+		})
+		if err != nil {
+			return fmt.Errorf("%slist containers of %s: %w", vulnerability.UpdateGateScanFailedPrefix, imageRef, err)
+		}
+		if !behind {
+			return nil
+		}
+	}
+	writeBuildProgressStatus(ctx, options.Progress, "", "Scanning "+imageRef+" for vulnerabilities")
+	if err := gate.Check(ctx, s.vulnerabilities, imageID, *cmp.Or(options.User, &types.SystemUser)); err != nil {
+		return err
+	}
+	s.gated.Set(cache.Entry[string, string]{Key: imageID, Value: gate.Policy})
+	return nil
 }
 
 func (s *BuildService) holdReplacedImage(ctx context.Context, imageRef, imageID string) func() {
