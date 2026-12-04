@@ -30,6 +30,7 @@ import (
 	"kit.getarcane.app/builds/pkg/contextsource"
 	buildtypes "kit.getarcane.app/builds/types"
 	"kit.getarcane.app/capture"
+	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 	gitkit "kit.getarcane.app/git"
 	"kit.getarcane.app/updater/refs"
@@ -64,6 +65,8 @@ type (
 		gitProbeFn      func(context.Context, string, git.AuthConfig) error
 		gitCloneFn      func(context.Context, string, string, git.AuthConfig) (string, error)
 		gitCleanupFn    func(string) error
+		// sourceRebuilds serializes rebuilds per source build, whose tags they share.
+		sourceRebuilds concurrency.KeyedMutex
 	}
 
 	BuildServiceParams struct {
@@ -446,6 +449,25 @@ func (s *BuildService) RebuildFromSource(
 		})
 	}
 	replaced, err := inspect()
+	// Hold the lock of the build that still owns the tag once locked, so the check,
+	// rebuild, acceptance and rollback never overlap another rebuild of its tags.
+	release := func() {}
+	for err == nil {
+		buildID := kit.FromPtr(replaced.Config).Labels[imageref.SourceBuildLabel]
+		if buildID == "" {
+			break
+		}
+		unlock, lockErr := s.sourceRebuilds.LockContext(ctx, buildID)
+		if lockErr != nil {
+			return true, lockErr
+		}
+		if replaced, err = inspect(); err == nil && kit.FromPtr(replaced.Config).Labels[imageref.SourceBuildLabel] == buildID {
+			release = unlock
+			break
+		}
+		unlock()
+	}
+	defer release()
 	if err != nil {
 		return false, kit.Ternary(errdefs.IsNotFound(err), nil, err)
 	}
