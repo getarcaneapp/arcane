@@ -250,37 +250,37 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	return project, nil
 }
 
-// contentConfigFiles lists the compose content, then the COMPOSE_FILE entries after the first, then the override.
-// The compose content stands for the first entry and the override content for an entry naming an override file,
-// so a saved copy on disk is never merged in their place.
+// contentConfigFiles lists the compose content, then the COMPOSE_FILE entries after the first. As for projects,
+// COMPOSE_FILE selects the exact file set: the override content is merged only where an entry names the file it is
+// saved as, so a saved copy on disk is never merged in its place. Without COMPOSE_FILE the override comes last.
 func contentConfigFiles(ctx context.Context, workingDir string, env EnvMap, composeContent, overrideContent string) ([]composeTypes.ConfigFile, error) {
 	files := []composeTypes.ConfigFile{{Content: []byte(composeContent)}}
-	pendingOverride := strings.TrimSpace(overrideContent) != ""
+	hasOverride := strings.TrimSpace(overrideContent) != ""
 
 	entries := ComposeFileEntriesFromEnv(env)
-	if len(entries) > 1 {
-		absWorkdir, err := filepath.Abs(filepath.Clean(workingDir))
-		if err != nil {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("resolve project directory: %w", err))
+	if len(entries) == 0 {
+		if hasOverride {
+			files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
 		}
-		for _, entry := range entries[1:] {
-			if slices.Contains(ComposeOverrideFileCandidates, filepath.Clean(entry)) {
-				if pendingOverride {
-					files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
-					pendingOverride = false
-				}
-				continue
-			}
-			resolved, resolveErr := resolveComposeFileEntry(ctx, absWorkdir, entry)
-			if resolveErr != nil {
-				return nil, resolveErr
-			}
-			files = append(files, composeTypes.ConfigFile{Filename: resolved})
-		}
+		return files, nil
 	}
 
-	if pendingOverride {
-		files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
+	absWorkdir, err := filepath.Abs(filepath.Clean(workingDir))
+	if err != nil {
+		return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("resolve project directory: %w", err))
+	}
+	for _, entry := range entries[1:] {
+		if filepath.Clean(entry) == DefaultComposeOverrideFileName {
+			if hasOverride {
+				files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
+			}
+			continue
+		}
+		resolved, resolveErr := resolveComposeFileEntry(ctx, absWorkdir, entry)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		files = append(files, composeTypes.ConfigFile{Filename: resolved})
 	}
 	return files, nil
 }
