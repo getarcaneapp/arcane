@@ -25,6 +25,7 @@ type (
 	builder interface {
 		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
 		BuildSettings() buildtypes.BuildSettings
+		RebuildFromSource(ctx context.Context, imageRef string, progress io.Writer, user *types.Actor, accept func(context.Context, string) error) (bool, error)
 	}
 
 	projectMetadataEnv struct {

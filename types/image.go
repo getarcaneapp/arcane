@@ -206,6 +206,7 @@ type (
 		Config           struct {
 			ExposedPorts map[string]struct{} `json:"exposedPorts,omitempty"`
 			Volumes      map[string]struct{} `json:"volumes,omitempty"`
+			Labels       map[string]string   `json:"labels,omitempty"`
 			WorkingDir   string              `json:"workingDir,omitempty"`
 			Env          []string            `json:"env,omitempty"`
 			Cmd          []string            `json:"cmd,omitempty"`
@@ -345,6 +346,7 @@ func NewImageDetailSummary(src *mobyImage.InspectResponse) ImageDetailSummary {
 				out.Config.Volumes[v] = struct{}{}
 			}
 		}
+		out.Config.Labels = src.Config.Labels
 		out.Config.WorkingDir = src.Config.WorkingDir
 		out.Config.ArgsEscaped = src.Config.ArgsEscaped //nolint:staticcheck,nolintlint // Mirror Docker inspect data; deprecated only for new image builders.
 	}

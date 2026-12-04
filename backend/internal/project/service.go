@@ -1325,6 +1325,19 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 			return fmt.Errorf("failed to load compose project with dependents: %w", err)
 		}
 	}
+	for name, svc := range compProj.Services {
+		prepared, imageName, generated := projects.PrepareDeployServiceConfig(projectID, compProj.Name, name, svc)
+		if !generated {
+			continue
+		}
+		built, existsErr := s.imageService.ImageExistsLocally(ctx, imageName)
+		if existsErr != nil {
+			return existsErr
+		}
+		if built {
+			compProj.Services[name] = prepared
+		}
+	}
 
 	defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
 

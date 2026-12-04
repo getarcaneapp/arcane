@@ -29,6 +29,7 @@ type (
 	Builder interface {
 		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
 		BuildSettings() buildtypes.BuildSettings
+		RebuildFromSource(ctx context.Context, imageRef string, progress io.Writer, user *types.Actor, accept func(context.Context, string) error) (bool, error)
 	}
 
 	Service struct {
@@ -88,6 +89,9 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 		Exists:     s.imageService.ImageExistsLocally,
 		LastTagged: s.imageService.ImageLastTagTime,
 		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
+			if handled, err := s.buildService.RebuildFromSource(ctx, ref, progress, cmp.Or(user, &types.SystemUser), nil); handled || err != nil {
+				return err
+			}
 			return s.imageService.Pull(ctx, image.PullRequest{
 				Ref:         cmp.Or(pinnedImages[refs.NormalizeImageUpdateRef(ref)], ref),
 				Tag:         ref,

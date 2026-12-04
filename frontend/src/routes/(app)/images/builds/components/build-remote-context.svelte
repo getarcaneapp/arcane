@@ -16,4 +16,5 @@
 		autocomplete="off"
 	/>
 	<p class="text-xs text-muted-foreground">{m.build_remote_git_context_description()}</p>
+	<p class="text-xs text-muted-foreground">{m.git_build_rebuild_description()}</p>
 </div>

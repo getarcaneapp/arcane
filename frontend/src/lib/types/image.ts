@@ -164,6 +164,7 @@ export interface ImageDetailSummary {
 		env?: string[];
 		cmd?: string[];
 		volumes?: Record<string, unknown>;
+		labels?: Record<string, string>;
 		workingDir?: string;
 		argsEscaped?: boolean;
 	};

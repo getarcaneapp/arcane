@@ -38,12 +38,14 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/apns"
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/kv"
@@ -545,6 +547,7 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 			DockerService:   dockerSvc,
 			ProjectService:  projectSvc,
 			ImageService:    imageSvc,
+			BuildService:    newTestBuildService(t, db, dockerSvc, settingsService),
 		})
 		require.NoError(t, svcErr)
 		var progress bytes.Buffer
@@ -609,6 +612,7 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 			DockerService:   dockerSvc,
 			ProjectService:  projectSvc,
 			ImageService:    imageSvc,
+			BuildService:    newTestBuildService(t, db, dockerSvc, settingsService),
 		})
 		require.NoError(t, svcErr)
 		var progress bytes.Buffer
@@ -1813,7 +1817,7 @@ func TestUpdaterProjectChecksWithoutContainers(t *testing.T) {
 		ImagePuller:            puller,
 	})
 	require.NoError(t, err)
-	service := &UpdaterService{engine: engine}
+	service := &UpdaterService{engine: engine, deps: updaterDependencies{Docker: newSettingsDockerService(t, newTestDockerClient(t, server))}}
 	for _, metadata := range []bool{false, true} {
 		for _, tt := range []struct {
 			name, constraint, target string
@@ -2424,9 +2428,24 @@ func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, 
 		ImageService:         imageSvc,
 		ImageUpdateService:   imageUpdateSvc,
 		VulnerabilityService: scanner,
+		BuildService:         newTestBuildService(t, db, dockerSvc, settingsService),
 	})
 	require.NoError(t, err)
 	return svc
+}
+
+func newTestBuildService(t *testing.T, db *database.DB, dockerSvc *dockerInternal.DockerClientService, settingsService *settings.SettingsService) *build.BuildService {
+	t.Helper()
+	eventSvc := event.NewEventService(db, &config.Config{}, nil)
+	buildSvc, err := build.NewBuildService(build.BuildServiceParams{
+		DB:            db,
+		LocalSettings: settingsService,
+		DockerService: dockerSvc,
+		GitRepository: gitrepo.NewGitRepositoryService(db, t.TempDir(), eventSvc, settingsService),
+		EventService:  eventSvc,
+	})
+	require.NoError(t, err)
+	return buildSvc
 }
 
 func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {

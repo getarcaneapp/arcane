@@ -119,6 +119,10 @@ func (testBuildBuilder) BuildSettings() buildtypes.BuildSettings {
 	return buildtypes.BuildSettings{}
 }
 
+func (testBuildBuilder) RebuildFromSource(context.Context, string, io.Writer, *types.Actor, func(context.Context, string) error) (bool, error) {
+	return false, nil
+}
+
 func loadTestConfig(t testing.TB) *config.Config {
 	t.Helper()
 	cfg, err := config.Load()

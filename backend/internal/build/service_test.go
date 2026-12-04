@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/libtnb/sqlite"
+	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -27,6 +28,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
@@ -34,6 +36,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
@@ -60,7 +63,7 @@ func TestBuildService_ResolveBuildRequest_PassesThroughLocalContext(t *testing.T
 		Dockerfile: "Dockerfile",
 	}
 
-	resolvedReq, cleanup, err := svc.resolveBuildRequest(t.Context(), req, nil, "")
+	resolvedReq, cleanup, err := svc.resolveBuildRequest(t.Context(), req, nil, "", "")
 	require.NoError(t, err)
 	require.NotNil(t, cleanup)
 	assert.Equal(t, req, resolvedReq)
@@ -96,7 +99,7 @@ func TestBuildService_ResolveBuildRequest_ClonesRemoteGitContext(t *testing.T) {
 		Dockerfile: "Dockerfile",
 	}
 
-	resolvedReq, cleanup, err := svc.resolveBuildRequest(t.Context(), req, nil, "manual")
+	resolvedReq, cleanup, err := svc.resolveBuildRequest(t.Context(), req, nil, "manual", "")
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(repoPath, "docker", "app"), resolvedReq.ContextDir)
 	require.NoError(t, cleanup())
@@ -133,6 +136,7 @@ func TestBuildService_ResolveBuildRequest_ProbesAndClonesRemoteGitContextWithout
 		buildtypes.BuildRequest{ContextDir: "https://git.sr.ht/~jordanreger/nws-alerts#main:docker/app"},
 		nil,
 		"",
+		"",
 	)
 	require.NoError(t, err)
 	assert.True(t, probeCalled)
@@ -159,6 +163,7 @@ func TestBuildService_ResolveBuildRequest_RejectsNonGitHTTPContextViaProbeFailur
 		t.Context(),
 		buildtypes.BuildRequest{ContextDir: "https://example.com/archive.tar.gz"},
 		nil,
+		"",
 		"",
 	)
 	require.Error(t, err)
@@ -221,6 +226,7 @@ func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) 
 			buildtypes.BuildRequest{ContextDir: "https://github.com/getarcaneapp/private-build#main"},
 			nil,
 			"",
+			"",
 		)
 		require.NoError(t, resolveBuildRequestErr)
 		require.NoError(t, cleanup())
@@ -246,6 +252,7 @@ func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) 
 			t.Context(),
 			buildtypes.BuildRequest{ContextDir: "git@github.com:getarcaneapp/private-ssh.git#main"},
 			nil,
+			"",
 			"",
 		)
 		require.NoError(t, resolveBuildRequestErr)
@@ -520,13 +527,47 @@ func TestBuildService_ListImageBuilds_OmitsOutputColumn(t *testing.T) {
 func TestBuildService_PruneHistory_DeletesOnlyOldTerminalBuilds(t *testing.T) {
 	db, err := setupBuildHistoryTestDB()
 	require.NoError(t, err)
-	svc := &BuildService{db: db}
+	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settings.Env{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/images/json") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `[{"Id":"sha256:stamped","RepoTags":["hello:local"],"Labels":{"`+imageref.SourceBuildLabel+`":"old-stamped"}}]`)
+	}))
+	t.Cleanup(server.Close)
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = dockerClient.Close() })
+	svc := &BuildService{
+		db:            db,
+		dockerService: dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient),
+	}
 
 	old := time.Now().Add(-40 * 24 * time.Hour)
 	recent := time.Now().Add(-time.Hour)
 	for _, build := range []ImageBuild{
 		{
 			ID:            "old-success",
+			CreatedAt:     old,
+			EnvironmentID: "0",
+			Status:        ImageBuildStatusSuccess,
+			CompletedAt:   &old,
+		},
+		{
+			ID:            "old-stamped",
 			CreatedAt:     old,
 			EnvironmentID: "0",
 			Status:        ImageBuildStatusSuccess,
@@ -562,7 +603,7 @@ func TestBuildService_PruneHistory_DeletesOnlyOldTerminalBuilds(t *testing.T) {
 
 	var remaining []string
 	require.NoError(t, db.WithContext(t.Context()).Model(&ImageBuild{}).Order("id").Pluck("id", &remaining).Error)
-	assert.Equal(t, []string{"old-running", "recent-success"}, remaining)
+	assert.Equal(t, []string{"old-running", "old-stamped", "recent-success"}, remaining)
 
 	deleted, err = svc.PruneHistory(t.Context(), 0)
 	require.NoError(t, err)

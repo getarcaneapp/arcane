@@ -3,10 +3,12 @@ package build
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -16,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/containerd/errdefs"
+	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 
@@ -28,6 +32,7 @@ import (
 	"kit.getarcane.app/capture"
 	"kit.getarcane.app/docker"
 	gitkit "kit.getarcane.app/git"
+	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/build/children/workspace"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -41,6 +46,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
@@ -69,6 +75,13 @@ type (
 		RegistryService *registryInternal.ContainerRegistryService
 		GitRepository   *gitrepo.GitRepositoryService
 		EventService    *event.EventService
+	}
+
+	SourceCheck struct {
+		Current   string
+		Latest    string
+		Tracked   bool
+		HasUpdate bool
 	}
 )
 
@@ -167,7 +180,7 @@ func (
 		err    error
 	)
 
-	if resolvedReq, cleanupFn, resolveErr := s.resolveBuildRequest(ctx, req, writer, serviceName); resolveErr != nil {
+	if resolvedReq, cleanupFn, resolveErr := s.resolveBuildRequest(ctx, req, writer, serviceName, buildRecordID); resolveErr != nil {
 		err = resolveErr
 	} else {
 		cleanupResolvedContext = cleanupFn
@@ -276,6 +289,7 @@ func (s *BuildService) resolveBuildRequest(
 	req buildtypes.BuildRequest,
 	progressWriter io.Writer,
 	serviceName string,
+	buildRecordID string,
 ) (buildtypes.BuildRequest, func() error, error) {
 	source, ok, err := contextsource.ParseGitBuildContextSource(req.ContextDir)
 	if err != nil {
@@ -330,10 +344,44 @@ func (s *BuildService) resolveBuildRequest(
 
 	writeBuildProgressStatus(ctx, progressWriter, serviceName, "using remote build context "+source.Raw)
 
-	resolvedReq := req
-	resolvedReq.ContextDir = contextDir
+	commit, err := s.gitRepository.GetCurrentCommit(ctx, repoPath)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to read git build context commit; the image will not track its source", "error", err)
+	}
+	labels := make(map[string]string, len(req.Labels)+3)
+	maps.Copy(labels, req.Labels)
+	if commit != "" {
+		labels[registryInternal.OCIImageRevisionLabel] = cmp.Or(labels[registryInternal.OCIImageRevisionLabel], commit)
+	}
+	if commit != "" && buildRecordID != "" && !req.Push && req.DockerfileInline == "" && s.effectiveBuildProvider(req.Provider) == "local" {
+		labels[imageref.SourceRevisionLabel] = commit
+		labels[imageref.SourceBuildLabel] = buildRecordID
+	}
 
-	return resolvedReq, func() error { return s.cleanupGitContext(repoPath) }, nil
+	return buildtypes.BuildRequest{ //exhaustruct:enforce
+		BuildArgs:        req.BuildArgs,
+		Labels:           labels,
+		Ulimits:          req.Ulimits,
+		Network:          req.Network,
+		Dockerfile:       req.Dockerfile,
+		DockerfileInline: req.DockerfileInline,
+		Provider:         req.Provider,
+		Target:           req.Target,
+		ContextDir:       contextDir,
+		Isolation:        req.Isolation,
+		Entitlements:     req.Entitlements,
+		CacheTo:          req.CacheTo,
+		CacheFrom:        req.CacheFrom,
+		ExtraHosts:       req.ExtraHosts,
+		Platforms:        req.Platforms,
+		Tags:             req.Tags,
+		ShmSize:          req.ShmSize,
+		Pull:             req.Pull,
+		NoCache:          req.NoCache,
+		Privileged:       req.Privileged,
+		Push:             req.Push,
+		Load:             req.Load,
+	}, func() error { return s.cleanupGitContext(repoPath) }, nil
 }
 
 func (s *BuildService) resolveGitBuildAuth(ctx context.Context, rawURL string) (git.AuthConfig, bool, error) {
@@ -351,6 +399,147 @@ func (s *BuildService) resolveGitBuildAuth(ctx context.Context, rawURL string) (
 	}
 
 	return authConfig, true, nil
+}
+
+func (s *BuildService) CheckSource(ctx context.Context, imageRef string, labels map[string]string) (SourceCheck, error) {
+	revision, buildID := labels[imageref.SourceRevisionLabel], labels[imageref.SourceBuildLabel]
+	if revision == "" || buildID == "" {
+		return SourceCheck{}, nil
+	}
+	var build ImageBuild
+	if err := s.db.WithContext(ctx).Omit("output").Where("id = ? AND status = ?", buildID, ImageBuildStatusSuccess).Limit(1).Find(&build).Error; err != nil {
+		return SourceCheck{}, fmt.Errorf("failed to load source build: %w", err)
+	}
+	wanted := refs.NormalizeImageUpdateRef(imageRef)
+	source, isGit, err := contextsource.ParseGitBuildContextSource(build.ContextDir)
+	if err != nil || !isGit || wanted == "" || !slices.ContainsFunc(build.Tags, func(tag string) bool { return refs.NormalizeImageUpdateRef(tag) == wanted }) {
+		return SourceCheck{}, nil
+	}
+
+	current := revision[:min(12, len(revision))]
+	authConfig, _, err := s.resolveGitBuildAuth(ctx, source.RepositoryURL)
+	if err != nil {
+		return SourceCheck{Current: current, Tracked: true}, err
+	}
+	head, found, err := s.gitRepository.RemoteRefHead(ctx, source.RepositoryURL, source.Ref, authConfig)
+	switch {
+	case err != nil:
+		return SourceCheck{Current: current, Tracked: true}, fmt.Errorf("failed to resolve git ref of %s: %w", sanitizeBuildContextForEvent(source.RepositoryURL), err)
+	case !found && git.IsHexPrefix(source.Ref) && strings.HasPrefix(revision, strings.ToLower(source.Ref)):
+		head = revision
+	case !found:
+		return SourceCheck{Current: current, Tracked: true}, fmt.Errorf("git ref %q not found in %s", source.Ref, sanitizeBuildContextForEvent(source.RepositoryURL))
+	}
+	return SourceCheck{Current: current, Latest: head[:min(12, len(head))], Tracked: true, HasUpdate: head != revision}, nil
+}
+
+func (s *BuildService) RebuildFromSource(
+	ctx context.Context,
+	imageRef string,
+	progress io.Writer,
+	user *types.Actor,
+	accept func(ctx context.Context, imageID string) error,
+) (handled bool, err error) {
+	inspect := func() (mobyClient.ImageInspectResult, error) {
+		return s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			return dockerClient.ImageInspect(ctx, imageRef)
+		})
+	}
+	replaced, err := inspect()
+	if err != nil {
+		return false, kit.Ternary(errdefs.IsNotFound(err), nil, err)
+	}
+	labels := kit.FromPtr(replaced.Config).Labels
+	check, err := s.CheckSource(ctx, imageRef, labels)
+	if !check.Tracked || err != nil || !check.HasUpdate {
+		return check.Tracked, err
+	}
+
+	var build ImageBuild
+	if err = s.db.WithContext(ctx).Omit("output").First(&build, "id = ?", labels[imageref.SourceBuildLabel]).Error; err != nil {
+		return true, fmt.Errorf("failed to load source build: %w", err)
+	}
+	defer s.holdReplacedImage(ctx, imageRef, replaced.ID)()
+	_, err = s.BuildImage(ctx, build.EnvironmentID, buildtypes.BuildRequest{ //exhaustruct:enforce
+		BuildArgs:        build.BuildArgs.ToStringMap(),
+		Labels:           build.Labels.ToStringMap(),
+		Ulimits:          build.Ulimits.ToStringMap(),
+		Network:          build.BuildNetwork,
+		Dockerfile:       build.Dockerfile,
+		DockerfileInline: "",
+		Provider:         build.Provider,
+		Target:           build.Target,
+		ContextDir:       build.ContextDir,
+		Isolation:        build.Isolation,
+		Entitlements:     build.Entitlements,
+		CacheTo:          build.CacheTo,
+		CacheFrom:        build.CacheFrom,
+		ExtraHosts:       build.ExtraHosts,
+		Platforms:        build.Platforms,
+		Tags:             build.Tags,
+		ShmSize:          build.ShmSize,
+		Pull:             build.Pull,
+		NoCache:          build.NoCache,
+		Privileged:       build.Privileged,
+		Push:             build.Push,
+		Load:             build.Load,
+	}, progress, "", user)
+	if err != nil || accept == nil {
+		return true, err
+	}
+	rebuilt, err := inspect()
+	if err != nil {
+		return true, fmt.Errorf("failed to inspect rebuilt image: %w", err)
+	}
+	if rebuilt.ID == replaced.ID {
+		return true, nil
+	}
+	if err = accept(ctx, rebuilt.ID); err != nil {
+		s.restoreReplacedImage(ctx, build.Tags, replaced.ID, rebuilt.ID)
+	}
+	return true, err
+}
+
+func (s *BuildService) holdReplacedImage(ctx context.Context, imageRef, imageID string) func() {
+	holdRef := fmt.Sprintf("arcane-rebuild-hold:%x", sha256.Sum256([]byte(refs.NormalizeImageUpdateRef(imageRef))))
+	endSuppression := s.eventService.BeginDockerResourceSuppressionWindow("image", "", holdRef)
+	hold := func(ctx context.Context, source string) error {
+		_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageTagResult, error) {
+			return dockerClient.ImageTag(ctx, mobyClient.ImageTagOptions{Source: source, Target: holdRef})
+		})
+		return err
+	}
+	if err := hold(ctx, imageID); err != nil {
+		slog.WarnContext(ctx, "failed to hold the image a source rebuild replaces", "image", imageRef, "error", err)
+	}
+	return func() {
+		defer endSuppression()
+		releaseCtx := context.WithoutCancel(ctx)
+		moveErr := hold(releaseCtx, imageRef)
+		_, removeErr := s.dockerService.Call(releaseCtx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
+			return dockerClient.ImageRemove(ctx, holdRef, mobyClient.ImageRemoveOptions{Force: false, PruneChildren: false})
+		})
+		if err := errors.Join(moveErr, removeErr); err != nil {
+			slog.WarnContext(ctx, "failed to release the held image of a source rebuild", "image", imageRef, "error", err)
+		}
+	}
+}
+
+func (s *BuildService) restoreReplacedImage(ctx context.Context, tags []string, replacedID, rebuiltID string) {
+	ctx = context.WithoutCancel(ctx)
+	for _, tag := range tags {
+		if _, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageTagResult, error) {
+			return dockerClient.ImageTag(ctx, mobyClient.ImageTagOptions{Source: replacedID, Target: tag})
+		}); err != nil {
+			slog.ErrorContext(ctx, "failed to restore the image a refused source rebuild replaced", "tag", tag, "error", err)
+			return
+		}
+	}
+	if _, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
+		return dockerClient.ImageRemove(ctx, rebuiltID, mobyClient.ImageRemoveOptions{Force: false, PruneChildren: true})
+	}); err != nil && !errdefs.IsNotFound(err) {
+		slog.WarnContext(ctx, "failed to remove a refused source rebuild", "image", rebuiltID, "error", err)
+	}
 }
 
 func (s *BuildService) cleanupGitContext(repoPath string) error {
@@ -522,16 +711,27 @@ func (s *BuildService) PruneHistory(ctx context.Context, retentionDays int) (int
 		return 0, nil
 	}
 
-	var buildIDs []string
-	if err := s.db.WithContext(ctx).Model(&ImageBuild{}).
+	stamped, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageListResult, error) {
+		return dockerClient.ImageList(ctx, mobyClient.ImageListOptions{Filters: make(mobyClient.Filters).Add("label", imageref.SourceBuildLabel)})
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to list images built from source: %w", err)
+	}
+	expired := s.db.WithContext(ctx).Model(&ImageBuild{}).
 		Where("status IN ?", []ImageBuildStatus{ImageBuildStatusSuccess, ImageBuildStatusFailed}).
-		Where("COALESCE(completed_at, updated_at, created_at) < ?", time.Now().Add(-time.Duration(retentionDays)*24*time.Hour)).
-		Pluck("id", &buildIDs).Error; err != nil {
+		Where("COALESCE(completed_at, updated_at, created_at) < ?", time.Now().Add(-time.Duration(retentionDays)*24*time.Hour))
+	for _, image := range stamped.Items {
+		if len(image.RepoTags) > 0 {
+			expired = expired.Where("id <> ?", image.Labels[imageref.SourceBuildLabel])
+		}
+	}
+	var buildIDs []string
+	if err = expired.Pluck("id", &buildIDs).Error; err != nil {
 		return 0, fmt.Errorf("failed to find builds older than retention window: %w", err)
 	}
 
 	var deleted int64
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for batch := range slices.Chunk(buildIDs, deleteBuildsBatchSize) {
 			result := tx.Where("id IN ?", batch).Delete(&ImageBuild{})
 			if result.Error != nil {
