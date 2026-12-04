@@ -365,6 +365,10 @@ func (s *Service) syncTarget(
 			swarmFiles[i] = types.SwarmSyncFile{RelativePath: file.RelativePath, Content: file.Content}
 			syncedFiles = append(syncedFiles, file.RelativePath)
 		}
+		// The stack saves its override as compose.override.yaml: also save it under its own name, which COMPOSE_FILE may list.
+		if !sync.SyncDirectory && source.overrideFileName != "" && source.overrideFileName != projects.DefaultComposeOverrideFileName {
+			swarmFiles = append(swarmFiles, types.SwarmSyncFile{RelativePath: source.overrideFileName, Content: []byte(kit.FromPtr(source.overrideContent))})
+		}
 		composeDir := path.Dir(path.Join("/", filepath.ToSlash(sync.ComposePath)))
 		if !sync.SyncDirectory && sync.EnvContent != nil {
 			if writeErr := (acfs.Root{Path: source.repoPath}).Write(stageCtx, path.Join(composeDir, ".env"), []byte(kit.FromPtr(source.envContent)), acfs.WriteOptions{Mode: kitfs.FilePerm}); writeErr != nil {
