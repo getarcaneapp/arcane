@@ -29,7 +29,6 @@ import (
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
-	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
 
@@ -956,7 +955,7 @@ func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers
 		if cnt.ID == "" || imageref.IsUpdateCheckDisabled(cnt.Labels) {
 			continue
 		}
-		policy, policyErr := tagpolicy.Resolve(cnt.Image, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
+		policy, policyErr := tagpolicy.Resolve(cnt.Image, imageref.TagPolicy(cnt.Labels))
 		if policyErr == nil && policy.Strategy == "digest" {
 			if imageID := strings.TrimSpace(cnt.ImageID); imageID != "" {
 				digestImageIDs[cnt.ID] = imageID

@@ -107,7 +107,7 @@ func (s *Service) Check(ctx context.Context, req CheckRequest) (map[string]*type
 		if !req.Wanted[refs.NormalizeImageUpdateRef(cnt.Image)] || imageref.IsUpdateCheckDisabled(cnt.Labels) {
 			continue
 		}
-		tagPolicy, policyErr := tagpolicy.Resolve(cnt.Image, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
+		tagPolicy, policyErr := tagpolicy.Resolve(cnt.Image, imageref.TagPolicy(cnt.Labels))
 		if policyErr == nil && tagPolicy.Strategy == "digest" {
 			staleDigestContainerIDs = append(staleDigestContainerIDs, cnt.ID)
 			continue

@@ -176,6 +176,7 @@ var (
 		"container_update": event.EventTypeContainerUpdate,
 	}
 	updateLabelPolicy = updater.LabelPolicy{
+		TagPolicyFunc: imageref.TagPolicy,
 		UnmanagedReasonFunc: func(l map[string]string) string {
 			switch {
 			case types.QuadletUnit(l) != "":
@@ -1237,7 +1238,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 			configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 				return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 			})
-			resolved, policyErr := tagpolicy.Resolve(configured, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
+			resolved, policyErr := tagpolicy.Resolve(configured, imageref.TagPolicy(cnt.Labels))
 			if policyErr != nil || resolved.Strategy == "tag" {
 				continue
 			}
@@ -1367,7 +1368,7 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 		configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 			return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 		})
-		resolved, policyErr := tagpolicy.Resolve(configured, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
+		resolved, policyErr := tagpolicy.Resolve(configured, imageref.TagPolicy(cnt.Labels))
 		if !isProject && (policyErr != nil || resolved.Strategy == "tag") {
 			continue
 		}

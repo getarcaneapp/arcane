@@ -37,7 +37,6 @@ import (
 	"kit.getarcane.app/docker/compat"
 	dockertypes "kit.getarcane.app/docker/types"
 	"kit.getarcane.app/sys/cgroup"
-	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 
@@ -58,6 +57,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	libpodman "getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -2390,7 +2390,7 @@ func (s *ContainerService) BuildSummaries(
 	autoUpdatePolicy := s.settingsService.AutoUpdatePolicy(ctx)
 	for _, dc := range containers {
 		summary := types.NewContainerSummary(dc)
-		policy := updater.DefaultLabelPolicy().TagPolicy(dc.Labels)
+		policy := imageref.TagPolicy(dc.Labels)
 		resolved, policyErr := tagpolicy.Resolve(dc.Image, policy)
 		hidden, _ := kit.ParseBool(dc.Labels[selfcontainer.HiddenResourceLabel])
 		items = append(items, types.ContainerSummary{ //exhaustruct:enforce
