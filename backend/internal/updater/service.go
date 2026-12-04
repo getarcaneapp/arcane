@@ -2308,7 +2308,18 @@ func (s *UpdaterService) checkProjectService(
 		}
 	}
 	if !imageref.IsUpdateCheckDisabled(service.Labels) {
-		if source, sourceErr := s.checkServiceSource(ctx, service, runtime); source.Tracked {
+		source, sourceErr := s.checkServiceSource(ctx, service, runtime)
+		if !source.Tracked && sourceErr != nil {
+			return imageupdate.ImageUpdateRecord{
+				ProjectID:   projectID,
+				ServiceName: service.Name,
+				PolicyKey:   policyKey,
+				CheckTime:   checkTime,
+				LastError:   new(sourceErr.Error()),
+				ID:          "project::" + projectID + "::" + service.Name,
+			}
+		}
+		if source.Tracked {
 			return imageupdate.ImageUpdateRecord{
 				ProjectID:     projectID,
 				ServiceName:   service.Name,
@@ -2438,9 +2449,12 @@ func (s *UpdaterService) checkProjectService(
 }
 
 func (s *UpdaterService) checkServiceSource(ctx context.Context, service composeTypes.ServiceConfig, runtime []types.ProjectRuntimeService) (build.SourceCheck, error) {
-	inspected, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	inspected, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, service.Image)
 	})
+	if err != nil && !errdefs.IsNotFound(err) {
+		return build.SourceCheck{}, fmt.Errorf("inspect image %s for its source build: %w", service.Image, err)
+	}
 	source, err := s.deps.Builds.CheckSource(ctx, service.Image, kit.FromPtr(inspected.Config).Labels)
 	if !source.Tracked || source.HasUpdate || err != nil {
 		return source, err
