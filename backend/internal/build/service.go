@@ -451,8 +451,15 @@ func (s *BuildService) RebuildFromSource(
 	}
 	labels := kit.FromPtr(replaced.Config).Labels
 	check, err := s.CheckSource(ctx, imageRef, labels)
-	if !check.Tracked || err != nil || !check.HasUpdate {
+	if !check.Tracked || err != nil {
 		return check.Tracked, err
+	}
+	// An already-current tag still needs accepting: older containers may be moving onto it.
+	if !check.HasUpdate {
+		if accept == nil {
+			return true, nil
+		}
+		return true, accept(ctx, replaced.ID)
 	}
 
 	var build ImageBuild
@@ -499,7 +506,7 @@ func (s *BuildService) RebuildFromSource(
 		return true, fmt.Errorf("failed to inspect rebuilt image: %w", err)
 	}
 	if rebuilt.ID == replaced.ID {
-		return true, nil
+		return true, accept(ctx, rebuilt.ID)
 	}
 	if err = accept(ctx, rebuilt.ID); err != nil {
 		s.restoreReplacedImage(ctx, tags, replaced.ID, rebuilt.ID)
