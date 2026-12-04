@@ -459,6 +459,13 @@ func (s *BuildService) RebuildFromSource(
 	if err = s.db.WithContext(ctx).Omit("output").First(&build, "id = ?", labels[imageref.SourceBuildLabel]).Error; err != nil {
 		return true, fmt.Errorf("failed to load source build: %w", err)
 	}
+	// Tags of the original build that were since moved to another image are left alone.
+	tags := slices.DeleteFunc(slices.Clone(build.Tags), func(tag string) bool {
+		normalized := refs.NormalizeImageUpdateRef(tag)
+		return normalized != refs.NormalizeImageUpdateRef(imageRef) && !slices.ContainsFunc(replaced.RepoTags, func(repoTag string) bool {
+			return refs.NormalizeImageUpdateRef(repoTag) == normalized
+		})
+	})
 	defer s.holdReplacedImage(ctx, imageRef, replaced.ID)()
 	_, err = s.BuildImage(ctx, build.EnvironmentID, buildtypes.BuildRequest{ //exhaustruct:enforce
 		BuildArgs:        build.BuildArgs.ToStringMap(),
@@ -476,7 +483,7 @@ func (s *BuildService) RebuildFromSource(
 		CacheFrom:        build.CacheFrom,
 		ExtraHosts:       build.ExtraHosts,
 		Platforms:        build.Platforms,
-		Tags:             build.Tags,
+		Tags:             tags,
 		ShmSize:          build.ShmSize,
 		Pull:             build.Pull,
 		NoCache:          build.NoCache,
@@ -495,7 +502,7 @@ func (s *BuildService) RebuildFromSource(
 		return true, nil
 	}
 	if err = accept(ctx, rebuilt.ID); err != nil {
-		s.restoreReplacedImage(ctx, build.Tags, replaced.ID, rebuilt.ID)
+		s.restoreReplacedImage(ctx, tags, replaced.ID, rebuilt.ID)
 	}
 	return true, err
 }
