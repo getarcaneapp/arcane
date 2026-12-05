@@ -44,6 +44,11 @@ type (
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		Limit         int    `query:"limit" default:"50" doc:"Number of history entries to return"`
 	}
+
+	GetUpdaterOverviewInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		Days          int    `query:"days" default:"30" minimum:"1" maximum:"365" doc:"Days of update history to summarize"`
+	}
 )
 
 func (h *UpdaterHandler) RunUpdater(ctx context.Context, input *RunUpdaterInput) (*handlerutil.Out[*types.UpdaterResult], error) {
@@ -105,6 +110,26 @@ func (h *UpdaterHandler) GetUpdaterHistory(ctx context.Context, input *GetUpdate
 		Body: types.ApiResponse[[]types.AutoUpdateRecord]{
 			Success: true,
 			Data:    records,
+		},
+	}, nil
+}
+
+func (h *UpdaterHandler) GetUpdaterOverview(ctx context.Context, input *GetUpdaterOverviewInput) (*handlerutil.Out[types.UpdaterOverview], error) {
+	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
+		body, err := h.updaterService.AggregateOverview(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("Failed to get update overview: " + err.Error())
+		}
+		return &handlerutil.Out[types.UpdaterOverview]{Body: body}, nil
+	}
+	overview, err := h.updaterService.GetOverview(ctx, input.Days)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("Failed to get update overview: " + err.Error())
+	}
+	return &handlerutil.Out[types.UpdaterOverview]{
+		Body: types.ApiResponse[types.UpdaterOverview]{
+			Success: true,
+			Data:    *overview,
 		},
 	}, nil
 }

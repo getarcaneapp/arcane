@@ -161,6 +161,7 @@ type (
 
 const (
 	projectCheckConcurrency = 24
+	overviewListLimit       = 10
 )
 
 var (
@@ -856,6 +857,160 @@ func (s *UpdaterService) AggregateHistory(ctx context.Context, limit int) (types
 		Data:               records[:min(len(records), limit)],
 		FailedEnvironments: collection.Failures,
 	}, nil
+}
+
+// GetOverview summarizes the container updates recorded over the last days days.
+func (s *UpdaterService) GetOverview(ctx context.Context, days int) (*types.UpdaterOverview, error) {
+	var records []AutoUpdateRecord
+	since := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-days)
+	if err := s.deps.DB.WithContext(ctx).
+		Where("resource_type = ? AND start_time >= ?", string(updater.ResourceTypeContainer), since).
+		Order("start_time DESC").
+		Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("get update overview: %w", err)
+	}
+
+	// Records carry no project, so it is read from the containers that still exist.
+	projectByContainer := map[string]string{}
+	listed, listErr := s.deps.Docker.ListContainers(ctx, false)
+	if listErr != nil {
+		// The history stays readable without Docker; the response flags the missing project data.
+		slog.WarnContext(ctx, "failed to list containers for update overview", "error", listErr)
+	}
+	for _, summary := range listed {
+		for _, name := range summary.Names {
+			projectByContainer[strings.TrimPrefix(name, "/")] = docker.ComposeProjectLabel(summary.Labels)
+		}
+	}
+
+	var updated, failed, blocked int
+	var untagged types.EnvironmentTag // rows are tagged when environments are merged
+	trend := map[string]types.UpdaterTrendPoint{}
+	containers := map[string]types.UpdatedResource{}
+	projectTotals := map[string]types.UpdatedResource{}
+	recent := []types.RecentUpdate{}
+	for _, record := range records {
+		day := record.StartTime.UTC().Format(time.DateOnly)
+		switch {
+		case record.UpdateApplied:
+			name := strings.TrimPrefix(record.ResourceName, "/")
+			project := projectByContainer[name]
+			updated++
+			trend[day] = types.UpdaterTrendPoint{Date: day, Updated: trend[day].Updated + 1, Failed: trend[day].Failed} //exhaustruct:enforce
+			// Records are newest first, so the first one seen holds the last update time.
+			containers[name] = types.UpdatedResource{ //exhaustruct:enforce
+				LastUpdatedAt:  cmp.Or(containers[name].LastUpdatedAt, record.StartTime),
+				EnvironmentTag: untagged,
+				Name:           name,
+				Project:        project,
+				Updates:        containers[name].Updates + 1,
+			}
+			if project != "" {
+				projectTotals[project] = types.UpdatedResource{ //exhaustruct:enforce
+					LastUpdatedAt:  cmp.Or(projectTotals[project].LastUpdatedAt, record.StartTime),
+					EnvironmentTag: untagged,
+					Name:           project,
+					Project:        "",
+					Updates:        projectTotals[project].Updates + 1,
+				}
+			}
+			if len(recent) < overviewListLimit {
+				newImage, _ := record.NewImageVersions["main"].(string)
+				recent = append(recent, types.RecentUpdate{ //exhaustruct:enforce
+					UpdatedAt:      record.StartTime,
+					EnvironmentTag: untagged,
+					Name:           name,
+					Project:        project,
+					Image:          newImage,
+				})
+			}
+		case record.Status == AutoUpdateStatusFailed:
+			failed++
+			trend[day] = types.UpdaterTrendPoint{Date: day, Updated: trend[day].Updated, Failed: trend[day].Failed + 1} //exhaustruct:enforce
+		case record.Status == AutoUpdateStatusBlocked:
+			blocked++
+		}
+	}
+
+	return &types.UpdaterOverview{ //exhaustruct:enforce
+		Trend:               sortedTrend(trend),
+		TopContainers:       topUpdatedResources(slices.Collect(maps.Values(containers))),
+		TopProjects:         topUpdatedResources(slices.Collect(maps.Values(projectTotals))),
+		Recent:              recent,
+		ProjectsUnavailable: listErr != nil,
+		Totals: types.UpdaterOverviewTotals{ //exhaustruct:enforce
+			Updated:    updated,
+			Failed:     failed,
+			Blocked:    blocked,
+			Containers: len(containers),
+			Projects:   len(projectTotals),
+		},
+	}, nil
+}
+
+func (s *UpdaterService) AggregateOverview(ctx context.Context) (types.ApiResponse[types.UpdaterOverview], error) {
+	return httpx.CollectEnvironmentData(ctx, nil, func(environments []types.EnvironmentData[types.UpdaterOverview]) types.UpdaterOverview {
+		var totals types.UpdaterOverviewTotals
+		var containers, projectTotals []types.UpdatedResource
+		projectsUnavailable := false
+		trend := map[string]types.UpdaterTrendPoint{}
+		recent := []types.RecentUpdate{}
+		for _, environment := range environments {
+			overview := environment.Data
+			projectsUnavailable = projectsUnavailable || overview.ProjectsUnavailable
+			totals = types.UpdaterOverviewTotals{ //exhaustruct:enforce
+				Updated:    totals.Updated + overview.Totals.Updated,
+				Failed:     totals.Failed + overview.Totals.Failed,
+				Blocked:    totals.Blocked + overview.Totals.Blocked,
+				Containers: totals.Containers + overview.Totals.Containers,
+				Projects:   totals.Projects + overview.Totals.Projects,
+			}
+			for _, point := range overview.Trend {
+				trend[point.Date] = types.UpdaterTrendPoint{ //exhaustruct:enforce
+					Date:    point.Date,
+					Updated: trend[point.Date].Updated + point.Updated,
+					Failed:  trend[point.Date].Failed + point.Failed,
+				}
+			}
+			for _, resource := range overview.TopContainers {
+				resource.SetEnvironment(environment.Environment)
+				containers = append(containers, resource)
+			}
+			for _, resource := range overview.TopProjects {
+				resource.SetEnvironment(environment.Environment)
+				projectTotals = append(projectTotals, resource)
+			}
+			for _, update := range overview.Recent {
+				update.SetEnvironment(environment.Environment)
+				recent = append(recent, update)
+			}
+		}
+		slices.SortStableFunc(recent, func(a, b types.RecentUpdate) int {
+			return b.UpdatedAt.Compare(a.UpdatedAt)
+		})
+		return types.UpdaterOverview{ //exhaustruct:enforce
+			Trend:               sortedTrend(trend),
+			TopContainers:       topUpdatedResources(containers),
+			TopProjects:         topUpdatedResources(projectTotals),
+			Recent:              recent[:min(len(recent), overviewListLimit)],
+			ProjectsUnavailable: projectsUnavailable,
+			Totals:              totals,
+		}
+	})
+}
+
+func sortedTrend(trend map[string]types.UpdaterTrendPoint) []types.UpdaterTrendPoint {
+	return slices.SortedFunc(maps.Values(trend), func(a, b types.UpdaterTrendPoint) int {
+		return cmp.Compare(a.Date, b.Date)
+	})
+}
+
+// topUpdatedResources ranks resources by update count, most recent first on ties.
+func topUpdatedResources(resources []types.UpdatedResource) []types.UpdatedResource {
+	slices.SortFunc(resources, func(a, b types.UpdatedResource) int {
+		return cmp.Or(cmp.Compare(b.Updates, a.Updates), b.LastUpdatedAt.Compare(a.LastUpdatedAt), cmp.Compare(a.Name, b.Name))
+	})
+	return resources[:min(len(resources), overviewListLimit)]
 }
 
 func (s *UpdaterService) AggregateApplyPending(ctx context.Context) (types.ApiResponse[*types.UpdaterResult], error) {

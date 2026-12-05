@@ -4954,5 +4954,19 @@
   "redeploy_policy_never_description": "Update files only without redeploying running or stopped containers.",
   "source_update": "Source Update",
   "source_update_description": "New commits are available ({commit}). Updating rebuilds this image from its Git repository.",
-  "git_build_rebuild_description": "Images built from a Git repository are checked for new commits and rebuilt when an update is applied."
+  "git_build_rebuild_description": "Images built from a Git repository are checked for new commits and rebuilt when an update is applied.",
+  "updates_applied": "Updates applied",
+  "containers_updated": "Containers updated",
+  "projects_updated": "Projects updated",
+  "blocked_by_vulnerability_gate": "Updates stopped by the vulnerability gate.",
+  "updates_per_day": "Updates per day",
+  "updates_on_day": "{date}: {updated} updated, {failed} failed",
+  "most_updated_containers": "Most updated containers",
+  "most_updated_projects": "Most updated projects",
+  "recent_updates": "Recent updates",
+  "last_updated_time": "Last updated {time}",
+  "no_updates_applied": "No updates applied yet",
+  "no_updates_applied_description": "Container updates from the last {days} days will be summarized here.",
+  "no_project_updates": "No project containers were updated.",
+  "project_updates_unavailable": "Project updates are unavailable because the containers could not be listed."
 }
