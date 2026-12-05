@@ -8,6 +8,7 @@
 	import { AlertIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { MergedUpdaterOverview } from '#lib/query/images.js';
+	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { UpdatedResource } from '#lib/types/updater.js';
 	import type { EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDate, formatRelativeTime, plainDateToInstantString } from '#lib/utils/formatting.js';
@@ -85,6 +86,17 @@
 	</Alert.Root>
 {/if}
 
+{#if overview.excludedEnvironments.length > 0}
+	<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} class="mt-3">
+		<Alert.Description>
+			{m.all_environments_excluded({
+				count: overview.excludedEnvironments.length,
+				limit: settingsStore.current?.allEnvironmentsLimit ?? 0
+			})}
+		</Alert.Description>
+	</Alert.Root>
+{/if}
+
 <div class="space-y-12 py-6">
 	<section class="space-y-4">
 		<div class="flex flex-wrap items-center justify-between gap-3">
@@ -122,7 +134,7 @@
 		<StatStrip.Root class="sm:grid-cols-3 lg:grid-cols-5">
 			<StatStrip.Item label={m.updates_applied()} value={overview.totals.updated} />
 			<StatStrip.Item label={m.containers_updated()} value={overview.totals.containers} />
-			<StatStrip.Item label={m.projects_updated()} value={overview.totals.projects} />
+			<StatStrip.Item label={m.projects_updated()} value={overview.projectsUnavailable ? null : overview.totals.projects} />
 			<StatStrip.Item label={m.common_failed()} value={overview.totals.failed} />
 			<StatStrip.Item label={m.blocked()} help={m.blocked_by_vulnerability_gate()} value={overview.totals.blocked} />
 		</StatStrip.Root>
@@ -135,7 +147,11 @@
 
 			<section class="min-w-0">
 				<h3 class="mb-3 text-sm font-medium">{m.most_updated_projects()}</h3>
-				{@render ResourceList(overview.topProjects, m.no_project_updates())}
+				{#if overview.projectsUnavailable}
+					<p class="py-6 text-sm text-muted-foreground">{m.project_updates_unavailable()}</p>
+				{:else}
+					{@render ResourceList(overview.topProjects, m.no_project_updates())}
+				{/if}
 			</section>
 
 			<section class="min-w-0">

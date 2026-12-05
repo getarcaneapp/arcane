@@ -4964,5 +4964,6 @@
   "last_updated_time": "Last updated {time}",
   "no_updates_applied": "No updates applied yet",
   "no_updates_applied_description": "Container updates from the last {days} days will be summarized here.",
-  "no_project_updates": "No project containers were updated."
+  "no_project_updates": "No project containers were updated.",
+  "project_updates_unavailable": "Project updates are unavailable because the containers could not be listed."
 }

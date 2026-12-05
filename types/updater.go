@@ -106,6 +106,8 @@ type (
 		TopProjects   []UpdatedResource     `json:"topProjects"`
 		Recent        []RecentUpdate        `json:"recent"`
 		Totals        UpdaterOverviewTotals `json:"totals"`
+
+		ProjectsUnavailable bool `json:"projectsUnavailable,omitempty" doc:"Containers could not be listed, so project totals and rankings are missing"`
 	}
 
 	UpdaterCheckProjectInput struct {

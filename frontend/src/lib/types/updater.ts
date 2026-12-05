@@ -51,4 +51,5 @@ export interface UpdaterOverview {
 	topContainers: UpdatedResource[];
 	topProjects: UpdatedResource[];
 	recent: RecentUpdate[];
+	projectsUnavailable?: boolean;
 }
