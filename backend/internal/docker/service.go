@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -525,12 +526,68 @@ func FetchDiskUsage(ctx context.Context, dockerClient *mobyClient.Client, option
 	if err := g.Wait(); err != nil {
 		return mobyClient.DiskUsageResult{}, err
 	}
+	images, err := normalizeDiskUsageImages(ctx, dockerClient, usage.Images)
+	if err != nil {
+		return mobyClient.DiskUsageResult{}, err
+	}
 
 	return mobyClient.DiskUsageResult{
 		Containers: kit.Ternary(options.Containers, mobyClient.ContainersDiskUsage{Items: containers.Items}, usage.Containers),
-		Images:     usage.Images,
+		Images:     images,
 		BuildCache: usage.BuildCache,
 		Volumes:    usage.Volumes,
+	}, nil
+}
+
+// normalizeDiskUsageImages rewrites Podman's disk usage rows, which repeat an image per name with a bare ID
+// and a repository-less tag ("<none>" when untagged), into one Docker-shaped row per image.
+func normalizeDiskUsageImages(ctx context.Context, dockerClient *mobyClient.Client, usage mobyClient.ImagesDiskUsage) (mobyClient.ImagesDiskUsage, error) {
+	if !slices.ContainsFunc(usage.Items, func(item mobyImage.Summary) bool { return !strings.Contains(item.ID, ":") }) {
+		return usage, nil
+	}
+	listed, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{All: true})
+	if err != nil {
+		return mobyClient.ImagesDiskUsage{}, fmt.Errorf("failed to list images for disk usage: %w", err)
+	}
+	summaries := make(map[string]mobyImage.Summary, len(listed.Items))
+	for _, item := range listed.Items {
+		summaries[item.ID] = item
+	}
+	items := make([]mobyImage.Summary, 0, len(usage.Items))
+	seen := make(map[string]bool, len(usage.Items))
+	for _, item := range usage.Items {
+		id := item.ID
+		if !strings.Contains(id, ":") {
+			id = "sha256:" + id
+		}
+		summary, found := summaries[id]
+		// An image missing from the list has unknown names, so it is left out rather than treated as untagged.
+		if seen[id] || !found {
+			continue
+		}
+		seen[id] = true
+		//exhaustruct:enforce
+		items = append(items, mobyImage.Summary{
+			Containers:  item.Containers,
+			Created:     item.Created,
+			ID:          id,
+			Labels:      summary.Labels,
+			ParentID:    summary.ParentID,
+			Descriptor:  summary.Descriptor,
+			Manifests:   summary.Manifests,
+			RepoDigests: summary.RepoDigests,
+			RepoTags:    summary.RepoTags,
+			SharedSize:  item.SharedSize,
+			Size:        item.Size,
+		})
+	}
+	//exhaustruct:enforce
+	return mobyClient.ImagesDiskUsage{
+		ActiveCount: usage.ActiveCount,
+		TotalCount:  usage.TotalCount,
+		Reclaimable: usage.Reclaimable,
+		TotalSize:   usage.TotalSize,
+		Items:       items,
 	}, nil
 }
 
