@@ -561,6 +561,44 @@ func TestFetchDiskUsage_RetriesWithoutDeadStatusForPodman(t *testing.T) {
 	}, statusFilters)
 }
 
+func TestFetchDiskUsage_NormalizesPodmanImageRows(t *testing.T) {
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/system/df"):
+			_, _ = w.Write([]byte(`{"Images":[` +
+				`{"Id":"a0e2","RepoTags":["<none>"],"Containers":0,"Size":148},` +
+				`{"Id":"d70d","RepoTags":["beta"],"Containers":1,"Size":167},` +
+				`{"Id":"d70d","RepoTags":["<none>"],"Containers":1,"Size":167},` +
+				`{"Id":"gone","RepoTags":["<none>"],"Containers":0,"Size":1}]}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/images/json"):
+			_, _ = w.Write([]byte(`[` +
+				`{"Id":"sha256:a0e2","RepoTags":[]},` +
+				`{"Id":"sha256:d70d","RepoTags":["ghcr.io/tasmoadmin/tasmoadmin:beta"]}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	cli, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Close() })
+
+	usage, err := FetchDiskUsage(t.Context(), cli, mobyClient.DiskUsageOptions{Images: true, Verbose: true})
+	require.NoError(t, err)
+	require.Len(t, usage.Images.Items, 2)
+	assert.Equal(t, "sha256:a0e2", usage.Images.Items[0].ID)
+	assert.Empty(t, usage.Images.Items[0].RepoTags)
+	assert.EqualValues(t, 148, usage.Images.Items[0].Size)
+	assert.Equal(t, "sha256:d70d", usage.Images.Items[1].ID)
+	assert.Equal(t, []string{"ghcr.io/tasmoadmin/tasmoadmin:beta"}, usage.Images.Items[1].RepoTags)
+	assert.EqualValues(t, 1, usage.Images.Items[1].Containers)
+}
+
 func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
 	images := []mobyImage.Summary{
 		{ID: "sha256:image-a", Containers: -1, Size: 100},
