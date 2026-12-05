@@ -1,9 +1,12 @@
 package services
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,6 +20,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -263,10 +267,9 @@ func (s *Service) CreateService(ctx context.Context, req types.SwarmServiceCreat
 		return nil, err
 	}
 
-	var spec mobySwarm.ServiceSpec
-	// Docker encodes durations as integer nanoseconds.
-	if unmarshalErr := json.Unmarshal(req.Spec, &spec, jsonx.DurationNano); unmarshalErr != nil {
-		return nil, fmt.Errorf("failed to parse service spec: %w", unmarshalErr)
+	spec, err := decodeServiceSpec(req.Spec)
+	if err != nil {
+		return nil, err
 	}
 
 	optionsPayload := kit.FromPtr(req.Options)
@@ -295,6 +298,11 @@ func (s *Service) UpdateService(ctx context.Context, serviceID string, req types
 		return nil, err
 	}
 
+	spec, err := decodeServiceSpec(req.Spec)
+	if err != nil {
+		return nil, err
+	}
+
 	versionIndex := req.Version
 	if versionIndex == 0 {
 		serviceResult, serviceInspectErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
@@ -308,12 +316,12 @@ func (s *Service) UpdateService(ctx context.Context, serviceID string, req types
 
 	optionsPayload := kit.FromPtr(req.Options)
 
-	sanitizeServiceSpec(&req.Spec)
+	sanitizeServiceSpec(&spec)
 
 	resp, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
 		return dockerClient.ServiceUpdate(ctx, serviceID, mobyClient.ServiceUpdateOptions{
 			Version:             mobySwarm.Version{Index: versionIndex},
-			Spec:                req.Spec,
+			Spec:                spec,
 			EncodedRegistryAuth: optionsPayload.EncodedRegistryAuth,
 			RegistryAuthFrom:    optionsPayload.RegistryAuthFrom,
 			Rollback:            optionsPayload.Rollback,
@@ -502,6 +510,21 @@ func (s *Service) summarizeServices(ctx context.Context, services []mobySwarm.Se
 	}
 
 	return summaries, nil
+}
+
+func decodeServiceSpec(raw jsontext.Value) (mobySwarm.ServiceSpec, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return mobySwarm.ServiceSpec{}, common.Classify(common.ErrBadRequest, errors.New("service spec is required"))
+	}
+
+	var spec mobySwarm.ServiceSpec
+	// Docker encodes durations as integer nanoseconds.
+	if err := json.Unmarshal(trimmed, &spec, jsonx.DurationNano); err != nil {
+		return mobySwarm.ServiceSpec{}, common.Classify(common.ErrBadRequest, fmt.Errorf("failed to parse service spec: %w", err))
+	}
+
+	return spec, nil
 }
 
 func sanitizeServiceSpec(spec *mobySwarm.ServiceSpec) {
