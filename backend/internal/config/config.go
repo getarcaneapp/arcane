@@ -107,6 +107,14 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	applyOptions(cfg)
+	cfg.Listen = strings.TrimSpace(cfg.Listen)
+	if _, err := strconv.Atoi(cfg.Listen); err == nil {
+		return nil, fmt.Errorf("ARCANE_LISTEN=%q is a port, not an address: set ARCANE_PORT=%s or ARCANE_LISTEN=:%s", cfg.Listen, cfg.Listen, cfg.Listen)
+	}
+	// ARCANE_LISTEN may carry a port (":80", "0.0.0.0:80", "[::1]:80"), which overrides ARCANE_PORT.
+	if host, port, err := net.SplitHostPort(cfg.Listen); err == nil && port != "" {
+		cfg.Listen, cfg.Port = host, port
+	}
 	applyProxyDefaults(cfg)
 	// Enrollment tokens minted by a manager with ARCANE_APP_URL set carry the manager URL.
 	if cfg.AgentEnabled && cfg.AgentToken != "" && types.EnrollmentTokenManagerURL(cfg.AgentToken) == "" {
