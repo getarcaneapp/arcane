@@ -43,7 +43,6 @@ type (
 		EncryptionKey     string         `env:"ARCANE_ENCRYPTION_KEY" default:"" options:"file"`
 		AdminStaticAPIKey string         `env:"ARCANE_ADMIN_STATIC_API_KEY" default:"" options:"file"`
 		ApnsRelayUrl      string         `env:"ARCANE_APNS_RELAY_URL" default:"https://apns.getarcane.app" options:"trimTrailingSlash"`
-		ApnsKeyAlgorithm  string         `env:"ARCANE_APNS_KEY_ALGORITHM" default:"ed25519" options:"toLower"`
 
 		OidcRoleMappings string `env:"ARCANE_OIDC_ROLE_MAPPINGS" default:"" options:"file"`
 
