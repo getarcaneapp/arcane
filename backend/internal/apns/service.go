@@ -185,47 +185,48 @@ func (s *ApnsService) relayRequest(ctx context.Context, method, path string, bod
 	return resp.StatusCode, respBody, nil
 }
 
-func (s *ApnsService) EnsureChannel(ctx context.Context) (string, error) {
+// EnsureChannel returns the channel with its signer, so a concurrent revoke cannot split the pair.
+func (s *ApnsService) EnsureChannel(ctx context.Context) (string, *relaySigner, error) {
 	if !s.Enabled(ctx) {
-		return "", common.ErrApnsDisabled
+		return "", nil, common.ErrApnsDisabled
 	}
 	s.channelMu.Lock()
 	defer s.channelMu.Unlock()
-	if channelID := s.settings.GetStringSetting(ctx, "apnsChannelId"); channelID != "" {
-		return channelID, nil
-	}
 	signer, err := s.signer(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	if channelID := s.settings.GetStringSetting(ctx, "apnsChannelId"); channelID != "" {
+		return channelID, signer, nil
 	}
 	body, err := json.Marshal(map[string]string{"algorithm": signer.algorithm, "publicKey": base64.StdEncoding.EncodeToString(signer.publicKey)})
 	if err != nil {
-		return "", fmt.Errorf("failed to marshal channel registration: %w", err)
+		return "", nil, fmt.Errorf("failed to marshal channel registration: %w", err)
 	}
 	status, respBody, err := s.relayRequest(ctx, http.MethodPost, "/v1/channels", body, nil)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if status != http.StatusCreated && status != http.StatusOK {
-		return "", fmt.Errorf("channel registration returned %d: %s: %w", status, strings.TrimSpace(string(respBody)), common.ErrApnsRelay)
+		return "", nil, fmt.Errorf("channel registration returned %d: %s: %w", status, strings.TrimSpace(string(respBody)), common.ErrApnsRelay)
 	}
 	var parsed struct {
 		ChannelID string `json:"channelId"`
 	}
 	if unmarshalErr := json.Unmarshal(respBody, &parsed); unmarshalErr != nil || parsed.ChannelID == "" {
-		return "", fmt.Errorf("channel registration returned no channel id: %w", common.ErrApnsRelay)
+		return "", nil, fmt.Errorf("channel registration returned no channel id: %w", common.ErrApnsRelay)
 	}
 	if updateSettingErr := s.settings.UpdateSetting(ctx, "apnsChannelId", parsed.ChannelID); updateSettingErr != nil {
-		return "", updateSettingErr
+		return "", nil, updateSettingErr
 	}
 	slog.InfoContext(ctx, "Registered push relay channel", "channelId", parsed.ChannelID, "algorithm", signer.algorithm)
-	return parsed.ChannelID, nil
+	return parsed.ChannelID, signer, nil
 }
 
 func (s *ApnsService) ApplyEnabledUpdates(ctx context.Context, updates []types.SettingUpdate, rescheduleOutbox func() error) {
 	for _, update := range updates {
 		if update.Value == "true" {
-			if _, err := s.EnsureChannel(ctx); err != nil {
+			if _, _, err := s.EnsureChannel(ctx); err != nil {
 				slog.WarnContext(ctx, "Failed to register push relay channel", "error", err)
 			}
 			continue
@@ -278,11 +279,7 @@ func (s *ApnsService) RevokeChannel(ctx context.Context) error {
 }
 
 func (s *ApnsService) IssuePairingToken(ctx context.Context) (types.ApnsPairingToken, error) {
-	channelID, err := s.EnsureChannel(ctx)
-	if err != nil {
-		return types.ApnsPairingToken{}, err
-	}
-	signer, err := s.signer(ctx)
+	channelID, signer, err := s.EnsureChannel(ctx)
 	if err != nil {
 		return types.ApnsPairingToken{}, err
 	}
@@ -445,11 +442,7 @@ func (s *ApnsService) TestDevice(ctx context.Context, userID, id string) error {
 	if err != nil {
 		return err
 	}
-	channelID, err := s.EnsureChannel(ctx)
-	if err != nil {
-		return err
-	}
-	signer, err := s.signer(ctx)
+	channelID, signer, err := s.EnsureChannel(ctx)
 	if err != nil {
 		return err
 	}
@@ -613,12 +606,7 @@ func (s *ApnsService) drainOutbox(ctx context.Context) error {
 	if len(entries) == 0 {
 		return nil
 	}
-	channelID, err := s.EnsureChannel(ctx)
-	if err != nil {
-		slog.WarnContext(ctx, "Push outbox drain skipped", "error", err)
-		return err
-	}
-	signer, err := s.signer(ctx)
+	channelID, signer, err := s.EnsureChannel(ctx)
 	if err != nil {
 		slog.WarnContext(ctx, "Push outbox drain skipped", "error", err)
 		return err

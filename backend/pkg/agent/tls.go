@@ -87,13 +87,18 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 	if m.Mode == MTLSModeDisabled {
 		return nil, nil
 	}
-	if m.CAFile == "" {
+	var legacy *x509.Certificate
+	// A configured path to the generated CA is migrated here too, before the pool is built.
+	if m.UsesGeneratedCA(ctx) {
 		assetsDir, err := m.assetsDir(ctx, managerMTLSDirName)
 		if err != nil {
 			return nil, err
 		}
 		if _, _, caErr := ensureManagerCA(ctx, assetsDir); caErr != nil {
 			return nil, caErr
+		}
+		if legacy, err = m.refreshLegacyCA(ctx, assetsDir); err != nil {
+			return nil, err
 		}
 		m.MTLSConfig = MTLSConfig{
 			Mode:       m.Mode,
@@ -111,55 +116,67 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 	if err := appendCAFile(ctx, caPool, m.CAFile); err != nil {
 		return nil, fmt.Errorf("failed to load agent mTLS CA file: %w", err)
 	}
-	if m.UsesGeneratedCA(ctx) {
-		if err := m.trustLegacyCA(ctx, caPool, filepath.Dir(m.CAFile)); err != nil {
-			return nil, err
-		}
-	}
 	// Agents enroll before owning a certificate, so even "required" mode verifies only given certificates.
-	return &tls.Config{
+	serverTLS := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		ClientAuth: tls.VerifyClientCertIfGiven,
 		ClientCAs:  caPool,
-	}, nil
+	}
+	if legacy != nil {
+		caPool.AddCert(legacy)
+		// The pool is fixed while the server runs, so legacy trust is ended here once agents have migrated.
+		serverTLS.VerifyConnection = func(state tls.ConnectionState) error {
+			legacyOnly := len(state.VerifiedChains) > 0 && !slices.ContainsFunc(state.VerifiedChains, func(chain []*x509.Certificate) bool {
+				return !chain[len(chain)-1].Equal(legacy)
+			})
+			if legacyOnly && !m.legacyCATrusted.Load() {
+				return errors.New("agent mTLS client certificate was issued by the retired legacy CA")
+			}
+			return nil
+		}
+	}
+	return serverTLS, nil
 }
 
-// trustLegacyCA keeps a replaced pre-ML-DSA CA trusted while an unexpired client certificate
+// refreshLegacyCA keeps a replaced pre-ML-DSA CA trusted while an unexpired client certificate
 // it issued remains, so those agents can connect and re-enroll under the ML-DSA-87 CA.
-func (m *MTLS) trustLegacyCA(ctx context.Context, pool *x509.CertPool, assetsDir string) error {
+// It returns nil once the legacy CA is retired.
+func (m *MTLS) refreshLegacyCA(ctx context.Context, assetsDir string) (*x509.Certificate, error) {
 	legacyPEM, err := acfs.Root{Path: assetsDir}.ReadFile(ctx, "/"+generatedMTLSLegacyCAName)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		m.legacyCATrusted.Store(false)
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("failed to read legacy agent mTLS CA: %w", err)
+		return nil, fmt.Errorf("failed to read legacy agent mTLS CA: %w", err)
 	}
 	block, _ := pem.Decode(legacyPEM)
 	if block == nil {
-		return errors.New("legacy agent mTLS CA is not PEM encoded")
+		return nil, errors.New("legacy agent mTLS CA is not PEM encoded")
 	}
 	legacy, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return fmt.Errorf("failed to parse legacy agent mTLS CA: %w", err)
+		return nil, fmt.Errorf("failed to parse legacy agent mTLS CA: %w", err)
 	}
 	clientCerts, err := filepath.Glob(filepath.Join(assetsDir, generatedClientMTLSSubdir, "*", generatedMTLSClientCertName))
 	if err != nil {
-		return fmt.Errorf("failed to list agent mTLS client certificates: %w", err)
+		return nil, fmt.Errorf("failed to list agent mTLS client certificates: %w", err)
 	}
 	for _, certPath := range clientCerts {
 		envID := filepath.Base(filepath.Dir(certPath))
 		cert, certErr := m.ClientCertificate(ctx, envID)
 		if certErr == nil && time.Now().Before(cert.NotAfter) && cert.CheckSignatureFrom(legacy) == nil {
 			slog.WarnContext(ctx, "Trusting the legacy agent mTLS CA until remaining agents re-enroll with ML-DSA-87", "environmentId", envID)
-			pool.AddCert(legacy)
-			return nil
+			m.legacyCATrusted.Store(true)
+			return legacy, nil
 		}
 	}
 	if removeErr := (acfs.Root{Path: assetsDir}).RemoveAll(ctx, "/"+generatedMTLSLegacyCAName); removeErr != nil {
-		return fmt.Errorf("failed to remove legacy agent mTLS CA: %w", removeErr)
+		return nil, fmt.Errorf("failed to remove legacy agent mTLS CA: %w", removeErr)
 	}
+	m.legacyCATrusted.Store(false)
 	slog.InfoContext(ctx, "Removed the legacy agent mTLS CA; all agents use ML-DSA-87 certificates")
-	return nil
+	return nil, nil
 }
 
 func (m *MTLS) CAPath(ctx context.Context) (string, error) {
@@ -236,20 +253,7 @@ func (m *MTLS) IssueClient(ctx context.Context, opts IssueClientOptions) (*Gener
 		!time.Now().Add(agentMTLSRenewBefore).Before(stored.NotAfter) ||
 		stored.CheckSignatureFrom(ca.Leaf) != nil || (uriSAN != nil && !certificateHasURISAN(stored, uriSAN)))
 	if certIssued {
-		// The common name is display metadata: "<name>-<id>", capped at 64 characters.
-		safeEnvName := generatedAssetNameSanitizer.ReplaceAllString(strings.TrimSpace(opts.EnvironmentName), "-")
-		commonName := safeEnvID
-		if name := strings.Trim(safeEnvName, "-_"); name != "" && len(safeEnvID) < 63 {
-			if name = strings.Trim(name[:min(len(name), 63-len(safeEnvID))], "-_"); name != "" {
-				commonName = name + "-" + safeEnvID
-			}
-		}
-		dnsSANs := []string{"arcane-agent"}
-		if name := strings.Trim(safeEnvName, "-_."); name != "" && uriSAN != nil {
-			dnsSANs = append(dnsSANs, name+".agent."+uriSAN.Host)
-		}
-
-		template, templateErr := certgen.NewAgentMTLSClientTemplate(commonName, uriSAN, dnsSANs)
+		template, templateErr := certgen.NewAgentMTLSClientTemplate(safeEnvID, opts.EnvironmentName, uriSAN)
 		if templateErr != nil {
 			return nil, templateErr
 		}
@@ -260,6 +264,11 @@ func (m *MTLS) IssueClient(ctx context.Context, opts IssueClientOptions) (*Gener
 		certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 		if writeErr := atomic.WriteFile(filepath.Join(clientDir, generatedMTLSClientCertName), certPEM, fs.FilePerm); writeErr != nil {
 			return nil, writeErr
+		}
+		if m.legacyCATrusted.Load() {
+			if _, legacyErr := m.refreshLegacyCA(ctx, assetsDir); legacyErr != nil {
+				return nil, legacyErr
+			}
 		}
 	}
 

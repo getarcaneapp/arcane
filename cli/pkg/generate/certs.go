@@ -3,6 +3,8 @@ package generate
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/x509"
@@ -14,6 +16,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -39,8 +42,11 @@ type (
 )
 
 const (
-	certValidity = 5 * 365 * 24 * time.Hour
+	certValidity       = 5 * 365 * 24 * time.Hour
+	agentMTLSDNSSuffix = ".agent.tunnel.internal"
 )
+
+var agentMTLSNameSanitizer = regexp.MustCompile(`[^a-z0-9.-]+`)
 
 func newMTLSCmd() *cobra.Command {
 	var opts struct {
@@ -74,7 +80,7 @@ func newTLSCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "tls",
 		Short: "Generate Arcane HTTPS TLS assets",
-		Long:  `Generate a self-signed Arcane HTTPS server certificate bundle using ML-DSA-87.`,
+		Long:  `Generate a self-signed Arcane HTTPS server certificate bundle using ECDSA P-384.`,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return generateTLSOutput(cmd, opts.outDir, opts.commonName, opts.hosts, opts.certName, opts.keyName)
@@ -133,7 +139,7 @@ func generateTLSOutput(cmd *cobra.Command, tlsOutDir, tlsCommonName string, tlsH
 	if jsonOutput(cmd) {
 		return printJSON(cmd, paths)
 	}
-	_, _ = fmt.Fprintln(w, "Generated Arcane TLS assets (ML-DSA-87)")
+	_, _ = fmt.Fprintln(w, "Generated Arcane TLS assets (ECDSA P-384)")
 	_, _ = fmt.Fprintf(w, "Server cert: %s\n", paths.CertPath)
 	_, _ = fmt.Fprintf(w, "Server key: %s\n", paths.KeyPath)
 	_, _ = fmt.Fprintln(w)
@@ -168,12 +174,7 @@ func generateAgentMTLSBundle(ctx context.Context, outDir, envID, appURL string) 
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate client private key: %w", err)
 	}
-	trustDomain := AgentMTLSTrustDomain(appURL)
-	dnsSANs := []string{"arcane-agent"}
-	if trustDomain != "" {
-		dnsSANs = append(dnsSANs, "arcane-agent."+trustDomain)
-	}
-	clientTemplate, err := NewAgentMTLSClientTemplate("arcane-agent-"+envID, BuildAgentMTLSURISAN(appURL, envID), dnsSANs)
+	clientTemplate, err := NewAgentMTLSClientTemplate(envID, "", BuildAgentMTLSURISAN(appURL, envID))
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +220,7 @@ func generateServerTLSBundle(ctx context.Context, outDir, commonName string, hos
 		return nil, fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	privateKey, err := GenerateMLDSA87PrivateKey()
+	privateKey, err := GenerateP384PrivateKey()
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate server private key: %w", err)
 	}
@@ -229,7 +230,7 @@ func generateServerTLSBundle(ctx context.Context, outDir, commonName string, hos
 		return nil, err
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, template, template, privateKey.PublicKey(), privateKey)
+	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create server certificate: %w", err)
 	}
@@ -242,6 +243,10 @@ func generateServerTLSBundle(ctx context.Context, outDir, commonName string, hos
 		return nil, writeCertificateBundleErr
 	}
 	return paths, nil
+}
+
+func GenerateP384PrivateKey() (*ecdsa.PrivateKey, error) {
+	return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 }
 
 func GenerateMLDSA87PrivateKey() (*mldsa.PrivateKey, error) {
@@ -261,11 +266,20 @@ func NewAgentMTLSCATemplate() (*x509.Certificate, error) {
 	return template, nil
 }
 
-func NewAgentMTLSClientTemplate(commonName string, uriSAN *url.URL, dnsSANs []string) (*x509.Certificate, error) {
-	commonName = strings.TrimSpace(commonName)
-	if commonName == "" {
-		return nil, errors.New("common name is required")
+// NewAgentMTLSClientTemplate names the certificate "<envName>.agent.tunnel.internal" and
+// "<envID>.agent.tunnel.internal", the name first when there is one. The URI SAN stays the identity.
+func NewAgentMTLSClientTemplate(envID, envName string, uriSAN *url.URL) (*x509.Certificate, error) {
+	envID = strings.TrimSpace(envID)
+	if envID == "" {
+		return nil, errors.New("env ID is required")
 	}
+	dnsNames := []string{envID + agentMTLSDNSSuffix}
+	label := agentMTLSNameSanitizer.ReplaceAllString(strings.ToLower(envName), "-")
+	if label = strings.Trim(label[:min(len(label), 63)], "-."); label != "" {
+		dnsNames = []string{label + agentMTLSDNSSuffix, dnsNames[0]}
+	}
+	// Common names are limited to 64 characters.
+	commonName := dnsNames[0][:min(len(dnsNames[0]), 64)]
 	template, err := newCertificateTemplate(commonName)
 	if err != nil {
 		return nil, err
@@ -280,7 +294,7 @@ func NewAgentMTLSClientTemplate(commonName string, uriSAN *url.URL, dnsSANs []st
 	if uriSAN != nil {
 		template.URIs = []*url.URL{uriSAN}
 	}
-	template.DNSNames = kit.TrimNonEmpty(dnsSANs)
+	template.DNSNames = dnsNames
 	return template, nil
 }
 
