@@ -21,6 +21,7 @@
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 	import { formatRelativeTime, nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -115,7 +116,8 @@
 		};
 	};
 
-	async function handleConfirm(environmentIds: string[] = environmentStore.shown.map((env) => env.id)) {
+	async function handleConfirm(environmentIds: string[] = planEnvironments.map(({ env }) => env.id)) {
+		if (!debugDemo && environmentIds.length === 0) return;
 		const attempt = ++startAttempt;
 		starting = true;
 
@@ -160,8 +162,20 @@
 		return at ? formatRelativeTime(at) : '';
 	});
 
+	function hasAvailableUpdate(version: VersionInfo | undefined): boolean {
+		if (!version) return false;
+		if (version.updateAvailable) return true;
+		const currentDigest = version.currentDigest?.trim() ?? '';
+		const newestDigest = version.newestDigest?.trim() ?? '';
+		return currentDigest !== '' && newestDigest !== '' && currentDigest !== newestDigest;
+	}
+
 	const planOpen = $derived(foldToggles['plan'] ?? false);
-	const onlineEnvironments = $derived(environmentStore.available.filter((env) => isEnvironmentOnline(env)));
+	const onlineEnvironments = $derived(
+		environmentStore.available.filter(
+			(env) => env.enabled && isEnvironmentOnline(env) && (!canConfirm || hasPermission('system:upgrade', env.id))
+		)
+	);
 	const versionQueries = createQueries(() => ({
 		queries: onlineEnvironments.map((env) => ({
 			...upgradeVersionInfoQuery(env.id),
@@ -170,13 +184,19 @@
 			retry: false
 		})),
 		combine: (results) => ({
-			versions: results.map((result) => result.data)
+			versions: results.map((result) => result.data),
+			isPending: results.some((result) => result.isPending),
+			isFetching: results.some((result) => result.isFetching),
+			failedIndices: results.flatMap((result, index) => (result.isError && !result.data ? [index] : [])),
+			refetchFailed: () =>
+				Promise.all(results.filter((result) => result.isError && !result.data).map((result) => result.refetch()))
 		})
 	}));
+	const checkingPlan = $derived(versionQueries.isPending);
 	const planUpdates = $derived(
 		onlineEnvironments.flatMap((env, index) => {
 			const version = versionQueries.versions[index];
-			return version?.updateAvailable ? [{ env, version }] : [];
+			return version && hasAvailableUpdate(version) ? [{ env, version }] : [];
 		})
 	);
 	const managerUpdatesManually = $derived(isLocalDockerDisabled(environmentStore.getLocalEnvironment()));
@@ -184,6 +204,11 @@
 		...planUpdates.filter(({ env }) => env.id !== MANAGER_ENVIRONMENT_ID),
 		...planUpdates.filter(({ env }) => env.id === MANAGER_ENVIRONMENT_ID && !managerUpdatesManually)
 	]);
+	const failedPlanEnvironments = $derived(
+		versionQueries.failedIndices
+			.map((index) => onlineEnvironments[index])
+			.filter((env): env is NonNullable<typeof env> => !!env && (env.id !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
+	);
 
 	const results = $derived(job?.results ?? []);
 	const managerResult = $derived(results.find((r) => r.environmentId === MANAGER_ENVIRONMENT_ID));
@@ -411,7 +436,7 @@
 											</td>
 											<td class="py-2.5 text-right text-xs text-muted-foreground tabular-nums">
 												{version.displayVersion || version.currentVersion || version.currentTag}
-												{#if version.newestVersion}
+												{#if version.newestVersion && version.newestVersion.replace(/^v/, '') !== (version.currentVersion ?? '').replace(/^v/, '')}
 													→ {version.newestVersion}
 												{:else if version.newestDigest}
 													· {(version.currentDigest ?? '').slice(0, 19)} → {version.newestDigest.slice(0, 19)}
@@ -423,6 +448,34 @@
 							</table>
 						</div>
 					{/if}
+				</div>
+			{:else if checkingPlan}
+				<div class="flex items-center gap-2 border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
+					<Spinner class="size-4" />
+					<span>{m.environments_update_all_loading_status()}</span>
+				</div>
+			{:else if failedPlanEnvironments.length === 0 && !debugDemo}
+				<div class="border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
+					{m.image_update_up_to_date_desc()}
+				</div>
+			{/if}
+
+			{#if failedPlanEnvironments.length > 0 && !debugDemo}
+				<div class="flex items-center justify-between gap-3 border-t border-border/60 px-6 py-3 text-sm text-destructive">
+					<div class="flex min-w-0 items-center gap-2">
+						<AlertIcon class="size-4 shrink-0" />
+						<span class="truncate">
+							{m.images_update_check_failed()}: {failedPlanEnvironments.map((env) => env.name).join(', ')}
+						</span>
+					</div>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={versionQueries.isFetching}
+						onclick={() => void versionQueries.refetchFailed()}
+					>
+						{m.common_retry()}
+					</Button>
 				</div>
 			{/if}
 
@@ -572,7 +625,9 @@
 				</p>
 				<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
 				{#if canConfirm}
-					<Button onclick={() => handleConfirm()}>{m.update_all()}</Button>
+					<Button disabled={!debugDemo && (checkingPlan || planEnvironments.length === 0)} onclick={() => handleConfirm()}>
+						{m.update_all()}
+					</Button>
 				{/if}
 			{:else}
 				{#if phase === 'finished' && canConfirm && !debugDemo && failedIds.length > 0}
