@@ -210,6 +210,7 @@ export const queryKeys = {
 		listPrefix: (scope: string) => ['containers', scope] as const,
 		list: (environmentId: string, options: SearchPaginationSortRequest) =>
 			['containers', environmentId, stableSerialize(options)] as const,
+		inventory: (environmentId: string) => ['containers', environmentId, 'inventory'] as const,
 		create: (environmentId: string) => ['containers', environmentId, 'create'] as const,
 		statusCounts: (environmentId: string) => ['containers', environmentId, 'status-counts'] as const,
 		environment: (environmentId: string) => ['container', environmentId] as const,

@@ -4951,5 +4951,8 @@
   "when_running": "When running",
   "never_files_only": "Never (files only)",
   "redeploy_policy_running_description": "Redeploy after a change only when the project is already running.",
-  "redeploy_policy_never_description": "Update files only without redeploying running or stopped containers."
+  "redeploy_policy_never_description": "Update files only without redeploying running or stopped containers.",
+  "affected_projects_and_swarm_stacks": "Affected Projects and Swarm Stacks",
+  "no_projects_or_swarm_stacks_use_this_image": "No projects or Swarm stacks use this image.",
+  "not_registered_in_arcane": "Not registered in Arcane"
 }
