@@ -135,7 +135,14 @@ func TestGitOpsSyncService_SyncProjectDirectory_NamesUnwritableProjectsDirectory
 	require.NoError(t, os.Chmod(projectsDir, 0o555))
 	t.Cleanup(func() { require.NoError(t, os.Chmod(projectsDir, 0o755)) })
 
-	sync := &projectpkg.GitOpsSync{ID: "sync-unwritable", Name: "nod", EnvironmentID: "0", ComposePath: "docker-compose.yaml", ProjectName: "nod", SyncDirectory: true}
+	sync := &projectpkg.GitOpsSync{
+		ID:            "sync-unwritable",
+		Name:          "nod",
+		EnvironmentID: "0",
+		ComposePath:   "docker-compose.yaml",
+		ProjectName:   "nod",
+		SyncDirectory: true,
+	}
 	_, _, _, _, err := svc.syncProjectDirectory(t.Context(), sync, nil, nil, types.Actor{})
 	require.ErrorIs(t, err, os.ErrPermission)
 	require.ErrorContains(t, err, "projects directory "+projectsDir+" is not writable by the runtime user")
