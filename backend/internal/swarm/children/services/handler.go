@@ -38,9 +38,9 @@ type (
 	}
 
 	UpdateSwarmServiceInput struct {
-		Body          types.SwarmServiceUpdateRequest
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ServiceID     string `path:"serviceId" doc:"Service ID"`
+		Body          types.SwarmServiceUpdateRequest
 	}
 
 	DeleteSwarmServiceInput struct {

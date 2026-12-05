@@ -301,9 +301,9 @@ type (
 	}
 
 	SwarmServiceUpdateRequest struct {
-		Spec    mobySwarm.ServiceSpec      `json:"spec" doc:"Full service spec replacing the current one"`
 		Options *SwarmServiceUpdateOptions `json:"options,omitzero" doc:"Registry auth, registry query and rollback options"`
-		Version uint64                     `json:"version" doc:"Service version index to update; 0 uses the current one"`
+		Spec    jsontext.Value             `json:"spec" doc:"Full service spec replacing the current one"`
+		Version uint64                     `json:"version,omitempty" doc:"Service version index to update; 0 uses the current one"`
 	}
 
 	SwarmServiceCreateResponse struct {

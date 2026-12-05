@@ -955,6 +955,22 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 				info.NewestVersion, triggerBody = newest, body // keep: versiontypes.Info is decoded by ProxyJSONRequest and has ~20 fields
 			}
 		}
+		if info.AlreadyOnNewest() {
+			*result = UpgradeJobResult{ //exhaustruct:enforce
+				EnvironmentID:   result.EnvironmentID,
+				EnvironmentName: result.EnvironmentName,
+				Status:          UpgradeResultStatusUpToDate,
+				FromVersion:     info.CurrentVersion,
+				FromDigest:      info.CurrentDigest,
+				ToVersion:       info.CurrentVersion,
+				Stage:           result.Stage,
+				StageStartedAt:  result.StageStartedAt,
+				Percent:         100,
+				Logs:            result.Logs,
+				Error:           result.Error,
+			}
+			return nil, nil
+		}
 		// The saved starting stage keeps a replay from sending the trigger again, so the trigger waits on it.
 		*result = UpgradeJobResult{ //exhaustruct:enforce
 			EnvironmentID:   result.EnvironmentID,
@@ -981,24 +997,6 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 		}
 		if triggerErr != nil {
 			settle(UpgradeResultStatusFailed, triggerErr.Error())
-			return nil, nil
-		}
-
-		// An agent already on the target finds nothing to swap in; confirming would only burn the poll window.
-		if info.AlreadyOnNewest() {
-			*result = UpgradeJobResult{ //exhaustruct:enforce
-				EnvironmentID:   result.EnvironmentID,
-				EnvironmentName: result.EnvironmentName,
-				Status:          UpgradeResultStatusUpToDate,
-				FromVersion:     result.FromVersion,
-				FromDigest:      result.FromDigest,
-				ToVersion:       info.CurrentVersion,
-				Stage:           result.Stage,
-				StageStartedAt:  result.StageStartedAt,
-				Percent:         100,
-				Logs:            result.Logs,
-				Error:           result.Error,
-			}
 			return nil, nil
 		}
 	}
@@ -1110,6 +1108,11 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 		s.finalizeUpgradeJob(ctx, job, "", "")
 	}
 	if allowed && manager >= 0 {
+		if info := s.versionService.GetAppVersionInfo(ctx); info.AlreadyOnNewest() {
+			slog.InfoContext(ctx, "Upgrade job: manager is already up to date; skipping self-upgrade", "jobId", job.ID, "version", info.CurrentVersion)
+			s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
+			return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Upgrade job finished; " + string(job.Status)}, nil
+		}
 		// Every agent task has finished, so an agent row still in progress belongs to a task that failed first.
 		results := make(UpgradeJobResults, 0, len(job.Results))
 		for _, row := range job.Results {
