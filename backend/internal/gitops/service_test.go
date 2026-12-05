@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-git/go-billy/v5/osfs"
 	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	"github.com/go-git/go-git/v5/plumbing/transport/server"
 	"github.com/libtnb/sqlite"
@@ -2890,6 +2891,42 @@ func TestGitOpsCreateSync_LinksExistingProjectInEveryMode(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestGitOpsBidirectional_BranchSwitchPullsDescendantBranch(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+
+	remoteCompose := "services:\n  app:\n    image: nginx:1.28-alpine\n"
+	auth := git.AuthConfig{AuthType: "none"}
+	bare, err := gogit.PlainOpen(strings.TrimPrefix(env.repoURL, "http://localhost"))
+	require.NoError(t, err)
+	require.NoError(t, bare.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName("feature"), plumbing.NewHash(env.remoteHead(t)))))
+	checkout, err := env.remote.CheckoutForWrite(t.Context(), env.repoURL, "feature", auth)
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(checkout.RepoPath) }()
+	_, _, err = env.remote.CommitAndPush(t.Context(), checkout, git.CommitRequest{
+		Message:     "edited on feature",
+		AuthorName:  "Other",
+		AuthorEmail: "other@localhost",
+		Files:       []git.CommitFile{{Path: "backups/demo/compose.yaml", Content: []byte(remoteCompose)}},
+	}, auth)
+	require.NoError(t, err)
+
+	_, err = env.service.UpdateSync(t.Context(), "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+
+	_, err = env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assertFileContents(t, env.projectPath, map[string]string{"compose.yaml": remoteCompose})
 }
 
 func TestGitOpsBidirectional_RedeploysAfterLocalComposeEditPush(t *testing.T) {
