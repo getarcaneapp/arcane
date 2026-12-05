@@ -20,6 +20,7 @@
 
 	let width = $state(0);
 	let hoverIndex = $state<number | null>(null);
+	let tooltipWidth = $state(0);
 
 	const plotted = $derived.by(() => {
 		const last = points.at(-1);
@@ -50,22 +51,24 @@
 		return result;
 	});
 
-	const linePaths = $derived(
-		segments.map((segment) => segment.map((p, i) => `${i ? 'L' : 'M'}${xFor(p.day)},${yFor(p.value)}`).join(''))
-	);
-	const secondaryPaths = $derived(
-		segments.flatMap((segment) => {
-			if (segment.length < 2 || segment.some((p) => p.secondary === undefined)) return [];
-			return [segment.map((p, i) => `${i ? 'L' : 'M'}${xFor(p.day)},${yFor(p.secondary ?? 0)}`).join('')];
-		})
-	);
-	const areaPaths = $derived(
+	// Paths per multi-day segment, keyed by its first day.
+	const segmentPaths = $derived(
 		segments.flatMap((segment) => {
 			const first = segment.at(0);
 			const last = segment.at(-1);
 			if (!first || !last || segment.length < 2) return [];
 			const line = segment.map((p) => `L${xFor(p.day)},${yFor(p.value)}`).join('');
-			return [`M${xFor(first.day)},${yFor(0)}${line}L${xFor(last.day)},${yFor(0)}Z`];
+			const secondary = segment.some((p) => p.secondary === undefined)
+				? undefined
+				: `M${segment.map((p) => `${xFor(p.day)},${yFor(p.secondary ?? 0)}`).join('L')}`;
+			return [
+				{
+					day: first.day,
+					line: `M${line.slice(1)}`,
+					secondary,
+					area: `M${xFor(first.day)},${yFor(0)}${line}L${xFor(last.day)},${yFor(0)}Z`
+				}
+			];
 		})
 	);
 
@@ -113,12 +116,10 @@
 			{/each}
 			<line x1="0" x2={plotWidth} y1={yFor(0)} y2={yFor(0)} stroke="currentColor" stroke-width="1" class="text-border" />
 
-			{#each areaPaths as path, i (i)}
-				<path d={path} fill="currentColor" class="text-primary/10" />
-			{/each}
-			{#each linePaths as path, i (i)}
+			{#each segmentPaths as path (path.day)}
+				<path d={path.area} fill="currentColor" class="text-primary/10" />
 				<path
-					d={path}
+					d={path.line}
 					fill="none"
 					stroke="currentColor"
 					stroke-width="2"
@@ -126,17 +127,17 @@
 					stroke-linejoin="round"
 					class="text-primary"
 				/>
-			{/each}
-			{#each secondaryPaths as path, i (i)}
-				<path
-					d={path}
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					class="text-destructive"
-				/>
+				{#if path.secondary}
+					<path
+						d={path.secondary}
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						class="text-destructive"
+					/>
+				{/if}
 			{/each}
 			{#each isolatedPoints as point (point.day)}
 				<circle cx={xFor(point.day)} cy={yFor(point.value)} r="2.5" class="fill-primary" />
@@ -181,7 +182,8 @@
 		{#if hovered}
 			<div
 				class="pointer-events-none absolute -top-2 left-(--tooltip-x) -translate-x-1/2 -translate-y-full rounded-md border border-border/60 bg-popover px-2 py-1 text-xs whitespace-nowrap shadow-sm"
-				style="--tooltip-x: {xFor(hovered.day)}px;"
+				bind:offsetWidth={tooltipWidth}
+				style="--tooltip-x: {Math.min(Math.max(xFor(hovered.day), tooltipWidth / 2), width - tooltipWidth / 2)}px;"
 			>
 				{#if hovered.tooltip}
 					{hovered.tooltip}
@@ -191,5 +193,15 @@
 				{/if}
 			</div>
 		{/if}
+	{/if}
+	<!-- Per-day text for screen readers; the tooltip is pointer-only. -->
+	{#if plotted.some((point) => point.tooltip)}
+		<ul class="sr-only">
+			{#each plotted as point (point.day)}
+				{#if point.tooltip}
+					<li>{point.tooltip}</li>
+				{/if}
+			{/each}
+		</ul>
 	{/if}
 </div>
