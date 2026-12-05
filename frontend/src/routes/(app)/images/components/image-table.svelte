@@ -57,7 +57,7 @@
 	} from '#lib/utils/environments.js';
 	import { bytes, formatDate, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { hardenedImageDisplay, hardenedSupportSummary } from '#lib/utils/hardened-images.js';
-	import { blockedUpdateTitle } from '#lib/utils/image-updates.js';
+	import { blockedUpdateTitle, isUntrackedLocalImage } from '#lib/utils/image-updates.js';
 	import { inUseBadge } from '#lib/utils/mobile-card-badges.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -294,7 +294,7 @@
 		{
 			id: 'updates',
 			accessorFn: (row) => {
-				if (!row.repoDigests || row.repoDigests.length === 0) return 'local';
+				if (isUntrackedLocalImage(row)) return 'local';
 				if (row.updateInfo?.hasUpdate) return 'has_update';
 				if (row.updateInfo?.updateType === 'local') return 'local';
 				if (row.updateInfo?.error) return 'error';
@@ -527,7 +527,7 @@
 			environmentId={item.environmentId}
 			repo={item.repo}
 			tag={item.tag}
-			isLocal={!item.repoDigests || item.repoDigests.length === 0}
+			isLocal={isUntrackedLocalImage(item)}
 			onUpdated={invalidateImages}
 		/>
 	</div>
@@ -594,7 +594,7 @@
 			},
 			(item: ImageRow) => {
 				if (!(mobileFieldVisibility['updates'] ?? false)) return null;
-				if (!item.repoDigests || item.repoDigests.length === 0) {
+				if (isUntrackedLocalImage(item)) {
 					return { variant: 'gray' as const, text: m.image_update_local_title() };
 				}
 				if (blockedUpdateTitle(item.updateInfo)) return { variant: 'amber' as const, text: m.blocked() };

@@ -153,12 +153,15 @@
 	const canShowReleaseNotes = $derived(
 		!!effectiveUpdateInfo?.hasUpdate &&
 			effectiveUpdateInfo.updateType !== 'not_pulled' &&
+			effectiveUpdateInfo.updateType !== 'source' &&
 			!!releaseNotesRef &&
 			!!environmentId &&
 			hasPermission('image-updates:read', environmentId)
 	);
 
-	const isLocalImage = $derived(!!isLocal || effectiveUpdateInfo?.updateType === 'local');
+	const isLocalImage = $derived(
+		effectiveUpdateInfo?.updateType !== 'source' && (!!isLocal || effectiveUpdateInfo?.updateType === 'local')
+	);
 	const canCheckUpdate = $derived(
 		!!(repo && tag && repo !== '<none>' && tag !== '<none>') && !!(imageId || imageRef) && !isLocalImage
 	);
@@ -189,6 +192,7 @@
 		if (effectiveUpdateInfo.updateType === 'not_pulled') return m.image_update_not_pulled_title();
 		if (!effectiveUpdateInfo.hasUpdate) return m.image_update_up_to_date_title();
 		if (isBlocked) return m.blocked();
+		if (effectiveUpdateInfo.updateType === 'source') return m.source_update();
 		if (effectiveUpdateInfo.updateType === 'digest' && !versionChanged) return m.image_update_digest_title();
 		return m.image_update_version_title();
 	});
@@ -470,7 +474,7 @@
 					<VerifiedCheckIcon class="size-4 shrink-0 text-success" aria-hidden="true" />
 				{:else if isBlocked}
 					<ShieldAlertIcon class="size-4 shrink-0 text-warning" aria-hidden="true" />
-				{:else if effectiveUpdateInfo?.updateType === 'digest'}
+				{:else if effectiveUpdateInfo?.updateType === 'digest' || effectiveUpdateInfo?.updateType === 'source'}
 					<CircleArrowUpIcon class="size-4 shrink-0 text-info" aria-hidden="true" />
 				{:else}
 					<CircleArrowUpIcon class="size-4 shrink-0 text-warning" aria-hidden="true" />
@@ -500,6 +504,14 @@
 						effectiveUpdateInfo?.blockedReason || m.blocked(),
 						'text-warning',
 						'bg-warning/15 text-warning'
+					)}
+				{:else if effectiveUpdateInfo?.updateType === 'source'}
+					{@render updateState(
+						CircleArrowUpIcon,
+						m.source_update(),
+						m.source_update_description({ commit: latestVersion ?? '' }),
+						'text-info',
+						'bg-info/15 text-info'
 					)}
 				{:else if effectiveUpdateInfo?.updateType === 'digest'}
 					{@render updateState(
