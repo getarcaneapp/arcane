@@ -342,6 +342,23 @@ func TestConfig_ListenAddr(t *testing.T) {
 	}
 }
 
+func TestLoad_ListenWithPort(t *testing.T) {
+	for listen, expected := range map[string]string{
+		":80":        ":80",
+		"0.0.0.0:80": "0.0.0.0:80",
+		"[::1]:80":   "[::1]:80",
+		"::1":        "[::1]:3552",
+		"127.0.0.1":  "127.0.0.1:3552",
+	} {
+		t.Setenv("ARCANE_LISTEN", listen)
+		assert.Equal(t, expected, mustLoad(t).ListenAddr(), listen)
+	}
+
+	t.Setenv("ARCANE_LISTEN", "80")
+	_, err := Load()
+	require.ErrorContains(t, err, "ARCANE_LISTEN")
+}
+
 func TestConfig_GetManagerGRPCAddr(t *testing.T) {
 	t.Run("uses manager api url explicit port when present", func(t *testing.T) {
 		cfg := &Config{
