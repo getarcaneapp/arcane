@@ -343,15 +343,20 @@ func TestConfig_ListenAddr(t *testing.T) {
 }
 
 func TestLoad_ListenWithPort(t *testing.T) {
-	for listen, expected := range map[string]string{
-		":80":        ":80",
-		"0.0.0.0:80": "0.0.0.0:80",
-		"[::1]:80":   "[::1]:80",
-		"::1":        "[::1]:3552",
-		"127.0.0.1":  "127.0.0.1:3552",
+	t.Setenv("ARCANE_PORT", "3552")
+
+	for _, testCase := range []struct {
+		listen   string
+		expected string
+	}{
+		{listen: ":80", expected: ":80"},
+		{listen: "0.0.0.0:80", expected: "0.0.0.0:80"},
+		{listen: "[::1]:80", expected: "[::1]:80"},
+		{listen: "::1", expected: "[::1]:3552"},
+		{listen: "127.0.0.1", expected: "127.0.0.1:3552"},
 	} {
-		t.Setenv("ARCANE_LISTEN", listen)
-		assert.Equal(t, expected, mustLoad(t).ListenAddr(), listen)
+		t.Setenv("ARCANE_LISTEN", testCase.listen)
+		assert.Equal(t, testCase.expected, mustLoad(t).ListenAddr(), testCase.listen)
 	}
 
 	t.Setenv("ARCANE_LISTEN", "80")
