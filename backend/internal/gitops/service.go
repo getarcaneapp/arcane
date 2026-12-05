@@ -772,8 +772,29 @@ func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *pr
 	return adoptedProject, err
 }
 
+// A push-mode destination change waits for the running sync and holds its lease, so the baseline checked against the new branch cannot move before the save.
+func (s *GitOpsSyncService) leaseDestinationChange(ctx context.Context, syncRecord *projectpkg.GitOpsSync, change SyncUpdate) (*projectpkg.GitOpsSync, *runs.Lease, error) {
+	repositoryChanged := change.Submitted["repositoryId"] && change.Request.RepositoryID != syncRecord.RepositoryID
+	branchChanged := change.Submitted["branch"] && change.Request.Branch != syncRecord.Branch
+	if !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) || (!repositoryChanged && !branchChanged) {
+		return syncRecord, nil, nil
+	}
+	lease, err := s.jobs.Acquire(ctx, syncRecord.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to wait for the running GitOps sync: %w", err)
+	}
+	reloaded, err := s.GetSyncByID(ctx, syncRecord.EnvironmentID, syncRecord.ID)
+	return reloaded, lease, err
+}
+
 func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id string, change SyncUpdate) (*projectpkg.GitOpsSync, error) {
 	syncRecord, err := s.GetSyncByID(ctx, environmentID, id)
+	if err != nil {
+		return nil, err
+	}
+
+	syncRecord, destinationLease, err := s.leaseDestinationChange(ctx, syncRecord, change)
+	defer destinationLease.Release(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -889,8 +910,8 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		changed = append(changed, updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode)
 	}
 	policySubmitting := change.Submitted["redeployPolicy"] || change.Submitted["redeployAfterSync"]
-	if (slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode)) ||
-		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting) {
+	if destinationLease == nil && ((slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode)) ||
+		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting)) {
 		lease, leaseErr := s.jobs.Acquire(ctx, syncRecord.ID)
 		if leaseErr != nil {
 			return nil, fmt.Errorf("failed to wait for the running GitOps sync: %w", leaseErr)

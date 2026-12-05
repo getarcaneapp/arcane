@@ -248,6 +248,28 @@ func (c *Client) CheckoutForWrite(ctx context.Context, url, branch string, auth 
 	}
 }
 
+// Contains reports whether commit is part of the checked-out branch's history.
+func (w *WriteCheckout) Contains(commit string) (bool, error) {
+	if commit == "" || w.HeadCommit == "" {
+		return false, nil
+	}
+	if commit == w.HeadCommit {
+		return true, nil
+	}
+	ancestor, err := w.repo.CommitObject(plumbing.NewHash(commit))
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read commit %s: %w", commit, err)
+	}
+	head, err := w.repo.CommitObject(plumbing.NewHash(w.HeadCommit))
+	if err != nil {
+		return false, fmt.Errorf("failed to read checkout head: %w", err)
+	}
+	return ancestor.IsAncestor(head)
+}
+
 func (c *Client) initEmptyCheckout(ctx context.Context, url, branch string) (*WriteCheckout, error) {
 	workDir, err := filepath.Abs(cmp.Or(c.workDir, os.TempDir()))
 	if err != nil {

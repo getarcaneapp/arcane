@@ -249,7 +249,9 @@ func (s *Service) ApplyModeUpdates(ctx context.Context, current *projectpkg.GitO
 		if err := ensureBackupDestinationFree(s.db.WithContext(ctx), current.ID, repositoryID, branch, current.BackupDirectory); err != nil {
 			return err
 		}
-		updates["last_backup_snapshot"] = nil
+		if !s.branchContainsLastSync(ctx, current, repositoryID, branch) {
+			updates["last_backup_snapshot"] = nil
+		}
 		updates["backup_conflict"] = false
 		updates["backup_failure_reason"] = nil
 	}
@@ -271,6 +273,30 @@ func (s *Service) ApplyModeUpdates(ctx context.Context, current *projectpkg.GitO
 		updates["backup_on_save"] = req.BackupOnSave
 	}
 	return nil
+}
+
+// A new branch that already holds the last synced commit keeps the snapshot, so its newer commits pull instead of conflicting.
+func (s *Service) branchContainsLastSync(ctx context.Context, current *projectpkg.GitOpsSync, repositoryID, branch string) bool {
+	lastCommit := kit.FromPtr(current.LastSyncCommit)
+	if current.Mode != types.GitOpsSyncModeBidirectional || repositoryID != current.RepositoryID || current.Repository == nil || lastCommit == "" {
+		return false
+	}
+	authConfig, err := s.repoService.GetAuthConfig(ctx, current.Repository)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to check new branch history; resetting sync baseline", "syncId", current.ID, "branch", branch, "error", err)
+		return false
+	}
+	checkout, err := s.repoService.CheckoutForWrite(ctx, current.Repository.URL, branch, authConfig)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to check new branch history; resetting sync baseline", "syncId", current.ID, "branch", branch, "error", err)
+		return false
+	}
+	defer s.repoService.Discard(ctx, checkout.RepoPath)
+	contains, err := checkout.Contains(lastCommit)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to check new branch history; resetting sync baseline", "syncId", current.ID, "branch", branch, "error", err)
+	}
+	return contains
 }
 
 func (s *Service) loadBackupProject(ctx context.Context, localSync *projectpkg.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult) (*projectpkg.Project, error) {
