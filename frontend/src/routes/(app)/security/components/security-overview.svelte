@@ -7,10 +7,10 @@
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
+	import TrendChart from '#lib/components/trend-chart.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RiskGauge from '#lib/components/vulnerability/risk-gauge.svelte';
-	import RiskTrendChart from '#lib/components/vulnerability/risk-trend-chart.svelte';
 	import ShareBar from '#lib/components/vulnerability/share-bar.svelte';
 	import { AlertIcon, ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -37,7 +37,9 @@
 	let trendDays = $state('30');
 	let findingRank = $state<'risk' | 'prevalence'>('risk');
 
-	const trendPoints = $derived(overview.trend.slice(-Number(trendDays)));
+	const trendPoints = $derived(
+		overview.trend.slice(-Number(trendDays)).map((point) => ({ date: point.date, value: point.riskScore }))
+	);
 	const topFindings = $derived(findingRank === 'risk' ? overview.riskiestFindings : overview.prevalentFindings);
 	const severitySegments = $derived(getSeveritySegments(overview.summary));
 	const exposureSegments = $derived<ShareBarSegment[]>([
@@ -235,7 +237,11 @@
 					/>
 				</div>
 				{#if trendPoints.length > 1}
-					<RiskTrendChart points={trendPoints} days={Number(trendDays)} />
+					<TrendChart
+						points={trendPoints}
+						days={Number(trendDays)}
+						label={(from, to) => m.security_risk_trend_summary({ from, to, days: Number(trendDays) })}
+					/>
 				{:else}
 					<p class="py-6 text-center text-sm text-muted-foreground">{m.security_risk_trend_empty()}</p>
 				{/if}

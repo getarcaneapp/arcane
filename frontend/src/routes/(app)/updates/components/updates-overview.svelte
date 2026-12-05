@@ -4,6 +4,7 @@
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
+	import TrendChart from '#lib/components/trend-chart.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { AlertIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -22,22 +23,28 @@
 
 	let { overview, days, onDaysChange, onRetry }: Props = $props();
 
-	// One bar per day; the server buckets by UTC day and only sends days with activity.
-	const bars = $derived.by(() => {
+	// One point per day; the server buckets by UTC day and only sends days with activity.
+	const points = $derived.by(() => {
 		const byDate = new Map(overview.trend.map((point) => [point.date, point]));
 		const today = Temporal.Now.plainDateISO('UTC');
 		return Array.from({ length: days }, (_, index) => {
 			const date = today.subtract({ days: days - 1 - index });
 			const point = byDate.get(date.toString());
-			return { date, updated: point?.updated ?? 0, failed: point?.failed ?? 0 };
+			const updated = point?.updated ?? 0;
+			return {
+				date: date.toString(),
+				value: updated,
+				tooltip: m.updates_on_day({
+					date: formatDate(plainDateToInstantString(date), { dateStyle: 'month-day' }),
+					updated,
+					failed: point?.failed ?? 0
+				})
+			};
 		});
 	});
-	const peak = $derived(Math.max(1, ...bars.map((bar) => bar.updated + bar.failed)));
+	// Even ceiling so the midpoint gridline is a whole number.
+	const top = $derived(Math.max(2, Math.ceil(Math.max(...points.map((point) => point.value)) / 2) * 2));
 	const hasActivity = $derived(overview.totals.updated + overview.totals.failed + overview.totals.blocked > 0);
-
-	function formatDay(date: Temporal.PlainDate) {
-		return formatDate(plainDateToInstantString(date), { dateStyle: 'month-day' });
-	}
 </script>
 
 {#snippet ResourceList(rows: EnvironmentRow<UpdatedResource>[], emptyLabel: string)}
@@ -47,7 +54,9 @@
 		{@const most = rows[0]?.updates ?? 1}
 		<ol class="divide-y divide-border/40">
 			{#each rows as row, index (`${row.environmentId}:${row.name}`)}
-				<li class="grid grid-cols-index-content-action items-center gap-3 py-3">
+				<li
+					class="-mx-2 grid grid-cols-index-content-action items-center gap-3 rounded-md px-2 py-3 transition-colors duration-150 hover:bg-row-hover"
+				>
 					<span class="text-xs text-muted-foreground tabular-nums">{index + 1}</span>
 					<span class="min-w-0 space-y-1">
 						<span class="block truncate text-sm font-medium">{row.name}</span>
@@ -112,19 +121,7 @@
 			/>
 		</div>
 		{#if hasActivity}
-			<ul class="flex h-28 items-end gap-px border-b border-border" aria-label={m.updates_per_day()}>
-				{#each bars as bar (bar.date.toString())}
-					{@const label = m.updates_on_day({ date: formatDay(bar.date), updated: bar.updated, failed: bar.failed })}
-					<li class="flex h-full min-w-0 flex-1 flex-col justify-end gap-px" title={label} aria-label={label}>
-						<span class="h-(--bar-height) rounded-t-sm bg-destructive" style="--bar-height: {(bar.failed / peak) * 100}%"></span>
-						<span class="h-(--bar-height) rounded-t-sm bg-primary" style="--bar-height: {(bar.updated / peak) * 100}%"></span>
-					</li>
-				{/each}
-			</ul>
-			<div class="flex justify-between text-xs text-muted-foreground tabular-nums">
-				<span>{bars[0] ? formatDay(bars[0].date) : ''}</span>
-				<span>{bars.at(-1) ? formatDay(bars.at(-1)!.date) : ''}</span>
-			</div>
+			<TrendChart {points} {days} max={top} ticks={[top / 2, top]} label={() => m.updates_per_day()} />
 		{:else}
 			<EmptyState icon={UpdateIcon} title={m.no_updates_applied()} description={m.no_updates_applied_description({ days })} />
 		{/if}
@@ -158,7 +155,9 @@
 				<h3 class="mb-3 text-sm font-medium">{m.recent_updates()}</h3>
 				<ul class="divide-y divide-border/40">
 					{#each overview.recent as update (`${update.environmentId}:${update.name}:${update.updatedAt}`)}
-						<li class="grid grid-cols-content-action items-center gap-4 py-3">
+						<li
+							class="-mx-2 grid grid-cols-content-action items-center gap-4 rounded-md px-2 py-3 transition-colors duration-150 hover:bg-row-hover"
+						>
 							<span class="min-w-0 space-y-1">
 								<span class="block truncate text-sm font-medium">{update.name}</span>
 								<EnvironmentCell value={update.environmentId} />

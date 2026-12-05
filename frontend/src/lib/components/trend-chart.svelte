@@ -1,17 +1,18 @@
 <script lang="ts">
-	import { m } from '#lib/paraglide/messages.js';
-	import type { RiskTrendPoint } from '#lib/types/vulnerability.js';
 	import { formatDate, plainDateToInstantString } from '#lib/utils/formatting.js';
 
 	interface Props {
-		points: RiskTrendPoint[];
+		points: { date: string; value: number; tooltip?: string }[];
 		days: number;
+		/** Accessible summary built from the first and last plotted values. */
+		label: (from: number, to: number) => string;
+		max?: number;
+		ticks?: number[];
 		height?: number;
 	}
 
-	let { points, days, height = 120 }: Props = $props();
+	let { points, days, label, max = 100, ticks = [40, 70, 90], height = 120 }: Props = $props();
 
-	const BAND_LINES = [40, 70, 90];
 	const PAD_TOP = 8;
 	const PAD_BOTTOM = 4;
 	const PAD_RIGHT = 24;
@@ -27,14 +28,14 @@
 		return points
 			.map((point) => {
 				const date = Temporal.PlainDate.from(point.date);
-				return { date, day: start.until(date).days, score: point.riskScore };
+				return { date, day: start.until(date).days, value: point.value, tooltip: point.tooltip };
 			})
 			.filter((point) => point.day >= 0);
 	});
 
 	const plotWidth = $derived(Math.max(width - PAD_RIGHT, 0));
 	const xFor = (day: number) => (days <= 1 ? plotWidth : (day / (days - 1)) * plotWidth);
-	const yFor = (score: number) => PAD_TOP + (1 - score / 100) * (height - PAD_TOP - PAD_BOTTOM);
+	const yFor = (value: number) => PAD_TOP + (1 - value / max) * (height - PAD_TOP - PAD_BOTTOM);
 
 	// Consecutive days form a segment; a missing day breaks the line.
 	const segments = $derived.by(() => {
@@ -49,14 +50,14 @@
 	});
 
 	const linePaths = $derived(
-		segments.map((segment) => segment.map((p, i) => `${i ? 'L' : 'M'}${xFor(p.day)},${yFor(p.score)}`).join(''))
+		segments.map((segment) => segment.map((p, i) => `${i ? 'L' : 'M'}${xFor(p.day)},${yFor(p.value)}`).join(''))
 	);
 	const areaPaths = $derived(
 		segments.flatMap((segment) => {
 			const first = segment.at(0);
 			const last = segment.at(-1);
 			if (!first || !last || segment.length < 2) return [];
-			const line = segment.map((p) => `L${xFor(p.day)},${yFor(p.score)}`).join('');
+			const line = segment.map((p) => `L${xFor(p.day)},${yFor(p.value)}`).join('');
 			return [`M${xFor(first.day)},${yFor(0)}${line}L${xFor(last.day)},${yFor(0)}Z`];
 		})
 	);
@@ -65,11 +66,7 @@
 	const isolatedPoints = $derived(segments.flatMap((segment) => (segment.length === 1 ? segment : [])));
 	const latest = $derived(plotted.at(-1));
 	const hovered = $derived(hoverIndex === null ? undefined : plotted.at(hoverIndex));
-	const summaryLabel = $derived.by(() => {
-		const first = plotted.at(0);
-		if (!first || !latest || plotted.length < 2) return m.security_risk_trend_empty();
-		return m.security_risk_trend_summary({ from: first.score, to: latest.score, days });
-	});
+	const summaryLabel = $derived(label(plotted.at(0)?.value ?? 0, latest?.value ?? 0));
 
 	function formatDay(date: Temporal.PlainDate) {
 		return formatDate(plainDateToInstantString(date), { dateStyle: 'month-day' });
@@ -95,7 +92,7 @@
 <div class="relative h-(--chart-height) w-full" bind:clientWidth={width} style="--chart-height: {height}px;">
 	{#if width > 0}
 		<svg {width} {height} role="img" aria-label={summaryLabel} class="overflow-visible">
-			{#each BAND_LINES as band (band)}
+			{#each ticks as band (band)}
 				<line
 					x1="0"
 					x2={plotWidth}
@@ -124,7 +121,7 @@
 				/>
 			{/each}
 			{#each isolatedPoints as point (point.day)}
-				<circle cx={xFor(point.day)} cy={yFor(point.score)} r="2.5" class="fill-primary" />
+				<circle cx={xFor(point.day)} cy={yFor(point.value)} r="2.5" class="fill-primary" />
 			{/each}
 
 			{#if hovered}
@@ -137,9 +134,9 @@
 					stroke-width="1"
 					class="text-muted-foreground/50"
 				/>
-				<circle cx={xFor(hovered.day)} cy={yFor(hovered.score)} r="4" class="fill-primary stroke-background" stroke-width="2" />
+				<circle cx={xFor(hovered.day)} cy={yFor(hovered.value)} r="4" class="fill-primary stroke-background" stroke-width="2" />
 			{:else if latest}
-				<circle cx={xFor(latest.day)} cy={yFor(latest.score)} r="4" class="fill-primary stroke-background" stroke-width="2" />
+				<circle cx={xFor(latest.day)} cy={yFor(latest.value)} r="4" class="fill-primary stroke-background" stroke-width="2" />
 			{/if}
 
 			<rect
@@ -159,8 +156,12 @@
 				class="pointer-events-none absolute -top-2 left-(--tooltip-x) -translate-x-1/2 -translate-y-full rounded-md border border-border/60 bg-popover px-2 py-1 text-xs whitespace-nowrap shadow-sm"
 				style="--tooltip-x: {xFor(hovered.day)}px;"
 			>
-				<span class="text-muted-foreground">{formatDay(hovered.date)}</span>
-				<span class="ml-1.5 font-semibold tabular-nums">{hovered.score}</span>
+				{#if hovered.tooltip}
+					{hovered.tooltip}
+				{:else}
+					<span class="text-muted-foreground">{formatDay(hovered.date)}</span>
+					<span class="ml-1.5 font-semibold tabular-nums">{hovered.value}</span>
+				{/if}
 			</div>
 		{/if}
 	{/if}
