@@ -31,19 +31,23 @@
 			const date = today.subtract({ days: days - 1 - index });
 			const point = byDate.get(date.toString());
 			const updated = point?.updated ?? 0;
+			const failed = point?.failed ?? 0;
 			return {
 				date: date.toString(),
 				value: updated,
+				secondary: failed,
 				tooltip: m.updates_on_day({
 					date: formatDate(plainDateToInstantString(date), { dateStyle: 'month-day' }),
 					updated,
-					failed: point?.failed ?? 0
+					failed
 				})
 			};
 		});
 	});
 	// Even ceiling so the midpoint gridline is a whole number.
-	const top = $derived(Math.max(2, Math.ceil(Math.max(...points.map((point) => point.value)) / 2) * 2));
+	const top = $derived(
+		Math.max(2, Math.ceil(Math.max(...points.map((point) => Math.max(point.value, point.secondary))) / 2) * 2)
+	);
 	const hasActivity = $derived(overview.totals.updated + overview.totals.failed + overview.totals.blocked > 0);
 </script>
 

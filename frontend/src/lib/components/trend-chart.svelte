@@ -2,7 +2,8 @@
 	import { formatDate, plainDateToInstantString } from '#lib/utils/formatting.js';
 
 	interface Props {
-		points: { date: string; value: number; tooltip?: string }[];
+		/** `secondary` draws a second line in the destructive color. */
+		points: { date: string; value: number; secondary?: number; tooltip?: string }[];
 		days: number;
 		/** Accessible summary built from the first and last plotted values. */
 		label: (from: number, to: number) => string;
@@ -28,7 +29,7 @@
 		return points
 			.map((point) => {
 				const date = Temporal.PlainDate.from(point.date);
-				return { date, day: start.until(date).days, value: point.value, tooltip: point.tooltip };
+				return { ...point, date, day: start.until(date).days };
 			})
 			.filter((point) => point.day >= 0);
 	});
@@ -51,6 +52,12 @@
 
 	const linePaths = $derived(
 		segments.map((segment) => segment.map((p, i) => `${i ? 'L' : 'M'}${xFor(p.day)},${yFor(p.value)}`).join(''))
+	);
+	const secondaryPaths = $derived(
+		segments.flatMap((segment) => {
+			if (segment.length < 2 || segment.some((p) => p.secondary === undefined)) return [];
+			return [segment.map((p, i) => `${i ? 'L' : 'M'}${xFor(p.day)},${yFor(p.secondary ?? 0)}`).join('')];
+		})
 	);
 	const areaPaths = $derived(
 		segments.flatMap((segment) => {
@@ -120,6 +127,17 @@
 					class="text-primary"
 				/>
 			{/each}
+			{#each secondaryPaths as path, i (i)}
+				<path
+					d={path}
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					class="text-destructive"
+				/>
+			{/each}
 			{#each isolatedPoints as point (point.day)}
 				<circle cx={xFor(point.day)} cy={yFor(point.value)} r="2.5" class="fill-primary" />
 			{/each}
@@ -134,6 +152,15 @@
 					stroke-width="1"
 					class="text-muted-foreground/50"
 				/>
+				{#if hovered.secondary !== undefined}
+					<circle
+						cx={xFor(hovered.day)}
+						cy={yFor(hovered.secondary)}
+						r="4"
+						class="fill-destructive stroke-background"
+						stroke-width="2"
+					/>
+				{/if}
 				<circle cx={xFor(hovered.day)} cy={yFor(hovered.value)} r="4" class="fill-primary stroke-background" stroke-width="2" />
 			{:else if latest}
 				<circle cx={xFor(latest.day)} cy={yFor(latest.value)} r="4" class="fill-primary stroke-background" stroke-width="2" />
