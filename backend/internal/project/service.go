@@ -2154,20 +2154,20 @@ func (s *ProjectService) RedeployProject(ctx context.Context, projectID string, 
 		return common.ErrSelfRedeployBlocked
 	}
 
-	explicitPullPolicy := ""
+	requestPullPolicy := ""
 	if options != nil {
-		explicitPullPolicy = projects.NormalizeDeployPullPolicy(options.PullPolicy)
+		requestPullPolicy = options.PullPolicy
 	}
-	defaultPullPolicy := projects.NormalizeDeployPullPolicy(s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy"))
-	if explicitPullPolicy == "" && defaultPullPolicy != composeTypes.PullPolicyNever && defaultPullPolicy != composeTypes.PullPolicyAlways {
-		progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
-		writer := kit.Ternary(progressWriter == nil, io.Discard, progressWriter)
-		if pullProjectImagesErr := s.pullProjectImages(ctx, proj, writer, user, nil, projects.DefaultRedeployPullImageRefs); pullProjectImagesErr != nil {
-			slog.WarnContext(ctx, "failed to pull project images", "error", pullProjectImagesErr)
-			logWriter := docker.NewLogLineWriter(progressWriter)
-			_, _ = io.WriteString(logWriter, "WARNING: failed to pull project images; deploying with local images:\n"+pullProjectImagesErr.Error()+"\n")
-			_ = logWriter.Close()
-		}
+	defaultPullPolicy := s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy")
+	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
+	writer := kit.Ternary(progressWriter == nil, io.Discard, progressWriter)
+	if pullProjectImagesErr := s.pullProjectImages(ctx, proj, writer, user, nil, func(compProj *composeTypes.Project) []string {
+		return projects.RedeployPullImageRefs(compProj, requestPullPolicy, defaultPullPolicy)
+	}); pullProjectImagesErr != nil {
+		slog.WarnContext(ctx, "failed to pull project images", "error", pullProjectImagesErr)
+		logWriter := docker.NewLogLineWriter(progressWriter)
+		_, _ = io.WriteString(logWriter, "WARNING: failed to pull project images; deploying with local images:\n"+pullProjectImagesErr.Error()+"\n")
+		_ = logWriter.Close()
 	}
 
 	return s.deployProject(ctx, projectID, user, options)
