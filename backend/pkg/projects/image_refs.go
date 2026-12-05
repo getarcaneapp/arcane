@@ -113,12 +113,18 @@ func PullableImageRefs(project *composeTypes.Project) []string {
 func RedeployPullImageRefs(project *composeTypes.Project, requestPullPolicy, defaultPullPolicy string) []string {
 	requestPullPolicy = NormalizeDeployPullPolicy(requestPullPolicy)
 	defaultPullPolicy = cmp.Or(NormalizeDeployPullPolicy(defaultPullPolicy), composeTypes.PullPolicyMissing)
+	resolve := func(pullPolicy string) string {
+		return cmp.Or(NormalizePullPolicy(pullPolicy), requestPullPolicy, defaultPullPolicy)
+	}
+	// The deploy pulls these anyway, so refreshing them here would pull twice.
+	deployPulled := pullableImageRefs(project, func(pullPolicy, _ string) bool {
+		return resolve(pullPolicy) == composeTypes.PullPolicyAlways
+	})
 	return pullableImageRefs(project, func(pullPolicy, imageRef string) bool {
-		pullPolicy = NormalizePullPolicy(pullPolicy)
-		if cmp.Or(pullPolicy, requestPullPolicy, defaultPullPolicy) != composeTypes.PullPolicyMissing {
+		if resolve(pullPolicy) != composeTypes.PullPolicyMissing || slices.Contains(deployPulled, imageRef) {
 			return false
 		}
-		return (pullPolicy == "" && requestPullPolicy == "") || hasLatestTag(imageRef)
+		return (NormalizePullPolicy(pullPolicy) == "" && requestPullPolicy == "") || hasLatestTag(imageRef)
 	})
 }
 
