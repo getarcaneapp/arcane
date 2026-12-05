@@ -106,7 +106,7 @@ func (s *ApnsService) Enabled(ctx context.Context) bool {
 
 func (s *ApnsService) signer(ctx context.Context) (*relaySigner, error) {
 	stored := s.settings.GetStringSetting(ctx, "apnsSigningKey")
-	algorithm := strings.ToLower(s.config.ApnsKeyAlgorithm)
+	algorithm := "ml-dsa-87"
 	var seed []byte
 	if stored != "" {
 		decrypted, err := crypto.Decrypt(stored)
@@ -137,6 +137,7 @@ func (s *ApnsService) signer(ctx context.Context) (*relaySigner, error) {
 	}
 
 	switch algorithm {
+	// Stored keys from before ML-DSA-87 keep working until their channel is revoked.
 	case "ed25519":
 		key := ed25519.NewKeyFromSeed(seed)
 		return &relaySigner{
@@ -262,6 +263,10 @@ func (s *ApnsService) RevokeChannel(ctx context.Context) error {
 			return updateSettingErr
 		}
 		slog.InfoContext(ctx, "Revoked push relay channel", "channelId", channelID)
+	}
+	// The next channel gets a fresh key in the configured algorithm.
+	if err := s.settings.UpdateSetting(ctx, "apnsSigningKey", ""); err != nil {
+		return err
 	}
 	if err := s.db.WithContext(ctx).Where("1 = 1").Delete(&Device{}).Error; err != nil {
 		return fmt.Errorf("failed to delete push devices: %w", err)

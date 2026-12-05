@@ -1,8 +1,6 @@
 package generate_test
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/x509"
 	"encoding/pem"
@@ -39,7 +37,7 @@ func TestGenerateMTLSCommandWritesMLDSA87Assets(t *testing.T) {
 		"expected agent SPIFFE URI SAN, got %v", cert.URIs)
 }
 
-func TestGenerateTLSCommandWritesECDSAP384ServerCert(t *testing.T) {
+func TestGenerateTLSCommandWritesMLDSA87ServerCert(t *testing.T) {
 	outDir := t.TempDir()
 
 	cmd := generate.Command()
@@ -53,8 +51,8 @@ func TestGenerateTLSCommandWritesECDSAP384ServerCert(t *testing.T) {
 	require.NoError(t, err,
 		"command failed: %v", err)
 
-	assertECDSAP384PrivateKey(t, filepath.Join(outDir, "local-manager.key"))
-	cert := assertECDSAP384Certificate(t, filepath.Join(outDir, "local-manager.crt"))
+	assertMLDSA87PrivateKey(t, filepath.Join(outDir, "local-manager.key"))
+	cert := assertMLDSA87Certificate(t, filepath.Join(outDir, "local-manager.crt"))
 
 	require.Equal(t, []string{"localhost"}, cert.DNSNames,
 		"expected only localhost DNS SAN, got %v", cert.DNSNames)
@@ -78,7 +76,7 @@ func TestGenerateTLSCommandOverwritesCertificateAtomically(t *testing.T) {
 
 	certPath := filepath.Join(outDir, "server.crt")
 	keyPath := filepath.Join(outDir, "server.key")
-	require.Equal(t, []string{"localhost"}, assertECDSAP384Certificate(t, certPath).DNSNames)
+	require.Equal(t, []string{"localhost"}, assertMLDSA87Certificate(t, certPath).DNSNames)
 	firstCert, err := os.ReadFile(certPath)
 
 	require.NoError(t, err,
@@ -102,8 +100,8 @@ func TestGenerateTLSCommandOverwritesCertificateAtomically(t *testing.T) {
 	require.NotEqual(t, string(secondCert), string(firstCert),
 		"expected certificate to be replaced on second generation")
 
-	require.Equal(t, []string{"localhost"}, assertECDSAP384Certificate(t, certPath).DNSNames)
-	assertECDSAP384PrivateKey(t, keyPath)
+	require.Equal(t, []string{"localhost"}, assertMLDSA87Certificate(t, certPath).DNSNames)
+	assertMLDSA87PrivateKey(t, keyPath)
 
 	tmpFiles, err := filepath.Glob(filepath.Join(outDir, "*.tmp-*"))
 
@@ -112,36 +110,6 @@ func TestGenerateTLSCommandOverwritesCertificateAtomically(t *testing.T) {
 
 	require.Empty(t, tmpFiles,
 		"expected atomic write temp files to be cleaned up, got %v", tmpFiles)
-}
-
-func assertECDSAP384PrivateKey(t *testing.T, path string) {
-	t.Helper()
-
-	pemBytes, err := os.ReadFile(path)
-
-	require.NoError(t, err,
-		"failed to read key %s: %v", path, err)
-
-	block, _ := pem.Decode(pemBytes)
-
-	require.NotNil(t, block,
-		"failed to decode key PEM %s", path)
-
-	require.Equal(t, "PRIVATE KEY", block.Type,
-		"expected PRIVATE KEY for %s, got %s", path, block.Type)
-
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-
-	require.NoError(t, err,
-		"failed to parse private key %s: %v", path, err)
-
-	key, ok := parsed.(*ecdsa.PrivateKey)
-
-	require.True(t, ok,
-		"expected ECDSA private key for %s", path)
-
-	require.Equal(t, elliptic.P384(), key.Curve,
-		"expected P-384 private key for %s", path)
 }
 
 func assertMLDSA87PrivateKey(t *testing.T, path string) {
@@ -199,35 +167,6 @@ func assertMLDSA87Certificate(t *testing.T, path string) *x509.Certificate {
 
 	require.Equal(t, mldsa.MLDSA87(), publicKey.Parameters(),
 		"expected ML-DSA-87 certificate for %s", path)
-
-	return cert
-}
-
-func assertECDSAP384Certificate(t *testing.T, path string) *x509.Certificate {
-	t.Helper()
-
-	pemBytes, err := os.ReadFile(path)
-
-	require.NoError(t, err,
-		"failed to read certificate %s: %v", path, err)
-
-	block, _ := pem.Decode(pemBytes)
-
-	require.NotNil(t, block,
-		"failed to decode certificate PEM %s", path)
-
-	cert, err := x509.ParseCertificate(block.Bytes)
-
-	require.NoError(t, err,
-		"failed to parse certificate %s: %v", path, err)
-
-	publicKey, ok := cert.PublicKey.(*ecdsa.PublicKey)
-
-	require.True(t, ok,
-		"expected ECDSA public key for %s", path)
-
-	require.Equal(t, elliptic.P384(), publicKey.Curve,
-		"expected P-384 certificate for %s", path)
 
 	return cert
 }

@@ -5,8 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
@@ -48,6 +46,7 @@ const (
 	generatedClientMTLSSubdir   = "clients"
 	generatedMTLSCACertFileName = "ca.crt"
 	generatedMTLSCAKeyFileName  = "ca.key"
+	generatedMTLSLegacyCAName   = "ca-legacy.crt"
 	generatedMTLSClientCertName = "agent.crt"
 	generatedMTLSClientKeyName  = "agent.key"
 	generatedMTLSPendingKeyName = "agent.key.pending"
@@ -112,12 +111,55 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 	if err := appendCAFile(ctx, caPool, m.CAFile); err != nil {
 		return nil, fmt.Errorf("failed to load agent mTLS CA file: %w", err)
 	}
+	if m.UsesGeneratedCA(ctx) {
+		if err := m.trustLegacyCA(ctx, caPool, filepath.Dir(m.CAFile)); err != nil {
+			return nil, err
+		}
+	}
 	// Agents enroll before owning a certificate, so even "required" mode verifies only given certificates.
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		ClientAuth: tls.VerifyClientCertIfGiven,
 		ClientCAs:  caPool,
 	}, nil
+}
+
+// trustLegacyCA keeps a replaced pre-ML-DSA CA trusted while an unexpired client certificate
+// it issued remains, so those agents can connect and re-enroll under the ML-DSA-87 CA.
+func (m *MTLS) trustLegacyCA(ctx context.Context, pool *x509.CertPool, assetsDir string) error {
+	legacyPEM, err := acfs.Root{Path: assetsDir}.ReadFile(ctx, "/"+generatedMTLSLegacyCAName)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read legacy agent mTLS CA: %w", err)
+	}
+	block, _ := pem.Decode(legacyPEM)
+	if block == nil {
+		return errors.New("legacy agent mTLS CA is not PEM encoded")
+	}
+	legacy, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return fmt.Errorf("failed to parse legacy agent mTLS CA: %w", err)
+	}
+	clientCerts, err := filepath.Glob(filepath.Join(assetsDir, generatedClientMTLSSubdir, "*", generatedMTLSClientCertName))
+	if err != nil {
+		return fmt.Errorf("failed to list agent mTLS client certificates: %w", err)
+	}
+	for _, certPath := range clientCerts {
+		envID := filepath.Base(filepath.Dir(certPath))
+		cert, certErr := m.ClientCertificate(ctx, envID)
+		if certErr == nil && time.Now().Before(cert.NotAfter) && cert.CheckSignatureFrom(legacy) == nil {
+			slog.WarnContext(ctx, "Trusting the legacy agent mTLS CA until remaining agents re-enroll with ML-DSA-87", "environmentId", envID)
+			pool.AddCert(legacy)
+			return nil
+		}
+	}
+	if removeErr := (acfs.Root{Path: assetsDir}).RemoveAll(ctx, "/"+generatedMTLSLegacyCAName); removeErr != nil {
+		return fmt.Errorf("failed to remove legacy agent mTLS CA: %w", removeErr)
+	}
+	slog.InfoContext(ctx, "Removed the legacy agent mTLS CA; all agents use ML-DSA-87 certificates")
+	return nil
 }
 
 func (m *MTLS) CAPath(ctx context.Context) (string, error) {
@@ -386,7 +428,12 @@ func (m *MTLS) enrollClient(ctx context.Context, agentToken string) error {
 		return nil
 	}
 
-	_, reason := loadClientCertificate(certPath, keyPath, time.Now(), agentMTLSRenewBefore)
+	cert, reason := loadClientCertificate(certPath, keyPath, time.Now(), agentMTLSRenewBefore)
+	// Pre-ML-DSA assets still connect, so a failed migration keeps them.
+	legacy := reason == "" && (!supportedGeneratedKey(cert.Leaf.PublicKey) || cert.Leaf.SignatureAlgorithm != x509.MLDSA87)
+	if legacy {
+		reason = "certificate is not issued with ML-DSA-87"
+	}
 	if reason != "" {
 		if fileExists(ctx, certPath) {
 			slog.WarnContext(ctx, "Existing agent mTLS assets need renewal; enrolling new assets", "reason", reason, "certPath", certPath)
@@ -394,7 +441,7 @@ func (m *MTLS) enrollClient(ctx context.Context, agentToken string) error {
 		if enrollErr := m.downloadClientAssets(ctx, agentToken, assetsDir, certPath, keyPath); enrollErr != nil {
 			_, currentReason := loadClientCertificate(certPath, keyPath, time.Now(), 0)
 			switch {
-			case currentReason == "" && errors.Is(enrollErr, errEnrollUnreachable):
+			case currentReason == "" && (legacy || errors.Is(enrollErr, errEnrollUnreachable)):
 				slog.WarnContext(ctx, "Agent mTLS renewal failed; keeping the current client certificate until it expires", "error", enrollErr, "certPath", certPath)
 			case m.Mode != MTLSModeRequired:
 				slog.WarnContext(ctx, "Agent mTLS enrollment failed; proceeding without client certificate", "error", enrollErr)
@@ -699,6 +746,9 @@ func ensureManagerCA(ctx context.Context, assetsDir string) (tls.Certificate, bo
 			return ca, false, nil
 		}
 		slog.WarnContext(ctx, "Agent mTLS CA uses an unsupported algorithm; regenerating it", "certPath", certPath)
+		if writeErr := atomic.WriteFile(filepath.Join(assetsDir, generatedMTLSLegacyCAName), certPEM, fs.FilePerm); writeErr != nil {
+			return tls.Certificate{}, false, writeErr
+		}
 	}
 
 	privateKey, err := certgen.GenerateMLDSA87PrivateKey()
@@ -761,13 +811,8 @@ func loadClientCertificate(certPath, keyPath string, now time.Time, renewBefore 
 }
 
 func supportedGeneratedKey(publicKey crypto.PublicKey) bool {
-	switch key := publicKey.(type) {
-	case *ecdsa.PublicKey:
-		return key.Curve == elliptic.P384()
-	case *mldsa.PublicKey:
-		return key.Parameters() == mldsa.MLDSA87()
-	}
-	return false
+	key, ok := publicKey.(*mldsa.PublicKey)
+	return ok && key.Parameters() == mldsa.MLDSA87()
 }
 
 func lockAgentMTLSPath(ctx context.Context, dir, lockName string) (func(), error) {

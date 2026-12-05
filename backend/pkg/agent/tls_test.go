@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
@@ -670,4 +672,56 @@ func TestGeneratedMLDSAAssets_HandshakeWithVerifiedClientCertificate(t *testing.
 		StreamWindowMiB: testStreamWindowMiB,
 	})
 	require.NoError(t, server.requireCertificateIdentity(&result.state, "env-hs"))
+}
+
+func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
+	assetsDir := t.TempDir()
+	cfg := MTLSConfig{Mode: MTLSModeRequired, AssetsDir: assetsDir, AppURL: "https://manager.example.com"}
+
+	legacyKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+	caTemplate, err := certgen.NewAgentMTLSCATemplate()
+	require.NoError(t, err)
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &legacyKey.PublicKey, legacyKey)
+	require.NoError(t, err)
+	legacyCA, err := x509.ParseCertificate(caDER)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(legacyKey)
+	require.NoError(t, err)
+	encryptedKey, err := libcrypto.Encrypt(string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, generatedMTLSCACertFileName), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), fs.FilePerm))
+	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, generatedMTLSCAKeyFileName), []byte(caKeyEncryptedPrefix+encryptedKey), 0o600))
+
+	clientTemplate, err := certgen.NewAgentMTLSClientTemplate("env-old", nil, nil)
+	require.NoError(t, err)
+	clientDER, err := x509.CreateCertificate(rand.Reader, clientTemplate, legacyCA, &legacyKey.PublicKey, legacyKey)
+	require.NoError(t, err)
+	clientCert, err := x509.ParseCertificate(clientDER)
+	require.NoError(t, err)
+	clientDir := filepath.Join(assetsDir, generatedClientMTLSSubdir, "env-old")
+	require.NoError(t, os.MkdirAll(clientDir, fs.DirPerm))
+	require.NoError(t, os.WriteFile(filepath.Join(clientDir, generatedMTLSClientCertName), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: clientDER}), fs.FilePerm))
+	verifies := func(serverTLS *tls.Config) error {
+		_, verifyErr := clientCert.Verify(x509.VerifyOptions{Roots: serverTLS.ClientCAs, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+		return verifyErr
+	}
+
+	manager := NewMTLS(cfg)
+	serverTLS, err := manager.Server(t.Context())
+	require.NoError(t, err)
+	ca, generated, err := ensureManagerCA(t.Context(), assetsDir)
+	require.NoError(t, err)
+	require.False(t, generated)
+	require.True(t, supportedGeneratedKey(ca.Leaf.PublicKey), "the P-384 CA must be replaced with ML-DSA-87")
+	require.NoError(t, verifies(serverTLS), "the not yet migrated agent must still connect")
+
+	_, csr := newTestClientKey(t)
+	assets, err := manager.IssueClient(t.Context(), IssueClientOptions{EnvironmentID: "env-old", CSR: csr})
+	require.NoError(t, err)
+	require.True(t, assets.CertIssued)
+	serverTLS, err = NewMTLS(cfg).Server(t.Context())
+	require.NoError(t, err)
+	require.Error(t, verifies(serverTLS), "legacy trust must end once every agent re-enrolled")
+	require.NoFileExists(t, filepath.Join(assetsDir, generatedMTLSLegacyCAName))
 }
