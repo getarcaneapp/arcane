@@ -3,7 +3,6 @@ package backup
 import (
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -19,11 +18,11 @@ func writeSwapFiles(t *testing.T, data string, files map[string]string) {
 	}
 }
 
-func swapInode(t *testing.T, filePath string) uint64 {
+func swapFileInfo(t *testing.T, filePath string) os.FileInfo {
 	t.Helper()
 	info, err := os.Lstat(filePath)
 	require.NoError(t, err)
-	return info.Sys().(*syscall.Stat_t).Ino
+	return info
 }
 
 func TestSwapReplacesArcaneDataAndLeavesPreservedPaths(t *testing.T) {
@@ -53,9 +52,9 @@ func TestSwapReplacesArcaneDataAndLeavesPreservedPaths(t *testing.T) {
 	require.NoError(t, os.Symlink("arcane.db", filepath.Join(data, staging, "link")))
 	require.NoError(t, os.Mkdir(filepath.Join(data, staging, "new-dir"), 0o700))
 	require.NoError(t, os.Chmod(filepath.Join(data, staging, "new-dir"), 0o750))
-	preservedInodes := map[string]uint64{}
+	preserved := map[string]os.FileInfo{}
 	for _, name := range []string{"projects", "projects/demo/compose.yaml", "projects-link", "stacks", "stacks/apps"} {
-		preservedInodes[name] = swapInode(t, filepath.Join(data, name))
+		preserved[name] = swapFileInfo(t, filepath.Join(data, name))
 	}
 
 	plan, err := PlanSwap(t.Context(), types.RecoveryRestoreSwap{Directory: data, ID: "snap", Preserve: []string{"projects", "projects-link", "projects-link/demo", "stacks/apps"}})
@@ -76,8 +75,8 @@ func TestSwapReplacesArcaneDataAndLeavesPreservedPaths(t *testing.T) {
 	require.Equal(t, "restored", read("file-to-dir/inner.txt"))
 	require.Equal(t, "services: {}", read("projects/demo/compose.yaml"))
 	require.Equal(t, "services: {}", read("stacks/apps/web/compose.yaml"))
-	for name, inode := range preservedInodes {
-		require.Equal(t, inode, swapInode(t, filepath.Join(data, name)), name)
+	for name, before := range preserved {
+		require.True(t, os.SameFile(before, swapFileInfo(t, filepath.Join(data, name))), name)
 	}
 	for _, removed := range []string{"arcane.db-wal", "arcane.db-shm", "gone.txt", "stacks/notes.txt", "projects/junk.txt", staging, SwapTrashPrefix + "snap"} {
 		_, statErr := os.Lstat(filepath.Join(data, removed))
@@ -123,7 +122,7 @@ func TestSwapUndoesFailedApply(t *testing.T) {
 		staging + "/stacks/readme.txt": "restored",
 		staging + "/zzz.txt":           "vanishes before the swap",
 	})
-	liveDatabase := swapInode(t, filepath.Join(data, "arcane.db"))
+	liveDatabase := swapFileInfo(t, filepath.Join(data, "arcane.db"))
 
 	plan, err := PlanSwap(t.Context(), types.RecoveryRestoreSwap{Directory: data, ID: "snap", Preserve: []string{"stacks/apps"}})
 	require.NoError(t, err)
@@ -133,7 +132,7 @@ func TestSwapUndoesFailedApply(t *testing.T) {
 	require.ErrorIs(t, err, ErrSwapNotApplied)
 	require.NotContains(t, err.Error(), "undo the partial swap")
 
-	require.Equal(t, liveDatabase, swapInode(t, filepath.Join(data, "arcane.db")))
+	require.True(t, os.SameFile(liveDatabase, swapFileInfo(t, filepath.Join(data, "arcane.db"))))
 	content, err := os.ReadFile(filepath.Join(data, "gone.txt"))
 	require.NoError(t, err)
 	require.Equal(t, "not in the backup", string(content))

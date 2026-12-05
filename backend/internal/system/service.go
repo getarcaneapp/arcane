@@ -480,6 +480,24 @@ func resolveUpgraderRuntimeOptions(
 	isRunningInDocker func() bool,
 	selectReachableNetwork func(context.Context, *mobyContainer.InspectResponse, string) string,
 ) ([]string, []mobyMount.Mount, mobyContainer.NetworkMode, error) {
+	// Resolve the host pipe source from the container's mounts in case it was mounted under another name.
+	if parsed, parseErr := mobyClient.ParseHostURL(strings.TrimSpace(dockerHost)); parseErr == nil && strings.EqualFold(parsed.Scheme, "npipe") {
+		pipePath := strings.ReplaceAll(strings.TrimSpace(parsed.Host), "/", `\`)
+		source := pipePath
+		for _, m := range kit.FromPtr(currentContainer).Mounts {
+			if m.Type == mobyMount.TypeNamedPipe &&
+				strings.EqualFold(strings.ReplaceAll(m.Destination, "/", `\`), pipePath) &&
+				strings.TrimSpace(m.Source) != "" {
+				source = m.Source
+				break
+			}
+		}
+		return vuln.BuildDockerHostEnv(dockerHost), []mobyMount.Mount{{
+			Type:   mobyMount.TypeNamedPipe,
+			Source: source,
+			Target: pipePath,
+		}}, "", nil
+	}
 	scheme, socketPath, err := vuln.ParseDockerHost(dockerHost)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("resolve docker host %q: %w", dockerHost, err)

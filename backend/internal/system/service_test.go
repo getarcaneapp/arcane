@@ -112,6 +112,67 @@ func TestResolveSystemUpgraderRuntimeOptions_DefaultDockerHost(t *testing.T) {
 	}, mounts)
 }
 
+func TestResolveSystemUpgraderRuntimeOptions_NamedPipeDockerHost(t *testing.T) {
+	containerEnv, mounts, networkMode, err := resolveUpgraderRuntimeOptions(
+		t.Context(),
+		"npipe:////./pipe/docker_engine",
+		nil,
+		nil,
+		func() bool { return true },
+		nil,
+	)
+	require.NoError(t, err)
+	require.Equal(t, []string{"DOCKER_HOST=npipe:////./pipe/docker_engine"}, containerEnv)
+	require.Equal(t, mobyContainer.NetworkMode(""), networkMode)
+	require.Equal(t, []mobyMount.Mount{
+		{
+			Type:   mobyMount.TypeNamedPipe,
+			Source: `\\.\pipe\docker_engine`,
+			Target: `\\.\pipe\docker_engine`,
+		},
+	}, mounts)
+}
+
+func TestResolveSystemUpgraderRuntimeOptions_NamedPipeRenamed(t *testing.T) {
+	current := &mobyContainer.InspectResponse{
+		Mounts: []mobyContainer.MountPoint{{
+			Type:        mobyMount.TypeNamedPipe,
+			Source:      `\\.\pipe\docker_engine`,
+			Destination: `\\.\pipe\arcane_engine`,
+		}},
+	}
+	containerEnv, mounts, networkMode, err := resolveUpgraderRuntimeOptions(
+		t.Context(),
+		"npipe:////./pipe/arcane_engine",
+		current,
+		nil,
+		func() bool { return true },
+		nil,
+	)
+	require.NoError(t, err)
+	require.Equal(t, []string{"DOCKER_HOST=npipe:////./pipe/arcane_engine"}, containerEnv)
+	require.Equal(t, mobyContainer.NetworkMode(""), networkMode)
+	require.Equal(t, []mobyMount.Mount{
+		{
+			Type:   mobyMount.TypeNamedPipe,
+			Source: `\\.\pipe\docker_engine`,
+			Target: `\\.\pipe\arcane_engine`,
+		},
+	}, mounts)
+}
+
+func TestResolveSystemUpgraderRuntimeOptions_NamedPipeMissingPath(t *testing.T) {
+	_, _, _, err := resolveUpgraderRuntimeOptions(
+		t.Context(),
+		"npipe://",
+		nil,
+		nil,
+		func() bool { return true },
+		nil,
+	)
+	require.Error(t, err)
+}
+
 func TestResolveSystemUpgraderRuntimeOptions_UnixDockerHostResolutionError(t *testing.T) {
 	_, _, _, err := resolveUpgraderRuntimeOptions(
 		t.Context(),

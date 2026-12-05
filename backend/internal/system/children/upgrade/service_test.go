@@ -15,6 +15,7 @@ import (
 
 	"github.com/libtnb/sqlite"
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -876,4 +877,45 @@ func TestAggregateUpgradeChecksKeepsEnvironmentBreakdown(t *testing.T) {
 		{Environment: types.EnvironmentRef{ID: "b", Name: "Env b"}, Data: bodies["b"]},
 	}, body.Environments)
 	require.Equal(t, []types.EnvironmentFailure{{Environment: types.EnvironmentRef{ID: "c", Name: "c"}, Message: "environment offline"}}, body.FailedEnvironments)
+}
+
+func TestUpgradeDataMountsWindowsContainer(t *testing.T) {
+	t.Run("named volume", func(t *testing.T) {
+		current := mobyContainer.InspectResponse{
+			Platform: "windows",
+			Mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeNamedPipe, Source: `\\.\pipe\docker_engine`, Destination: `\\.\pipe\docker_engine`},
+				{Type: mobyMount.TypeVolume, Name: "arcane-agent-data", Destination: `c:\app\data`, RW: true},
+			},
+		}
+		binds, mounts := upgradeDataMounts(current)
+		require.Equal(t, []string{`arcane-agent-data:C:\app\data`}, binds)
+		require.Empty(t, mounts)
+	})
+
+	t.Run("read-only forward-slash destination", func(t *testing.T) {
+		current := mobyContainer.InspectResponse{
+			Platform: "windows",
+			Mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeVolume, Name: "arcane-agent-data", Destination: "C:/app/data/", RW: false},
+			},
+		}
+		binds, mounts := upgradeDataMounts(current)
+		require.Equal(t, []string{`arcane-agent-data:C:\app\data:ro`}, binds)
+		require.Empty(t, mounts)
+	})
+}
+
+func TestUpgradeDataMountsLinuxContainer(t *testing.T) {
+	current := mobyContainer.InspectResponse{
+		Platform: "linux",
+		Mounts:   []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true}},
+	}
+	binds, mounts := upgradeDataMounts(current)
+	require.Empty(t, binds)
+	require.Equal(t, []mobyMount.Mount{{
+		Type:   mobyMount.TypeVolume,
+		Source: "arcane-data",
+		Target: "/app/data",
+	}}, mounts)
 }

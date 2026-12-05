@@ -173,6 +173,9 @@ const (
 	upgradeJobWorkflowName                       = "update-all"
 	upgradeJobManagerWatchTimeout                = 15 * time.Minute
 	upgradeJobManagerNoRestartGrace              = 15 * time.Second
+
+	windowsAgentBinaryPath = `C:\app\arcane-agent.exe`
+	windowsAgentDataDir    = `C:\app\data`
 )
 
 var (
@@ -367,7 +370,6 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 
 	containerName := strings.TrimPrefix(current.Name, "/")
 	config := kit.FromPtr(current.Config)
-	binaryPath := kit.Ternary(labels.IsArcaneAgentContainer(config.Labels), "/app/arcane-agent", "/app/arcane")
 
 	info := kit.FromPtr(s.versionService.GetAppVersionInfo(ctx))
 	targetImage := strings.TrimSpace(target.NewImageRef)
@@ -405,12 +407,21 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 		dockerClient:  dockerClient,
 		current:       current,
 		containerName: containerName,
-		binaryPath:    binaryPath,
-		targetImage:   targetImage,
-		pullImage:     pullImage,
-		fromVersion:   info.CurrentVersion,
-		toVersion:     toVersion,
-		saveCompose:   saveCompose,
+		binaryPath: func() string {
+			switch {
+			case strings.EqualFold(current.Platform, "windows"):
+				return windowsAgentBinaryPath
+			case labels.IsArcaneAgentContainer(config.Labels):
+				return "/app/arcane-agent"
+			default:
+				return "/app/arcane"
+			}
+		}(),
+		targetImage: targetImage,
+		pullImage:   pullImage,
+		fromVersion: info.CurrentVersion,
+		toVersion:   toVersion,
+		saveCompose: saveCompose,
 	}, nil
 }
 
@@ -455,11 +466,11 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	}
 
 	// Mount /app/data from the current container so upgrade logs persist.
-	appDataMount := docker.MountForDestination(prepared.current.Mounts, selfcontainer.UpgradeLogDirectory, selfcontainer.UpgradeLogDirectory)
-	if appDataMount == nil {
+	dataBinds, dataMounts := upgradeDataMounts(prepared.current)
+	if len(dataBinds)+len(dataMounts) == 0 {
 		slog.WarnContext(ctx, "Could not detect /app/data mount; upgrader logs may not persist")
 	} else {
-		slog.DebugContext(ctx, "Mounting /app/data into upgrader container", "type", appDataMount.Type, "source", appDataMount.Source)
+		slog.DebugContext(ctx, "Mounting /app/data into upgrader container", "binds", dataBinds, "mounts", dataMounts)
 	}
 
 	dockerHost, err := s.dockerService.DockerHost()
@@ -490,11 +501,6 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 		upgradeCmd = append(upgradeCmd, "--pull-image", prepared.pullImage)
 	}
 
-	mounts := append([]mobyMount.Mount{}, runtimeMounts...)
-	if appDataMount != nil {
-		mounts = append(mounts, *appDataMount)
-	}
-
 	if s.keepUpgrader {
 		slog.InfoContext(ctx, "Keeping upgrader container after exit (ARCANE_UPGRADE_KEEP_CONTAINER=true)")
 	}
@@ -512,8 +518,8 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 			Config: &mobyContainer.Config{
 				Image: prepared.pullImage,
 				Cmd:   upgradeCmd,
-				// Root for the Docker socket: the short-lived upgrader never goes through the runtime-identity drop.
-				User: "0:0",
+				// Root for the Docker socket; Windows images already run as ContainerAdministrator.
+				User: kit.Ternary(strings.EqualFold(prepared.current.Platform, "windows"), "", "0:0"),
 				Env:  containerEnv,
 				Labels: map[string]string{
 					selfcontainer.LabelArcaneUpgrader: "true",
@@ -522,10 +528,13 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 			},
 			HostConfig: &mobyContainer.HostConfig{
 				AutoRemove:  !s.keepUpgrader,
-				Mounts:      mounts,
+				Binds:       dataBinds,
+				Mounts:      slices.Concat(runtimeMounts, dataMounts),
 				NetworkMode: networkMode,
 				SecurityOpt: securityOpt,
 				Privileged:  kit.FromPtr(prepared.current.HostConfig).Privileged,
+				// Windows only mounts the engine named pipe under process isolation.
+				Isolation: kit.FromPtr(prepared.current.HostConfig).Isolation,
 			},
 			NetworkingConfig: selfcontainer.UpgraderNetworking(networkMode),
 			Name:             upgraderName,
@@ -1733,4 +1742,26 @@ func (s *Service) PruneUpgradeLogs(ctx context.Context, dataDir string, now time
 		removed++
 	}
 	return removed, errors.Join(failures...)
+}
+
+// Windows needs a -v bind so Docker matches image VOLUME paths case-insensitively.
+func upgradeDataMounts(current mobyContainer.InspectResponse) ([]string, []mobyMount.Mount) {
+	if !strings.EqualFold(current.Platform, "windows") {
+		dataMount := docker.MountForDestination(current.Mounts, selfcontainer.UpgradeLogDirectory, selfcontainer.UpgradeLogDirectory)
+		if dataMount == nil {
+			return nil, nil
+		}
+		return nil, []mobyMount.Mount{*dataMount}
+	}
+	for _, m := range current.Mounts {
+		if !strings.EqualFold(strings.TrimRight(strings.ReplaceAll(m.Destination, "/", `\`), `\`), windowsAgentDataDir) {
+			continue
+		}
+		dataMount := docker.MountForDestination([]mobyContainer.MountPoint{m}, m.Destination, windowsAgentDataDir)
+		if dataMount == nil {
+			continue
+		}
+		return []string{dataMount.Source + ":" + dataMount.Target + kit.Ternary(dataMount.ReadOnly, ":ro", "")}, nil
+	}
+	return nil, nil
 }

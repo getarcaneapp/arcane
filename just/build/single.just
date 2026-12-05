@@ -12,3 +12,6 @@ frontend:
 
 backend:
     cd backend && go build ./...
+
+windows:
+    cd backend && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags exclude_frontend ./...

@@ -28,6 +28,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 )
 
 var (
@@ -455,7 +456,12 @@ func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldC
 	if hostConfig == nil {
 		hostConfig = &mobyContainer.HostConfig{}
 	}
-	hostConfig.Binds, hostConfig.Mounts, err = docker.PreserveVolumeMounts(ctx, hostConfig.Binds, hostConfig.Mounts, oldContainer.Mounts)
+	hostConfig.Binds, hostConfig.Mounts, err = volumes.PreserveMounts(ctx, volumes.PreserveMountsOptions{
+		Platform:    oldContainer.Platform,
+		Binds:       hostConfig.Binds,
+		Mounts:      hostConfig.Mounts,
+		MountPoints: oldContainer.Mounts,
+	})
 	if err != nil {
 		return fmt.Errorf("preserve volumes of container %s: %w", originalName, err)
 	}
