@@ -103,7 +103,7 @@ func canonicalImageRef(imageRef string) string {
 }
 
 func PullableImageRefs(project *composeTypes.Project) []string {
-	return pullableImageRefs(project, func(string, string) bool { return true })
+	return pullableImageRefs(project, false, func(string, string) bool { return true })
 }
 
 // RedeployPullImageRefs returns the image references a redeploy refreshes before
@@ -117,11 +117,20 @@ func RedeployPullImageRefs(project *composeTypes.Project, requestPullPolicy, def
 		return cmp.Or(NormalizePullPolicy(pullPolicy), requestPullPolicy, defaultPullPolicy)
 	}
 	// The deploy pulls these anyway, so refreshing them here would pull twice.
-	deployPulled := pullableImageRefs(project, func(pullPolicy, _ string) bool {
+	// prepareDeployJobImages skips jobs with Build != nil, so exclude them here too.
+	deployPulled := make(map[string]struct{})
+	for _, ref := range pullableImageRefs(project, true, func(pullPolicy, _ string) bool {
 		return resolve(pullPolicy) == composeTypes.PullPolicyAlways
-	})
-	return pullableImageRefs(project, func(pullPolicy, imageRef string) bool {
-		if resolve(pullPolicy) != composeTypes.PullPolicyMissing || slices.Contains(deployPulled, imageRef) {
+	}) {
+		if key := canonicalImageRef(ref); key != "" {
+			deployPulled[key] = struct{}{}
+		}
+	}
+	return pullableImageRefs(project, false, func(pullPolicy, imageRef string) bool {
+		if resolve(pullPolicy) != composeTypes.PullPolicyMissing {
+			return false
+		}
+		if _, pulledOnDeploy := deployPulled[canonicalImageRef(imageRef)]; pulledOnDeploy {
 			return false
 		}
 		return (NormalizePullPolicy(pullPolicy) == "" && requestPullPolicy == "") || hasLatestTag(imageRef)
@@ -140,7 +149,7 @@ func hasLatestTag(imageRef string) bool {
 	return ok && tagged.Tag() == "latest"
 }
 
-func pullableImageRefs(project *composeTypes.Project, include func(pullPolicy, imageRef string) bool) []string {
+func pullableImageRefs(project *composeTypes.Project, skipBuildJobs bool, include func(pullPolicy, imageRef string) bool) []string {
 	if project == nil {
 		return nil
 	}
@@ -166,6 +175,9 @@ func pullableImageRefs(project *composeTypes.Project, include func(pullPolicy, i
 			}
 		}
 		for _, job := range project.Jobs {
+			if skipBuildJobs && job.Build != nil {
+				continue
+			}
 			pullPolicy = job.PullPolicy
 			if job.Build == nil {
 				yield(job.Image)
