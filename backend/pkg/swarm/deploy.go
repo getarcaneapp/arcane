@@ -286,8 +286,22 @@ func preserveExistingResolvedImage(spec *mobySwarm.ServiceSpec, existing mobySwa
 	if spec.TaskTemplate.ContainerSpec == nil || existing.Spec.TaskTemplate.ContainerSpec == nil {
 		return
 	}
-	if stripImageDigest(spec.TaskTemplate.ContainerSpec.Image) == stripImageDigest(existing.Spec.TaskTemplate.ContainerSpec.Image) {
-		spec.TaskTemplate.ContainerSpec.Image = existing.Spec.TaskTemplate.ContainerSpec.Image
+	if stripImageDigest(spec.TaskTemplate.ContainerSpec.Image) != stripImageDigest(existing.Spec.TaskTemplate.ContainerSpec.Image) {
+		return
+	}
+	spec.TaskTemplate.ContainerSpec.Image = existing.Spec.TaskTemplate.ContainerSpec.Image
+
+	// The registry query that pinned the image also set its platforms: keep them with it.
+	existingPlacement := existing.Spec.TaskTemplate.Placement
+	if existingPlacement == nil || len(existingPlacement.Platforms) == 0 {
+		return
+	}
+	placement := kit.FromPtr(spec.TaskTemplate.Placement)
+	spec.TaskTemplate.Placement = &mobySwarm.Placement{ //exhaustruct:enforce
+		Constraints: placement.Constraints,
+		Preferences: placement.Preferences,
+		MaxReplicas: placement.MaxReplicas,
+		Platforms:   existingPlacement.Platforms,
 	}
 }
 
