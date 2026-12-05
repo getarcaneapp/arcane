@@ -355,10 +355,19 @@ func (s *Service) syncTarget(
 	var err error
 	switch {
 	case sync.TargetType == "swarm_stack":
+		// A single-file sync saves only the compose, override and .env: files listed in COMPOSE_FILE would be lost.
+		if !sync.SyncDirectory && projects.ComposeEnvRequiresDirectorySync(sync.ComposePath, source.overrideFileName, source.envContent) {
+			return nil, nil, false, s.failSync(ctx, result, sync, actor, "COMPOSE_FILE or COMPOSE_ENV_FILES references additional files",
+				errors.New("the synced .env references additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
+		}
 		swarmFiles := make([]types.SwarmSyncFile, len(syncFiles))
 		for i, file := range syncFiles {
 			swarmFiles[i] = types.SwarmSyncFile{RelativePath: file.RelativePath, Content: file.Content}
 			syncedFiles = append(syncedFiles, file.RelativePath)
+		}
+		// The stack saves its override as compose.override.yaml: also save it under its own name, which COMPOSE_FILE may list.
+		if !sync.SyncDirectory && source.overrideFileName != "" && source.overrideFileName != projects.DefaultComposeOverrideFileName {
+			swarmFiles = append(swarmFiles, types.SwarmSyncFile{RelativePath: source.overrideFileName, Content: []byte(kit.FromPtr(source.overrideContent))})
 		}
 		composeDir := path.Dir(path.Join("/", filepath.ToSlash(sync.ComposePath)))
 		if !sync.SyncDirectory && sync.EnvContent != nil {
