@@ -88,7 +88,7 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 		return nil, nil
 	}
 	var legacy *x509.Certificate
-	// A configured path to the generated CA is migrated here too, before the pool is built.
+	// A configured path to the Arcane-managed CA is migrated here too, before the pool is built.
 	if m.UsesGeneratedCA(ctx) {
 		assetsDir, err := m.assetsDir(ctx, managerMTLSDirName)
 		if err != nil {
@@ -116,16 +116,11 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 	if err := appendCAFile(ctx, caPool, m.CAFile); err != nil {
 		return nil, fmt.Errorf("failed to load agent mTLS CA file: %w", err)
 	}
-	// Agents enroll before owning a certificate, so even "required" mode verifies only given certificates.
-	serverTLS := &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		ClientAuth: tls.VerifyClientCertIfGiven,
-		ClientCAs:  caPool,
-	}
+	var verifyConnection func(tls.ConnectionState) error
 	if legacy != nil {
 		caPool.AddCert(legacy)
 		// The pool is fixed while the server runs, so legacy trust is ended here once agents have migrated.
-		serverTLS.VerifyConnection = func(state tls.ConnectionState) error {
+		verifyConnection = func(state tls.ConnectionState) error {
 			legacyOnly := len(state.VerifiedChains) > 0 && !slices.ContainsFunc(state.VerifiedChains, func(chain []*x509.Certificate) bool {
 				return !chain[len(chain)-1].Equal(legacy)
 			})
@@ -135,7 +130,13 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 			return nil
 		}
 	}
-	return serverTLS, nil
+	// Agents enroll before owning a certificate, so even "required" mode verifies only given certificates.
+	return &tls.Config{
+		MinVersion:       tls.VersionTLS12,
+		ClientAuth:       tls.VerifyClientCertIfGiven,
+		ClientCAs:        caPool,
+		VerifyConnection: verifyConnection,
+	}, nil
 }
 
 // refreshLegacyCA keeps a replaced pre-ML-DSA CA trusted while an unexpired client certificate
@@ -671,7 +672,12 @@ func (m *MTLS) UsesGeneratedCA(ctx context.Context) bool {
 	}
 	assetsDir, err := m.assetsDir(ctx, managerMTLSDirName)
 	caFile, absErr := filepath.Abs(m.CAFile)
-	return err == nil && absErr == nil && caFile == filepath.Join(assetsDir, generatedMTLSCACertFileName)
+	if err != nil || absErr != nil || caFile != filepath.Join(assetsDir, generatedMTLSCACertFileName) {
+		return false
+	}
+	// An operator-supplied bundle placed at the generated path has a plain key and is left alone.
+	rawKey, keyErr := acfs.Root{Path: assetsDir}.ReadFile(ctx, "/"+generatedMTLSCAKeyFileName)
+	return keyErr == nil && strings.HasPrefix(strings.TrimSpace(string(rawKey)), caKeyEncryptedPrefix)
 }
 
 func (m *MTLS) assetsDir(ctx context.Context, name string) (string, error) {

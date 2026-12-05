@@ -736,3 +736,36 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	require.Error(t, verifies(serverTLS), "legacy trust must end once every agent re-enrolled")
 	require.NoFileExists(t, filepath.Join(assetsDir, generatedMTLSLegacyCAName))
 }
+
+func TestMTLSServer_KeepsSuppliedCAAtGeneratedPath(t *testing.T) {
+	assetsDir := t.TempDir()
+	caKey, err := certgen.GenerateMLDSA87PrivateKey()
+	require.NoError(t, err)
+	caTemplate, err := certgen.NewAgentMTLSCATemplate()
+	require.NoError(t, err)
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, caKey.PublicKey(), caKey)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(caKey)
+	require.NoError(t, err)
+	certPath := filepath.Join(assetsDir, generatedMTLSCACertFileName)
+	keyPath := filepath.Join(assetsDir, generatedMTLSCAKeyFileName)
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	require.NoError(t, os.WriteFile(certPath, certPEM, fs.FilePerm))
+	require.NoError(t, os.WriteFile(keyPath, keyPEM, 0o600))
+
+	manager := NewMTLS(MTLSConfig{Mode: MTLSModeRequired, AssetsDir: assetsDir, CAFile: certPath, AppURL: "https://manager.example.com"})
+	_, err = manager.Server(t.Context())
+	require.NoError(t, err)
+	_, csr := newTestClientKey(t)
+	assets, err := manager.IssueClient(t.Context(), IssueClientOptions{EnvironmentID: "env-custom", CSR: csr})
+	require.NoError(t, err)
+	require.Nil(t, assets, "Arcane must not issue from a supplied CA")
+
+	gotCert, err := os.ReadFile(certPath)
+	require.NoError(t, err)
+	gotKey, err := os.ReadFile(keyPath)
+	require.NoError(t, err)
+	require.Equal(t, certPEM, gotCert)
+	require.Equal(t, keyPEM, gotKey)
+}
