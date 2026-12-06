@@ -54,7 +54,7 @@
 	import HardenedImagePanel from './components/hardened-image-panel.svelte';
 	import ImageAttestationsPanel from './components/image-attestations-panel.svelte';
 	import ImageHistoryPanel from './components/image-history-panel.svelte';
-	import ImageStackUsagePanel from './components/image-stack-usage-panel.svelte';
+	import ImageUsagePanel from './components/image-usage-panel.svelte';
 
 	let { data } = $props();
 
@@ -445,7 +445,7 @@
 						</div>
 
 						{#if hasPermission('containers:list', currentEnvId)}
-							<ImageStackUsagePanel imageId={image.id} environmentId={currentEnvId} />
+							<ImageUsagePanel imageId={image.id} environmentId={currentEnvId} />
 						{/if}
 
 						{#if hasEnv}

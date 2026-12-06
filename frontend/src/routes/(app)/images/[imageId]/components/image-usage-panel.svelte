@@ -29,7 +29,7 @@
 
 	const containersQuery = createQuery(() => containerInventoryQuery(environmentId));
 
-	const stacks = $derived.by(() => {
+	const usageGroups = $derived.by(() => {
 		const groups = new Map<string, { name: string; kind: 'compose' | 'swarm'; containers: ContainerSummary[] }>();
 		for (const container of containersQuery.data?.data ?? []) {
 			if (container.imageId !== imageId) continue;
@@ -60,7 +60,7 @@
 		enabled:
 			canListProjects &&
 			(canResolveProjects || hasProjectContainerReadGrant) &&
-			stacks.some(([, stack]) => stack.kind === 'compose')
+			usageGroups.some(([, group]) => group.kind === 'compose')
 	}));
 	const readableContainerProjects = $derived.by(() => {
 		const names = new Set<string>();
@@ -104,7 +104,7 @@
 	const swarmEnvironment = $derived({ id: environmentId, name: environmentName(environmentId) });
 	const swarmQuery = createQuery(() => ({
 		...swarmStatusQuery([swarmEnvironment]),
-		enabled: canResolveSwarm && stacks.some(([, stack]) => stack.kind === 'swarm')
+		enabled: canResolveSwarm && usageGroups.some(([, group]) => group.kind === 'swarm')
 	}));
 	const localSwarmManager = $derived(
 		swarmQuery.isEnabled &&
@@ -113,9 +113,9 @@
 	);
 	const swarmTaskIds = $derived(
 		new Set(
-			stacks
-				.filter(([, stack]) => stack.kind === 'swarm')
-				.flatMap(([, stack]) => stack.containers.map((container) => container.labels?.[SWARM_TASK_LABEL]))
+			usageGroups
+				.filter(([, group]) => group.kind === 'swarm')
+				.flatMap(([, group]) => group.containers.map((container) => container.labels?.[SWARM_TASK_LABEL]))
 				.filter((id): id is string => !!id)
 		)
 	);
@@ -178,24 +178,24 @@
 		);
 	}
 
-	function composeProjectId(stack: (typeof stacks)[number][1]): string | null | undefined {
+	function composeProjectId(group: (typeof usageGroups)[number][1]): string | null | undefined {
 		if (!canResolveProjects) return;
-		const runtimeProjectIds = new Set(stack.containers.flatMap(({ id }) => [...(projectIdsByContainer.get(id) ?? [])]));
+		const runtimeProjectIds = new Set(group.containers.flatMap(({ id }) => [...(projectIdsByContainer.get(id) ?? [])]));
 		if (runtimeProjectIds.size > 1) return null;
-		return runtimeProjectIds.values().next().value ?? projectIdsByName.get(stack.name);
+		return runtimeProjectIds.values().next().value ?? projectIdsByName.get(group.name);
 	}
 
-	function stackHref(stack: (typeof stacks)[number][1], projectId: string | null | undefined) {
-		if (stack.kind === 'swarm') {
-			if (!stackEnvironment || !swarmStackNames.has(stack.name)) return;
+	function groupHref(group: (typeof usageGroups)[number][1], projectId: string | null | undefined) {
+		if (group.kind === 'swarm') {
+			if (!stackEnvironment || !swarmStackNames.has(group.name)) return;
 			const matchingTaskIds = matchingTaskIdsByManager.get(stackEnvironment.id);
 			if (
 				!localSwarmManager &&
-				!stack.containers.some((container) => matchingTaskIds?.has(container.labels?.[SWARM_TASK_LABEL] ?? ''))
+				!group.containers.some((container) => matchingTaskIds?.has(container.labels?.[SWARM_TASK_LABEL] ?? ''))
 			)
 				return;
 			return resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(stackEnvironment.id)}`, {
-				name: encodeURIComponent(stack.name)
+				name: encodeURIComponent(group.name)
 			});
 		}
 		if (!projectId || !userHasPermission(userStore.current, 'projects:read', environmentId, { type: 'project', id: projectId }))
@@ -213,28 +213,28 @@
 			</p>
 		{:else if containersQuery.isError}
 			<p class="text-sm text-destructive">{extractApiErrorMessage(containersQuery.error)}</p>
-		{:else if stacks.length === 0}
+		{:else if usageGroups.length === 0}
 			<p class="text-sm text-muted-foreground">{m.no_projects_or_swarm_stacks_use_this_image()}</p>
 		{:else}
 			<div class="space-y-4">
-				{#each stacks as [key, stack] (key)}
-					{@const kindLabel = stack.kind === 'compose' ? m.compose() : m.swarm()}
-					{@const projectId = stack.kind === 'compose' ? composeProjectId(stack) : undefined}
-					{@const href = stackHref(stack, projectId)}
-					<div role="group" aria-label={`${stack.name} (${kindLabel})`} class="rounded-lg border">
+				{#each usageGroups as [key, group] (key)}
+					{@const kindLabel = group.kind === 'compose' ? m.compose() : m.swarm()}
+					{@const projectId = group.kind === 'compose' ? composeProjectId(group) : undefined}
+					{@const href = groupHref(group, projectId)}
+					<div role="group" aria-label={`${group.name} (${kindLabel})`} class="rounded-lg border">
 						<div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/40 px-6 py-3">
 							<h4 class="min-w-0 font-semibold break-all">
 								{#if href}
 									<a {href} class="inline-flex items-center gap-1.5 text-primary-text hover:underline">
-										{stack.name}
+										{group.name}
 										<ArrowRightIcon class="size-4 shrink-0" aria-hidden="true" />
 									</a>
 								{:else}
-									{stack.name}
+									{group.name}
 								{/if}
 							</h4>
 							<Badge variant="secondary" size="sm">{kindLabel}</Badge>
-							{#if stack.kind === 'compose' && canResolveProjects && projectsQuery.isSuccess && projectId === undefined}
+							{#if group.kind === 'compose' && canResolveProjects && projectsQuery.isSuccess && projectId === undefined}
 								<span class="text-xs text-muted-foreground">{m.not_registered_in_arcane()}</span>
 							{/if}
 						</div>
@@ -246,7 +246,7 @@
 								</Table.Row>
 							</Table.Header>
 							<Table.Body>
-								{#each stack.containers as container (container.id)}
+								{#each group.containers as container (container.id)}
 									<Table.Row>
 										<Table.Cell class="break-all whitespace-normal">
 											{@const name = getContainerDisplayName(container)}
