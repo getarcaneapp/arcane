@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compose-spec/compose-go/v2/consts"
 	interp "github.com/compose-spec/compose-go/v2/interpolation"
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/template"
@@ -206,13 +207,16 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	envMap := allowedProcessEnv()
 	injectionVars := make(EnvMap)
 	mergeGlobalEnv(ctx, opts.ProjectsDirectory, envMap, injectionVars)
-	if strings.TrimSpace(opts.EnvContent) != "" {
+	if parseComposeBool(envMap, consts.ComposeDisableDefaultEnvFile) {
+		slog.DebugContext(ctx, "COMPOSE_DISABLE_ENV_FILE set; skipping env content", "workdir", workingDir)
+	} else if strings.TrimSpace(opts.EnvContent) != "" {
 		parsedEnv, parseErr := ParseProjectEnvContent(opts.EnvContent, envMap)
 		if parseErr != nil {
 			return nil, fmt.Errorf("failed to parse env content: %w", parseErr)
 		}
 		maps.Copy(envMap, parsedEnv)
 	}
+	mergeComposeEnvFiles(ctx, workingDir, envMap, ParseProjectEnvFile, nil)
 	envMap["PWD"] = workingDir
 
 	configFiles, err := contentConfigFiles(ctx, workingDir, envMap, composeContent, opts.OverrideContent)
@@ -251,28 +255,44 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 }
 
 // contentConfigFiles lists the files COMPOSE_FILE selects, as for projects, or the compose and its override without it.
-// The first entry is always composeContent and compose.override.yaml always overrideContent, never their saved copies.
+// The first entry is always composeContent, and any root override entry is overrideContent when non-empty (with
+// compose.override.yaml skipped when empty so a saved copy is never read).
 func contentConfigFiles(ctx context.Context, workingDir string, env EnvMap, composeContent, overrideContent string) ([]composeTypes.ConfigFile, error) {
 	entries := ComposeFileEntriesFromEnv(env)
 	if len(entries) == 0 {
-		entries = []string{DefaultComposeFileName, DefaultComposeOverrideFileName}
+		files := []composeTypes.ConfigFile{{Content: []byte(composeContent)}}
+		if strings.TrimSpace(overrideContent) != "" {
+			files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
+		}
+		return files, nil
 	}
-	absWorkdir, err := filepath.Abs(workingDir)
+
+	absWorkdir, err := filepath.Abs(filepath.Clean(workingDir))
 	if err != nil {
 		return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("resolve project directory: %w", err))
 	}
 
+	if _, firstErr := resolveFirstComposeFilePath(absWorkdir, entries[0]); firstErr != nil {
+		return nil, firstErr
+	}
+
 	files := []composeTypes.ConfigFile{{Content: []byte(composeContent)}}
 	for _, entry := range entries[1:] {
-		if filepath.Clean(entry) == DefaultComposeOverrideFileName {
-			if strings.TrimSpace(overrideContent) != "" {
-				files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
-			}
-			continue
-		}
-		resolved, resolveErr := resolveComposeFileEntry(ctx, absWorkdir, entry)
+		resolved, resolveErr := resolveComposeFilePath(absWorkdir, entry)
 		if resolveErr != nil {
 			return nil, resolveErr
+		}
+		if filepath.Dir(resolved) == absWorkdir && slices.Contains(ComposeOverrideFileCandidates, filepath.Base(resolved)) {
+			if strings.TrimSpace(overrideContent) != "" {
+				files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
+				continue
+			}
+			if filepath.Base(resolved) == DefaultComposeOverrideFileName {
+				continue
+			}
+		}
+		if statErr := statComposeFileEntry(ctx, resolved, entry); statErr != nil {
+			return nil, statErr
 		}
 		files = append(files, composeTypes.ConfigFile{Filename: resolved})
 	}

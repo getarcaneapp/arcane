@@ -365,11 +365,16 @@ func (s *Service) syncTarget(
 			swarmFiles[i] = types.SwarmSyncFile{RelativePath: file.RelativePath, Content: file.Content}
 			syncedFiles = append(syncedFiles, file.RelativePath)
 		}
-		// The stack saves its override as compose.override.yaml: also save it under its own name, which COMPOSE_FILE may list.
-		if !sync.SyncDirectory && source.overrideFileName != "" && source.overrideFileName != projects.DefaultComposeOverrideFileName {
-			swarmFiles = append(swarmFiles, types.SwarmSyncFile{RelativePath: source.overrideFileName, Content: []byte(kit.FromPtr(source.overrideContent))})
-		}
 		composeDir := path.Dir(path.Join("/", filepath.ToSlash(sync.ComposePath)))
+		// The stack saves its override as compose.override.yaml: also write it under its own name to the stack source
+		// and clone working dir so COMPOSE_FILE resolves identical content on first deploy and later redeploys.
+		if !sync.SyncDirectory && source.overrideFileName != "" && source.overrideFileName != projects.DefaultComposeOverrideFileName {
+			overrideBytes := []byte(kit.FromPtr(source.overrideContent))
+			swarmFiles = append(swarmFiles, types.SwarmSyncFile{RelativePath: source.overrideFileName, Content: overrideBytes})
+			if writeErr := (acfs.Root{Path: source.repoPath}).Write(stageCtx, path.Join(composeDir, source.overrideFileName), overrideBytes, acfs.WriteOptions{Mode: kitfs.FilePerm}); writeErr != nil {
+				return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to write compose override file", writeErr)
+			}
+		}
 		if !sync.SyncDirectory && sync.EnvContent != nil {
 			if writeErr := (acfs.Root{Path: source.repoPath}).Write(stageCtx, path.Join(composeDir, ".env"), []byte(kit.FromPtr(source.envContent)), acfs.WriteOptions{Mode: kitfs.FilePerm}); writeErr != nil {
 				return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to write sync environment variables", writeErr)
