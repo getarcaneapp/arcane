@@ -2142,7 +2142,7 @@
   "lifecycle_inline_runner_summary": "(image: {image}, network: {network})",
   "common_syncing": "Syncing...",
   "variables_title": "Variables",
-  "variables_subtitle": "Key/value pairs synced to your agents and available to all projects",
+  "variables_subtitle": "Key/value pairs synced to your agents and available to all projects and Swarm stacks",
   "variables_no_variables_title": "No variables yet",
   "variables_no_variables_description": "Add a variable to get started",
   "key_placeholder": "KEY",
