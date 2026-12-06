@@ -9,6 +9,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/appimages"
 	"getarcane.dev/arcane/v3/internal/auth"
+	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/enrollment"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/federated"
@@ -32,7 +34,9 @@ var (
 			federated.NewFederatedCredentialService,
 			group.NewGroupService,
 			appimages.NewApplicationImagesService,
-			passkey.NewPasskeyService,
+			func(db *database.DB, cfg *config.Config, users *user.UserService) *passkey.PasskeyService {
+				return passkey.NewPasskeyService(db, cfg, users.InvalidateUser)
+			},
 			enrollment.NewEnrollmentService,
 			oidc.NewOidcService,
 			provideJWKSetManager,

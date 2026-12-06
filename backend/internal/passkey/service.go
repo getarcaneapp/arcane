@@ -89,10 +89,11 @@ type (
 	}
 
 	PasskeyService struct {
-		initErr  error
-		db       *database.DB
-		webAuthn *webauthn.WebAuthn
-		rpID     string
+		initErr        error
+		db             *database.DB
+		webAuthn       *webauthn.WebAuthn
+		invalidateUser func(string)
+		rpID           string
 	}
 
 	webAuthnUser struct {
@@ -162,22 +163,23 @@ var (
 	authenticatorNames           map[string]string
 )
 
-func NewPasskeyService(db *database.DB, cfg *config.Config) *PasskeyService {
+func NewPasskeyService(db *database.DB, cfg *config.Config, invalidateUser func(string)) *PasskeyService {
 	parsedURL, err := url.Parse(strings.TrimSpace(cfg.GetAppURL()))
 	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
 		initErr := errors.New("invalid ARCANE_APP_URL for WebAuthn")
 		if err != nil {
 			initErr = fmt.Errorf("invalid ARCANE_APP_URL for WebAuthn: %w", err)
 		}
-		return &PasskeyService{db: db, initErr: initErr}
+		return &PasskeyService{db: db, invalidateUser: invalidateUser, initErr: initErr}
 	}
 
 	origin := parsedURL.Scheme + "://" + parsedURL.Host
 	rpID := parsedURL.Hostname()
 	if rpID == "" {
 		return &PasskeyService{
-			db:      db,
-			initErr: errors.New("ARCANE_APP_URL has no WebAuthn relying-party host"),
+			db:             db,
+			invalidateUser: invalidateUser,
+			initErr:        errors.New("ARCANE_APP_URL has no WebAuthn relying-party host"),
 		}
 	}
 
@@ -199,10 +201,11 @@ func NewPasskeyService(db *database.DB, cfg *config.Config) *PasskeyService {
 	})
 
 	return &PasskeyService{
-		db:       db,
-		rpID:     rpID,
-		webAuthn: wa,
-		initErr:  initErr,
+		db:             db,
+		rpID:           rpID,
+		webAuthn:       wa,
+		invalidateUser: invalidateUser,
+		initErr:        initErr,
 	}
 }
 
@@ -952,6 +955,7 @@ func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepU
 	if err != nil {
 		return nil, err
 	}
+	s.invalidateUser(userID)
 	return codes, nil
 }
 
@@ -981,7 +985,11 @@ func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, step
 		}
 		return nil
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	s.invalidateUser(userID)
+	return nil
 }
 
 func (s *PasskeyService) RegenerateRecoveryCodes(ctx context.Context, userID, sessionID, stepUpToken string) ([]string, error) {
@@ -1021,7 +1029,7 @@ func (s *PasskeyService) ResetMFAForUser(ctx context.Context, userID string) err
 	if s.initErr != nil {
 		return ErrPasskeyServiceUnavailable
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user userdomain.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1046,6 +1054,11 @@ func (s *PasskeyService) ResetMFAForUser(ctx context.Context, userID string) err
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	s.invalidateUser(userID)
+	return nil
 }
 
 func (s *PasskeyService) createCeremony(ctx context.Context, purpose string, userID, sessionID, transactionID *string, localSession *webauthn.SessionData) (*PasskeyCeremony, error) {

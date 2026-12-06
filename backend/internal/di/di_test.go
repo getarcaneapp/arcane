@@ -40,6 +40,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/network"
 	"getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/oidc"
+	"getarcane.dev/arcane/v3/internal/passkey"
 	"getarcane.dev/arcane/v3/internal/podman"
 	"getarcane.dev/arcane/v3/internal/port"
 	"getarcane.dev/arcane/v3/internal/project"
@@ -89,6 +90,7 @@ type (
 		Session           *session.SessionService
 		Auth              *auth.AuthService
 		Oidc              *oidc.OidcService
+		Passkey           *passkey.PasskeyService
 		Docker            *dockerInternal.DockerClientService
 		Template          *template.TemplateService
 		ContainerRegistry *registryInternal.ContainerRegistryService
