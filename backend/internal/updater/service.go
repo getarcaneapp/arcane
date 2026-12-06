@@ -2640,8 +2640,8 @@ func staleDigestInImages(images []mobyClient.ImageInspectResult, imageRef, targe
 func (s *UpdaterService) RegisterWorkflows(engine *flow.Engine) error {
 	autoUpdate, err := engine.Define(flow.Definition{
 		Name:        "auto-update",
-		Version:     6,
-		Fingerprint: "d8d498483b96e0c4ae07c5b84f00961e28c8f27e0f10b999bb8d30d0ad7bf7a8",
+		Version:     7,
+		Fingerprint: "9d8e863782ae143162f9f0f79636fe0b290ec67235e0ab58d8a2f5a94791c0b5",
 		Concurrency: 1,
 		Timeout:     2 * time.Hour,
 		Activity: activitylib.StartRequest{
@@ -2667,7 +2667,7 @@ func (s *UpdaterService) RegisterWorkflows(engine *flow.Engine) error {
 			workflow.Step("candidates", engine.Handler(s.autoUpdateCandidates), workflow.WithSkipIf("resume", true)),
 			workflow.Child("check", workflow.WithDefinition(s.deps.ImageUpdates.CheckWorkflow().Francis()), workflow.WithSkipIf("resume", true)),
 			workflow.Step("plan", engine.Handler(s.planAutoUpdate)),
-			workflow.Step("apply", engine.Handler(s.applyAutoUpdate),
+			workflow.Step("apply", engine.Handler(s.applyAutoUpdate), workflow.WithInputFrom("check"),
 				workflow.WithMaxAttempts(5), workflow.WithRetryBackoff(30*time.Second, 5*time.Minute)),
 			workflow.Step("finalize", engine.Handler(s.finalizeAutoUpdate)),
 		},
