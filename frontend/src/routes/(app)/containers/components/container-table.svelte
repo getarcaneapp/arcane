@@ -54,7 +54,13 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
-	import { COMPOSE_PROJECT_LABEL, getContainerIpAddresses, getThemedIconUrl, parseImageRef } from '#lib/utils/docker.js';
+	import {
+		COMPOSE_PROJECT_LABEL,
+		SWARM_TASK_LABEL,
+		getContainerIpAddresses,
+		getThemedIconUrl,
+		parseImageRef
+	} from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, listScopes, rowKey } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
@@ -270,7 +276,7 @@
 			showSwarmTaskHostnames &&
 			resourcesCurrent &&
 			!loading &&
-			item.labels?.['com.docker.swarm.task.id'] &&
+			item.labels?.[SWARM_TASK_LABEL] &&
 			hasPermission('containers:read', item.environmentId)
 		) {
 			return hostnames.watch(item);

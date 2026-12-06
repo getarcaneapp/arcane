@@ -10,6 +10,7 @@ import { instantEpochMilliseconds } from '#lib/utils/formatting.js';
 export const COMPOSE_PROJECT_LABEL = 'com.docker.compose.project';
 export const COMPOSE_SERVICE_LABEL = 'com.docker.compose.service';
 export const SWARM_STACK_LABEL = 'com.docker.stack.namespace';
+export const SWARM_TASK_LABEL = 'com.docker.swarm.task.id';
 
 export function getManagedByLabel(labels?: Record<string, string> | null): string | undefined {
 	return labels?.[COMPOSE_PROJECT_LABEL] || labels?.[SWARM_STACK_LABEL] || undefined;

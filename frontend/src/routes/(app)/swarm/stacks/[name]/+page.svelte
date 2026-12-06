@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { createQuery } from '@tanstack/svelte-query';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -20,6 +20,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import {
+		invalidateSwarmStackLists,
 		swarmStackQuery,
 		swarmStackServiceListQuery,
 		swarmStackSourceQuery,
@@ -36,6 +37,7 @@
 
 	let { data } = $props();
 
+	const queryClient = useQueryClient();
 	let servicesRequestOptions = $state(untrack(() => data.servicesRequestOptions));
 	let tasksRequestOptions = $state(untrack(() => data.tasksRequestOptions));
 
@@ -174,6 +176,7 @@
 	}
 
 	function handleDelete() {
+		const { envId, stackName } = data;
 		openConfirmDialog({
 			title: m.common_delete_title({ resource: m.swarm_stack() }),
 			message: m.common_delete_confirm({ resource: m.swarm_stack() }),
@@ -188,6 +191,7 @@
 						setLoadingState: (v) => (isLoading.remove = v),
 						onSuccess: async () => {
 							toast.success(m.common_delete_success({ resource: `${m.swarm_stack()} "${stackName}"` }));
+							await invalidateSwarmStackLists(queryClient, envId);
 							goto(resolve('/(app)/swarm/stacks'));
 						}
 					});
