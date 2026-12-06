@@ -94,8 +94,9 @@ var (
 			session.NewSessionService,
 			environment.NewLister,
 			fx.Annotate(environment.NewRemoteTransport, fx.As(fx.Self()), fx.As(new(environment.RemoteProxy))),
-			func(roles *role.RoleService, tokens *auth.TokenCache) environment.UserInvalidator {
+			func(users *user.UserService, roles *role.RoleService, tokens *auth.TokenCache) environment.UserInvalidator {
 				return func(userID string) {
+					users.InvalidateUser(userID)
 					roles.InvalidateUser(userID)
 					tokens.InvalidateUser(userID)
 				}
