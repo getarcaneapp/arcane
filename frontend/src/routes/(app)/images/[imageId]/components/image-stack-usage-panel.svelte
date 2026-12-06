@@ -9,15 +9,14 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { ArrowRightIcon, LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { containerInventoryQuery } from '#lib/query/containers.js';
 	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmEnvironmentsQuery, swarmStackListQuery, swarmStatusQuery, swarmTaskListQuery } from '#lib/query/swarm.js';
-	import { containerService } from '#lib/services/container-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ContainerSummary } from '#lib/types/container.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission, userHasPermission } from '#lib/utils/auth.js';
-	import { COMPOSE_PROJECT_LABEL, getManagedByLabel } from '#lib/utils/docker.js';
+	import { COMPOSE_PROJECT_LABEL, SWARM_TASK_LABEL, getManagedByLabel } from '#lib/utils/docker.js';
 	import { environmentName } from '#lib/utils/environments.js';
 
 	import {
@@ -28,19 +27,7 @@
 
 	let { imageId, environmentId }: { imageId: string; environmentId: string } = $props();
 
-	const swarmTaskLabel = 'com.docker.swarm.task.id';
-	const containersQuery = createQuery(() => {
-		const id = environmentId;
-		return {
-			queryKey: queryKeys.containers.inventory(id),
-			queryFn: ({ signal }) =>
-				containerService.getContainersForEnvironment(
-					id,
-					{ pagination: { page: 1, limit: -1 }, sort: { column: 'name', direction: 'asc' }, includeHidden: true },
-					{ signal }
-				)
-		};
-	});
+	const containersQuery = createQuery(() => containerInventoryQuery(environmentId));
 
 	const stacks = $derived.by(() => {
 		const groups = new Map<string, { name: string; kind: 'compose' | 'swarm'; containers: ContainerSummary[] }>();
@@ -128,7 +115,7 @@
 		new Set(
 			stacks
 				.filter(([, stack]) => stack.kind === 'swarm')
-				.flatMap(([, stack]) => stack.containers.map((container) => container.labels?.[swarmTaskLabel]))
+				.flatMap(([, stack]) => stack.containers.map((container) => container.labels?.[SWARM_TASK_LABEL]))
 				.filter((id): id is string => !!id)
 		)
 	);
@@ -204,7 +191,7 @@
 			const matchingTaskIds = matchingTaskIdsByManager.get(stackEnvironment.id);
 			if (
 				!localSwarmManager &&
-				!stack.containers.some((container) => matchingTaskIds?.has(container.labels?.[swarmTaskLabel] ?? ''))
+				!stack.containers.some((container) => matchingTaskIds?.has(container.labels?.[SWARM_TASK_LABEL] ?? ''))
 			)
 				return;
 			return resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(stackEnvironment.id)}`, {
