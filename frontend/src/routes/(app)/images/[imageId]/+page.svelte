@@ -46,6 +46,7 @@
 	import { isVulnerabilityScanInProgress } from '#lib/utils/docker.js';
 	import { parseImageRef } from '#lib/utils/docker.js';
 	import { bytes, formatDateTimeShort, nowInstantString } from '#lib/utils/formatting.js';
+	import { isUntrackedLocalImage } from '#lib/utils/image-updates.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { toastVulnerabilityScanStatus } from '#lib/utils/vulnerability.js';
 
@@ -391,7 +392,7 @@
 									environmentId={currentEnvId}
 									repo={image.repo}
 									tag={image.tag}
-									isLocal={(image.repoDigests?.length ?? 0) === 0}
+									isLocal={isUntrackedLocalImage({ repoDigests: image.repoDigests, labels: image.config?.labels })}
 									onUpdated={() =>
 										queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })}
 								/>

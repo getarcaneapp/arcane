@@ -28,8 +28,10 @@ type (
 		EnvContent           string
 		ResolveImage         string
 		WorkingDir           string
-		WithRegistryAuth     bool
-		Prune                bool
+		// ProjectsDirectory holds the environment's global variables, loaded as for projects.
+		ProjectsDirectory string
+		WithRegistryAuth  bool
+		Prune             bool
 	}
 )
 
@@ -45,12 +47,13 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 	}
 
 	project, err := projects.LoadComposeProjectFromContent(ctx, types.ComposeContentOptions{
-		ProjectName:     stackName,
-		ComposeContent:  opts.ComposeContent,
-		OverrideContent: opts.OverrideContent,
-		EnvContent:      opts.EnvContent,
-		WorkingDir:      opts.WorkingDir,
-		PathMapper:      opts.PathMapper,
+		ProjectName:       stackName,
+		ComposeContent:    opts.ComposeContent,
+		OverrideContent:   opts.OverrideContent,
+		EnvContent:        opts.EnvContent,
+		WorkingDir:        opts.WorkingDir,
+		PathMapper:        opts.PathMapper,
+		ProjectsDirectory: opts.ProjectsDirectory,
 	})
 	if err != nil {
 		return invalidStackError(err)
@@ -286,8 +289,22 @@ func preserveExistingResolvedImage(spec *mobySwarm.ServiceSpec, existing mobySwa
 	if spec.TaskTemplate.ContainerSpec == nil || existing.Spec.TaskTemplate.ContainerSpec == nil {
 		return
 	}
-	if stripImageDigest(spec.TaskTemplate.ContainerSpec.Image) == stripImageDigest(existing.Spec.TaskTemplate.ContainerSpec.Image) {
-		spec.TaskTemplate.ContainerSpec.Image = existing.Spec.TaskTemplate.ContainerSpec.Image
+	if stripImageDigest(spec.TaskTemplate.ContainerSpec.Image) != stripImageDigest(existing.Spec.TaskTemplate.ContainerSpec.Image) {
+		return
+	}
+	spec.TaskTemplate.ContainerSpec.Image = existing.Spec.TaskTemplate.ContainerSpec.Image
+
+	// The registry query that pinned the image also set its platforms: keep them with it.
+	existingPlacement := existing.Spec.TaskTemplate.Placement
+	if existingPlacement == nil || len(existingPlacement.Platforms) == 0 {
+		return
+	}
+	placement := kit.FromPtr(spec.TaskTemplate.Placement)
+	spec.TaskTemplate.Placement = &mobySwarm.Placement{ //exhaustruct:enforce
+		Constraints: placement.Constraints,
+		Preferences: placement.Preferences,
+		MaxReplicas: placement.MaxReplicas,
+		Platforms:   existingPlacement.Platforms,
 	}
 }
 

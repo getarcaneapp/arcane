@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -41,8 +42,11 @@ type (
 )
 
 const (
-	certValidity = 5 * 365 * 24 * time.Hour
+	certValidity       = 5 * 365 * 24 * time.Hour
+	agentMTLSDNSSuffix = ".agent.tunnel.internal"
 )
+
+var agentMTLSNameSanitizer = regexp.MustCompile(`[^a-z0-9.-]+`)
 
 func newMTLSCmd() *cobra.Command {
 	var opts struct {
@@ -170,12 +174,7 @@ func generateAgentMTLSBundle(ctx context.Context, outDir, envID, appURL string) 
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate client private key: %w", err)
 	}
-	trustDomain := AgentMTLSTrustDomain(appURL)
-	dnsSANs := []string{"arcane-agent"}
-	if trustDomain != "" {
-		dnsSANs = append(dnsSANs, "arcane-agent."+trustDomain)
-	}
-	clientTemplate, err := NewAgentMTLSClientTemplate("arcane-agent-"+envID, BuildAgentMTLSURISAN(appURL, envID), dnsSANs)
+	clientTemplate, err := NewAgentMTLSClientTemplate(envID, "", BuildAgentMTLSURISAN(appURL, envID))
 	if err != nil {
 		return nil, err
 	}
@@ -267,11 +266,20 @@ func NewAgentMTLSCATemplate() (*x509.Certificate, error) {
 	return template, nil
 }
 
-func NewAgentMTLSClientTemplate(commonName string, uriSAN *url.URL, dnsSANs []string) (*x509.Certificate, error) {
-	commonName = strings.TrimSpace(commonName)
-	if commonName == "" {
-		return nil, errors.New("common name is required")
+// NewAgentMTLSClientTemplate names the certificate "<envName>.agent.tunnel.internal" and
+// "<envID>.agent.tunnel.internal", the name first when there is one. The URI SAN stays the identity.
+func NewAgentMTLSClientTemplate(envID, envName string, uriSAN *url.URL) (*x509.Certificate, error) {
+	envID = strings.TrimSpace(envID)
+	if envID == "" {
+		return nil, errors.New("env ID is required")
 	}
+	dnsNames := []string{envID + agentMTLSDNSSuffix}
+	label := agentMTLSNameSanitizer.ReplaceAllString(strings.ToLower(envName), "-")
+	if label = strings.Trim(label[:min(len(label), 63)], "-."); label != "" {
+		dnsNames = []string{label + agentMTLSDNSSuffix, dnsNames[0]}
+	}
+	// Common names are limited to 64 characters.
+	commonName := dnsNames[0][:min(len(dnsNames[0]), 64)]
 	template, err := newCertificateTemplate(commonName)
 	if err != nil {
 		return nil, err
@@ -286,7 +294,7 @@ func NewAgentMTLSClientTemplate(commonName string, uriSAN *url.URL, dnsSANs []st
 	if uriSAN != nil {
 		template.URIs = []*url.URL{uriSAN}
 	}
-	template.DNSNames = kit.TrimNonEmpty(dnsSANs)
+	template.DNSNames = dnsNames
 	return template, nil
 }
 

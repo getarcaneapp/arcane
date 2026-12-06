@@ -49,6 +49,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/backup"
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -117,6 +118,10 @@ func (b testBuildBuilder) BuildImage(_ context.Context, _ string, _ buildtypes.B
 
 func (testBuildBuilder) BuildSettings() buildtypes.BuildSettings {
 	return buildtypes.BuildSettings{}
+}
+
+func (testBuildBuilder) RebuildFromSource(context.Context, string, build.SourceRebuildOptions) (bool, error) {
+	return false, nil
 }
 
 func loadTestConfig(t testing.TB) *config.Config {
@@ -1055,7 +1060,6 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 }
 
 func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
-	imageRef := "registry.example.com/team/app:1.2.3"
 	repository := "registry.example.com/team/app"
 	imageID := "sha256:team-app-redeploy"
 	imageDigest := digest.FromString("team-app-redeploy-digest").String()
@@ -1063,10 +1067,25 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 	tests := []struct {
 		options           *types.ProjectDeployOptions
 		name              string
+		imageTag          string
 		composePullPolicy string
 		defaultPullPolicy string
 		wantPullCount     int
 	}{
+		{
+			name:              "explicit missing still pulls the latest tag",
+			imageTag:          "latest",
+			defaultPullPolicy: "missing",
+			options:           &types.ProjectDeployOptions{PullPolicy: "missing"},
+			wantPullCount:     1,
+		},
+		{
+			name:              "explicit never skips the latest tag",
+			imageTag:          "latest",
+			defaultPullPolicy: "missing",
+			options:           &types.ProjectDeployOptions{PullPolicy: "never"},
+			wantPullCount:     0,
+		},
 		{
 			name:              "explicit missing skips pull when image exists locally",
 			defaultPullPolicy: "always",
@@ -1110,6 +1129,7 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := t.Context()
 			db := setupProjectTestDB(t)
+			imageRef := repository + ":" + cmp.Or(tt.imageTag, "1.2.3")
 
 			projectsDir := t.TempDir()
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", projectsDir)

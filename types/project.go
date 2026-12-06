@@ -532,6 +532,8 @@ type (
 		OverrideContent string
 		EnvContent      string
 		WorkingDir      string
+		// ProjectsDirectory, when set, loads its global variables under EnvContent and injects them into services, as for projects.
+		ProjectsDirectory string
 	}
 
 	ProjectBuildOptions struct {

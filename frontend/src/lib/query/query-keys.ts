@@ -225,6 +225,7 @@ export const queryKeys = {
 			['images', environmentId, stableSerialize(options)] as const,
 		usageCounts: (environmentId: string) => ['images', environmentId, 'usage-counts'] as const,
 		uploadLimit: (environmentId: string) => ['images', environmentId, 'upload-limit'] as const,
+		updaterOverview: (environmentId: string, days: number) => ['images', environmentId, 'updater-overview', days] as const,
 		environment: (environmentId: string) => ['image', environmentId] as const,
 		history: (environmentId: string, imageId: string) => ['image', environmentId, imageId, 'history'] as const,
 		detail: (environmentId: string, imageId: string) => ['image', environmentId, imageId] as const,

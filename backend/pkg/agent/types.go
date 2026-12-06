@@ -201,6 +201,8 @@ type (
 
 	MTLS struct {
 		MTLSConfig
+
+		legacyCATrusted atomic.Bool
 	}
 
 	IssueClientOptions struct {

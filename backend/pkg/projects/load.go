@@ -204,6 +204,8 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	}
 
 	envMap := allowedProcessEnv()
+	injectionVars := make(EnvMap)
+	mergeGlobalEnv(ctx, opts.ProjectsDirectory, envMap, injectionVars)
 	if strings.TrimSpace(opts.EnvContent) != "" {
 		parsedEnv, parseErr := ParseProjectEnvContent(opts.EnvContent, envMap)
 		if parseErr != nil {
@@ -213,9 +215,9 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	}
 	envMap["PWD"] = workingDir
 
-	configFiles := []composeTypes.ConfigFile{{Content: []byte(composeContent)}}
-	if strings.TrimSpace(opts.OverrideContent) != "" {
-		configFiles = append(configFiles, composeTypes.ConfigFile{Content: []byte(opts.OverrideContent)})
+	configFiles, err := contentConfigFiles(ctx, workingDir, envMap, composeContent, opts.OverrideContent)
+	if err != nil {
+		return nil, err
 	}
 
 	configDetails := composeTypes.ConfigDetails{
@@ -237,7 +239,44 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 		return nil, fmt.Errorf("failed to load compose project: %w", err)
 	}
 
-	return finishLoadedProject(ctx, project, workingDir, opts.PathMapper, false, configDetails, loaderOptions, nil)
+	project, err = finishLoadedProject(ctx, project, workingDir, opts.PathMapper, false, configDetails, loaderOptions, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(injectionVars) > 0 {
+		injectEnvironment(project, injectionVars)
+	}
+	return project, nil
+}
+
+// contentConfigFiles lists the files COMPOSE_FILE selects, as for projects, or the compose and its override without it.
+// The first entry is always composeContent and compose.override.yaml always overrideContent, never their saved copies.
+func contentConfigFiles(ctx context.Context, workingDir string, env EnvMap, composeContent, overrideContent string) ([]composeTypes.ConfigFile, error) {
+	entries := ComposeFileEntriesFromEnv(env)
+	if len(entries) == 0 {
+		entries = []string{DefaultComposeFileName, DefaultComposeOverrideFileName}
+	}
+	absWorkdir, err := filepath.Abs(workingDir)
+	if err != nil {
+		return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("resolve project directory: %w", err))
+	}
+
+	files := []composeTypes.ConfigFile{{Content: []byte(composeContent)}}
+	for _, entry := range entries[1:] {
+		if filepath.Clean(entry) == DefaultComposeOverrideFileName {
+			if strings.TrimSpace(overrideContent) != "" {
+				files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
+			}
+			continue
+		}
+		resolved, resolveErr := resolveComposeFileEntry(ctx, absWorkdir, entry)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		files = append(files, composeTypes.ConfigFile{Filename: resolved})
+	}
+	return files, nil
 }
 
 func wrapTypeCastMappingLenient(mapping map[tree.Path]interp.Cast) map[tree.Path]interp.Cast {
@@ -560,7 +599,14 @@ func applyCustomLabels(projectName, serviceName, workingDirectory string, compos
 func injectServiceConfiguration(project *composeTypes.Project, injectionVars EnvMap) {
 	for i, s := range project.Services {
 		s.CustomLabels = applyCustomLabels(project.Name, s.Name, project.WorkingDir, project.ComposeFiles)
+		project.Services[i] = s
+	}
+	injectEnvironment(project, injectionVars)
+}
 
+// injectEnvironment adds injectionVars to each service and job that does not set them itself.
+func injectEnvironment(project *composeTypes.Project, injectionVars EnvMap) {
+	for i, s := range project.Services {
 		if s.Environment == nil {
 			s.Environment = make(composeTypes.MappingWithEquals)
 		}

@@ -79,6 +79,17 @@ func RegisterUpdater(api huma.API, updaterService *UpdaterService, appCtx handle
 		Metadata:    map[string]any{authz.MetaEnvironmentAggregate: true},
 	}, authz.PermImageUpdatesList, h.GetUpdaterHistory)
 
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "get-updater-overview",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/updater/overview",
+		Summary:     "Get updater overview",
+		Description: "Summarize applied container updates: totals, daily trend, most updated containers and projects, and recent updates",
+		Tags:        []string{"Updater"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+		Metadata:    map[string]any{authz.MetaEnvironmentAggregate: true},
+	}, authz.PermImageUpdatesList, h.GetUpdaterOverview)
+
 	acceptedSchema := huma.SchemaFromType(api.OpenAPI().Components.Schemas, reflect.TypeFor[types.ApiResponse[types.Activity]]())
 	completedSchema := huma.SchemaFromType(api.OpenAPI().Components.Schemas, reflect.TypeFor[types.ApiResponse[*types.UpdaterResult]]())
 	middleware.RegisterWithPermission(api, huma.Operation{

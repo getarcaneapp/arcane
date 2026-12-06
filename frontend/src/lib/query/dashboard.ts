@@ -50,7 +50,11 @@ const EMPTY_DISK_USAGE: SystemDiskUsage = {
 	stoppedContainersBytes: 0
 };
 
-const RECENT_CONTAINER_EVENTS = { types: ['container.oom,container.die', 'container.start,container.restart'], limit: 50 };
+// Delete is its own filter so a burst of removals cannot crowd out die or start events.
+const RECENT_CONTAINER_EVENTS = {
+	types: ['container.oom,container.die', 'container.start,container.restart', 'container.delete'],
+	limit: 50
+};
 
 export function dashboardContainerCountsQuery(environments: EnvironmentRef[]) {
 	return queryOptions({

@@ -113,11 +113,11 @@
 </svelte:head>
 
 <QueryClientProvider client={data.queryClient}>
-	<div class="flex min-h-dvh flex-col bg-transparent">
-		{#if !data.settings && data.user && page.route.id !== '/(app)/agents/[id]'}
-			<Error message={m.error_occurred()} showButton={true} />
-		{:else}
-			<Tooltip.Provider>
+	<Tooltip.Provider>
+		<div class="flex min-h-dvh flex-col bg-transparent">
+			{#if !data.settings && data.user && page.route.id !== '/(app)/agents/[id]'}
+				<Error message={m.error_occurred()} showButton={true} />
+			{:else}
 				{#if showPasswordChangeDialog}
 					{#await import('#lib/components/dialogs/first-login-password-dialog.svelte') then { default: FirstLoginPasswordDialog }}
 						<FirstLoginPasswordDialog open={showPasswordChangeDialog} onSuccess={() => refreshAll()} />
@@ -128,29 +128,29 @@
 				{#if dev}
 					<SvelteQueryDevtools />
 				{/if}
-			</Tooltip.Provider>
-		{/if}
-	</div>
+			{/if}
+		</div>
 
-	<ModeWatcher disableTransitions={false} />
-	<Toaster
-		position={toastPosition}
-		toastOptions={{
-			classes: {
-				toast: 'border border-primary/30!',
-				title: 'text-foreground',
-				description: 'text-muted-foreground',
-				actionButton: 'bg-primary text-primary-foreground hover:bg-primary/90',
-				cancelButton: 'bg-muted text-muted-foreground hover:bg-muted/80',
-				closeButton: 'text-muted-foreground hover:text-foreground',
-				icon: 'size-6! items-center! justify-center! rounded-full [&_svg]:m-0! [&>svg]:size-3.5',
-				success: '[&_[data-icon]]:bg-success/15 [&_[data-icon]]:text-success',
-				error: '[&_[data-icon]]:bg-destructive/15 [&_[data-icon]]:text-destructive',
-				warning: '[&_[data-icon]]:bg-warning/15 [&_[data-icon]]:text-warning',
-				info: '[&_[data-icon]]:bg-info/15 [&_[data-icon]]:text-info'
-			}
-		}}
-	/>
-	<ConfirmDialog />
-	<LoadingIndicator active={navigating.type !== null} thickness="h-1.5" />
+		<ModeWatcher disableTransitions={false} />
+		<Toaster
+			position={toastPosition}
+			toastOptions={{
+				classes: {
+					toast: 'border border-primary/30!',
+					title: 'text-foreground',
+					description: 'text-muted-foreground',
+					actionButton: 'bg-primary text-primary-foreground hover:bg-primary/90',
+					cancelButton: 'bg-muted text-muted-foreground hover:bg-muted/80',
+					closeButton: 'text-muted-foreground hover:text-foreground',
+					icon: 'size-6! items-center! justify-center! rounded-full [&_svg]:m-0! [&>svg]:size-3.5',
+					success: '[&_[data-icon]]:bg-success/15 [&_[data-icon]]:text-success',
+					error: '[&_[data-icon]]:bg-destructive/15 [&_[data-icon]]:text-destructive',
+					warning: '[&_[data-icon]]:bg-warning/15 [&_[data-icon]]:text-warning',
+					info: '[&_[data-icon]]:bg-info/15 [&_[data-icon]]:text-info'
+				}
+			}}
+		/>
+		<ConfirmDialog />
+		<LoadingIndicator active={navigating.type !== null} thickness="h-1.5" />
+	</Tooltip.Provider>
 </QueryClientProvider>

@@ -68,6 +68,48 @@ type (
 		UpdatingProjects   int      `json:"updatingProjects"`
 	}
 
+	UpdaterOverviewTotals struct {
+		Updated    int `json:"updated" doc:"Container updates applied"`
+		Failed     int `json:"failed" doc:"Container updates that failed"`
+		Blocked    int `json:"blocked" doc:"Container updates blocked by the vulnerability gate"`
+		Containers int `json:"containers" doc:"Distinct containers updated"`
+		Projects   int `json:"projects" doc:"Distinct projects with an updated container"`
+	}
+
+	UpdaterTrendPoint struct {
+		Date    string `json:"date" doc:"UTC day, YYYY-MM-DD"`
+		Updated int    `json:"updated"`
+		Failed  int    `json:"failed"`
+	}
+
+	UpdatedResource struct {
+		LastUpdatedAt time.Time `json:"lastUpdatedAt"`
+		EnvironmentTag
+
+		Name    string `json:"name"`
+		Project string `json:"project,omitempty" doc:"Compose project of a container, when it still exists"`
+		Updates int    `json:"updates"`
+	}
+
+	RecentUpdate struct {
+		UpdatedAt time.Time `json:"updatedAt"`
+		EnvironmentTag
+
+		Name    string `json:"name"`
+		Project string `json:"project,omitempty"`
+		Image   string `json:"image,omitempty" doc:"Image the container was updated to"`
+	}
+
+	UpdaterOverview struct {
+		Trend         []UpdaterTrendPoint   `json:"trend" doc:"Days with update activity, oldest first"`
+		TopContainers []UpdatedResource     `json:"topContainers"`
+		TopProjects   []UpdatedResource     `json:"topProjects"`
+		Recent        []RecentUpdate        `json:"recent"`
+		Totals        UpdaterOverviewTotals `json:"totals"`
+
+		ProjectsUnavailable bool `json:"projectsUnavailable,omitempty" doc:"Containers could not be listed, so project totals and rankings are missing"`
+	}
+
 	UpdaterCheckProjectInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ProjectID     string `path:"projectId" doc:"Project ID"`

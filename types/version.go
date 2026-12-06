@@ -2,6 +2,7 @@ package types
 
 import (
 	"cmp"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -43,8 +44,20 @@ type (
 	}
 )
 
+var exactReleaseTagPattern = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:[-+].*)?$`)
+
 func (i *VersionInfo) AlreadyOnNewest() bool {
 	if i == nil || i.UpdateAvailable {
+		return false
+	}
+
+	currentTag := strings.TrimSpace(i.CurrentTag)
+	currentVersion := strings.TrimPrefix(strings.TrimSpace(i.CurrentVersion), "v")
+	newestVersion := strings.TrimPrefix(strings.TrimSpace(i.NewestVersion), "v")
+	// Mutable channel tags (e.g. :next, :latest) pull in place and ignore NewestVersion;
+	// exact release tags (or unknown tags) move to NewestVersion, so matching digests on an old tag do not mean current.
+	tracksReleaseTag := currentTag == "" || exactReleaseTagPattern.MatchString(currentTag)
+	if tracksReleaseTag && newestVersion != "" && currentVersion != newestVersion {
 		return false
 	}
 
@@ -56,8 +69,8 @@ func (i *VersionInfo) AlreadyOnNewest() bool {
 	switch {
 	case cmp.Or(currentDigest, newestDigest) != "":
 		return currentDigest == newestDigest
-	case i.NewestVersion != "":
-		return strings.TrimPrefix(i.NewestVersion, "v") == strings.TrimPrefix(i.CurrentVersion, "v")
+	case newestVersion != "":
+		return tracksReleaseTag && currentVersion == newestVersion
 	default:
 		return false
 	}
