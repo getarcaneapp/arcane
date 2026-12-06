@@ -16,6 +16,18 @@ export function containerListQuery(scope: string, environments: EnvironmentRef[]
 	});
 }
 
+export function containerInventoryQuery(environmentId: string) {
+	return queryOptions({
+		queryKey: queryKeys.containers.inventory(environmentId),
+		queryFn: ({ signal }) =>
+			containerService.getContainersForEnvironment(
+				environmentId,
+				{ pagination: { page: 1, limit: -1 }, sort: { column: 'name', direction: 'asc' }, includeHidden: true },
+				{ signal }
+			)
+	});
+}
+
 export function containerDetailQuery(environmentId: string, containerId: string) {
 	return queryOptions({
 		queryKey: queryKeys.containers.detail(environmentId, containerId),

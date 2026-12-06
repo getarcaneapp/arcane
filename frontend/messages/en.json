@@ -4968,5 +4968,8 @@
   "no_updates_applied": "No updates applied yet",
   "no_updates_applied_description": "Container updates from the last {days} days will be summarized here.",
   "no_project_updates": "No project containers were updated.",
-  "project_updates_unavailable": "Project updates are unavailable because the containers could not be listed."
+  "project_updates_unavailable": "Project updates are unavailable because the containers could not be listed.",
+  "affected_projects_and_swarm_stacks": "Affected Projects and Swarm Stacks",
+  "no_projects_or_swarm_stacks_use_this_image": "No projects or Swarm stacks use this image.",
+  "not_registered_in_arcane": "Not registered in Arcane"
 }
