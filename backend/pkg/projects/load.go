@@ -250,28 +250,22 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	return project, nil
 }
 
-// contentConfigFiles lists the compose content, then the COMPOSE_FILE entries after the first. As for projects,
-// COMPOSE_FILE selects the exact file set: the override content is merged only where an entry names the file it is
-// saved as, so a saved copy on disk is never merged in its place. Without COMPOSE_FILE the override comes last.
+// contentConfigFiles lists the files COMPOSE_FILE selects, as for projects, or the compose and its override without it.
+// The first entry is always composeContent and compose.override.yaml always overrideContent, never their saved copies.
 func contentConfigFiles(ctx context.Context, workingDir string, env EnvMap, composeContent, overrideContent string) ([]composeTypes.ConfigFile, error) {
-	files := []composeTypes.ConfigFile{{Content: []byte(composeContent)}}
-	hasOverride := strings.TrimSpace(overrideContent) != ""
-
 	entries := ComposeFileEntriesFromEnv(env)
 	if len(entries) == 0 {
-		if hasOverride {
-			files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
-		}
-		return files, nil
+		entries = []string{DefaultComposeFileName, DefaultComposeOverrideFileName}
 	}
-
-	absWorkdir, err := filepath.Abs(filepath.Clean(workingDir))
+	absWorkdir, err := filepath.Abs(workingDir)
 	if err != nil {
 		return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("resolve project directory: %w", err))
 	}
+
+	files := []composeTypes.ConfigFile{{Content: []byte(composeContent)}}
 	for _, entry := range entries[1:] {
 		if filepath.Clean(entry) == DefaultComposeOverrideFileName {
-			if hasOverride {
+			if strings.TrimSpace(overrideContent) != "" {
 				files = append(files, composeTypes.ConfigFile{Content: []byte(overrideContent)})
 			}
 			continue
