@@ -724,7 +724,14 @@ func (s *Service) syncProjectDirectory(
 	}
 	stageLogical, err := acfs.Root{Path: projectsDir}.MkdirTemp(ctx, "/", ".gitops-sync-stage-*")
 	if err != nil {
-		return nil, nil, false, false, fmt.Errorf("failed to create staging directory: %w", err)
+		// acfs reports the path relative to the projects directory, so a bare error reads like a write to the filesystem root.
+		if errors.Is(err, os.ErrPermission) {
+			return nil, nil, false, false, fmt.Errorf(
+				"failed to create staging directory: projects directory %s is not writable by the runtime user (uid %d, gid %d); fix its ownership or set PUID/PGID to a user that can write to it: %w",
+				projectsDir, os.Geteuid(), os.Getegid(), err,
+			)
+		}
+		return nil, nil, false, false, fmt.Errorf("failed to create staging directory in projects directory %s: %w", projectsDir, err)
 	}
 	stage := &stagedDirectorySync{
 		stagePath:       filepath.Join(projectsDir, filepath.FromSlash(strings.TrimPrefix(stageLogical, "/"))),
