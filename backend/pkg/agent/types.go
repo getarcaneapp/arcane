@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"sync"
@@ -201,6 +202,10 @@ type (
 
 	MTLS struct {
 		MTLSConfig
+
+		legacyCA atomic.Pointer[x509.Certificate]
+		// migrated holds environments that connected with a non-legacy certificate since startup.
+		migrated sync.Map
 	}
 
 	IssueClientOptions struct {

@@ -430,5 +430,14 @@ func (s *TunnelServer) requireCertificateIdentity(state *tls.ConnectionState, en
 	if !certificateHasURISAN(state.VerifiedChains[0][0], expected) {
 		return fmt.Errorf("verified agent mTLS client certificate does not match environment %s", strings.TrimSpace(envID))
 	}
+	// The legacy CA stays in the pool until restart, so a superseded legacy cert is refused per environment here.
+	if legacy := s.MTLS.legacyCA.Load(); legacy != nil {
+		chain := state.VerifiedChains[0]
+		if !chain[len(chain)-1].Equal(legacy) {
+			s.MTLS.migrated.Store(safeEnvID, true)
+		} else if _, migrated := s.MTLS.migrated.Load(safeEnvID); migrated {
+			return fmt.Errorf("agent mTLS client certificate for environment %s was issued by the retired legacy CA", strings.TrimSpace(envID))
+		}
+	}
 	return nil
 }

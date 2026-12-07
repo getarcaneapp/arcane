@@ -696,7 +696,7 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, generatedMTLSCACertFileName), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), fs.FilePerm))
 	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, generatedMTLSCAKeyFileName), []byte(caKeyEncryptedPrefix+encryptedKey), 0o600))
 
-	clientTemplate, err := certgen.NewAgentMTLSClientTemplate("env-old", "", nil)
+	clientTemplate, err := certgen.NewAgentMTLSClientTemplate("env-old", "", certgen.BuildAgentMTLSURISAN(cfg.AppURL, "env-old"))
 	require.NoError(t, err)
 	clientDER, err := x509.CreateCertificate(rand.Reader, clientTemplate, legacyCA, &legacyKey.PublicKey, legacyKey)
 	require.NoError(t, err)
@@ -729,6 +729,13 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	require.NoError(t, err, "the running server must verify certificates from the new CA")
 	require.NoError(t, verifies(serverTLS), "the running server must keep trusting the legacy CA until restart")
 	require.FileExists(t, filepath.Join(assetsDir, generatedMTLSLegacyCAName))
+
+	server := NewTunnelServer(TunnelServerOptions{Registry: NewTunnelRegistry(), MTLS: manager, StreamWindowMiB: testStreamWindowMiB})
+	legacyState := &tls.ConnectionState{PeerCertificates: []*x509.Certificate{clientCert}, VerifiedChains: [][]*x509.Certificate{{clientCert, legacyCA}}}
+	require.NoError(t, server.requireCertificateIdentity(legacyState, "env-old"), "an agent that missed its enrollment response must still connect")
+	reissuedState := &tls.ConnectionState{PeerCertificates: []*x509.Certificate{reissued}, VerifiedChains: [][]*x509.Certificate{{reissued, ca.Leaf}}}
+	require.NoError(t, server.requireCertificateIdentity(reissuedState, "env-old"))
+	require.Error(t, server.requireCertificateIdentity(legacyState, "env-old"), "the legacy cert must be refused once the agent connected with its new one")
 
 	serverTLS, err = NewMTLS(cfg).Server(t.Context())
 	require.NoError(t, err)

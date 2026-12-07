@@ -100,6 +100,7 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 		if legacy, err = m.refreshLegacyCA(ctx, assetsDir); err != nil {
 			return nil, err
 		}
+		m.legacyCA.Store(legacy)
 		m.MTLSConfig = MTLSConfig{
 			Mode:       m.Mode,
 			CAFile:     filepath.Join(assetsDir, generatedMTLSCACertFileName),
