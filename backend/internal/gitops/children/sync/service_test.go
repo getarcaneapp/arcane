@@ -1120,6 +1120,7 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 	tests := []struct {
 		name             string
 		selectedOverride string
+		globalEnv        string
 		wantImage        string
 	}{
 		{
@@ -1132,6 +1133,10 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			selectedOverride: "",
 			wantImage:        "nginx:base",
 		},
+		{
+			name:      "global COMPOSE_ENV_FILES entry missing from the saved source is rejected",
+			globalEnv: "COMPOSE_ENV_FILES=stack.env\n",
+		},
 	}
 
 	for _, test := range tests {
@@ -1140,8 +1145,11 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			stackSourcesDir := t.TempDir()
 			t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", stackSourcesDir)
 
-			svc, db, _ := setupSyncTestService(t)
+			svc, db, projectsDir := setupSyncTestService(t)
 			require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}))
+			if test.globalEnv != "" {
+				writeFile(t, projectsDir, ".env.global", []byte(test.globalEnv))
+			}
 
 			var deployedImages []string
 			dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1210,6 +1218,11 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			}
 
 			_, _, _, err = svc.syncTarget(ctx, ctx, sync, types.Actor{}, &types.GitOpsSyncResult{}, source, nil)
+			if test.globalEnv != "" {
+				require.ErrorContains(t, err, "Sync entire directory")
+				require.Empty(t, deployedImages)
+				return
+			}
 			require.NoError(t, err)
 			require.Equal(t, []string{test.wantImage}, deployedImages)
 			cloneOverride, err := os.ReadFile(filepath.Join(repoPath, "apps", "demo", "docker-compose.override.yml"))

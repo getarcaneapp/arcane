@@ -354,9 +354,16 @@ func (s *Service) syncTarget(
 	changed := false
 	var err error
 	// A single-file sync saves only the compose, override and .env: other files they reference never reach the target.
-	if !sync.SyncDirectory && projects.ComposeEnvRequiresDirectorySync(sync.ComposePath, source.overrideFileName, source.envContent) {
+	// A swarm stack first deploys from the clone, where files .env.global references exist, then redeploys without them.
+	globalEnvDir := ""
+	if !sync.SyncDirectory && sync.TargetType == "swarm_stack" {
+		if globalEnvDir, err = s.projectService.GetProjectsDirectory(ctx); err != nil {
+			return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to get projects directory", err)
+		}
+	}
+	if !sync.SyncDirectory && projects.ComposeEnvRequiresDirectorySync(ctx, globalEnvDir, sync.ComposePath, source.overrideFileName, source.envContent) {
 		return nil, nil, false, s.failSync(ctx, result, sync, actor, "COMPOSE_FILE or COMPOSE_ENV_FILES references additional files",
-			errors.New("the synced .env references additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
+			errors.New("the synced .env or global variables reference additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
 	}
 	switch {
 	case sync.TargetType == "swarm_stack":

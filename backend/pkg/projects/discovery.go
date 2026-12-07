@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -313,12 +314,25 @@ func ResolveDirectoryIdentity(path string) (string, error) {
 	return filepath.Clean(absPath), nil
 }
 
-func ComposeEnvRequiresDirectorySync(composePath, overrideFileName string, envContent *string) bool {
-	if envContent == nil {
-		return false
+// ComposeEnvRequiresDirectorySync reports whether envContent, or .env.global when projectsDir is set, references files a single-file sync never saves.
+func ComposeEnvRequiresDirectorySync(ctx context.Context, projectsDir, composePath, overrideFileName string, envContent *string) bool {
+	envMap := make(EnvMap)
+	if projectsDir != "" {
+		globalEnvPath := filepath.Join(projectsDir, GlobalEnvFileName)
+		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, globalEnvPath+"\x00compose-file-selection", globalEnvPath, envMap)
+		if err != nil {
+			slog.WarnContext(ctx, "Failed to load global env", "path", globalEnvPath, "error", err)
+		}
+		maps.Copy(envMap, globalEnv.values)
 	}
-	envMap, err := ParseProjectEnvContent(*envContent, nil)
-	if err != nil || len(envMap) == 0 {
+	if envContent != nil {
+		parsed, err := ParseProjectEnvContent(*envContent, envMap)
+		if err != nil {
+			return false
+		}
+		maps.Copy(envMap, parsed)
+	}
+	if len(envMap) == 0 {
 		return false
 	}
 
