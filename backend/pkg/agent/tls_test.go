@@ -718,8 +718,6 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	require.False(t, generated)
 	require.True(t, supportedGeneratedKey(ca.Leaf.PublicKey), "the P-384 CA must be replaced with ML-DSA-87")
 	require.NoError(t, verifies(serverTLS), "the not yet migrated agent must still connect")
-	legacyState := tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{clientCert, legacyCA}}}
-	require.NoError(t, serverTLS.VerifyConnection(legacyState))
 
 	_, csr := newTestClientKey(t)
 	assets, err := manager.IssueClient(t.Context(), IssueClientOptions{EnvironmentID: "env-old", CSR: csr})
@@ -729,12 +727,26 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	require.NoError(t, err)
 	_, err = reissued.Verify(x509.VerifyOptions{Roots: serverTLS.ClientCAs, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
 	require.NoError(t, err, "the running server must verify certificates from the new CA")
-	require.Error(t, serverTLS.VerifyConnection(legacyState), "the running server must stop accepting the legacy CA")
-	require.NoError(t, serverTLS.VerifyConnection(tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{reissued, ca.Leaf}}}))
+	require.NoError(t, verifies(serverTLS), "the running server must keep trusting the legacy CA until restart")
+	require.FileExists(t, filepath.Join(assetsDir, generatedMTLSLegacyCAName))
+
 	serverTLS, err = NewMTLS(cfg).Server(t.Context())
 	require.NoError(t, err)
-	require.Error(t, verifies(serverTLS), "legacy trust must end once every agent re-enrolled")
+	require.Error(t, verifies(serverTLS), "legacy trust must end on the next startup once every agent re-enrolled")
 	require.NoFileExists(t, filepath.Join(assetsDir, generatedMTLSLegacyCAName))
+}
+
+func TestRefreshLegacyCA_AcquiresCALock(t *testing.T) {
+	assetsDir := t.TempDir()
+	unlock, err := lockAgentMTLSPath(t.Context(), assetsDir, ".ca.lock")
+	require.NoError(t, err)
+	defer unlock()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+
+	_, err = NewMTLS(MTLSConfig{Mode: MTLSModeRequired, AssetsDir: assetsDir}).refreshLegacyCA(ctx, assetsDir)
+	require.ErrorContains(t, err, "cancelled waiting for agent mTLS CA lock")
 }
 
 func TestMTLSServer_KeepsSuppliedCAAtGeneratedPath(t *testing.T) {
