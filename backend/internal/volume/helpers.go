@@ -380,7 +380,7 @@ func (s *VolumeService) CleanupOrphanedVolumeHelpers(ctx context.Context) (int, 
 
 	removedCount := 0
 	for _, c := range containers {
-		if !volumes.IsHelperContainer(c) {
+		if !volumes.IsHelperContainer(c) || !volumes.IsOwned(c.Labels) {
 			continue
 		}
 
@@ -408,12 +408,13 @@ func (s *VolumeService) CleanupOrphanedVolumeHelpers(ctx context.Context) (int, 
 		return removedCount, fmt.Errorf("failed to list leftover Rustic secrets volumes: %w", err)
 	}
 	requiredLabels := volumes.Labels()
+	delete(requiredLabels, volumes.OwnerLabel)
 	for _, item := range leftover.Items {
 		// Docker's name filter matches anywhere in the name; require Arcane's helper labels too.
 		if !strings.HasPrefix(item.Name, rustic.SecretsVolumePrefix) {
 			continue
 		}
-		owned := true
+		owned := volumes.IsOwned(item.Labels)
 		for key, value := range requiredLabels {
 			if !strings.EqualFold(item.Labels[key], value) {
 				owned = false
