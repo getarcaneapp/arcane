@@ -14,6 +14,7 @@ export function toAppVersionInformation(data: Partial<VersionInfo>): VersionInfo
 		currentVersion: data.currentVersion || getCurrentVersion(),
 		currentTag: data.currentTag,
 		currentDigest: data.currentDigest,
+		digestPinned: data.digestPinned,
 		displayVersion: data.displayVersion || data.currentVersion || getCurrentVersion(),
 		revision: data.revision || 'unknown',
 		shortRevision: data.shortRevision || data.revision?.slice(0, 8) || 'unknown',

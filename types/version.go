@@ -25,6 +25,7 @@ type (
 		ReleaseNotes     string   `json:"releaseNotes,omitempty"`
 		ReleasedAt       string   `json:"releasedAt,omitempty"`
 		EnabledFeatures  []string `json:"enabledFeatures,omitempty"`
+		DigestPinned     bool     `json:"digestPinned,omitempty"`
 		IsSemverVersion  bool     `json:"isSemverVersion"`
 		IsStableVersion  bool     `json:"isStableVersion"`
 		UpdateAvailable  bool     `json:"updateAvailable"`
@@ -54,9 +55,9 @@ func (i *VersionInfo) AlreadyOnNewest() bool {
 	currentTag := strings.TrimSpace(i.CurrentTag)
 	currentVersion := strings.TrimPrefix(strings.TrimSpace(i.CurrentVersion), "v")
 	newestVersion := strings.TrimPrefix(strings.TrimSpace(i.NewestVersion), "v")
-	// Mutable channel tags (e.g. :next, :latest) pull in place and ignore NewestVersion;
+	// Mutable channel tags (e.g. :next, :latest) and digest-pinned refs pull in place and ignore NewestVersion;
 	// exact release tags (or unknown tags) move to NewestVersion, so matching digests on an old tag do not mean current.
-	tracksReleaseTag := currentTag == "" || exactReleaseTagPattern.MatchString(currentTag)
+	tracksReleaseTag := !i.DigestPinned && (currentTag == "" || exactReleaseTagPattern.MatchString(currentTag))
 	if tracksReleaseTag && newestVersion != "" && currentVersion != newestVersion {
 		return false
 	}
