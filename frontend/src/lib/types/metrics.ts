@@ -38,6 +38,8 @@ export interface HostStatsSnapshot {
 	loadAverage1: number;
 	loadAverage5: number;
 	loadAverage15: number;
+	memoryUsedBytes?: number;
+	memoryTotalBytes?: number;
 }
 
 export interface MetricsHistory<T> {

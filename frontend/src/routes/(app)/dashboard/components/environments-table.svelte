@@ -95,14 +95,14 @@
 	memoryTotal?: number
 )}
 	{#if status === 'loading'}
-		<div class="ml-auto size-11 animate-pulse rounded-full bg-muted"></div>
+		<div class="mx-auto size-11 animate-pulse rounded-full bg-muted"></div>
 	{:else if status === 'denied'}
 		<span class="text-xs text-muted-foreground" title={m.common_access_denied()}>—</span>
 	{:else if value === null || Number.isNaN(value)}
 		<span class="text-xs text-muted-foreground" title={status === 'unavailable' ? m.stats_unavailable() : undefined}>—</span>
 	{:else}
 		<span
-			class={cn('flex justify-end', status === 'stale' && 'opacity-60')}
+			class={cn('flex justify-center', status === 'stale' && 'opacity-60')}
 			title={status === 'stale' ? m.stats_stale() : undefined}
 		>
 			{#if memoryUsed !== undefined}
@@ -129,9 +129,9 @@
 				<th class={cn(headCell, 'text-right')}>{m.updates()}</th>
 				{#if showVulnerabilities}<th class={cn(headCell, 'text-right')}>{m.risk()}</th>{/if}
 				<th class={cn(headCell, 'text-right')}>{m.reclaimable()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.cpu_usage()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.memory_usage()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.disk()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.cpu_usage()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.memory_usage()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.disk()}</th>
 				<th class={headCell}></th>
 			</tr>
 		</thead>
@@ -214,11 +214,11 @@
 								<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
 							{/if}
 						</td>
-						<td class={cn(bodyCell, 'text-right')}>{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</td>
-						<td class={cn(bodyCell, 'text-right')}
+						<td class={cn(bodyCell, 'text-center')}>{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</td>
+						<td class={cn(bodyCell, 'text-center')}
 							>{@render metric(getMemoryMetric(stats), 'memory', statsStatus, stats?.memoryUsage, stats?.memoryTotal)}</td
 						>
-						<td class={cn(bodyCell, 'text-right')}>{@render metric(getDiskMetric(stats), 'disk', statsStatus)}</td>
+						<td class={cn(bodyCell, 'text-center')}>{@render metric(getDiskMetric(stats), 'disk', statsStatus)}</td>
 					{/if}
 					<td class={cn(bodyCell, 'text-right')}>
 						<div class="flex items-center justify-end gap-1">

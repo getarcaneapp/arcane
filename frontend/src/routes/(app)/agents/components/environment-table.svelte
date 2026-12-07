@@ -6,6 +6,7 @@
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { FilterOption } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
+	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -188,9 +189,15 @@
 			id: 'name',
 			title: m.common_name(),
 			sortable: true,
+			// Takes the spare width, so the other columns keep their content width and the table never overflows.
+			width: 'max',
 			accessorFn: (row) => row.name,
 			cell: EnvironmentCell
 		},
+		// Usage sits next to the name so it stays visible when narrow screens scroll the table.
+		{ id: 'cpu', title: m.cpu_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: CPUCell },
+		{ id: 'memory', title: m.memory_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: MemoryCell },
+		{ id: 'disk', title: m.dashboard_meter_disk(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: DiskCell },
 		{
 			accessorKey: 'status',
 			title: m.common_status(),
@@ -216,9 +223,6 @@
 			accessorFn: (row) => row,
 			cell: VersionCell
 		},
-		{ id: 'cpu', title: m.cpu_usage(), accessorFn: (row) => row.hostStats?.cpuPercent, cell: UsageCell },
-		{ id: 'memory', title: m.memory_usage(), accessorFn: (row) => row.hostStats?.memoryPercent, cell: UsageCell },
-		{ id: 'disk', title: m.dashboard_meter_disk(), accessorFn: (row) => row.hostStats?.diskPercent, cell: UsageCell },
 		{ id: 'load', title: m.load_average(), accessorFn: (row) => row, cell: LoadCell, hidden: true },
 		{ id: 'network', title: m.resource_network_cap(), accessorFn: (row) => row, cell: NetworkCell, hidden: true }
 	] satisfies ColumnSpec<Environment>[];
@@ -282,7 +286,10 @@
 			>
 				{item.name}
 			</button>
-			<span class="font-mono text-xs leading-tight text-muted-foreground">{item.apiUrl}</span>
+			<!-- Long manager URLs truncate so they do not widen every row. -->
+			<span class="max-w-64 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}
+				>{item.apiUrl}</span
+			>
 		</div>
 	</div>
 {/snippet}
@@ -302,8 +309,28 @@
 	<EnvironmentVersionCell environment={item} isOnline={isEnvironmentOnline(item)} />
 {/snippet}
 
-{#snippet UsageCell({ value }: { value: unknown })}
-	<EnvironmentUsageCell percent={typeof value === 'number' ? value : undefined} />
+{#snippet CPUCell({ item, view }: { item: Environment; view: TableViewMode })}
+	<EnvironmentUsageCell percent={item.hostStats?.cpuPercent} variant="cpu" title={m.cpu_usage()} {view} />
+{/snippet}
+
+{#snippet MemoryCell({ item, view }: { item: Environment; view: TableViewMode })}
+	<EnvironmentUsageCell
+		percent={item.hostStats?.memoryPercent}
+		variant="memory"
+		title={m.memory_usage()}
+		{view}
+		usedBytes={item.hostStats?.memoryUsedBytes}
+		totalBytes={item.hostStats?.memoryTotalBytes}
+	/>
+{/snippet}
+
+{#snippet DiskCell({ item, view }: { item: Environment; view: TableViewMode })}
+	<EnvironmentUsageCell percent={item.hostStats?.diskPercent} variant="disk" title={m.dashboard_meter_disk()} {view} />
+{/snippet}
+
+{#snippet NoHostStats()}
+	<span class="text-sm text-muted-foreground" title={m.host_stats_unavailable()}>—</span>
+	<span class="sr-only">{m.host_stats_unavailable()}</span>
 {/snippet}
 
 {#snippet LoadCell({ item }: { item: Environment })}
@@ -317,7 +344,7 @@
 			{item.hostStats.loadAverage15.toFixed(2)}
 		</span>
 	{:else}
-		<EnvironmentUsageCell percent={undefined} />
+		{@render NoHostStats()}
 	{/if}
 {/snippet}
 
@@ -328,7 +355,7 @@
 			<span><span class="text-muted-foreground">↑</span> {formatRate(item.hostStats.networkTxBytesPerSecond)}</span>
 		</span>
 	{:else}
-		<EnvironmentUsageCell percent={undefined} />
+		{@render NoHostStats()}
 	{/if}
 {/snippet}
 

@@ -1,23 +1,51 @@
 <script lang="ts">
+	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
+	import MemoryRing from '#lib/components/memory-ring.svelte';
+	import MetricRing, { type MetricRingVariant } from '#lib/components/metric-ring.svelte';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import { getUsageTone } from '../../containers/container-table.helpers';
+	import { formatUsagePercent, getUsageTone } from '../../containers/container-table.helpers';
 
 	interface Props {
 		/** Undefined when the environment reports no host stats. */
 		percent: number | undefined;
+		variant: Exclude<MetricRingVariant, 'backup'>;
+		title: string;
+		view: TableViewMode;
+		/** Memory in bytes, shown inside the ring like the dashboard and container list. */
+		usedBytes?: number;
+		totalBytes?: number;
 	}
 
-	let { percent }: Props = $props();
+	let { percent, variant, title, view, usedBytes, totalBytes }: Props = $props();
 </script>
 
-{#if percent === undefined}
-	<span class="text-sm text-muted-foreground" title={m.host_stats_unavailable()}>—</span>
-	<span class="sr-only">{m.host_stats_unavailable()}</span>
+<!-- Mirrors the container list: a ring in the table, a labelled meter in grid cards. -->
+{#if view === 'grid'}
+	<div class="flex min-w-0 flex-col gap-2">
+		<div class="flex items-baseline justify-between gap-2 text-xs">
+			<span class="truncate text-muted-foreground">{title}</span>
+			<span
+				class="font-medium text-foreground tabular-nums"
+				title={percent === undefined ? m.host_stats_unavailable() : undefined}
+			>
+				{formatUsagePercent(percent, false)}
+			</span>
+		</div>
+		<Progress value={Math.min(100, percent ?? 0)} max={100} class="h-1.5" tone={getUsageTone(percent ?? 0)} />
+	</div>
 {:else}
-	<div class="flex min-w-32 items-center gap-2">
-		<span class="w-12 shrink-0 text-sm tabular-nums">{percent.toFixed(1)}%</span>
-		<Progress value={Math.min(percent, 100)} tone={getUsageTone(percent)} class="h-1.5" aria-label={`${percent.toFixed(1)}%`} />
+	<div class="mx-auto flex size-stat-ring shrink-0 items-center justify-center whitespace-nowrap">
+		{#if percent === undefined}
+			<span class="text-xs text-muted-foreground" title={m.host_stats_unavailable()}>—</span>
+			<span class="sr-only">{m.host_stats_unavailable()}</span>
+		{:else if usedBytes !== undefined}
+			<MemoryRing used={usedBytes} total={totalBytes} tone={getUsageTone(percent)} size={44} />
+		{:else}
+			<MetricRing {percent} {variant} tone={getUsageTone(percent)} size={44} stroke={3}>
+				<span class="text-xs font-medium text-foreground tabular-nums">{Math.round(percent)}%</span>
+			</MetricRing>
+		{/if}
 	</div>
 {/if}

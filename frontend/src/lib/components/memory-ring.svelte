@@ -9,7 +9,7 @@
 		tone?: MetricRingTone;
 	}
 
-	let { used, total, size = 38, tone = 'default' }: Props = $props();
+	let { used, total, size = 44, tone = 'default' }: Props = $props();
 
 	const percent = $derived(!used || !total ? undefined : (used / total) * 100);
 	const formatted = $derived(bytes.format(used, { decimalPlaces: 1 }) ?? '');
@@ -26,8 +26,9 @@
 <span class="inline-flex" {title}>
 	<MetricRing {percent} variant="memory" {tone} {size} stroke={3}>
 		<span class="flex flex-col items-center gap-px leading-none">
-			<span class={['font-medium text-foreground tabular-nums', size >= 44 ? 'text-xs-plus' : 'text-2xs']}>{label.amount}</span>
-			<span class={['text-muted-foreground tabular-nums', size >= 44 ? 'text-xs' : 'text-3xs']}>{label.unit}</span>
+			<!-- Two stacked lines sit near the ring's edge, so four digits ("1023", "22.8") need the smaller sizes to clear the stroke. -->
+			<span class="text-2xs font-medium text-foreground tabular-nums">{label.amount}</span>
+			<span class="text-3xs text-muted-foreground tabular-nums">{label.unit}</span>
 		</span>
 	</MetricRing>
 </span>

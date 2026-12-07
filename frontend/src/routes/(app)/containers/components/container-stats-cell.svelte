@@ -25,11 +25,11 @@
 	{:else if loading}
 		<span class="size-full animate-pulse rounded-full bg-muted"></span>
 	{:else if type === 'cpu' && value !== undefined}
-		<MetricRing percent={value} variant="cpu" tone={getUsageTone(value)} size={38} stroke={3}>
-			<span class="text-2xs font-medium text-foreground tabular-nums">{Math.round(value)}%</span>
+		<MetricRing percent={value} variant="cpu" tone={getUsageTone(value)} size={44} stroke={3}>
+			<span class="text-xs font-medium text-foreground tabular-nums">{Math.round(value)}%</span>
 		</MetricRing>
 	{:else if type === 'memory' && value !== undefined}
-		<MemoryRing used={value} total={limit} tone={getUsageTone(limit ? (value / limit) * 100 : 0)} />
+		<MemoryRing used={value} total={limit} tone={getUsageTone(limit ? (value / limit) * 100 : 0)} size={44} />
 	{:else}
 		<span class="text-xs text-muted-foreground">—</span>
 	{/if}
