@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/samber/mo"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/builds/pkg/contextsource"
@@ -678,8 +680,26 @@ func (s *GitRepositoryService) deleteUnsynced(ctx context.Context, existingMap m
 	if len(unsyncedIDs) == 0 {
 		return nil
 	}
-	if err := s.db.WithContext(ctx).Delete(&GitRepository{}, "id IN ?", unsyncedIDs).Error; err != nil {
-		return fmt.Errorf("failed to delete repositories %v: %w", unsyncedIDs, err)
+	var keptIDs []string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var lockedIDs []string
+		if lockErr := tx.Model(&GitRepository{}).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id IN ?", unsyncedIDs).Order("id").Pluck("id", &lockedIDs).Error; lockErr != nil {
+			return fmt.Errorf("failed to lock repositories %v: %w", unsyncedIDs, lockErr)
+		}
+		inUse := tx.Table("gitops_syncs").Select("repository_id")
+		if deleteErr := tx.Where("id IN ? AND id NOT IN (?)", unsyncedIDs, inUse).Delete(&GitRepository{}).Error; deleteErr != nil {
+			return fmt.Errorf("failed to delete repositories %v: %w", unsyncedIDs, deleteErr)
+		}
+		if usageErr := tx.Model(&GitRepository{}).Where("id IN ?", unsyncedIDs).Pluck("id", &keptIDs).Error; usageErr != nil {
+			return fmt.Errorf("failed to check repository usage: %w", usageErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(keptIDs) > 0 {
+		return common.Classify(common.ErrConflict, fmt.Errorf("repositories %v are used by sync configuration(s) and were not deleted", keptIDs))
 	}
 	return nil
 }
