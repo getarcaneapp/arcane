@@ -22,7 +22,7 @@ func TestLister_ListEnvironmentsPaginated_FiltersByAccessibleEnvIDs(t *testing.T
 	tunnels := agent.NewTunnelRegistry()
 	ctx := t.Context()
 	db := setupEnvironmentServiceTestDB(t)
-	lister := NewLister(db, tunnels, &config.Config{LocalDockerEnabled: true})
+	lister := NewLister(db, tunnels, &config.Config{LocalDockerEnabled: true}, NewLocalHostStats())
 
 	createTestEnvironment(t, db, "0", "http://localhost:3552", nil)
 	createNamedTestEnvironment(t, db, "env-a", "Env A", "agent://a", new("token-a"))
@@ -63,7 +63,7 @@ func TestLister_ListEnvironmentsPaginated_FiltersByRuntimeType(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
 	ctx := t.Context()
 	db := setupEnvironmentServiceTestDB(t)
-	lister := NewLister(db, tunnels, &config.Config{LocalDockerEnabled: true})
+	lister := NewLister(db, tunnels, &config.Config{LocalDockerEnabled: true}, NewLocalHostStats())
 
 	now := time.Now()
 	envs := []Environment{

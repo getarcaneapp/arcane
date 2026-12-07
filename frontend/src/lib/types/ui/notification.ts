@@ -34,6 +34,7 @@ export interface BaseProviderFormValues {
 	eventVulnerabilityFound: boolean;
 	eventPruneReport: boolean;
 	eventAutoHeal: boolean;
+	eventMetricsAlert: boolean;
 }
 
 export interface DiscordFormValues extends BaseProviderFormValues {
@@ -165,7 +166,7 @@ export type ProviderFormValuesMap = {
 
 type ProviderConfig = Record<string, unknown>;
 type ProviderEvents = Partial<
-	Record<'image_update' | 'container_update' | 'vulnerability_found' | 'prune_report' | 'auto_heal', boolean>
+	Record<'image_update' | 'container_update' | 'vulnerability_found' | 'prune_report' | 'auto_heal' | 'metrics_alert', boolean>
 >;
 
 function getConfig(settings?: NotificationSettings): ProviderConfig {
@@ -208,14 +209,20 @@ function eventFlagsToFormValues(
 	events: ProviderEvents
 ): Pick<
 	BaseProviderFormValues,
-	'eventImageUpdate' | 'eventContainerUpdate' | 'eventVulnerabilityFound' | 'eventPruneReport' | 'eventAutoHeal'
+	| 'eventImageUpdate'
+	| 'eventContainerUpdate'
+	| 'eventVulnerabilityFound'
+	| 'eventPruneReport'
+	| 'eventAutoHeal'
+	| 'eventMetricsAlert'
 > {
 	return {
 		eventImageUpdate: events['image_update'] ?? true,
 		eventContainerUpdate: events['container_update'] ?? true,
 		eventVulnerabilityFound: events['vulnerability_found'] ?? true,
 		eventPruneReport: events['prune_report'] ?? true,
-		eventAutoHeal: events['auto_heal'] ?? true
+		eventAutoHeal: events['auto_heal'] ?? true,
+		eventMetricsAlert: events['metrics_alert'] ?? true
 	};
 }
 
@@ -225,7 +232,8 @@ function formValuesToEventFlags(values: BaseProviderFormValues): ProviderEvents 
 		container_update: values.eventContainerUpdate,
 		vulnerability_found: values.eventVulnerabilityFound,
 		prune_report: values.eventPruneReport,
-		auto_heal: values.eventAutoHeal
+		auto_heal: values.eventAutoHeal,
+		metrics_alert: values.eventMetricsAlert
 	};
 }
 

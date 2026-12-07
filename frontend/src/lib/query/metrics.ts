@@ -6,9 +6,12 @@ import type { MetricsHistory, MetricsRange } from '#lib/types/metrics.js';
 
 const DEFAULT_SAMPLE_INTERVAL_SECONDS = 30;
 
-// Poll once per recorded sample; there is nothing new to fetch any sooner.
+// Poll once per chart point: each point averages a bucket at least one sample wide, so long ranges
+// (about 33 minutes per point over 7 days) need far fewer refreshes than the sample interval. A failed request stops polling.
 function sampleRefetchInterval<T>(query: Query<MetricsHistory<T>, Error, MetricsHistory<T>, readonly unknown[]>) {
-	return (query.state.data?.sampleIntervalSeconds ?? DEFAULT_SAMPLE_INTERVAL_SECONDS) * 1000;
+	if (query.state.status === 'error') return false;
+	const data = query.state.data;
+	return Math.max(data?.bucketSeconds ?? 0, data?.sampleIntervalSeconds ?? DEFAULT_SAMPLE_INTERVAL_SECONDS) * 1000;
 }
 
 export function hostMetricsQuery(environmentId: string, range: MetricsRange) {

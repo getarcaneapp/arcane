@@ -5,6 +5,8 @@ import "time"
 type (
 	MetricsRange string
 
+	MetricsAlertMetric string
+
 	// HostMetricPoint averages host samples over one bucket.
 	HostMetricPoint struct {
 		Timestamp               time.Time `json:"timestamp"`
@@ -35,6 +37,19 @@ type (
 		Containers               int       `json:"containers" doc:"Most containers sampled at once in the bucket"`
 	}
 
+	// HostStatsSnapshot is an environment's most recent host sample, shown in the agents list.
+	HostStatsSnapshot struct {
+		SampledAt               time.Time `json:"sampledAt"`
+		NetworkRxBytesPerSecond *float64  `json:"networkRxBytesPerSecond,omitempty"`
+		NetworkTxBytesPerSecond *float64  `json:"networkTxBytesPerSecond,omitempty"`
+		CPUPercent              float64   `json:"cpuPercent"`
+		MemoryPercent           float64   `json:"memoryPercent"`
+		DiskPercent             float64   `json:"diskPercent"`
+		LoadAverage1            float64   `json:"loadAverage1"`
+		LoadAverage5            float64   `json:"loadAverage5"`
+		LoadAverage15           float64   `json:"loadAverage15"`
+	}
+
 	MetricsHistory[T any] struct {
 		From                  time.Time `json:"from"`
 		To                    time.Time `json:"to"`
@@ -46,6 +61,10 @@ type (
 )
 
 const (
+	MetricsAlertMetricCPU    MetricsAlertMetric = "cpu"
+	MetricsAlertMetricMemory MetricsAlertMetric = "memory"
+	MetricsAlertMetricDisk   MetricsAlertMetric = "disk"
+
 	MetricsRange1Hour  MetricsRange = "1h"
 	MetricsRange6Hours MetricsRange = "6h"
 	MetricsRange1Day   MetricsRange = "24h"

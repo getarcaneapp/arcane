@@ -53,9 +53,11 @@ type (
 )
 
 const (
-	maxHistoryPoints  = 300
-	minSampleInterval = 10 * time.Second
-	pruneStep         = time.Hour
+	maxHistoryPoints = 300
+	// A snapshot older than this many sampling intervals means sampling stopped.
+	staleSnapshotIntervals = 3
+	minSampleInterval      = 10 * time.Second
+	pruneStep              = time.Hour
 
 	hostHistoryQuery = `SELECT (sampled_at / ?) * ? AS bucket,
 	AVG(cpu_percent) AS cpu_percent, AVG(memory_used) AS memory_used, AVG(memory_total) AS memory_total,
@@ -114,6 +116,21 @@ func newHistoryWindow(now time.Time, r types.MetricsRange, sampleInterval time.D
 	span := r.Duration()
 	bucket := max(int64(sampleInterval.Seconds()), int64((span / maxHistoryPoints).Seconds()), 1)
 	return historyWindow{from: now.Add(-span), to: now, bucketSeconds: bucket}
+}
+
+func hostSnapshot(host HostMetricSample) *types.HostStatsSnapshot {
+	//exhaustruct:enforce
+	return &types.HostStatsSnapshot{
+		SampledAt:               time.Unix(host.SampledAt, 0).UTC(),
+		NetworkRxBytesPerSecond: host.NetRxRate,
+		NetworkTxBytesPerSecond: host.NetTxRate,
+		CPUPercent:              host.CPUPercent,
+		MemoryPercent:           percent(float64(host.MemoryUsed), float64(host.MemoryTotal)),
+		DiskPercent:             percent(float64(host.DiskUsed), float64(host.DiskTotal)),
+		LoadAverage1:            host.Load1,
+		LoadAverage5:            host.Load5,
+		LoadAverage15:           host.Load15,
+	}
 }
 
 func percent(used, total float64) float64 {

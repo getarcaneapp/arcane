@@ -36,11 +36,12 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getEnvironmentStatusVariant, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
-	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
+	import { bytes, capitalizeFirstLetter } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import EasyJoinDialog from '../../swarm/cluster/components/easy-join-dialog.svelte';
 	import EnvironmentUpgradeMenuItem from './environment-upgrade-menu-item.svelte';
+	import EnvironmentUsageCell from './environment-usage-cell.svelte';
 	import EnvironmentVersionCell from './environment-version-cell.svelte';
 
 	let {
@@ -214,7 +215,12 @@
 			title: m.common_version(),
 			accessorFn: (row) => row,
 			cell: VersionCell
-		}
+		},
+		{ id: 'cpu', title: m.cpu_usage(), accessorFn: (row) => row.hostStats?.cpuPercent, cell: UsageCell },
+		{ id: 'memory', title: m.memory_usage(), accessorFn: (row) => row.hostStats?.memoryPercent, cell: UsageCell },
+		{ id: 'disk', title: m.dashboard_meter_disk(), accessorFn: (row) => row.hostStats?.diskPercent, cell: UsageCell },
+		{ id: 'load', title: m.load_average(), accessorFn: (row) => row, cell: LoadCell, hidden: true },
+		{ id: 'network', title: m.resource_network_cap(), accessorFn: (row) => row, cell: NetworkCell, hidden: true }
 	] satisfies ColumnSpec<Environment>[];
 
 	const mobileFields = [
@@ -222,8 +228,17 @@
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'type', label: m.common_type(), defaultVisible: true },
 		{ id: 'enabled', label: m.common_enabled(), defaultVisible: true },
-		{ id: 'apiUrl', label: m.environments_api_url(), defaultVisible: true }
+		{ id: 'apiUrl', label: m.environments_api_url(), defaultVisible: true },
+		{ id: 'hostStats', label: m.host_usage(), defaultVisible: true }
 	];
+
+	function formatPercent(value: number | undefined): string {
+		return value === undefined ? '—' : `${value.toFixed(1)}%`;
+	}
+
+	function formatRate(value: number | undefined): string {
+		return value === undefined ? '—' : m.bytes_per_second({ value: bytes.format(value, { decimalPlaces: 1 }) ?? '' });
+	}
 
 	const bulkActions = $derived.by<BulkAction[]>(() => [
 		{
@@ -287,6 +302,36 @@
 	<EnvironmentVersionCell environment={item} isOnline={isEnvironmentOnline(item)} />
 {/snippet}
 
+{#snippet UsageCell({ value }: { value: unknown })}
+	<EnvironmentUsageCell percent={typeof value === 'number' ? value : undefined} />
+{/snippet}
+
+{#snippet LoadCell({ item }: { item: Environment })}
+	{#if item.hostStats}
+		<span class="text-sm whitespace-nowrap tabular-nums">
+			<span class="text-muted-foreground">1m</span>
+			{item.hostStats.loadAverage1.toFixed(2)}
+			<span class="ml-1.5 text-muted-foreground">5m</span>
+			{item.hostStats.loadAverage5.toFixed(2)}
+			<span class="ml-1.5 text-muted-foreground">15m</span>
+			{item.hostStats.loadAverage15.toFixed(2)}
+		</span>
+	{:else}
+		<EnvironmentUsageCell percent={undefined} />
+	{/if}
+{/snippet}
+
+{#snippet NetworkCell({ item }: { item: Environment })}
+	{#if item.hostStats}
+		<span class="flex flex-col text-xs whitespace-nowrap tabular-nums">
+			<span><span class="text-muted-foreground">↓</span> {formatRate(item.hostStats.networkRxBytesPerSecond)}</span>
+			<span><span class="text-muted-foreground">↑</span> {formatRate(item.hostStats.networkTxBytesPerSecond)}</span>
+		</span>
+	{:else}
+		<EnvironmentUsageCell percent={undefined} />
+	{/if}
+{/snippet}
+
 {#snippet EnabledCell({ value }: { value: unknown })}
 	<Badge variant={value ? 'green' : 'red'} minWidth="20">{value ? m.common_enabled() : m.common_disabled()}</Badge>
 {/snippet}
@@ -325,6 +370,18 @@
 				icon: StatsIcon,
 				iconVariant: 'gray' as const,
 				show: (mobileFieldVisibility['apiUrl'] ?? true) && !!item.apiUrl
+			},
+			{
+				label: m.host_usage(),
+				getValue: (item: Environment) =>
+					m.host_usage_summary({
+						cpu: formatPercent(item.hostStats?.cpuPercent),
+						memory: formatPercent(item.hostStats?.memoryPercent),
+						disk: formatPercent(item.hostStats?.diskPercent)
+					}),
+				icon: StatsIcon,
+				iconVariant: 'gray' as const,
+				show: (mobileFieldVisibility['hostStats'] ?? true) && !!item.hostStats
 			}
 		]}
 		rowActions={RowActions}

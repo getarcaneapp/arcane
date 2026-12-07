@@ -36,6 +36,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/metrics"
 	"getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
@@ -246,7 +247,15 @@ func applicationOptions(
 		fx.Invoke(
 			startJobScheduler,
 			registerJobs,
-			func(lc fx.Lifecycle, router *echo.Echo, dockerService *dockerInternal.DockerClientService, settingsService *settings.SettingsService, systemService *system.SystemService, _ *http.Server) {
+			func(
+				lc fx.Lifecycle,
+				router *echo.Echo,
+				dockerService *dockerInternal.DockerClientService,
+				settingsService *settings.SettingsService,
+				systemService *system.SystemService,
+				metricsService *metrics.MetricsService,
+				_ *http.Server,
+			) {
 				if !cfg.AgentEnabled {
 					return
 				}
@@ -260,6 +269,7 @@ func applicationOptions(
 								return settingsService.GetSettingsConfig().AgentTunnelStreamWindowMb.AsInt()
 							},
 							ReadinessProbe: systemService.PingDocker,
+							HostStats:      metricsService.LatestHostStats,
 						}).Start(appCtx)
 						if err != nil {
 							return fmt.Errorf("failed to start agent tunnel client: %w", err)

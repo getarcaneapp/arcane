@@ -14,7 +14,12 @@
 		'maxConcurrentActivities',
 		'metricsEnabled',
 		'metricsSampleInterval',
-		'metricsRetentionDays'
+		'metricsRetentionDays',
+		'metricsAlertsEnabled',
+		'metricsAlertCpuPercent',
+		'metricsAlertMemoryPercent',
+		'metricsAlertDiskPercent',
+		'metricsAlertDurationMinutes'
 	]}
 >
 	{#snippet content({ formInputs, mixed, lock })}

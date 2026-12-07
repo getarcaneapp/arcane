@@ -222,6 +222,7 @@ func (r *TunnelRegistry) RuntimeState(envID string) mo.Option[*TunnelRuntimeStat
 		BytesOut:      bytesOut,
 		StreamsOpened: tunnel.mux.opened.Load(),
 		Host:          meta.Host,
+		HostStats:     tunnel.hostStats.Load(),
 		RemoteAddr:    meta.RemoteAddr,
 		Transport:     tunnel.Conn.Transport(),
 		ConnectedAt:   new(meta.ConnectedAt),

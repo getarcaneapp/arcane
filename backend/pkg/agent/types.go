@@ -15,6 +15,7 @@ import (
 	"kit.getarcane.app/concurrency"
 
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -22,6 +23,7 @@ type (
 		handler                http.Handler
 		cfg                    *Config
 		readinessProbe         func(context.Context) error
+		hostStats              func() *types.HostStatsSnapshot
 		streamWindowMiB        func() int
 		conn                   atomic.Pointer[connBox]
 		preference             atomic.Pointer[transportPreference]
@@ -75,8 +77,10 @@ type (
 		deadlineClient *http.Client
 		done           chan struct{}
 
-		mux           *muxSession
-		Host          *AgentHostInfo
+		mux  *muxSession
+		Host *AgentHostInfo
+		// hostStats is the snapshot from the latest lease renewal.
+		hostStats     atomic.Pointer[types.HostStatsSnapshot]
 		EnvironmentID string
 		SessionID     string
 		AgentInstance string
@@ -186,6 +190,8 @@ type (
 		Handler         http.Handler
 		StreamWindowMiB func() int
 		ReadinessProbe  func(context.Context) error
+		// HostStats supplies the snapshot sent with each lease renewal; nil omits it.
+		HostStats func() *types.HostStatsSnapshot
 	}
 
 	MTLSConfig struct {
@@ -237,6 +243,7 @@ type (
 		ConnectedAt   *time.Time
 		LastHeartbeat *time.Time
 		Host          *AgentHostInfo
+		HostStats     *types.HostStatsSnapshot
 		Transport     string
 		SessionID     string
 		AgentInstance string

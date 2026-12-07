@@ -94,6 +94,7 @@ const (
 	notificationTestTypeVulnerability    = "vulnerability-found"
 	notificationTestTypePruneReport      = "prune-report"
 	notificationTestTypeAutoHeal         = "auto-heal"
+	notificationTestTypeMetricsAlert     = "metrics-alert"
 )
 
 var (
@@ -126,6 +127,7 @@ var (
 		notificationTestTypeVulnerability:    notifications.NotificationEventVulnerabilityFound,
 		notificationTestTypePruneReport:      notifications.NotificationEventPruneReport,
 		notificationTestTypeAutoHeal:         notifications.NotificationEventAutoHeal,
+		notificationTestTypeMetricsAlert:     notifications.NotificationEventMetricsAlert,
 	}
 
 	ErrUnauthorizedNotificationDispatch = errors.New("unauthorized notification dispatch")
@@ -311,6 +313,11 @@ func (s *NotificationService) deliverForTarget(ctx context.Context, target Notif
 		}
 		logManagerDispatchNotification(ctx, target, payload.Kind)
 		return s.sendAutoHealNotificationForTarget(ctx, target, payload.AutoHeal.ContainerName, payload.AutoHeal.ContainerID)
+	case types.NotificationDispatchKindMetricsAlert:
+		if payload.MetricsAlert == nil {
+			return 0, common.Classify(common.ErrValidation, errors.New("metrics alert payload is required"))
+		}
+		return s.sendMetricsAlertNotificationForTarget(ctx, target, *payload.MetricsAlert)
 	default:
 		return 0, fmt.Errorf("%s: %w", payload.Kind, ErrUnsupportedDispatchKind)
 	}
@@ -945,6 +952,38 @@ func (s *NotificationService) sendAutoHealNotificationForTarget(ctx context.Cont
 	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventAutoHeal, containerName, metadata, content)
 }
 
+// SendMetricsAlertNotification reports a host metric crossing or recovering from its threshold; agents forward it to the manager.
+func (s *NotificationService) SendMetricsAlertNotification(ctx context.Context, alert types.NotificationDispatchMetricsAlert) error {
+	if s.config.AgentEnabled {
+		_, err := s.dispatchNotificationToManager(ctx, types.NotificationDispatchRequest{
+			Kind:         types.NotificationDispatchKindMetricsAlert,
+			MetricsAlert: &alert,
+		})
+		return err
+	}
+
+	target, err := s.ResolveNotificationTarget(ctx, "")
+	if err != nil {
+		return err
+	}
+
+	_, err = s.sendMetricsAlertNotificationForTarget(ctx, target, alert)
+	return err
+}
+
+func (s *NotificationService) sendMetricsAlertNotificationForTarget(ctx context.Context, target NotificationTarget, alert types.NotificationDispatchMetricsAlert) (int, error) {
+	metadata := database.JSON{
+		"metric":    string(alert.Metric),
+		"value":     alert.Value,
+		"threshold": alert.Threshold,
+		"resolved":  alert.Resolved,
+		"eventType": string(notifications.NotificationEventMetricsAlert),
+	}
+	content := s.templates.MetricsAlert(target.EnvironmentName, alert)
+	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventMetricsAlert)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventMetricsAlert, notifications.MetricsAlertLabel(alert.Metric), metadata, content)
+}
+
 func (s *NotificationService) TestNotification(ctx context.Context, provider notifications.NotificationProvider, testType string) (string, error) {
 	setting, err := s.GetSettingsByProvider(ctx, provider)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -990,6 +1029,14 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 		})
 	case testType == notificationTestTypeAutoHeal:
 		content = s.templates.AutoHeal(target.EnvironmentName, "test-container")
+	case testType == notificationTestTypeMetricsAlert:
+		content = s.templates.MetricsAlert(target.EnvironmentName, types.NotificationDispatchMetricsAlert{
+			Metric:          types.MetricsAlertMetricCPU,
+			Value:           94.2,
+			Threshold:       90,
+			DurationMinutes: 5,
+			Resolved:        false,
+		})
 	case testType == notificationTestTypePruneReport:
 		content = s.templates.PruneReport(target.EnvironmentName, &types.PruneAllResult{
 			Success:                  true,

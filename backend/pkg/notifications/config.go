@@ -149,6 +149,7 @@ const (
 	NotificationEventVulnerabilityFound NotificationEventType = "vulnerability_found"
 	NotificationEventPruneReport        NotificationEventType = "prune_report"
 	NotificationEventAutoHeal           NotificationEventType = "auto_heal"
+	NotificationEventMetricsAlert       NotificationEventType = "metrics_alert"
 	EmailTLSModeNone                    EmailTLSMode          = "none"
 	EmailTLSModeStartTLS                EmailTLSMode          = "starttls"
 	EmailTLSModeSSL                     EmailTLSMode          = "ssl"
@@ -180,6 +181,7 @@ var (
 		NotificationEventVulnerabilityFound,
 		NotificationEventPruneReport,
 		NotificationEventAutoHeal,
+		NotificationEventMetricsAlert,
 	}
 )
 

@@ -1118,7 +1118,7 @@ func TestGetSessionBootstrap(t *testing.T) {
 			}).Error)
 			s := &AuthService{
 				userService:       userSvc,
-				environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}),
+				environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}, environment.NewLocalHostStats()),
 				versionService:    newBootstrapTestVersionService(t, db),
 			}
 
@@ -1144,7 +1144,7 @@ func TestGetSessionBootstrap(t *testing.T) {
 				RoleService:          role.NewRoleService(db),
 				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
 			}),
-			environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}),
+			environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}, environment.NewLocalHostStats()),
 			versionService:    newBootstrapTestVersionService(t, db),
 		}
 

@@ -20,6 +20,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/metrics/children/alerts"
+	"getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/system"
@@ -34,6 +38,8 @@ type (
 		dockerService    *dockerInternal.DockerClientService
 		settingsService  *settings.SettingsService
 		projectService   *project.ProjectService
+		localHostStats   *environment.LocalHostStats
+		alerts           *alerts.Service
 
 		// Previous cumulative readings, so each sample stores rates rather than counters.
 		host       *hostCounters
@@ -44,12 +50,15 @@ type (
 	MetricsServiceParams struct {
 		fx.In
 
-		DB               *database.DB
-		SystemService    *system.SystemService
-		ContainerService *container.ContainerService
-		DockerService    *dockerInternal.DockerClientService
-		SettingsService  *settings.SettingsService
-		ProjectService   *project.ProjectService
+		DB                  *database.DB
+		SystemService       *system.SystemService
+		ContainerService    *container.ContainerService
+		DockerService       *dockerInternal.DockerClientService
+		SettingsService     *settings.SettingsService
+		ProjectService      *project.ProjectService
+		LocalHostStats      *environment.LocalHostStats
+		EventService        *event.EventService
+		NotificationService *notification.NotificationService
 	}
 )
 
@@ -67,7 +76,13 @@ func NewMetricsService(p MetricsServiceParams) *MetricsService {
 		dockerService:    p.DockerService,
 		settingsService:  p.SettingsService,
 		projectService:   p.ProjectService,
-		containers:       map[string]containerCounters{},
+		localHostStats:   p.LocalHostStats,
+		alerts: alerts.NewService(alerts.ServiceParams{
+			SettingsService:     p.SettingsService,
+			EventService:        p.EventService,
+			NotificationService: p.NotificationService,
+		}),
+		containers: map[string]containerCounters{},
 	}
 }
 
@@ -79,16 +94,34 @@ func (s *MetricsService) SampleInterval(ctx context.Context) time.Duration {
 	return max(time.Duration(s.settingsService.GetIntSetting(ctx, "metricsSampleInterval"))*time.Second, minSampleInterval)
 }
 
+// LatestHostStats returns the most recent host sample while it is fresh, for the agents list.
+func (s *MetricsService) LatestHostStats() *types.HostStatsSnapshot {
+	return s.localHostStats.Load()
+}
+
 // Sample records the host and every running container in one transaction.
+// A sample never outlives the sampling interval, so a slow Docker daemon cannot pile up ticks.
 func (s *MetricsService) Sample(ctx context.Context) error {
 	s.sampleMu.Lock()
 	defer s.sampleMu.Unlock()
+
+	interval := s.SampleInterval(ctx)
+	ctx, cancel := context.WithTimeout(ctx, interval)
+	defer cancel()
+	started := time.Now()
+	defer func() {
+		slog.DebugContext(ctx, "Recorded metrics sample", "duration", time.Since(started).String())
+	}()
 
 	now := time.Now()
 	host, err := s.sampleHost(ctx, now)
 	if err != nil {
 		return err
 	}
+	// Published and evaluated before the write so the agents list and alerts stay current even if the database is busy.
+	snapshot := hostSnapshot(host)
+	s.localHostStats.Store(snapshot, staleSnapshotIntervals*interval)
+	s.alerts.Evaluate(ctx, alerts.Reading{At: now, CPU: snapshot.CPUPercent, Memory: snapshot.MemoryPercent, Disk: snapshot.DiskPercent})
 	containers, err := s.sampleContainers(ctx, now)
 	if err != nil {
 		// Keep the host reading when Docker is unavailable.

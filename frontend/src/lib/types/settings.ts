@@ -31,6 +31,11 @@ export type Settings = {
 	metricsEnabled: boolean;
 	metricsSampleInterval: number;
 	metricsRetentionDays: number;
+	metricsAlertsEnabled: boolean;
+	metricsAlertCpuPercent: number;
+	metricsAlertMemoryPercent: number;
+	metricsAlertDiskPercent: number;
+	metricsAlertDurationMinutes: number;
 	defaultDeployPullPolicy: 'missing' | 'always' | 'never';
 	scheduledPruneEnabled?: boolean;
 	scheduledPruneInterval?: number;

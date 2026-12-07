@@ -28,6 +28,18 @@ export interface ResourceMetricPoint {
 	containers: number;
 }
 
+export interface HostStatsSnapshot {
+	sampledAt: string;
+	networkRxBytesPerSecond?: number;
+	networkTxBytesPerSecond?: number;
+	cpuPercent: number;
+	memoryPercent: number;
+	diskPercent: number;
+	loadAverage1: number;
+	loadAverage5: number;
+	loadAverage15: number;
+}
+
 export interface MetricsHistory<T> {
 	from: string;
 	to: string;

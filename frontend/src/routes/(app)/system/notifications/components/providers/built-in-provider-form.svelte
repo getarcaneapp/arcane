@@ -52,7 +52,8 @@
 		eventContainerUpdate: z.boolean(),
 		eventVulnerabilityFound: z.boolean(),
 		eventPruneReport: z.boolean(),
-		eventAutoHeal: z.boolean()
+		eventAutoHeal: z.boolean(),
+		eventMetricsAlert: z.boolean()
 	};
 
 	function addCustomFieldIssue(ctx: z.RefinementCtx, path: string, message: string) {
@@ -1089,6 +1090,7 @@
 		bind:eventVulnerabilityFound={values.eventVulnerabilityFound}
 		bind:eventPruneReport={values.eventPruneReport}
 		bind:eventAutoHeal={values.eventAutoHeal}
+		bind:eventMetricsAlert={values.eventMetricsAlert}
 		{disabled}
 	/>
 

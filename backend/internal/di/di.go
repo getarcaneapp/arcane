@@ -94,6 +94,7 @@ var (
 			kv.NewKVService,
 			session.NewSessionService,
 			environment.NewLister,
+			environment.NewLocalHostStats,
 			fx.Annotate(environment.NewRemoteTransport, fx.As(fx.Self()), fx.As(new(environment.RemoteProxy))),
 			func(users *user.UserService, roles *role.RoleService, tokens *auth.TokenCache) environment.UserInvalidator {
 				return func(userID string) {

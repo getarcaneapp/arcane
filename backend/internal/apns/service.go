@@ -354,6 +354,7 @@ func (s *ApnsService) RegisterDevice(ctx context.Context, userID string, req typ
 			notifications.NotificationEventVulnerabilityFound,
 			notifications.NotificationEventPruneReport,
 			notifications.NotificationEventAutoHeal,
+			notifications.NotificationEventMetricsAlert,
 		} {
 			events[string(t)] = true
 		}
@@ -515,6 +516,10 @@ func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentNam
 		if containerID, _ := metadata["containerID"].(string); containerID != "" {
 			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
 		}
+	case notifications.NotificationEventMetricsAlert:
+		resolved, _ := metadata["resolved"].(bool)
+		title, severity = kit.Ternary(resolved, "Metrics recovered", "Metrics alert"), kit.Ternary(resolved, "info", "warning")
+		body = fmt.Sprintf("%s in %s", subject, environmentName)
 	}
 	envelope := types.ApnsEnvelope{
 		Version:         1,
