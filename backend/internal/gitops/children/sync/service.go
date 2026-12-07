@@ -361,7 +361,12 @@ func (s *Service) syncTarget(
 			return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to get projects directory", err)
 		}
 	}
-	if !sync.SyncDirectory && projects.ComposeEnvRequiresDirectorySync(ctx, globalEnvDir, sync.ComposePath, source.overrideFileName, source.envContent) {
+	if !sync.SyncDirectory && projects.ComposeEnvRequiresDirectorySync(ctx, projects.DirectorySyncCheck{
+		GlobalEnvDirectory: globalEnvDir,
+		ComposePath:        sync.ComposePath,
+		OverrideFileName:   source.overrideFileName,
+		EnvContent:         source.envContent,
+	}) {
 		return nil, nil, false, s.failSync(ctx, result, sync, actor, "COMPOSE_FILE or COMPOSE_ENV_FILES references additional files",
 			errors.New("the synced .env or global variables reference additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
 	}

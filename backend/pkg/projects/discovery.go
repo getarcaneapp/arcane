@@ -37,6 +37,14 @@ type (
 		MaxDepth           int
 		FollowSymlinks     bool
 	}
+
+	// DirectorySyncCheck is a single-file sync's compose selection; GlobalEnvDirectory adds .env.global to the check.
+	DirectorySyncCheck struct {
+		EnvContent         *string
+		GlobalEnvDirectory string
+		ComposePath        string
+		OverrideFileName   string
+	}
 )
 
 const (
@@ -314,19 +322,19 @@ func ResolveDirectoryIdentity(path string) (string, error) {
 	return filepath.Clean(absPath), nil
 }
 
-// ComposeEnvRequiresDirectorySync reports whether envContent, or .env.global when projectsDir is set, references files a single-file sync never saves.
-func ComposeEnvRequiresDirectorySync(ctx context.Context, projectsDir, composePath, overrideFileName string, envContent *string) bool {
+// ComposeEnvRequiresDirectorySync reports whether the sync's env references files a single-file sync never saves.
+func ComposeEnvRequiresDirectorySync(ctx context.Context, check DirectorySyncCheck) bool {
 	envMap := make(EnvMap)
-	if projectsDir != "" {
-		globalEnvPath := filepath.Join(projectsDir, GlobalEnvFileName)
+	if check.GlobalEnvDirectory != "" {
+		globalEnvPath := filepath.Join(check.GlobalEnvDirectory, GlobalEnvFileName)
 		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, globalEnvPath+"\x00compose-file-selection", globalEnvPath, envMap)
 		if err != nil {
 			slog.WarnContext(ctx, "Failed to load global env", "path", globalEnvPath, "error", err)
 		}
 		maps.Copy(envMap, globalEnv.values)
 	}
-	if envContent != nil {
-		parsed, err := ParseProjectEnvContent(*envContent, envMap)
+	if check.EnvContent != nil {
+		parsed, err := ParseProjectEnvContent(*check.EnvContent, envMap)
 		if err != nil {
 			return false
 		}
@@ -336,9 +344,9 @@ func ComposeEnvRequiresDirectorySync(ctx context.Context, projectsDir, composePa
 		return false
 	}
 
-	allowedComposeFiles := map[string]struct{}{filepath.Base(composePath): {}}
-	if overrideFileName != "" {
-		allowedComposeFiles[overrideFileName] = struct{}{}
+	allowedComposeFiles := map[string]struct{}{filepath.Base(check.ComposePath): {}}
+	if check.OverrideFileName != "" {
+		allowedComposeFiles[check.OverrideFileName] = struct{}{}
 	}
 	if entriesNeedDirectorySync(ComposeFileEntriesFromEnv(envMap), allowedComposeFiles) {
 		return true
