@@ -22,6 +22,7 @@
 	import ProjectDirectorySelect from '#lib/components/form/project-directory-select.svelte';
 	import ProjectGitBackupSummary from '#lib/components/gitops/project-git-backup-summary.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
+	import MetricsHistoryPanel from '#lib/components/metrics/metrics-history-panel.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
@@ -53,6 +54,7 @@
 		ResetIcon,
 		GitBranchIcon,
 		BackupIcon,
+		StatsIcon,
 		FolderMoveIcon,
 		DownloadIcon
 	} from '#lib/icons/index.js';
@@ -435,7 +437,7 @@
 
 	let autoScrollProjectLogs = $state(true);
 
-	type ProjectTab = 'services' | 'compose' | 'backup' | 'backups' | 'logs';
+	type ProjectTab = 'services' | 'metrics' | 'compose' | 'backup' | 'backups' | 'logs';
 	let selectedTab = $state<ProjectTab>('compose');
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
@@ -570,6 +572,11 @@
 				label: m.services(),
 				icon: LayersIcon,
 				badge: project?.serviceCount
+			},
+			{
+				value: 'metrics',
+				label: m.containers_nav_metrics(),
+				icon: StatsIcon
 			},
 			{
 				value: 'compose',
@@ -2599,6 +2606,12 @@
 			{@render projectComposeTab(project)}
 
 			{@render projectBackupTab(project)}
+
+			<Tabs.Content value="metrics" class="h-full min-h-0 overflow-y-auto">
+				{#if selectedTab === 'metrics'}
+					<MetricsHistoryPanel environmentId={envId} target={{ kind: 'project', projectId: project.id }} />
+				{/if}
+			</Tabs.Content>
 
 			<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
 				<ProjectBackupsPanel

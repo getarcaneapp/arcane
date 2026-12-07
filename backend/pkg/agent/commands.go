@@ -38,6 +38,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/containers/{containerId}/update", CommandName: "container.update"},
 		{Method: http.MethodPut, PathPattern: "/api/agents/{id}/containers/{containerId}/autoupdate", CommandName: "container.auto_update.set"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/{containerId}/processes", CommandName: "container.processes"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/{containerId}/metrics", CommandName: "container.metrics"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/{containerId}/logs/download", CommandName: "container.logs.download"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/containers/{containerId}/commit", CommandName: "container.commit"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/containers/compose", CommandName: "container.generate_compose"},
@@ -117,6 +118,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/backups/{backupId}/restore", CommandName: "project.backup.restore"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/backups/{backupId}/restore-as-new", CommandName: "project.backup.restore.new"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}", CommandName: "project.inspect"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/metrics", CommandName: "project.metrics"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/compose", CommandName: "project.compose"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/workspace", CommandName: "project.workspace.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/runtime", CommandName: "project.runtime"},
@@ -217,6 +219,7 @@ var (
 
 		{Method: http.MethodHead, PathPattern: "/api/agents/{id}/system/health", CommandName: "system.health"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/system/docker/info", CommandName: "system.docker_info"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/metrics/host", CommandName: "metrics.host"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/system/df", CommandName: "system.df"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/system/prune", CommandName: "system.prune"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/system/containers", CommandName: "system.containers.action"},

@@ -1,0 +1,67 @@
+package types
+
+import "time"
+
+type (
+	MetricsRange string
+
+	// HostMetricPoint averages host samples over one bucket.
+	HostMetricPoint struct {
+		Timestamp               time.Time `json:"timestamp"`
+		NetworkRxBytesPerSecond *float64  `json:"networkRxBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
+		NetworkTxBytesPerSecond *float64  `json:"networkTxBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
+		CPUPercent              float64   `json:"cpuPercent"`
+		MemoryPercent           float64   `json:"memoryPercent"`
+		DiskPercent             float64   `json:"diskPercent"`
+		LoadAverage1            float64   `json:"loadAverage1"`
+		LoadAverage5            float64   `json:"loadAverage5"`
+		LoadAverage15           float64   `json:"loadAverage15"`
+		MemoryUsedBytes         uint64    `json:"memoryUsedBytes"`
+		MemoryTotalBytes        uint64    `json:"memoryTotalBytes"`
+		DiskUsedBytes           uint64    `json:"diskUsedBytes"`
+		DiskTotalBytes          uint64    `json:"diskTotalBytes"`
+	}
+
+	// ResourceMetricPoint averages container samples over one bucket; for a project, containers are summed per sample first.
+	ResourceMetricPoint struct {
+		Timestamp                time.Time `json:"timestamp"`
+		NetworkRxBytesPerSecond  *float64  `json:"networkRxBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
+		NetworkTxBytesPerSecond  *float64  `json:"networkTxBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
+		BlockReadBytesPerSecond  *float64  `json:"blockReadBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
+		BlockWriteBytesPerSecond *float64  `json:"blockWriteBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
+		CPUPercent               float64   `json:"cpuPercent"`
+		MemoryUsedBytes          uint64    `json:"memoryUsedBytes"`
+		MemoryLimitBytes         uint64    `json:"memoryLimitBytes"`
+		Containers               int       `json:"containers" doc:"Most containers sampled at once in the bucket"`
+	}
+
+	MetricsHistory[T any] struct {
+		From                  time.Time `json:"from"`
+		To                    time.Time `json:"to"`
+		Points                []T       `json:"points"`
+		BucketSeconds         int       `json:"bucketSeconds" doc:"Width of each point's bucket; a wider gap between points means no samples"`
+		SampleIntervalSeconds int       `json:"sampleIntervalSeconds"`
+		Enabled               bool      `json:"enabled" doc:"Whether metrics collection is currently enabled on this environment"`
+	}
+)
+
+const (
+	MetricsRange1Hour  MetricsRange = "1h"
+	MetricsRange6Hours MetricsRange = "6h"
+	MetricsRange1Day   MetricsRange = "24h"
+	MetricsRange7Days  MetricsRange = "7d"
+)
+
+// Duration returns the window the range covers, defaulting to one hour.
+func (r MetricsRange) Duration() time.Duration {
+	switch r {
+	case MetricsRange6Hours:
+		return 6 * time.Hour
+	case MetricsRange1Day:
+		return 24 * time.Hour
+	case MetricsRange7Days:
+		return 7 * 24 * time.Hour
+	default:
+		return time.Hour
+	}
+}

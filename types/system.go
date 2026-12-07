@@ -287,6 +287,13 @@ type (
 		DiskTotal    uint64     `json:"diskTotal,omitempty"`
 		CPUCount     int        `json:"cpuCount"`
 		GPUCount     int        `json:"gpuCount"`
+		// Load averages are host-wide; they read zero on platforms without them.
+		LoadAverage1  float64 `json:"loadAverage1"`
+		LoadAverage5  float64 `json:"loadAverage5"`
+		LoadAverage15 float64 `json:"loadAverage15"`
+		// Network counters are cumulative bytes across physical interfaces.
+		NetworkRxBytes uint64 `json:"networkRxBytes"`
+		NetworkTxBytes uint64 `json:"networkTxBytes"`
 	}
 
 	UpgradeCheckResult struct {

@@ -245,6 +245,11 @@ export interface SystemStats {
 	diskTotal?: number;
 	cpuCount: number;
 	gpuCount: number;
+	loadAverage1: number;
+	loadAverage5: number;
+	loadAverage15: number;
+	networkRxBytes: number;
+	networkTxBytes: number;
 }
 
 export type PruneContainerMode = 'none' | 'stopped' | 'olderThan';

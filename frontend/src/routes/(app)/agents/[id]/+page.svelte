@@ -8,6 +8,7 @@
 	import AgentCommandBlock from '#lib/components/agent-command-block.svelte';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import MetricsHistoryPanel from '#lib/components/metrics/metrics-history-panel.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
@@ -18,7 +19,7 @@
 	import { featureDefinitions } from '#lib/config/features.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { AlertIcon, ResetIcon, ConnectionIcon, SettingsIcon, InfoIcon, JobsIcon } from '#lib/icons/index.js';
+	import { AlertIcon, ResetIcon, ConnectionIcon, SettingsIcon, InfoIcon, JobsIcon, StatsIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentDetailQuery } from '#lib/query/environments.js';
@@ -223,6 +224,7 @@
 		});
 
 		if (showEngineTab) {
+			items.push({ value: 'metrics', label: m.containers_nav_metrics(), icon: StatsIcon });
 			items.push({ value: 'engine', label: m.engine(), icon: InfoIcon });
 		}
 
@@ -648,6 +650,16 @@
 		</Tabs.Content>
 
 		{#if showEngineTab}
+			<Tabs.Content value="metrics">
+				{#if activeTab === 'metrics'}
+					{#if isCurrentlyOnline}
+						<MetricsHistoryPanel environmentId={environment.id} target={{ kind: 'host' }} />
+					{:else}
+						{@render settingsOffline()}
+					{/if}
+				{/if}
+			</Tabs.Content>
+
 			<Tabs.Content value="engine">
 				{#if isCurrentlyOnline}
 					<EngineInfoTab environmentId={environment.id} {podmanStatus} {podmanUnavailableReason} />

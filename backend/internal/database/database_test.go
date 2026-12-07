@@ -1841,3 +1841,21 @@ func TestMigration00129_GitOpsRedeployPolicyUpDown(t *testing.T) {
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('gitops_syncs') WHERE name = 'redeploy_policy'`).Scan(&hasCol))
 	assert.Zero(t, hasCol)
 }
+
+func TestMigration00130_MetricSamplesUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-metric-samples-migration.db")
+	rawDB.SetMaxOpenConns(1)
+	const countTables = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('host_metric_samples', 'container_metric_samples')`
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, countTables).Scan(&count))
+	assert.Equal(t, 2, count)
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO container_metric_samples (container_id, sampled_at, project, cpu_percent) VALUES ('c1', 1700000000, 'app', 12.5)`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 129))
+	require.NoError(t, rawDB.QueryRowContext(ctx, countTables).Scan(&count))
+	assert.Zero(t, count)
+}

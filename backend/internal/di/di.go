@@ -31,6 +31,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/job"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/ldap"
+	"getarcane.dev/arcane/v3/internal/metrics"
 	"getarcane.dev/arcane/v3/internal/network"
 	"getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/podman"
@@ -116,6 +117,7 @@ var (
 			container.NewContainerService,
 			network.NewNetworkService,
 			port.NewPortService,
+			metrics.NewMetricsService,
 			swarm.NewSwarmService,
 			template.NewTemplateService,
 			fx.Annotate(provideSystemService, fx.As(fx.Self()), fx.As(new(updater.SelfUpgrader))),
@@ -249,6 +251,7 @@ var (
 			variable.New,
 			upload.New,
 			health.New,
+			metrics.New,
 			func(service *activity.ActivityService, localEnvironment *environment.EnvironmentService, eventService *event.EventService) *activity.Module {
 				return activity.New(service, activity.EnvironmentDependencies{
 					ProxyJSONRequest:               localEnvironment.ProxyJSONRequest,
@@ -293,6 +296,7 @@ var (
 			scheduler.NewDockerClientRefreshJob,
 			scheduler.NewAnalyticsJob,
 			scheduler.NewEventCleanupJob,
+			scheduler.NewMetricsSamplerWatcher,
 			scheduler.NewPruningVolumeHelperJob,
 			scheduler.NewScheduledPruneJob,
 			provideFilesystemWatcherJob,

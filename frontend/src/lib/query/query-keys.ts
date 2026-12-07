@@ -1,3 +1,4 @@
+import type { MetricsRange } from '#lib/types/metrics.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { User } from '#lib/types/user.js';
 
@@ -203,7 +204,8 @@ export const queryKeys = {
 		environmentUpgradeAvailable: (environmentId: string) => ['system', environmentId, 'upgrade-available'] as const,
 		versionInfo: (environmentId: string) => ['system', environmentId, 'version-info'] as const,
 		environmentVersions: (scope: string) => ['environment-versions', scope] as const,
-		dockerInfo: (environmentId: string) => ['system', environmentId, 'docker-info'] as const
+		dockerInfo: (environmentId: string) => ['system', environmentId, 'docker-info'] as const,
+		hostMetrics: (environmentId: string, range: MetricsRange) => ['system', environmentId, 'host-metrics', range] as const
 	},
 	containers: {
 		all: ['containers'] as const,
@@ -216,7 +218,9 @@ export const queryKeys = {
 		environment: (environmentId: string) => ['container', environmentId] as const,
 		detail: (environmentId: string, containerId: string) => ['container', environmentId, containerId] as const,
 		editConfig: (environmentId: string, containerId: string) => ['container', environmentId, containerId, 'edit-config'] as const,
-		processes: (environmentId: string, containerId: string) => ['container', environmentId, containerId, 'processes'] as const
+		processes: (environmentId: string, containerId: string) => ['container', environmentId, containerId, 'processes'] as const,
+		metrics: (environmentId: string, containerId: string, range: MetricsRange) =>
+			['container', environmentId, containerId, 'metrics', range] as const
 	},
 	images: {
 		all: ['images'] as const,
@@ -255,6 +259,8 @@ export const queryKeys = {
 		directories: (environmentId: string, view: 'projects' | 'settings') =>
 			['projects', environmentId, 'directories', view] as const,
 		detail: (environmentId: string, projectId: string) => ['project', environmentId, projectId] as const,
+		metrics: (environmentId: string, projectId: string, range: MetricsRange) =>
+			['project', environmentId, projectId, 'metrics', range] as const,
 		exportOptions: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'export-options'] as const,
 		backupOptions: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'backup-options'] as const,
 		workspace: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'workspace'] as const,

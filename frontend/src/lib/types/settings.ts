@@ -28,6 +28,9 @@ export type Settings = {
 	upgradeMaxParallelAgents: number;
 	activityHistoryMaxEntries: number;
 	maxConcurrentActivities: number;
+	metricsEnabled: boolean;
+	metricsSampleInterval: number;
+	metricsRetentionDays: number;
 	defaultDeployPullPolicy: 'missing' | 'always' | 'never';
 	scheduledPruneEnabled?: boolean;
 	scheduledPruneInterval?: number;

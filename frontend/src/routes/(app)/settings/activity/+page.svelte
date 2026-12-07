@@ -7,7 +7,15 @@
 <EnvironmentSettingsPage
 	title={m.activity()}
 	description={m.activity_settings_description()}
-	keys={['activityHistoryRetentionDays', 'upgradeLogRetentionDays', 'activityHistoryMaxEntries', 'maxConcurrentActivities']}
+	keys={[
+		'activityHistoryRetentionDays',
+		'upgradeLogRetentionDays',
+		'activityHistoryMaxEntries',
+		'maxConcurrentActivities',
+		'metricsEnabled',
+		'metricsSampleInterval',
+		'metricsRetentionDays'
+	]}
 >
 	{#snippet content({ formInputs, mixed, lock })}
 		<ActivityTab {formInputs} {mixed} {lock} />
