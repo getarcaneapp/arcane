@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Ana makinenin CPU, bellek veya disk kullanımı eşiğin üzerinde kaldığında ve düzeldiğinde bildir",
   "notifications_test_metrics_alert_notification": "Ölçüm Uyarısı",
   "events_action_threshold_exceeded": "Eşik aşıldı",
-  "events_action_threshold_resolved": "Düzeldi"
+  "events_action_threshold_resolved": "Düzeldi",
+  "usage_of_total": "{used} / {total}"
 }

@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "ホストの CPU・メモリ・ディスク使用率がしきい値を超えた状態が続いたとき、および回復したときに通知",
   "notifications_test_metrics_alert_notification": "メトリクスアラート",
   "events_action_threshold_exceeded": "しきい値超過",
-  "events_action_threshold_resolved": "回復"
+  "events_action_threshold_resolved": "回復",
+  "usage_of_total": "{used} / {total}"
 }

@@ -40,6 +40,8 @@ export interface HostStatsSnapshot {
 	loadAverage15: number;
 	memoryUsedBytes?: number;
 	memoryTotalBytes?: number;
+	diskUsedBytes?: number;
+	diskTotalBytes?: number;
 }
 
 export interface MetricsHistory<T> {

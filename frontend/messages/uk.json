@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Сповіщати, коли використання ЦП, пам'яті або диска хоста залишається вище порогу, і коли воно відновиться",
   "notifications_test_metrics_alert_notification": "Сповіщення за метриками",
   "events_action_threshold_exceeded": "Поріг перевищено",
-  "events_action_threshold_resolved": "Відновлено"
+  "events_action_threshold_resolved": "Відновлено",
+  "usage_of_total": "{used} з {total}"
 }

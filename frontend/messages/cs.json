@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Upozornit, když využití CPU, paměti nebo disku hostitele zůstane nad prahem, a když se vrátí do normálu",
   "notifications_test_metrics_alert_notification": "Upozornění na metriky",
   "events_action_threshold_exceeded": "Překročen práh",
-  "events_action_threshold_resolved": "Obnoveno"
+  "events_action_threshold_resolved": "Obnoveno",
+  "usage_of_total": "{used} z {total}"
 }

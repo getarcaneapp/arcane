@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Notificar cuando el uso de CPU, memoria o disco del host se mantiene sobre su umbral, y cuando se recupera",
   "notifications_test_metrics_alert_notification": "Alerta de métricas",
   "events_action_threshold_exceeded": "Umbral superado",
-  "events_action_threshold_resolved": "Recuperado"
+  "events_action_threshold_resolved": "Recuperado",
+  "usage_of_total": "{used} de {total}"
 }

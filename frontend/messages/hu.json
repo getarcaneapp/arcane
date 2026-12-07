@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Értesítés, ha a gazdagép CPU-, memória- vagy lemezhasználata a küszöb felett marad, és amikor helyreáll",
   "notifications_test_metrics_alert_notification": "Metrikariasztás",
   "events_action_threshold_exceeded": "Küszöb túllépve",
-  "events_action_threshold_resolved": "Helyreállt"
+  "events_action_threshold_resolved": "Helyreállt",
+  "usage_of_total": "{used} / {total}"
 }

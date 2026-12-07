@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "當主機的 CPU、記憶體或磁碟使用率持續高於閾值以及恢復時通知",
   "notifications_test_metrics_alert_notification": "效能度量警示",
   "events_action_threshold_exceeded": "超過閾值",
-  "events_action_threshold_resolved": "已恢復"
+  "events_action_threshold_resolved": "已恢復",
+  "usage_of_total": "{used} / {total}"
 }

@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Ειδοποίηση όταν η χρήση CPU, μνήμης ή δίσκου του κεντρικού υπολογιστή παραμένει πάνω από το όριο και όταν επανέλθει",
   "notifications_test_metrics_alert_notification": "Ειδοποίηση μετρήσεων",
   "events_action_threshold_exceeded": "Υπέρβαση ορίου",
-  "events_action_threshold_resolved": "Επανήλθε"
+  "events_action_threshold_resolved": "Επανήλθε",
+  "usage_of_total": "{used} από {total}"
 }

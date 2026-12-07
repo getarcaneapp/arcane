@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Powiadamiaj, gdy użycie CPU, pamięci lub dysku hosta utrzymuje się powyżej progu, oraz gdy wróci do normy",
   "notifications_test_metrics_alert_notification": "Alert metryk",
   "events_action_threshold_exceeded": "Przekroczono próg",
-  "events_action_threshold_resolved": "Wróciło do normy"
+  "events_action_threshold_resolved": "Wróciło do normy",
+  "usage_of_total": "{used} z {total}"
 }

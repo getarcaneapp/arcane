@@ -48,9 +48,11 @@ type (
 		LoadAverage1            float64   `json:"loadAverage1"`
 		LoadAverage5            float64   `json:"loadAverage5"`
 		LoadAverage15           float64   `json:"loadAverage15"`
-		// Byte counts let the agents list show memory like the dashboard; older agents omit them.
+		// Byte counts back the agents list's hover details; older agents omit them.
 		MemoryUsedBytes  uint64 `json:"memoryUsedBytes,omitzero"`
 		MemoryTotalBytes uint64 `json:"memoryTotalBytes,omitzero"`
+		DiskUsedBytes    uint64 `json:"diskUsedBytes,omitzero"`
+		DiskTotalBytes   uint64 `json:"diskTotalBytes,omitzero"`
 	}
 
 	MetricsHistory[T any] struct {

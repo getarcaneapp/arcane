@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Thông báo khi mức sử dụng CPU, bộ nhớ hoặc ổ đĩa của máy chủ duy trì trên ngưỡng, và khi trở lại bình thường",
   "notifications_test_metrics_alert_notification": "Cảnh báo số liệu",
   "events_action_threshold_exceeded": "Vượt ngưỡng",
-  "events_action_threshold_resolved": "Đã phục hồi"
+  "events_action_threshold_resolved": "Đã phục hồi",
+  "usage_of_total": "{used} / {total}"
 }

@@ -325,7 +325,14 @@
 {/snippet}
 
 {#snippet DiskCell({ item, view }: { item: Environment; view: TableViewMode })}
-	<EnvironmentUsageCell percent={item.hostStats?.diskPercent} variant="disk" title={m.dashboard_meter_disk()} {view} />
+	<EnvironmentUsageCell
+		percent={item.hostStats?.diskPercent}
+		variant="disk"
+		title={m.dashboard_meter_disk()}
+		{view}
+		usedBytes={item.hostStats?.diskUsedBytes}
+		totalBytes={item.hostStats?.diskTotalBytes}
+	/>
 {/snippet}
 
 {#snippet NoHostStats()}

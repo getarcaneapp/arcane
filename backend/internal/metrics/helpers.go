@@ -132,6 +132,8 @@ func hostSnapshot(host HostMetricSample) *types.HostStatsSnapshot {
 		LoadAverage15:           host.Load15,
 		MemoryUsedBytes:         host.MemoryUsed,
 		MemoryTotalBytes:        host.MemoryTotal,
+		DiskUsedBytes:           host.DiskUsed,
+		DiskTotalBytes:          host.DiskTotal,
 	}
 }
 

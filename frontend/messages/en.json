@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Notify when host CPU, memory, or disk usage stays above its threshold, and when it recovers",
   "notifications_test_metrics_alert_notification": "Metrics Alert",
   "events_action_threshold_exceeded": "Threshold exceeded",
-  "events_action_threshold_resolved": "Recovered"
+  "events_action_threshold_resolved": "Recovered",
+  "usage_of_total": "{used} of {total}"
 }

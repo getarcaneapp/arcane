@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Sciigi kiam la uzo de CPU, memoro aŭ disko de la gastiganto restas super la sojlo, kaj kiam ĝi resaniĝas",
   "notifications_test_metrics_alert_notification": "Averto pri metrikoj",
   "events_action_threshold_exceeded": "Sojlo superita",
-  "events_action_threshold_resolved": "Resaniĝis"
+  "events_action_threshold_resolved": "Resaniĝis",
+  "usage_of_total": "{used} el {total}"
 }

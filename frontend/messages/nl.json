@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Waarschuw wanneer het CPU-, geheugen- of schijfgebruik van de host boven de drempel blijft, en wanneer het herstelt",
   "notifications_test_metrics_alert_notification": "Statistiekmelding",
   "events_action_threshold_exceeded": "Drempel overschreden",
-  "events_action_threshold_resolved": "Hersteld"
+  "events_action_threshold_resolved": "Hersteld",
+  "usage_of_total": "{used} van {total}"
 }

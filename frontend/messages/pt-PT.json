@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Notificar quando a utilização de CPU, memória ou disco do anfitrião se mantiver acima do limite, e quando recuperar",
   "notifications_test_metrics_alert_notification": "Alerta de métricas",
   "events_action_threshold_exceeded": "Limite excedido",
-  "events_action_threshold_resolved": "Recuperado"
+  "events_action_threshold_resolved": "Recuperado",
+  "usage_of_total": "{used} de {total}"
 }

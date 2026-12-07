@@ -1,6 +1,6 @@
 <script lang="ts">
-	import MemoryRing from '#lib/components/memory-ring.svelte';
-	import MetricRing from '#lib/components/metric-ring.svelte';
+	import MetricRing, { formatRingPercent } from '#lib/components/metric-ring.svelte';
+	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import { getUsageTone } from '../container-table.helpers';
@@ -26,10 +26,10 @@
 		<span class="size-full animate-pulse rounded-full bg-muted"></span>
 	{:else if type === 'cpu' && value !== undefined}
 		<MetricRing percent={value} variant="cpu" tone={getUsageTone(value)} size={44} stroke={3}>
-			<span class="text-xs font-medium text-foreground tabular-nums">{Math.round(value)}%</span>
+			<span class="text-xs font-medium text-foreground tabular-nums">{formatRingPercent(value)}</span>
 		</MetricRing>
 	{:else if type === 'memory' && value !== undefined}
-		<MemoryRing used={value} total={limit} tone={getUsageTone(limit ? (value / limit) * 100 : 0)} size={44} />
+		<UsageRing used={value} total={limit} tone={getUsageTone(limit ? (value / limit) * 100 : 0)} size={44} />
 	{:else}
 		<span class="text-xs text-muted-foreground">—</span>
 	{/if}

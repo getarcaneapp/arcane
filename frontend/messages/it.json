@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Avvisa quando l'utilizzo di CPU, memoria o disco dell'host resta sopra la soglia, e quando rientra",
   "notifications_test_metrics_alert_notification": "Avviso sulle metriche",
   "events_action_threshold_exceeded": "Soglia superata",
-  "events_action_threshold_resolved": "Rientrato"
+  "events_action_threshold_resolved": "Rientrato",
+  "usage_of_total": "{used} di {total}"
 }

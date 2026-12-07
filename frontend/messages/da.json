@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Giv besked, når værtens CPU-, hukommelses- eller diskforbrug forbliver over grænsen, og når det er normalt igen",
   "notifications_test_metrics_alert_notification": "Metrikadvarsel",
   "events_action_threshold_exceeded": "Grænse overskredet",
-  "events_action_threshold_resolved": "Normaliseret"
+  "events_action_threshold_resolved": "Normaliseret",
+  "usage_of_total": "{used} af {total}"
 }

@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Beri tahu saat penggunaan CPU, memori, atau disk host tetap di atas ambang batas, dan saat sudah pulih",
   "notifications_test_metrics_alert_notification": "Peringatan Metrik",
   "events_action_threshold_exceeded": "Ambang terlampaui",
-  "events_action_threshold_resolved": "Pulih"
+  "events_action_threshold_resolved": "Pulih",
+  "usage_of_total": "{used} dari {total}"
 }

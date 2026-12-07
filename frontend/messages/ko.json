@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "호스트의 CPU, 메모리 또는 디스크 사용률이 임계값을 계속 넘을 때와 회복될 때 알림",
   "notifications_test_metrics_alert_notification": "지표 알림",
   "events_action_threshold_exceeded": "임계값 초과",
-  "events_action_threshold_resolved": "회복됨"
+  "events_action_threshold_resolved": "회복됨",
+  "usage_of_total": "{used} / {total}"
 }

@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Prévenir lorsque l'utilisation CPU, mémoire ou disque de l'hôte reste au-dessus de son seuil, et lorsqu'elle revient à la normale",
   "notifications_test_metrics_alert_notification": "Alerte de métriques",
   "events_action_threshold_exceeded": "Seuil dépassé",
-  "events_action_threshold_resolved": "Rétabli"
+  "events_action_threshold_resolved": "Rétabli",
+  "usage_of_total": "{used} sur {total}"
 }

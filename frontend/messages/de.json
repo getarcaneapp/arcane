@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Benachrichtigen, wenn die CPU-, Speicher- oder Festplattenauslastung des Hosts über dem Schwellenwert bleibt und wenn sie sich erholt",
   "notifications_test_metrics_alert_notification": "Metrik-Warnung",
   "events_action_threshold_exceeded": "Schwellenwert überschritten",
-  "events_action_threshold_resolved": "Erholt"
+  "events_action_threshold_resolved": "Erholt",
+  "usage_of_total": "{used} von {total}"
 }

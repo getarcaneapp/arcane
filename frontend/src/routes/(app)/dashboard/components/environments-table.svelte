@@ -27,10 +27,10 @@
 	import { resolve } from '$app/paths';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import MemoryRing from '#lib/components/memory-ring.svelte';
-	import MetricRing, { type MetricRingVariant } from '#lib/components/metric-ring.svelte';
+	import MetricRing, { formatRingPercent, type MetricRingVariant } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { UpdateIcon, VerifiedCheckIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
@@ -91,8 +91,8 @@
 	value: number | null,
 	variant: MetricRingVariant,
 	status: DashboardLiveStatsStatus,
-	memoryUsed?: number,
-	memoryTotal?: number
+	usedBytes?: number,
+	totalBytes?: number
 )}
 	{#if status === 'loading'}
 		<div class="mx-auto size-11 animate-pulse rounded-full bg-muted"></div>
@@ -105,11 +105,11 @@
 			class={cn('flex justify-center', status === 'stale' && 'opacity-60')}
 			title={status === 'stale' ? m.stats_stale() : undefined}
 		>
-			{#if memoryUsed !== undefined}
-				<MemoryRing used={memoryUsed} total={memoryTotal} tone={getUsageTone(value)} size={44} />
+			{#if usedBytes !== undefined && (variant === 'memory' || variant === 'disk')}
+				<UsageRing used={usedBytes} total={totalBytes} {variant} tone={getUsageTone(value)} size={44} />
 			{:else}
 				<MetricRing percent={value} {variant} tone={getUsageTone(value)} size={44} stroke={3}>
-					<span class="text-xs font-medium text-foreground tabular-nums">{Math.round(value)}%</span>
+					<span class="text-xs font-medium text-foreground tabular-nums">{formatRingPercent(value)}</span>
 				</MetricRing>
 			{/if}
 		</span>
@@ -218,7 +218,9 @@
 						<td class={cn(bodyCell, 'text-center')}
 							>{@render metric(getMemoryMetric(stats), 'memory', statsStatus, stats?.memoryUsage, stats?.memoryTotal)}</td
 						>
-						<td class={cn(bodyCell, 'text-center')}>{@render metric(getDiskMetric(stats), 'disk', statsStatus)}</td>
+						<td class={cn(bodyCell, 'text-center')}
+							>{@render metric(getDiskMetric(stats), 'disk', statsStatus, stats?.diskUsage, stats?.diskTotal)}</td
+						>
 					{/if}
 					<td class={cn(bodyCell, 'text-right')}>
 						<div class="flex items-center justify-end gap-1">

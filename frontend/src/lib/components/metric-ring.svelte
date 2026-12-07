@@ -17,6 +17,12 @@
 	export function metricColorClass(variant: MetricRingVariant, tone: MetricRingTone): string {
 		return tone === 'default' ? variantClass[variant] : toneClass[tone];
 	}
+
+	/** Ring label: one decimal below 10% so small values do not read as 0%. */
+	export function formatRingPercent(percent: number): string {
+		const tenths = Math.round(percent * 10) / 10;
+		return tenths < 10 ? `${tenths.toFixed(1)}%` : `${Math.round(percent)}%`;
+	}
 </script>
 
 <script lang="ts">
@@ -28,10 +34,12 @@
 		tone?: MetricRingTone;
 		size?: number;
 		stroke?: number;
+		/** Shown on hover, e.g. the absolute amount behind the percentage. */
+		title?: string;
 		children?: Snippet;
 	}
 
-	let { percent, variant, tone = 'default', size = 26, stroke = 3.5, children }: Props = $props();
+	let { percent, variant, tone = 'default', size = 26, stroke = 3.5, title, children }: Props = $props();
 
 	const clampedPercent = $derived(percent === undefined ? 0 : Math.max(0, Math.min(100, percent)));
 	const radius = $derived((size - stroke) / 2);
@@ -39,7 +47,7 @@
 	const dashOffset = $derived(circumference * (1 - clampedPercent / 100));
 </script>
 
-<span class="relative inline-flex size-(--ring-size) shrink-0 items-center justify-center" style:--ring-size="{size}px">
+<span class="relative inline-flex size-(--ring-size) shrink-0 items-center justify-center" style:--ring-size="{size}px" {title}>
 	<svg width={size} height={size} viewBox="0 0 {size} {size}" class="absolute inset-0 -rotate-90" aria-hidden="true">
 		<circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="currentColor" stroke-width={stroke} class="text-border" />
 		{#if clampedPercent > 0}

@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "Meddela när värdens CPU-, minnes- eller diskanvändning ligger kvar över tröskeln, och när den återhämtar sig",
   "notifications_test_metrics_alert_notification": "Varning för mätvärden",
   "events_action_threshold_exceeded": "Tröskel överskriden",
-  "events_action_threshold_resolved": "Återställd"
+  "events_action_threshold_resolved": "Återställd",
+  "usage_of_total": "{used} av {total}"
 }

@@ -5014,5 +5014,6 @@
   "notifications_event_metrics_alert_description": "当主机的 CPU、内存或磁盘使用率持续高于阈值以及恢复时通知",
   "notifications_test_metrics_alert_notification": "指标告警",
   "events_action_threshold_exceeded": "超过阈值",
-  "events_action_threshold_resolved": "已恢复"
+  "events_action_threshold_resolved": "已恢复",
+  "usage_of_total": "{used} / {total}"
 }
