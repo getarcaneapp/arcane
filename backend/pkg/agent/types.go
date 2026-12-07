@@ -90,6 +90,7 @@ type (
 		closeOnce     sync.Once
 		leaseMu       sync.Mutex
 		leaseLapsed   bool
+		currentCA     bool
 	}
 
 	TunnelRegistry struct {
@@ -131,6 +132,7 @@ type (
 	streamIdentity struct {
 		environmentID string
 		securityMode  string
+		currentCA     bool
 	}
 
 	contextualServerStream struct {

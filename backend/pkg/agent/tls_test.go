@@ -735,6 +735,10 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	require.NoError(t, server.requireCertificateIdentity(legacyState, "env-old"), "an agent that missed its enrollment response must still connect")
 	reissuedState := &tls.ConnectionState{PeerCertificates: []*x509.Certificate{reissued}, VerifiedChains: [][]*x509.Certificate{{reissued, ca.Leaf}}}
 	require.NoError(t, server.requireCertificateIdentity(reissuedState, "env-old"))
+	require.True(t, server.presentsCurrentCA(reissuedState))
+	require.False(t, server.presentsCurrentCA(legacyState))
+	require.NoError(t, server.requireCertificateIdentity(legacyState, "env-old"), "a new cert that was not accepted as a tunnel must not lock out the legacy agent")
+	manager.migrated.Store("env-old", true)
 	require.Error(t, server.requireCertificateIdentity(legacyState, "env-old"), "the legacy cert must be refused once the agent connected with its new one")
 
 	serverTLS, err = NewMTLS(cfg).Server(t.Context())
