@@ -17,6 +17,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
+	import { versionStore } from '#lib/stores/version.store.svelte.js';
 	import type { UpgradeJob, UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
@@ -162,9 +163,23 @@
 		return at ? formatRelativeTime(at) : '';
 	});
 
+	const exactReleaseTagPattern = /^v?\d+\.\d+\.\d+(?:[-+].*)?$/;
+
 	function hasAvailableUpdate(version: VersionInfo | undefined): boolean {
 		if (!version) return false;
 		if (version.updateAvailable) return true;
+
+		const currentTag = version.currentTag?.trim() ?? '';
+		const currentVersion = (version.currentVersion?.trim() ?? '').replace(/^v/, '');
+		const managerNewestVersion = (versionInformation ?? versionStore.current)?.newestVersion?.trim() ?? '';
+		const newestVersion = (managerNewestVersion || version.newestVersion?.trim() || '').replace(/^v/, '');
+		// Mirror types/version.go AlreadyOnNewest: mutable channel tags (e.g. :next, :latest)
+		// track digests, while exact release tags move to the manager's newest version.
+		const tracksReleaseTag = exactReleaseTagPattern.test(currentTag || currentVersion);
+		if (tracksReleaseTag && newestVersion !== '' && currentVersion !== newestVersion) {
+			return true;
+		}
+
 		const currentDigest = version.currentDigest?.trim() ?? '';
 		const newestDigest = version.newestDigest?.trim() ?? '';
 		return currentDigest !== '' && newestDigest !== '' && currentDigest !== newestDigest;
