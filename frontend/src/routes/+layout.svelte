@@ -15,6 +15,12 @@
 	import { getNavigationTitleForPath } from '#lib/config/navigation-config.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { IsTablet } from '#lib/hooks/is-tablet.svelte.js';
+	import {
+		clearNavigationBypass,
+		guardUnsavedNavigation,
+		hasUnsavedChanges,
+		shouldBlockUnload
+	} from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isAuthPagePath } from '#lib/services/api-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
@@ -45,11 +51,26 @@
 		);
 	});
 
+	$effect(() => {
+		if (!hasUnsavedChanges()) return;
+		const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+			if (!shouldBlockUnload()) return;
+			event.preventDefault();
+			event.returnValue = '';
+		};
+		window.addEventListener('beforeunload', handleBeforeUnload);
+		return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+	});
+
 	beforeNavigate((navigation) => {
+		if (guardUnsavedNavigation(navigation)) return;
 		if (!navigation.willUnload) startPageView(navigation.to?.route.id);
 	});
 
-	afterNavigate((navigation) => finishNavigation(navigation.to?.route.id, navigation.type));
+	afterNavigate((navigation) => {
+		clearNavigationBypass();
+		finishNavigation(navigation.to?.route.id, navigation.type);
+	});
 
 	const isMobile = new IsMobile();
 	const isTablet = new IsTablet();

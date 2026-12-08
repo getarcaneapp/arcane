@@ -10,11 +10,13 @@
 	import {
 		containerFormSchema,
 		formValuesFromEditConfig,
+		hasContainerFormChanges,
 		rowsFromEditConfig,
 		toEditRequest
 	} from '#lib/components/containers/container-form/container-form-state.js';
 	import ContainerForm from '#lib/components/containers/container-form/container-form.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
+	import { allowNextNavigation, useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -30,8 +32,13 @@
 	const queryClient = useQueryClient();
 	// The form is intentionally seeded once from the load-time snapshot.
 	// svelte-ignore state_referenced_locally
-	const form = createForm<typeof containerFormSchema>(containerFormSchema, formValuesFromEditConfig(data.editConfig));
-	let rows = $state(untrack(() => rowsFromEditConfig(data.editConfig)));
+	const initialValues = formValuesFromEditConfig(data.editConfig);
+	const form = createForm<typeof containerFormSchema>(containerFormSchema, initialValues);
+	const initialRows = untrack(() => rowsFromEditConfig(data.editConfig));
+	const initialRowsSnapshot = JSON.stringify(initialRows);
+	let rows = $state(initialRows);
+	const hasChanges = $derived(hasContainerFormChanges(form.inputs, initialValues, rows, initialRowsSnapshot));
+	useUnsavedChangesGuard(() => hasChanges);
 
 	const editContainerMutation = createMutation(() => ({
 		mutationFn: (request: ContainerEdit) => containerService.editContainer(data.containerId, request, data.envId),
@@ -40,6 +47,7 @@
 			await queryClient.invalidateQueries({ queryKey: queryKeys.containers.all });
 			queryClient.removeQueries({ queryKey: queryKeys.containers.detail(data.envId, data.containerId) });
 			queryClient.removeQueries({ queryKey: queryKeys.containers.editConfig(data.envId, data.containerId) });
+			allowNextNavigation();
 			goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(data.envId)}`, { containerId: details.id }));
 		},
 		onError: (error) => {

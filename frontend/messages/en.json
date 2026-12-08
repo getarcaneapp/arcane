@@ -4971,5 +4971,7 @@
   "project_updates_unavailable": "Project updates are unavailable because the containers could not be listed.",
   "affected_projects_and_swarm_stacks": "Affected Projects and Swarm Stacks",
   "no_projects_or_swarm_stacks_use_this_image": "No projects or Swarm stacks use this image.",
-  "not_registered_in_arcane": "Not registered in Arcane"
+  "not_registered_in_arcane": "Not registered in Arcane",
+  "unsaved_changes_leave_description": "You have unsaved changes. If you leave this page, your edits will be discarded.",
+  "leave_without_saving": "Leave without saving"
 }
