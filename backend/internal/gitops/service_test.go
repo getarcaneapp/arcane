@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -2927,6 +2928,68 @@ func TestGitOpsBidirectional_BranchSwitchPullsDescendantBranch(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assertFileContents(t, env.projectPath, map[string]string{"compose.yaml": remoteCompose})
+}
+
+func TestGitOpsBidirectional_BranchSwitchFailurePreservesBaseline(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+	before := env.reload(t, syncRecord.ID)
+	require.NotNil(t, before.LastBackupSnapshot)
+	require.Equal(t, "main", before.Branch)
+
+	// Transient remote failure: unreachable repository fails the branch switch without wiping the baseline.
+	require.NoError(t, env.db.Model(&gitrepo.GitRepository{}).
+		Where("id = ?", "repo-backup").
+		Update("url", "http://localhost"+filepath.Join(t.TempDir(), "missing.git")).Error)
+
+	_, err := env.service.UpdateSync(t.Context(), "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrUnavailable)
+
+	afterUnavailable := env.reload(t, syncRecord.ID)
+	assert.Equal(t, "main", afterUnavailable.Branch)
+	assert.Equal(t, before.LastBackupSnapshot, afterUnavailable.LastBackupSnapshot)
+
+	// Context cancellation during remote check fails the branch switch without wiping the baseline.
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	require.NoError(t, env.db.Model(&gitrepo.GitRepository{}).
+		Where("id = ?", "repo-backup").
+		Update("url", "git://"+ln.Addr().String()+"/backups.git").Error)
+
+	updateCtx, cancelUpdate := context.WithCancel(t.Context())
+	defer cancelUpdate()
+
+	done := make(chan struct{})
+	defer func() {
+		_ = ln.Close()
+		<-done
+	}()
+	go func() {
+		defer close(done)
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+		cancelUpdate()
+		_ = conn.Close()
+	}()
+
+	_, err = env.service.UpdateSync(updateCtx, "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrTimeout)
+
+	afterCancel := env.reload(t, syncRecord.ID)
+	assert.Equal(t, "main", afterCancel.Branch)
+	assert.Equal(t, before.LastBackupSnapshot, afterCancel.LastBackupSnapshot)
 }
 
 func TestGitOpsBidirectional_RedeploysAfterLocalComposeEditPush(t *testing.T) {
