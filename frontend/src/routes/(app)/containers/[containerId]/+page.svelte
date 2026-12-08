@@ -418,8 +418,10 @@
 
 	// Once opened, the shell stays mounted (hidden by Tabs.Content) so the session survives tab switches.
 	// Resets when the container changes or its shell becomes unavailable, so a stopped session never restarts hidden.
+	// Derived id so a refetch that replaces `container` with the same id does not reset it.
+	const shellContainerId = $derived(container?.id);
 	let shellOpened = $derived.by(() => {
-		void [currentEnvId, container?.id, showShell];
+		void [currentEnvId, shellContainerId, showShell];
 		return false;
 	});
 
