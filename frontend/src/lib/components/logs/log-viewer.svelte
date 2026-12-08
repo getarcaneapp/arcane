@@ -111,6 +111,7 @@
 	const displayLogs = $derived(buildLogDisplayEntries(visibleLogs, { groupAdjacentLines, type }));
 	const expandedGroups = new SvelteSet<number>();
 	let hasAutoEnabledStructuredView = $state(false);
+	let trimmed = $state(false);
 
 	function scheduleFlush() {
 		if (flushFrame !== null) return;
@@ -120,6 +121,7 @@
 			const batch = pending;
 			pending = [];
 			const merged = logs.concat(batch);
+			if (merged.length > lineCap) trimmed = true;
 			const next = merged.length > lineCap ? merged.slice(-lineCap) : merged;
 			lastAppend = { from: logs, to: next, batch };
 			logs = next;
@@ -136,6 +138,7 @@
 		pending = [];
 		lastAppend = null;
 		logs = [];
+		trimmed = false;
 	}
 
 	function resetLogState() {
@@ -379,7 +382,10 @@
 
 		resetNoOutput();
 		pending.push(entry);
-		if (pending.length > lineCap * 2) pending = pending.slice(-lineCap);
+		if (pending.length > lineCap * 2) {
+			trimmed = true;
+			pending = pending.slice(-lineCap);
+		}
 		scheduleFlush();
 	}
 
@@ -473,6 +479,12 @@
 	{#if error && displayLogs.length > 0}
 		<div class="bg-destructive/10 px-3 py-2 text-xs text-destructive">
 			{error}
+		</div>
+	{/if}
+
+	{#if trimmed && logs.length > 0}
+		<div class="shrink-0 border-b border-border/50 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" role="status">
+			{m.showing_latest_log_lines({ count: logs.length.toLocaleString() })}
 		</div>
 	{/if}
 

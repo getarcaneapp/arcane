@@ -4974,5 +4974,6 @@
   "not_registered_in_arcane": "Not registered in Arcane",
   "project_updates_partial": "Project updates are incomplete because containers could not be listed on one or more environments.",
   "unsaved_changes_leave_description": "You have unsaved changes. If you leave this page, your edits will be discarded.",
-  "leave_without_saving": "Leave without saving"
+  "leave_without_saving": "Leave without saving",
+  "showing_latest_log_lines": "Older log lines were trimmed. Showing the latest {count} lines."
 }
