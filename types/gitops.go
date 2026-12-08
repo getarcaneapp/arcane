@@ -154,11 +154,11 @@ type (
 		Name                   string    `json:"name" binding:"required" unorm:"nfc" trim:"true"`
 		URL                    string    `json:"url" binding:"required"`
 		Provider               string    `json:"provider,omitempty"`
-		AuthType               string    `json:"authType" binding:"required" enum:"none,http,ssh"`
+		AuthType               string    `json:"authType" binding:"required"`
 		Username               string    `json:"username,omitempty"`
 		Token                  string    `json:"token,omitempty"`
 		SSHKey                 string    `json:"sshKey,omitempty"`
-		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" enum:",strict,accept_new,skip"`
+		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty"`
 		CommitAuthorName       string    `json:"commitAuthorName,omitempty"`
 		CommitAuthorEmail      string    `json:"commitAuthorEmail,omitempty"`
 		SigningKey             string    `json:"signingKey,omitempty"`
