@@ -59,7 +59,7 @@
 			<StructuredLogEntry data={structured.parsed} rawJson={entry.message} />
 		</div>
 	{:else}
-		<div class="min-w-0 flex-1 break-words whitespace-pre-wrap">
+		<div class="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- ansiToHtml escapes markup before adding color spans -->
 			{@html entry.html}
 		</div>

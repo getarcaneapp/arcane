@@ -469,7 +469,7 @@
 	/>
 {/snippet}
 
-<div class={cn('text-foreground', fillParent && 'flex h-full min-h-0 flex-col', className)}>
+<div class={cn('min-w-0 text-foreground', fillParent && 'flex h-full min-h-0 flex-col', className)}>
 	{#if error && displayLogs.length > 0}
 		<div class="bg-destructive/10 px-3 py-2 text-xs text-destructive">
 			{error}
@@ -479,7 +479,7 @@
 	<div
 		bind:this={logContainer}
 		class={cn(
-			'overflow-y-auto pb-1.5 font-code text-xs text-foreground',
+			'overflow-x-hidden overflow-y-auto pb-1.5 font-code text-xs text-foreground',
 			fillParent ? 'min-h-0 flex-1' : 'h-(--log-height) min-h-(--log-min-height)'
 		)}
 		style={fillParent ? undefined : `--log-height: ${height}; --log-min-height: ${minHeight}`}
