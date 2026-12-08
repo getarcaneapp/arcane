@@ -1297,7 +1297,11 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		if loadErr != nil {
 			return fmt.Errorf("load project for service image checks: %w", loadErr)
 		}
-		changes, changesErr := s.updates.ImageChanges(ctx, effective, options.Services, strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)) != "")
+		gitOwnedSync, ownedErr := s.gitOwnedProjectSync(ctx, proj)
+		if ownedErr != nil {
+			return ownedErr
+		}
+		changes, changesErr := s.updates.ImageChanges(ctx, effective, options.Services, gitOwnedSync != nil)
 		if changesErr != nil {
 			return changesErr
 		}
@@ -4247,7 +4251,11 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)) != "" {
+	gitOwnedSync, err := s.gitOwnedProjectSync(ctx, proj)
+	if err != nil {
+		return nil, err
+	}
+	if gitOwnedSync != nil {
 		return nil, errors.New("tag updates cannot edit a GitOps-managed project; update image tags in the source repository")
 	}
 	// Selecting the changed services keeps profile-gated ones active.
@@ -4260,6 +4268,7 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		return nil, err
 	}
 	s.invalidateProjectCaches(projectID)
+	s.FilesChanged.Publish(proj.ID)
 	return services, nil
 }
 
@@ -4429,8 +4438,9 @@ func (s *ProjectService) workspaceComposeFileName(ctx context.Context, proj *Pro
 	return projects.DefaultComposeFileName
 }
 
-// gitOpsOwnedWorkspacePaths returns nil without a live sync, including a stale gitops_managed_by marker.
-func (s *ProjectService) gitOpsOwnedWorkspacePaths(ctx context.Context, proj *Project) (map[string]struct{}, error) {
+// gitOwnedProjectSync returns the live GitOps sync when Git owns the project files,
+// or nil without one (including a stale gitops_managed_by marker or a bidirectional sync).
+func (s *ProjectService) gitOwnedProjectSync(ctx context.Context, proj *Project) (*GitOpsSync, error) {
 	if strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)) == "" {
 		return nil, nil
 	}
@@ -4439,9 +4449,18 @@ func (s *ProjectService) gitOpsOwnedWorkspacePaths(ctx context.Context, proj *Pr
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return nil, nil
 	case err != nil:
-		return nil, fmt.Errorf("load gitops sync for workspace: %w", err)
+		return nil, fmt.Errorf("load gitops sync for project: %w", err)
 	case syncRecord.Mode == types.GitOpsSyncModeBidirectional:
 		return nil, nil
+	}
+	return &syncRecord, nil
+}
+
+// gitOpsOwnedWorkspacePaths returns nil without a live sync, including a stale gitops_managed_by marker.
+func (s *ProjectService) gitOpsOwnedWorkspacePaths(ctx context.Context, proj *Project) (map[string]struct{}, error) {
+	syncRecord, err := s.gitOwnedProjectSync(ctx, proj)
+	if err != nil || syncRecord == nil {
+		return nil, err
 	}
 	return workspace.OwnedPaths(syncRecord.SyncedFiles, syncRecord.ComposePath)
 }
