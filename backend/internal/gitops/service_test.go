@@ -258,7 +258,13 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 		SettingsService: settingsService,
 		RegistryService: registryService,
 	})
-	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), eventService, settingsService)
+	repoService := gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+		DB:                    db,
+		WorkDir:               t.TempDir(),
+		EventService:          eventService,
+		SettingsService:       settingsService,
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
 	buildService, err := build.NewBuildService(build.BuildServiceParams{
 		DB:              db,
 		LocalSettings:   settingsService,
@@ -1270,7 +1276,13 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		SettingsService: settingsService,
 		RegistryService: registryService,
 	})
-	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), eventService, settingsService)
+	repoService := gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+		DB:                    db,
+		WorkDir:               t.TempDir(),
+		EventService:          eventService,
+		SettingsService:       settingsService,
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
 	buildService, err := build.NewBuildService(build.BuildServiceParams{
 		DB:              db,
 		LocalSettings:   settingsService,
