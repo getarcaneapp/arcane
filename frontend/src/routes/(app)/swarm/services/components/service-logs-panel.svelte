@@ -67,7 +67,7 @@
 		bind:showParsedJson={preferences.showParsedJson}
 		showStreamLabels={preferences.showStreamLabels}
 		tailLines={preferences.tailLines}
-		maxLines={500}
+		maxLines={preferences.maxLines}
 		showTimestamps={preferences.showTimestamps}
 		height="calc(100vh - 320px)"
 		onStart={() => (isStreaming = true)}
