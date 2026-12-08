@@ -4972,5 +4972,7 @@
   "affected_projects_and_swarm_stacks": "Affected Projects and Swarm Stacks",
   "no_projects_or_swarm_stacks_use_this_image": "No projects or Swarm stacks use this image.",
   "not_registered_in_arcane": "Not registered in Arcane",
-  "project_updates_partial": "Project updates are incomplete because containers could not be listed on one or more environments."
+  "project_updates_partial": "Project updates are incomplete because containers could not be listed on one or more environments.",
+  "unsaved_changes_leave_description": "You have unsaved changes. If you leave this page, your edits will be discarded.",
+  "leave_without_saving": "Leave without saving"
 }

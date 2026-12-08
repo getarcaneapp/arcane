@@ -8,6 +8,7 @@
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { NotificationsIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { notificationSettingsQuery } from '#lib/query/notifications.js';
@@ -61,6 +62,7 @@
 		)
 	);
 	const hasChanges = $derived(changedProviders.length > 0);
+	useUnsavedChangesGuard(() => hasChanges);
 
 	function hasSavedCredential(settings: NotificationSettingsByProvider[NotificationProviderKey], field: string) {
 		return settings?.config ? Object.prototype.hasOwnProperty.call(settings.config, field) : false;

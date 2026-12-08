@@ -411,6 +411,16 @@ test.describe('Settings', () => {
 			await renameEnvironmentInHeader(page, `${envName}-discarded`);
 			await expect(saveButton).toBeEnabled();
 			await page.getByRole('link', { name: 'Back', exact: true }).first().click();
+			const leaveDialog = page.getByRole('dialog');
+			await expect(leaveDialog).toBeVisible();
+			await leaveDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+			await expect(leaveDialog).toBeHidden();
+			await expect(page).toHaveURL(new RegExp(`/agents/${environmentId}(?:\\?|$)`));
+			await expect(titleButton).toHaveText(`${envName}-discarded`);
+
+			await page.getByRole('link', { name: 'Back', exact: true }).first().click();
+			await expect(leaveDialog).toBeVisible();
+			await leaveDialog.getByRole('button', { name: 'Leave without saving', exact: true }).click();
 			await expect(page).toHaveURL('/agents?tab=environments');
 			await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
 			await page.getByRole('button', { name: envName, exact: true }).click();
