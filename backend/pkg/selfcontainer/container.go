@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -26,7 +27,6 @@ const (
 	HiddenResourceLabel   = "com.getarcaneapp.arcane.hidden"
 	LabelArcaneUpgrader   = "com.getarcaneapp.arcane.upgrader"
 	UpgraderAlias         = "arcane-upgrader"
-	mountInfoPath         = "/proc/self/mountinfo"
 )
 
 func UpgraderNetworking(networkMode mobyContainer.NetworkMode) *mobyNetwork.NetworkingConfig {
@@ -69,45 +69,11 @@ func HelperSecurityOpt(
 	return securityOpt
 }
 
-func CurrentContainerID() (string, error) {
-	return currentContainerID(cgroup.CurrentContainerID, func() (string, error) {
-		data, err := os.ReadFile(mountInfoPath)
-		if err != nil {
-			return "", err
-		}
-		return string(data), nil
-	})
-}
-
 func RunningInContainer() bool {
 	return runningInContainer(os.Getenv, func(path string) bool {
 		_, err := os.Stat(path)
 		return err == nil
-	}, CurrentContainerID)
-}
-
-func currentContainerID(detectCgroup, readMountInfo func() (string, error)) (string, error) {
-	var cgroupErr error
-	if detectCgroup != nil {
-		if id, err := detectCgroup(); err == nil {
-			if id = strings.TrimSpace(id); id != "" {
-				return id, nil
-			}
-		} else {
-			cgroupErr = err
-		}
-	}
-	if readMountInfo != nil {
-		if data, err := readMountInfo(); err == nil {
-			if id := containerIDFromMountInfo(data); id != "" {
-				return id, nil
-			}
-		}
-	}
-	if cgroupErr != nil {
-		return "", cgroupErr
-	}
-	return "", errors.New("no container ID found")
+	}, cgroup.CurrentContainerID)
 }
 
 func runningInContainer(getenv func(string) string, pathExists func(string) bool, detectID func() (string, error)) bool {
@@ -130,44 +96,28 @@ func runningInContainer(getenv func(string) string, pathExists func(string) bool
 	return false
 }
 
-func containerIDFromMountInfo(data string) string {
-	for line := range strings.SplitSeq(data, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
-			continue
-		}
-		// TrueNAS SCALE mounts Docker's data-root on its own ZFS dataset, so the
-		// mountinfo root field is /containers/<64-hex>/... without a /docker/ prefix.
-		if _, after, ok := strings.Cut(fields[3], "/containers/"); ok {
-			candidate, _, _ := strings.Cut(after, "/")
-			if isHexContainerID(candidate) {
-				return candidate
-			}
-		}
-	}
-	return ""
-}
-
-func isHexContainerID(id string) bool {
-	if len(id) != 64 {
-		return false
-	}
-	for i := range len(id) {
-		c := id[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
-}
-
 func FindArcaneContainerIDByLabel(ctx context.Context, dockerClient *mobyClient.Client) string {
+	agentMode, _ := strconv.ParseBool(kit.TrimQuotes(os.Getenv("ARCANE_AGENT")))
+	return findArcaneContainerIDByLabel(ctx, dockerClient, agentMode)
+}
+
+func findArcaneContainerIDByLabel(ctx context.Context, dockerClient *mobyClient.Client, agentMode bool) string {
+	if agentMode {
+		if id := findContainerIDByLabel(ctx, dockerClient, labels.LabelArcaneAgent, labels.IsArcaneAgentContainer); id != "" {
+			return id
+		}
+		return findContainerIDByLabel(ctx, dockerClient, labels.LabelArcane, labels.IsArcaneContainer)
+	}
+	return findContainerIDByLabel(ctx, dockerClient, labels.LabelArcane, labels.IsArcaneServerContainer)
+}
+
+func findContainerIDByLabel(ctx context.Context, dockerClient *mobyClient.Client, labelKey string, match func(map[string]string) bool) string {
 	filters := make(mobyClient.Filters)
-	filters = filters.Add("label", labels.LabelArcane+"=true")
+	filters = filters.Add("label", labelKey+"=true")
 
 	list, err := dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true, Filters: filters})
 	if err != nil {
-		slog.DebugContext(ctx, "find arcane container by label: list failed", "error", err)
+		slog.DebugContext(ctx, "find arcane container by label: list failed", "label", labelKey, "error", err)
 		return ""
 	}
 
@@ -176,22 +126,25 @@ func FindArcaneContainerIDByLabel(ctx context.Context, dockerClient *mobyClient.
 		if v, ok := c.Labels[LabelArcaneUpgrader]; ok && strings.EqualFold(strings.TrimSpace(v), "true") {
 			continue
 		}
+		if match != nil && !match(c.Labels) {
+			continue
+		}
 		if c.State == mobyContainer.StateRunning {
 			return c.ID
 		}
 		fallbackID = cmp.Or(fallbackID, c.ID)
 	}
 
-	slog.DebugContext(ctx, "find arcane container by label", "candidates", len(list.Items), "selected", fallbackID)
+	slog.DebugContext(ctx, "find arcane container by label", "label", labelKey, "candidates", len(list.Items), "selected", fallbackID)
 	return fallbackID
 }
 
 func InspectCurrentArcaneContainer(ctx context.Context, dockerClient *mobyClient.Client) (*mobyContainer.InspectResponse, error) {
 	// Behind a network_mode sidecar, hostname and cgroup resolve the sidecar, so only a labeled hit is trusted (#3544, #3693).
 	var unlabeled *mobyContainer.InspectResponse
-	if target, err := CurrentContainerInspectTarget(CurrentContainerID, os.Hostname); err == nil && target != "" {
+	if target, err := CurrentContainerInspectTarget(cgroup.CurrentContainerID, os.Hostname); err == nil && target != "" {
 		if inspect, inspectErr := compat.ContainerInspectWithCompatibility(ctx, dockerClient, target, mobyClient.ContainerInspectOptions{}); inspectErr == nil {
-			if inspect.Container.Config != nil && strings.EqualFold(strings.TrimSpace(inspect.Container.Config.Labels[labels.LabelArcane]), "true") {
+			if inspect.Container.Config != nil && labels.IsArcaneContainer(inspect.Container.Config.Labels) {
 				return &inspect.Container, nil
 			}
 			unlabeled = &inspect.Container

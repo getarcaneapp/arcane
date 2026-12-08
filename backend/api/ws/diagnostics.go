@@ -16,6 +16,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/diagnostics"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/jsonx"
 	wshub "getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
@@ -184,7 +185,11 @@ func (h *WebSocketHandler) ServerLogsStream(c *echo.Context) error {
 	ctx := c.Request().Context()
 	done := diagnosticsReadLoop(ctx, conn, nil)
 	write := func(e logs.Entry) bool {
-		return writeWSJSON(ctx, conn, e) == nil
+		b, err := json.Marshal(e, jsonx.DurationNano)
+		if err != nil {
+			return true
+		}
+		return writeWSMessage(ctx, conn, b) == nil
 	}
 
 	for _, e := range defaultLogBroadcaster.Recent() {

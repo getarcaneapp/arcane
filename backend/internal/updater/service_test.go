@@ -19,6 +19,7 @@ import (
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/italypaleale/francis/builtin/workflow"
 	"github.com/libtnb/sqlite"
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -52,6 +53,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -113,6 +115,10 @@ type (
 		tags    []string
 		removed []string
 		mu      sync.Mutex
+	}
+
+	fakeSkippedWorkflowTask struct {
+		workflow.Task
 	}
 )
 
@@ -2440,4 +2446,81 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 			assert.Equal(t, tt.wantBlocked, kit.FromPtr(record.BlockedReason))
 		})
 	}
+}
+
+func (fakeSkippedWorkflowTask) DecodeOutput(string, any) error { return workflow.ErrStepSkipped }
+
+func TestUpdaterService_ApplyAutoUpdateBusyWithPendingSource(t *testing.T) {
+	ctx := t.Context()
+	db := setupProjectTestDB(t)
+	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
+		ID:               "source-1",
+		ContainerID:      "iii999",
+		Repository:       "local/solo",
+		Tag:              "latest",
+		UpdateType:       imageupdate.UpdateTypeSource,
+		HasUpdate:        true,
+		NotificationSent: true,
+	}).Error)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/containers/json") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(admissionTestContainers))
+	}))
+	t.Cleanup(server.Close)
+
+	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settings.Env{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
+	require.NoError(t, settingsService.SetIntSetting(ctx, "autoUpdateDelay", 0))
+
+	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
+	eventSvc := event.NewEventService(db, &config.Config{}, nil)
+	activitySvc := activity.NewActivityService(db, settingsService)
+	harness := flowtest.New(t, activitySvc)
+	admission := runs.NewAdmission(harness.Runtime.Service(), t.Name())
+	require.NoError(t, admission.Register(harness.Runtime))
+	harness.Start(t)
+
+	svc, err := NewUpdaterService(UpdaterServiceParams{
+		DB:              db,
+		SettingsService: settingsService,
+		DockerService:   dockerSvc,
+		EventService:    eventSvc,
+		ActivityService: activitySvc,
+		Admission:       admission,
+		ImageUpdateService: imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+			DB:              db,
+			DockerService:   dockerSvc,
+			SettingsService: settingsService,
+		}),
+		BuildService: newTestBuildService(t, db, dockerSvc, settingsService),
+	})
+	require.NoError(t, err)
+
+	held, admitted, err := admission.TryAcquire(ctx, types.SchedulerAdmissionKey{Scope: "updater", ID: "container:solo"})
+	require.NoError(t, err)
+	require.True(t, admitted)
+	defer held.Release(ctx)
+
+	runCtx := jobcontext.WithExecution(ctx, types.SchedulerRun{
+		ID:      "run",
+		Outcome: types.SchedulerOutcome{Targets: []types.TargetOutcome{{ID: "auto-update", RecoveryData: []byte(`{}`)}}},
+	}, nil)
+	out, err := svc.applyAutoUpdate(runCtx, flow.Task{Task: fakeSkippedWorkflowTask{}})
+	require.NoError(t, err)
+	applied, ok := out.(autoUpdateApplied)
+	require.True(t, ok)
+	assert.False(t, applied.Completed)
+	assert.True(t, applied.Busy)
+	assert.False(t, applied.Started)
 }

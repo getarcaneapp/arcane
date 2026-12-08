@@ -2860,7 +2860,7 @@ func (s *UpdaterService) applyAutoUpdate(ctx context.Context, t flow.Task) (any,
 	ctx, release, err := s.acquireUpdate(ctx, slices.Concat(targetIDs, sourceIDs), false)
 	if errors.Is(err, errUpdateBusy) {
 		// A plan whose every target already settled needs no updater, so it finishes normally.
-		if unsettled, unsettledErr := s.recovery.Unsettled(run); unsettledErr == nil && unsettled == 0 {
+		if unsettled, unsettledErr := s.recovery.Unsettled(run); len(sourceIDs) == 0 && unsettledErr == nil && unsettled == 0 {
 			return autoUpdateApplied{Completed: true}, nil
 		}
 		return autoUpdateApplied{Busy: true, Started: s.recovery.Started(run)}, nil

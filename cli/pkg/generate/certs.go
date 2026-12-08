@@ -46,7 +46,7 @@ const (
 	agentMTLSDNSSuffix = ".agent.tunnel.internal"
 )
 
-var agentMTLSNameSanitizer = regexp.MustCompile(`[^a-z0-9.-]+`)
+var agentMTLSNameSanitizer = regexp.MustCompile(`[^a-z0-9-]+`)
 
 func newMTLSCmd() *cobra.Command {
 	var opts struct {
@@ -275,7 +275,7 @@ func NewAgentMTLSClientTemplate(envID, envName string, uriSAN *url.URL) (*x509.C
 	}
 	dnsNames := []string{envID + agentMTLSDNSSuffix}
 	label := agentMTLSNameSanitizer.ReplaceAllString(strings.ToLower(envName), "-")
-	if label = strings.Trim(label[:min(len(label), 63)], "-."); label != "" {
+	if label = strings.Trim(label[:min(len(label), 63)], "-"); label != "" {
 		dnsNames = []string{label + agentMTLSDNSSuffix, dnsNames[0]}
 	}
 	// Common names are limited to 64 characters.
