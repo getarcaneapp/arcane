@@ -26,6 +26,7 @@ import (
 	"github.com/libtnb/sqlite"
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
+	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -46,6 +47,7 @@ import (
 
 type (
 	fakeRegistryDaemonClient struct {
+		infoFn                func(ctx context.Context, options mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error)
 		registryLoginFn       func(ctx context.Context, options mobyClient.RegistryLoginOptions) (mobyClient.RegistryLoginResult, error)
 		distributionInspectFn func(ctx context.Context, imageRef string, options mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error)
 	}
@@ -123,6 +125,13 @@ func decodeRegistryAuth(t *testing.T, encoded string) mobyRegistry.AuthConfig {
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func (f *fakeRegistryDaemonClient) Info(ctx context.Context, options mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error) {
+	if f.infoFn == nil {
+		return mobyClient.SystemInfoResult{}, nil
+	}
+	return f.infoFn(ctx, options)
 }
 
 func (f *fakeRegistryDaemonClient) RegistryLogin(ctx context.Context, options mobyClient.RegistryLoginOptions) (mobyClient.RegistryLoginResult, error) {
@@ -1386,6 +1395,85 @@ func TestContainerRegistryService_InspectImageDigest_PreservesDaemonAndFallbackE
 	require.NotNil(t, result)
 	require.ErrorIs(t, err, daemonErr)
 	assert.ErrorIs(t, err, fallbackErr)
+}
+
+func TestContainerRegistryService_InspectImageDigest_FallbackUsesDaemonMirror(t *testing.T) {
+	db := setupContainerRegistryTestDB(t)
+	createTestPullRegistry(t, db, "https://index.docker.io/v1/", "hub-user", "hub-secret")
+	wantDigest := digest.FromString("daemon-mirror-digest").String()
+
+	var mirrorAuthHeaders []string
+	mirrorServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mirrorAuthHeaders = append(mirrorAuthHeaders, r.Header.Get("Authorization"))
+		if registryPing(w, r, "") {
+			return
+		}
+		if r.URL.Path == "/v2/lc121a/caddy-ui/manifests/latest" {
+			writeManifestHead(w, wantDigest)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mirrorServer.Close()
+
+	mirrorURL, err := url.Parse(mirrorServer.URL)
+	require.NoError(t, err)
+
+	var upstreamDials int
+	baseTransport := mirrorServer.Client().Transport.(*http.Transport).Clone()
+	baseTransport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != mirrorURL.Host {
+			upstreamDials++
+			return nil, context.DeadlineExceeded
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+
+	var infoCalls int
+	daemonClient := &fakeRegistryDaemonClient{
+		infoFn: func(context.Context, mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error) {
+			infoCalls++
+			return mobyClient.SystemInfoResult{
+				Info: mobySystem.Info{
+					RegistryConfig: &mobyRegistry.ServiceConfig{
+						Mirrors: []string{mirrorServer.URL + "/"},
+						IndexConfigs: map[string]*mobyRegistry.IndexInfo{
+							"docker.io": {
+								Name:     "docker.io",
+								Mirrors:  []string{mirrorServer.URL + "/"},
+								Secure:   true,
+								Official: true,
+							},
+						},
+					},
+				},
+			}, nil
+		},
+		distributionInspectFn: func(context.Context, string, mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error) {
+			return mobyClient.DistributionInspectResult{}, context.DeadlineExceeded
+		},
+	}
+
+	svc := newRegistryTestService(t, db, func(context.Context) (RegistryDaemonClient, error) {
+		return daemonClient, nil
+	}, &http.Client{Transport: baseTransport})
+
+	result, err := svc.InspectImageDigest(t.Context(), "lc121a/caddy-ui:latest", nil)
+	require.NoError(t, err)
+	assert.Equal(t, wantDigest, result.Digest)
+	assert.Equal(t, "anonymous", result.AuthMethod)
+	assert.Equal(t, mirrorURL.Host, result.AuthRegistry)
+	assert.False(t, result.UsedCredential)
+	assert.Zero(t, upstreamDials)
+	require.NotEmpty(t, mirrorAuthHeaders)
+	for _, header := range mirrorAuthHeaders {
+		assert.Empty(t, header, "Docker Hub credentials must not be forwarded to mirror hosts")
+	}
+
+	second, err := svc.InspectImageDigest(t.Context(), "lc121a/caddy-ui:latest", nil)
+	require.NoError(t, err)
+	assert.Equal(t, wantDigest, second.Digest)
+	assert.Equal(t, 1, infoCalls, "daemon registry config should be cached across lookups")
 }
 
 func TestContainerRegistryService_InspectImageDigest_PreservesAnonymousUnauthorizedWhenCredentialLookupFails(t *testing.T) {

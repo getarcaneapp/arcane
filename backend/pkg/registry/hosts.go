@@ -3,7 +3,18 @@ package registry
 import (
 	"strings"
 
+	mobyRegistry "github.com/moby/moby/api/types/registry"
+
 	kit "kit.getarcane.app"
+	kitregistry "kit.getarcane.app/registry"
+)
+
+type (
+	Endpoint struct {
+		Host     string
+		Mirror   bool
+		Insecure bool
+	}
 )
 
 const (
@@ -20,4 +31,54 @@ func ArcaneImageRegistryHost(registry string) string {
 		return ECRPublicRegistryHost
 	}
 	return ArcaneRegistryHost(registry)
+}
+
+// ResolveEndpoints returns the daemon's configured mirrors for registryHost in order, followed by the upstream host.
+func ResolveEndpoints(cfg *mobyRegistry.ServiceConfig, registryHost string) []Endpoint {
+	normalized := kitregistry.Normalize(registryHost)
+	upstreamHost := kit.Ternary(normalized == DefaultRegistryDomain, DefaultRegistry, normalized)
+	// shortcut: only IndexConfigs[host].Secure is checked; non-default InsecureRegistryCIDRs entries are not matched via DNS.
+	isInsecure := func(host string) bool {
+		if cfg == nil {
+			return false
+		}
+		for _, key := range kitregistry.LookupKeys(host) {
+			if idx := cfg.IndexConfigs[key]; idx != nil {
+				return !idx.Secure
+			}
+		}
+		return false
+	}
+
+	var rawMirrors []string
+	if cfg != nil {
+		for _, key := range kitregistry.LookupKeys(registryHost) {
+			if idx := cfg.IndexConfigs[key]; idx != nil {
+				rawMirrors = append(rawMirrors, idx.Mirrors...)
+			}
+		}
+		if normalized == DefaultRegistryDomain {
+			rawMirrors = append(rawMirrors, cfg.Mirrors...)
+		}
+	}
+
+	endpoints := make([]Endpoint, 0, len(rawMirrors)+1)
+	seen := make(map[string]bool, len(rawMirrors))
+	for _, raw := range rawMirrors {
+		host := kitregistry.Normalize(raw)
+		if host == "" || host == normalized || seen[host] {
+			continue
+		}
+		seen[host] = true
+		endpoints = append(endpoints, Endpoint{ //exhaustruct:enforce
+			Host:     host,
+			Mirror:   true,
+			Insecure: strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "http://") || isInsecure(host),
+		})
+	}
+	return append(endpoints, Endpoint{ //exhaustruct:enforce
+		Host:     upstreamHost,
+		Mirror:   false,
+		Insecure: isInsecure(upstreamHost),
+	})
 }
