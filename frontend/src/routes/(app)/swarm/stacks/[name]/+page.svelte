@@ -313,7 +313,7 @@
 						invalidateKey={queryKeys.swarm.stack(envId, data.stackName)}
 						bind:requestOptions={servicesRequestOptions}
 						onRetry={() => servicesQuery.refetch()}
-						persistKey={`arcane-swarm-stack-services-table-${stackName}`}
+						persistKey="arcane-swarm-stack-services-table"
 						showEnvironment={false}
 					/>
 				</Tabs.Content>
@@ -322,7 +322,7 @@
 						{tasks}
 						bind:requestOptions={tasksRequestOptions}
 						onRetry={() => tasksQuery.refetch()}
-						persistKey={`arcane-swarm-stack-tasks-table-${stackName}`}
+						persistKey="arcane-swarm-stack-tasks-table"
 						showEnvironment={false}
 					/>
 				</Tabs.Content>
