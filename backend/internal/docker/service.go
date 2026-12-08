@@ -102,10 +102,11 @@ const (
 
 func NewDockerClientService(ctx context.Context, db *database.DB, settingsService *settings.SettingsService, opts ClientServiceOptions) *DockerClientService {
 	service := &DockerClientService{
-		db:                  db,
-		settingsService:     settingsService,
-		eventBus:            bus.NewDockerEventBus(opts.EventBus),
-		VolumeUsage:         docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{}),
+		db:              db,
+		settingsService: settingsService,
+		eventBus:        bus.NewDockerEventBus(opts.EventBus),
+		// Measuring volumes can take minutes on large hosts, far past Kit's 30s default.
+		VolumeUsage:         docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{RefreshTimeout: timeouts.DefaultDockerDiskUsage}),
 		streamConnected:     concurrency.NewSignal[struct{}](),
 		localDockerDisabled: opts.LocalDockerDisabled,
 	}
