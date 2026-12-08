@@ -33,6 +33,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	systemlib "getarcane.dev/arcane/v3/pkg/system"
 	wshub "getarcane.dev/arcane/v3/pkg/ws"
@@ -217,10 +218,14 @@ func requireWSParam(c *echo.Context, param, label string) (string, bool, error) 
 }
 
 func writeWSJSON(ctx context.Context, conn *websocket.Conn, v any) error {
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(v, jsonx.DurationNano)
 	if err != nil {
 		return err
 	}
+	return writeWSMessage(ctx, conn, b)
+}
+
+func writeWSMessage(ctx context.Context, conn *websocket.Conn, b []byte) error {
 	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return conn.Write(wctx, websocket.MessageText, b)
