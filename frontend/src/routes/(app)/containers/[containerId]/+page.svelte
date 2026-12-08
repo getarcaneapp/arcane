@@ -417,13 +417,15 @@
 	const activeTab = $derived(urlTab.value);
 
 	// Once opened, the shell stays mounted (hidden by Tabs.Content) so the session survives tab switches.
-	const shellKey = $derived(`${currentEnvId}:${container?.id}`);
-	let shellOpenedFor = $state('');
-	$effect(() => {
-		if (activeTab === 'shell') shellOpenedFor = shellKey;
+	// Resets when the container changes or its shell becomes unavailable, so a stopped session never restarts hidden.
+	let shellOpened = $derived.by(() => {
+		void [currentEnvId, container?.id, showShell];
+		return false;
 	});
 
 	function onTabChange(value: string) {
+		// Leaving also counts, which covers direct links to the Shell tab.
+		if (value === 'shell' || activeTab === 'shell') shellOpened = true;
 		urlTab.select(value);
 	}
 
@@ -668,7 +670,7 @@
 
 	{#if showShell}
 		<Tabs.Content value="shell" class="h-full">
-			{#if activeTab === 'shell' || shellOpenedFor === shellKey}
+			{#if activeTab === 'shell' || shellOpened}
 				{#await import('../components/container-shell.svelte') then { default: ContainerShell }}
 					<ContainerShell
 						containerId={container?.id}
