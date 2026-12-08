@@ -21,6 +21,7 @@
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { AlertIcon, ArrowLeftIcon, CreateFileIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -92,7 +93,8 @@
 	const submitLabel = $derived(isEditMode ? m.common_save() : m.common_create_button({ resource: m.swarm_stack() }));
 	const submitLoadingLabel = $derived(isEditMode ? m.common_saving() : m.common_action_creating());
 
-	const form = createForm<typeof formSchema>(formSchema, getInitialFormData());
+	const initialFormData = untrack(getInitialFormData);
+	const form = createForm<typeof formSchema>(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
 
 	let composeOpen = $state(true);
@@ -125,13 +127,15 @@
 		return btoa(encoded);
 	}
 
+	const initialStackFileContents = untrack(() =>
+		Object.fromEntries((data.sourceFiles ?? []).map((file) => [file.relativePath, decodeStackFileContent(file.content)]))
+	);
+
 	const stackWorkspace = new WorkspaceDraftState({
 		initialFiles: untrack(() =>
 			(data.sourceFiles ?? []).map((file) => ({ relativePath: file.relativePath, isDirectory: false }))
 		),
-		initialContents: untrack(() =>
-			Object.fromEntries((data.sourceFiles ?? []).map((file) => [file.relativePath, decodeStackFileContent(file.content)]))
-		),
+		initialContents: initialStackFileContents,
 		initialOpenTabs: ['compose'],
 		initialSelection: 'compose',
 		fallbackTab: 'compose',
@@ -288,7 +292,9 @@
 			onSuccess: async (_result, { name }) => {
 				toast.success(m.common_create_success({ resource: `${m.swarm_stack()} "${name}"` }));
 				await queryClient.invalidateQueries({ queryKey: queryKeys.swarm.stackSource(destinationId, name) });
-				goto(resolve('/(app)/swarm/stacks'), { refreshAll: true });
+				if (leaveGuard.allowLeave()) {
+					goto(resolve('/(app)/swarm/stacks'), { refreshAll: true });
+				}
 			}
 		});
 	}
@@ -320,9 +326,12 @@
 			onSuccess: async (_result, { name }) => {
 				toast.success(m.common_update_success({ resource: `${m.swarm_stack()} "${name}"` }));
 				await queryClient.invalidateQueries({ queryKey: queryKeys.swarm.stackSource(destinationId, name) });
-				goto(resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(destinationId)}`, { name: encodeURIComponent(name) }), {
-					refreshAll: true
-				});
+				if (leaveGuard.allowLeave()) {
+					goto(
+						resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(destinationId)}`, { name: encodeURIComponent(name) }),
+						{ refreshAll: true }
+					);
+				}
 			}
 		});
 	}
@@ -337,6 +346,25 @@
 		validate: form.validate,
 		setLoading: (value) => (ui.creatingTemplate = value)
 	});
+
+	const stackFilesHaveChanges = $derived.by(() => {
+		const currentFiles = stackWorkspace.files.filter((file) => !file.isDirectory);
+		const initialPaths = Object.keys(initialStackFileContents);
+		if (currentFiles.length !== initialPaths.length) return true;
+		return currentFiles.some(
+			(file) =>
+				!Object.hasOwn(initialStackFileContents, file.relativePath) ||
+				(stackWorkspace.contents[file.relativePath] ?? '') !== initialStackFileContents[file.relativePath]
+		);
+	});
+	const hasChanges = $derived(
+		inputs.name.value !== initialFormData.name ||
+			inputs.composeContent.value !== initialFormData.composeContent ||
+			inputs.envContent.value !== initialFormData.envContent ||
+			overrideContent !== (data.overrideTemplate || '') ||
+			stackFilesHaveChanges
+	);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	const canSubmit = $derived(
 		!!inputs.name.value && !!inputs.composeContent.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent

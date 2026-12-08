@@ -21,6 +21,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
 	kit "kit.getarcane.app"
@@ -249,25 +250,43 @@ func (c *Client) CheckoutForWrite(ctx context.Context, url, branch string, auth 
 }
 
 // Contains reports whether commit is part of the checked-out branch's history.
-func (w *WriteCheckout) Contains(commit string) (bool, error) {
+func (w *WriteCheckout) Contains(ctx context.Context, commit string) (bool, error) {
 	if commit == "" || w.HeadCommit == "" {
 		return false, nil
 	}
 	if commit == w.HeadCommit {
 		return true, nil
 	}
-	ancestor, err := w.repo.CommitObject(plumbing.NewHash(commit))
+	target := plumbing.NewHash(commit)
+	_, err := w.repo.CommitObject(target)
 	if errors.Is(err, plumbing.ErrObjectNotFound) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("failed to read commit %s: %w", commit, err)
 	}
-	head, err := w.repo.CommitObject(plumbing.NewHash(w.HeadCommit))
+	iter, err := w.repo.Log(&git.LogOptions{From: plumbing.NewHash(w.HeadCommit)})
 	if err != nil {
 		return false, fmt.Errorf("failed to read checkout head: %w", err)
 	}
-	return ancestor.IsAncestor(head)
+	defer iter.Close()
+
+	// Walked by hand so a long history stops when ctx does.
+	found := false
+	err = iter.ForEach(func(c *object.Commit) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if c.Hash == target {
+			found = true
+			return storer.ErrStop
+		}
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to walk checkout history: %w", err)
+	}
+	return found, nil
 }
 
 func (c *Client) initEmptyCheckout(ctx context.Context, url, branch string) (*WriteCheckout, error) {

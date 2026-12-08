@@ -189,9 +189,7 @@ var (
 					SettingsService:          settingsService,
 				})
 			},
-			func(db *database.DB, cfg *config.Config, eventService *event.EventService, settingsService *settings.SettingsService) *gitrepo.GitRepositoryService {
-				return gitrepo.NewGitRepositoryService(db, cfg.GitWorkDir, eventService, settingsService)
-			},
+			provideGitRepositoryService,
 			func(db *database.DB, localEnvironment *environment.EnvironmentService) *s3domain.S3DestinationService {
 				return s3domain.NewS3DestinationService(db, localEnvironment.CheckS3DestinationReferences)
 			},

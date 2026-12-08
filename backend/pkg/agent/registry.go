@@ -40,6 +40,7 @@ type (
 		SecurityMode  string
 		RemoteAddr    string
 		Capabilities  []string
+		currentCA     bool
 	}
 
 	WaitForActiveOptions struct {
@@ -92,6 +93,7 @@ func NewAgentTunnel(cfg AgentTunnelConfig) *AgentTunnel {
 		State:          "connected",
 		RemoteAddr:     cfg.RemoteAddr,
 		Capabilities:   cfg.Capabilities,
+		currentCA:      cfg.currentCA,
 	}
 }
 

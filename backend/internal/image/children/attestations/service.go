@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/containerd/platforms"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -56,6 +57,14 @@ type (
 		Empty         bool
 		External      bool
 		Local         bool
+	}
+
+	remoteSource struct {
+		repo         name.Repository
+		upstreamRepo name.Repository
+		descriptor   *remote.Descriptor
+		options      []remote.Option
+		usedMirror   bool
 	}
 
 	subject struct {
@@ -158,23 +167,36 @@ func (s *Service) GetImageAttestations(ctx context.Context, imageName string, qu
 		return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("parse image reference %q: %w", resolution.ImageRef, err))
 	}
 
-	remoteOptions, err := s.remoteOptionsForImageRef(ctx, resolution)
-	if err != nil {
-		return nil, err
-	}
-	remoteDescriptor, err := remote.Get(ref, remoteOptions...)
+	source, err := s.getRemoteDescriptor(ctx, ref, resolution)
 	if err != nil {
 		return nil, classifyRegistryError(ctx, fmt.Errorf("get image manifest %q: %w", resolution.ImageRef, err))
 	}
 
-	index, targets, err := subjects(remoteDescriptor, platform, hasPlatform)
+	index, targets, err := subjects(source.descriptor, platform, hasPlatform)
 	if err != nil {
 		return nil, err
 	}
 
+	var cachedUpstreamOptions []remote.Option
+	upstreamOptions := func(callCtx context.Context) ([]remote.Option, error) {
+		if !source.usedMirror {
+			return append(slices.Clone(source.options), remote.WithContext(callCtx)), nil
+		}
+		if cachedUpstreamOptions == nil {
+			opts, optsErr := s.remoteOptionsForImageRef(ctx, resolution)
+			if optsErr != nil {
+				return nil, optsErr
+			}
+			cachedUpstreamOptions = opts
+		}
+		return append(slices.Clone(cachedUpstreamOptions), remote.WithContext(callCtx)), nil
+	}
+
 	attestations := make([]types.ImageAttestation, 0)
-	for _, target := range targets {
-		referrerAttestations, readReferrerAttestationsErr := s.readReferrerAttestations(ctx, ref.Context(), target, remoteOptions, query)
+	inlineReserve := kit.Ternary(index != nil, 1, 0)
+	for i, target := range targets {
+		remainingReads := len(targets) - i + inlineReserve
+		referrerAttestations, readReferrerAttestationsErr := s.readReferrerAttestationsWithFallback(ctx, source, upstreamOptions, target, remainingReads, query)
 		if readReferrerAttestationsErr != nil {
 			return nil, readReferrerAttestationsErr
 		}
@@ -182,35 +204,11 @@ func (s *Service) GetImageAttestations(ctx context.Context, imageName string, qu
 	}
 
 	if index != nil && len(targets) > 0 {
-		indexManifest, indexManifestErr := index.IndexManifest()
-		if indexManifestErr != nil {
-			return nil, fmt.Errorf("read image index manifest for inline attestations: %w", indexManifestErr)
+		inlineAttestations, inlineErr := s.readInlineAttestations(ctx, index, source, upstreamOptions, targets, query)
+		if inlineErr != nil {
+			return nil, inlineErr
 		}
-
-		subjectByDigest := make(map[string]subject, len(targets))
-		for _, target := range targets {
-			subjectByDigest[target.Digest] = target
-		}
-
-		for _, descriptor := range indexManifest.Manifests {
-			referenceDigest := strings.TrimSpace(descriptor.Annotations[mobyBuildkitAttestation.DockerAnnotationReferenceDigest])
-			target, ok := subjectByDigest[referenceDigest]
-			if (descriptor.Annotations[mobyBuildkitAttestation.DockerAnnotationReferenceType] != mobyBuildkitAttestation.DockerAnnotationReferenceTypeDefault &&
-				descriptor.ArtifactType != dockerAttestationManifestArtifactType) || (referenceDigest != "" && !ok) {
-				continue
-			}
-
-			attestationImage, imageErr := index.Image(descriptor.Digest)
-			if imageErr != nil {
-				return nil, fmt.Errorf("read inline attestation image %s: %w", descriptor.Digest.String(), imageErr)
-			}
-
-			items, imageErr := readAttestationImage(ctx, attestationImage, descriptor, kit.Ternary(referenceDigest == "", targets[0].Platform, target.Platform), query)
-			if imageErr != nil {
-				return nil, imageErr
-			}
-			attestations = append(attestations, items...)
-		}
+		attestations = append(attestations, inlineAttestations...)
 	}
 
 	seen := make(map[string]struct{}, len(attestations))
@@ -220,7 +218,7 @@ func (s *Service) GetImageAttestations(ctx context.Context, imageName string, qu
 			if hasPlatform && len(targets) > 0 {
 				return targets[0].Digest
 			}
-			return cmp.Or(resolution.SubjectDigest, remoteDescriptor.Digest.String())
+			return cmp.Or(resolution.SubjectDigest, source.descriptor.Digest.String())
 		}(),
 		Platform: func() string {
 			if hasPlatform && len(targets) > 0 {
@@ -362,6 +360,178 @@ func daemonStatementsToAttestations(items []mobyImage.AttestationStatement, plat
 			Statement:     kit.Ternary(query.IncludeStatement, rawStatement, nil),
 			Size:          cmp.Or(item.Descriptor.Size, int64(len(rawStatement))),
 		})
+	}
+	return attestations, nil
+}
+
+func mirrorAttemptTimeout(ctx context.Context, remainingAttempts int) time.Duration {
+	deadline, hasDeadline := ctx.Deadline()
+	budget := kit.Ternary(hasDeadline, time.Until(deadline), timeouts.DefaultRegistry)
+	return budget / time.Duration(max(remainingAttempts, 1))
+}
+
+func (s *Service) getRemoteDescriptor(ctx context.Context, ref name.Reference, resolution reference) (remoteSource, error) {
+	if !resolution.External {
+		info, infoErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
+		})
+		if infoErr == nil {
+			endpoints := registry.ResolveEndpoints(info.Info.RegistryConfig, ref.Context().RegistryStr())
+			if upstream := endpoints[len(endpoints)-1]; upstream.Insecure {
+				if insecureRef, refErr := registry.WithReferenceRegistry(ref, upstream, name.WeakValidation); refErr == nil {
+					ref = insecureRef
+				}
+			}
+			for i, mirror := range endpoints[:len(endpoints)-1] {
+				if ctx.Err() != nil {
+					break
+				}
+				mirrorRef, refErr := registry.WithReferenceRegistry(ref, mirror, name.WeakValidation)
+				if refErr != nil {
+					continue
+				}
+				// Reserve budget for subsequent mirrors, upstream fallback, and follow-up reads.
+				mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, len(endpoints)-i+1))
+				desc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx))
+				cancel()
+				if getErr == nil {
+					return remoteSource{ //exhaustruct:enforce
+						descriptor:   desc,
+						repo:         mirrorRef.Context(),
+						options:      []remote.Option{remote.WithContext(ctx)},
+						usedMirror:   true,
+						upstreamRepo: ref.Context(),
+					}, nil
+				}
+				slog.DebugContext(ctx, "attestation mirror lookup failed, trying next endpoint", "mirror", mirror.Host, "image", resolution.ImageRef, "error", getErr)
+			}
+		}
+	}
+
+	remoteOptions, err := s.remoteOptionsForImageRef(ctx, resolution)
+	if err != nil {
+		return remoteSource{}, err
+	}
+	desc, err := remote.Get(ref, remoteOptions...)
+	if err != nil {
+		return remoteSource{}, err
+	}
+	return remoteSource{ //exhaustruct:enforce
+		descriptor:   desc,
+		repo:         ref.Context(),
+		options:      remoteOptions,
+		usedMirror:   false,
+		upstreamRepo: ref.Context(),
+	}, nil
+}
+
+func (s *Service) readReferrerAttestationsWithFallback(
+	ctx context.Context,
+	source remoteSource,
+	upstreamOptions func(context.Context) ([]remote.Option, error),
+	target subject,
+	remainingReads int,
+	query Query,
+) ([]types.ImageAttestation, error) {
+	if !source.usedMirror {
+		return s.readReferrerAttestations(ctx, source.repo, target, source.options, query)
+	}
+
+	mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, remainingReads+1))
+	mirrorItems, mirrorErr := s.readReferrerAttestations(mirrorCtx, source.repo, target, []remote.Option{remote.WithContext(mirrorCtx)}, query)
+	cancel()
+	if errors.Is(mirrorErr, errAttestationLayerTooLarge) {
+		return nil, mirrorErr
+	}
+	if mirrorErr == nil && len(mirrorItems) > 0 {
+		return mirrorItems, nil
+	}
+	if ctx.Err() != nil {
+		return nil, classifyRegistryError(ctx, ctx.Err())
+	}
+
+	// Mirrors often serve manifests/blobs without OCI referrers; fall back to the source registry
+	// with a bounded deadline so an unreachable source cannot starve remaining target or inline reads.
+	upstreamCtx, cancelUpstream := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, remainingReads+1))
+	defer cancelUpstream()
+	opts, optsErr := upstreamOptions(upstreamCtx)
+	if optsErr != nil {
+		if mirrorErr == nil {
+			return mirrorItems, nil
+		}
+		return nil, optsErr
+	}
+	upstreamItems, upstreamErr := s.readReferrerAttestations(upstreamCtx, source.upstreamRepo, target, opts, query)
+	if upstreamErr == nil {
+		return upstreamItems, nil
+	}
+	if mirrorErr == nil {
+		slog.DebugContext(ctx, "source registry referrer fallback failed after empty mirror response", "subject", target.Digest, "error", upstreamErr)
+		return mirrorItems, nil
+	}
+	return nil, upstreamErr
+}
+
+func (s *Service) readInlineAttestations(
+	ctx context.Context,
+	index v1.ImageIndex,
+	source remoteSource,
+	upstreamOptions func(context.Context) ([]remote.Option, error),
+	targets []subject,
+	query Query,
+) ([]types.ImageAttestation, error) {
+	indexManifest, indexManifestErr := index.IndexManifest()
+	if indexManifestErr != nil {
+		return nil, fmt.Errorf("read image index manifest for inline attestations: %w", indexManifestErr)
+	}
+
+	subjectByDigest := make(map[string]subject, len(targets))
+	for _, target := range targets {
+		subjectByDigest[target.Digest] = target
+	}
+
+	readDescriptor := func(readCtx context.Context, repo name.Repository, opts []remote.Option, descriptor v1.Descriptor, targetPlatform string) ([]types.ImageAttestation, error) {
+		attestationImage, imageErr := remote.Image(repo.Digest(descriptor.Digest.String()), opts...)
+		if imageErr != nil {
+			return nil, fmt.Errorf("read inline attestation image %s: %w", descriptor.Digest.String(), imageErr)
+		}
+		return readAttestationImage(readCtx, attestationImage, descriptor, targetPlatform, query)
+	}
+
+	var attestations []types.ImageAttestation
+	for _, descriptor := range indexManifest.Manifests {
+		referenceDigest := strings.TrimSpace(descriptor.Annotations[mobyBuildkitAttestation.DockerAnnotationReferenceDigest])
+		target, ok := subjectByDigest[referenceDigest]
+		if (descriptor.Annotations[mobyBuildkitAttestation.DockerAnnotationReferenceType] != mobyBuildkitAttestation.DockerAnnotationReferenceTypeDefault &&
+			descriptor.ArtifactType != dockerAttestationManifestArtifactType) || (referenceDigest != "" && !ok) {
+			continue
+		}
+
+		targetPlatform := kit.Ternary(referenceDigest == "", targets[0].Platform, target.Platform)
+		if !source.usedMirror {
+			items, readErr := readDescriptor(ctx, source.repo, source.options, descriptor, targetPlatform)
+			if readErr != nil {
+				return nil, readErr
+			}
+			attestations = append(attestations, items...)
+			continue
+		}
+
+		mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, 2))
+		items, readErr := readDescriptor(mirrorCtx, source.repo, []remote.Option{remote.WithContext(mirrorCtx)}, descriptor, targetPlatform)
+		cancel()
+		if errors.Is(readErr, errAttestationLayerTooLarge) {
+			return nil, readErr
+		}
+		if readErr != nil && ctx.Err() == nil {
+			if opts, optsErr := upstreamOptions(ctx); optsErr == nil {
+				items, readErr = readDescriptor(ctx, source.upstreamRepo, opts, descriptor, targetPlatform)
+			}
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
+		attestations = append(attestations, items...)
 	}
 	return attestations, nil
 }

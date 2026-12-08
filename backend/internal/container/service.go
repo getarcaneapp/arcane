@@ -40,6 +40,7 @@ import (
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/container/children/stats"
@@ -76,6 +77,7 @@ type (
 		kvService       *kv.KVService
 		podmanService   *podman.Service
 		buildService    *build.BuildService
+		backupRepo      *backupInternal.VolumeRepository
 		stats           *stats.Service
 		// opLock serializes mutating operations on the same container.
 		opLock concurrency.KeyedMutex
@@ -138,6 +140,7 @@ type (
 		KVService       *kv.KVService
 		PodmanService   *podman.Service
 		BuildService    *build.BuildService
+		BackupRepo      *backupInternal.VolumeRepository
 	}
 
 	// SetAutoUpdateOptions names the container to change and whether auto-update should be on.
@@ -189,6 +192,7 @@ func NewContainerService(p ContainerServiceParams) *ContainerService {
 		kvService:       p.KVService,
 		podmanService:   p.PodmanService,
 		buildService:    p.BuildService,
+		backupRepo:      p.BackupRepo,
 		stats: stats.New(stats.Params{
 			GetClient:  p.DockerService.GetClient,
 			DockerHost: p.DockerService.DockerHost,
@@ -882,11 +886,13 @@ func (s *ContainerService) recreateContainer(
 
 	var err error
 	restoreHostConfig := kit.FromPtr(containerInfo.HostConfig)
+	restoreHostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(restoreHostConfig.NetworkMode, kit.FromPtr(containerInfo.NetworkSettings).Networks)
 	restoreHostConfig.Binds, restoreHostConfig.Mounts, err = docker.PreserveVolumeMounts(ctx, restoreHostConfig.Binds, restoreHostConfig.Mounts, containerInfo.Mounts)
 	if err != nil {
 		return "", fmt.Errorf("preserve volumes of container %s: %w", containerName, err)
 	}
 	createHostConfig := kit.FromPtr(newHostConfig)
+	createHostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(createHostConfig.NetworkMode, kit.FromPtr(networkingConfig).EndpointsConfig)
 	createHostConfig.Binds, createHostConfig.Mounts, err = docker.PreserveVolumeMounts(
 		ctx,
 		createHostConfig.Binds,
@@ -1741,10 +1747,16 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 
 	var volumesToRemove []string
 	if opts.RemoveVolumes {
+		backupVolume := strings.TrimSpace(s.backupRepo.StorageVolume(ctx))
 		for _, mount := range containerJSON.Container.Mounts {
-			if mount.Type == "volume" && mount.Name != "" {
-				volumesToRemove = append(volumesToRemove, mount.Name)
+			if mount.Type != "volume" || mount.Name == "" {
+				continue
 			}
+			if s.isInternalVolume(ctx, mount.Name, backupVolume) {
+				slog.DebugContext(ctx, "Keeping internal volume on container delete", "containerId", containerID, "volume", mount.Name)
+				continue
+			}
+			volumesToRemove = append(volumesToRemove, mount.Name)
 		}
 	}
 
@@ -1816,6 +1828,20 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 	}
 
 	return nil
+}
+
+func (s *ContainerService) isInternalVolume(ctx context.Context, name, backupVolume string) bool {
+	if backupVolume != "" && strings.EqualFold(name, backupVolume) {
+		return true
+	}
+	inspected, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
+	})
+	if err != nil {
+		return false
+	}
+	internal, _ := kit.ParseBool(inspected.Volume.Labels[selfcontainer.InternalResourceLabel])
+	return internal
 }
 
 func validateContainerHostname(hostname string) error {

@@ -66,7 +66,7 @@
 		bind:showParsedJson={preferences.showParsedJson}
 		showStreamLabels={preferences.showStreamLabels}
 		type="project"
-		maxLines={500}
+		maxLines={preferences.maxLines}
 		showTimestamps={preferences.showTimestamps}
 		height="100%"
 		onStart={() => (isStreaming = true)}

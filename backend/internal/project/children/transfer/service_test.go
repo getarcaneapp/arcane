@@ -832,6 +832,16 @@ func TestProjectTransfer(t *testing.T) {
 			recorded := slices.Clone(webhooks)
 			mu.Unlock()
 			tc.verify(t, source, target, recorded)
+			// Wait for Start's background release and any canceled-step rollback to free the
+			// admission lease before the next subtest reuses the same project ID.
+			require.Eventually(t, func() bool {
+				lease, admitted, acquireErr := service.deps.Backups.TryAcquireRun(t.Context(), admissionScope, opts.SourceEnvironmentID+":"+opts.ProjectID)
+				if acquireErr != nil || !admitted {
+					return false
+				}
+				lease.Release(t.Context())
+				return true
+			}, 5*time.Second, 10*time.Millisecond)
 		})
 	}
 }

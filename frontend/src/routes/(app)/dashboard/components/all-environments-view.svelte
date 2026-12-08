@@ -13,6 +13,7 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { AddIcon, AlertIcon, InspectIcon, LayoutGridIcon, LayoutListIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiKeyListQuery } from '#lib/query/api-keys.js';
@@ -171,6 +172,7 @@
 
 	let editingLayout = $state(false);
 	let draftLayout = $state.raw<DashboardWidget[]>([]);
+	let editBaselineLayout = $state.raw<DashboardWidget[]>([]);
 	const savedLayout = $derived(
 		resolveDashboardLayout(userStore.current?.preferences?.dashboardLayout, environmentCards.length, environmentsLayout)
 	);
@@ -178,7 +180,8 @@
 	const hiddenWidgets = $derived(layout.filter((widget) => widget.hidden && !DASHBOARD_WIDGET_TYPES[widget.type].multi));
 	const widgetLimitReached = $derived(draftLayout.length >= MAX_DASHBOARD_WIDGETS);
 	let widgetSheet = $state<WidgetSheet>();
-	const layoutHasChanges = $derived(editingLayout && JSON.stringify(draftLayout) !== JSON.stringify(savedLayout));
+	const layoutHasChanges = $derived(editingLayout && JSON.stringify(draftLayout) !== JSON.stringify(editBaselineLayout));
+	useUnsavedChangesGuard(() => layoutHasChanges);
 	const visibleWidgets = $derived(new Set(layout.filter((widget) => !widget.hidden).map((widget) => widget.type)));
 
 	function anyWidgetVisible(types: BuiltinDashboardWidgetType[]): boolean {
@@ -748,7 +751,7 @@
 						class="gap-2"
 						icon={ResetIcon}
 						customLabel={m.common_reset()}
-						onclick={() => (draftLayout = savedLayout)}
+						onclick={() => (draftLayout = editBaselineLayout)}
 					/>
 				{/if}
 				<ArcaneButton action="cancel" onclick={() => (editingLayout = false)} />
@@ -790,6 +793,7 @@
 								class="size-8"
 								customLabel={m.edit_layout()}
 								onclick={() => {
+									editBaselineLayout = savedLayout;
 									draftLayout = savedLayout;
 									editingLayout = true;
 								}}
@@ -981,6 +985,7 @@
 			return;
 		}
 		await saveUserPreferences({ dashboardLayout: addDashboardWidget(draftLayout, widget) });
+		editBaselineLayout = savedLayout;
 		draftLayout = savedLayout;
 	}}
 />

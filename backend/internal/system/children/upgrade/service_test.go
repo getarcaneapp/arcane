@@ -575,6 +575,18 @@ func TestAgentAlreadyOnTarget(t *testing.T) {
 			},
 			want: true,
 		},
+		{
+			name: "digest-pinned release tag with matching digests ignores manager release target",
+			info: types.VersionInfo{
+				CurrentVersion: "1.2.3",
+				CurrentTag:     "v1.2.3",
+				DigestPinned:   true,
+				NewestVersion:  "v1.3.0",
+				CurrentDigest:  "sha256:pinned",
+				NewestDigest:   "sha256:pinned",
+			},
+			want: true,
+		},
 	}
 
 	for _, tt := range tests {

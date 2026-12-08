@@ -160,6 +160,9 @@ func (h *GitRepositoryHandler) DeleteRepository(ctx context.Context, input *Dele
 
 	if err := h.repoService.DeleteRepository(ctx, input.ID, actor); err != nil {
 		apiErr := common.ToAPIError(err)
+		if apiErr.Code == common.APIErrorCodeConflict {
+			return nil, handlerutil.APIError(err)
+		}
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to delete git repository")
 	}
 

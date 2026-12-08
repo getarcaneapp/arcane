@@ -18,6 +18,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { featureDefinitions } from '#lib/config/features.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { AlertIcon, ResetIcon, ConnectionIcon, SettingsIcon, InfoIcon, JobsIcon, StatsIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
@@ -327,6 +328,8 @@
 			onReset: () => toast.info(m.changes_reset())
 		})
 	);
+
+	useUnsavedChangesGuard(() => settingsForm.hasChanges);
 
 	async function reloadEnvironmentData() {
 		await featureStore.refresh([environment.id]);

@@ -14,7 +14,7 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 	const stackName = decodeURIComponent(params.name);
 	const [{ queryClient }, envId] = await Promise.all([parent(), resolveDetailEnvironmentId(url)]);
 	const environment = { id: envId, name: environmentName(envId) };
-	const servicesRequestOptions = resolveInitialTableRequest(`arcane-swarm-stack-services-table-${stackName}`, {
+	const servicesRequestOptions = resolveInitialTableRequest('arcane-swarm-stack-services-table', {
 		pagination: {
 			page: 1,
 			limit: 20
@@ -24,7 +24,7 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 			direction: 'asc'
 		}
 	} satisfies SearchPaginationSortRequest);
-	const tasksRequestOptions = resolveInitialTableRequest(`arcane-swarm-stack-tasks-table-${stackName}`, {
+	const tasksRequestOptions = resolveInitialTableRequest('arcane-swarm-stack-tasks-table', {
 		pagination: {
 			page: 1,
 			limit: 20
