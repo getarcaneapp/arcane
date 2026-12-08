@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -209,8 +210,8 @@ func isHexContainerID(id string) bool {
 }
 
 func FindArcaneContainerIDByLabel(ctx context.Context, dockerClient *mobyClient.Client) string {
-	agentMode, ok := kit.ParseBool(os.Getenv("ARCANE_AGENT"))
-	return findArcaneContainerIDByLabel(ctx, dockerClient, ok && agentMode)
+	agentMode, _ := strconv.ParseBool(kit.TrimQuotes(os.Getenv("ARCANE_AGENT")))
+	return findArcaneContainerIDByLabel(ctx, dockerClient, agentMode)
 }
 
 func findArcaneContainerIDByLabel(ctx context.Context, dockerClient *mobyClient.Client, agentMode bool) string {

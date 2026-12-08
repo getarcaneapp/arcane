@@ -198,6 +198,9 @@ func TestPodmanSelfContainerDetection(t *testing.T) {
 		t.Setenv("ARCANE_AGENT", "true")
 		assert.Equal(t, "agent123", FindArcaneContainerIDByLabel(t.Context(), dockerClient))
 
+		t.Setenv("ARCANE_AGENT", `"t"`)
+		assert.Equal(t, "agent123", FindArcaneContainerIDByLabel(t.Context(), dockerClient))
+
 		got, err := InspectCurrentArcaneContainer(t.Context(), dockerClient)
 		require.NoError(t, err)
 		assert.Equal(t, "agent123", got.ID)
