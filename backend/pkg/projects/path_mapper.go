@@ -511,7 +511,7 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client
 		return strings.Compare(a.Destination, b.Destination)
 	})
 	// Unlabeled hits can be a network_mode sidecar fallback, so only a labeled Arcane container is trusted for reuse.
-	if inspect.Config != nil && strings.EqualFold(strings.TrimSpace(inspect.Config.Labels[labels.LabelArcane]), "true") {
+	if inspect.Config != nil && labels.IsArcaneContainer(inspect.Config.Labels) {
 		currentMountsCache.Store(&currentMounts{client: dockerCli, mounts: mounts})
 	}
 	return mounts, nil
