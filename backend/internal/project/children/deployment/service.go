@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
@@ -137,7 +138,7 @@ func PrepareProjectBindDirectories(projectPath string) projects.PrepareProjectFu
 	return func(ctx context.Context, project *composeTypes.Project) error {
 		for _, serviceName := range slices.Sorted(maps.Keys(project.Services)) {
 			for _, volume := range project.Services[serviceName].Volumes {
-				if volume.Type != composeTypes.VolumeTypeBind || volume.Source == "" {
+				if volume.Type != composeTypes.VolumeTypeBind || volume.Source == "" || !filepath.IsAbs(volume.Source) {
 					continue
 				}
 				if volume.Bind != nil && !bool(volume.Bind.CreateHostPath) {

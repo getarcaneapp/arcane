@@ -18,6 +18,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/consts"
 	interp "github.com/compose-spec/compose-go/v2/interpolation"
 	"github.com/compose-spec/compose-go/v2/loader"
+	"github.com/compose-spec/compose-go/v2/paths"
 	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/compose-spec/compose-go/v2/tree"
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
@@ -694,7 +695,7 @@ func ResolveRelativeProjectPaths(project *composeTypes.Project, workdir string) 
 }
 
 func resolvePathRelative(workdir, candidate string) mo.Option[string] {
-	if candidate == "" || filepath.IsAbs(candidate) || workdir == "" {
+	if candidate == "" || filepath.IsAbs(candidate) || paths.IsWindowsAbs(candidate) || workdir == "" {
 		return mo.None[string]()
 	}
 	return mo.Some(filepath.Clean(filepath.Join(workdir, candidate)))
