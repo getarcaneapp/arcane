@@ -4203,6 +4203,7 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 
 	return projects.PlanVolumeMigration(ctx, projects.VolumeMigrationPlanConfig{
 		DockerClient:   dockerClient,
+		UsageCache:     s.dockerService.VolumeUsage,
 		ComposeProject: composeProject,
 		OldComposeName: oldComposeName,
 		NewComposeName: newComposeName,

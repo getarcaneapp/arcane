@@ -32,12 +32,6 @@ class VolumeService extends BaseAPIService {
 		return res.data.data;
 	}
 
-	async refreshVolumeSize(environmentId: string, volumeName: string): Promise<VolumeSizeInfo> {
-		return this.handleResponse(
-			this.api.post(`/agents/${environmentId}/volumes/${encodeURIComponent(volumeName)}/size/refresh`)
-		) as Promise<VolumeSizeInfo>;
-	}
-
 	async createVolume(options: VolumeCreate, environmentId: string): Promise<Volume> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/volumes`, options));
 	}

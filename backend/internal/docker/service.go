@@ -52,6 +52,7 @@ type (
 		settingsService *settings.SettingsService
 		engineClient    *mobyClient.Client
 		eventBus        *bus.DockerEventBus
+		VolumeUsage     *docker.VolumeUsageCache
 		streamConnected *concurrency.Signal[struct{}]
 		inventory       atomic.Pointer[dockerInventory]
 
@@ -101,9 +102,14 @@ const (
 
 func NewDockerClientService(ctx context.Context, db *database.DB, settingsService *settings.SettingsService, opts ClientServiceOptions) *DockerClientService {
 	service := &DockerClientService{
-		db:                  db,
-		settingsService:     settingsService,
-		eventBus:            bus.NewDockerEventBus(opts.EventBus),
+		db:              db,
+		settingsService: settingsService,
+		eventBus:        bus.NewDockerEventBus(opts.EventBus),
+		// Measuring volumes can take minutes on large hosts, so snapshots are kept longer than Kit's 30s default.
+		VolumeUsage: docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{
+			TTL:            5 * time.Minute,
+			RefreshTimeout: timeouts.DefaultDockerDiskUsage,
+		}),
 		streamConnected:     concurrency.NewSignal[struct{}](),
 		localDockerDisabled: opts.LocalDockerDisabled,
 	}
@@ -120,6 +126,7 @@ func (s *DockerClientService) WithClient(dockerClient *mobyClient.Client) *Docke
 		Client:              dockerClient,
 		boundHost:           dockerClient.DaemonHost(),
 		eventBus:            s.eventBus,
+		VolumeUsage:         cmp.Or(s.VolumeUsage, docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{})),
 		streamConnected:     s.streamConnected,
 		localDockerDisabled: s.localDockerDisabled,
 	}

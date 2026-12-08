@@ -328,7 +328,8 @@ func (s *Service) Operations() types.ProjectRenameRecoveryOperations {
 			}
 			return dockerClient, nil
 		},
-		WriteJournal: s.WriteJournal,
+		InvalidateVolumeUsage: s.dockerService.VolumeUsage.Invalidate,
+		WriteJournal:          s.WriteJournal,
 		ClearJournal: func(ctx context.Context, projectID string) error {
 			if strings.TrimSpace(projectID) == "" {
 				return nil

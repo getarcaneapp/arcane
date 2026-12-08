@@ -100,6 +100,14 @@ type (
 		EnvironmentID   string `path:"id" doc:"Environment ID"`
 		IncludeInternal bool   `query:"includeInternal" default:"false" doc:"Include internal volumes"`
 	}
+
+	VolumeSizeInfo struct {
+		types.EnvironmentTag
+
+		Name     string `json:"name"`
+		Size     int64  `json:"size"`
+		RefCount int64  `json:"refCount"`
+	}
 )
 
 func (h *VolumeHandler) ListVolumes(ctx context.Context, input *ListVolumesInput) (*ListVolumesOutput, error) {
@@ -391,39 +399,37 @@ func (h *VolumeHandler) GetVolumeUsageCounts(ctx context.Context, input *GetVolu
 	}, nil
 }
 
-func (h *VolumeHandler) GetVolumeSizes(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[[]types.VolumeSize], error) {
+func (h *VolumeHandler) GetVolumeSizes(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[[]VolumeSizeInfo], error) {
 	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
 		body, err := h.volumeService.AggregateVolumeSizes(ctx)
 		if err != nil {
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
-		return &handlerutil.Out[[]types.VolumeSize]{Body: body}, nil
+		return &handlerutil.Out[[]VolumeSizeInfo]{Body: body}, nil
 	}
 
 	if ps, ok := middleware.PermissionsFromContext(ctx); ok && !ps.Allows(authz.PermVolumesList, input.EnvironmentID) {
 		return nil, huma.Error403Forbidden("permission denied: " + authz.PermVolumesList)
 	}
 
-	return &handlerutil.Out[[]types.VolumeSize]{
-		Body: types.ApiResponse[[]types.VolumeSize]{
-			Success: true,
-			Data:    h.volumeService.sizes.List(ctx),
-		},
-	}, nil
-}
-
-func (h *VolumeHandler) RefreshVolumeSize(ctx context.Context, input *GetVolumeInput) (*handlerutil.Out[types.VolumeSize], error) {
-	if err := h.volumeService.CheckVolumeAccess(ctx, input.EnvironmentID, authz.PermVolumesRead, input.VolumeName); err != nil {
-		return nil, err
-	}
-	measured, err := h.volumeService.sizes.Refresh(ctx, input.VolumeName)
+	sizes, err := h.volumeService.GetVolumeSizes(ctx)
 	if err != nil {
-		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), "Failed to refresh volume size: "+err.Error())
+		return nil, huma.Error500InternalServerError(err.Error())
 	}
-	return &handlerutil.Out[types.VolumeSize]{
-		Body: types.ApiResponse[types.VolumeSize]{
+
+	result := make([]VolumeSizeInfo, 0, len(sizes))
+	for name, info := range sizes {
+		result = append(result, VolumeSizeInfo{
+			Name:     name,
+			Size:     info.Size,
+			RefCount: info.RefCount,
+		})
+	}
+
+	return &handlerutil.Out[[]VolumeSizeInfo]{
+		Body: types.ApiResponse[[]VolumeSizeInfo]{
 			Success: true,
-			Data:    measured,
+			Data:    result,
 		},
 	}, nil
 }

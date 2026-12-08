@@ -49,7 +49,6 @@ type (
 		AcquireHelper      func(ctx context.Context, volumeName string) (string, func(), error)
 		RequireACFS        func(ctx context.Context, volumeName, containerID string) (bool, error)
 		Exec               func(ctx context.Context, containerID, execUser string, cmd []string) (string, string, error)
-		StreamACFS         func(ctx context.Context, containerID, command string, args []string, decode func(io.Reader) (bool, error)) (string, error, error)
 		HelperImage        func(ctx context.Context) (string, error)
 		BackupStorageMount func(ctx context.Context, dockerClient *mobyClient.Client, target string, readOnly bool) (mobyMount.Mount, error)
 		RestoreFile        func(ctx context.Context, opts types.VolumeBackupFileRestoreOptions) (string, error)
@@ -210,17 +209,47 @@ func (s *Service) GetVolumeWorkspace(ctx context.Context, volumeName, folderPath
 }
 
 func (s *Service) listVolumeWorkspaceFolder(ctx context.Context, containerID, relativePath string, listLimit bool) (*types.Workspace, error) {
+	dockerClient, err := s.deps.Docker.GetClient(ctx)
+	if err != nil {
+		return nil, err
+	}
 	maxEntries := s.deps.Settings.GetIntSetting(ctx, "volumeWorkspaceMaxEntries")
-	maxFileSizeBytes := s.MaxFileSizeBytes(ctx)
-	var folder *types.Workspace
-	args := slices.Concat([]string{"--root", "/volume", "--path", "/" + relativePath}, kit.Ternary(listLimit, []string{"--limit", strconv.Itoa(maxEntries)}, nil))
-	stderr, execErr, parseErr := s.deps.StreamACFS(ctx, containerID, "list", args, func(r io.Reader) (bool, error) {
-		listed, decodeErr := decodeVolumeWorkspaceList(r, maxEntries, maxFileSizeBytes)
-		folder = listed
-		return decodeErr == nil && listed.FileTreeTruncated, decodeErr
-	})
-	if execErr != nil {
-		return nil, classifyVolumeWorkspaceExecError(execErr, stderr, "list volume workspace folder")
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	pipeReader, pipeWriter := io.Pipe()
+	// io.PipeReader.CloseWithError always returns nil.
+	stopClose := context.AfterFunc(workCtx, func() { _ = pipeReader.CloseWithError(workCtx.Err()) })
+	defer stopClose()
+	var stderr bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		exitCode, execErr := docker.ExecInContainer(workCtx, dockerClient, docker.ExecRequest{
+			Stdout:      pipeWriter,
+			Stderr:      &stderr,
+			ContainerID: containerID,
+			Options: mobyClient.ExecCreateOptions{
+				AttachStdout: true,
+				AttachStderr: true,
+				Cmd:          slices.Concat([]string{"acfs", "list", "--root", "/volume", "--path", "/" + relativePath}, kit.Ternary(listLimit, []string{"--limit", strconv.Itoa(maxEntries)}, nil)),
+			},
+		})
+		if execErr == nil && exitCode != 0 {
+			execErr = fmt.Errorf("acfs list exited with code %d", exitCode)
+		}
+		_ = pipeWriter.CloseWithError(execErr)
+		done <- execErr
+	}()
+
+	folder, parseErr := decodeVolumeWorkspaceList(pipeReader, maxEntries, s.MaxFileSizeBytes(ctx))
+	stopped := parseErr != nil || folder.FileTreeTruncated
+	if stopped {
+		cancel()
+		_ = pipeReader.CloseWithError(parseErr)
+	}
+	execErr := <-done
+	_ = pipeReader.Close()
+	if execErr != nil && (!stopped || ctx.Err() != nil || !errors.Is(execErr, context.Canceled)) {
+		return nil, classifyVolumeWorkspaceExecError(execErr, stderr.String(), "list volume workspace folder")
 	}
 	if parseErr != nil {
 		return nil, fmt.Errorf("parse volume workspace folder: %w", parseErr)

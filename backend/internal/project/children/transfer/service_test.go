@@ -27,6 +27,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
+	volumeDomain "getarcane.dev/arcane/v3/internal/volume"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -431,8 +432,8 @@ func TestProjectTransfer(t *testing.T) {
 			defer mu.Unlock()
 			return webhookCount, nil
 		},
-		VolumeSizes: func(context.Context) map[string]int64 {
-			return nil
+		VolumeSizes: func(context.Context) (map[string]volumeDomain.VolumeSizeData, error) {
+			return nil, nil
 		},
 		BackupStore: func(context.Context) string {
 			return "arcane-backups"
