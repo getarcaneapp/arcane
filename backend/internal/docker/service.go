@@ -105,11 +105,8 @@ func NewDockerClientService(ctx context.Context, db *database.DB, settingsServic
 		db:              db,
 		settingsService: settingsService,
 		eventBus:        bus.NewDockerEventBus(opts.EventBus),
-		// Measuring volumes can take minutes on large hosts, so snapshots are kept longer than Kit's 30s default.
-		VolumeUsage: docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{
-			TTL:            5 * time.Minute,
-			RefreshTimeout: timeouts.DefaultDockerDiskUsage,
-		}),
+		// Measuring volumes can take minutes on large hosts, far past Kit's 30s default.
+		VolumeUsage:         docker.NewVolumeUsageCache(docker.VolumeUsageCacheConfig{RefreshTimeout: timeouts.DefaultDockerDiskUsage}),
 		streamConnected:     concurrency.NewSignal[struct{}](),
 		localDockerDisabled: opts.LocalDockerDisabled,
 	}

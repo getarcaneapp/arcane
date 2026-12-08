@@ -49,6 +49,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -449,7 +450,7 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 	if strings.TrimSpace(options.Name) == "" {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("volume name is required"))
 	}
-	_, err := s.dockerService.GetClient(ctx)
+	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
 			Type:          event.EventTypeVolumeError,
@@ -520,6 +521,8 @@ func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.Vol
 		slog.WarnContext(ctx, "could not log volume creation action", "volume", vol.Volume.Name, "error", logErr.Error())
 	}
 
+	s.dockerService.VolumeUsage.Invalidate(dockerClient)
+
 	return new(types.NewVolume(vol.Volume)), nil
 }
 
@@ -535,7 +538,7 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 	}); inspectErr == nil && s.isInternalVolume(types.NewVolume(inspected.Volume), isBackupVolume) {
 		return common.ErrVolumeDeleteProtected
 	}
-	_, err := s.dockerService.GetClient(ctx)
+	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
 			Type:          event.EventTypeVolumeError,
@@ -592,6 +595,7 @@ func (s *VolumeService) DeleteVolume(ctx context.Context, name string, force boo
 
 	s.takeHelperID(name)
 	s.backup.RemovePolicies(ctx, name)
+	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 	return nil
 }
 
@@ -644,6 +648,8 @@ func (s *VolumeService) PruneVolumes(ctx context.Context) (*types.VolumePruneRep
 		s.backup.RemovePolicies(ctx, volumeName)
 	}
 
+	s.dockerService.VolumeUsage.Invalidate(dockerClient)
+
 	return &types.VolumePruneReport{
 		VolumesDeleted: volumePruneResult.Report.VolumesDeleted,
 		SpaceReclaimed: volumePruneResult.Report.SpaceReclaimed,
@@ -670,15 +676,14 @@ func (s *VolumeService) GetVolumeUsage(ctx context.Context, name string) (bool, 
 }
 
 // GetVolumeSizes returns disk usage data for all volumes.
-// It only waits on Docker's DiskUsage API when nothing has been measured yet.
+// It waits for Docker's DiskUsage API, which can take minutes, so the volume operation timeout does not apply.
 func (s *VolumeService) GetVolumeSizes(ctx context.Context) (map[string]VolumeSizeData, error) {
 	slog.DebugContext(ctx, "volume service: get volume sizes")
-	usageVolumes, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyVolume.Volume, error) {
-		if cached, found := s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient).Get(); found {
-			return cached, nil
-		}
-		return s.dockerService.VolumeUsage.Get(ctx, dockerClient)
-	})
+	dockerClient, err := s.dockerService.GetClient(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
+	}
+	usageVolumes, err := s.dockerService.VolumeUsage.Get(ctx, dockerClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get volume usage data: %w", err)
 	}
@@ -1068,6 +1073,17 @@ func (s *VolumeService) AggregateVolumeCounts(ctx context.Context) (types.ApiRes
 }
 
 func (s *VolumeService) AggregateVolumeSizes(ctx context.Context) (types.ApiResponse[[]VolumeSizeInfo], error) {
+	if scope, ok := httpx.EnvironmentScopeFromContext(ctx); ok && scope.Timeout == 0 {
+		ctx = httpx.WithEnvironmentScope(ctx, &httpx.EnvironmentScope{ //exhaustruct:enforce
+			Handler: scope.Handler,
+			Request: scope.Request,
+			Resolve: scope.Resolve,
+			Path:    scope.Path,
+			IDs:     scope.IDs,
+			Body:    scope.Body,
+			Timeout: timeouts.DefaultDockerDiskUsage,
+		})
+	}
 	collection, err := httpx.CollectEnvironments[types.ApiResponse[[]VolumeSizeInfo]](ctx, nil)
 	if err != nil {
 		return types.ApiResponse[[]VolumeSizeInfo]{}, err
