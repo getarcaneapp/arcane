@@ -965,7 +965,7 @@ func (s *ContainerRegistryService) InspectImageDigest(
 
 	_, retryErr := backoff.Retry(ctx, func() (*types.ContainerRegistryDigestResult, error) {
 		dockerClient, clientErr := s.getDockerClient(ctx)
-		if clientErr == nil && (s.shouldSkipDaemonDistributionInspect(ctx, dockerClient) || s.hasDaemonMirrors(ctx, parts.RegistryHost)) {
+		if clientErr == nil && (s.shouldSkipDaemonDistributionInspect(ctx, dockerClient) || len(arcaneregistry.ResolveEndpoints(s.daemonRegistryConfig(ctx), parts.RegistryHost)) > 1) {
 			fallbackResult, fallbackErr := s.inspectDigestViaFallback(ctx, parts, externalCreds)
 			lastResult, lastErr = fallbackResult, fallbackErr
 			if fallbackErr == nil {
@@ -1163,10 +1163,6 @@ func (s *ContainerRegistryService) shouldSkipDaemonDistributionInspect(ctx conte
 		return strings.EqualFold(strings.TrimSpace(engine.Name), "podman"), true, nil
 	})
 	return err == nil && found && unsupported
-}
-
-func (s *ContainerRegistryService) hasDaemonMirrors(ctx context.Context, registryHost string) bool {
-	return len(arcaneregistry.ResolveEndpoints(s.daemonRegistryConfig(ctx), registryHost)) > 1
 }
 
 func (s *ContainerRegistryService) daemonRegistryConfig(ctx context.Context) *mobyRegistry.ServiceConfig {

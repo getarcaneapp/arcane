@@ -371,38 +371,40 @@ func mirrorAttemptTimeout(ctx context.Context, remainingAttempts int) time.Durat
 }
 
 func (s *Service) getRemoteDescriptor(ctx context.Context, ref name.Reference, resolution reference) (remoteSource, error) {
-	info, infoErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
-		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
-	})
-	if infoErr == nil {
-		endpoints := registry.ResolveEndpoints(info.Info.RegistryConfig, ref.Context().RegistryStr())
-		if upstream := endpoints[len(endpoints)-1]; !resolution.External && upstream.Insecure {
-			if insecureRef, refErr := registry.WithReferenceRegistry(ref, upstream, name.WeakValidation); refErr == nil {
-				ref = insecureRef
+	if !resolution.External {
+		info, infoErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
+		})
+		if infoErr == nil {
+			endpoints := registry.ResolveEndpoints(info.Info.RegistryConfig, ref.Context().RegistryStr())
+			if upstream := endpoints[len(endpoints)-1]; upstream.Insecure {
+				if insecureRef, refErr := registry.WithReferenceRegistry(ref, upstream, name.WeakValidation); refErr == nil {
+					ref = insecureRef
+				}
 			}
-		}
-		for i, mirror := range endpoints[:len(endpoints)-1] {
-			if ctx.Err() != nil {
-				break
+			for i, mirror := range endpoints[:len(endpoints)-1] {
+				if ctx.Err() != nil {
+					break
+				}
+				mirrorRef, refErr := registry.WithReferenceRegistry(ref, mirror, name.WeakValidation)
+				if refErr != nil {
+					continue
+				}
+				// Reserve budget for subsequent mirrors, upstream fallback, and follow-up reads.
+				mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, len(endpoints)-i+1))
+				desc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx))
+				cancel()
+				if getErr == nil {
+					return remoteSource{ //exhaustruct:enforce
+						descriptor:   desc,
+						repo:         mirrorRef.Context(),
+						options:      []remote.Option{remote.WithContext(ctx)},
+						usedMirror:   true,
+						upstreamRepo: ref.Context(),
+					}, nil
+				}
+				slog.DebugContext(ctx, "attestation mirror lookup failed, trying next endpoint", "mirror", mirror.Host, "image", resolution.ImageRef, "error", getErr)
 			}
-			mirrorRef, refErr := registry.WithReferenceRegistry(ref, mirror, name.WeakValidation)
-			if refErr != nil {
-				continue
-			}
-			// Reserve budget for subsequent mirrors, upstream fallback, and follow-up reads.
-			mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, len(endpoints)-i+1))
-			desc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx))
-			cancel()
-			if getErr == nil {
-				return remoteSource{ //exhaustruct:enforce
-					descriptor:   desc,
-					repo:         mirrorRef.Context(),
-					options:      []remote.Option{remote.WithContext(ctx)},
-					usedMirror:   true,
-					upstreamRepo: ref.Context(),
-				}, nil
-			}
-			slog.DebugContext(ctx, "attestation mirror lookup failed, trying next endpoint", "mirror", mirror.Host, "image", resolution.ImageRef, "error", getErr)
 		}
 	}
 
