@@ -1175,8 +1175,6 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 }
 
 func (s *Service) triggerManagerUpgrade(ctx context.Context, job *UpgradeJob, manager int) {
-	// Only a manager already on the newest image makes a no-op upgrader run expected; checked after the fact it proves nothing.
-	wasAlreadyNewest := s.versionService.GetAppVersionInfo(ctx).AlreadyOnNewest()
 	_, events, _, unsubscribe := s.progress.subscribe()
 	defer unsubscribe()
 	sink := &progressSink{service: s, job: job, index: manager}
@@ -1194,7 +1192,7 @@ func (s *Service) triggerManagerUpgrade(ctx context.Context, job *UpgradeJob, ma
 		return
 	}
 	slog.InfoContext(ctx, "Upgrade job: agents done, manager self-upgrade triggered", "jobId", job.ID, "upgraderId", upgraderID)
-	s.watchManagerUpgrader(ctx, sink, events, upgraderID, wasAlreadyNewest)
+	s.watchManagerUpgrader(ctx, sink, events, upgraderID)
 }
 
 func (s *Service) watchManagerUpgrader(
@@ -1202,7 +1200,6 @@ func (s *Service) watchManagerUpgrader(
 	sink *progressSink,
 	events <-chan types.UpgradeProgressEvent,
 	upgraderID string,
-	wasAlreadyNewest bool,
 ) {
 	exit, exitCode := upgraderExitUnobserved, int64(0)
 	observed := make(chan struct{})
@@ -1229,17 +1226,16 @@ func (s *Service) watchManagerUpgrader(
 		return
 	}
 
-	info := s.versionService.GetAppVersionInfo(ctx)
-	switch {
-	case exit == upgraderExitUnobserved:
+	switch exit {
+	case upgraderExitUnobserved:
 		slog.WarnContext(ctx, "upgrade job: manager upgrade was never observed and no restart followed", "jobId", job.ID)
 		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be observed: the upgrader run was never seen to finish and the manager did not restart")
-	case exit == upgraderExitFailed:
+	case upgraderExitFailed:
 		s.markUpgradeJobFailed(ctx, job, fmt.Sprintf("manager upgrade failed: upgrader exited with code %d", exitCode))
-	case exit == upgraderExitCodeLost && (!wasAlreadyNewest || !info.AlreadyOnNewest()):
-		// Without an exit code a no-op is only credible when the check said so both before and after the run.
-		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be confirmed: the upgrader exited without a readable status and this manager was not a confirmed no-op upgrade")
+	case upgraderExitCodeLost:
+		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be confirmed: the upgrader exited without a readable status and the manager did not restart")
 	default:
+		info := s.versionService.GetAppVersionInfo(ctx)
 		slog.InfoContext(ctx, "Upgrade job: manager was already up to date; no restart needed", "jobId", job.ID, "version", info.CurrentVersion)
 		s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
 	}
