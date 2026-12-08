@@ -1216,7 +1216,7 @@ func registryOperationAcrossEndpoints[T any](
 		value, mirrorErr := fetch(mirrorCtx, mirror, nil)
 		cancel()
 		if mirrorErr == nil {
-			return value, &types.ContainerRegistryDigestResult{AuthMethod: "anonymous", AuthRegistry: mirror.Host}, nil
+			return value, &types.ContainerRegistryDigestResult{AuthMethod: "anonymous", AuthRegistry: registryHost}, nil
 		}
 		slog.DebugContext(ctx, "registry mirror lookup failed, trying next endpoint", "mirror", mirror.Host, "registry", registryHost, "imageRef", imageRef, "error", mirrorErr)
 		mirrorErrs = append(mirrorErrs, fmt.Sprintf("%s: %v", mirror.Host, mirrorErr))

@@ -1462,7 +1462,7 @@ func TestContainerRegistryService_InspectImageDigest_FallbackUsesDaemonMirror(t 
 	require.NoError(t, err)
 	assert.Equal(t, wantDigest, result.Digest)
 	assert.Equal(t, "anonymous", result.AuthMethod)
-	assert.Equal(t, mirrorURL.Host, result.AuthRegistry)
+	assert.Equal(t, "docker.io", result.AuthRegistry)
 	assert.False(t, result.UsedCredential)
 	assert.Zero(t, upstreamDials)
 	require.NotEmpty(t, mirrorAuthHeaders)
