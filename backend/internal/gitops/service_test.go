@@ -2965,19 +2965,25 @@ func TestGitOpsBidirectional_BranchSwitchFailurePreservesBaseline(t *testing.T) 
 	updateCtx, cancelUpdate := context.WithCancel(t.Context())
 	defer cancelUpdate()
 
-	done := make(chan struct{})
-	defer func() {
-		_ = ln.Close()
-		<-done
-	}()
+	defer func() { _ = ln.Close() }()
+
+	// The connection stays open so only cancellation can end the remote call.
+	returned := make(chan struct{})
+	stoppedByCancel := make(chan bool, 1)
 	go func() {
-		defer close(done)
 		conn, acceptErr := ln.Accept()
 		if acceptErr != nil {
+			stoppedByCancel <- false
 			return
 		}
+		defer func() { _ = conn.Close() }()
 		cancelUpdate()
-		_ = conn.Close()
+		select {
+		case <-returned:
+			stoppedByCancel <- true
+		case <-time.After(10 * time.Second):
+			stoppedByCancel <- false
+		}
 	}()
 
 	_, err = env.service.UpdateSync(updateCtx, "0", syncRecord.ID, SyncUpdate{
@@ -2985,6 +2991,8 @@ func TestGitOpsBidirectional_BranchSwitchFailurePreservesBaseline(t *testing.T) 
 		Submitted: map[string]bool{"branch": true},
 		Actor:     types.SystemUser,
 	})
+	close(returned)
+	require.True(t, <-stoppedByCancel, "update should return on cancellation while the remote is still connected")
 	require.ErrorIs(t, err, common.ErrTimeout)
 
 	afterCancel := env.reload(t, syncRecord.ID)

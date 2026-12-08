@@ -318,7 +318,7 @@ func (s *Service) branchContainsLastSync(ctx context.Context, current *projectpk
 	}
 	defer s.repoService.Discard(checkCtx, checkout.RepoPath)
 
-	contains, err := checkout.Contains(lastCommit)
+	contains, err := checkout.Contains(checkCtx, lastCommit)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to check target branch history", "syncId", current.ID, "branch", branch, "error", err)
 		return false, classifyBranchCheckError(checkCtx, branch, err)
