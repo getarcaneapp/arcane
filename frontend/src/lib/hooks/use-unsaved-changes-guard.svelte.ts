@@ -94,6 +94,7 @@ export function guardUnsavedNavigation(navigation: BeforeNavigate): boolean {
 	}
 
 	navigation.cancel();
+	releasedGuards.clear();
 	if (!navigation.to) return true;
 
 	const targetUrl = new URL(navigation.to.url.href);
