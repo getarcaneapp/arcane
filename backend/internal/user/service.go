@@ -488,6 +488,12 @@ func ensureEmailAvailable(tx *gorm.DB, userID string, email *string) error {
 	if kit.FromPtr(email) == "" {
 		return nil
 	}
+	// The email index is not unique, so serialize concurrent claims of the same address until commit.
+	if tx.Name() == "postgres" {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(LOWER(?)))", *email).Error; err != nil {
+			return fmt.Errorf("failed to lock email: %w", err)
+		}
+	}
 	var ids []string
 	if err := tx.Model(&User{}).
 		Where("LOWER(email) = LOWER(?) AND id <> ?", *email, userID).
@@ -624,8 +630,18 @@ func (s *UserService) AttachOidcSubjectTransactional(ctx context.Context, userID
 
 		u.OidcSubjectId = new(subject)
 
+		previousEmail := u.Email
 		if updateFn != nil {
 			updateFn(&u)
+		}
+
+		if nextEmail := kit.FromPtr(u.Email); nextEmail != "" && !strings.EqualFold(kit.FromPtr(previousEmail), nextEmail) {
+			if emailErr := ensureEmailAvailable(tx, u.ID, u.Email); errors.Is(emailErr, ErrEmailTaken) {
+				slog.WarnContext(ctx, "Skipping OIDC email update because email is already used by another user", "userId", userID, "email", nextEmail)
+				u.Email = previousEmail
+			} else if emailErr != nil {
+				return emailErr
+			}
 		}
 
 		if err := normalization.Normalize(&u); err != nil {
