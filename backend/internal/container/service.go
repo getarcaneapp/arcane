@@ -40,7 +40,7 @@ import (
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 
-	backuppkg "getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/container/children/stats"
@@ -77,7 +77,7 @@ type (
 		kvService       *kv.KVService
 		podmanService   *podman.Service
 		buildService    *build.BuildService
-		backupRepo      *backuppkg.VolumeRepository
+		backupRepo      *backupInternal.VolumeRepository
 		stats           *stats.Service
 		// opLock serializes mutating operations on the same container.
 		opLock concurrency.KeyedMutex
@@ -140,7 +140,7 @@ type (
 		KVService       *kv.KVService
 		PodmanService   *podman.Service
 		BuildService    *build.BuildService
-		BackupRepo      *backuppkg.VolumeRepository
+		BackupRepo      *backupInternal.VolumeRepository
 	}
 
 	// SetAutoUpdateOptions names the container to change and whether auto-update should be on.
