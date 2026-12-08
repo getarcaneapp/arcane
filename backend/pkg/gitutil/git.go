@@ -187,12 +187,17 @@ func (c *Client) getAuth(ctx context.Context, url string, localConfig AuthConfig
 			return publicKeys, nil
 		}
 		return nil, errors.New("ssh key required for ssh authentication")
-	default:
+	case "", "none":
 		return nil, nil
+	default:
+		return nil, fmt.Errorf("unsupported authentication type %q", localConfig.AuthType)
 	}
 }
 
 func (c *Client) getSSHHostKeyCallback(ctx context.Context, mode string) (gossh.HostKeyCallback, error) {
+	if !slices.Contains([]string{"", SSHHostKeyVerificationStrict, SSHHostKeyVerificationAcceptNew, SSHHostKeyVerificationSkip}, mode) {
+		return nil, fmt.Errorf("unsupported SSH host key verification %q", mode)
+	}
 	if mode == SSHHostKeyVerificationSkip {
 		return gossh.InsecureIgnoreHostKey(), nil //nolint:gosec // User explicitly chose to skip verification
 	}
