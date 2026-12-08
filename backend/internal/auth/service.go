@@ -440,15 +440,7 @@ func (s *AuthService) createOidcUser(ctx context.Context, userInfo types.OidcUse
 		return nil, err
 	}
 
-	var displayName *string
-	switch {
-	case userInfo.Name != "":
-		displayName = new(userInfo.Name)
-	case userInfo.GivenName != "" || userInfo.FamilyName != "":
-		displayName = new(strings.TrimSpace(fmt.Sprintf("%s %s", userInfo.GivenName, userInfo.FamilyName)))
-	default:
-		displayName = new(username)
-	}
+	displayName := new(cmp.Or(oidcDisplayName(userInfo), username))
 
 	localUser := &user.User{
 		ID:            uuid.New().String(),
@@ -508,12 +500,20 @@ func (s *AuthService) resolveOidcUsername(ctx context.Context, userInfo types.Oi
 }
 
 func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*user.User, error) {
+	mergeAccounts := s.settingsService.GetSettingsConfig().OidcMergeAccounts.IsTrue()
+	displayName := oidcDisplayName(userInfo)
+	email := strings.TrimSpace(userInfo.Email)
+
 	updated, err := s.userService.AttachOidcSubjectTransactional(ctx, localUser.ID, userInfo.Subject, func(u *user.User) {
-		if userInfo.Name != "" && u.DisplayName == nil {
-			u.DisplayName = new(userInfo.Name)
+		if displayName != "" && displayName != kit.FromPtr(u.DisplayName) {
+			u.DisplayName = new(displayName)
 		}
-		if userInfo.Email != "" && u.Email == nil {
-			u.Email = new(userInfo.Email)
+		if email != "" && email != kit.FromPtr(u.Email) {
+			if canSyncOidcEmail(userInfo, mergeAccounts) {
+				u.Email = new(email)
+			} else if !strings.EqualFold(email, kit.FromPtr(u.Email)) {
+				slog.WarnContext(ctx, "Skipping OIDC email update because email is not verified", "userId", u.ID, "email", email)
+			}
 		}
 		s.persistOidcTokens(u, tokenResp)
 		u.LastLogin = new(time.Now())
@@ -521,6 +521,7 @@ func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, 
 	if err != nil {
 		return nil, err
 	}
+	s.tokens.InvalidateUser(updated.ID)
 	if syncErr := s.syncOidcRoleAssignments(ctx, updated, userInfo, tokenResp); syncErr != nil {
 		return nil, fmt.Errorf("failed to sync OIDC role assignments on user update: %w", syncErr)
 	}
@@ -963,6 +964,27 @@ func (s *AuthService) IssueFederatedToken(ctx context.Context, localUser *user.U
 		AccessToken: accessToken,
 		ExpiresAt:   accessTokenExpiry,
 	}, nil
+}
+
+func oidcDisplayName(userInfo types.OidcUserInfo) string {
+	if userInfo.Name != "" {
+		return userInfo.Name
+	}
+	if userInfo.GivenName != "" || userInfo.FamilyName != "" {
+		return strings.TrimSpace(userInfo.GivenName + " " + userInfo.FamilyName)
+	}
+	return ""
+}
+
+func canSyncOidcEmail(userInfo types.OidcUserInfo, mergeAccounts bool) bool {
+	if userInfo.EmailVerified {
+		return true
+	}
+	if mergeAccounts {
+		return false
+	}
+	_, claimPresent := userInfo.Extra["email_verified"]
+	return !claimPresent
 }
 
 func generateUsernameFromEmail(email, subject string) string {

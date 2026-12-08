@@ -41,7 +41,7 @@
 	});
 </script>
 
-<div class="flex flex-col overflow-hidden rounded-xl bg-table-head">
+<div class="flex min-w-0 flex-col overflow-hidden rounded-xl bg-table-head">
 	<div class="flex h-11 shrink-0 items-center gap-2 pr-1.5 pl-3">
 		<h2 class="text-sm font-medium">{m.common_logs()}</h2>
 		<div class="ml-auto min-w-0">
@@ -67,7 +67,7 @@
 		bind:showParsedJson={preferences.showParsedJson}
 		showStreamLabels={preferences.showStreamLabels}
 		tailLines={preferences.tailLines}
-		maxLines={500}
+		maxLines={preferences.maxLines}
 		showTimestamps={preferences.showTimestamps}
 		height="calc(100vh - 320px)"
 		onStart={() => (isStreaming = true)}

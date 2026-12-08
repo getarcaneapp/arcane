@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { ClockIcon, FolderOpenIcon, HammerIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
@@ -86,6 +87,7 @@
 			onWorkspace: (next) => queryClient.setQueryData(queryKeys.buildWorkspace.workspace(buildEnvironmentId), next)
 		})
 	);
+	useUnsavedChangesGuard(() => workspace.hasChanges);
 	const run = new BuildRun();
 
 	let contextMode = $state<'workspace' | 'remote'>('workspace');

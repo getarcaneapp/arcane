@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -61,7 +62,8 @@
 		onRefresh,
 		extraActions = [],
 		hasUnsavedChanges = false,
-		onSaveChanges
+		onSaveChanges,
+		onBeforeRemoveNavigate
 	}: {
 		id: string;
 		environmentId: string;
@@ -83,6 +85,7 @@
 		extraActions?: ActionButton[];
 		hasUnsavedChanges?: boolean;
 		onSaveChanges?: () => Promise<boolean>;
+		onBeforeRemoveNavigate?: () => boolean;
 	} = $props();
 
 	const environmentSettings = useEnvironmentSettings(() => environmentId);
@@ -249,6 +252,8 @@
 	function confirmAction(action: string) {
 		if (action === 'remove') {
 			const target = actionTarget();
+			const originPathname = page.url.pathname;
+			const originEnv = page.url.searchParams.get('env');
 			let message = m.common_confirm_removal_message({ type: m.container() });
 			if (type === 'project') {
 				message = m.common_confirm_destroy_message({ type: m.project() });
@@ -277,6 +282,8 @@
 										activityToastOptions(activityId)
 									);
 								}
+								if (page.url.pathname !== originPathname || page.url.searchParams.get('env') !== originEnv) return;
+								if (onBeforeRemoveNavigate && !onBeforeRemoveNavigate()) return;
 								goto(type === 'project' ? resolve('/(app)/projects') : resolve('/(app)/containers'));
 							}
 						});

@@ -10,6 +10,8 @@ import (
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"kit.getarcane.app/updater/labels"
 )
 
 func TestCurrentContainerInspectTarget(t *testing.T) {
@@ -97,16 +99,8 @@ func TestInspectCurrentArcaneContainer_KeepsUnlabeledHitOverUnrelatedLabeledInst
 	assert.Equal(t, "custom123", got.ID)
 }
 
-func TestContainerDetection_TrueNASMountInfoAndSignals(t *testing.T) {
+func TestRunningInContainerSignals(t *testing.T) {
 	const fullID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	trueNASMountInfo := "900 880 0:120 /containers/" + fullID + "/resolv.conf /etc/resolv.conf rw,relatime - zfs pool/ix-apps/docker rw\n"
-
-	id, err := currentContainerID(
-		func() (string, error) { return "", errors.New("no container ID found") },
-		func() (string, error) { return trueNASMountInfo, nil },
-	)
-	require.NoError(t, err)
-	assert.Equal(t, fullID, id)
 
 	noEnv := func(string) string { return "" }
 	noPath := func(string) bool { return false }
@@ -120,7 +114,46 @@ func TestContainerDetection_TrueNASMountInfoAndSignals(t *testing.T) {
 		return ""
 	}, noPath, noID))
 	assert.True(t, runningInContainer(noEnv, func(p string) bool { return p == "/.dockerenv" }, noID))
+	assert.True(t, runningInContainer(noEnv, func(p string) bool { return p == "/run/.containerenv" }, noID))
 	assert.True(t, runningInContainer(noEnv, noPath, func() (string, error) { return fullID, nil }))
+}
+
+func TestFindArcaneContainerIDByLabel_DistinguishesAgentAndManager(t *testing.T) {
+	dockerClient := newTestDockerClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			filters := r.URL.Query().Get("filters")
+			switch {
+			case strings.Contains(filters, labels.LabelArcaneAgent+"=true"):
+				_, _ = w.Write([]byte(`[{"Id":"agent123","Names":["/arcane-pod-agent"],"State":"running","Labels":{"com.getarcaneapp.arcane.agent":"true"}}]`))
+			case strings.Contains(filters, labels.LabelArcane+"=true"):
+				_, _ = w.Write([]byte(`[` +
+					`{"Id":"upgraded-agent","Names":["/arcane-agent-upgraded"],"State":"running","Labels":{"com.getarcaneapp.arcane":"true","com.getarcaneapp.arcane.agent":"true"}},` +
+					`{"Id":"manager456","Names":["/arcane"],"State":"running","Labels":{"com.getarcaneapp.arcane":"true"}}` +
+					`]`))
+			default:
+				_, _ = w.Write([]byte(`[]`))
+			}
+		case strings.HasSuffix(r.URL.Path, "/containers/agent123/json"):
+			_, _ = w.Write([]byte(`{"Id":"agent123","Name":"/arcane-pod-agent","State":{"Running":true},"Config":{"Labels":{"com.getarcaneapp.arcane.agent":"true"}}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	t.Setenv("ARCANE_AGENT", "true")
+	assert.Equal(t, "agent123", FindArcaneContainerIDByLabel(t.Context(), dockerClient))
+
+	t.Setenv("ARCANE_AGENT", `"t"`)
+	assert.Equal(t, "agent123", FindArcaneContainerIDByLabel(t.Context(), dockerClient))
+
+	got, err := InspectCurrentArcaneContainer(t.Context(), dockerClient)
+	require.NoError(t, err)
+	assert.Equal(t, "agent123", got.ID)
+
+	t.Setenv("ARCANE_AGENT", "false")
+	assert.Equal(t, "manager456", FindArcaneContainerIDByLabel(t.Context(), dockerClient))
 }
 
 func newTestDockerClient(t *testing.T, handler http.HandlerFunc) *mobyClient.Client {

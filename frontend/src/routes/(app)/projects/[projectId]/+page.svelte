@@ -32,6 +32,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { useWorkspaceFolders } from '#lib/hooks/use-workspace-folders.svelte.js';
 	import {
@@ -551,6 +552,7 @@
 		])
 	);
 	let hasChanges = $derived(nameHasChanges || dirtyFileKeys.size > 0 || projectWorkspaceChanges.length > 0);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	let hasAnyErrors = $derived(
 		(composeHasChanges && (!composeValidationReady || composeHasErrors)) ||
@@ -2590,6 +2592,7 @@
 				extraActions={projectExtraActions}
 				hasUnsavedChanges={hasChanges}
 				onSaveChanges={handleSaveChanges}
+				onBeforeRemoveNavigate={() => leaveGuard.allowLeave()}
 			/>
 		{/snippet}
 

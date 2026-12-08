@@ -16,6 +16,7 @@ import type {
 	ContainerPortBindingCreate
 } from '#lib/types/container.js';
 import type { ContainerCreate } from '#lib/types/ui/container.js';
+import type { FormInputs } from '#lib/types/ui/form.js';
 
 export const LINUX_CAPABILITIES = [
 	'AUDIT_CONTROL',
@@ -415,4 +416,16 @@ export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRo
 		hostConfig,
 		networkingConfig: { endpointsConfig: buildEndpoints(rows) }
 	};
+}
+
+export function hasContainerFormChanges(
+	inputs: FormInputs<ContainerFormValues>,
+	initialValues: ContainerFormValues,
+	rows: ContainerFormRows,
+	initialRowsSnapshot: string
+): boolean {
+	for (const key of Object.keys(initialValues) as (keyof ContainerFormValues)[]) {
+		if (JSON.stringify(inputs[key].value) !== JSON.stringify(initialValues[key])) return true;
+	}
+	return JSON.stringify(rows) !== initialRowsSnapshot;
 }

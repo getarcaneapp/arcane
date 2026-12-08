@@ -31,7 +31,7 @@ require (
 	kit.getarcane.app v0.8.0
 	kit.getarcane.app/acfs v0.10.4
 	kit.getarcane.app/builds v0.6.2
-	kit.getarcane.app/docker v0.3.5
+	kit.getarcane.app/docker v0.3.6
 )
 
 require (

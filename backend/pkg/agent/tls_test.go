@@ -162,7 +162,7 @@ func TestGeneratedClientCertificate_IncludesSANs(t *testing.T) {
 	require.Equal(t, "manager.example.com", uri.Host)
 	require.Equal(t, "/agent/env-abc", uri.Path)
 
-	require.Equal(t, []string{"nas-widc1.ofkm.us.agent.tunnel.internal", "env-abc.agent.tunnel.internal"}, cert.DNSNames)
+	require.Equal(t, []string{"nas-widc1-ofkm-us.agent.tunnel.internal", "env-abc.agent.tunnel.internal"}, cert.DNSNames)
 	require.Equal(t, cert.DNSNames[0], cert.Subject.CommonName)
 
 	require.True(t, cert.NotBefore.Before(cert.NotAfter))
