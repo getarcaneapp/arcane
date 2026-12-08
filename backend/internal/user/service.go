@@ -488,6 +488,12 @@ func ensureEmailAvailable(tx *gorm.DB, userID string, email *string) error {
 	if kit.FromPtr(email) == "" {
 		return nil
 	}
+	// The email index is not unique, so serialize concurrent claims of the same address until commit.
+	if tx.Name() == "postgres" {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(LOWER(?)))", *email).Error; err != nil {
+			return fmt.Errorf("failed to lock email: %w", err)
+		}
+	}
 	var ids []string
 	if err := tx.Model(&User{}).
 		Where("LOWER(email) = LOWER(?) AND id <> ?", *email, userID).

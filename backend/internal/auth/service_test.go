@@ -1130,7 +1130,7 @@ func TestPrepareOidcLogin_SyncsProfileOnSubsequentLogin(t *testing.T) {
 			authSvc.roleService = role.NewRoleService(db)
 
 			linked := &user.User{
-				BaseModel:     database.BaseModel{ID: "u-linked"},
+				ID:            "u-linked",
 				Username:      "alice",
 				Email:         new("old@example.com"),
 				DisplayName:   new("Old Name"),
@@ -1141,9 +1141,9 @@ func TestPrepareOidcLogin_SyncsProfileOnSubsequentLogin(t *testing.T) {
 
 			if tc.otherUserEmail != "" {
 				other := &user.User{
-					BaseModel: database.BaseModel{ID: "u-other"},
-					Username:  "bob",
-					Email:     new(tc.otherUserEmail),
+					ID:       "u-other",
+					Username: "bob",
+					Email:    new(tc.otherUserEmail),
 				}
 				_, err = userSvc.CreateUser(ctx, other)
 				require.NoError(t, err)
