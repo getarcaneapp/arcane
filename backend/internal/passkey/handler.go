@@ -559,6 +559,8 @@ func passkeyHTTPError(err error) error {
 		return huma.Error409Conflict("passkey MFA is not enabled")
 	case errors.Is(err, ErrPasskeyCeremony), errors.Is(err, ErrPasskeyTransaction), errors.Is(err, ErrPasskeyResponse):
 		return huma.Error400BadRequest("invalid or expired passkey authentication attempt")
+	case errors.Is(err, auth.ErrUserDisabled):
+		return handlerutil.APIError(err)
 	default:
 		return huma.Error500InternalServerError("passkey authentication failed")
 	}

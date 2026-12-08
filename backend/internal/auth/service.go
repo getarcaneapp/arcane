@@ -400,6 +400,8 @@ func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.O
 		case !userInfo.EmailVerified:
 			// Only a provider-verified email may claim an existing account.
 			return nil, false, common.Classify(common.ErrForbidden, errors.New("email not verified by OIDC provider; cannot merge accounts"))
+		case existingUser.Disabled:
+			return nil, false, ErrUserDisabled
 		default:
 			slog.InfoContext(ctx, "Merging OIDC account with existing user", "email", userInfo.Email, "subject", userInfo.Subject)
 			// Perform the merge atomically to avoid races when multiple OIDC subjects share the same email
@@ -500,6 +502,9 @@ func (s *AuthService) resolveOidcUsername(ctx context.Context, userInfo types.Oi
 }
 
 func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*user.User, error) {
+	if localUser.Disabled {
+		return nil, ErrUserDisabled
+	}
 	mergeAccounts := s.settingsService.GetSettingsConfig().OidcMergeAccounts.IsTrue()
 	displayName := oidcDisplayName(userInfo)
 	email := strings.TrimSpace(userInfo.Email)
