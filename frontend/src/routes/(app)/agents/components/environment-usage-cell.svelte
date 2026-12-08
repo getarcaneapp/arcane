@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
-	import MetricRing, { formatRingPercent, getUsageTone, type MetricRingVariant } from '#lib/components/metric-ring.svelte';
+	import { getUsageTone, type MetricRingVariant } from '#lib/components/metric-ring.svelte';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -42,12 +42,8 @@
 		{#if percent === undefined}
 			<span class="text-xs text-muted-foreground" title={m.host_stats_unavailable()}>—</span>
 			<span class="sr-only">{m.host_stats_unavailable()}</span>
-		{:else if usedBytes !== undefined && variant !== 'cpu'}
-			<UsageRing used={usedBytes} total={totalBytes} {variant} tone={getUsageTone(percent)} size={44} {details} />
 		{:else}
-			<MetricRing {percent} {variant} tone={getUsageTone(percent)} size={44} stroke={3}>
-				<span class="text-xs font-medium text-foreground tabular-nums">{formatRingPercent(percent)}</span>
-			</MetricRing>
+			<UsageRing {percent} used={usedBytes} total={totalBytes} {variant} {details} />
 		{/if}
 	</div>
 {/if}

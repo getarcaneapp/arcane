@@ -5,14 +5,13 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { FilterOption } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
-	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
+	import type { FilterOption, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import UpdateCenterDialog from '#lib/components/dialogs/update-center-dialog.svelte';
-	import { formatRingPercent } from '#lib/components/metric-ring.svelte';
+	import { formatRingPercent, usagePercent } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
@@ -254,7 +253,7 @@
 				used: bytes.format(disk.usedBytes, { decimalPlaces: 1 }) ?? '',
 				total: bytes.format(disk.totalBytes, { decimalPlaces: 1 }) ?? ''
 			});
-			const percent = disk.totalBytes > 0 ? (disk.usedBytes / disk.totalBytes) * 100 : 0;
+			const percent = usagePercent(disk.usedBytes, disk.totalBytes);
 			return `${disk.mountpoint}: ${amounts} (${formatRingPercent(percent)})`;
 		});
 	}
@@ -359,11 +358,11 @@
 {#snippet LoadCell({ item }: { item: Environment })}
 	{#if item.hostStats}
 		<span class="text-sm whitespace-nowrap tabular-nums">
-			<span class="text-muted-foreground">1m</span>
+			<span class="text-muted-foreground">{m.load_average_1m()}</span>
 			{item.hostStats.loadAverage1.toFixed(2)}
-			<span class="ml-1.5 text-muted-foreground">5m</span>
+			<span class="ml-1.5 text-muted-foreground">{m.load_average_5m()}</span>
 			{item.hostStats.loadAverage5.toFixed(2)}
-			<span class="ml-1.5 text-muted-foreground">15m</span>
+			<span class="ml-1.5 text-muted-foreground">{m.load_average_15m()}</span>
 			{item.hostStats.loadAverage15.toFixed(2)}
 		</span>
 	{:else}

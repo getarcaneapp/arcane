@@ -4,40 +4,30 @@ import BaseAPIService, { type APIRequestConfig } from './api-service';
 
 // The history panel reports failures inline, so a 403 from an agent without metrics support raises no toast.
 class MetricsService extends BaseAPIService {
-	async getHostMetrics(environmentId: string, range: MetricsRange, config?: APIRequestConfig): Promise<HostMetricsHistory> {
-		return this.handleResponse(
-			this.api.get(`/agents/${environmentId}/metrics/host`, { ...config, params: { range }, suppressAccessDeniedToast: true })
-		);
+	private getHistory<T>(path: string, range: MetricsRange, config?: APIRequestConfig): Promise<T> {
+		return this.handleResponse(this.api.get(path, { ...config, params: { range }, suppressAccessDeniedToast: true }));
 	}
 
-	async getContainerMetrics(
+	getHostMetrics(environmentId: string, range: MetricsRange, config?: APIRequestConfig): Promise<HostMetricsHistory> {
+		return this.getHistory(`/agents/${environmentId}/metrics/host`, range, config);
+	}
+
+	getContainerMetrics(
 		environmentId: string,
 		containerId: string,
 		range: MetricsRange,
 		config?: APIRequestConfig
 	): Promise<MetricsHistory<ResourceMetricPoint>> {
-		return this.handleResponse(
-			this.api.get(`/agents/${environmentId}/containers/${containerId}/metrics`, {
-				...config,
-				params: { range },
-				suppressAccessDeniedToast: true
-			})
-		);
+		return this.getHistory(`/agents/${environmentId}/containers/${containerId}/metrics`, range, config);
 	}
 
-	async getProjectMetrics(
+	getProjectMetrics(
 		environmentId: string,
 		projectId: string,
 		range: MetricsRange,
 		config?: APIRequestConfig
 	): Promise<MetricsHistory<ResourceMetricPoint>> {
-		return this.handleResponse(
-			this.api.get(`/agents/${environmentId}/projects/${projectId}/metrics`, {
-				...config,
-				params: { range },
-				suppressAccessDeniedToast: true
-			})
-		);
+		return this.getHistory(`/agents/${environmentId}/projects/${projectId}/metrics`, range, config);
 	}
 }
 

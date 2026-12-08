@@ -24,6 +24,10 @@
 		return 'default';
 	}
 
+	export function usagePercent(used: number, total: number): number {
+		return total > 0 ? (used / total) * 100 : 0;
+	}
+
 	/** Ring label: one decimal below 10% so small values do not read as 0%. */
 	export function formatRingPercent(percent: number): string {
 		const tenths = Math.round(percent * 10) / 10;

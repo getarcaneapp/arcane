@@ -1852,7 +1852,7 @@ func TestMigration00130_MetricSamplesUpDown(t *testing.T) {
 	var count int
 	require.NoError(t, rawDB.QueryRowContext(ctx, countTables).Scan(&count))
 	assert.Equal(t, 2, count)
-	_, err := rawDB.ExecContext(ctx, `INSERT INTO container_metric_samples (container_id, sampled_at, project, cpu_percent) VALUES ('c1', 1700000000, 'app', 12.5)`)
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO container_metric_samples (container_id, sampled_at, project_id, cpu_percent) VALUES ('c1', 1700000000, 'app', 12.5)`)
 	require.NoError(t, err)
 
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 129))

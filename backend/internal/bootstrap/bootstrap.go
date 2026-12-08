@@ -36,7 +36,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/metrics"
 	"getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
@@ -255,7 +254,7 @@ func applicationOptions(
 				dockerService *dockerInternal.DockerClientService,
 				settingsService *settings.SettingsService,
 				systemService *system.SystemService,
-				metricsService *metrics.MetricsService,
+				localHostStats *environment.LocalHostStats,
 				_ *http.Server,
 			) {
 				if !cfg.AgentEnabled {
@@ -271,7 +270,7 @@ func applicationOptions(
 								return settingsService.GetSettingsConfig().AgentTunnelStreamWindowMb.AsInt()
 							},
 							ReadinessProbe: systemService.PingDocker,
-							HostStats:      metricsService.LatestHostStats,
+							HostStats:      localHostStats.Load,
 						}).Start(appCtx)
 						if err != nil {
 							return fmt.Errorf("failed to start agent tunnel client: %w", err)

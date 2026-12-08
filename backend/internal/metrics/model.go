@@ -18,7 +18,7 @@ type (
 
 	// ContainerMetricSample is one container reading; containers sampled in the same tick share SampledAt.
 	ContainerMetricSample struct {
-		Project        *string  `gorm:"column:project"`
+		ProjectID      *string  `gorm:"column:project_id"`
 		NetRxRate      *float64 `gorm:"column:net_rx_rate"`
 		NetTxRate      *float64 `gorm:"column:net_tx_rate"`
 		BlockReadRate  *float64 `gorm:"column:block_read_rate"`

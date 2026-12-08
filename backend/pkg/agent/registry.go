@@ -224,7 +224,8 @@ func (r *TunnelRegistry) RuntimeState(envID string) mo.Option[*TunnelRuntimeStat
 		BytesOut:      bytesOut,
 		StreamsOpened: tunnel.mux.opened.Load(),
 		Host:          meta.Host,
-		HostStats:     tunnel.hostStats.Load(),
+		// A lapsed lease means the agent stopped reporting, so its last snapshot is stale.
+		HostStats:     kit.Ternary(r.Readiness(envID).State == ReadinessNotReady, nil, tunnel.hostStats.Load()),
 		RemoteAddr:    meta.RemoteAddr,
 		Transport:     tunnel.Conn.Transport(),
 		ConnectedAt:   new(meta.ConnectedAt),

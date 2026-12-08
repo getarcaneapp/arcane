@@ -27,7 +27,7 @@
 	import { resolve } from '$app/paths';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import MetricRing, { formatRingPercent, getUsageTone, type MetricRingVariant } from '#lib/components/metric-ring.svelte';
+	import type { MetricRingVariant } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import UsageRing from '#lib/components/usage-ring.svelte';
@@ -104,13 +104,7 @@
 			class={cn('flex justify-center', status === 'stale' && 'opacity-60')}
 			title={status === 'stale' ? m.stats_stale() : undefined}
 		>
-			{#if usedBytes !== undefined && (variant === 'memory' || variant === 'disk')}
-				<UsageRing used={usedBytes} total={totalBytes} {variant} tone={getUsageTone(value)} size={44} />
-			{:else}
-				<MetricRing percent={value} {variant} tone={getUsageTone(value)} size={44} stroke={3}>
-					<span class="text-xs font-medium text-foreground tabular-nums">{formatRingPercent(value)}</span>
-				</MetricRing>
-			{/if}
+			<UsageRing percent={value} used={usedBytes} total={totalBytes} {variant} />
 		</span>
 	{/if}
 {/snippet}

@@ -80,17 +80,21 @@ func diskFilesystems() map[string]bool {
 }
 
 // collectDisks reads each filesystem once: bind mounts share a device, and the main path's
-// filesystem (often an overlay root) is matched to its partition by size.
+// filesystem is folded into the partition it lives on.
 func collectDisks(ctx context.Context, mainPath string, main *disk.UsageStat, partitions []disk.PartitionStat) []types.HostDiskUsage {
 	disks := make([]types.HostDiskUsage, 0, 1)
-	if main != nil && main.Total > 0 {
+	hasMain := main != nil && main.Total > 0
+	if hasMain {
 		disks = append(disks, types.HostDiskUsage{Mountpoint: mainPath, Device: "", Fstype: main.Fstype, UsedBytes: main.Used, TotalBytes: main.Total})
 	}
+	mainID, mainIdentified := filesystemID(mainPath)
 	// The shortest mountpoint names a filesystem best, such as /mnt/data over /mnt/data/app.
 	partitions = slices.SortedFunc(slices.Values(partitions), func(a, b disk.PartitionStat) int {
 		return cmp.Or(cmp.Compare(len(a.Mountpoint), len(b.Mountpoint)), strings.Compare(a.Mountpoint, b.Mountpoint))
 	})
 	seen := map[string]bool{}
+	// Index of the partition holding the main path, by filesystem identity and by size.
+	identical, sameSized := 0, 0
 	for _, partition := range partitions {
 		if len(disks) >= maxDisks {
 			break
@@ -103,10 +107,14 @@ func collectDisks(ctx context.Context, mainPath string, main *disk.UsageStat, pa
 		if err != nil || usage.Total == 0 {
 			continue
 		}
-		if len(disks) > 0 && disks[0].Device == "" && sameFilesystem(main, usage) {
-			disks[0].Device = partition.Device
-			disks[0].Fstype = partition.Fstype
-			continue
+		if hasMain {
+			id, identified := filesystemID(partition.Mountpoint)
+			switch {
+			case identical == 0 && mainIdentified && identified && id == mainID:
+				identical = len(disks)
+			case sameSized == 0 && sameFilesystem(main, usage):
+				sameSized = len(disks)
+			}
 		}
 		disks = append(disks, types.HostDiskUsage{
 			Mountpoint: partition.Mountpoint,
@@ -116,13 +124,20 @@ func collectDisks(ctx context.Context, mainPath string, main *disk.UsageStat, pa
 			TotalBytes: usage.Total,
 		})
 	}
+	// shortcut: an overlay root can report its own filesystem ID, so size decides when no partition shares the
+	// main path's ID; two equally full same-sized disks can then be mistaken. Upgrade if the kernel exposes the backing device.
+	if duplicate := cmp.Or(identical, sameSized); duplicate > 0 {
+		disks[0].Device = disks[duplicate].Device
+		disks[0].Fstype = disks[duplicate].Fstype
+		disks = slices.Delete(disks, duplicate, duplicate+1)
+	}
 	if len(disks) > 1 {
 		slices.SortFunc(disks[1:], func(a, b types.HostDiskUsage) int { return strings.Compare(a.Mountpoint, b.Mountpoint) })
 	}
 	return disks
 }
 
-// sameFilesystem tells two statfs readings of one filesystem apart from different disks; usage may move a little between reads.
+// sameFilesystem guesses whether two statfs readings come from one filesystem when its identity is unknown; usage may move a little between reads.
 func sameFilesystem(a, b *disk.UsageStat) bool {
 	if a.Total != b.Total {
 		return false

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatRingPercent, getUsageTone } from '#lib/components/metric-ring.svelte';
+	import { formatRingPercent, getUsageTone, usagePercent } from '#lib/components/metric-ring.svelte';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -13,7 +13,6 @@
 	let { disks }: Props = $props();
 
 	const formatBytes = (value: number) => bytes.format(value, { decimalPlaces: 1 }) ?? '';
-	const percentOf = (used: number, total: number) => (total > 0 ? (used / total) * 100 : 0);
 
 	const totals = $derived(
 		disks.reduce((sum, disk) => ({ used: sum.used + disk.usedBytes, total: sum.total + disk.totalBytes }), { used: 0, total: 0 })
@@ -28,13 +27,13 @@
 		</h4>
 		<span class="text-xs text-muted-foreground tabular-nums">
 			{m.usage_of_total({ used: formatBytes(totals.used), total: formatBytes(totals.total) })} · {formatRingPercent(
-				percentOf(totals.used, totals.total)
+				usagePercent(totals.used, totals.total)
 			)}
 		</span>
 	</div>
 	<ul class="divide-y divide-border/60">
 		{#each disks as disk (disk.mountpoint)}
-			{@const percent = percentOf(disk.usedBytes, disk.totalBytes)}
+			{@const percent = usagePercent(disk.usedBytes, disk.totalBytes)}
 			<li class="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
 				<div class="min-w-0 flex-1 sm:w-64 sm:flex-none">
 					<div class="truncate font-mono text-sm" title={disk.mountpoint}>{disk.mountpoint}</div>

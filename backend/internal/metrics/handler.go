@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
 )
@@ -18,38 +19,36 @@ type (
 	}
 
 	ContainerMetricsInput struct {
-		EnvironmentID string             `path:"id" doc:"Environment ID"`
-		ContainerID   string             `path:"containerId" doc:"Container ID"`
-		Range         types.MetricsRange `query:"range" default:"1h" enum:"1h,6h,24h,7d" doc:"History window"`
+		HostMetricsInput
+
+		ContainerID string `path:"containerId" doc:"Container ID"`
 	}
 
 	ProjectMetricsInput struct {
-		EnvironmentID string             `path:"id" doc:"Environment ID"`
-		ProjectID     string             `path:"projectId" doc:"Project ID"`
-		Range         types.MetricsRange `query:"range" default:"1h" enum:"1h,6h,24h,7d" doc:"History window"`
+		HostMetricsInput
+
+		ProjectID string `path:"projectId" doc:"Project ID"`
 	}
 )
 
-func (h *MetricsHandler) GetHostMetrics(ctx context.Context, input *HostMetricsInput) (*handlerutil.Out[types.HostMetricsHistory], error) {
-	history, err := h.service.HostHistory(ctx, input.Range)
+func historyOut[T any](history T, err error) (*handlerutil.Out[T], error) {
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.HostMetricsHistory]{Body: types.ApiResponse[types.HostMetricsHistory]{Success: true, Data: history}}, nil
+	return &handlerutil.Out[T]{Body: types.ApiResponse[T]{Success: true, Data: history}}, nil
+}
+
+func (h *MetricsHandler) GetHostMetrics(ctx context.Context, input *HostMetricsInput) (*handlerutil.Out[types.HostMetricsHistory], error) {
+	return historyOut(h.service.HostHistory(ctx, input.Range))
 }
 
 func (h *MetricsHandler) GetContainerMetrics(ctx context.Context, input *ContainerMetricsInput) (*handlerutil.Out[types.MetricsHistory[types.ResourceMetricPoint]], error) {
-	history, err := h.service.ContainerHistory(ctx, input.ContainerID, input.Range)
-	if err != nil {
-		return nil, handlerutil.APIError(err)
+	if err := h.service.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, input.ContainerID); err != nil {
+		return nil, err
 	}
-	return &handlerutil.Out[types.MetricsHistory[types.ResourceMetricPoint]]{Body: types.ApiResponse[types.MetricsHistory[types.ResourceMetricPoint]]{Success: true, Data: history}}, nil
+	return historyOut(h.service.ContainerHistory(ctx, input.ContainerID, input.Range))
 }
 
 func (h *MetricsHandler) GetProjectMetrics(ctx context.Context, input *ProjectMetricsInput) (*handlerutil.Out[types.MetricsHistory[types.ResourceMetricPoint]], error) {
-	history, err := h.service.ProjectHistory(ctx, input.ProjectID, input.Range)
-	if err != nil {
-		return nil, handlerutil.APIError(err)
-	}
-	return &handlerutil.Out[types.MetricsHistory[types.ResourceMetricPoint]]{Body: types.ApiResponse[types.MetricsHistory[types.ResourceMetricPoint]]{Success: true, Data: history}}, nil
+	return historyOut(h.service.ProjectHistory(ctx, input.ProjectID, input.Range))
 }

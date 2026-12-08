@@ -67,6 +67,15 @@ func (l *LocalHostStats) Load() *types.HostStatsSnapshot {
 	return entry.snapshot
 }
 
+// hideHostStats strips host usage, in place, from environments the caller cannot read system stats on.
+func hideHostStats(ps *authz.PermissionSet, envs []types.Environment) {
+	for i := range envs {
+		if !ps.Allows(authz.PermSystemRead, envs[i].ID) {
+			envs[i].HostStats = nil
+		}
+	}
+}
+
 func (l *Lister) ListAccessibleEnvironments(ctx context.Context, ps *authz.PermissionSet, params pagination.QueryParams) (types.Paginated[types.Environment], error) {
 	envs, page, err := l.ListEnvironmentsPaginated(ctx, params, ps.AccessibleEnvironmentIDs())
 	if err != nil {
@@ -76,6 +85,7 @@ func (l *Lister) ListAccessibleEnvironments(ctx context.Context, ps *authz.Permi
 	for _, env := range envs {
 		rows = append(rows, l.ApplyRuntimeState(env))
 	}
+	hideHostStats(ps, rows)
 	return types.Paginated[types.Environment]{
 		Success:    true,
 		Data:       rows,

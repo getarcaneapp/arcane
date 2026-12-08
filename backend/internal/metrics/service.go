@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -94,11 +96,6 @@ func (s *MetricsService) SampleInterval(ctx context.Context) time.Duration {
 	return max(time.Duration(s.settingsService.GetIntSetting(ctx, "metricsSampleInterval"))*time.Second, minSampleInterval)
 }
 
-// LatestHostStats returns the most recent host sample while it is fresh, for the agents list.
-func (s *MetricsService) LatestHostStats() *types.HostStatsSnapshot {
-	return s.localHostStats.Load()
-}
-
 // Sample records the host and every running container in one transaction.
 // A sample never outlives the sampling interval, so a slow Docker daemon cannot pile up ticks.
 func (s *MetricsService) Sample(ctx context.Context) error {
@@ -121,10 +118,18 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	// Published and evaluated before the write so the agents list and alerts stay current even if the database is busy.
 	snapshot := hostSnapshot(host, disks)
 	s.localHostStats.Store(snapshot, staleSnapshotIntervals*interval)
-	// The fullest disk alerts on its own: a full data disk would otherwise hide behind a roomy total.
-	diskTarget, diskPercent := fullestDisk(disks, snapshot.DiskPercent)
-	s.alerts.Evaluate(ctx, alerts.Reading{At: now, CPU: snapshot.CPUPercent, Memory: snapshot.MemoryPercent, Disk: diskPercent, DiskTarget: diskTarget})
-	containers, err := s.sampleContainers(ctx, now)
+	s.alerts.Evaluate(ctx, alerts.Reading{
+		At:     now,
+		MaxGap: staleSnapshotIntervals * interval,
+		Disks:  disks,
+		CPU:    snapshot.CPUPercent,
+		Memory: snapshot.MemoryPercent,
+		Disk:   snapshot.DiskPercent,
+	})
+	// Containers stop short of the interval so a hung Docker daemon leaves time to save the host reading.
+	containerCtx, cancelContainers := context.WithDeadline(ctx, started.Add(interval-interval/4))
+	containers, err := s.sampleContainers(containerCtx, now)
+	cancelContainers()
 	if err != nil {
 		// Keep the host reading when Docker is unavailable.
 		slog.WarnContext(ctx, "Failed to sample container metrics", "error", err)
@@ -200,13 +205,19 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([
 			ids = append(ids, summary.ID)
 		}
 	}
-	samples, err := s.containerService.SampleResources(ctx, ids, containerSampleMaxAge)
-	if err != nil {
-		return nil, fmt.Errorf("sample container resources: %w", err)
+	samples := make(map[string]*types.ContainerResourceSample, len(ids))
+	for batch := range slices.Chunk(ids, container.ResourceSampleLimit) {
+		batchSamples, sampleErr := s.containerService.SampleResources(ctx, batch, containerSampleMaxAge)
+		if sampleErr != nil {
+			return nil, fmt.Errorf("sample container resources: %w", sampleErr)
+		}
+		maps.Copy(samples, batchSamples)
 	}
 
 	current := make(map[string]containerCounters, len(samples))
 	rows := make([]ContainerMetricSample, 0, len(samples))
+	// Samples keep the project ID, so history survives a compose rename; untracked projects stay nil.
+	projectIDs := map[string]*string{}
 	for id, sample := range samples {
 		if sample == nil {
 			continue
@@ -223,13 +234,17 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([
 			blockRead:  sample.BlockReadBytes,
 			blockWrite: sample.BlockWriteBytes,
 		}
-		var composeProject *string
-		if name := docker.ComposeProjectLabel(running[id].Labels); name != "" {
-			composeProject = new(name)
+		label := docker.ComposeProjectLabel(running[id].Labels)
+		projectID, resolved := projectIDs[label]
+		if !resolved && label != "" {
+			if projectModel, lookupErr := s.projectService.GetProjectByComposeName(ctx, label); lookupErr == nil {
+				projectID = new(projectModel.ID)
+			}
+			projectIDs[label] = projectID
 		}
 		//exhaustruct:enforce
 		rows = append(rows, ContainerMetricSample{
-			Project:        composeProject,
+			ProjectID:      projectID,
 			NetRxRate:      rate(previous.rx, sample.NetworkRxBytes, elapsed),
 			NetTxRate:      rate(previous.tx, sample.NetworkTxBytes, elapsed),
 			BlockReadRate:  rate(previous.blockRead, sample.BlockReadBytes, elapsed),
@@ -284,44 +299,24 @@ func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) 
 	}
 	//exhaustruct:enforce
 	return types.HostMetricsHistory{
-		MetricsHistory: newHistory(window, s.SampleInterval(ctx), s.Enabled(ctx), points),
-		Disks:          kit.FromPtr(s.LatestHostStats()).Disks,
+		MetricsHistory: newHistory(window, s.Enabled(ctx), points),
+		Disks:          kit.FromPtr(s.localHostStats.Load()).Disks,
 	}, nil
 }
 
 func (s *MetricsService) ContainerHistory(ctx context.Context, containerID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
-	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
-	return s.resourceHistory(ctx, window, "container_id = ?", strings.TrimSpace(containerID))
+	return s.resourceHistory(ctx, r, "container_id = ?", strings.TrimSpace(containerID))
 }
 
 func (s *MetricsService) ProjectHistory(ctx context.Context, projectID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	if _, err := s.projectService.GetProjectFromDatabaseByID(ctx, projectID); err != nil {
 		return types.MetricsHistory[types.ResourceMetricPoint]{}, err
 	}
+	return s.resourceHistory(ctx, r, "project_id = ?", projectID)
+}
+
+func (s *MetricsService) resourceHistory(ctx context.Context, r types.MetricsRange, filter string, value any) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
-	labels, err := s.projectLabels(ctx, projectID, window.from.Unix())
-	if err != nil {
-		return types.MetricsHistory[types.ResourceMetricPoint]{}, err
-	}
-	return s.resourceHistory(ctx, window, "project IN ?", labels)
-}
-
-// projectLabels finds the compose project labels recorded for a project; a compose file's name: key can make them differ from the project name.
-func (s *MetricsService) projectLabels(ctx context.Context, projectID string, from int64) ([]string, error) {
-	var labels []string
-	if err := s.db.WithContext(ctx).Model(&ContainerMetricSample{}).Where("project IS NOT NULL AND sampled_at >= ?", from).Distinct().Pluck("project", &labels).Error; err != nil {
-		return nil, fmt.Errorf("list recorded projects: %w", err)
-	}
-	matched := make([]string, 0, 1)
-	for _, label := range labels {
-		if projectModel, err := s.projectService.GetProjectByComposeName(ctx, label); err == nil && projectModel.ID == projectID {
-			matched = append(matched, label)
-		}
-	}
-	return matched, nil
-}
-
-func (s *MetricsService) resourceHistory(ctx context.Context, window historyWindow, filter string, value any) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	var rows []resourceBucketRow
 	query := fmt.Sprintf(resourceHistoryQuery, filter)
 	if err := s.db.WithContext(ctx).Raw(query, window.bucketSeconds, window.bucketSeconds, value, window.from.Unix(), window.to.Unix()).Scan(&rows).Error; err != nil {
@@ -331,5 +326,5 @@ func (s *MetricsService) resourceHistory(ctx context.Context, window historyWind
 	for _, row := range rows {
 		points = append(points, resourcePoint(row))
 	}
-	return newHistory(window, s.SampleInterval(ctx), s.Enabled(ctx), points), nil
+	return newHistory(window, s.Enabled(ctx), points), nil
 }

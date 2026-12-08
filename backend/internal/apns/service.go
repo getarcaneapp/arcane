@@ -348,14 +348,7 @@ func (s *ApnsService) RegisterDevice(ctx context.Context, userID string, req typ
 	events := req.Events
 	if events == nil {
 		events = map[string]bool{}
-		for _, t := range []notifications.NotificationEventType{
-			notifications.NotificationEventImageUpdate,
-			notifications.NotificationEventContainerUpdate,
-			notifications.NotificationEventVulnerabilityFound,
-			notifications.NotificationEventPruneReport,
-			notifications.NotificationEventAutoHeal,
-			notifications.NotificationEventMetricsAlert,
-		} {
+		for _, t := range notifications.AllNotificationEventTypes {
 			events[string(t)] = true
 		}
 	}

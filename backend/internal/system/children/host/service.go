@@ -123,7 +123,7 @@ func (s *Service) Collect(ctx context.Context, cpuUsage float64) types.SystemSta
 	loadAvg, _ := load.AvgWithContext(ctx)
 	rxBytes, txBytes := readNetworkCounters(ctx)
 
-	return types.SystemStats{
+	return types.SystemStats{ //exhaustruct:enforce
 		CPUUsage:       cpuUsage,
 		MemoryUsage:    memUsed,
 		MemoryTotal:    memTotal,

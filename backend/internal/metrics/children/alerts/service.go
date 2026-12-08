@@ -22,6 +22,7 @@ type (
 		eventService        *event.EventService
 		notificationService *notification.NotificationService
 		states              map[types.MetricsAlertMetric]*metricState
+		lastReading         time.Time
 		mu                  sync.Mutex
 	}
 
@@ -31,18 +32,23 @@ type (
 		NotificationService *notification.NotificationService
 	}
 
-	// Reading is one host sample, as percentages; Disk is the fullest disk, mounted at DiskTarget.
+	// Reading is one host sample, as percentages. The fullest of Disks alerts on its own, since a full
+	// data disk would otherwise hide behind a roomy total; Disk is the total, used when Disks is empty.
 	Reading struct {
-		At         time.Time
-		DiskTarget string
-		CPU        float64
-		Memory     float64
-		Disk       float64
+		At    time.Time
+		Disks []types.HostDiskUsage
+		// MaxGap is the longest pause between readings that still counts as continuous sampling.
+		MaxGap time.Duration
+		CPU    float64
+		Memory float64
+		Disk   float64
 	}
 
 	metricState struct {
 		breachedSince time.Time
-		firing        bool
+		// target is the disk that fired, so its recovery names the same disk.
+		target string
+		firing bool
 	}
 
 	config struct {
@@ -77,10 +83,19 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 		clear(s.states)
 		return
 	}
+	// Time nobody sampled is not sustained usage, so a gap restarts the clock on pending alerts.
+	if reading.At.Sub(s.lastReading) > reading.MaxGap {
+		for _, state := range s.states {
+			state.breachedSince = time.Time{}
+		}
+	}
+	s.lastReading = reading.At
+
+	diskPercent, fullestDisk := diskPercents(reading.Disks)
 	values := map[types.MetricsAlertMetric]float64{
 		types.MetricsAlertMetricCPU:    reading.CPU,
 		types.MetricsAlertMetricMemory: reading.Memory,
-		types.MetricsAlertMetricDisk:   reading.Disk,
+		types.MetricsAlertMetricDisk:   kit.Ternary(fullestDisk == "", reading.Disk, diskPercent[fullestDisk]),
 	}
 	for metric, value := range values {
 		threshold := cfg.thresholds[metric]
@@ -94,9 +109,16 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 			s.states[metric] = state
 		}
 		if next, changed := advance(state, value, threshold, cfg.duration, reading.At); changed {
+			if metric == types.MetricsAlertMetricDisk {
+				if next == transitionFired {
+					state.target = fullestDisk
+				} else if firedPercent, mounted := diskPercent[state.target]; mounted {
+					value = firedPercent
+				}
+			}
 			alert := types.NotificationDispatchMetricsAlert{
 				Metric:          metric,
-				Target:          kit.Ternary(metric == types.MetricsAlertMetricDisk, reading.DiskTarget, ""),
+				Target:          state.target,
 				Value:           value,
 				Threshold:       threshold,
 				DurationMinutes: int(cfg.duration.Minutes()),

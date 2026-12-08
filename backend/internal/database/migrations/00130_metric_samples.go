@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS container_metric_samples (
     container_id TEXT NOT NULL,
     sampled_at INTEGER NOT NULL,
     container_name TEXT NOT NULL DEFAULT '',
-    project TEXT,
+    project_id TEXT,
     cpu_percent REAL NOT NULL DEFAULT 0,
     memory_used INTEGER NOT NULL DEFAULT 0,
     memory_limit INTEGER NOT NULL DEFAULT 0,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS container_metric_samples (
     block_write_rate REAL,
     PRIMARY KEY (container_id, sampled_at)
 );
-CREATE INDEX IF NOT EXISTS idx_container_metric_samples_project ON container_metric_samples(project, sampled_at);
+CREATE INDEX IF NOT EXISTS idx_container_metric_samples_project_id ON container_metric_samples(project_id, sampled_at);
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_sampled_at ON container_metric_samples(sampled_at);
 `
 	v130PostgresUp = `
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS container_metric_samples (
     container_id TEXT NOT NULL,
     sampled_at BIGINT NOT NULL,
     container_name TEXT NOT NULL DEFAULT '',
-    project TEXT,
+    project_id TEXT,
     cpu_percent DOUBLE PRECISION NOT NULL DEFAULT 0,
     memory_used BIGINT NOT NULL DEFAULT 0,
     memory_limit BIGINT NOT NULL DEFAULT 0,
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS container_metric_samples (
     block_write_rate DOUBLE PRECISION,
     PRIMARY KEY (container_id, sampled_at)
 );
-CREATE INDEX IF NOT EXISTS idx_container_metric_samples_project ON container_metric_samples(project, sampled_at);
+CREATE INDEX IF NOT EXISTS idx_container_metric_samples_project_id ON container_metric_samples(project_id, sampled_at);
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_sampled_at ON container_metric_samples(sampled_at);
 `
 	v130Down = `

@@ -107,3 +107,11 @@ func (r MetricsRange) Duration() time.Duration {
 		return time.Hour
 	}
 }
+
+// UsagePercent returns used as a percentage of total, or 0 when total is not positive.
+func UsagePercent[T ~uint64 | ~float64](used, total T) float64 {
+	if total <= 0 {
+		return 0
+	}
+	return float64(used) / float64(total) * 100
+}

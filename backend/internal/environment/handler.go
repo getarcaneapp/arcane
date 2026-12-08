@@ -254,10 +254,11 @@ func (h *EnvironmentHandler) RunStreamProducer(ctx context.Context, ps *authz.Pe
 		}
 	}, func(all []types.Environment) bool {
 		// all is shared across subscribers, so filter a copy.
-		envs := all
+		envs := slices.Clone(all)
 		if accessibleEnvIDs != nil {
-			envs = slices.DeleteFunc(slices.Clone(all), func(env types.Environment) bool { return !slices.Contains(accessibleEnvIDs, env.ID) })
+			envs = slices.DeleteFunc(envs, func(env types.Environment) bool { return !slices.Contains(accessibleEnvIDs, env.ID) })
 		}
+		hideHostStats(ps, envs)
 		fingerprint := kit.Fingerprint(envs)
 		// Re-send unchanged state on a floor so relative UI timestamps keep advancing.
 		if haveFingerprint && fingerprint == lastFingerprint && time.Since(lastSentAt) < environmentStreamRefreshFloor {
@@ -414,6 +415,9 @@ func (h *EnvironmentHandler) GetEnvironment(ctx context.Context, input *GetEnvir
 		return nil, huma.Error500InternalServerError("Failed to map environment")
 	}
 	out = h.environmentService.ApplyRuntimeState(out)
+	if ps, _ := middleware.PermissionsFromContext(ctx); !ps.Allows(authz.PermSystemRead, env.ID) {
+		out.HostStats = nil
+	}
 	if env.ID != LocalEnvironmentID {
 		out.AgentMTLSCertificate = func() *types.AgentMTLSCertificate { // keep: optional field on a 22-field mapped DTO
 			cert, certErr := h.mtls.ClientCertificate(ctx, env.ID)

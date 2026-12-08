@@ -47,8 +47,9 @@ type (
 	}
 
 	historyWindow struct {
-		from, to      time.Time
-		bucketSeconds int64
+		from, to       time.Time
+		sampleInterval time.Duration
+		bucketSeconds  int64
 	}
 )
 
@@ -115,7 +116,7 @@ func cpuBusyPercent(previous, current cpu.TimesStat) float64 {
 func newHistoryWindow(now time.Time, r types.MetricsRange, sampleInterval time.Duration) historyWindow {
 	span := r.Duration()
 	bucket := max(int64(sampleInterval.Seconds()), int64((span / maxHistoryPoints).Seconds()), 1)
-	return historyWindow{from: now.Add(-span), to: now, bucketSeconds: bucket}
+	return historyWindow{from: now.Add(-span), to: now, sampleInterval: sampleInterval, bucketSeconds: bucket}
 }
 
 func hostSnapshot(host HostMetricSample, disks []types.HostDiskUsage) *types.HostStatsSnapshot {
@@ -125,8 +126,8 @@ func hostSnapshot(host HostMetricSample, disks []types.HostDiskUsage) *types.Hos
 		NetworkRxBytesPerSecond: host.NetRxRate,
 		NetworkTxBytesPerSecond: host.NetTxRate,
 		CPUPercent:              host.CPUPercent,
-		MemoryPercent:           percent(float64(host.MemoryUsed), float64(host.MemoryTotal)),
-		DiskPercent:             percent(float64(host.DiskUsed), float64(host.DiskTotal)),
+		MemoryPercent:           types.UsagePercent(host.MemoryUsed, host.MemoryTotal),
+		DiskPercent:             types.UsagePercent(host.DiskUsed, host.DiskTotal),
 		LoadAverage1:            host.Load1,
 		LoadAverage5:            host.Load5,
 		LoadAverage15:           host.Load15,
@@ -138,27 +139,6 @@ func hostSnapshot(host HostMetricSample, disks []types.HostDiskUsage) *types.Hos
 	}
 }
 
-// fullestDisk picks the disk closest to full; without a per-disk breakdown it falls back to the total.
-func fullestDisk(disks []types.HostDiskUsage, totalPercent float64) (string, float64) {
-	target, fullest := "", -1.0
-	for _, d := range disks {
-		if used := percent(float64(d.UsedBytes), float64(d.TotalBytes)); used > fullest {
-			target, fullest = d.Mountpoint, used
-		}
-	}
-	if fullest < 0 {
-		return "", totalPercent
-	}
-	return target, fullest
-}
-
-func percent(used, total float64) float64 {
-	if total <= 0 {
-		return 0
-	}
-	return used / total * 100
-}
-
 func hostPoint(row hostBucketRow) types.HostMetricPoint {
 	//exhaustruct:enforce
 	return types.HostMetricPoint{
@@ -166,8 +146,8 @@ func hostPoint(row hostBucketRow) types.HostMetricPoint {
 		NetworkRxBytesPerSecond: row.NetRxRate,
 		NetworkTxBytesPerSecond: row.NetTxRate,
 		CPUPercent:              row.CPUPercent,
-		MemoryPercent:           percent(row.MemoryUsed, row.MemoryTotal),
-		DiskPercent:             percent(row.DiskUsed, row.DiskTotal),
+		MemoryPercent:           types.UsagePercent(row.MemoryUsed, row.MemoryTotal),
+		DiskPercent:             types.UsagePercent(row.DiskUsed, row.DiskTotal),
 		LoadAverage1:            row.Load1,
 		LoadAverage5:            row.Load5,
 		LoadAverage15:           row.Load15,
@@ -193,14 +173,14 @@ func resourcePoint(row resourceBucketRow) types.ResourceMetricPoint {
 	}
 }
 
-func newHistory[T any](window historyWindow, sampleInterval time.Duration, enabled bool, points []T) types.MetricsHistory[T] {
+func newHistory[T any](window historyWindow, enabled bool, points []T) types.MetricsHistory[T] {
 	//exhaustruct:enforce
 	return types.MetricsHistory[T]{
 		From:                  window.from.UTC(),
 		To:                    window.to.UTC(),
 		Points:                points,
 		BucketSeconds:         int(window.bucketSeconds),
-		SampleIntervalSeconds: int(sampleInterval.Seconds()),
+		SampleIntervalSeconds: int(window.sampleInterval.Seconds()),
 		Enabled:               enabled,
 	}
 }

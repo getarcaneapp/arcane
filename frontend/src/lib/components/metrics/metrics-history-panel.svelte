@@ -23,7 +23,7 @@
 	import { APIError } from '#lib/services/api-service.js';
 	import type { HostMetricPoint, MetricsHistory, MetricsRange, ResourceMetricPoint } from '#lib/types/metrics.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { bytes, formatDate, formatDateTimeShort, formatTime } from '#lib/utils/formatting.js';
+	import { bytes, formatDate, formatDateTimeShort, formatTime, instantEpochMilliseconds } from '#lib/utils/formatting.js';
 
 	type Target = { kind: 'host' } | { kind: 'container'; containerId: string } | { kind: 'project'; projectId: string };
 
@@ -58,15 +58,14 @@
 
 	const hostQuery = createQuery(() => ({
 		...hostMetricsQuery(environmentId, range),
-		enabled: target.kind === 'host',
-		retry: false
+		enabled: target.kind === 'host'
 	}));
 	const resourceQuery = createQuery(() => {
 		if (target.kind === 'container') {
-			return { ...containerMetricsQuery(environmentId, target.containerId, range), retry: false };
+			return containerMetricsQuery(environmentId, target.containerId, range);
 		}
 		const projectId = target.kind === 'project' ? target.projectId : '';
-		return { ...projectMetricsQuery(environmentId, projectId, range), enabled: target.kind === 'project', retry: false };
+		return { ...projectMetricsQuery(environmentId, projectId, range), enabled: target.kind === 'project' };
 	});
 
 	const activeQuery = $derived(target.kind === 'host' ? hostQuery : resourceQuery);
@@ -77,10 +76,10 @@
 			activeQuery.error.message === UNSUPPORTED_AGENT_COMMAND
 	);
 	const history = $derived<MetricsHistory<HostMetricPoint | ResourceMetricPoint> | undefined>(activeQuery.data);
-	const timestamps = $derived((history?.points ?? []).map((point) => Temporal.Instant.from(point.timestamp).epochMilliseconds));
+	const timestamps = $derived((history?.points ?? []).map((point) => instantEpochMilliseconds(point.timestamp) ?? 0));
 	const chartWindow = $derived({
-		from: history ? Temporal.Instant.from(history.from).epochMilliseconds : 0,
-		to: history ? Temporal.Instant.from(history.to).epochMilliseconds : 0,
+		from: instantEpochMilliseconds(history?.from) ?? 0,
+		to: instantEpochMilliseconds(history?.to) ?? 0,
 		// Allow one missing bucket before breaking the line.
 		gapMs: (history?.bucketSeconds ?? 30) * 2 * 1000
 	});
