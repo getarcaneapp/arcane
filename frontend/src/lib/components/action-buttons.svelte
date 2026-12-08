@@ -9,7 +9,6 @@
 	import DeployOptionsMenuItems from '#lib/components/deploy-split-button/deploy-options-menu-items.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
-	import { allowNextNavigation } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { TerminalIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -62,7 +61,8 @@
 		onRefresh,
 		extraActions = [],
 		hasUnsavedChanges = false,
-		onSaveChanges
+		onSaveChanges,
+		onBeforeRemoveNavigate
 	}: {
 		id: string;
 		environmentId: string;
@@ -84,10 +84,19 @@
 		extraActions?: ActionButton[];
 		hasUnsavedChanges?: boolean;
 		onSaveChanges?: () => Promise<boolean>;
+		onBeforeRemoveNavigate?: () => boolean;
 	} = $props();
 
 	const environmentSettings = useEnvironmentSettings(() => environmentId);
 	const queryClient = useQueryClient();
+
+	let mounted = false;
+	$effect(() => {
+		mounted = true;
+		return () => {
+			mounted = false;
+		};
+	});
 
 	const isLoading = $state<LoadingStates>({
 		start: false,
@@ -278,7 +287,8 @@
 										activityToastOptions(activityId)
 									);
 								}
-								allowNextNavigation();
+								if (!mounted) return;
+								if (onBeforeRemoveNavigate && !onBeforeRemoveNavigate()) return;
 								goto(type === 'project' ? resolve('/(app)/projects') : resolve('/(app)/containers'));
 							}
 						});

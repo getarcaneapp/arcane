@@ -4,7 +4,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import { allowNextNavigation, useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { templateService } from '#lib/services/template-service.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
@@ -49,7 +49,7 @@
 			inputs.composeContent.value !== initialValues.composeContent ||
 			inputs.envContent.value !== initialValues.envContent
 	);
-	useUnsavedChangesGuard(() => hasChanges);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	const hasEditorErrors = $derived(
 		hasTemplateEditorErrors(
@@ -89,8 +89,9 @@
 			setLoadingState: (value) => (saving = value),
 			onSuccess: async (created) => {
 				toast.success(m.templates_create_template_success({ name: validated.name }));
-				allowNextNavigation();
-				await goto(resolve('/(app)/projects/templates/[id]', { id: created.id }));
+				if (leaveGuard.allowLeave()) {
+					await goto(resolve('/(app)/projects/templates/[id]', { id: created.id }));
+				}
 			}
 		});
 	}

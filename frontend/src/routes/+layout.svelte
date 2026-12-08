@@ -51,16 +51,11 @@
 		);
 	});
 
-	$effect(() => {
-		if (!hasUnsavedChanges()) return;
-		const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-			if (!shouldBlockUnload()) return;
-			event.preventDefault();
-			event.returnValue = '';
-		};
-		window.addEventListener('beforeunload', handleBeforeUnload);
-		return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-	});
+	function handleBeforeUnload(event: BeforeUnloadEvent) {
+		if (!shouldBlockUnload()) return;
+		event.preventDefault();
+		event.returnValue = '';
+	}
 
 	beforeNavigate((navigation) => {
 		if (guardUnsavedNavigation(navigation)) return;
@@ -123,6 +118,8 @@
 	const faviconHash = $derived(settingsStore.current?.customFaviconHash ?? '');
 	const pwaIconHash = $derived(settingsStore.current?.customPwaIconHash ?? '');
 </script>
+
+<svelte:window onbeforeunload={hasUnsavedChanges() ? handleBeforeUnload : undefined} />
 
 <svelte:head>
 	<link rel="icon" href={`/api/app/images/favicon?v=${faviconHash}`} />

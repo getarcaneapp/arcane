@@ -4,13 +4,18 @@ import { SvelteSet } from 'svelte/reactivity';
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 
+export type UnsavedChangesGuard = {
+	allowLeave: () => boolean;
+};
+
 const activeGuards = new SvelteSet<() => boolean>();
+const releasedGuards = new SvelteSet<() => boolean>();
 let bypassNextNavigation = false;
 let unloadingAllowed = false;
 
 export function hasUnsavedChanges(): boolean {
 	for (const guard of activeGuards) {
-		if (guard()) return true;
+		if (!releasedGuards.has(guard) && guard()) return true;
 	}
 	return false;
 }
@@ -19,23 +24,31 @@ export function shouldBlockUnload(): boolean {
 	return !unloadingAllowed && hasUnsavedChanges();
 }
 
-export function allowNextNavigation(): void {
-	if (hasUnsavedChanges()) {
-		bypassNextNavigation = true;
-	}
-}
-
 export function clearNavigationBypass(): void {
 	bypassNextNavigation = false;
+	releasedGuards.clear();
 }
 
-export function useUnsavedChangesGuard(hasChanges: () => boolean): void {
+export function useUnsavedChangesGuard(hasChanges: () => boolean): UnsavedChangesGuard {
+	let mounted = false;
+
 	$effect(() => {
+		mounted = true;
 		activeGuards.add(hasChanges);
 		return () => {
+			mounted = false;
 			activeGuards.delete(hasChanges);
+			releasedGuards.delete(hasChanges);
 		};
 	});
+
+	return {
+		allowLeave: () => {
+			if (!mounted) return false;
+			releasedGuards.add(hasChanges);
+			return true;
+		}
+	};
 }
 
 function isSameDocumentQuery(navigation: BeforeNavigate): boolean {

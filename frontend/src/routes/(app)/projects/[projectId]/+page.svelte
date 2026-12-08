@@ -552,7 +552,7 @@
 		])
 	);
 	let hasChanges = $derived(nameHasChanges || dirtyFileKeys.size > 0 || projectWorkspaceChanges.length > 0);
-	useUnsavedChangesGuard(() => hasChanges);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	let hasAnyErrors = $derived(
 		(composeHasChanges && (!composeValidationReady || composeHasErrors)) ||
@@ -2592,6 +2592,7 @@
 				extraActions={projectExtraActions}
 				hasUnsavedChanges={hasChanges}
 				onSaveChanges={handleSaveChanges}
+				onBeforeRemoveNavigate={() => leaveGuard.allowLeave()}
 			/>
 		{/snippet}
 

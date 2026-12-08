@@ -18,7 +18,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
-	import { allowNextNavigation, useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		EllipsisIcon,
@@ -107,7 +107,7 @@
 			form.inputs.composeContent.value !== originalCompose ||
 			form.inputs.envContent.value !== originalEnv
 	);
-	useUnsavedChangesGuard(() => hasChanges);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 	// fallow-ignore-next-line code-duplication -- template editor form wiring (createForm + getTemplateEditorSaveState); hasChanges fields differ per page
 	const saveState = $derived(getTemplateEditorSaveState(validation, hasChanges));
 	const validationState = $derived(saveState.validationState);
@@ -183,8 +183,9 @@
 		const downloadedTemplate = await templateService.download(template.id);
 		toast.success(m.templates_downloaded_success({ name: template.name }));
 		if (downloadedTemplate?.id) {
-			allowNextNavigation();
-			await goto(resolve('/(app)/projects/templates/[id]', { id: downloadedTemplate.id }), { replace: true });
+			if (leaveGuard.allowLeave()) {
+				await goto(resolve('/(app)/projects/templates/[id]', { id: downloadedTemplate.id }), { replace: true });
+			}
 			return;
 		}
 		await Promise.all([
@@ -219,8 +220,9 @@
 				resource: `${m.resource_template()} "${template.name}"`
 			})
 		);
-		allowNextNavigation();
-		await goto(resolve('/(app)/projects/templates'));
+		if (leaveGuard.allowLeave()) {
+			await goto(resolve('/(app)/projects/templates'));
+		}
 	}
 
 	async function handleDelete() {

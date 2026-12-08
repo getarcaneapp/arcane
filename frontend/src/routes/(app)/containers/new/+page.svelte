@@ -14,7 +14,7 @@
 	} from '#lib/components/containers/container-form/container-form-state.js';
 	import ContainerForm from '#lib/components/containers/container-form/container-form.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
-	import { allowNextNavigation, useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -30,7 +30,7 @@
 	const initialRowsSnapshot = JSON.stringify(initialRows);
 	let rows = $state(initialRows);
 	const hasChanges = $derived(hasContainerFormChanges(form.inputs, initialValues, rows, initialRowsSnapshot));
-	useUnsavedChangesGuard(() => hasChanges);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 	let pickedEnvironmentId = $state('');
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'containers:create'));
 
@@ -41,8 +41,9 @@
 		onSuccess: async (created, { destination }) => {
 			toast.success(m.common_create_success({ resource: m.resource_container() }));
 			await queryClient.invalidateQueries({ queryKey: queryKeys.containers.all });
-			allowNextNavigation();
-			goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(destination)}`, { containerId: created.id }));
+			if (leaveGuard.allowLeave()) {
+				goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(destination)}`, { containerId: created.id }));
+			}
 		},
 		onError: (error) => {
 			applyApiFieldError(form.inputs, error);
