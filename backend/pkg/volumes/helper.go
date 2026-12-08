@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	ref "github.com/distribution/reference"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -45,17 +46,33 @@ const (
 	toolsRepoPath   = "getarcaneapp/tools"
 	ToolsImageLabel = "org.opencontainers.image.source=https://github.com/getarcaneapp/tools"
 	ContainerLabel  = "com.getarcaneapp.volume-helper"
+	OwnerLabel      = "com.getarcaneapp.volume-helper.owner"
 )
+
+var owner atomic.Pointer[string]
 
 func ToolsImage(registrySetting string) string {
 	return registry.ArcaneRegistryHost(registrySetting) + "/" + toolsRepoPath + ":latest"
 }
 
+func SetOwner(instanceID string) {
+	owner.Store(&instanceID)
+}
+
 func Labels() map[string]string {
-	return map[string]string{
+	labels := map[string]string{
 		selfcontainer.InternalResourceLabel: "true",
 		ContainerLabel:                      "true",
 	}
+	if instanceID := kit.FromPtr(owner.Load()); instanceID != "" {
+		labels[OwnerLabel] = instanceID
+	}
+	return labels
+}
+
+func IsOwned(labels map[string]string) bool {
+	instanceID := labels[OwnerLabel]
+	return instanceID == "" || instanceID == kit.FromPtr(owner.Load())
 }
 
 func RemoveOptions() mobyClient.ContainerRemoveOptions {

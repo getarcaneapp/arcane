@@ -50,6 +50,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/startup"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -151,6 +152,7 @@ func Bootstrap(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	volumes.SetOwner(instanceID)
 	providers, err := setupTelemetry(ctx, cfg, slog.Default(), instanceID)
 	if err != nil {
 		return fmt.Errorf("setup telemetry: %w", err)
