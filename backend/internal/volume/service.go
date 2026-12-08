@@ -437,9 +437,8 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 	} else {
 		containerIDs := docker.FilterContainersUsingVolume(containers, name)
 		v.Containers = containerIDs
-		if len(containerIDs) > 0 {
-			v.InUse = true
-		}
+		// A cached RefCount can outlive the containers it counted, so the current containers decide.
+		v.InUse = len(containerIDs) > 0
 	}
 
 	return &v, nil
@@ -997,9 +996,10 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		}
 		if containerIDs, ok := volumeContainerMap[v.Name]; ok {
 			volDto.Containers = containerIDs
-			if len(containerIDs) > 0 {
-				volDto.InUse = true
-			}
+		}
+		// A cached RefCount can outlive the containers it counted, so the current containers decide.
+		if containerResult.err == nil {
+			volDto.InUse = len(volDto.Containers) > 0
 		}
 		items = append(items, volDto)
 	}
