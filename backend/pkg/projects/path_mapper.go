@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/compose-spec/compose-go/v2/paths"
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
@@ -164,6 +165,10 @@ func joinHostRelativePath(base, rel string) string {
 }
 
 func (pm *PathMapper) ContainerToHost(containerPath string) (string, bool, error) {
+	if !filepath.IsAbs(containerPath) && paths.IsWindowsAbs(containerPath) {
+		return containerPath, false, nil
+	}
+
 	// Auto-discovery mode: resolve against Arcane's real mount table so nested,
 	// independently bind-mounted directories map to their own host path.
 	if len(pm.mounts) > 0 {
