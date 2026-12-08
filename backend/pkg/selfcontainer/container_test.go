@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -154,6 +156,16 @@ func TestFindArcaneContainerIDByLabel_DistinguishesAgentAndManager(t *testing.T)
 
 	t.Setenv("ARCANE_AGENT", "false")
 	assert.Equal(t, "manager456", FindArcaneContainerIDByLabel(t.Context(), dockerClient))
+}
+
+func TestAttachedNetworkMode(t *testing.T) {
+	attached := map[string]*mobyNetwork.EndpointSettings{"arcane-proxy": {}, "frontend": {}}
+
+	assert.Equal(t, mobyContainer.NetworkMode("frontend"), AttachedNetworkMode("frontend", attached))
+	assert.Empty(t, AttachedNetworkMode("bridge", attached))
+	assert.Empty(t, AttachedNetworkMode("default", attached))
+	assert.Equal(t, mobyContainer.NetworkMode("container:vpn"), AttachedNetworkMode("container:vpn", attached))
+	assert.Equal(t, mobyContainer.NetworkMode("bridge"), AttachedNetworkMode("bridge", nil))
 }
 
 func newTestDockerClient(t *testing.T, handler http.HandlerFunc) *mobyClient.Client {

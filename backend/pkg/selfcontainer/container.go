@@ -40,6 +40,16 @@ func UpgraderNetworking(networkMode mobyContainer.NetworkMode) *mobyNetwork.Netw
 	}
 }
 
+// AttachedNetworkMode clears a network mode that names none of the attached
+// endpoints (a disconnected network, "default", or a network ID), so the create
+// derives its primary network from the endpoints instead.
+func AttachedNetworkMode(mode mobyContainer.NetworkMode, endpoints map[string]*mobyNetwork.EndpointSettings) mobyContainer.NetworkMode {
+	if _, attached := endpoints[string(mode)]; attached || len(endpoints) == 0 || mode.IsHost() || mode.IsNone() || mode.IsContainer() {
+		return mode
+	}
+	return ""
+}
+
 // HelperSecurityOpt inherits the current container's SecurityOpt slice and
 // appends "label=disable" on non-privileged SELinux hosts when no label option
 // is already configured, allowing short-lived helper containers to access the
