@@ -13,9 +13,9 @@ type (
 		Name                   string    `json:"name" required:"false" unorm:"nfc" trim:"true" doc:"Display name of the repository; required on create"`
 		URL                    string    `json:"url" required:"false" doc:"http, https, ssh or git URL, or scp-like user@host:path (https if no scheme); a change needs a stored token or sshKey resent"`
 		Provider               string    `json:"provider,omitempty" doc:"Forge used to build web links; empty detects it from the URL host" enum:",github,gitlab,gitea,bitbucket"`
-		AuthType               string    `json:"authType" required:"false" doc:"Authentication method: none, http or ssh; required on create"`
+		AuthType               string    `json:"authType" required:"false" enum:"none,http,ssh" doc:"Authentication method: none, http or ssh; required on create"`
 		Username               string    `json:"username,omitempty" doc:"Username for http authentication, sent with the token"`
-		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" doc:"strict (known_hosts only), accept_new (trust an unknown host on first use; default) or skip"`
+		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" enum:",strict,accept_new,skip" doc:"strict (known_hosts only), accept_new (trust on first use; default) or skip"`
 		CommitAuthorName       string    `json:"commitAuthorName,omitempty" unorm:"nfc" trim:"true" doc:"Author name on commits Arcane pushes; defaults to Arcane"`
 		CommitAuthorEmail      string    `json:"commitAuthorEmail,omitempty" trim:"true" doc:"Author email on commits Arcane pushes; defaults to arcane@localhost"`
 
@@ -154,11 +154,11 @@ type (
 		Name                   string    `json:"name" binding:"required" unorm:"nfc" trim:"true"`
 		URL                    string    `json:"url" binding:"required"`
 		Provider               string    `json:"provider,omitempty"`
-		AuthType               string    `json:"authType" binding:"required"`
+		AuthType               string    `json:"authType" binding:"required" enum:"none,http,ssh"`
 		Username               string    `json:"username,omitempty"`
 		Token                  string    `json:"token,omitempty"`
 		SSHKey                 string    `json:"sshKey,omitempty"`
-		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty"`
+		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" enum:",strict,accept_new,skip"`
 		CommitAuthorName       string    `json:"commitAuthorName,omitempty"`
 		CommitAuthorEmail      string    `json:"commitAuthorEmail,omitempty"`
 		SigningKey             string    `json:"signingKey,omitempty"`
