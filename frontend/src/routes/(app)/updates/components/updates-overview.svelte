@@ -49,6 +49,8 @@
 		Math.max(2, Math.ceil(Math.max(...points.map((point) => Math.max(point.value, point.secondary))) / 2) * 2)
 	);
 	const hasActivity = $derived(overview.totals.updated + overview.totals.failed + overview.totals.blocked > 0);
+	const projectsMissing = $derived(Boolean(overview.projectsUnavailable && overview.topProjects.length === 0));
+	const projectsPartial = $derived(Boolean(overview.projectsUnavailable && overview.topProjects.length > 0));
 </script>
 
 {#snippet ResourceList(rows: EnvironmentRow<UpdatedResource>[], emptyLabel: string)}
@@ -135,7 +137,15 @@
 		<StatStrip.Root class="sm:grid-cols-3 lg:grid-cols-5">
 			<StatStrip.Item label={m.updates_applied()} value={overview.totals.updated} />
 			<StatStrip.Item label={m.containers_updated()} value={overview.totals.containers} />
-			<StatStrip.Item label={m.projects_updated()} value={overview.projectsUnavailable ? null : overview.totals.projects} />
+			<StatStrip.Item
+				label={m.projects_updated()}
+				help={projectsPartial ? m.project_updates_partial() : undefined}
+				value={projectsMissing ? null : overview.totals.projects}
+			>
+				{#if projectsPartial}
+					{m.jobs_status_partial()}
+				{/if}
+			</StatStrip.Item>
 			<StatStrip.Item label={m.common_failed()} value={overview.totals.failed} />
 			<StatStrip.Item label={m.blocked()} help={m.blocked_by_vulnerability_gate()} value={overview.totals.blocked} />
 		</StatStrip.Root>
@@ -148,9 +158,12 @@
 
 			<section class="min-w-0">
 				<h3 class="mb-3 text-sm font-medium">{m.most_updated_projects()}</h3>
-				{#if overview.projectsUnavailable}
+				{#if projectsMissing}
 					<p class="py-6 text-sm text-muted-foreground">{m.project_updates_unavailable()}</p>
 				{:else}
+					{#if projectsPartial}
+						<p class="mb-3 text-xs text-muted-foreground">{m.project_updates_partial()}</p>
+					{/if}
 					{@render ResourceList(overview.topProjects, m.no_project_updates())}
 				{/if}
 			</section>

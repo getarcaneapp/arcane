@@ -39,6 +39,13 @@ func TestGenerateMTLSCommandWritesMLDSA87Assets(t *testing.T) {
 		"expected agent SPIFFE URI SAN, got %v", cert.URIs)
 }
 
+func TestNewAgentMTLSClientTemplateSanitizesDotsToSingleDNSLabel(t *testing.T) {
+	template, err := generate.NewAgentMTLSClientTemplate("env-123", "prod..eu", nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"prod-eu.agent.tunnel.internal", "env-123.agent.tunnel.internal"}, template.DNSNames)
+	require.Equal(t, "prod-eu.agent.tunnel.internal", template.Subject.CommonName)
+}
+
 func TestGenerateTLSCommandWritesECDSAP384ServerCert(t *testing.T) {
 	outDir := t.TempDir()
 
