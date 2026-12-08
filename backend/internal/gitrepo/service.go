@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/samber/mo"
@@ -141,6 +142,16 @@ func validateURLHasNoPassword(rawURL string) error {
 	return nil
 }
 
+func validateAuthSettings(authType, sshHostKeyVerification *string) error {
+	if authType != nil && !slices.Contains([]string{"none", "http", "ssh"}, *authType) {
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "authType", Err: fmt.Errorf("unsupported authentication type %q", *authType)})
+	}
+	if sshHostKeyVerification != nil && !slices.Contains([]string{"", git.SSHHostKeyVerificationStrict, git.SSHHostKeyVerificationAcceptNew, git.SSHHostKeyVerificationSkip}, *sshHostKeyVerification) {
+		return common.Classify(common.ErrValidation, &types.FieldError{Field: "sshHostKeyVerification", Err: fmt.Errorf("unsupported SSH host key verification %q", *sshHostKeyVerification)})
+	}
+	return nil
+}
+
 func (s *GitRepositoryService) CreateRepository(ctx context.Context, req types.GitRepository, submitted map[string]bool, actor types.Actor) (*GitRepository, error) {
 	if err := normalization.Normalize(&req); err != nil {
 		return nil, err
@@ -154,6 +165,9 @@ func (s *GitRepositoryService) CreateRepository(ctx context.Context, req types.G
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "authType", Err: errors.New("authentication type is required")})
 	}
 	if err := validateURLHasNoPassword(req.URL); err != nil {
+		return nil, err
+	}
+	if err := validateAuthSettings(&req.AuthType, &req.SSHHostKeyVerification); err != nil {
 		return nil, err
 	}
 	var encryptedToken, encryptedSSHKey, encryptedSigningKey, encryptedPassphrase string
@@ -219,6 +233,13 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 		if validateURLErr := validateURLHasNoPassword(change.Request.URL); validateURLErr != nil {
 			return nil, validateURLErr
 		}
+	}
+
+	if validateAuthErr := validateAuthSettings(
+		kit.Ternary(change.Submitted["authType"], &change.Request.AuthType, nil),
+		kit.Ternary(change.Submitted["sshHostKeyVerification"], &change.Request.SSHHostKeyVerification, nil),
+	); validateAuthErr != nil {
+		return nil, validateAuthErr
 	}
 
 	if validateCredentialTargetChangeErr := validation.ValidateCredentialTargetChange(
