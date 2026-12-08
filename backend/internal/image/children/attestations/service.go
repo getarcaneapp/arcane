@@ -178,24 +178,25 @@ func (s *Service) GetImageAttestations(ctx context.Context, imageName string, qu
 	}
 
 	var cachedUpstreamOptions []remote.Option
-	upstreamOptions := func() ([]remote.Option, error) {
+	upstreamOptions := func(callCtx context.Context) ([]remote.Option, error) {
 		if !source.usedMirror {
-			return source.options, nil
+			return append(slices.Clone(source.options), remote.WithContext(callCtx)), nil
 		}
-		if cachedUpstreamOptions != nil {
-			return cachedUpstreamOptions, nil
+		if cachedUpstreamOptions == nil {
+			opts, optsErr := s.remoteOptionsForImageRef(ctx, resolution)
+			if optsErr != nil {
+				return nil, optsErr
+			}
+			cachedUpstreamOptions = opts
 		}
-		opts, optsErr := s.remoteOptionsForImageRef(ctx, resolution)
-		if optsErr != nil {
-			return nil, optsErr
-		}
-		cachedUpstreamOptions = opts
-		return cachedUpstreamOptions, nil
+		return append(slices.Clone(cachedUpstreamOptions), remote.WithContext(callCtx)), nil
 	}
 
 	attestations := make([]types.ImageAttestation, 0)
-	for _, target := range targets {
-		referrerAttestations, readReferrerAttestationsErr := s.readReferrerAttestationsWithFallback(ctx, source, upstreamOptions, target, query)
+	inlineReserve := kit.Ternary(index != nil, 1, 0)
+	for i, target := range targets {
+		remainingReads := len(targets) - i + inlineReserve
+		referrerAttestations, readReferrerAttestationsErr := s.readReferrerAttestationsWithFallback(ctx, source, upstreamOptions, target, remainingReads, query)
 		if readReferrerAttestationsErr != nil {
 			return nil, readReferrerAttestationsErr
 		}
@@ -425,15 +426,16 @@ func (s *Service) getRemoteDescriptor(ctx context.Context, ref name.Reference, r
 func (s *Service) readReferrerAttestationsWithFallback(
 	ctx context.Context,
 	source remoteSource,
-	upstreamOptions func() ([]remote.Option, error),
+	upstreamOptions func(context.Context) ([]remote.Option, error),
 	target subject,
+	remainingReads int,
 	query Query,
 ) ([]types.ImageAttestation, error) {
 	if !source.usedMirror {
 		return s.readReferrerAttestations(ctx, source.repo, target, source.options, query)
 	}
 
-	mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, 2))
+	mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, remainingReads+1))
 	mirrorItems, mirrorErr := s.readReferrerAttestations(mirrorCtx, source.repo, target, []remote.Option{remote.WithContext(mirrorCtx)}, query)
 	cancel()
 	if errors.Is(mirrorErr, errAttestationLayerTooLarge) {
@@ -446,15 +448,18 @@ func (s *Service) readReferrerAttestationsWithFallback(
 		return nil, classifyRegistryError(ctx, ctx.Err())
 	}
 
-	// Mirrors often serve manifests/blobs without OCI referrers; fall back to the source registry.
-	opts, optsErr := upstreamOptions()
+	// Mirrors often serve manifests/blobs without OCI referrers; fall back to the source registry
+	// with a bounded deadline so an unreachable source cannot starve remaining target or inline reads.
+	upstreamCtx, cancelUpstream := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, remainingReads+1))
+	defer cancelUpstream()
+	opts, optsErr := upstreamOptions(upstreamCtx)
 	if optsErr != nil {
 		if mirrorErr == nil {
 			return mirrorItems, nil
 		}
 		return nil, optsErr
 	}
-	upstreamItems, upstreamErr := s.readReferrerAttestations(ctx, source.upstreamRepo, target, opts, query)
+	upstreamItems, upstreamErr := s.readReferrerAttestations(upstreamCtx, source.upstreamRepo, target, opts, query)
 	if upstreamErr == nil {
 		return upstreamItems, nil
 	}
@@ -469,7 +474,7 @@ func (s *Service) readInlineAttestations(
 	ctx context.Context,
 	index v1.ImageIndex,
 	source remoteSource,
-	upstreamOptions func() ([]remote.Option, error),
+	upstreamOptions func(context.Context) ([]remote.Option, error),
 	targets []subject,
 	query Query,
 ) ([]types.ImageAttestation, error) {
@@ -483,6 +488,14 @@ func (s *Service) readInlineAttestations(
 		subjectByDigest[target.Digest] = target
 	}
 
+	readDescriptor := func(readCtx context.Context, repo name.Repository, opts []remote.Option, descriptor v1.Descriptor, targetPlatform string) ([]types.ImageAttestation, error) {
+		attestationImage, imageErr := remote.Image(repo.Digest(descriptor.Digest.String()), opts...)
+		if imageErr != nil {
+			return nil, fmt.Errorf("read inline attestation image %s: %w", descriptor.Digest.String(), imageErr)
+		}
+		return readAttestationImage(readCtx, attestationImage, descriptor, targetPlatform, query)
+	}
+
 	var attestations []types.ImageAttestation
 	for _, descriptor := range indexManifest.Manifests {
 		referenceDigest := strings.TrimSpace(descriptor.Annotations[mobyBuildkitAttestation.DockerAnnotationReferenceDigest])
@@ -492,19 +505,29 @@ func (s *Service) readInlineAttestations(
 			continue
 		}
 
-		attestationImage, imageErr := remote.Image(source.repo.Digest(descriptor.Digest.String()), source.options...)
-		if imageErr != nil && source.usedMirror && ctx.Err() == nil {
-			if opts, optsErr := upstreamOptions(); optsErr == nil {
-				attestationImage, imageErr = remote.Image(source.upstreamRepo.Digest(descriptor.Digest.String()), opts...)
+		targetPlatform := kit.Ternary(referenceDigest == "", targets[0].Platform, target.Platform)
+		if !source.usedMirror {
+			items, readErr := readDescriptor(ctx, source.repo, source.options, descriptor, targetPlatform)
+			if readErr != nil {
+				return nil, readErr
 			}
-		}
-		if imageErr != nil {
-			return nil, fmt.Errorf("read inline attestation image %s: %w", descriptor.Digest.String(), imageErr)
+			attestations = append(attestations, items...)
+			continue
 		}
 
-		items, imageErr := readAttestationImage(ctx, attestationImage, descriptor, kit.Ternary(referenceDigest == "", targets[0].Platform, target.Platform), query)
-		if imageErr != nil {
-			return nil, imageErr
+		mirrorCtx, cancel := context.WithTimeout(ctx, mirrorAttemptTimeout(ctx, 2))
+		items, readErr := readDescriptor(mirrorCtx, source.repo, []remote.Option{remote.WithContext(mirrorCtx)}, descriptor, targetPlatform)
+		cancel()
+		if errors.Is(readErr, errAttestationLayerTooLarge) {
+			return nil, readErr
+		}
+		if readErr != nil && ctx.Err() == nil {
+			if opts, optsErr := upstreamOptions(ctx); optsErr == nil {
+				items, readErr = readDescriptor(ctx, source.upstreamRepo, opts, descriptor, targetPlatform)
+			}
+		}
+		if readErr != nil {
+			return nil, readErr
 		}
 		attestations = append(attestations, items...)
 	}
