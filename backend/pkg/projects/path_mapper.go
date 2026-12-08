@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/compose-spec/compose-go/v2/paths"
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
@@ -164,6 +165,10 @@ func joinHostRelativePath(base, rel string) string {
 }
 
 func (pm *PathMapper) ContainerToHost(containerPath string) (string, bool, error) {
+	if !filepath.IsAbs(containerPath) && paths.IsWindowsAbs(containerPath) {
+		return containerPath, false, nil
+	}
+
 	// Auto-discovery mode: resolve against Arcane's real mount table so nested,
 	// independently bind-mounted directories map to their own host path.
 	if len(pm.mounts) > 0 {
@@ -511,7 +516,7 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client
 		return strings.Compare(a.Destination, b.Destination)
 	})
 	// Unlabeled hits can be a network_mode sidecar fallback, so only a labeled Arcane container is trusted for reuse.
-	if inspect.Config != nil && strings.EqualFold(strings.TrimSpace(inspect.Config.Labels[labels.LabelArcane]), "true") {
+	if inspect.Config != nil && labels.IsArcaneContainer(inspect.Config.Labels) {
 		currentMountsCache.Store(&currentMounts{client: dockerCli, mounts: mounts})
 	}
 	return mounts, nil

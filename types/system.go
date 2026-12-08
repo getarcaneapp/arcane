@@ -201,26 +201,26 @@ type (
 	PruneBuildCacheMode string
 
 	PruneContainersOptions struct {
-		Mode  PruneContainerMode `json:"mode"`
+		Mode  PruneContainerMode `json:"mode" enum:"none,stopped,olderThan"`
 		Until string             `json:"until,omitempty"`
 	}
 
 	PruneImagesOptions struct {
-		Mode  PruneImageMode `json:"mode"`
+		Mode  PruneImageMode `json:"mode" enum:"none,dangling,all,olderThan"`
 		Until string         `json:"until,omitempty"`
 	}
 
 	PruneVolumesOptions struct {
-		Mode PruneVolumeMode `json:"mode"`
+		Mode PruneVolumeMode `json:"mode" enum:"none,anonymous,all"`
 	}
 
 	PruneNetworksOptions struct {
-		Mode  PruneNetworkMode `json:"mode"`
+		Mode  PruneNetworkMode `json:"mode" enum:"none,unused,olderThan"`
 		Until string           `json:"until,omitempty"`
 	}
 
 	PruneBuildCacheOptions struct {
-		Mode  PruneBuildCacheMode `json:"mode"`
+		Mode  PruneBuildCacheMode `json:"mode" enum:"none,unused,all,olderThan"`
 		Until string              `json:"until,omitempty"`
 	}
 

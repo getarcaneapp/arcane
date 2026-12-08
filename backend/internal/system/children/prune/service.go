@@ -362,11 +362,15 @@ func (s *Service) completeSystemPruneActivity(ctx context.Context, activityID st
 
 func (s *Service) pruneContainers(ctx context.Context, options types.PruneContainersOptions) (types.PruneAllResult, error) {
 	filterArgs := make(mobyClient.Filters)
-	if options.Mode == types.PruneContainerModeOlderThan {
+	switch options.Mode {
+	case types.PruneContainerModeStopped:
+	case types.PruneContainerModeOlderThan:
 		if strings.TrimSpace(options.Until) == "" {
 			return types.PruneAllResult{}, errors.New("container prune mode olderThan requires until")
 		}
 		filterArgs = filterArgs.Add("until", options.Until)
+	default:
+		return types.PruneAllResult{}, fmt.Errorf("unsupported container prune mode: %s", options.Mode)
 	}
 
 	cli, err := s.dockerService.GetClient(ctx)
@@ -446,8 +450,14 @@ func (s *Service) pruneImages(ctx context.Context, options types.PruneImagesOpti
 }
 
 func (s *Service) pruneBuildCache(ctx context.Context, options types.PruneBuildCacheOptions) (types.PruneAllResult, error) {
-	if options.Mode == types.PruneBuildCacheModeOlderThan && strings.TrimSpace(options.Until) == "" {
-		return types.PruneAllResult{}, errors.New("build cache prune mode olderThan requires until")
+	switch options.Mode {
+	case types.PruneBuildCacheModeUnused, types.PruneBuildCacheModeAll:
+	case types.PruneBuildCacheModeOlderThan:
+		if strings.TrimSpace(options.Until) == "" {
+			return types.PruneAllResult{}, errors.New("build cache prune mode olderThan requires until")
+		}
+	default:
+		return types.PruneAllResult{}, fmt.Errorf("unsupported build cache prune mode: %s", options.Mode)
 	}
 
 	slog.DebugContext(ctx, "starting build cache pruning", "mode", options.Mode, "until", options.Until)
@@ -501,11 +511,15 @@ func (s *Service) pruneVolumes(ctx context.Context, options types.PruneVolumesOp
 
 func (s *Service) pruneNetworks(ctx context.Context, options types.PruneNetworksOptions) (types.PruneAllResult, error) {
 	filterArgs := make(mobyClient.Filters)
-	if options.Mode == types.PruneNetworkModeOlderThan {
+	switch options.Mode {
+	case types.PruneNetworkModeUnused:
+	case types.PruneNetworkModeOlderThan:
 		if strings.TrimSpace(options.Until) == "" {
 			return types.PruneAllResult{}, errors.New("network prune mode olderThan requires until")
 		}
 		filterArgs = filterArgs.Add("until", options.Until)
+	default:
+		return types.PruneAllResult{}, fmt.Errorf("unsupported network prune mode: %s", options.Mode)
 	}
 
 	cli, err := s.dockerService.GetClient(ctx)
@@ -807,7 +821,7 @@ func volumePrunable(mode types.PruneVolumeMode, name string, labels map[string]s
 	// The backup volume is unused between backups but holds them, so it is never pruned.
 	return !strings.EqualFold(labels[selfcontainer.InternalResourceLabel], "true") &&
 		!isBackupVolume(name) &&
-		(mode != types.PruneVolumeModeAnonymous || anonymous)
+		(mode == types.PruneVolumeModeAll || (mode == types.PruneVolumeModeAnonymous && anonymous))
 }
 
 func (s *Service) selectPruneNetworks(ctx context.Context, req types.PruneAllRequest, selectedContainers map[string]bool) ([]pruneResource, error) {

@@ -17,6 +17,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
+	import { versionStore } from '#lib/stores/version.store.svelte.js';
 	import type { UpgradeJob, UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
@@ -162,12 +163,84 @@
 		return at ? formatRelativeTime(at) : '';
 	});
 
-	function hasAvailableUpdate(version: VersionInfo | undefined): boolean {
-		if (!version) return false;
-		if (version.updateAvailable) return true;
+	const exactReleaseTagPattern = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+.*)?$/;
+
+	function parseSemver(raw: string): { major: number; minor: number; patch: number; prerelease: string[] } | null {
+		const match = exactReleaseTagPattern.exec(raw.trim());
+		if (!match) return null;
+		return {
+			major: Number(match[1]),
+			minor: Number(match[2]),
+			patch: Number(match[3]),
+			prerelease: match[4] ? match[4].split('.') : []
+		};
+	}
+
+	function compareSemver(a: string, b: string): number | null {
+		const parsedA = parseSemver(a);
+		const parsedB = parseSemver(b);
+		if (!parsedA || !parsedB) return null;
+
+		if (parsedA.major !== parsedB.major) return parsedA.major - parsedB.major;
+		if (parsedA.minor !== parsedB.minor) return parsedA.minor - parsedB.minor;
+		if (parsedA.patch !== parsedB.patch) return parsedA.patch - parsedB.patch;
+
+		const preA = parsedA.prerelease;
+		const preB = parsedB.prerelease;
+		if (preA.length === 0 && preB.length === 0) return 0;
+		if (preA.length === 0) return 1;
+		if (preB.length === 0) return -1;
+
+		const len = Math.max(preA.length, preB.length);
+		for (let i = 0; i < len; i++) {
+			const idA = preA[i];
+			const idB = preB[i];
+			if (idA === undefined) return -1;
+			if (idB === undefined) return 1;
+			if (idA === idB) continue;
+
+			const numA = /^\d+$/.test(idA);
+			const numB = /^\d+$/.test(idB);
+			if (numA && numB) return Number(idA) - Number(idB);
+			if (numA) return -1;
+			if (numB) return 1;
+			return idA < idB ? -1 : 1;
+		}
+		return 0;
+	}
+
+	function resolvePlannedUpdate(version: VersionInfo | undefined): { targetVersion: string } | null {
+		if (!version) return null;
+
+		const currentTag = version.currentTag?.trim() ?? '';
+		const currentVersion = version.currentVersion?.trim() ?? '';
+		const agentNewestVersion = version.newestVersion?.trim() ?? '';
+		const managerNewestVersion = (versionInformation ?? versionStore.current)?.newestVersion?.trim() ?? '';
+		// Mirror types/version.go AlreadyOnNewest: mutable channel tags (e.g. :next, :latest)
+		// and digest-pinned refs track digests, while exact release tags move to the manager's newest version.
+		const tracksReleaseTag = !version.digestPinned && exactReleaseTagPattern.test(currentTag || currentVersion);
+
+		const releaseCandidate = tracksReleaseTag ? managerNewestVersion || agentNewestVersion : agentNewestVersion;
+		const currentRelease = parseSemver(currentVersion) ? currentVersion : currentTag;
+		const releaseCmp = releaseCandidate ? compareSemver(releaseCandidate, currentRelease) : null;
+		const hasReleaseUpdate = tracksReleaseTag && releaseCmp !== null && releaseCmp > 0;
+
 		const currentDigest = version.currentDigest?.trim() ?? '';
 		const newestDigest = version.newestDigest?.trim() ?? '';
-		return currentDigest !== '' && newestDigest !== '' && currentDigest !== newestDigest;
+		const hasDigestUpdate = currentDigest !== '' && newestDigest !== '' && currentDigest !== newestDigest;
+
+		if (!version.updateAvailable && !hasReleaseUpdate && !hasDigestUpdate) {
+			return null;
+		}
+
+		let targetVersion = '';
+		if (hasReleaseUpdate) {
+			targetVersion = releaseCandidate;
+		} else if (agentNewestVersion && agentNewestVersion.replace(/^v/, '') !== currentVersion.replace(/^v/, '')) {
+			targetVersion = agentNewestVersion;
+		}
+
+		return { targetVersion };
 	}
 
 	const planOpen = $derived(foldToggles['plan'] ?? false);
@@ -196,7 +269,8 @@
 	const planUpdates = $derived(
 		onlineEnvironments.flatMap((env, index) => {
 			const version = versionQueries.versions[index];
-			return version && hasAvailableUpdate(version) ? [{ env, version }] : [];
+			const planned = resolvePlannedUpdate(version);
+			return version && planned ? [{ env, version, targetVersion: planned.targetVersion }] : [];
 		})
 	);
 	const managerUpdatesManually = $derived(isLocalDockerDisabled(environmentStore.getLocalEnvironment()));
@@ -424,7 +498,7 @@
 									</tr>
 								</thead>
 								<tbody>
-									{#each planEnvironments as { env, version } (env.id)}
+									{#each planEnvironments as { env, version, targetVersion } (env.id)}
 										<tr class="border-t border-border/50">
 											<td class="py-2.5">
 												<span class="flex items-center gap-1.5">
@@ -436,9 +510,9 @@
 											</td>
 											<td class="py-2.5 text-right text-xs text-muted-foreground tabular-nums">
 												{version.displayVersion || version.currentVersion || version.currentTag}
-												{#if version.newestVersion && version.newestVersion.replace(/^v/, '') !== (version.currentVersion ?? '').replace(/^v/, '')}
-													→ {version.newestVersion}
-												{:else if version.newestDigest}
+												{#if targetVersion}
+													→ {targetVersion}
+												{:else if version.newestDigest && version.newestDigest !== version.currentDigest}
 													· {(version.currentDigest ?? '').slice(0, 19)} → {version.newestDigest.slice(0, 19)}
 												{/if}
 											</td>

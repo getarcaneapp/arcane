@@ -400,6 +400,7 @@ func (s *VersionService) GetAppVersionInfo(ctx context.Context) *types.VersionIn
 		CurrentVersion:   ver,
 		CurrentTag:       current.Tag,
 		CurrentDigest:    current.Digest,
+		DigestPinned:     current.DigestPinned,
 		DisplayVersion:   kit.Ternary(isSemver, "v"+displayVersion, displayVersion),
 		Revision:         s.revision,
 		ShortRevision:    config.ShortRevision(),
@@ -555,6 +556,7 @@ func (s *VersionService) RunStreamProducer(ctx context.Context, events chan<- ty
 						last.NewestDigest == info.NewestDigest &&
 						last.CurrentTag == info.CurrentTag &&
 						last.CurrentDigest == info.CurrentDigest &&
+						last.DigestPinned == info.DigestPinned &&
 						last.ReleaseURL == info.ReleaseURL &&
 						last.ReleaseNotes == info.ReleaseNotes &&
 						last.ReleasedAt == info.ReleasedAt {
