@@ -1199,11 +1199,15 @@ func registryOperationAcrossEndpoints[T any](
 	fetch func(context.Context, arcaneregistry.Endpoint, *resolvedRegistryCredential) (T, error),
 ) (T, *types.ContainerRegistryDigestResult, error) {
 	endpoints := arcaneregistry.ResolveEndpoints(s.daemonRegistryConfig(ctx), registryHost)
-	var mirrorErrs []error
+	var mirrorErrs []string
 	for i, mirror := range endpoints[:len(endpoints)-1] {
 		if ctx.Err() != nil {
+			if len(mirrorErrs) > 0 {
+				slog.WarnContext(ctx, "registry mirror lookups failed before context ended",
+					"registry", registryHost, "imageRef", imageRef, "mirrorErrors", mirrorErrs, "error", ctx.Err())
+			}
 			return *new(T), &types.ContainerRegistryDigestResult{AuthMethod: "anonymous", AuthRegistry: registryHost},
-				fmt.Errorf("%s failed: %w", operation, errors.Join(append(mirrorErrs, ctx.Err())...))
+				fmt.Errorf("%s failed: %w", operation, ctx.Err())
 		}
 		deadline, hasDeadline := ctx.Deadline()
 		budget := kit.Ternary(hasDeadline, time.Until(deadline), timeouts.DefaultRegistry)
@@ -1215,7 +1219,7 @@ func registryOperationAcrossEndpoints[T any](
 			return value, &types.ContainerRegistryDigestResult{AuthMethod: "anonymous", AuthRegistry: mirror.Host}, nil
 		}
 		slog.DebugContext(ctx, "registry mirror lookup failed, trying next endpoint", "mirror", mirror.Host, "registry", registryHost, "imageRef", imageRef, "error", mirrorErr)
-		mirrorErrs = append(mirrorErrs, fmt.Errorf("mirror %s: %w", mirror.Host, mirrorErr))
+		mirrorErrs = append(mirrorErrs, fmt.Sprintf("%s: %v", mirror.Host, mirrorErr))
 	}
 
 	upstream := endpoints[len(endpoints)-1]
@@ -1223,10 +1227,12 @@ func registryOperationAcrossEndpoints[T any](
 		func(opCtx context.Context, credential *resolvedRegistryCredential) (T, error) {
 			return fetch(opCtx, upstream, credential)
 		})
-	if err == nil || len(mirrorErrs) == 0 {
-		return value, result, err
+	if err != nil && len(mirrorErrs) > 0 {
+		// Keep mirror diagnostics out of the returned error so callers classify strictly on the upstream failure.
+		slog.WarnContext(ctx, "registry mirror lookups failed before upstream error",
+			"registry", registryHost, "imageRef", imageRef, "mirrorErrors", mirrorErrs, "error", err)
 	}
-	return value, result, errors.Join(append(mirrorErrs, err)...)
+	return value, result, err
 }
 
 func (s *ContainerRegistryService) authorizedHTTPClient(
@@ -1815,8 +1821,8 @@ func (s *ContainerRegistryService) ImageConfig(ctx context.Context, imageRef str
 		if parseErr != nil {
 			return nil, false, parseErr
 		}
-		img, _, fetchErr := registryOperationAcrossEndpoints(loadCtx, s, parsedRef.Context().RegistryStr(), parsedRef.Name(), "image config fetch for "+strings.TrimSpace(imageRef), opts.Credentials,
-			func(ctx context.Context, endpoint arcaneregistry.Endpoint, credential *resolvedRegistryCredential) (v1.Image, error) {
+		configFile, _, fetchErr := registryOperationAcrossEndpoints(loadCtx, s, parsedRef.Context().RegistryStr(), parsedRef.Name(), "image config fetch for "+strings.TrimSpace(imageRef), opts.Credentials,
+			func(ctx context.Context, endpoint arcaneregistry.Endpoint, credential *resolvedRegistryCredential) (*v1.ConfigFile, error) {
 				endpointRef, refErr := withReferenceRegistry(parsedRef, endpoint.Host, endpoint.Insecure)
 				if refErr != nil {
 					return nil, refErr
@@ -1825,7 +1831,7 @@ func (s *ContainerRegistryService) ImageConfig(ctx context.Context, imageRef str
 				if transportErr != nil {
 					return nil, transportErr
 				}
-				return remote.Image(endpointRef,
+				img, imageErr := remote.Image(endpointRef,
 					remote.WithContext(ctx),
 					remote.WithPlatform(platform),
 					remote.WithTransport(tr),
@@ -1836,18 +1842,22 @@ func (s *ContainerRegistryService) ImageConfig(ctx context.Context, imageRef str
 						return authn.FromConfig(authn.AuthConfig{Username: credential.Username, Password: credential.Token})
 					}()),
 				)
+				if imageErr != nil {
+					return nil, imageErr
+				}
+				config, configErr := img.ConfigFile()
+				if configErr != nil {
+					return nil, configErr
+				}
+				if config == nil {
+					return nil, errors.New("missing config")
+				}
+				return config, nil
 			})
 		if fetchErr != nil {
 			return nil, false, fetchErr
 		}
-		cfg, configErr := img.ConfigFile()
-		if configErr != nil {
-			return nil, false, fmt.Errorf("image config fetch failed for %s: %w", strings.TrimSpace(imageRef), configErr)
-		}
-		if cfg == nil {
-			return nil, false, fmt.Errorf("image config fetch failed for %s: missing config", strings.TrimSpace(imageRef))
-		}
-		return cfg, true, nil
+		return configFile, true, nil
 	})
 	if err != nil {
 		return nil, err
