@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -73,14 +74,25 @@
 		toast.success(m.notifications_mobile_test_sent({ device: device.label || device.id }));
 	}
 
-	async function removeMobileDevice(device: ApnsDevice) {
-		const { error } = await tryCatch(apnsService.deleteDevice(device.id));
-		if (error) {
-			toast.error(extractApiErrorMessage(error));
-			return;
-		}
-		toast.success(m.notifications_mobile_device_removed({ device: device.label || device.id }));
-		await mobileDevicesQuery.refetch();
+	function removeMobileDevice(device: ApnsDevice) {
+		const deviceName = device.label || device.id;
+		openConfirmDialog({
+			title: m.common_remove_title({ resource: deviceName }),
+			message: m.common_remove_confirm({ resource: deviceName }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: async () => {
+					const { error } = await tryCatch(apnsService.deleteDevice(device.id));
+					if (error) {
+						toast.error(extractApiErrorMessage(error));
+						return;
+					}
+					toast.success(m.notifications_mobile_device_removed({ device: deviceName }));
+					await mobileDevicesQuery.refetch();
+				}
+			}
+		});
 	}
 </script>
 
