@@ -15,6 +15,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/types/v3"
 )
 
@@ -112,9 +113,5 @@ func normalizeImageConfigReference(imageRef string) (name.Reference, error) {
 	if parsed.Context().RegistryStr() != name.DefaultRegistry {
 		return parsed, nil
 	}
-	repoPath := defaultDockerRegistryHost + "/" + parsed.Context().RepositoryStr()
-	if digestRef, ok := parsed.(name.Digest); ok {
-		return name.NewDigest(repoPath + "@" + digestRef.DigestStr())
-	}
-	return name.NewTag(repoPath + ":" + parsed.Identifier())
+	return registry.WithReferenceRegistry(parsed, registry.Endpoint{Host: defaultDockerRegistryHost})
 }
