@@ -1430,6 +1430,7 @@ func TestContainerRegistryService_InspectImageDigest_FallbackUsesDaemonMirror(t 
 	}
 
 	var infoCalls int
+	var distributionInspectCalls int
 	daemonClient := &fakeRegistryDaemonClient{
 		infoFn: func(context.Context, mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error) {
 			infoCalls++
@@ -1450,6 +1451,7 @@ func TestContainerRegistryService_InspectImageDigest_FallbackUsesDaemonMirror(t 
 			}, nil
 		},
 		distributionInspectFn: func(context.Context, string, mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error) {
+			distributionInspectCalls++
 			return mobyClient.DistributionInspectResult{}, context.DeadlineExceeded
 		},
 	}
@@ -1463,6 +1465,7 @@ func TestContainerRegistryService_InspectImageDigest_FallbackUsesDaemonMirror(t 
 	assert.Equal(t, wantDigest, result.Digest)
 	assert.Equal(t, "anonymous", result.AuthMethod)
 	assert.Equal(t, "docker.io", result.AuthRegistry)
+	assert.Zero(t, distributionInspectCalls)
 	assert.False(t, result.UsedCredential)
 	assert.Zero(t, upstreamDials)
 	require.NotEmpty(t, mirrorAuthHeaders)

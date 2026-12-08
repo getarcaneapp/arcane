@@ -158,11 +158,7 @@ func (s *Service) GetImageAttestations(ctx context.Context, imageName string, qu
 		return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("parse image reference %q: %w", resolution.ImageRef, err))
 	}
 
-	remoteOptions, err := s.remoteOptionsForImageRef(ctx, resolution)
-	if err != nil {
-		return nil, err
-	}
-	remoteDescriptor, err := remote.Get(ref, remoteOptions...)
+	remoteDescriptor, activeRepo, remoteOptions, err := s.getRemoteDescriptor(ctx, ref, resolution)
 	if err != nil {
 		return nil, classifyRegistryError(ctx, fmt.Errorf("get image manifest %q: %w", resolution.ImageRef, err))
 	}
@@ -174,7 +170,7 @@ func (s *Service) GetImageAttestations(ctx context.Context, imageName string, qu
 
 	attestations := make([]types.ImageAttestation, 0)
 	for _, target := range targets {
-		referrerAttestations, readReferrerAttestationsErr := s.readReferrerAttestations(ctx, ref.Context(), target, remoteOptions, query)
+		referrerAttestations, readReferrerAttestationsErr := s.readReferrerAttestations(ctx, activeRepo, target, remoteOptions, query)
 		if readReferrerAttestationsErr != nil {
 			return nil, readReferrerAttestationsErr
 		}
@@ -364,6 +360,42 @@ func daemonStatementsToAttestations(items []mobyImage.AttestationStatement, plat
 		})
 	}
 	return attestations, nil
+}
+
+func (s *Service) getRemoteDescriptor(ctx context.Context, ref name.Reference, resolution reference) (*remote.Descriptor, name.Repository, []remote.Option, error) {
+	info, infoErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
+	})
+	if infoErr == nil {
+		endpoints := registry.ResolveEndpoints(info.Info.RegistryConfig, ref.Context().RegistryStr())
+		for _, mirror := range endpoints[:len(endpoints)-1] {
+			mirrorRef, refErr := registry.WithReferenceRegistry(ref, mirror, name.WeakValidation)
+			if refErr != nil {
+				continue
+			}
+			mirrorOptions := []remote.Option{remote.WithContext(ctx)}
+			desc, getErr := remote.Get(mirrorRef, mirrorOptions...)
+			if getErr == nil {
+				return desc, mirrorRef.Context(), mirrorOptions, nil
+			}
+			slog.DebugContext(ctx, "attestation mirror lookup failed, trying next endpoint", "mirror", mirror.Host, "image", resolution.ImageRef, "error", getErr)
+		}
+		if upstream := endpoints[len(endpoints)-1]; !resolution.External && upstream.Insecure {
+			if insecureRef, refErr := registry.WithReferenceRegistry(ref, upstream, name.WeakValidation); refErr == nil {
+				ref = insecureRef
+			}
+		}
+	}
+
+	remoteOptions, err := s.remoteOptionsForImageRef(ctx, resolution)
+	if err != nil {
+		return nil, name.Repository{}, nil, err
+	}
+	desc, err := remote.Get(ref, remoteOptions...)
+	if err != nil {
+		return nil, name.Repository{}, nil, err
+	}
+	return desc, ref.Context(), remoteOptions, nil
 }
 
 func (s *Service) remoteOptionsForImageRef(ctx context.Context, resolution reference) ([]remote.Option, error) {

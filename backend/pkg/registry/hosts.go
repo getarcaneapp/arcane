@@ -1,8 +1,10 @@
 package registry
 
 import (
+	"slices"
 	"strings"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 
 	kit "kit.getarcane.app"
@@ -81,4 +83,17 @@ func ResolveEndpoints(cfg *mobyRegistry.ServiceConfig, registryHost string) []En
 		Mirror:   false,
 		Insecure: isInsecure(upstreamHost),
 	})
+}
+
+// WithReferenceRegistry rewrites parsed to target endpoint.Host, enabling name.Insecure when needed.
+func WithReferenceRegistry(parsed name.Reference, endpoint Endpoint, opts ...name.Option) (name.Reference, error) {
+	resolvedOpts := slices.Clone(opts)
+	if endpoint.Insecure {
+		resolvedOpts = append(resolvedOpts, name.Insecure)
+	}
+	repoPath := endpoint.Host + "/" + parsed.Context().RepositoryStr()
+	if digestRef, ok := parsed.(name.Digest); ok {
+		return name.NewDigest(repoPath+"@"+digestRef.DigestStr(), resolvedOpts...)
+	}
+	return name.NewTag(repoPath+":"+parsed.Identifier(), resolvedOpts...)
 }

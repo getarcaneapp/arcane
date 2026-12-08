@@ -965,7 +965,7 @@ func (s *ContainerRegistryService) InspectImageDigest(
 
 	_, retryErr := backoff.Retry(ctx, func() (*types.ContainerRegistryDigestResult, error) {
 		dockerClient, clientErr := s.getDockerClient(ctx)
-		if clientErr == nil && s.shouldSkipDaemonDistributionInspect(ctx, dockerClient) {
+		if clientErr == nil && (s.shouldSkipDaemonDistributionInspect(ctx, dockerClient) || s.hasDaemonMirrors(ctx, parts.RegistryHost)) {
 			fallbackResult, fallbackErr := s.inspectDigestViaFallback(ctx, parts, externalCreds)
 			lastResult, lastErr = fallbackResult, fallbackErr
 			if fallbackErr == nil {
@@ -1163,6 +1163,10 @@ func (s *ContainerRegistryService) shouldSkipDaemonDistributionInspect(ctx conte
 		return strings.EqualFold(strings.TrimSpace(engine.Name), "podman"), true, nil
 	})
 	return err == nil && found && unsupported
+}
+
+func (s *ContainerRegistryService) hasDaemonMirrors(ctx context.Context, registryHost string) bool {
+	return len(arcaneregistry.ResolveEndpoints(s.daemonRegistryConfig(ctx), registryHost)) > 1
 }
 
 func (s *ContainerRegistryService) daemonRegistryConfig(ctx context.Context) *mobyRegistry.ServiceConfig {
@@ -1823,7 +1827,7 @@ func (s *ContainerRegistryService) ImageConfig(ctx context.Context, imageRef str
 		}
 		configFile, _, fetchErr := registryOperationAcrossEndpoints(loadCtx, s, parsedRef.Context().RegistryStr(), parsedRef.Name(), "image config fetch for "+strings.TrimSpace(imageRef), opts.Credentials,
 			func(ctx context.Context, endpoint arcaneregistry.Endpoint, credential *resolvedRegistryCredential) (*v1.ConfigFile, error) {
-				endpointRef, refErr := withReferenceRegistry(parsedRef, endpoint.Host, endpoint.Insecure)
+				endpointRef, refErr := arcaneregistry.WithReferenceRegistry(parsedRef, endpoint)
 				if refErr != nil {
 					return nil, refErr
 				}
@@ -1900,7 +1904,7 @@ func (s *ContainerRegistryService) HasImagePlatform(ctx context.Context, imageRe
 	matcher := platforms.Only(platform)
 	matched, _, err := registryOperationAcrossEndpoints(ctx, s, parsedRef.Context().RegistryStr(), parsedRef.Name(), "manifest fetch for "+strings.TrimSpace(imageRef), externalCreds,
 		func(ctx context.Context, endpoint arcaneregistry.Endpoint, credential *resolvedRegistryCredential) (bool, error) {
-			endpointRef, refErr := withReferenceRegistry(parsedRef, endpoint.Host, endpoint.Insecure)
+			endpointRef, refErr := arcaneregistry.WithReferenceRegistry(parsedRef, endpoint)
 			if refErr != nil {
 				return false, refErr
 			}

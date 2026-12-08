@@ -14,9 +14,8 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/google/go-containerregistry/pkg/name"
 
-	kit "kit.getarcane.app"
-
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/types/v3"
 )
 
@@ -59,15 +58,6 @@ func (t registrySchemeTransport) RoundTrip(req *http.Request) (*http.Response, e
 		return t.inner.RoundTrip(cloned)
 	}
 	return t.inner.RoundTrip(req)
-}
-
-func withReferenceRegistry(parsed name.Reference, host string, insecure bool) (name.Reference, error) {
-	opts := kit.Ternary(insecure, []name.Option{name.Insecure}, nil)
-	repoPath := host + "/" + parsed.Context().RepositoryStr()
-	if digestRef, ok := parsed.(name.Digest); ok {
-		return name.NewDigest(repoPath+"@"+digestRef.DigestStr(), opts...)
-	}
-	return name.NewTag(repoPath+":"+parsed.Identifier(), opts...)
 }
 
 func validateECRRegistryEndpoint(registryURL string, insecure bool) error {
@@ -123,5 +113,5 @@ func normalizeImageConfigReference(imageRef string) (name.Reference, error) {
 	if parsed.Context().RegistryStr() != name.DefaultRegistry {
 		return parsed, nil
 	}
-	return withReferenceRegistry(parsed, defaultDockerRegistryHost, false)
+	return registry.WithReferenceRegistry(parsed, registry.Endpoint{Host: defaultDockerRegistryHost})
 }
