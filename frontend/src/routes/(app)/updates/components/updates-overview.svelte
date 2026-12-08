@@ -49,8 +49,16 @@
 		Math.max(2, Math.ceil(Math.max(...points.map((point) => Math.max(point.value, point.secondary))) / 2) * 2)
 	);
 	const hasActivity = $derived(overview.totals.updated + overview.totals.failed + overview.totals.blocked > 0);
-	const projectsMissing = $derived(Boolean(overview.projectsUnavailable && overview.topProjects.length === 0));
-	const projectsPartial = $derived(Boolean(overview.projectsUnavailable && overview.topProjects.length > 0));
+	const hasProjectData = $derived(
+		overview.byEnvironment.length > 0
+			? overview.byEnvironment.some(({ data }) => !data.projectsUnavailable)
+			: overview.topProjects.length > 0
+	);
+	const anyProjectsUnavailable = $derived(
+		Boolean(overview.projectsUnavailable || overview.byEnvironment.some(({ data }) => data.projectsUnavailable))
+	);
+	const projectsMissing = $derived(anyProjectsUnavailable && !hasProjectData);
+	const projectsPartial = $derived(anyProjectsUnavailable && hasProjectData);
 </script>
 
 {#snippet ResourceList(rows: EnvironmentRow<UpdatedResource>[], emptyLabel: string)}
