@@ -882,11 +882,13 @@ func (s *ContainerService) recreateContainer(
 
 	var err error
 	restoreHostConfig := kit.FromPtr(containerInfo.HostConfig)
+	restoreHostConfig.NetworkMode = selfcontainer.ResolveNetworkModeForEndpoints(restoreHostConfig.NetworkMode, kit.FromPtr(containerInfo.NetworkSettings).Networks)
 	restoreHostConfig.Binds, restoreHostConfig.Mounts, err = docker.PreserveVolumeMounts(ctx, restoreHostConfig.Binds, restoreHostConfig.Mounts, containerInfo.Mounts)
 	if err != nil {
 		return "", fmt.Errorf("preserve volumes of container %s: %w", containerName, err)
 	}
 	createHostConfig := kit.FromPtr(newHostConfig)
+	createHostConfig.NetworkMode = selfcontainer.ResolveNetworkModeForEndpoints(createHostConfig.NetworkMode, kit.FromPtr(networkingConfig).EndpointsConfig)
 	createHostConfig.Binds, createHostConfig.Mounts, err = docker.PreserveVolumeMounts(
 		ctx,
 		createHostConfig.Binds,
@@ -1866,6 +1868,14 @@ func (s *ContainerService) CreateContainer(
 	}); inspectErr != nil {
 		if pullErr := s.pullRedeployImage(ctx, config.Image, "", containerName, "create", credentials, user); pullErr != nil {
 			return nil, pullErr
+		}
+	}
+
+	if hostConfig != nil && len(kit.FromPtr(networkingConfig).EndpointsConfig) > 0 {
+		if resolved := selfcontainer.ResolveNetworkModeForEndpoints(hostConfig.NetworkMode, networkingConfig.EndpointsConfig); resolved != hostConfig.NetworkMode {
+			adjustedHostConfig := *hostConfig
+			adjustedHostConfig.NetworkMode = resolved
+			hostConfig = &adjustedHostConfig
 		}
 	}
 

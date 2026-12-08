@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -38,6 +39,80 @@ func UpgraderNetworking(networkMode mobyContainer.NetworkMode) *mobyNetwork.Netw
 			string(networkMode): {Aliases: []string{UpgraderAlias}},
 		},
 	}
+}
+
+// ResolveNetworkModeForEndpoints aligns HostConfig.NetworkMode with the
+// container's attached EndpointsConfig. Special modes (host, none, container)
+// and empty endpoint maps are preserved; stale or alias modes ("default", a
+// network ID, or a disconnected network) resolve to an attached endpoint name.
+func ResolveNetworkModeForEndpoints(mode mobyContainer.NetworkMode, endpoints map[string]*mobyNetwork.EndpointSettings) mobyContainer.NetworkMode {
+	if len(endpoints) == 0 {
+		return mode
+	}
+
+	trimmed := mobyContainer.NetworkMode(strings.TrimSpace(string(mode)))
+	if trimmed.IsHost() || trimmed.IsNone() || trimmed.IsContainer() {
+		return mode
+	}
+
+	if _, ok := endpoints[string(trimmed)]; ok {
+		return trimmed
+	}
+
+	if trimmed.IsDefault() {
+		if _, ok := endpoints[mobyNetwork.NetworkBridge]; ok {
+			return mobyContainer.NetworkMode(mobyNetwork.NetworkBridge)
+		}
+	}
+
+	names := slices.Sorted(maps.Keys(endpoints))
+	if trimmed != "" {
+		if matched, ok := matchEndpointByNetworkID(string(trimmed), names, endpoints); ok {
+			return mobyContainer.NetworkMode(matched)
+		}
+	}
+
+	return mobyContainer.NetworkMode(names[0])
+}
+
+func matchEndpointByNetworkID(mode string, names []string, endpoints map[string]*mobyNetwork.EndpointSettings) (string, bool) {
+	lowerMode := strings.ToLower(mode)
+	hexPrefix := isHexIDPrefix(lowerMode)
+
+	var prefixMatch string
+	prefixMatches := 0
+	for _, name := range names {
+		networkID := strings.ToLower(strings.TrimSpace(kit.FromPtr(endpoints[name]).NetworkID))
+		if networkID == "" {
+			continue
+		}
+		if networkID == lowerMode {
+			return name, true
+		}
+		if hexPrefix && strings.HasPrefix(networkID, lowerMode) {
+			prefixMatch = name
+			prefixMatches++
+		}
+	}
+
+	if prefixMatches == 1 {
+		return prefixMatch, true
+	}
+
+	return "", false
+}
+
+func isHexIDPrefix(s string) bool {
+	if len(s) < 12 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // HelperSecurityOpt inherits the current container's SecurityOpt slice and
