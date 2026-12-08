@@ -183,7 +183,11 @@ func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) 
 	})
 	db := &database.DB{DB: gormDB}
 
-	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), nil, nil)
+	repoService := gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+		DB:                    db,
+		WorkDir:               t.TempDir(),
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
 	createTestGitRepository(t, db, gitrepo.GitRepository{
 		Name:                   "private-http",
 		URL:                    "https://github.com/getarcaneapp/private-build.git",
@@ -651,7 +655,11 @@ func newEmptyGitRepositoryService(t *testing.T) *gitrepo.GitRepositoryService {
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, gormDB.AutoMigrate(&gitrepo.GitRepository{}))
-	return gitrepo.NewGitRepositoryService(&database.DB{DB: gormDB}, t.TempDir(), nil, nil)
+	return gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+		DB:                    &database.DB{DB: gormDB},
+		WorkDir:               t.TempDir(),
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
 }
 
 func createTestGitRepository(t *testing.T, db *database.DB, repository gitrepo.GitRepository) {
