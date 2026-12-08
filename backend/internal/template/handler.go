@@ -332,14 +332,19 @@ func (h *TemplateHandler) GetRegistries(ctx context.Context, _ *GetTemplateRegis
 }
 
 func (h *TemplateHandler) CreateRegistry(ctx context.Context, input *CreateTemplateRegistryInput) (*handlerutil.Out[types.TemplateRegistry], error) {
+	submitted, err := input.SubmittedFields()
+	if err != nil {
+		return nil, huma.Error400BadRequest("invalid request body", err)
+	}
+
 	registry := &TemplateRegistry{
 		Name:        input.Body.Name,
 		URL:         input.Body.URL,
 		Description: input.Body.Description,
-		Enabled:     input.Body.Enabled,
+		Enabled:     kit.Ternary(submitted["enabled"], input.Body.Enabled, true),
 	}
-	if err := h.templateService.CreateRegistry(ctx, registry); err != nil {
-		apiErr := common.ToAPIError(err)
+	if createErr := h.templateService.CreateRegistry(ctx, registry); createErr != nil {
+		apiErr := common.ToAPIError(createErr)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
