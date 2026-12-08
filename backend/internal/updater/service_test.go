@@ -2368,8 +2368,14 @@ func newTestBuildService(t *testing.T, db *database.DB, dockerSvc *dockerInterna
 		DB:            db,
 		LocalSettings: settingsService,
 		DockerService: dockerSvc,
-		GitRepository: gitrepo.NewGitRepositoryService(db, t.TempDir(), eventSvc, settingsService),
-		EventService:  eventSvc,
+		GitRepository: gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+			DB:                    db,
+			WorkDir:               t.TempDir(),
+			EventService:          eventSvc,
+			SettingsService:       settingsService,
+			CheckRemoteReferences: func(context.Context, string) error { return nil },
+		}),
+		EventService: eventSvc,
 	})
 	require.NoError(t, err)
 	return buildSvc
