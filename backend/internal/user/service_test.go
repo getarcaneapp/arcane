@@ -3,6 +3,7 @@ package user_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -40,6 +42,8 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 		&session.UserSession{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},
 	))
@@ -986,4 +990,163 @@ func TestLdapManagedUserGuards(t *testing.T) {
 	setLdapEnabled(true)
 	require.NoError(t, db.Model(&userdomain.User{}).Where("id = ?", ldapUser.ID).Update("disabled", true).Error)
 	require.NoError(t, userSvc.DeleteUser(ctx, ldapUser.ID, nil))
+}
+
+func TestUpdateProfileMergesTableAndSplitPreferencesAndInvalidatesCache(t *testing.T) {
+	ctx := t.Context()
+	db := setupAuthServiceTestDB(t)
+	roleSvc := role.NewRoleService(db)
+	settingsEnv, err := settings.LoadEnv()
+	require.NoError(t, err)
+	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsEnv,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context())))
+	})
+	userSvc := userdomain.NewUserService(userdomain.UserServiceParams{
+		DB:                   db,
+		RoleService:          roleSvc,
+		SettingsService:      settingsSvc,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	t.Cleanup(userSvc.Stop)
+
+	u := createTestUser(t, userSvc, "prefs-user-1", "alice")
+
+	// Prime the cache before updating.
+	cached, err := userSvc.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.Nil(t, cached.Preferences.TablePreferences)
+
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"containers": {Limit: new(25)},
+			}),
+			SplitPaneSizes: new(map[string]int{
+				"pane-a": 240,
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	// A second browser sends only its changed entry; existing entries must survive.
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"images": {Limit: new(50)},
+			}),
+			SplitPaneSizes: new(map[string]int{
+				"pane-b": 360,
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	reloaded, err := userSvc.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]types.TablePreferences{
+		"containers": {Limit: new(25)},
+		"images":     {Limit: new(50)},
+	}, kit.FromPtr(reloaded.Preferences.TablePreferences))
+	require.Equal(t, map[string]int{
+		"pane-a": 240,
+		"pane-b": 360,
+	}, kit.FromPtr(reloaded.Preferences.SplitPaneSizes))
+}
+
+func TestUpdateProfilePrunesLegacySwarmStackTableKeysAndEnforcesByteCap(t *testing.T) {
+	ctx := t.Context()
+	db := setupAuthServiceTestDB(t)
+	roleSvc := role.NewRoleService(db)
+	settingsEnv, err := settings.LoadEnv()
+	require.NoError(t, err)
+	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsEnv,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context())))
+	})
+	userSvc := userdomain.NewUserService(userdomain.UserServiceParams{
+		DB:                   db,
+		RoleService:          roleSvc,
+		SettingsService:      settingsSvc,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	t.Cleanup(userSvc.Stop)
+
+	u := createTestUser(t, userSvc, "prefs-stuck-user", "bob")
+
+	// Seed a user already at the 200-key cap due to legacy per-stack keys.
+	seeded := make(map[string]types.TablePreferences, 200)
+	seeded["arcane-container-table"] = types.TablePreferences{Limit: new(25)}
+	for i := range 100 {
+		seeded[fmt.Sprintf("arcane-swarm-stack-services-table-stack-%d", i)] = types.TablePreferences{Limit: new(20)}
+	}
+	for i := range 99 {
+		seeded[fmt.Sprintf("arcane-swarm-stack-tasks-table-stack-%d", i)] = types.TablePreferences{Limit: new(20)}
+	}
+	require.NoError(t, db.Model(&userdomain.User{}).Where("id = ?", u.ID).Select("preferences").Updates(&userdomain.User{
+		Preferences: types.UserPreferences{
+			TablePreferences: new(seeded),
+		},
+	}).Error)
+
+	// Saving the fixed swarm-stack keys succeeds and prunes stale dynamic keys from DB and patch.
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"arcane-swarm-stack-services-table":     {Limit: new(50)},
+				"arcane-swarm-stack-tasks-table":        {Limit: new(30)},
+				"arcane-swarm-stack-services-table-old": {Limit: new(10)},
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	reloaded, err := userSvc.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]types.TablePreferences{
+		"arcane-container-table":            {Limit: new(25)},
+		"arcane-swarm-stack-services-table": {Limit: new(50)},
+		"arcane-swarm-stack-tasks-table":    {Limit: new(30)},
+	}, kit.FromPtr(reloaded.Preferences.TablePreferences))
+
+	// First large payload fits under the serialized preferences byte cap.
+	chunk := strings.Repeat("a", 150<<10)
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"arcane-container-table": {Search: chunk},
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	// Second payload pushes the merged preferences over the byte cap and is rejected.
+	_, err = userSvc.UpdateProfile(ctx, u.ID, userdomain.ProfileUpdate{
+		Preferences: &types.UserPreferences{
+			TablePreferences: new(map[string]types.TablePreferences{
+				"arcane-image-table": {Filters: map[string]any{"query": chunk}},
+			}),
+		},
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+	fieldErr, ok := errors.AsType[*types.FieldError](err)
+	require.True(t, ok)
+	require.Equal(t, "preferences", fieldErr.Field)
+
+	afterReject, err := userSvc.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.NotContains(t, kit.FromPtr(afterReject.Preferences.TablePreferences), "arcane-image-table")
+	require.Equal(t, chunk, kit.FromPtr(afterReject.Preferences.TablePreferences)["arcane-container-table"].Search)
 }

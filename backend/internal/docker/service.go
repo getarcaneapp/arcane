@@ -9,12 +9,14 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
+	"github.com/containerd/errdefs"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyNetwork "github.com/moby/moby/api/types/network"
@@ -78,12 +80,23 @@ type (
 		fetchedAt time.Time
 		usage     mobyClient.DiskUsageResult
 	}
+
+	// Timeout selects the timeouts setting that bounds a Call.
+	Timeout int
 )
 
 const (
 	dockerClientNegotiationTimeout = 5 * time.Second
 	dockerEventStreamHealthyAfter  = 30 * time.Second
 	dockerDiskUsageMaxAge          = 10 * time.Second
+
+	TimeoutDockerAPI Timeout = iota
+	TimeoutContainer
+	TimeoutImage
+	TimeoutVolume
+	TimeoutNetwork
+	TimeoutProject
+	TimeoutSwarm
 )
 
 func NewDockerClientService(ctx context.Context, db *database.DB, settingsService *settings.SettingsService, opts ClientServiceOptions) *DockerClientService {
@@ -228,7 +241,7 @@ func (s *DockerClientService) Engine(ctx context.Context) (compat.EngineCompatib
 	}
 	s.mu.Unlock()
 
-	return s.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (compat.EngineCompatibilityInfo, error) {
+	return s.Call(ctx, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (compat.EngineCompatibilityInfo, error) {
 		version, err := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
 		if err != nil {
 			return compat.EngineCompatibilityInfo{}, fmt.Errorf("failed to get Docker server version: %w", err)
@@ -350,7 +363,7 @@ func (s *DockerClientService) ListCoalesced[T any](ctx context.Context, group *s
 	var zero T
 
 	ch := group.DoChan(key, func() (any, error) {
-		return s.Call(context.WithoutCancel(ctx), op)
+		return s.Call(context.WithoutCancel(ctx), TimeoutDockerAPI, op)
 	})
 
 	select {
@@ -368,16 +381,37 @@ func (s *DockerClientService) ListCoalesced[T any](ctx context.Context, group *s
 	}
 }
 
-func (s *DockerClientService) Call[T any](ctx context.Context, op func(context.Context, *mobyClient.Client) (T, error)) (T, error) {
+func (s *DockerClientService) Call[T any](ctx context.Context, timeout Timeout, op func(context.Context, *mobyClient.Client) (T, error)) (T, error) {
 	dockerClient, err := s.GetClient(ctx)
 	if err != nil {
 		var zero T
 		return zero, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
-	timeout := timeouts.GetDuration(s.settingsService.GetSettingsConfig().DockerAPITimeout.AsInt(), timeouts.DefaultDockerAPI)
-	apiCtx, cancel := context.WithTimeout(ctx, timeout)
+	apiCtx, cancel := context.WithTimeout(ctx, s.CallTimeout(timeout))
 	defer cancel()
 	return op(apiCtx, dockerClient)
+}
+
+// CallTimeout resolves the configured duration Call applies for timeout.
+func (s *DockerClientService) CallTimeout(timeout Timeout) time.Duration {
+	cfg := s.settingsService.GetSettingsConfig()
+	setting := cfg.DockerAPITimeout
+	switch timeout {
+	case TimeoutContainer:
+		setting = cfg.ContainerOperationTimeout
+	case TimeoutImage:
+		setting = cfg.ImageOperationTimeout
+	case TimeoutVolume:
+		setting = cfg.VolumeOperationTimeout
+	case TimeoutNetwork:
+		setting = cfg.NetworkOperationTimeout
+	case TimeoutProject:
+		setting = cfg.ProjectOperationTimeout
+	case TimeoutSwarm:
+		setting = cfg.SwarmOperationTimeout
+	case TimeoutDockerAPI:
+	}
+	return timeouts.GetDuration(setting.AsInt(), timeouts.DefaultDockerAPI)
 }
 
 func (s *DockerClientService) ListContainers(ctx context.Context, live bool) ([]mobyContainer.Summary, error) {
@@ -482,96 +516,113 @@ func FetchDiskUsage(ctx context.Context, dockerClient *mobyClient.Client, option
 			defer concurrency.RecoverToError(&workerErr, "docker stopped container size worker")
 
 			var err error
-			containers, err = dockerClient.ContainerList(groupCtx, mobyClient.ContainerListOptions{
-				All:  true,
-				Size: true,
-				Filters: make(mobyClient.Filters).Add(
-					"status",
-					string(mobyContainer.StateCreated),
-					string(mobyContainer.StateRemoving),
-					string(mobyContainer.StateExited),
-					string(mobyContainer.StateDead),
-				),
-			})
+			containers, err = listStoppedContainersWithSize(groupCtx, dockerClient)
 			return err
 		})
 	}
 	if err := g.Wait(); err != nil {
 		return mobyClient.DiskUsageResult{}, err
 	}
+	images, err := normalizeDiskUsageImages(ctx, dockerClient, usage.Images)
+	if err != nil {
+		return mobyClient.DiskUsageResult{}, err
+	}
 
 	return mobyClient.DiskUsageResult{
 		Containers: kit.Ternary(options.Containers, mobyClient.ContainersDiskUsage{Items: containers.Items}, usage.Containers),
-		Images:     usage.Images,
+		Images:     images,
 		BuildCache: usage.BuildCache,
 		Volumes:    usage.Volumes,
 	}, nil
 }
 
-func (s *DockerClientService) GetSnapshot(ctx context.Context, envID string) (*types.DashboardDockerSnapshot, error) {
-	g, groupCtx := errgroup.WithContext(ctx)
-
-	var containers []mobyContainer.Summary
-	var images []mobyImage.Summary
-	var networks []mobyNetwork.Summary
-	var volumes *mobyClient.VolumeListResult
-
-	g.Go(func() (workerErr error) {
-		defer concurrency.RecoverToError(&workerErr, "docker snapshot worker")
-
-		var err error
-		containers, err = s.ListContainers(groupCtx, false)
-		return err
-	})
-	g.Go(func() (workerErr error) {
-		defer concurrency.RecoverToError(&workerErr, "docker snapshot worker")
-
-		var err error
-		images, err = s.ListImages(groupCtx)
-		return err
-	})
-	g.Go(func() (workerErr error) {
-		defer concurrency.RecoverToError(&workerErr, "docker snapshot worker")
-
-		var err error
-		networks, err = s.Call(groupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
-			networkList, listErr := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
-			if listErr != nil {
-				return nil, fmt.Errorf("failed to list Docker networks: %w", listErr)
-			}
-			return networkList.Items, nil
-		})
-		if err != nil {
-			slog.WarnContext(groupCtx, "failed to list Docker networks for snapshot", "error", err)
+// normalizeDiskUsageImages rewrites Podman's disk usage rows, which repeat an image per name with a bare ID
+// and a repository-less tag ("<none>" when untagged), into one Docker-shaped row per image.
+func normalizeDiskUsageImages(ctx context.Context, dockerClient *mobyClient.Client, usage mobyClient.ImagesDiskUsage) (mobyClient.ImagesDiskUsage, error) {
+	if !slices.ContainsFunc(usage.Items, func(item mobyImage.Summary) bool { return !strings.Contains(item.ID, ":") }) {
+		return usage, nil
+	}
+	listed, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{All: true})
+	if err != nil {
+		return mobyClient.ImagesDiskUsage{}, fmt.Errorf("failed to list images for disk usage: %w", err)
+	}
+	summaries := make(map[string]mobyImage.Summary, len(listed.Items))
+	for _, item := range listed.Items {
+		summaries[item.ID] = item
+	}
+	items := make([]mobyImage.Summary, 0, len(usage.Items))
+	seen := make(map[string]bool, len(usage.Items))
+	for _, item := range usage.Items {
+		id := item.ID
+		if !strings.Contains(id, ":") {
+			id = "sha256:" + id
 		}
-		return nil
-	})
-	g.Go(func() (workerErr error) {
-		defer concurrency.RecoverToError(&workerErr, "docker snapshot worker")
-
-		var err error
-		volumes, err = s.Call(groupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) (*mobyClient.VolumeListResult, error) {
-			volResp, listErr := dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
-			if listErr != nil {
-				return nil, fmt.Errorf("failed to list Docker volumes: %w", listErr)
-			}
-			return &volResp, nil
-		})
-		if err != nil {
-			slog.WarnContext(groupCtx, "failed to list Docker volumes for snapshot", "error", err)
+		summary, found := summaries[id]
+		// An image missing from the list has unknown names, so it is left out rather than treated as untagged.
+		if seen[id] || !found {
+			continue
 		}
-		return nil
+		seen[id] = true
+		//exhaustruct:enforce
+		items = append(items, mobyImage.Summary{
+			Containers:  item.Containers,
+			Created:     item.Created,
+			ID:          id,
+			Labels:      summary.Labels,
+			ParentID:    summary.ParentID,
+			Descriptor:  summary.Descriptor,
+			Manifests:   summary.Manifests,
+			RepoDigests: summary.RepoDigests,
+			RepoTags:    summary.RepoTags,
+			SharedSize:  item.SharedSize,
+			Size:        item.Size,
+		})
+	}
+	//exhaustruct:enforce
+	return mobyClient.ImagesDiskUsage{
+		ActiveCount: usage.ActiveCount,
+		TotalCount:  usage.TotalCount,
+		Reclaimable: usage.Reclaimable,
+		TotalSize:   usage.TotalSize,
+		Items:       items,
+	}, nil
+}
+
+func listStoppedContainersWithSize(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	containers, err := dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{
+		All:  true,
+		Size: true,
+		Filters: make(mobyClient.Filters).Add(
+			"status",
+			string(mobyContainer.StateCreated),
+			string(mobyContainer.StateRemoving),
+			string(mobyContainer.StateExited),
+			string(mobyContainer.StateDead),
+		),
 	})
-	if err := g.Wait(); err != nil {
-		return nil, err
+	if err == nil || ctx.Err() != nil || !isUnsupportedDeadStateError(err) {
+		return containers, err
 	}
 
-	return &types.DashboardDockerSnapshot{
-		Containers: containers,
-		Images:     images,
-		Networks:   networks,
-		Volumes:    volumes,
-	}, nil
+	// Podman's Docker-compatible API rejects the Docker-only "dead" container state filter.
+	return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{
+		All:  true,
+		Size: true,
+		Filters: make(mobyClient.Filters).Add(
+			"status",
+			string(mobyContainer.StateCreated),
+			string(mobyContainer.StateRemoving),
+			string(mobyContainer.StateExited),
+		),
+	})
+}
+
+func isUnsupportedDeadStateError(err error) bool {
+	if !errdefs.IsInternal(err) && !errdefs.IsInvalidArgument(err) {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unknown container state") && strings.Contains(msg, string(mobyContainer.StateDead))
 }
 
 func (s *DockerClientService) GetAllContainers(ctx context.Context) ([]mobyContainer.Summary, int, int, int, error) {
@@ -662,7 +713,7 @@ func (s *DockerClientService) GetAllNetworks(ctx context.Context) ([]mobyNetwork
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "network list worker")
 		var err error
-		networks, err = s.Call(groupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
+		networks, err = s.Call(groupCtx, TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
 			networkList, listErr := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
 			if listErr != nil {
 				return nil, fmt.Errorf("failed to list Docker networks: %w", listErr)

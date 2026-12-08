@@ -325,6 +325,7 @@ func (s *FederatedCredentialService) Delete(ctx context.Context, id string) erro
 	if err != nil {
 		return err
 	}
+	s.userService.InvalidateUser(credential.IdentityUserID)
 	s.roleService.InvalidateUser(credential.IdentityUserID)
 	s.tokens.InvalidateUser(credential.IdentityUserID)
 	return nil

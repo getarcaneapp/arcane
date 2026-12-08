@@ -2,7 +2,6 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-	import { PersistedState } from 'runed';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -52,11 +51,9 @@
 	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';
 	import {
 		addDashboardWidget,
-		DASHBOARD_ENVIRONMENTS_VIEW_KEY,
 		DASHBOARD_WIDGET_TYPES,
 		type DashboardWidget,
 		defaultDashboardLayout,
-		type EnvironmentsBoardViewPref,
 		type EnvironmentsLayoutOptions,
 		MAX_DASHBOARD_WIDGETS,
 		resolveDashboardLayout,
@@ -67,7 +64,7 @@
 	import { readableEnvironments, readEachEnvironment, type EnvironmentFailure } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
+	import { saveUserPreferences, userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import { canLoadLiveStats, DashboardLiveStats } from '../live-stats.svelte';
 	import {
@@ -165,7 +162,7 @@
 
 	const isMobile = new IsMobile();
 	const hasTwoCardColumns = new MediaQuery('(width >= 80rem)');
-	const boardViewPref = new PersistedState<EnvironmentsBoardViewPref>(DASHBOARD_ENVIRONMENTS_VIEW_KEY, 'table');
+	const boardViewPref = userPreferenceState('dashboardEnvironmentsView', 'table');
 	const boardView = $derived(resolveEnvironmentsBoardView(boardViewPref.current, environmentCards.length, isMobile.current));
 	const environmentsLayout = $derived<EnvironmentsLayoutOptions>({
 		view: boardView,

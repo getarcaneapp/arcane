@@ -136,6 +136,7 @@ export interface ProjectUrl {
 export interface Project {
 	id: string;
 	name: string;
+	composeName?: string;
 	dirName?: string;
 	relativePath?: string;
 	projectsRoot?: string;
@@ -202,6 +203,7 @@ export interface ProjectsDirectoryStatus {
 	enabled: boolean;
 	exists: boolean;
 	error?: string;
+	notMounted?: boolean;
 }
 
 export type ProjectTransferMode = 'copy' | 'move';

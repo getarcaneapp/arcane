@@ -210,6 +210,7 @@ export const queryKeys = {
 		listPrefix: (scope: string) => ['containers', scope] as const,
 		list: (environmentId: string, options: SearchPaginationSortRequest) =>
 			['containers', environmentId, stableSerialize(options)] as const,
+		inventory: (environmentId: string) => ['containers', environmentId, 'inventory'] as const,
 		create: (environmentId: string) => ['containers', environmentId, 'create'] as const,
 		statusCounts: (environmentId: string) => ['containers', environmentId, 'status-counts'] as const,
 		environment: (environmentId: string) => ['container', environmentId] as const,
@@ -224,6 +225,7 @@ export const queryKeys = {
 			['images', environmentId, stableSerialize(options)] as const,
 		usageCounts: (environmentId: string) => ['images', environmentId, 'usage-counts'] as const,
 		uploadLimit: (environmentId: string) => ['images', environmentId, 'upload-limit'] as const,
+		updaterOverview: (environmentId: string, days: number) => ['images', environmentId, 'updater-overview', days] as const,
 		environment: (environmentId: string) => ['image', environmentId] as const,
 		history: (environmentId: string, imageId: string) => ['image', environmentId, imageId, 'history'] as const,
 		detail: (environmentId: string, imageId: string) => ['image', environmentId, imageId] as const,

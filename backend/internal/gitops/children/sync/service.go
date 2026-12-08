@@ -203,7 +203,7 @@ func (s *Service) MarkPendingRedeploy(ctx context.Context, sync *projectpkg.GitO
 	if sync.TargetType == "swarm_stack" || sync.PendingRedeploy {
 		return nil
 	}
-	if !sync.RedeployAfterSync && !s.projectRunning(ctx, kit.FromPtr(sync.ProjectID)) {
+	if !s.shouldRedeploy(ctx, sync, kit.FromPtr(sync.ProjectID)) {
 		return nil
 	}
 	if err := s.setPendingRedeploy(ctx, sync.ID, true); err != nil {
@@ -240,7 +240,7 @@ func (s *Service) Deploy(ctx context.Context, sync *projectpkg.GitOpsSync, actor
 		return nil
 	}
 	pendingBefore := sync.PendingRedeploy
-	shouldRedeploy := sync.RedeployAfterSync || s.projectRunning(ctx, project.ID)
+	shouldRedeploy := s.shouldRedeploy(ctx, sync, project.ID)
 	if !pendingBefore && !shouldRedeploy && !sync.PullImageAfterSync {
 		return nil
 	}
@@ -278,7 +278,7 @@ func (s *Service) deliver(
 	syncFiles []projects.SyncFile,
 ) (*types.GitOpsSyncResult, bool, bool, error) {
 	pendingBefore := sync.PendingRedeploy
-	if sync.TargetType != "swarm_stack" && !pendingBefore && (sync.RedeployAfterSync || s.projectRunning(ctx, kit.FromPtr(sync.ProjectID))) {
+	if sync.TargetType != "swarm_stack" && !pendingBefore && s.shouldRedeploy(ctx, sync, kit.FromPtr(sync.ProjectID)) {
 		if markErr := s.setPendingRedeploy(ctx, sync.ID, true); markErr != nil {
 			return result, false, false, s.failSync(ctx, result, sync, actor, "Failed to record pending redeploy", markErr)
 		}
@@ -305,7 +305,8 @@ func (s *Service) deliver(
 		}
 	}
 
-	needsDeploy := project != nil && (changed || source.replay || pendingBefore)
+	filesOnly := sync.EffectiveRedeployPolicy() == types.GitOpsRedeployPolicyNever && !sync.PullImageAfterSync && !pendingBefore
+	needsDeploy := project != nil && !filesOnly && (changed || source.replay || pendingBefore)
 	if needsDeploy && !kit.FromPtr(source.pull).DeferDeploy {
 		if err = s.deployOnce(ctx, sync, project, actor, source); err != nil {
 			// The files reached disk, so the row keeps their revision and list.
@@ -352,6 +353,23 @@ func (s *Service) syncTarget(
 	var syncedFiles []string
 	changed := false
 	var err error
+	// A single-file sync saves only the compose, override and .env: other files they reference never reach the target.
+	// A swarm stack first deploys from the clone, where files .env.global references exist, then redeploys without them.
+	globalEnvDir := ""
+	if !sync.SyncDirectory && sync.TargetType == "swarm_stack" {
+		if globalEnvDir, err = s.projectService.GetProjectsDirectory(ctx); err != nil {
+			return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to get projects directory", err)
+		}
+	}
+	if !sync.SyncDirectory && projects.ComposeEnvRequiresDirectorySync(ctx, projects.DirectorySyncCheck{
+		GlobalEnvDirectory: globalEnvDir,
+		ComposePath:        sync.ComposePath,
+		OverrideFileName:   source.overrideFileName,
+		EnvContent:         source.envContent,
+	}) {
+		return nil, nil, false, s.failSync(ctx, result, sync, actor, "COMPOSE_FILE or COMPOSE_ENV_FILES references additional files",
+			errors.New("the synced .env or global variables reference additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
+	}
 	switch {
 	case sync.TargetType == "swarm_stack":
 		swarmFiles := make([]types.SwarmSyncFile, len(syncFiles))
@@ -360,6 +378,15 @@ func (s *Service) syncTarget(
 			syncedFiles = append(syncedFiles, file.RelativePath)
 		}
 		composeDir := path.Dir(path.Join("/", filepath.ToSlash(sync.ComposePath)))
+		// The stack saves its override as compose.override.yaml: also write it under its own name to the stack source
+		// and clone working dir so COMPOSE_FILE resolves identical content on first deploy and later redeploys.
+		if !sync.SyncDirectory && source.overrideFileName != "" && source.overrideFileName != projects.DefaultComposeOverrideFileName {
+			overrideBytes := []byte(kit.FromPtr(source.overrideContent))
+			swarmFiles = append(swarmFiles, types.SwarmSyncFile{RelativePath: source.overrideFileName, Content: overrideBytes})
+			if writeErr := (acfs.Root{Path: source.repoPath}).Write(stageCtx, path.Join(composeDir, source.overrideFileName), overrideBytes, acfs.WriteOptions{Mode: kitfs.FilePerm}); writeErr != nil {
+				return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to write compose override file", writeErr)
+			}
+		}
 		if !sync.SyncDirectory && sync.EnvContent != nil {
 			if writeErr := (acfs.Root{Path: source.repoPath}).Write(stageCtx, path.Join(composeDir, ".env"), []byte(kit.FromPtr(source.envContent)), acfs.WriteOptions{Mode: kitfs.FilePerm}); writeErr != nil {
 				return nil, nil, false, s.failSync(ctx, result, sync, actor, "Failed to write sync environment variables", writeErr)
@@ -554,12 +581,6 @@ func (s *Service) resolveSyncOverride(ctx context.Context, sync *projectpkg.GitO
 
 func (s *Service) syncComposeFile(ctx context.Context, sync *projectpkg.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult, source *preparedSyncSource) (*projectpkg.Project, bool, error) {
 	slog.InfoContext(ctx, "Using single file sync mode", "syncId", sync.ID, "composePath", sync.ComposePath)
-	// Files referenced through COMPOSE_FILE or COMPOSE_ENV_FILES never reach a single-file project.
-	if projects.ComposeEnvRequiresDirectorySync(sync.ComposePath, source.overrideFileName, source.envContent) {
-		return nil, false, s.failSync(ctx, result, sync, actor, "COMPOSE_FILE or COMPOSE_ENV_FILES references additional files",
-			errors.New("the synced .env references additional files via COMPOSE_FILE or COMPOSE_ENV_FILES; enable \"Sync entire directory\" for this sync"))
-	}
-
 	if projectID := kit.FromPtr(sync.ProjectID); projectID != "" {
 		project, found, err := s.projectService.FindProjectByID(ctx, projectID)
 		if err != nil {
@@ -608,10 +629,31 @@ func (s *Service) syncComposeFile(ctx context.Context, sync *projectpkg.GitOpsSy
 	return project, true, nil
 }
 
+func (s *Service) shouldRedeploy(ctx context.Context, sync *projectpkg.GitOpsSync, projectID string) bool {
+	switch sync.EffectiveRedeployPolicy() {
+	case types.GitOpsRedeployPolicyNever:
+		return false
+	case types.GitOpsRedeployPolicyAlways:
+		return true
+	default:
+		return s.projectRunning(ctx, projectID)
+	}
+}
+
 func (s *Service) redeployIfRunningAfterSync(ctx context.Context, sync *projectpkg.GitOpsSync, project *projectpkg.Project, actor types.Actor) error {
+	policy := sync.EffectiveRedeployPolicy()
+	if policy == types.GitOpsRedeployPolicyNever {
+		if sync.PendingRedeploy {
+			s.ClearPendingRedeploy(ctx, sync)
+		}
+		if sync.PullImageAfterSync {
+			return s.pullImagesAfterSync(ctx, project, actor)
+		}
+		return nil
+	}
 	running := s.projectRunning(ctx, project.ID)
 	switch {
-	case running || sync.RedeployAfterSync || sync.PendingRedeploy:
+	case running || policy == types.GitOpsRedeployPolicyAlways || sync.PendingRedeploy:
 		slog.InfoContext(ctx, "Redeploying project after Git sync", "projectName", project.Name, "projectId", project.ID, "wasRunning", running, "pending", sync.PendingRedeploy)
 		redeployErr := s.projectService.RedeployProject(ctx, project.ID, actor, &types.ProjectDeployOptions{Build: true})
 		if redeployErr == nil || errors.Is(redeployErr, common.ErrSelfRedeployBlocked) {
@@ -626,11 +668,16 @@ func (s *Service) redeployIfRunningAfterSync(ctx context.Context, sync *projectp
 			return common.Classify(common.ErrRedeployAfterSyncFailed, fmt.Errorf("redeploy failed: %w", redeployErr))
 		}
 	case sync.PullImageAfterSync:
-		slog.InfoContext(ctx, "Pulling project images after Git sync (project not running)", "projectName", project.Name, "projectId", project.ID)
-		if pullErr := s.projectService.PullProjectImages(ctx, project.ID, io.Discard, actor, nil); pullErr != nil {
-			slog.ErrorContext(ctx, "failed to pull project images after Git sync", "error", pullErr, "projectId", project.ID)
-			return common.Classify(common.ErrRedeployAfterSyncFailed, fmt.Errorf("post-sync image pull failed: %w", pullErr))
-		}
+		return s.pullImagesAfterSync(ctx, project, actor)
+	}
+	return nil
+}
+
+func (s *Service) pullImagesAfterSync(ctx context.Context, project *projectpkg.Project, actor types.Actor) error {
+	slog.InfoContext(ctx, "Pulling project images after Git sync (no redeploy)", "projectName", project.Name, "projectId", project.ID)
+	if pullErr := s.projectService.PullProjectImages(ctx, project.ID, io.Discard, actor, nil); pullErr != nil {
+		slog.ErrorContext(ctx, "failed to pull project images after Git sync", "error", pullErr, "projectId", project.ID)
+		return common.Classify(common.ErrRedeployAfterSyncFailed, fmt.Errorf("post-sync image pull failed: %w", pullErr))
 	}
 	return nil
 }
@@ -697,7 +744,14 @@ func (s *Service) syncProjectDirectory(
 	}
 	stageLogical, err := acfs.Root{Path: projectsDir}.MkdirTemp(ctx, "/", ".gitops-sync-stage-*")
 	if err != nil {
-		return nil, nil, false, false, fmt.Errorf("failed to create staging directory: %w", err)
+		// acfs reports the path relative to the projects directory, so a bare error reads like a write to the filesystem root.
+		if errors.Is(err, os.ErrPermission) {
+			return nil, nil, false, false, fmt.Errorf(
+				"failed to create staging directory: projects directory %s is not writable by the runtime user (uid %d, gid %d); fix its ownership or set PUID/PGID to a user that can write to it: %w",
+				projectsDir, os.Geteuid(), os.Getegid(), err,
+			)
+		}
+		return nil, nil, false, false, fmt.Errorf("failed to create staging directory in projects directory %s: %w", projectsDir, err)
 	}
 	stage := &stagedDirectorySync{
 		stagePath:       filepath.Join(projectsDir, filepath.FromSlash(strings.TrimPrefix(stageLogical, "/"))),

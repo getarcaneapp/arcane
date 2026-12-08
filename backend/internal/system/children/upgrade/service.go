@@ -315,7 +315,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
-	runningUpgraders, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	runningUpgraders, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return cli.ContainerList(ctx, mobyClient.ContainerListOptions{
 			Filters: make(mobyClient.Filters).Add("label", selfcontainer.LabelArcaneUpgrader+"=true").Add("status", "running"),
 		})
@@ -335,13 +335,13 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 			}
 			return *self, nil
 		}
-		inspect, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		inspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, cli, containerID, mobyClient.ContainerInspectOptions{})
 		})
 		if inspectErr == nil {
 			return inspect.Container, nil
 		}
-		containers, listErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+		containers, listErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 			return cli.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 		})
 		if listErr != nil {
@@ -351,7 +351,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 		if idx < 0 {
 			return mobyContainer.InspectResponse{}, fmt.Errorf("inspect container: %w", common.Classify(common.ErrNotFound, errors.New("could not find Arcane container")))
 		}
-		if inspect, inspectErr = s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		if inspect, inspectErr = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, cli, containers.Items[idx].ID, mobyClient.ContainerInspectOptions{})
 		}); inspectErr != nil {
 			return mobyContainer.InspectResponse{}, fmt.Errorf("inspect container: %w", inspectErr)
@@ -501,13 +501,13 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 
 	// Inherit the security context (SELinux label, privileged) that lets Arcane reach the socket on hardened hosts.
 	securityOpt := selfcontainer.HelperSecurityOpt(ctx, prepared.current.HostConfig, func(ctx context.Context) (mobyClient.SystemInfoResult, error) {
-		return s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 			return cli.Info(ctx, mobyClient.InfoOptions{})
 		})
 	})
 
 	upgraderName := fmt.Sprintf("%s-upgrader-%d", prepared.containerName, time.Now().Unix())
-	resp, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return cli.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config: &mobyContainer.Config{
 				Image: prepared.pullImage,
@@ -535,10 +535,10 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 		return "", fmt.Errorf("create upgrader container: %w", err)
 	}
 
-	if _, containerStartErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, containerStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return cli.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
-		_, _ = s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, _ = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return cli.ContainerRemove(ctx, resp.ID, mobyClient.ContainerRemoveOptions{Force: true})
 		})
 		return "", fmt.Errorf("start upgrader container: %w", containerStartErr)
@@ -955,6 +955,22 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 				info.NewestVersion, triggerBody = newest, body // keep: versiontypes.Info is decoded by ProxyJSONRequest and has ~20 fields
 			}
 		}
+		if info.AlreadyOnNewest() {
+			*result = UpgradeJobResult{ //exhaustruct:enforce
+				EnvironmentID:   result.EnvironmentID,
+				EnvironmentName: result.EnvironmentName,
+				Status:          UpgradeResultStatusUpToDate,
+				FromVersion:     info.CurrentVersion,
+				FromDigest:      info.CurrentDigest,
+				ToVersion:       info.CurrentVersion,
+				Stage:           result.Stage,
+				StageStartedAt:  result.StageStartedAt,
+				Percent:         100,
+				Logs:            result.Logs,
+				Error:           result.Error,
+			}
+			return nil, nil
+		}
 		// The saved starting stage keeps a replay from sending the trigger again, so the trigger waits on it.
 		*result = UpgradeJobResult{ //exhaustruct:enforce
 			EnvironmentID:   result.EnvironmentID,
@@ -981,24 +997,6 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 		}
 		if triggerErr != nil {
 			settle(UpgradeResultStatusFailed, triggerErr.Error())
-			return nil, nil
-		}
-
-		// An agent already on the target finds nothing to swap in; confirming would only burn the poll window.
-		if info.AlreadyOnNewest() {
-			*result = UpgradeJobResult{ //exhaustruct:enforce
-				EnvironmentID:   result.EnvironmentID,
-				EnvironmentName: result.EnvironmentName,
-				Status:          UpgradeResultStatusUpToDate,
-				FromVersion:     result.FromVersion,
-				FromDigest:      result.FromDigest,
-				ToVersion:       info.CurrentVersion,
-				Stage:           result.Stage,
-				StageStartedAt:  result.StageStartedAt,
-				Percent:         100,
-				Logs:            result.Logs,
-				Error:           result.Error,
-			}
 			return nil, nil
 		}
 	}
@@ -1110,6 +1108,11 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 		s.finalizeUpgradeJob(ctx, job, "", "")
 	}
 	if allowed && manager >= 0 {
+		if info := s.versionService.GetAppVersionInfo(ctx); info.AlreadyOnNewest() {
+			slog.InfoContext(ctx, "Upgrade job: manager is already up to date; skipping self-upgrade", "jobId", job.ID, "version", info.CurrentVersion)
+			s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
+			return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Upgrade job finished; " + string(job.Status)}, nil
+		}
 		// Every agent task has finished, so an agent row still in progress belongs to a task that failed first.
 		results := make(UpgradeJobResults, 0, len(job.Results))
 		for _, row := range job.Results {

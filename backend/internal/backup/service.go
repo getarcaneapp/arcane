@@ -1588,10 +1588,10 @@ func (r *VolumeRepository) StorageMount(ctx context.Context, dockerClient *mobyC
 	} else if mirrored := storageMountFromMounts(ctx, inspect.Mounts, target, readOnly); mirrored != nil {
 		return *mirrored, nil
 	}
-	if _, inspectErr := r.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	if _, inspectErr := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, r.deps.BackupVolumeName, mobyClient.VolumeInspectOptions{})
 	}); inspectErr != nil {
-		if _, createErr := r.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
+		if _, createErr := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
 			return dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{
 				Name:   r.deps.BackupVolumeName,
 				Labels: map[string]string{selfcontainer.InternalResourceLabel: "true"},
@@ -1604,7 +1604,7 @@ func (r *VolumeRepository) StorageMount(ctx context.Context, dockerClient *mobyC
 }
 
 func (r *VolumeRepository) StorageVolume(ctx context.Context) string {
-	inspect, err := r.deps.Docker.Call(ctx, selfcontainer.InspectCurrentArcaneContainer)
+	inspect, err := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, selfcontainer.InspectCurrentArcaneContainer)
 	if err == nil {
 		if mirrored := docker.MountForDestination(inspect.Mounts, "/backups", "/backups"); mirrored != nil {
 			if mirrored.Type != mobyMount.TypeVolume {
@@ -1946,7 +1946,7 @@ func (r *VolumeRepository) DescribeRemote(ctx context.Context) func(destinationI
 }
 
 func (c *Containers) StopContainers(ctx context.Context, scope ContainerScope, user types.Actor) ([]mobyContainer.Summary, error) {
-	containers, err := c.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	containers, err := c.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{})
 	})
 	if err != nil {

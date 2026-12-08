@@ -26,6 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/ldap"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
@@ -53,6 +54,8 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 		&environment.Environment{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&apikey.ApiKey{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},

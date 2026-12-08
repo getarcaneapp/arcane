@@ -152,7 +152,7 @@ func (s *Service) ReleaseNotes(ctx context.Context, req Request) (*types.ImageRe
 		return kit.FromPtr(cfg).Config.Labels
 	}()
 
-	inspected, inspectErr := s.docker.Call(ctx, func(ctx context.Context, c *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	inspected, inspectErr := s.docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, c *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return c.ImageInspect(ctx, imageRef)
 	})
 	if inspectErr != nil {
@@ -222,7 +222,7 @@ func ReleaseLinkFromLabels(labels map[string]string) string {
 }
 
 func (s *Service) ReleaseLink(ctx context.Context, imageRef string) string {
-	inspected, err := s.docker.Call(ctx, func(ctx context.Context, c *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	inspected, err := s.docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, c *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return c.ImageInspect(ctx, strings.TrimSpace(imageRef))
 	})
 	if err != nil {

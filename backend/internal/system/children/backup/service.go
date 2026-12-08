@@ -1172,7 +1172,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 	if !selfcontainer.RunningInContainer() {
 		return errors.New("arcane system restore requires Arcane to run in Docker")
 	}
-	current, err := s.dockerService.Call(ctx, selfcontainer.InspectCurrentArcaneContainer)
+	current, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, selfcontainer.InspectCurrentArcaneContainer)
 	if err != nil {
 		return fmt.Errorf("inspect Arcane container: %w", err)
 	}
@@ -1289,7 +1289,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 		})
 	}
 	helperHostConfig := s.recoveryHelperHostConfig(ctx, current, networkMode, mounts)
-	created, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	created, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return cli.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config: &mobyContainer.Config{
 				Image:  current.Config.Image,
@@ -1306,10 +1306,10 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 	if err != nil {
 		return fmt.Errorf("create recovery helper container: %w", err)
 	}
-	if _, containerStartErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, containerStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return cli.ContainerStart(ctx, created.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
-		_, _ = s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, _ = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return cli.ContainerRemove(ctx, created.ID, mobyClient.ContainerRemoveOptions{Force: true})
 		})
 		return fmt.Errorf("start recovery helper container: %w", containerStartErr)
@@ -1326,7 +1326,7 @@ func (s *Service) recoveryHelperHostConfig(
 ) *mobyContainer.HostConfig {
 	hostConfig := kit.FromPtr(current).HostConfig
 	securityOpt := selfcontainer.HelperSecurityOpt(ctx, hostConfig, func(ctx context.Context) (mobyClient.SystemInfoResult, error) {
-		return s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 			return cli.Info(ctx, mobyClient.InfoOptions{})
 		})
 	})

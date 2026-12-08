@@ -32,22 +32,10 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 
 	void queryClient.prefetchQuery(projectWorkspaceFolderQuery(envId, params.projectId, ''));
 
-	const editorState = {
-		name: project.name || '',
-		composeContent: project.composeContent || '',
-		envContent: project.envContent || '',
-		overrideContent: project.overrideContent || '',
-		originalName: project.name || '',
-		originalComposeContent: project.composeContent || '',
-		originalEnvContent: project.envContent || '',
-		originalOverrideContent: project.overrideContent || ''
-	};
-
 	return {
 		envId,
 		projectId: params.projectId,
 		project,
-		editorState,
 		globalVariables,
 		globalVariablesError,
 		error: null as string | null

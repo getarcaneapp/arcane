@@ -248,7 +248,7 @@ func (s *Service) resolveImageAttestationReference(ctx context.Context, imageNam
 		return reference{}, common.Classify(common.ErrBadRequest, errors.New("image name is required"))
 	}
 
-	if inspect, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	if inspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageName)
 	}); inspectErr == nil {
 		imageRef := func() string {
@@ -317,7 +317,7 @@ func (s *Service) readDaemonAttestations(
 		options = append(options, mobyClient.ImageAttestationsWithPredicateTypes(query.PredicateType))
 	}
 
-	summary, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageAttestationsResult, error) {
+	summary, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageAttestationsResult, error) {
 		return dockerClient.ImageAttestations(ctx, imageName, options...)
 	})
 	if err != nil {
@@ -332,7 +332,7 @@ func (s *Service) readDaemonAttestations(
 		}
 	}
 
-	result, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageAttestationsResult, error) {
+	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageAttestationsResult, error) {
 		return dockerClient.ImageAttestations(ctx, imageName, append(options, mobyClient.ImageAttestationsWithStatement())...)
 	})
 	if err != nil {

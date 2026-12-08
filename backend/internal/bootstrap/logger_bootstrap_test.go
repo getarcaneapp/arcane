@@ -3,11 +3,21 @@ package bootstrap
 import (
 	"bytes"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+type blockingTestWriter struct {
+	block   chan struct{}
+	entered chan struct{}
+	buf     bytes.Buffer
+	once    sync.Once
+	mu      sync.Mutex
+}
 
 func TestRequestLogHandler(t *testing.T) {
 	t.Run("condenses slog-echo records", func(t *testing.T) {
@@ -61,4 +71,63 @@ func TestRequestLogHandler(t *testing.T) {
 
 		assert.Contains(t, buf.String(), "msg=\"plain record\" component=scheduler")
 	})
+}
+
+func (w *blockingTestWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() {
+		close(w.entered)
+		<-w.block
+	})
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
+}
+
+func TestNonBlockingWriterDoesNotStallOnBlockedPipe(t *testing.T) {
+	dst := &blockingTestWriter{
+		block:   make(chan struct{}),
+		entered: make(chan struct{}),
+	}
+	t.Cleanup(func() {
+		select {
+		case <-dst.block:
+		default:
+			close(dst.block)
+		}
+	})
+
+	w := newNonBlockingWriter(dst, 2)
+	logger := slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	// First write enters the blocked destination.
+	logger.InfoContext(t.Context(), "first")
+	<-dst.entered
+
+	// Subsequent writes beyond buffer capacity must return immediately rather than deadlocking shutdown.
+	done := make(chan struct{})
+	go func() {
+		for range 10 {
+			logger.InfoContext(t.Context(), "during stall")
+		}
+		w.Flush(20 * time.Millisecond)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		require.FailNow(t, "logging or flush stalled on blocked destination")
+	}
+
+	// Once unblocked, drain the buffered writes and verify subsequent writes flush cleanly.
+	close(dst.block)
+	w.Flush(time.Second)
+	logger.InfoContext(t.Context(), "after unblock")
+	w.Flush(time.Second)
+
+	dst.mu.Lock()
+	output := dst.buf.String()
+	dst.mu.Unlock()
+	assert.Contains(t, output, "msg=first")
+	assert.Contains(t, output, "msg=\"after unblock\"")
 }

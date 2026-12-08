@@ -3,7 +3,6 @@
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
-	import { PersistedState } from 'runed';
 	import { onDestroy, onMount } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -55,10 +54,17 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
-	import { COMPOSE_PROJECT_LABEL, getContainerIpAddresses, getThemedIconUrl, parseImageRef } from '#lib/utils/docker.js';
+	import {
+		COMPOSE_PROJECT_LABEL,
+		SWARM_TASK_LABEL,
+		getContainerIpAddresses,
+		getThemedIconUrl,
+		parseImageRef
+	} from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, listScopes, rowKey } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
+	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import { ContainerHostnames } from '../container-hostnames.svelte';
 	import { createContainerActions } from '../container-table.actions';
@@ -233,7 +239,7 @@
 	let hideExposedPorts = $derived.by(() => {
 		return (customSettings['hideExposedPorts'] as boolean) ?? false;
 	});
-	const collapsedGroupsState = new PersistedState<Record<string, boolean>>('container-groups-collapsed', {});
+	const collapsedGroupsState = userPreferenceState('containerGroupsCollapsed', {});
 	let collapsedGroups = $derived(collapsedGroupsState.current);
 	let columnVisibility = $state<Record<string, boolean>>({});
 	let viewMode = $state<TableViewMode>('list');
@@ -270,7 +276,7 @@
 			showSwarmTaskHostnames &&
 			resourcesCurrent &&
 			!loading &&
-			item.labels?.['com.docker.swarm.task.id'] &&
+			item.labels?.[SWARM_TASK_LABEL] &&
 			hasPermission('containers:read', item.environmentId)
 		) {
 			return hostnames.watch(item);

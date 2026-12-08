@@ -268,6 +268,7 @@ func (s *ProjectService) EnsureGitOpsProjectLinked(ctx context.Context, gitOpsSy
 		SyncDirectory:          gitOpsSync.SyncDirectory,
 		PullImageAfterSync:     gitOpsSync.PullImageAfterSync,
 		RedeployAfterSync:      gitOpsSync.RedeployAfterSync,
+		RedeployPolicy:         gitOpsSync.RedeployPolicy,
 		Mode:                   gitOpsSync.Mode,
 		BackupDirectory:        gitOpsSync.BackupDirectory,
 		BackupPaths:            gitOpsSync.BackupPaths,
@@ -620,9 +621,17 @@ func (s *ProjectService) ListProjectsDirectories(ctx context.Context) ([]types.P
 	if err != nil {
 		return nil, err
 	}
+	// A missing primary directory is created on first use, so an unmounted one silently lists nothing and loses its files on recreate.
+	var mounts []projects.HostMount
+	mountsKnown := false
+	if selfcontainer.RunningInContainer() {
+		found, mountsErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, projects.GetCurrentContainerMounts)
+		mounts, mountsKnown = found, mountsErr == nil
+	}
 	statuses := make([]types.ProjectsDirectoryStatus, 0, len(roots))
 	for _, root := range roots {
 		_, listErr := acfs.Host{}.List(ctx, root.ContainerPath)
+		resolved, evalErr := filepath.EvalSymlinks(root.ContainerPath)
 		statuses = append(statuses, types.ProjectsDirectoryStatus{
 			Path:          root.Path,
 			ContainerPath: root.ContainerPath,
@@ -630,6 +639,7 @@ func (s *ProjectService) ListProjectsDirectories(ctx context.Context) ([]types.P
 			Primary:       root.Primary,
 			Enabled:       root.Enabled,
 			Exists:        listErr == nil,
+			NotMounted:    mountsKnown && listErr == nil && projects.ResolveHostPath(mounts, kit.Ternary(evalErr == nil, resolved, root.ContainerPath)).IsAbsent(),
 		})
 	}
 	return statuses, nil
@@ -690,8 +700,8 @@ func (s *ProjectService) startProject(ctx context.Context, projectID string, ser
 	if err != nil {
 		return err
 	}
-	// Callers restart uncancelled while holding the project's locks, so the load gives up with the Docker API.
-	loadCtx, cancel := context.WithTimeout(ctx, timeouts.DefaultDockerAPI)
+	// Callers restart uncancelled while holding the project's locks, so the load is bounded by the project timeout.
+	loadCtx, cancel := context.WithTimeout(ctx, s.dockerService.CallTimeout(dockerInternal.TimeoutProject))
 	model, err := s.loadComposeProjectForProject(loadCtx, proj, nil)
 	cancel()
 	if err != nil {
@@ -1315,27 +1325,46 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 			return fmt.Errorf("failed to load compose project with dependents: %w", err)
 		}
 	}
+	for name, svc := range compProj.Services {
+		prepared, imageName, generated := projects.PrepareDeployServiceConfig(projectID, compProj.Name, name, svc)
+		if !generated {
+			continue
+		}
+		built, existsErr := s.imageService.ImageExistsLocally(ctx, imageName)
+		if existsErr != nil {
+			return existsErr
+		}
+		if built {
+			compProj.Services[name] = prepared
+		}
+	}
 
 	defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
 
 	if updateProjectStatusErr := s.updateProjectStatus(ctx, projectID, ProjectStatusDeploying); updateProjectStatusErr != nil {
 		return updateProjectStatusErr
 	}
+	restoreStatus := func(ctx context.Context) {
+		if statusErr := s.updateProjectStatus(ctx, projectID, previousStatus); statusErr != nil {
+			slog.ErrorContext(ctx, "failed to restore project status before service update", "projectId", projectID, "error", statusErr)
+		}
+	}
 
+	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
+	// Build services are skipped by the image pull, so Git-built ones are rebuilt here.
+	if rebuildErr := s.deployment.RebuildSourceServices(ctx, compProj, options.Services, progressWriter, &options.User); rebuildErr != nil {
+		restoreStatus(context.WithoutCancel(ctx))
+		return rebuildErr
+	}
 	authConfigs, authErr := s.containerRegistryService.GetAllRegistryAuthConfigs(ctx)
 	if authErr != nil {
 		slog.WarnContext(ctx, "failed to load registry auth for compose pulls", "error", authErr)
 	}
-	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
 	if updateServicesErr := s.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
 		Project: compProj, DockerHost: dockerHost, Services: options.Services, Dependents: dependents, StoppedDependents: stoppedDependents,
 		Images: s.deployment.ImageOperations(&options.User, nil, options.PinnedImages), Progress: progressWriter,
 		AuthConfigs: authConfigs, WaitTimeout: timeouts.GetDuration(s.settingsService.GetSettingsConfig().DeployWaitTimeout.AsInt(), timeouts.DefaultDeployWait),
-		RestoreBeforeMutation: func(ctx context.Context) {
-			if statusErr := s.updateProjectStatus(ctx, projectID, previousStatus); statusErr != nil {
-				slog.ErrorContext(ctx, "failed to restore project status before service update", "projectId", projectID, "error", statusErr)
-			}
-		},
+		RestoreBeforeMutation: restoreStatus,
 		Recover: func(ctx context.Context) {
 			s.restoreRuntimeProjectStatus(ctx, projectID)
 		},
@@ -2125,20 +2154,20 @@ func (s *ProjectService) RedeployProject(ctx context.Context, projectID string, 
 		return common.ErrSelfRedeployBlocked
 	}
 
-	explicitPullPolicy := ""
+	requestPullPolicy := ""
 	if options != nil {
-		explicitPullPolicy = projects.NormalizeDeployPullPolicy(options.PullPolicy)
+		requestPullPolicy = options.PullPolicy
 	}
-	defaultPullPolicy := projects.NormalizeDeployPullPolicy(s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy"))
-	if explicitPullPolicy == "" && defaultPullPolicy != composeTypes.PullPolicyNever && defaultPullPolicy != composeTypes.PullPolicyAlways {
-		progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
-		writer := kit.Ternary(progressWriter == nil, io.Discard, progressWriter)
-		if pullProjectImagesErr := s.pullProjectImages(ctx, proj, writer, user, nil, projects.DefaultRedeployPullImageRefs); pullProjectImagesErr != nil {
-			slog.WarnContext(ctx, "failed to pull project images", "error", pullProjectImagesErr)
-			logWriter := docker.NewLogLineWriter(progressWriter)
-			_, _ = io.WriteString(logWriter, "WARNING: failed to pull project images; deploying with local images:\n"+pullProjectImagesErr.Error()+"\n")
-			_ = logWriter.Close()
-		}
+	defaultPullPolicy := s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy")
+	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
+	writer := kit.Ternary(progressWriter == nil, io.Discard, progressWriter)
+	if pullProjectImagesErr := s.pullProjectImages(ctx, proj, writer, user, nil, func(compProj *composeTypes.Project) []string {
+		return projects.RedeployPullImageRefs(compProj, requestPullPolicy, defaultPullPolicy)
+	}); pullProjectImagesErr != nil {
+		slog.WarnContext(ctx, "failed to pull project images", "error", pullProjectImagesErr)
+		logWriter := docker.NewLogLineWriter(progressWriter)
+		_, _ = io.WriteString(logWriter, "WARNING: failed to pull project images; deploying with local images:\n"+pullProjectImagesErr.Error()+"\n")
+		_ = logWriter.Close()
 	}
 
 	return s.deployProject(ctx, projectID, user, options)
@@ -3048,6 +3077,205 @@ func (s *ProjectService) CountProjectsWithPendingUpdates(ctx context.Context, al
 	// Untracked compose projects count too, so the dashboard badge matches the projects table.
 	known := listing.KnownComposeProjectNames(projectRecords(allProjects))
 	return count + s.listing.CountDiscoveredUpdates(ctx, visibleContainers, known, IconCatalogForContext(ctx))
+}
+
+// ComposeMetadataByName resolves compose project names the way GetProjectByComposeName does, loading only matched rows.
+// Names without a tracked project are omitted.
+func (s *ProjectService) ComposeMetadataByName(ctx context.Context, names []string) map[string]projects.ArcaneComposeMetadata {
+	result := make(map[string]projects.ArcaneComposeMetadata, len(names))
+	if len(names) == 0 {
+		return result
+	}
+	matched := s.resolveProjectsByComposeNames(ctx, names)
+	if len(matched) == 0 {
+		return result
+	}
+	matchedProjects := make([]Project, 0, len(matched))
+	seenIDs := make(map[string]struct{}, len(matched))
+	for _, proj := range matched {
+		if _, seen := seenIDs[proj.ID]; !seen {
+			seenIDs[proj.ID] = struct{}{}
+			matchedProjects = append(matchedProjects, proj)
+		}
+	}
+	env := s.newProjectMetadataEnv(ctx, matchedProjects)
+	for name, proj := range matched {
+		result[name] = s.ProjectMetadata(ctx, proj, env)
+	}
+	return result
+}
+
+func (s *ProjectService) resolveProjectsByComposeNames(ctx context.Context, names []string) map[string]Project {
+	matched := make(map[string]Project, len(names))
+	uniqueNames, candidates := composeNameLookupInputs(names)
+	if len(uniqueNames) == 0 {
+		return matched
+	}
+
+	var direct []Project
+	if err := s.db.WithContext(ctx).
+		Select("id", "name", "path", "gitops_managed_by").
+		Where("name IN ?", kit.Unique(candidates)).
+		Order("id").
+		Find(&direct).Error; err != nil {
+		slog.WarnContext(ctx, "failed to load projects for compose metadata", "error", err)
+		return matched
+	}
+
+	byName := make(map[string]Project, len(direct))
+	byID := make(map[string]Project, len(direct))
+	seenNormalized := make(map[string]struct{}, len(direct))
+	for _, proj := range direct {
+		byID[proj.ID] = proj
+		if _, ok := byName[proj.Name]; !ok {
+			byName[proj.Name] = proj
+		}
+		if normalized := projects.NormalizeProjectName(proj.Name); normalized != "" {
+			if _, ok := seenNormalized[normalized]; !ok {
+				seenNormalized[normalized] = struct{}{}
+				s.composeNames.put(normalized, proj.ID)
+			}
+		}
+	}
+
+	var unresolved []string
+	for _, name := range uniqueNames {
+		if proj, ok := byName[name]; ok {
+			matched[name] = proj
+			continue
+		}
+		normalized := projects.NormalizeProjectName(name)
+		if normalized == "" {
+			continue
+		}
+		if proj, ok := byName[normalized]; ok {
+			matched[name] = proj
+			continue
+		}
+		unresolved = append(unresolved, name)
+	}
+	if len(unresolved) == 0 {
+		return matched
+	}
+
+	stillUnresolved, ok := s.resolveCachedComposeNames(ctx, unresolved, byID, matched)
+	if !ok || len(stillUnresolved) == 0 {
+		return matched
+	}
+
+	s.resolveScannedComposeNames(ctx, stillUnresolved, byID, matched)
+	return matched
+}
+
+func composeNameLookupInputs(names []string) ([]string, []string) {
+	uniqueNames := make([]string, 0, len(names))
+	candidates := make([]string, 0, len(names)*2)
+	seen := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		uniqueNames = append(uniqueNames, name)
+		candidates = append(candidates, name)
+		if normalized := projects.NormalizeProjectName(name); normalized != "" && normalized != name {
+			candidates = append(candidates, normalized)
+		}
+	}
+	return uniqueNames, candidates
+}
+
+func (s *ProjectService) loadProjectsForMetadataByIDs(ctx context.Context, ids []string, byID map[string]Project) bool {
+	missing := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if _, loaded := byID[id]; !loaded {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return true
+	}
+	var loaded []Project
+	if err := s.db.WithContext(ctx).
+		Select("id", "name", "path", "gitops_managed_by").
+		Where("id IN ?", kit.Unique(missing)).
+		Find(&loaded).Error; err != nil {
+		slog.WarnContext(ctx, "failed to load projects by id for compose metadata", "error", err)
+		return false
+	}
+	for _, proj := range loaded {
+		byID[proj.ID] = proj
+	}
+	return true
+}
+
+func (s *ProjectService) resolveCachedComposeNames(ctx context.Context, unresolved []string, byID, matched map[string]Project) ([]string, bool) {
+	cachedByNormalized := make(map[string]string, len(unresolved))
+	cachedIDs := make([]string, 0, len(unresolved))
+	for _, name := range unresolved {
+		normalized := projects.NormalizeProjectName(name)
+		if projectID, ok := s.composeNames.projectID(normalized).Get(); ok {
+			cachedByNormalized[normalized] = projectID
+			cachedIDs = append(cachedIDs, projectID)
+		}
+	}
+	if !s.loadProjectsForMetadataByIDs(ctx, cachedIDs, byID) {
+		return nil, false
+	}
+
+	var stillUnresolved []string
+	for _, name := range unresolved {
+		normalized := projects.NormalizeProjectName(name)
+		projectID, ok := cachedByNormalized[normalized]
+		if !ok {
+			stillUnresolved = append(stillUnresolved, name)
+			continue
+		}
+		proj, found := byID[projectID]
+		if !found || projects.NormalizeProjectName(proj.Name) != normalized {
+			s.composeNames.invalidate(normalized)
+			stillUnresolved = append(stillUnresolved, name)
+			continue
+		}
+		matched[name] = proj
+	}
+	return stillUnresolved, true
+}
+
+func (s *ProjectService) resolveScannedComposeNames(ctx context.Context, unresolved []string, byID, matched map[string]Project) {
+	var projectModels []Project
+	if err := s.db.WithContext(ctx).Select("id", "name").Order("id").Find(&projectModels).Error; err != nil {
+		slog.WarnContext(ctx, "failed to list projects for compose metadata", "error", err)
+		return
+	}
+	byNormalized := make(map[string]string, len(projectModels))
+	for _, pm := range projectModels {
+		if normalizedName := projects.NormalizeProjectName(pm.Name); normalizedName != "" && byNormalized[normalizedName] == "" {
+			byNormalized[normalizedName] = pm.ID
+		}
+	}
+	s.composeNames.replace(byNormalized)
+
+	matchedIDs := make([]string, 0, len(unresolved))
+	for _, name := range unresolved {
+		if projectID := byNormalized[projects.NormalizeProjectName(name)]; projectID != "" {
+			matchedIDs = append(matchedIDs, projectID)
+		}
+	}
+	if !s.loadProjectsForMetadataByIDs(ctx, matchedIDs, byID) {
+		return
+	}
+	for _, name := range unresolved {
+		normalized := projects.NormalizeProjectName(name)
+		if projectID := byNormalized[normalized]; projectID != "" {
+			if proj, ok := byID[projectID]; ok && projects.NormalizeProjectName(proj.Name) == normalized {
+				matched[name] = proj
+			}
+		}
+	}
 }
 
 // ProjectMetadata is cached until a merged compose or env file changes; a nil env resolves inputs here.

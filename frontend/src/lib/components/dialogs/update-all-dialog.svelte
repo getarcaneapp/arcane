@@ -17,10 +17,12 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
 	import { MANAGER_ENVIRONMENT_ID, isActiveUpgradeJob, upgradeJobStore } from '#lib/stores/upgrade-job.store.svelte.js';
+	import { versionStore } from '#lib/stores/version.store.svelte.js';
 	import type { UpgradeJob, UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 	import { formatRelativeTime, nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -115,7 +117,8 @@
 		};
 	};
 
-	async function handleConfirm(environmentIds: string[] = environmentStore.shown.map((env) => env.id)) {
+	async function handleConfirm(environmentIds: string[] = planEnvironments.map(({ env }) => env.id)) {
+		if (!debugDemo && environmentIds.length === 0) return;
 		const attempt = ++startAttempt;
 		starting = true;
 
@@ -160,8 +163,92 @@
 		return at ? formatRelativeTime(at) : '';
 	});
 
+	const exactReleaseTagPattern = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+.*)?$/;
+
+	function parseSemver(raw: string): { major: number; minor: number; patch: number; prerelease: string[] } | null {
+		const match = exactReleaseTagPattern.exec(raw.trim());
+		if (!match) return null;
+		return {
+			major: Number(match[1]),
+			minor: Number(match[2]),
+			patch: Number(match[3]),
+			prerelease: match[4] ? match[4].split('.') : []
+		};
+	}
+
+	function compareSemver(a: string, b: string): number | null {
+		const parsedA = parseSemver(a);
+		const parsedB = parseSemver(b);
+		if (!parsedA || !parsedB) return null;
+
+		if (parsedA.major !== parsedB.major) return parsedA.major - parsedB.major;
+		if (parsedA.minor !== parsedB.minor) return parsedA.minor - parsedB.minor;
+		if (parsedA.patch !== parsedB.patch) return parsedA.patch - parsedB.patch;
+
+		const preA = parsedA.prerelease;
+		const preB = parsedB.prerelease;
+		if (preA.length === 0 && preB.length === 0) return 0;
+		if (preA.length === 0) return 1;
+		if (preB.length === 0) return -1;
+
+		const len = Math.max(preA.length, preB.length);
+		for (let i = 0; i < len; i++) {
+			const idA = preA[i];
+			const idB = preB[i];
+			if (idA === undefined) return -1;
+			if (idB === undefined) return 1;
+			if (idA === idB) continue;
+
+			const numA = /^\d+$/.test(idA);
+			const numB = /^\d+$/.test(idB);
+			if (numA && numB) return Number(idA) - Number(idB);
+			if (numA) return -1;
+			if (numB) return 1;
+			return idA < idB ? -1 : 1;
+		}
+		return 0;
+	}
+
+	function resolvePlannedUpdate(version: VersionInfo | undefined): { targetVersion: string } | null {
+		if (!version) return null;
+
+		const currentTag = version.currentTag?.trim() ?? '';
+		const currentVersion = version.currentVersion?.trim() ?? '';
+		const agentNewestVersion = version.newestVersion?.trim() ?? '';
+		const managerNewestVersion = (versionInformation ?? versionStore.current)?.newestVersion?.trim() ?? '';
+		// Mirror types/version.go AlreadyOnNewest: mutable channel tags (e.g. :next, :latest)
+		// and digest-pinned refs track digests, while exact release tags move to the manager's newest version.
+		const tracksReleaseTag = !version.digestPinned && exactReleaseTagPattern.test(currentTag || currentVersion);
+
+		const releaseCandidate = tracksReleaseTag ? managerNewestVersion || agentNewestVersion : agentNewestVersion;
+		const currentRelease = parseSemver(currentVersion) ? currentVersion : currentTag;
+		const releaseCmp = releaseCandidate ? compareSemver(releaseCandidate, currentRelease) : null;
+		const hasReleaseUpdate = tracksReleaseTag && releaseCmp !== null && releaseCmp > 0;
+
+		const currentDigest = version.currentDigest?.trim() ?? '';
+		const newestDigest = version.newestDigest?.trim() ?? '';
+		const hasDigestUpdate = currentDigest !== '' && newestDigest !== '' && currentDigest !== newestDigest;
+
+		if (!version.updateAvailable && !hasReleaseUpdate && !hasDigestUpdate) {
+			return null;
+		}
+
+		let targetVersion = '';
+		if (hasReleaseUpdate) {
+			targetVersion = releaseCandidate;
+		} else if (agentNewestVersion && agentNewestVersion.replace(/^v/, '') !== currentVersion.replace(/^v/, '')) {
+			targetVersion = agentNewestVersion;
+		}
+
+		return { targetVersion };
+	}
+
 	const planOpen = $derived(foldToggles['plan'] ?? false);
-	const onlineEnvironments = $derived(environmentStore.available.filter((env) => isEnvironmentOnline(env)));
+	const onlineEnvironments = $derived(
+		environmentStore.available.filter(
+			(env) => env.enabled && isEnvironmentOnline(env) && (!canConfirm || hasPermission('system:upgrade', env.id))
+		)
+	);
 	const versionQueries = createQueries(() => ({
 		queries: onlineEnvironments.map((env) => ({
 			...upgradeVersionInfoQuery(env.id),
@@ -170,13 +257,20 @@
 			retry: false
 		})),
 		combine: (results) => ({
-			versions: results.map((result) => result.data)
+			versions: results.map((result) => result.data),
+			isPending: results.some((result) => result.isPending),
+			isFetching: results.some((result) => result.isFetching),
+			failedIndices: results.flatMap((result, index) => (result.isError && !result.data ? [index] : [])),
+			refetchFailed: () =>
+				Promise.all(results.filter((result) => result.isError && !result.data).map((result) => result.refetch()))
 		})
 	}));
+	const checkingPlan = $derived(versionQueries.isPending);
 	const planUpdates = $derived(
 		onlineEnvironments.flatMap((env, index) => {
 			const version = versionQueries.versions[index];
-			return version?.updateAvailable ? [{ env, version }] : [];
+			const planned = resolvePlannedUpdate(version);
+			return version && planned ? [{ env, version, targetVersion: planned.targetVersion }] : [];
 		})
 	);
 	const managerUpdatesManually = $derived(isLocalDockerDisabled(environmentStore.getLocalEnvironment()));
@@ -184,6 +278,11 @@
 		...planUpdates.filter(({ env }) => env.id !== MANAGER_ENVIRONMENT_ID),
 		...planUpdates.filter(({ env }) => env.id === MANAGER_ENVIRONMENT_ID && !managerUpdatesManually)
 	]);
+	const failedPlanEnvironments = $derived(
+		versionQueries.failedIndices
+			.map((index) => onlineEnvironments[index])
+			.filter((env): env is NonNullable<typeof env> => !!env && (env.id !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
+	);
 
 	const results = $derived(job?.results ?? []);
 	const managerResult = $derived(results.find((r) => r.environmentId === MANAGER_ENVIRONMENT_ID));
@@ -399,7 +498,7 @@
 									</tr>
 								</thead>
 								<tbody>
-									{#each planEnvironments as { env, version } (env.id)}
+									{#each planEnvironments as { env, version, targetVersion } (env.id)}
 										<tr class="border-t border-border/50">
 											<td class="py-2.5">
 												<span class="flex items-center gap-1.5">
@@ -411,9 +510,9 @@
 											</td>
 											<td class="py-2.5 text-right text-xs text-muted-foreground tabular-nums">
 												{version.displayVersion || version.currentVersion || version.currentTag}
-												{#if version.newestVersion}
-													→ {version.newestVersion}
-												{:else if version.newestDigest}
+												{#if targetVersion}
+													→ {targetVersion}
+												{:else if version.newestDigest && version.newestDigest !== version.currentDigest}
 													· {(version.currentDigest ?? '').slice(0, 19)} → {version.newestDigest.slice(0, 19)}
 												{/if}
 											</td>
@@ -423,6 +522,34 @@
 							</table>
 						</div>
 					{/if}
+				</div>
+			{:else if checkingPlan}
+				<div class="flex items-center gap-2 border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
+					<Spinner class="size-4" />
+					<span>{m.environments_update_all_loading_status()}</span>
+				</div>
+			{:else if failedPlanEnvironments.length === 0 && !debugDemo}
+				<div class="border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
+					{m.image_update_up_to_date_desc()}
+				</div>
+			{/if}
+
+			{#if failedPlanEnvironments.length > 0 && !debugDemo}
+				<div class="flex items-center justify-between gap-3 border-t border-border/60 px-6 py-3 text-sm text-destructive">
+					<div class="flex min-w-0 items-center gap-2">
+						<AlertIcon class="size-4 shrink-0" />
+						<span class="truncate">
+							{m.images_update_check_failed()}: {failedPlanEnvironments.map((env) => env.name).join(', ')}
+						</span>
+					</div>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={versionQueries.isFetching}
+						onclick={() => void versionQueries.refetchFailed()}
+					>
+						{m.common_retry()}
+					</Button>
 				</div>
 			{/if}
 
@@ -572,7 +699,9 @@
 				</p>
 				<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
 				{#if canConfirm}
-					<Button onclick={() => handleConfirm()}>{m.update_all()}</Button>
+					<Button disabled={!debugDemo && (checkingPlan || planEnvironments.length === 0)} onclick={() => handleConfirm()}>
+						{m.update_all()}
+					</Button>
 				{/if}
 			{:else}
 				{#if phase === 'finished' && canConfirm && !debugDemo && failedIds.length > 0}

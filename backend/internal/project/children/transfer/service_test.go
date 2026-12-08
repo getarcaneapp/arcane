@@ -29,6 +29,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -436,6 +437,9 @@ func TestProjectTransfer(t *testing.T) {
 		BackupStore: func(context.Context) string {
 			return "arcane-backups"
 		},
+		Timeout: func() time.Duration {
+			return timeouts.DefaultProjectTransfer
+		},
 		Activities: activities,
 		Backups: backup.NewEngine(admission, nil, func(_ context.Context, requester types.BackupRequester) error {
 			mu.Lock()
@@ -827,6 +831,16 @@ func TestProjectTransfer(t *testing.T) {
 			recorded := slices.Clone(webhooks)
 			mu.Unlock()
 			tc.verify(t, source, target, recorded)
+			// Wait for Start's background release and any canceled-step rollback to free the
+			// admission lease before the next subtest reuses the same project ID.
+			require.Eventually(t, func() bool {
+				lease, admitted, acquireErr := service.deps.Backups.TryAcquireRun(t.Context(), admissionScope, opts.SourceEnvironmentID+":"+opts.ProjectID)
+				if acquireErr != nil || !admitted {
+					return false
+				}
+				lease.Release(t.Context())
+				return true
+			}, 5*time.Second, 10*time.Millisecond)
 		})
 	}
 }

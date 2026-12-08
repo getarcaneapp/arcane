@@ -1,9 +1,12 @@
 package services
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,6 +20,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -73,7 +77,7 @@ func (s *Service) ListServicesPaginated(ctx context.Context, params pagination.Q
 		return nil, pagination.Response{}, err
 	}
 
-	servicesResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
+	servicesResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
 		return dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{Status: true})
 	})
 	if err != nil {
@@ -102,7 +106,7 @@ func (s *Service) GetService(ctx context.Context, serviceID string) (*types.Swar
 		return nil, err
 	}
 
-	serviceResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
+	serviceResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
 		return dockerClient.ServiceInspect(ctx, serviceID, mobyClient.ServiceInspectOptions{})
 	})
 	if err != nil {
@@ -119,7 +123,7 @@ func (s *Service) GetService(ctx context.Context, serviceID string) (*types.Swar
 }
 
 func (s *Service) resolveServiceNodeNames(ctx context.Context, serviceID string) []string {
-	nodesResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
+	nodesResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
 		return dockerClient.NodeList(ctx, mobyClient.NodeListOptions{})
 	})
 	if err != nil {
@@ -131,7 +135,7 @@ func (s *Service) resolveServiceNodeNames(ctx context.Context, serviceID string)
 		nodeNameByID[node.ID] = node.Description.Hostname
 	}
 
-	tasksResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
+	tasksResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
 		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{})
 	})
 	if err != nil {
@@ -163,7 +167,7 @@ func (s *Service) enrichServiceNetworkDetails(
 	details := make(map[string]types.SwarmServiceNetworkDetail, len(networkConfigs))
 	for _, networkConfig := range networkConfigs {
 		networkID := networkConfig.Target
-		netInspectResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
+		netInspectResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
 			return dockerClient.NetworkInspect(ctx, networkID, mobyClient.NetworkInspectOptions{})
 		})
 		if err != nil {
@@ -191,7 +195,7 @@ func (s *Service) enrichServiceNetworkDetails(
 		}
 
 		if detail.ConfigFrom != "" {
-			configInspectResult, networkInspectErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
+			configInspectResult, networkInspectErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
 				return dockerClient.NetworkInspect(ctx, detail.ConfigFrom, mobyClient.NetworkInspectOptions{})
 			})
 			if networkInspectErr == nil {
@@ -236,7 +240,7 @@ func (s *Service) enrichServiceMounts(
 			if serviceMount.Type != "volume" || serviceMount.Source == "" {
 				return mobyClient.VolumeInspectResult{}
 			}
-			result, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+			result, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 				return dockerClient.VolumeInspect(ctx, serviceMount.Source, mobyClient.VolumeInspectOptions{})
 			})
 			if err != nil {
@@ -263,17 +267,16 @@ func (s *Service) CreateService(ctx context.Context, req types.SwarmServiceCreat
 		return nil, err
 	}
 
-	var spec mobySwarm.ServiceSpec
-	// Docker encodes durations as integer nanoseconds.
-	if unmarshalErr := json.Unmarshal(req.Spec, &spec, jsonx.DurationNano); unmarshalErr != nil {
-		return nil, fmt.Errorf("failed to parse service spec: %w", unmarshalErr)
+	spec, err := decodeServiceSpec(req.Spec)
+	if err != nil {
+		return nil, err
 	}
 
 	optionsPayload := kit.FromPtr(req.Options)
 
 	sanitizeServiceSpec(&spec)
 
-	resp, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceCreateResult, error) {
+	resp, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceCreateResult, error) {
 		return dockerClient.ServiceCreate(ctx, mobyClient.ServiceCreateOptions{
 			Spec:                spec,
 			EncodedRegistryAuth: optionsPayload.EncodedRegistryAuth,
@@ -295,9 +298,14 @@ func (s *Service) UpdateService(ctx context.Context, serviceID string, req types
 		return nil, err
 	}
 
+	spec, err := decodeServiceSpec(req.Spec)
+	if err != nil {
+		return nil, err
+	}
+
 	versionIndex := req.Version
 	if versionIndex == 0 {
-		serviceResult, serviceInspectErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
+		serviceResult, serviceInspectErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
 			return dockerClient.ServiceInspect(ctx, serviceID, mobyClient.ServiceInspectOptions{})
 		})
 		if serviceInspectErr != nil {
@@ -308,12 +316,12 @@ func (s *Service) UpdateService(ctx context.Context, serviceID string, req types
 
 	optionsPayload := kit.FromPtr(req.Options)
 
-	sanitizeServiceSpec(&req.Spec)
+	sanitizeServiceSpec(&spec)
 
-	resp, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
+	resp, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
 		return dockerClient.ServiceUpdate(ctx, serviceID, mobyClient.ServiceUpdateOptions{
 			Version:             mobySwarm.Version{Index: versionIndex},
-			Spec:                req.Spec,
+			Spec:                spec,
 			EncodedRegistryAuth: optionsPayload.EncodedRegistryAuth,
 			RegistryAuthFrom:    optionsPayload.RegistryAuthFrom,
 			Rollback:            optionsPayload.Rollback,
@@ -334,7 +342,7 @@ func (s *Service) RemoveService(ctx context.Context, serviceID string) error {
 		return err
 	}
 
-	if _, serviceRemoveErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceRemoveResult, error) {
+	if _, serviceRemoveErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceRemoveResult, error) {
 		return dockerClient.ServiceRemove(ctx, serviceID, mobyClient.ServiceRemoveOptions{})
 	}); serviceRemoveErr != nil {
 		return fmt.Errorf("failed to remove swarm service: %w", serviceRemoveErr)
@@ -387,14 +395,14 @@ func (s *Service) RollbackService(ctx context.Context, serviceID string) (*types
 		return nil, err
 	}
 
-	serviceResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
+	serviceResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
 		return dockerClient.ServiceInspect(ctx, serviceID, mobyClient.ServiceInspectOptions{})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to inspect swarm service: %w", err)
 	}
 
-	updateResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
+	updateResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
 		return dockerClient.ServiceUpdate(ctx, serviceID, mobyClient.ServiceUpdateOptions{
 			Version:  serviceResult.Service.Version,
 			Spec:     serviceResult.Service.Spec,
@@ -413,7 +421,7 @@ func (s *Service) ScaleService(ctx context.Context, serviceID string, replicas u
 		return nil, err
 	}
 
-	serviceResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
+	serviceResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
 		return dockerClient.ServiceInspect(ctx, serviceID, mobyClient.ServiceInspectOptions{})
 	})
 	if err != nil {
@@ -430,7 +438,7 @@ func (s *Service) ScaleService(ctx context.Context, serviceID string, replicas u
 		return nil, fmt.Errorf("scale can only be used with replicated or replicated-job mode: %w", errdefs.ErrInvalidArgument)
 	}
 
-	updateResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
+	updateResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
 		return dockerClient.ServiceUpdate(ctx, serviceID, mobyClient.ServiceUpdateOptions{
 			Version: service.Version,
 			Spec:    service.Spec,
@@ -444,7 +452,7 @@ func (s *Service) ScaleService(ctx context.Context, serviceID string, replicas u
 }
 
 func (s *Service) summarizeServices(ctx context.Context, services []mobySwarm.Service) ([]types.SwarmServiceSummary, error) {
-	nodesResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
+	nodesResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NodeListResult, error) {
 		return dockerClient.NodeList(ctx, mobyClient.NodeListOptions{})
 	})
 	if err != nil {
@@ -456,7 +464,7 @@ func (s *Service) summarizeServices(ctx context.Context, services []mobySwarm.Se
 		nodeNameByID[node.ID] = node.Description.Hostname
 	}
 
-	networksResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkListResult, error) {
+	networksResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkListResult, error) {
 		return dockerClient.NetworkList(ctx, mobyClient.NetworkListOptions{})
 	})
 	if err != nil {
@@ -473,7 +481,7 @@ func (s *Service) summarizeServices(ctx context.Context, services []mobySwarm.Se
 		serviceIDs[service.ID] = struct{}{}
 	}
 
-	tasksResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
+	tasksResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
 		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{})
 	})
 	if err != nil {
@@ -502,6 +510,21 @@ func (s *Service) summarizeServices(ctx context.Context, services []mobySwarm.Se
 	}
 
 	return summaries, nil
+}
+
+func decodeServiceSpec(raw jsontext.Value) (mobySwarm.ServiceSpec, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return mobySwarm.ServiceSpec{}, common.Classify(common.ErrBadRequest, errors.New("service spec is required"))
+	}
+
+	var spec mobySwarm.ServiceSpec
+	// Docker encodes durations as integer nanoseconds.
+	if err := json.Unmarshal(trimmed, &spec, jsonx.DurationNano); err != nil {
+		return mobySwarm.ServiceSpec{}, common.Classify(common.ErrBadRequest, fmt.Errorf("failed to parse service spec: %w", err))
+	}
+
+	return spec, nil
 }
 
 func sanitizeServiceSpec(spec *mobySwarm.ServiceSpec) {

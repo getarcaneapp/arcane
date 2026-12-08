@@ -1,7 +1,6 @@
 <script lang="ts" generics="TData extends Record<string, any> & { id: string }">
 	import { createTable, createTableState, renderComponent, renderSnippet } from '@tanstack/svelte-table';
 	import type { ColumnFiltersState, RowSelectionState, SortingState, ColumnVisibilityState } from '@tanstack/table-core';
-	import { PersistedState } from 'runed';
 	import { onDestroy, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import type { Component } from 'svelte';
@@ -22,6 +21,7 @@
 	import { ENVIRONMENT_FILTER, rowKey, type EnvironmentFailure } from '#lib/utils/environments.js';
 	import { trackOverflow, type ScrollOverflow } from '#lib/utils/overflow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import ArcaneTableCell from './arcane-table-cell.svelte';
 	import TableCheckbox from './arcane-table-checkbox.svelte';
@@ -33,7 +33,6 @@
 	import DataTableToolbar from './arcane-table-toolbar.svelte';
 	import type { ColumnSpec } from './arcane-table.types.svelte';
 	import {
-		type CompactTablePrefs,
 		type FieldSpec,
 		type GroupedData,
 		type GroupSelectionState,
@@ -44,7 +43,6 @@
 		applyHiddenPatch,
 		encodeFilters,
 		encodeSort,
-		encodeMobileVisibility,
 		buildMobileVisibility,
 		type BulkAction
 	} from './arcane-table.types.svelte';
@@ -181,13 +179,13 @@
 	const getEffectiveLimit = () => requestOptions?.pagination?.limit ?? items?.pagination?.itemsPerPage ?? DEFAULT_LIMIT;
 	const prefs = untrack(() =>
 		persistKey
-			? new PersistedState<CompactTablePrefs>(persistKey, { v: [], f: [], g: '', l: getEffectiveLimit() }, { syncTabs: false })
+			? tablePreferencesState(persistKey, { hiddenColumns: [], filters: {}, search: '', limit: getEffectiveLimit() })
 			: null
 	);
 
 	const expandedRows = new SvelteSet<string>();
 
-	const wrapTextPref = new PersistedState<boolean>('arcane-table-wrap-text', false);
+	const wrapTextPref = userPreferenceState('tableWrapText', false);
 	const wrapText = $derived(wrapTextPref.current);
 	function toggleWrapText() {
 		wrapTextPref.current = !wrapTextPref.current;
@@ -203,7 +201,7 @@
 
 	function setViewMode(mode: TableViewMode) {
 		viewMode = mode;
-		if (enablePersist && prefs) prefs.current = { ...prefs.current, d: mode };
+		if (enablePersist && prefs) prefs.current = { ...prefs.current, viewMode: mode };
 	}
 	const selectedIdSet = $derived(new Set(selectedIds ?? []));
 
@@ -328,7 +326,7 @@
 	function setPageSize(limit: number) {
 		if (limit === pageSize) return;
 		const apply = () => {
-			if (enablePersist && prefs) prefs.current = { ...prefs.current, l: limit };
+			if (enablePersist && prefs) prefs.current = { ...prefs.current, limit };
 			updatePagination({ limit, page: 1 });
 		};
 		if (onPageSizeChangeRequest) {
@@ -528,7 +526,7 @@
 			if (enablePersist && prefs) {
 				prefs.current = {
 					...prefs.current,
-					s: encodeSort(sortState)
+					sort: encodeSort(sortState)
 				};
 			}
 			requestOptions = {
@@ -545,7 +543,7 @@
 			if (typeof updater === 'function') next = updater(columnFilters);
 			else next = updater;
 			if (enablePersist && prefs) {
-				prefs.current = { ...prefs.current, f: encodeFilters(next) };
+				prefs.current = { ...prefs.current, filters: encodeFilters(next) };
 			}
 			requestOptions = {
 				...requestOptions,
@@ -562,7 +560,7 @@
 			else nextVisibility = updater;
 			columnVisibility = nextVisibility;
 			if (enablePersist && prefs) {
-				prefs.current = { ...prefs.current, v: encodeHidden(columnVisibility) };
+				prefs.current = { ...prefs.current, hiddenColumns: encodeHidden(columnVisibility) };
 			}
 
 			const activeSort = requestOptions?.sort;
@@ -577,7 +575,7 @@
 					}
 				};
 				if (enablePersist && prefs) {
-					prefs.current = { ...prefs.current, s: encodeSort(hiddenSortFallback) };
+					prefs.current = { ...prefs.current, sort: encodeSort(hiddenSortFallback) };
 				}
 			}
 		},
@@ -591,7 +589,7 @@
 				pagination: { page: 1, limit }
 			};
 			if (enablePersist && prefs) {
-				prefs.current = { ...prefs.current, g: globalFilter() };
+				prefs.current = { ...prefs.current, search: globalFilter() };
 			}
 		}
 	});
@@ -604,7 +602,7 @@
 			[fieldId]: !mobileFieldVisibility[fieldId]
 		};
 		if (enablePersist && prefs) {
-			prefs.current = { ...prefs.current, m: encodeMobileVisibility(mobileFieldVisibility) };
+			prefs.current = { ...prefs.current, mobileVisibility: { ...mobileFieldVisibility } };
 		}
 	}
 
@@ -680,7 +678,7 @@
 
 	export function persistSort(sort: SortState | undefined) {
 		if (!enablePersist || !prefs) return;
-		prefs.current = { ...prefs.current, s: encodeSort(sort) };
+		prefs.current = { ...prefs.current, sort: encodeSort(sort) };
 	}
 
 	export function persistCustomSettings(settings: Record<string, unknown>) {
@@ -690,7 +688,7 @@
 		if (settingsJson === lastPersistedSettings) return;
 		const owner = prefs;
 		persistTimeout = setTimeout(() => {
-			owner.current = { ...owner.current, c: settings };
+			owner.current = { ...owner.current, custom: settings };
 			lastPersistedSettings = settingsJson;
 		}, 100);
 	}
@@ -722,7 +720,7 @@
 			hiddenSortFallback
 		) {
 			snapshot.sort = hiddenSortFallback;
-			if (snapshot.sort !== persistedSort) prefs.current = { ...prefs.current, s: encodeSort(snapshot.sort) };
+			if (snapshot.sort !== persistedSort) prefs.current = { ...prefs.current, sort: encodeSort(snapshot.sort) };
 		}
 		const restoredOptions = restoreTableRequestOptions(requestOptions, snapshot, getEffectiveLimit());
 		if (restoredOptions !== requestOptions) {

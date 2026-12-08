@@ -3,6 +3,12 @@ import type { ImageUpdateInfo } from '#lib/types/image.js';
 import type { ImageUpdateResponse } from '#lib/types/imageupdate.js';
 import { formatDateTimeShort } from '#lib/utils/formatting.js';
 
+export const SOURCE_BUILD_LABEL = 'com.getarcaneapp.arcane.build.id';
+
+export function isUntrackedLocalImage(image: { repoDigests?: string[]; labels?: Record<string, unknown> }): boolean {
+	return (image.repoDigests?.length ?? 0) === 0 && !image.labels?.[SOURCE_BUILD_LABEL];
+}
+
 export function formatImageUpdateValue(
 	updateInfo: ImageUpdateInfo | ImageUpdateResponse | undefined,
 	mode: 'current' | 'latest'

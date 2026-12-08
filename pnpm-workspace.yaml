@@ -34,7 +34,7 @@ overrides:
   uuid: '>=11.1.1'
   fast-uri: '>=3.1.5'
   ws: '>=8.20.1'
-  '@sveltejs/kit': ^3.4.1
+  '@sveltejs/kit': ^3.5.0
   '@sveltejs/adapter-static': ^4.0.1
   dompurify: '>=3.4.11'
   ts-deepmerge: '>=8.0.0'
@@ -47,9 +47,33 @@ allowBuilds:
   sharp: true
 
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
 
 peerDependencyRules:
   allowedVersions:
     'formsnap@2.0.1>sveltekit-superforms': ^3.0.0
+
+minimumReleaseAgeExclude:
+  - '@typescript/typescript-aix-ppc64@7.1.1-rc'
+  - '@typescript/typescript-android-arm64@7.1.1-rc'
+  - '@typescript/typescript-darwin-arm64@7.1.1-rc'
+  - '@typescript/typescript-darwin-x64@7.1.1-rc'
+  - '@typescript/typescript-freebsd-arm64@7.1.1-rc'
+  - '@typescript/typescript-freebsd-x64@7.1.1-rc'
+  - '@typescript/typescript-linux-arm64@7.1.1-rc'
+  - '@typescript/typescript-linux-arm@7.1.1-rc'
+  - '@typescript/typescript-linux-loong64@7.1.1-rc'
+  - '@typescript/typescript-linux-mips64el@7.1.1-rc'
+  - '@typescript/typescript-linux-ppc64@7.1.1-rc'
+  - '@typescript/typescript-linux-riscv64@7.1.1-rc'
+  - '@typescript/typescript-linux-s390x@7.1.1-rc'
+  - '@typescript/typescript-linux-x64@7.1.1-rc'
+  - '@typescript/typescript-netbsd-arm64@7.1.1-rc'
+  - '@typescript/typescript-netbsd-x64@7.1.1-rc'
+  - '@typescript/typescript-openbsd-arm64@7.1.1-rc'
+  - '@typescript/typescript-openbsd-x64@7.1.1-rc'
+  - '@typescript/typescript-sunos-x64@7.1.1-rc'
+  - '@typescript/typescript-win32-arm64@7.1.1-rc'
+  - '@typescript/typescript-win32-x64@7.1.1-rc'
+  - typescript@7.1.1-rc

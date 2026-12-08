@@ -173,7 +173,7 @@ func (s *Service) claimScanLocked() (*scanRun, bool) {
 }
 
 func (s *Service) volumeNames(ctx context.Context) map[string]struct{} {
-	listed, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+	listed, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
 		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
 	})
 	if err != nil {
@@ -359,7 +359,7 @@ func (s *Service) daemonUsage(ctx context.Context) (map[string]types.VolumeSize,
 }
 
 func (s *Service) inspectVolume(ctx context.Context, name string) error {
-	inspected, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	inspected, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
 	})
 	if err == nil && inspected.Volume.Name != name {

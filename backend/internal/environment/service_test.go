@@ -31,6 +31,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment/children/enrollment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
+	"getarcane.dev/arcane/v3/internal/group"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/s3"
@@ -141,6 +142,8 @@ func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 		&apikey.ApiKey{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&role.ApiKeyPermission{},
 		&event.Event{},
 		&testProjectRow{},

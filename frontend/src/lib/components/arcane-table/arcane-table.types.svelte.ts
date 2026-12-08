@@ -51,17 +51,6 @@ export type ColumnSpec<T extends RowData> = {
 	cardLabel?: boolean;
 };
 
-export type CompactTablePrefs = {
-	v?: string[];
-	f?: [string, unknown][];
-	g?: string;
-	s?: SortPreference;
-	l?: number;
-	m?: string[];
-	d?: TableViewMode;
-	c?: Record<string, unknown>;
-};
-
 export function encodeHidden(visibility: ColumnVisibilityState): string[] {
 	const hidden: string[] = [];
 	for (const [id, visible] of Object.entries(visibility)) {
@@ -77,57 +66,43 @@ export function applyHiddenPatch(target: ColumnVisibilityState, hidden?: string[
 	}
 }
 
-export function encodeFilters(filters: ColumnFiltersState): [string, unknown][] {
-	return (filters ?? []).map((f) => [f.id, f.value] as [string, unknown]);
+export function encodeFilters(filters: ColumnFiltersState): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	for (const f of filters ?? []) {
+		out[f.id] = f.value;
+	}
+	return out;
 }
 
-export function decodeFilters(pairs?: [string, unknown][]): ColumnFiltersState {
-	if (!pairs?.length) return [];
-	return pairs.map(([id, value]) => ({ id, value }));
+export function decodeFilters(filters?: Record<string, unknown>): ColumnFiltersState {
+	if (!filters) return [];
+	return Object.entries(filters).map(([id, value]) => ({ id, value }));
 }
 
-export function encodeSort(sort?: SortState): SortPreference | undefined {
+export function encodeSort(sort?: SortState): SortState | undefined {
 	if (!sort?.column) return undefined;
-	return [sort.column, sort.direction];
+	return { column: sort.column, direction: sort.direction };
 }
 
 export function decodeSort(value: unknown): SortState | undefined {
-	if (!Array.isArray(value) || value.length !== 2) return undefined;
-	const [column, direction] = value;
-	if (typeof column !== 'string') return undefined;
-	if (direction !== 'asc' && direction !== 'desc') return undefined;
-	return { column, direction };
+	if (!value || typeof value !== 'object') return undefined;
+	const candidate = value as { column?: unknown; direction?: unknown };
+	if (typeof candidate.column !== 'string' || !candidate.column) return undefined;
+	if (candidate.direction !== 'asc' && candidate.direction !== 'desc') return undefined;
+	return { column: candidate.column, direction: candidate.direction };
 }
 
-export function encodeMobileVisibility(visibility: Record<string, boolean>): string[] {
-	const encoded: string[] = [];
-	for (const [id, visible] of Object.entries(visibility)) {
-		encoded.push(visible ? id : `-${id}`);
-	}
-	return encoded;
-}
-
-function decodeMobileVisibility(encoded?: string[]): Record<string, boolean> {
-	if (!encoded?.length) return {};
-	const visibility: Record<string, boolean> = {};
-	for (const entry of encoded) {
-		if (entry.startsWith('-')) {
-			visibility[entry.slice(1)] = false;
-		} else {
-			visibility[entry] = true;
-		}
-	}
-	return visibility;
-}
-
-export function buildMobileVisibility(fields: FieldSpec[], persisted?: string[]): Record<string, boolean> {
+export function buildMobileVisibility(fields: FieldSpec[], persisted?: Record<string, boolean>): Record<string, boolean> {
 	const visibility: Record<string, boolean> = {};
 	for (const field of fields) {
 		visibility[field.id] = field.defaultVisible ?? true;
 	}
-	const overrides = decodeMobileVisibility(persisted);
-	for (const [id, visible] of Object.entries(overrides)) {
-		visibility[id] = visible;
+	if (persisted) {
+		for (const [id, visible] of Object.entries(persisted)) {
+			if (typeof visible === 'boolean') {
+				visibility[id] = visible;
+			}
+		}
 	}
 	return visibility;
 }

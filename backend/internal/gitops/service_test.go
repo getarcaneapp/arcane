@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-git/go-billy/v5/osfs"
 	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	"github.com/go-git/go-git/v5/plumbing/transport/server"
 	"github.com/libtnb/sqlite"
@@ -61,6 +62,7 @@ type (
 		submitted []types.SchedulerRequest
 		added     []string
 		removed   []string
+		jobs      []types.SchedulerJob
 	}
 
 	backupTestEnv struct {
@@ -217,6 +219,7 @@ func TestGitOpsSyncService_OverlappingSyncWaitsThenRuns(t *testing.T) {
 
 func (s *gitOpsSyncTestScheduler) AddJob(_ context.Context, job types.SchedulerJob) error {
 	s.added = append(s.added, job.Name())
+	s.jobs = append(s.jobs, job)
 	return nil
 }
 
@@ -336,6 +339,42 @@ func TestGitOpsSyncService_GetOrCreateProject_RefusesDuplicateOnNameCollision(t 
 	var got projectpkg.GitOpsSync
 	require.NoError(t, db.Where("id = ?", syncRecord.ID).First(&got).Error)
 	assert.False(t, got.AutoSync, "auto-sync should be disabled on broken binding")
+}
+
+func TestGitOpsSyncService_DisabledRepositoryBlocksSyncs(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir, testScheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
+	require.NoError(t, db.Model(&gitrepo.GitRepository{}).Where("id = ?", "repo-1").Update("enabled", false).Error)
+
+	_, err := svc.CreateSync(ctx, "0", SyncUpdate{Request: types.GitOpsSync{Name: "blocked", RepositoryID: "repo-1", Branch: "main", ComposePath: "compose.yaml"}})
+	require.ErrorIs(t, err, errRepositoryDisabled)
+
+	syncRecord := &projectpkg.GitOpsSync{
+		ID:            "sync-disabled-repo",
+		Name:          "existing",
+		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
+		Branch:        "main",
+		ComposePath:   "compose.yaml",
+		ProjectName:   "existing",
+		AutoSync:      true,
+		SyncInterval:  1,
+	}
+	require.NoError(t, db.Create(syncRecord).Error)
+	_, err = svc.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: syncRecord.ID})
+	require.ErrorIs(t, err, common.ErrBadRequest)
+
+	_, statErr := os.Stat(filepath.Join(projectsDir, "existing"))
+	require.ErrorIs(t, statErr, os.ErrNotExist, "a disabled repository must not be pulled")
+
+	// A scheduled run skips before polling the remote or marking the sync as running.
+	svc.registerSyncJob(ctx, syncRecord.ID, "0", syncRecord.SyncInterval)
+	require.Len(t, testScheduler.jobs, 1)
+	outcome, err := testScheduler.jobs[0].Run(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, types.RunStatusSkipped, outcome.Status)
+	assert.Equal(t, "repository is disabled", outcome.Message)
+	assert.Empty(t, outcome.Targets)
 }
 
 func TestGitOpsSyncService_SyncProjectDirectory_FailsWhenBoundProjectMissing(t *testing.T) {
@@ -2854,6 +2893,42 @@ func TestGitOpsCreateSync_LinksExistingProjectInEveryMode(t *testing.T) {
 	}
 }
 
+func TestGitOpsBidirectional_BranchSwitchPullsDescendantBranch(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+
+	remoteCompose := "services:\n  app:\n    image: nginx:1.28-alpine\n"
+	auth := git.AuthConfig{AuthType: "none"}
+	bare, err := gogit.PlainOpen(strings.TrimPrefix(env.repoURL, "http://localhost"))
+	require.NoError(t, err)
+	require.NoError(t, bare.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName("feature"), plumbing.NewHash(env.remoteHead(t)))))
+	checkout, err := env.remote.CheckoutForWrite(t.Context(), env.repoURL, "feature", auth)
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(checkout.RepoPath) }()
+	_, _, err = env.remote.CommitAndPush(t.Context(), checkout, git.CommitRequest{
+		Message:     "edited on feature",
+		AuthorName:  "Other",
+		AuthorEmail: "other@localhost",
+		Files:       []git.CommitFile{{Path: "backups/demo/compose.yaml", Content: []byte(remoteCompose)}},
+	}, auth)
+	require.NoError(t, err)
+
+	_, err = env.service.UpdateSync(t.Context(), "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+
+	_, err = env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assertFileContents(t, env.projectPath, map[string]string{"compose.yaml": remoteCompose})
+}
+
 func TestGitOpsBidirectional_RedeploysAfterLocalComposeEditPush(t *testing.T) {
 	env := setupGitOpsBackupTestService(t)
 	syncRecord := env.createBackup(t, types.GitOpsSync{
@@ -2896,4 +2971,79 @@ func TestGitOpsBidirectional_RedeploysAfterLocalComposeEditPush(t *testing.T) {
 	assert.True(t, stored.PendingRedeploy)
 	assert.Equal(t, "failed", kit.FromPtr(stored.LastSyncStatus))
 	assert.False(t, stored.BackupPending)
+}
+
+func TestGitOpsSync_RedeployPolicyNeverSkipsRedeploy(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+
+	// Mark the project as running in the DB so a default ("running") policy would attempt a redeploy.
+	require.NoError(t, env.db.Model(&projectpkg.Project{}).Where("id = ?", env.project.ID).Update("status", projectpkg.ProjectStatusRunning).Error)
+
+	// Conflicting redeployPolicy + redeployAfterSync is rejected.
+	_, err := env.service.CreateSync(t.Context(), "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:              "conflict-sync",
+			RepositoryID:      "repo-backup",
+			Branch:            "main",
+			ComposePath:       "apps/demo/compose.yaml",
+			RedeployPolicy:    types.GitOpsRedeployPolicyNever,
+			RedeployAfterSync: true,
+		},
+		Submitted: map[string]bool{"redeployPolicy": true, "redeployAfterSync": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+
+	// Swarm stacks do not support files-only redeploy policy.
+	_, err = env.service.CreateSync(t.Context(), "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:           "stack-files-only",
+			RepositoryID:   "repo-backup",
+			Branch:         "main",
+			ComposePath:    "apps/demo/compose.yaml",
+			TargetType:     "swarm_stack",
+			RedeployPolicy: types.GitOpsRedeployPolicyNever,
+		},
+		Submitted: map[string]bool{"redeployPolicy": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+
+	// Empty redeployPolicy alongside redeployAfterSync: true resolves to "always" instead of conflicting.
+	resolved, err := resolveRedeployPolicy(
+		types.GitOpsSync{RedeployPolicy: "", RedeployAfterSync: true},
+		map[string]bool{"redeployPolicy": true, "redeployAfterSync": true},
+		"",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, types.GitOpsRedeployPolicyAlways, resolved)
+
+	// Incoming repository-side change with redeployPolicy: "never" updates project files without redeploying.
+	syncRecord := env.createBackup(t, types.GitOpsSync{
+		Mode:           types.GitOpsSyncModeBidirectional,
+		RedeployPolicy: types.GitOpsRedeployPolicyNever,
+	})
+	require.Equal(t, types.GitOpsRedeployPolicyNever, syncRecord.RedeployPolicy)
+	assert.False(t, syncRecord.RedeployAfterSync)
+
+	remoteCompose := "services:\n  app:\n    image: nginx:1.29-alpine\n"
+	pushRemoteBackupFiles(t, env, "update compose from git", map[string]string{
+		"compose.yaml": remoteCompose,
+	}, nil)
+
+	result, err := env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Success)
+	assertFileContents(t, env.projectPath, map[string]string{
+		"compose.yaml": remoteCompose,
+	})
+
+	stored := env.reload(t, syncRecord.ID)
+	assert.False(t, stored.PendingRedeploy)
+	assert.Equal(t, "success", kit.FromPtr(stored.LastSyncStatus))
+	assert.Equal(t, types.GitOpsRedeployPolicyNever, stored.RedeployPolicy)
 }

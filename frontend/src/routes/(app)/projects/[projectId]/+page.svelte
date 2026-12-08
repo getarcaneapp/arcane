@@ -227,12 +227,13 @@
 		overrideContent: z.string().optional().default('')
 	});
 
-	const initialFormData = untrack(() => ({
-		name: data.editorState.originalName,
-		composeContent: data.editorState.originalComposeContent,
-		envContent: data.editorState.originalEnvContent || '',
-		overrideContent: data.editorState.originalOverrideContent || ''
-	}));
+	const initialProjectDetail = queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
+	const initialFormData = {
+		name: initialProjectDetail.name ?? '',
+		composeContent: initialProjectDetail.composeContent ?? '',
+		envContent: initialProjectDetail.envContent ?? '',
+		overrideContent: initialProjectDetail.overrideContent ?? ''
+	};
 
 	const form = createForm<typeof formSchema>(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
@@ -432,7 +433,7 @@
 	);
 	let archiveRequiresStopped = $derived(!!project && !project.isArchived && projectRunning);
 
-	let autoScrollStackLogs = $state(true);
+	let autoScrollProjectLogs = $state(true);
 
 	type ProjectTab = 'services' | 'compose' | 'backup' | 'backups' | 'logs';
 	let selectedTab = $state<ProjectTab>('compose');
@@ -800,7 +801,7 @@
 		// override defaults to collapsed to keep compose primary on load.
 		overrideOpen = cur.overrideOpen ?? false;
 		envOpen = cur.envOpen ?? defaultComposeUIPrefs.envOpen;
-		autoScrollStackLogs = cur.autoScroll ?? defaultComposeUIPrefs.autoScroll;
+		autoScrollProjectLogs = cur.autoScroll ?? defaultComposeUIPrefs.autoScroll;
 		selectedFilePreference = cur.selectedFile ?? defaultComposeUIPrefs.selectedFile ?? 'compose';
 		openTabsPreference = [selectedFilePreference];
 		if (cur.openTabs && cur.openTabs.length > 0) openTabsPreference = cur.openTabs;
@@ -971,7 +972,7 @@
 			composeOpen,
 			overrideOpen,
 			envOpen,
-			autoScroll: autoScrollStackLogs,
+			autoScroll: autoScrollProjectLogs,
 			layoutMode,
 			layoutPreference: projectEditorLayoutPreference(),
 			selectedFile,
@@ -2117,7 +2118,7 @@
 						{#snippet second()}
 							<div class="flex h-full min-h-0 flex-col overflow-hidden">
 								{#key project.id}
-									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollStackLogs} />
+									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollProjectLogs} />
 								{/key}
 							</div>
 						{/snippet}

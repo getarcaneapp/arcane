@@ -31,6 +31,52 @@ type (
 		Backdrop              *string                  `json:"backdrop,omitempty" pattern:"^[a-z0-9-]{1,32}$" doc:"Background image: a preset ID, 'custom' (uploaded image), or 'none'"`
 		BackdropDim           *int                     `json:"backdropDim,omitempty" minimum:"0" maximum:"80" doc:"Percent the background image is darkened in dark mode"`
 		BackdropBlur          *int                     `json:"backdropBlur,omitempty" minimum:"0" maximum:"100" doc:"Percent of the maximum blur applied to the background image; 0 shows it sharp"`
+		// Map fields are pointers; tablePreferences and splitPaneSizes merge entries
+		// in profile updates while other map fields replace the whole map.
+		TablePreferences            *map[string]TablePreferences `json:"tablePreferences,omitempty" doc:"Per-table pagination, sorting, filtering, and column visibility preferences"`
+		TableWrapText               *bool                        `json:"tableWrapText,omitempty" doc:"Wrap long cell text in tables"`
+		ContainerGroupsCollapsed    *map[string]bool             `json:"containerGroupsCollapsed,omitempty" doc:"Collapsed state for grouped container tables"`
+		MobileGroupsExpanded        *map[string]bool             `json:"mobileGroupsExpanded,omitempty" doc:"Expanded state for grouped mobile cards"`
+		LogPreferences              *LogPreferences              `json:"logPreferences,omitempty" doc:"Log viewer display and streaming preferences"`
+		DeployOptions               *DeployOptionsPreferences    `json:"deployOptions,omitempty" doc:"Default project deployment options"`
+		DashboardEnvironmentsView   *string                      `json:"dashboardEnvironmentsView,omitempty" enum:"auto,cards,table" doc:"How the dashboard environments panel is displayed"`
+		SidebarPinned               *bool                        `json:"sidebarPinned,omitempty" doc:"Keep the desktop navigation sidebar expanded"`
+		MobileNavigationPinnedItems *[]string                    `json:"mobileNavigationPinnedItems,omitempty" maxItems:"20" doc:"Pinned items in the mobile navigation bar"`
+		ActivityCompletionToasts    *bool                        `json:"activityCompletionToasts,omitempty" doc:"Show toast notifications when background activities finish"`
+		ActivityCenterLayout        *string                      `json:"activityCenterLayout,omitempty" enum:"tray,inspector" doc:"Display layout of the activity center"`
+		TopologyDefaultNetworks     *map[string]bool             `json:"topologyDefaultNetworks,omitempty" doc:"Visibility of default networks in the network topology diagram"`
+		SplitPaneSizes              *map[string]int              `json:"splitPaneSizes,omitempty" doc:"Saved pixel widths of resizable split panes"`
+	}
+
+	TablePreferences struct {
+		Limit            *int            `json:"limit,omitempty" doc:"Items per page (-1 for all)"`
+		Sort             *TableSort      `json:"sort,omitempty" doc:"Active column sort"`
+		Custom           map[string]any  `json:"custom,omitempty" doc:"Table-specific custom settings"`
+		Filters          map[string]any  `json:"filters,omitempty" doc:"Active column filters keyed by column ID"`
+		MobileVisibility map[string]bool `json:"mobileVisibility,omitempty" doc:"Mobile field visibility overrides"`
+		Search           string          `json:"search,omitempty" doc:"Active search query"`
+		ViewMode         string          `json:"viewMode,omitempty" enum:"list,grid" doc:"Display mode"`
+		HiddenColumns    []string        `json:"hiddenColumns,omitempty" doc:"Hidden column IDs"`
+	}
+
+	TableSort struct {
+		Column    string `json:"column" doc:"Column ID"`
+		Direction string `json:"direction" enum:"asc,desc" doc:"Sort direction"`
+	}
+
+	LogPreferences struct {
+		AutoStart        *bool  `json:"autoStart,omitempty" doc:"Automatically start streaming logs when opening the viewer"`
+		ParsedJSON       *bool  `json:"parsedJson,omitempty" doc:"Parse JSON log lines into structured fields"`
+		ShowStreamLabels *bool  `json:"showStreamLabels,omitempty" doc:"Show stdout/stderr or service labels on log lines"`
+		ShowTimestamps   *bool  `json:"showTimestamps,omitempty" doc:"Show timestamps on log lines"`
+		TailLines        string `json:"tailLines,omitempty" maxLength:"16" doc:"Number of log lines to fetch, or 'all'"`
+	}
+
+	DeployOptionsPreferences struct {
+		PullPolicy             string `json:"pullPolicy,omitempty" enum:"missing,always,never" doc:"Image pull policy used when deploying projects"`
+		ForceRecreate          bool   `json:"forceRecreate,omitempty" doc:"Recreate containers even if their configuration has not changed"`
+		RemoveOrphans          bool   `json:"removeOrphans,omitempty" doc:"Remove containers for services not defined in the Compose file"`
+		UserOverrodePullPolicy bool   `json:"userOverrodePullPolicy,omitempty" doc:"Whether the user explicitly chose a pull policy instead of inheriting the environment default"`
 	}
 
 	CustomTheme struct {

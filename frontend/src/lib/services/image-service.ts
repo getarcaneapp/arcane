@@ -22,7 +22,7 @@ import type { PruneImagesOptions } from '#lib/types/system.js';
 import type { ImageAttestationRequestOptions, ImagePullResult } from '#lib/types/ui/image.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { UploadProgressCallback } from '#lib/types/ui/upload.js';
-import type { UpdaterOptions, UpdaterResult } from '#lib/types/updater.js';
+import type { UpdaterOptions, UpdaterOverview, UpdaterResult } from '#lib/types/updater.js';
 import { readNdjsonStream } from '#lib/utils/streaming.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -247,6 +247,10 @@ class ImageService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<UpdaterResult> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/updater/run`, options, config));
+	}
+
+	async getUpdaterOverview(environmentId: string, days: number, config?: APIRequestConfig): Promise<UpdaterOverview> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/updater/overview`, { ...config, params: { days } }));
 	}
 
 	async uploadImage(file: File, environmentId: string, onProgress?: UploadProgressCallback): Promise<ImageLoadResult> {
