@@ -48,6 +48,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/registry"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/vuln"
 	"getarcane.dev/copacetic"
 	"getarcane.dev/types/v3"
@@ -463,12 +464,20 @@ func (s *Service) platformPinnedRef(ctx context.Context, imageRef string, target
 		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 	}); infoErr == nil {
 		endpoints := registry.ResolveEndpoints(info.Info.RegistryConfig, ref.Context().RegistryStr())
-		for _, mirror := range endpoints[:len(endpoints)-1] {
+		for i, mirror := range endpoints[:len(endpoints)-1] {
+			if ctx.Err() != nil {
+				break
+			}
 			mirrorRef, refErr := registry.WithReferenceRegistry(ref, mirror)
 			if refErr != nil {
 				continue
 			}
-			if mirrorDesc, getErr := remote.Get(mirrorRef, remote.WithContext(ctx), remote.WithTransport(registryTransport)); getErr == nil {
+			deadline, hasDeadline := ctx.Deadline()
+			budget := kit.Ternary(hasDeadline, time.Until(deadline), timeouts.DefaultRegistry)
+			mirrorCtx, cancel := context.WithTimeout(ctx, budget/time.Duration(len(endpoints)-i))
+			mirrorDesc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx), remote.WithTransport(registryTransport))
+			cancel()
+			if getErr == nil {
 				desc = mirrorDesc
 				break
 			}
