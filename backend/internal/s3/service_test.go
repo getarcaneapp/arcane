@@ -38,7 +38,8 @@ func setupS3DestinationServiceTest(t *testing.T) (*S3DestinationService, *gorm.D
 		EncryptionKey: "test-encryption-key-for-s3-destination-32bytes",
 		Environment:   "test",
 	})
-	return NewS3DestinationService(&database.DB{DB: gormDB}, func(context.Context, string) error { return nil }, func(context.Context, string) error { return nil }), gormDB
+	noReferences := func(context.Context, string) error { return nil }
+	return NewS3DestinationService(S3DestinationServiceParams{DB: &database.DB{DB: gormDB}, CheckRemoteReferences: noReferences, ForgetRemoteReferences: noReferences}), gormDB
 }
 
 func TestS3DestinationService_CRUD(t *testing.T) {

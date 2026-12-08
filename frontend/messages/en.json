@@ -4981,5 +4981,6 @@
   "remove_selected_backups_title": "Remove {count} Backup(s)",
   "remove_selected_backups_message": "Remove the selected backup(s)? Arcane also attempts to remove their local and S3 copies. This action cannot be undone.",
   "remove_local_records_only": "Remove local records only",
-  "remove_local_records_only_description": "If the bucket is gone, remove local records only: Arcane does not contact the bucket, forgets the S3 copies of backups on this instance and its remote environments, and removes backup records that have no local copy."
+  "remove_local_records_only_description": "If the bucket is gone, remove local records only: Arcane does not contact the bucket, forgets the S3 copies of backups on this instance and its remote environments, and removes backup records that have no local copy.",
+  "remove_selected_backups_not_permitted": "You do not have permission to remove some of the selected backups."
 }

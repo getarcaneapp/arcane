@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"gorm.io/gorm"
 
@@ -24,21 +25,37 @@ import (
 
 type (
 	S3DestinationService struct {
-		db                    *database.DB
-		checkRemoteReferences func(ctx context.Context, destinationID string) error
-		// forgetRemoteReferences makes every remote environment drop its own records for the destination.
+		db                     *database.DB
+		checkRemoteReferences  func(ctx context.Context, destinationID string) error
 		forgetRemoteReferences func(ctx context.Context, destinationID string) error
+		// uploads is read-held while a backup is uploaded, so a destination is not removed under it.
+		uploads sync.RWMutex
+	}
+
+	S3DestinationServiceParams struct {
+		DB *database.DB
+		// CheckRemoteReferences fails when a remote environment still uses the destination.
+		CheckRemoteReferences func(ctx context.Context, destinationID string) error
+		// ForgetRemoteReferences makes every remote environment drop its own records for the destination.
+		ForgetRemoteReferences func(ctx context.Context, destinationID string) error
 	}
 )
 
 var (
 	ErrS3DestinationNotFound = common.Classify(common.ErrNotFound, errors.New("S3 destination not found"))
 	ErrS3DestinationInUse    = errors.New("S3 destination is in use")
+	errUploadRunning         = fmt.Errorf("%w: wait for the running backup upload to finish", ErrS3DestinationInUse)
 	errS3SecretRequired      = errors.New("re-enter the secret access key when changing the endpoint, bucket, region, access key ID, SSL mode, or path style")
 )
 
-func NewS3DestinationService(db *database.DB, checkRemoteReferences, forgetRemoteReferences func(context.Context, string) error) *S3DestinationService {
-	return &S3DestinationService{db: db, checkRemoteReferences: checkRemoteReferences, forgetRemoteReferences: forgetRemoteReferences}
+func NewS3DestinationService(p S3DestinationServiceParams) *S3DestinationService {
+	return &S3DestinationService{db: p.DB, checkRemoteReferences: p.CheckRemoteReferences, forgetRemoteReferences: p.ForgetRemoteReferences}
+}
+
+// HoldForUpload keeps destinations from being removed until release; take it before resolving the destination.
+func (s *S3DestinationService) HoldForUpload() (release func()) {
+	s.uploads.RLock()
+	return s.uploads.RUnlock
 }
 
 func destinationConfiguration(id string, input types.S3Destination) s3.Configuration {
@@ -231,6 +248,10 @@ func (s *S3DestinationService) DeleteS3Destination(ctx context.Context, id strin
 	if err != nil {
 		return err
 	}
+	if !s.uploads.TryLock() {
+		return errUploadRunning
+	}
+	defer s.uploads.Unlock()
 	if ensureUnusedErr := s.ensureUnused(ctx, id); ensureUnusedErr != nil {
 		return ensureUnusedErr
 	}
@@ -247,17 +268,21 @@ func (s *S3DestinationService) ForgetS3Destination(ctx context.Context, id strin
 	if err != nil {
 		return err
 	}
-	blocked, err := s.referenced(ctx, id, "status = ?")
-	if err != nil {
-		return err
+	if !s.uploads.TryLock() {
+		return errUploadRunning
 	}
-	if blocked {
-		return fmt.Errorf("%w: remove it from backup configurations and wait for running backups first", ErrS3DestinationInUse)
+	defer s.uploads.Unlock()
+	if ensureIdleErr := s.ensureIdle(s.db.WithContext(ctx), id); ensureIdleErr != nil {
+		return ensureIdleErr
 	}
 	if forgetRemoteReferencesErr := s.forgetRemoteReferences(ctx, id); forgetRemoteReferencesErr != nil {
 		return fmt.Errorf("%w: %s", ErrS3DestinationInUse, forgetRemoteReferencesErr.Error())
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Checked again with the cleanup, so a backup started meanwhile is not cleared mid-run.
+		if ensureIdleErr := s.ensureIdle(tx, id); ensureIdleErr != nil {
+			return ensureIdleErr
+		}
 		for _, table := range []string{"system_backup_runs", "volume_backups", "project_backups"} {
 			if deleteErr := tx.Exec("DELETE FROM "+table+" WHERE s3_destination_id = ? AND remote_snapshot_id <> '' AND COALESCE(local_snapshot_id, '') = ''", id).Error; deleteErr != nil {
 				return fmt.Errorf("failed to remove S3-only backup records: %w", deleteErr)
@@ -272,6 +297,18 @@ func (s *S3DestinationService) ForgetS3Destination(ctx context.Context, id strin
 		}
 		return nil
 	})
+}
+
+// ensureIdle fails while a backup policy or a running backup uses the destination.
+func (s *S3DestinationService) ensureIdle(db *gorm.DB, id string) error {
+	blocked, err := referenced(db, id, "status = ?")
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return fmt.Errorf("%w: remove it from backup configurations and wait for running backups first", ErrS3DestinationInUse)
+	}
+	return nil
 }
 
 func (s *S3DestinationService) ensureUnused(ctx context.Context, id string) error {
@@ -289,12 +326,11 @@ func (s *S3DestinationService) ensureUnused(ctx context.Context, id string) erro
 }
 
 func (s *S3DestinationService) DestinationInUse(ctx context.Context, id string) (bool, error) {
-	return s.referenced(ctx, id, "(remote_snapshot_id <> '' OR status = ?)")
+	return referenced(s.db.WithContext(ctx), id, "(remote_snapshot_id <> '' OR status = ?)")
 }
 
 // referenced reports whether a backup policy, or a backup record matching backupCondition, uses the destination.
-func (s *S3DestinationService) referenced(ctx context.Context, id, backupCondition string) (bool, error) {
-	db := s.db.WithContext(ctx)
+func referenced(db *gorm.DB, id, backupCondition string) (bool, error) {
 	counts := []*gorm.DB{
 		db.Table("system_backup_runs").Where("s3_destination_id = ? AND "+backupCondition, id, types.SystemBackupStatusRunning),
 		db.Table("volume_backups").Where("s3_destination_id = ? AND "+backupCondition, id, types.VolumeBackupStatusRunning),

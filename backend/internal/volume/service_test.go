@@ -482,7 +482,7 @@ func TestVolumeBackup_ListResolvesDestinationName(t *testing.T) {
 	}).Error)
 
 	settingsService := newVolumeTestSettingsService(t)
-	s3Destinations := s3.NewS3DestinationService(db, nil, nil)
+	s3Destinations := s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db})
 	service := NewVolumeService(VolumeServiceParams{
 		Config:          &config.Config{},
 		DB:              db,

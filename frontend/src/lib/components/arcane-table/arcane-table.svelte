@@ -23,6 +23,7 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';
 
+	import ArcaneTableBulkActions from './arcane-table-bulk-actions.svelte';
 	import ArcaneTableCell from './arcane-table-cell.svelte';
 	import TableCheckbox from './arcane-table-checkbox.svelte';
 	import ArcaneTableDesktopView from './arcane-table-desktop-view.svelte';
@@ -204,6 +205,7 @@
 		if (enablePersist && prefs) prefs.current = { ...prefs.current, viewMode: mode };
 	}
 	const selectedIdSet = $derived(new Set(selectedIds ?? []));
+	const hasBulkSelection = $derived(!selectionDisabled && selectedIdSet.size > 0 && bulkActions.length > 0);
 
 	function restoreScroll(node: HTMLElement, view: keyof typeof scrollPositions) {
 		const position = scrollPositions[view];
@@ -920,9 +922,13 @@
 					onPageSizeChange={withoutPagination ? undefined : setPageSize}
 				/>
 			</div>
-		{:else if hasTableIssues}
-			<div class={cn('flex shrink-0 justify-end', unstyled && 'px-4 pt-2')}>
-				{@render IssuesIndicatorSnippet()}
+		{:else if hasTableIssues || hasBulkSelection}
+			<!-- Without the toolbar, a selection still needs its bulk actions. -->
+			<div class={cn('flex shrink-0 items-center justify-end gap-2', unstyled && 'px-4 pt-2')}>
+				<ArcaneTableBulkActions {selectedIds} {selectionDisabled} {bulkActions} />
+				{#if hasTableIssues}
+					{@render IssuesIndicatorSnippet()}
+				{/if}
 			</div>
 		{/if}
 

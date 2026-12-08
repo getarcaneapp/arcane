@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { backupRunColumns, backupRunMobileFields, backupManagementBadge } from '#lib/components/arcane-table/backup-columns.js';
@@ -109,11 +109,22 @@
 	]);
 	let selectedIds = $state<string[]>([]);
 	let deletingSelected = $state(false);
-	// A selection spans pages, and each backup type deletes through its own endpoint, so selected rows are kept.
-	const seenRows = new Map<string, BackupRow>();
+	// A selection spans pages, and each backup type deletes through its own endpoint, so the selected rows are kept
+	// along with the current page.
+	let knownRows = $state.raw(new Map<string, BackupRow>());
 	$effect(() => {
-		for (const row of backups.data) seenRows.set(rowKey(row), row);
+		const selected = new Set(selectedIds);
+		const kept = [...untrack(() => knownRows)].filter(([key]) => selected.has(key));
+		knownRows = new Map([...kept, ...backups.data.map((row): [string, BackupRow] => [rowKey(row), row])]);
 	});
+	const selectedRows = $derived(selectedIds.flatMap((id) => knownRows.get(id) ?? []));
+	const canDeleteSelected = $derived(selectedRows.length === selectedIds.length && selectedRows.every(canDeleteRow));
+
+	function canDeleteRow(row: BackupRow): boolean {
+		if (row.resourceType === 'system') return canDeleteBackups;
+		if (row.resourceType === 'project') return hasPermission('projects:backup', row.environmentId);
+		return hasPermission('volumes:backup', row.environmentId);
+	}
 
 	function deleteRow(row: BackupRow): Promise<unknown> {
 		if (row.resourceType === 'system') return systemBackupService.delete(row.environmentId, row.id, '');
@@ -129,7 +140,7 @@
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			runInEnvironment: (id, environmentId) =>
-				deleteRow(seenRows.get(rowKey({ id, environmentId, environmentTagged: true })) as BackupRow),
+				deleteRow(knownRows.get(rowKey({ id, environmentId, environmentTagged: true })) as BackupRow),
 			messages: {
 				success: (count) => m.common_bulk_remove_success({ count, resource: m.backups() }),
 				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
@@ -150,7 +161,8 @@
 			action: 'remove',
 			onclick: handleDeleteSelected,
 			loading: deletingSelected,
-			disabled: deletingSelected || selectedIds.length === 0,
+			disabled: !canDeleteSelected || deletingSelected || selectedIds.length === 0,
+			disabledReason: canDeleteSelected ? undefined : m.remove_selected_backups_not_permitted(),
 			icon: TrashIcon
 		}
 	]);

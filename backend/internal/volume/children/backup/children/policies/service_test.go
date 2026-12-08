@@ -60,7 +60,7 @@ func TestVolumeBackupPolicy_UpdateRegistersIndependentJobsAndSettings(t *testing
 	jobScheduler := &volumeBackupPolicyScheduler{jobs: make(map[string]types.SchedulerJob)}
 	service := NewService(Dependencies{
 		Policies:       backup.NewPolicies(db),
-		S3Destinations: s3.NewS3DestinationService(db, func(context.Context, string) error { return nil }, nil),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		LatestRun:      noLatestRun,
 		Ctx:            t.Context(),
 		Scheduler:      jobScheduler,
@@ -104,7 +104,7 @@ func TestVolumeBackupPolicy_GetReturnsLastRunForEachPolicy(t *testing.T) {
 
 	service := NewService(Dependencies{
 		Policies:       backup.NewPolicies(&database.DB{DB: gormDB}),
-		S3Destinations: s3.NewS3DestinationService(&database.DB{DB: gormDB}, func(context.Context, string) error { return nil }, nil),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: &database.DB{DB: gormDB}, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		LatestRun: func(_ context.Context, policyID string) (*types.VolumeBackupEntry, error) {
 			return latest[policyID], nil
 		},
@@ -138,7 +138,7 @@ func TestVolumeBackupPolicy_UpdateUsesSelectedS3Destination(t *testing.T) {
 	require.NoError(t, gormDB.Create(destination).Error)
 	service := NewService(Dependencies{
 		Policies:       backup.NewPolicies(db),
-		S3Destinations: s3.NewS3DestinationService(db, nil, nil),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db}),
 		LatestRun:      noLatestRun,
 		Ctx:            t.Context(),
 		Scheduler:      &volumeBackupPolicyScheduler{jobs: make(map[string]types.SchedulerJob)},
@@ -174,7 +174,7 @@ func TestBackupPolicyDestinationLookupFailure(t *testing.T) {
 	require.NoError(t, db.Create(policy).Error)
 	service := NewService(Dependencies{
 		Policies:       backup.NewPolicies(&database.DB{DB: db}),
-		S3Destinations: s3.NewS3DestinationService(&database.DB{DB: db}, nil, nil),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: &database.DB{DB: db}}),
 		LatestRun:      noLatestRun,
 		Ctx:            t.Context(),
 		Scheduler:      &volumeBackupPolicyScheduler{jobs: make(map[string]types.SchedulerJob)},
