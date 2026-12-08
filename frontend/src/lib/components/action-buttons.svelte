@@ -252,6 +252,8 @@
 	function confirmAction(action: string) {
 		if (action === 'remove') {
 			const target = actionTarget();
+			const originPathname = page.url.pathname;
+			const originEnv = page.url.searchParams.get('env');
 			let message = m.common_confirm_removal_message({ type: m.container() });
 			if (type === 'project') {
 				message = m.common_confirm_destroy_message({ type: m.project() });
@@ -264,8 +266,6 @@
 					destructive: true,
 					action: async (checkboxStates) => {
 						const removeVolumes = checkboxStates['removeVolumes'] === true;
-						const originPathname = page.url.pathname;
-						const originEnv = page.url.searchParams.get('env');
 
 						const result = await removeMutation.mutateAsync({ removeVolumes, target });
 						await handleApiResultWithCallbacks({
