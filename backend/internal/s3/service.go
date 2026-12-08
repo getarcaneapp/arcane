@@ -26,6 +26,8 @@ type (
 	S3DestinationService struct {
 		db                    *database.DB
 		checkRemoteReferences func(ctx context.Context, destinationID string) error
+		// forgetRemoteReferences makes every remote environment drop its own records for the destination.
+		forgetRemoteReferences func(ctx context.Context, destinationID string) error
 	}
 )
 
@@ -35,8 +37,8 @@ var (
 	errS3SecretRequired      = errors.New("re-enter the secret access key when changing the endpoint, bucket, region, access key ID, SSL mode, or path style")
 )
 
-func NewS3DestinationService(db *database.DB, checkRemoteReferences func(context.Context, string) error) *S3DestinationService {
-	return &S3DestinationService{db: db, checkRemoteReferences: checkRemoteReferences}
+func NewS3DestinationService(db *database.DB, checkRemoteReferences, forgetRemoteReferences func(context.Context, string) error) *S3DestinationService {
+	return &S3DestinationService{db: db, checkRemoteReferences: checkRemoteReferences, forgetRemoteReferences: forgetRemoteReferences}
 }
 
 func destinationConfiguration(id string, input types.S3Destination) s3.Configuration {
@@ -238,6 +240,40 @@ func (s *S3DestinationService) DeleteS3Destination(ctx context.Context, id strin
 	return nil
 }
 
+// ForgetS3Destination deletes a destination whose bucket is unreachable: remote copies are never contacted, and
+// backup records here and on remote environments lose their reference to it (records with no local copy are removed).
+func (s *S3DestinationService) ForgetS3Destination(ctx context.Context, id string) error {
+	destination, err := s.getS3DestinationModel(ctx, id)
+	if err != nil {
+		return err
+	}
+	blocked, err := s.referenced(ctx, id, "status = ?")
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return fmt.Errorf("%w: remove it from backup configurations and wait for running backups first", ErrS3DestinationInUse)
+	}
+	if forgetRemoteReferencesErr := s.forgetRemoteReferences(ctx, id); forgetRemoteReferencesErr != nil {
+		return fmt.Errorf("%w: %s", ErrS3DestinationInUse, forgetRemoteReferencesErr.Error())
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, table := range []string{"system_backup_runs", "volume_backups", "project_backups"} {
+			if deleteErr := tx.Exec("DELETE FROM "+table+" WHERE s3_destination_id = ? AND remote_snapshot_id <> '' AND COALESCE(local_snapshot_id, '') = ''", id).Error; deleteErr != nil {
+				return fmt.Errorf("failed to remove S3-only backup records: %w", deleteErr)
+			}
+			clearReferences := "UPDATE " + table + " SET remote_snapshot_id = '', s3_destination_id = '', destination = ? WHERE s3_destination_id = ?"
+			if updateErr := tx.Exec(clearReferences, types.SystemBackupDestinationLocal, id).Error; updateErr != nil {
+				return fmt.Errorf("failed to clear S3 backup references: %w", updateErr)
+			}
+		}
+		if deleteDestinationErr := tx.Delete(destination).Error; deleteDestinationErr != nil {
+			return fmt.Errorf("failed to delete S3 destination: %w", deleteDestinationErr)
+		}
+		return nil
+	})
+}
+
 func (s *S3DestinationService) ensureUnused(ctx context.Context, id string) error {
 	inUse, err := s.DestinationInUse(ctx, id)
 	if err != nil {
@@ -253,12 +289,17 @@ func (s *S3DestinationService) ensureUnused(ctx context.Context, id string) erro
 }
 
 func (s *S3DestinationService) DestinationInUse(ctx context.Context, id string) (bool, error) {
+	return s.referenced(ctx, id, "(remote_snapshot_id <> '' OR status = ?)")
+}
+
+// referenced reports whether a backup policy, or a backup record matching backupCondition, uses the destination.
+func (s *S3DestinationService) referenced(ctx context.Context, id, backupCondition string) (bool, error) {
 	db := s.db.WithContext(ctx)
 	counts := []*gorm.DB{
-		db.Table("system_backup_runs").Where("s3_destination_id = ? AND (remote_snapshot_id <> '' OR status = ?)", id, types.SystemBackupStatusRunning),
-		db.Table("volume_backups").Where("s3_destination_id = ? AND (remote_snapshot_id <> '' OR status = ?)", id, types.VolumeBackupStatusRunning),
+		db.Table("system_backup_runs").Where("s3_destination_id = ? AND "+backupCondition, id, types.SystemBackupStatusRunning),
+		db.Table("volume_backups").Where("s3_destination_id = ? AND "+backupCondition, id, types.VolumeBackupStatusRunning),
 		db.Table("backup_policies").Where("s3_destination_id = ? AND s3_enabled = ?", id, true),
-		db.Table("project_backups").Where("s3_destination_id = ? AND (remote_snapshot_id <> '' OR status = ?)", id, types.VolumeBackupStatusRunning),
+		db.Table("project_backups").Where("s3_destination_id = ? AND "+backupCondition, id, types.VolumeBackupStatusRunning),
 	}
 	for _, query := range counts {
 		var count int64

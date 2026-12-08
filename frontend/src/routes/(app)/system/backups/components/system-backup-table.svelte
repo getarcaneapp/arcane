@@ -11,7 +11,12 @@
 	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
-	import { UniversalMobileCard, type ColumnSpec, type MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
+	import {
+		UniversalMobileCard,
+		type BulkAction,
+		type ColumnSpec,
+		type MobileFieldVisibility
+	} from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
@@ -22,9 +27,13 @@
 		VolumesIcon,
 		FileTextIcon,
 		ProjectsIcon,
-		CopyIcon
+		CopyIcon,
+		TrashIcon
 	} from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { projectService } from '#lib/services/project-service.js';
+	import { systemBackupService } from '#lib/services/system-backup-service.js';
+	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type { SystemVolumeBackupHistoryEntry } from '#lib/types/backup.js';
 	import type { Paginated } from '#lib/types/base.js';
@@ -37,7 +46,8 @@
 		backupStatusVariant,
 		backupTriggerLabel
 	} from '#lib/utils/backups.js';
-	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
+	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
+	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
 
 	type BackupRow = EnvironmentRow<SystemVolumeBackupHistoryEntry>;
@@ -97,6 +107,54 @@
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: CreatedAtCell },
 		{ accessorKey: 'error', title: m.common_error(), sortable: false, cell: ErrorCell }
 	]);
+	let selectedIds = $state<string[]>([]);
+	let deletingSelected = $state(false);
+	// A selection spans pages, and each backup type deletes through its own endpoint, so selected rows are kept.
+	const seenRows = new Map<string, BackupRow>();
+	$effect(() => {
+		for (const row of backups.data) seenRows.set(rowKey(row), row);
+	});
+
+	function deleteRow(row: BackupRow): Promise<unknown> {
+		if (row.resourceType === 'system') return systemBackupService.delete(row.environmentId, row.id, '');
+		if (row.resourceType === 'project') return projectService.deleteBackup(row.resourceId ?? '', row.id, row.environmentId);
+		return volumeBackupService.deleteBackup(row.id, row.environmentId);
+	}
+
+	function handleDeleteSelected(ids: string[]) {
+		bulkConfirmAndRun({
+			ids,
+			title: m.remove_selected_backups_title({ count: ids.length }),
+			message: m.remove_selected_backups_message(),
+			confirmLabel: m.common_remove(),
+			destructive: true,
+			runInEnvironment: (id, environmentId) =>
+				deleteRow(seenRows.get(rowKey({ id, environmentId, environmentTagged: true })) as BackupRow),
+			messages: {
+				success: (count) => m.common_bulk_remove_success({ count, resource: m.backups() }),
+				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
+				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.backups() })
+			},
+			// System deletes share one run lease, so concurrent ones would reject each other.
+			sequential: true,
+			setLoading: (loading) => (deletingSelected = loading),
+			onComplete: onRetry,
+			clearSelection: () => (selectedIds = [])
+		});
+	}
+
+	const bulkActions = $derived.by<BulkAction[]>(() => [
+		{
+			id: 'remove',
+			label: m.common_remove_selected_count({ count: selectedIds.length }),
+			action: 'remove',
+			onclick: handleDeleteSelected,
+			loading: deletingSelected,
+			disabled: deletingSelected || selectedIds.length === 0,
+			icon: TrashIcon
+		}
+	]);
+
 	const mobileFields = [
 		{ id: 'resourceName', label: m.backups_resource(), defaultVisible: true },
 		{ id: 'type', label: m.common_type(), defaultVisible: true },
@@ -214,6 +272,8 @@
 	items={backups}
 	bind:requestOptions
 	bind:mobileFieldVisibility
+	bind:selectedIds
+	{bulkActions}
 	{onRetry}
 	{columns}
 	{mobileFields}

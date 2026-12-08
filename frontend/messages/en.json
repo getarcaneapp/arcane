@@ -4977,5 +4977,9 @@
   "leave_without_saving": "Leave without saving",
   "showing_latest_log_lines": "Older log lines were trimmed. Showing the latest {count} lines.",
   "registry_mirrors": "Registry Mirrors",
-  "insecure_registries": "Insecure Registries"
+  "insecure_registries": "Insecure Registries",
+  "remove_selected_backups_title": "Remove {count} Backup(s)",
+  "remove_selected_backups_message": "Remove the selected backup(s)? Arcane also attempts to remove their local and S3 copies. This action cannot be undone.",
+  "remove_local_records_only": "Remove local records only",
+  "remove_local_records_only_description": "If the bucket is gone, remove local records only: Arcane does not contact the bucket, forgets the S3 copies of backups on this instance and its remote environments, and removes backup records that have no local copy."
 }

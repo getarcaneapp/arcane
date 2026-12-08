@@ -20,6 +20,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/git/repositories/sync", CommandName: "git_repository.sync"},
 		{Method: http.MethodPost, PathPattern: "/api/backups/s3/sync", CommandName: "s3_destination.sync"},
 		{Method: http.MethodGet, PathPattern: "/api/backups/s3/{id}/usage", CommandName: "s3_destination.in_use"},
+		{Method: http.MethodDelete, PathPattern: "/api/backups/s3/{id}", CommandName: "s3_destination.forget"},
 		{Method: http.MethodPost, PathPattern: "/api/backups", CommandName: "system.backup.create"},
 		{Method: http.MethodGet, PathPattern: "/api/backups/projects/options", CommandName: "project.backup.global.options"},
 		{Method: http.MethodPut, PathPattern: "/api/backups/projects/config", CommandName: "project.backup.global.config.update"},
