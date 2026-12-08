@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Metrics Alert",
   "events_action_threshold_exceeded": "Threshold exceeded",
   "events_action_threshold_resolved": "Recovered",
-  "usage_of_total": "{used} of {total}"
+  "usage_of_total": "{used} of {total}",
+  "disks": "Disks",
+  "host_disks_hint": "Arcane lists the disks it can see. When it runs in a container, mount another disk into it to monitor it, for example /mnt/data:/mnt/data:ro."
 }

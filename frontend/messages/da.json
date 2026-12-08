@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Metrikadvarsel",
   "events_action_threshold_exceeded": "Grænse overskredet",
   "events_action_threshold_resolved": "Normaliseret",
-  "usage_of_total": "{used} af {total}"
+  "usage_of_total": "{used} af {total}",
+  "disks": "Diske",
+  "host_disks_hint": "Arcane viser de diske, den kan se. Når den kører i en container, skal du montere en anden disk i den for at overvåge den, for eksempel /mnt/data:/mnt/data:ro."
 }

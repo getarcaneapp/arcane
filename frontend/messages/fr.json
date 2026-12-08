@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Alerte de métriques",
   "events_action_threshold_exceeded": "Seuil dépassé",
   "events_action_threshold_resolved": "Rétabli",
-  "usage_of_total": "{used} sur {total}"
+  "usage_of_total": "{used} sur {total}",
+  "disks": "Disques",
+  "host_disks_hint": "Arcane liste les disques qu'il peut voir. S'il s'exécute dans un conteneur, montez-y un autre disque pour le surveiller, par exemple /mnt/data:/mnt/data:ro."
 }

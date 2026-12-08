@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "指标告警",
   "events_action_threshold_exceeded": "超过阈值",
   "events_action_threshold_resolved": "已恢复",
-  "usage_of_total": "{used} / {total}"
+  "usage_of_total": "{used} / {total}",
+  "disks": "磁盘",
+  "host_disks_hint": "Arcane 会列出它能看到的磁盘。在容器中运行时，请将其他磁盘挂载到容器中以进行监控，例如 /mnt/data:/mnt/data:ro。"
 }

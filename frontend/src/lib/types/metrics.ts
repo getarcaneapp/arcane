@@ -28,6 +28,15 @@ export interface ResourceMetricPoint {
 	containers: number;
 }
 
+/** One filesystem the host reports; bind mounts of the same filesystem count once. */
+export interface HostDiskUsage {
+	mountpoint: string;
+	device: string;
+	fstype: string;
+	usedBytes: number;
+	totalBytes: number;
+}
+
 export interface HostStatsSnapshot {
 	sampledAt: string;
 	networkRxBytesPerSecond?: number;
@@ -42,6 +51,7 @@ export interface HostStatsSnapshot {
 	memoryTotalBytes?: number;
 	diskUsedBytes?: number;
 	diskTotalBytes?: number;
+	disks?: HostDiskUsage[];
 }
 
 export interface MetricsHistory<T> {
@@ -51,4 +61,9 @@ export interface MetricsHistory<T> {
 	bucketSeconds: number;
 	sampleIntervalSeconds: number;
 	enabled: boolean;
+}
+
+/** Host history plus the disks from the latest sample; the disk chart plots their total. */
+export interface HostMetricsHistory extends MetricsHistory<HostMetricPoint> {
+	disks?: HostDiskUsage[];
 }

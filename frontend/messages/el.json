@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Ειδοποίηση μετρήσεων",
   "events_action_threshold_exceeded": "Υπέρβαση ορίου",
   "events_action_threshold_resolved": "Επανήλθε",
-  "usage_of_total": "{used} από {total}"
+  "usage_of_total": "{used} από {total}",
+  "disks": "Δίσκοι",
+  "host_disks_hint": "Το Arcane εμφανίζει τους δίσκους που μπορεί να δει. Όταν εκτελείται σε container, προσαρτήστε σε αυτό έναν άλλο δίσκο για να τον παρακολουθείτε, για παράδειγμα /mnt/data:/mnt/data:ro."
 }

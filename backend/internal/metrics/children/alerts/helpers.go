@@ -39,7 +39,7 @@ func advance(state *metricState, value, threshold float64, duration time.Duratio
 }
 
 func alertTitle(alert types.NotificationDispatchMetricsAlert) string {
-	label := notifications.MetricsAlertLabel(alert.Metric)
+	label := notifications.MetricsAlertLabel(alert)
 	if alert.Resolved {
 		return label + " recovered"
 	}
@@ -47,12 +47,13 @@ func alertTitle(alert types.NotificationDispatchMetricsAlert) string {
 }
 
 func alertDescription(alert types.NotificationDispatchMetricsAlert) string {
-	return fmt.Sprintf("%s is at %.1f%%. %s", notifications.MetricsAlertLabel(alert.Metric), alert.Value, notifications.MetricsAlertStatus(alert))
+	return fmt.Sprintf("%s is at %.1f%%. %s", notifications.MetricsAlertLabel(alert), alert.Value, notifications.MetricsAlertStatus(alert))
 }
 
 func alertMetadata(alert types.NotificationDispatchMetricsAlert) database.JSON {
 	return database.JSON{
 		"metric":          string(alert.Metric),
+		"target":          alert.Target,
 		"value":           alert.Value,
 		"threshold":       alert.Threshold,
 		"durationMinutes": alert.DurationMinutes,

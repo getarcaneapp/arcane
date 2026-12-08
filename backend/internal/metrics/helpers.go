@@ -118,7 +118,7 @@ func newHistoryWindow(now time.Time, r types.MetricsRange, sampleInterval time.D
 	return historyWindow{from: now.Add(-span), to: now, bucketSeconds: bucket}
 }
 
-func hostSnapshot(host HostMetricSample) *types.HostStatsSnapshot {
+func hostSnapshot(host HostMetricSample, disks []types.HostDiskUsage) *types.HostStatsSnapshot {
 	//exhaustruct:enforce
 	return &types.HostStatsSnapshot{
 		SampledAt:               time.Unix(host.SampledAt, 0).UTC(),
@@ -134,7 +134,22 @@ func hostSnapshot(host HostMetricSample) *types.HostStatsSnapshot {
 		MemoryTotalBytes:        host.MemoryTotal,
 		DiskUsedBytes:           host.DiskUsed,
 		DiskTotalBytes:          host.DiskTotal,
+		Disks:                   disks,
 	}
+}
+
+// fullestDisk picks the disk closest to full; without a per-disk breakdown it falls back to the total.
+func fullestDisk(disks []types.HostDiskUsage, totalPercent float64) (string, float64) {
+	target, fullest := "", -1.0
+	for _, d := range disks {
+		if used := percent(float64(d.UsedBytes), float64(d.TotalBytes)); used > fullest {
+			target, fullest = d.Mountpoint, used
+		}
+	}
+	if fullest < 0 {
+		return "", totalPercent
+	}
+	return target, fullest
 }
 
 func percent(used, total float64) float64 {

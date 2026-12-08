@@ -395,12 +395,15 @@ func BuildAutoHealNotificationMessage(format MessageFormat, environmentName, con
 	return message.String()
 }
 
-// MetricsAlertLabel names a host metric in notifications.
-func MetricsAlertLabel(metric types.MetricsAlertMetric) string {
-	switch metric {
+// MetricsAlertLabel names an alert's host metric in notifications, with the disk's mountpoint when there is one.
+func MetricsAlertLabel(alert types.NotificationDispatchMetricsAlert) string {
+	switch alert.Metric {
 	case types.MetricsAlertMetricMemory:
 		return "Memory usage"
 	case types.MetricsAlertMetricDisk:
+		if alert.Target != "" {
+			return "Disk usage (" + alert.Target + ")"
+		}
 		return "Disk usage"
 	default:
 		return "CPU usage"
@@ -417,7 +420,7 @@ func MetricsAlertStatus(alert types.NotificationDispatchMetricsAlert) string {
 
 func BuildMetricsAlertNotificationMessage(format MessageFormat, environmentName string, alert types.NotificationDispatchMetricsAlert) string {
 	var message strings.Builder
-	label := MetricsAlertLabel(alert.Metric)
+	label := MetricsAlertLabel(alert)
 
 	if format == MessageFormatNtfyMarkdown {
 		fmt.Fprintf(&message, "🖥️ %s\n\n", environmentName)

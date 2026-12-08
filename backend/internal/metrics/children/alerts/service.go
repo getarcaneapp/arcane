@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -29,12 +31,13 @@ type (
 		NotificationService *notification.NotificationService
 	}
 
-	// Reading is one host sample, as percentages.
+	// Reading is one host sample, as percentages; Disk is the fullest disk, mounted at DiskTarget.
 	Reading struct {
-		At     time.Time
-		CPU    float64
-		Memory float64
-		Disk   float64
+		At         time.Time
+		DiskTarget string
+		CPU        float64
+		Memory     float64
+		Disk       float64
 	}
 
 	metricState struct {
@@ -93,6 +96,7 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 		if next, changed := advance(state, value, threshold, cfg.duration, reading.At); changed {
 			alert := types.NotificationDispatchMetricsAlert{
 				Metric:          metric,
+				Target:          kit.Ternary(metric == types.MetricsAlertMetricDisk, reading.DiskTarget, ""),
 				Value:           value,
 				Threshold:       threshold,
 				DurationMinutes: int(cfg.duration.Minutes()),

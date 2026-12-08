@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Upozornění na metriky",
   "events_action_threshold_exceeded": "Překročen práh",
   "events_action_threshold_resolved": "Obnoveno",
-  "usage_of_total": "{used} z {total}"
+  "usage_of_total": "{used} z {total}",
+  "disks": "Disky",
+  "host_disks_hint": "Arcane zobrazuje disky, které vidí. Pokud běží v kontejneru, připojte do něj další disk, abyste ho mohli sledovat, například /mnt/data:/mnt/data:ro."
 }

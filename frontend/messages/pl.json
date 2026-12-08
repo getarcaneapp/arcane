@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Alert metryk",
   "events_action_threshold_exceeded": "Przekroczono próg",
   "events_action_threshold_resolved": "Wróciło do normy",
-  "usage_of_total": "{used} z {total}"
+  "usage_of_total": "{used} z {total}",
+  "disks": "Dyski",
+  "host_disks_hint": "Arcane wyświetla dyski, które widzi. Jeśli działa w kontenerze, zamontuj w nim inny dysk, aby go monitorować, na przykład /mnt/data:/mnt/data:ro."
 }

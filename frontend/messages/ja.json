@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "メトリクスアラート",
   "events_action_threshold_exceeded": "しきい値超過",
   "events_action_threshold_resolved": "回復",
-  "usage_of_total": "{used} / {total}"
+  "usage_of_total": "{used} / {total}",
+  "disks": "ディスク",
+  "host_disks_hint": "Arcane は認識できるディスクを一覧表示します。コンテナで実行している場合は、監視したい別のディスクをコンテナにマウントしてください（例: /mnt/data:/mnt/data:ro）。"
 }

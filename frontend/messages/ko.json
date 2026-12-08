@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "지표 알림",
   "events_action_threshold_exceeded": "임계값 초과",
   "events_action_threshold_resolved": "회복됨",
-  "usage_of_total": "{used} / {total}"
+  "usage_of_total": "{used} / {total}",
+  "disks": "디스크",
+  "host_disks_hint": "Arcane은 볼 수 있는 디스크를 표시합니다. 컨테이너에서 실행 중이라면 모니터링할 다른 디스크를 컨테이너에 마운트하세요(예: /mnt/data:/mnt/data:ro)."
 }

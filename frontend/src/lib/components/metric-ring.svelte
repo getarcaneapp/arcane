@@ -18,6 +18,12 @@
 		return tone === 'default' ? variantClass[variant] : toneClass[tone];
 	}
 
+	export function getUsageTone(percent: number): MetricRingTone {
+		if (percent > 80) return 'destructive';
+		if (percent > 60) return 'warning';
+		return 'default';
+	}
+
 	/** Ring label: one decimal below 10% so small values do not read as 0%. */
 	export function formatRingPercent(percent: number): string {
 		const tenths = Math.round(percent * 10) / 10;

@@ -114,14 +114,16 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	}()
 
 	now := time.Now()
-	host, err := s.sampleHost(ctx, now)
+	host, disks, err := s.sampleHost(ctx, now)
 	if err != nil {
 		return err
 	}
 	// Published and evaluated before the write so the agents list and alerts stay current even if the database is busy.
-	snapshot := hostSnapshot(host)
+	snapshot := hostSnapshot(host, disks)
 	s.localHostStats.Store(snapshot, staleSnapshotIntervals*interval)
-	s.alerts.Evaluate(ctx, alerts.Reading{At: now, CPU: snapshot.CPUPercent, Memory: snapshot.MemoryPercent, Disk: snapshot.DiskPercent})
+	// The fullest disk alerts on its own: a full data disk would otherwise hide behind a roomy total.
+	diskTarget, diskPercent := fullestDisk(disks, snapshot.DiskPercent)
+	s.alerts.Evaluate(ctx, alerts.Reading{At: now, CPU: snapshot.CPUPercent, Memory: snapshot.MemoryPercent, Disk: diskPercent, DiskTarget: diskTarget})
 	containers, err := s.sampleContainers(ctx, now)
 	if err != nil {
 		// Keep the host reading when Docker is unavailable.
@@ -142,10 +144,10 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	})
 }
 
-func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMetricSample, error) {
+func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMetricSample, []types.HostDiskUsage, error) {
 	times, err := cpu.TimesWithContext(ctx, false)
 	if err != nil || len(times) == 0 {
-		return HostMetricSample{}, fmt.Errorf("read host CPU times: %w", err)
+		return HostMetricSample{}, nil, fmt.Errorf("read host CPU times: %w", err)
 	}
 	previous := s.host
 	if previous == nil {
@@ -153,11 +155,11 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 		baseline := times[0]
 		select {
 		case <-ctx.Done():
-			return HostMetricSample{}, ctx.Err()
+			return HostMetricSample{}, nil, ctx.Err()
 		case <-time.After(firstCPUWindow):
 		}
 		if times, err = cpu.TimesWithContext(ctx, false); err != nil || len(times) == 0 {
-			return HostMetricSample{}, fmt.Errorf("read host CPU times: %w", err)
+			return HostMetricSample{}, nil, fmt.Errorf("read host CPU times: %w", err)
 		}
 		previous = &hostCounters{cpu: baseline}
 	}
@@ -182,7 +184,7 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 		MemoryTotal: stats.MemoryTotal,
 		DiskUsed:    stats.DiskUsage,
 		DiskTotal:   stats.DiskTotal,
-	}, nil
+	}, stats.Disks, nil
 }
 
 func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([]ContainerMetricSample, error) {
@@ -269,17 +271,22 @@ func (s *MetricsService) Prune(ctx context.Context, retentionDays int) (int64, e
 	return deleted, nil
 }
 
-func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) (types.MetricsHistory[types.HostMetricPoint], error) {
+// HostHistory charts the host over a range, alongside the disks from the latest sample.
+func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) (types.HostMetricsHistory, error) {
 	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
 	var rows []hostBucketRow
 	if err := s.db.WithContext(ctx).Raw(hostHistoryQuery, window.bucketSeconds, window.bucketSeconds, window.from.Unix(), window.to.Unix()).Scan(&rows).Error; err != nil {
-		return types.MetricsHistory[types.HostMetricPoint]{}, fmt.Errorf("query host metrics: %w", err)
+		return types.HostMetricsHistory{}, fmt.Errorf("query host metrics: %w", err)
 	}
 	points := make([]types.HostMetricPoint, 0, len(rows))
 	for _, row := range rows {
 		points = append(points, hostPoint(row))
 	}
-	return newHistory(window, s.SampleInterval(ctx), s.Enabled(ctx), points), nil
+	//exhaustruct:enforce
+	return types.HostMetricsHistory{
+		MetricsHistory: newHistory(window, s.SampleInterval(ctx), s.Enabled(ctx), points),
+		Disks:          kit.FromPtr(s.LatestHostStats()).Disks,
+	}, nil
 }
 
 func (s *MetricsService) ContainerHistory(ctx context.Context, containerID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {

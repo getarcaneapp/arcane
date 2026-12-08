@@ -12,6 +12,7 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import UpdateCenterDialog from '#lib/components/dialogs/update-center-dialog.svelte';
+	import { formatRingPercent } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
@@ -31,6 +32,7 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Environment } from '#lib/types/environment.js';
+	import type { HostDiskUsage } from '#lib/types/metrics.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { VersionInfo } from '#lib/types/version.js';
@@ -244,6 +246,19 @@
 		return value === undefined ? '—' : m.bytes_per_second({ value: bytes.format(value, { decimalPlaces: 1 }) ?? '' });
 	}
 
+	// A single disk already reads as the total, so only a combined total lists its disks.
+	function diskDetails(disks: HostDiskUsage[] | undefined): string[] | undefined {
+		if (!disks || disks.length < 2) return undefined;
+		return disks.map((disk) => {
+			const amounts = m.usage_of_total({
+				used: bytes.format(disk.usedBytes, { decimalPlaces: 1 }) ?? '',
+				total: bytes.format(disk.totalBytes, { decimalPlaces: 1 }) ?? ''
+			});
+			const percent = disk.totalBytes > 0 ? (disk.usedBytes / disk.totalBytes) * 100 : 0;
+			return `${disk.mountpoint}: ${amounts} (${formatRingPercent(percent)})`;
+		});
+	}
+
 	const bulkActions = $derived.by<BulkAction[]>(() => [
 		{
 			id: 'remove',
@@ -332,6 +347,7 @@
 		{view}
 		usedBytes={item.hostStats?.diskUsedBytes}
 		totalBytes={item.hostStats?.diskTotalBytes}
+		details={diskDetails(item.hostStats?.disks)}
 	/>
 {/snippet}
 

@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Оповещение по метрикам",
   "events_action_threshold_exceeded": "Порог превышен",
   "events_action_threshold_resolved": "Восстановлено",
-  "usage_of_total": "{used} из {total}"
+  "usage_of_total": "{used} из {total}",
+  "disks": "Диски",
+  "host_disks_hint": "Arcane показывает диски, которые он видит. Если он работает в контейнере, смонтируйте в него другой диск, чтобы отслеживать его, например /mnt/data:/mnt/data:ro."
 }

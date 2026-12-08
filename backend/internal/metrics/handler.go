@@ -30,12 +30,12 @@ type (
 	}
 )
 
-func (h *MetricsHandler) GetHostMetrics(ctx context.Context, input *HostMetricsInput) (*handlerutil.Out[types.MetricsHistory[types.HostMetricPoint]], error) {
+func (h *MetricsHandler) GetHostMetrics(ctx context.Context, input *HostMetricsInput) (*handlerutil.Out[types.HostMetricsHistory], error) {
 	history, err := h.service.HostHistory(ctx, input.Range)
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.MetricsHistory[types.HostMetricPoint]]{Body: types.ApiResponse[types.MetricsHistory[types.HostMetricPoint]]{Success: true, Data: history}}, nil
+	return &handlerutil.Out[types.HostMetricsHistory]{Body: types.ApiResponse[types.HostMetricsHistory]{Success: true, Data: history}}, nil
 }
 
 func (h *MetricsHandler) GetContainerMetrics(ctx context.Context, input *ContainerMetricsInput) (*handlerutil.Out[types.MetricsHistory[types.ResourceMetricPoint]], error) {

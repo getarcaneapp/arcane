@@ -1,3 +1,5 @@
+import type { HostDiskUsage } from './metrics';
+
 export interface RuntimeInfo {
 	goroutines: number;
 	wsWorkerGoroutines: number;
@@ -243,6 +245,7 @@ export interface SystemStats {
 	memoryTotal: number;
 	diskUsage?: number;
 	diskTotal?: number;
+	disks?: HostDiskUsage[];
 	cpuCount: number;
 	gpuCount: number;
 	loadAverage1: number;

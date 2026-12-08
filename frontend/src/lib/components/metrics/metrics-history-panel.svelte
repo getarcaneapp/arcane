@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 
+	import HostDisks from '#lib/components/metrics/host-disks.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { EmptyState, LoadingState } from '#lib/components/states/index.js';
 	import TimeSeriesChart, { type TimeSeries } from '#lib/components/time-series-chart.svelte';
@@ -240,6 +241,8 @@
 		];
 	}
 
+	const disks = $derived(target.kind === 'host' ? (hostQuery.data?.disks ?? []) : []);
+
 	const charts = $derived.by(() => {
 		if (target.kind === 'host') return hostCharts(hostQuery.data?.points ?? []);
 		return resourceCharts(resourceQuery.data?.points ?? []);
@@ -306,5 +309,8 @@
 				</div>
 			{/each}
 		</div>
+		{#if disks.length > 0}
+			<HostDisks {disks} />
+		{/if}
 	{/if}
 </section>

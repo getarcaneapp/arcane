@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Cảnh báo số liệu",
   "events_action_threshold_exceeded": "Vượt ngưỡng",
   "events_action_threshold_resolved": "Đã phục hồi",
-  "usage_of_total": "{used} / {total}"
+  "usage_of_total": "{used} / {total}",
+  "disks": "Ổ đĩa",
+  "host_disks_hint": "Arcane liệt kê các ổ đĩa mà nó có thể thấy. Khi chạy trong container, hãy gắn thêm ổ đĩa khác vào container để giám sát, ví dụ /mnt/data:/mnt/data:ro."
 }

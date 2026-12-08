@@ -33,6 +33,7 @@ type (
 		dockerHostMemory   func(ctx context.Context) (uint64, uint64, bool)
 		cgroupCache        *cgroup.Cache
 		diskUsagePathCache *cache.Cache[struct{}, string]
+		partitionsCache    *cache.Cache[struct{}, []disk.PartitionStat]
 		gpuMonitor         atomic.Pointer[systemlib.GPUMonitor]
 		static             struct {
 			hostname string
@@ -51,7 +52,11 @@ type (
 	}
 )
 
-const cgroupCacheTTL = 30 * time.Second
+const (
+	cgroupCacheTTL = 30 * time.Second
+	// Mounts rarely change; usage is read fresh on every sample.
+	partitionsCacheTTL = time.Minute
+)
 
 func NewService(p ServiceParams) *Service {
 	return &Service{
@@ -60,6 +65,7 @@ func NewService(p ServiceParams) *Service {
 		dockerHostMemory:   p.DockerHostMemory,
 		cgroupCache:        cgroup.NewCache(cgroup.CacheConfig{TTL: cgroupCacheTTL}),
 		diskUsagePathCache: &cache.Cache[struct{}, string]{Capacity: 1, TTL: 5 * time.Minute},
+		partitionsCache:    &cache.Cache[struct{}, []disk.PartitionStat]{Capacity: 1, TTL: partitionsCacheTTL},
 	}
 }
 
@@ -100,10 +106,11 @@ func (s *Service) Collect(ctx context.Context, cpuUsage float64) types.SystemSta
 	diskUsagePath, found, err := s.diskUsagePathCache.GetOrLoad(struct{}{}, func(struct{}) (string, bool, error) {
 		return cmp.Or(s.settingsService.GetSettingsConfig().DiskUsagePath.Value, "/"), true, nil
 	})
-	diskUsagePath = kit.Ternary(err != nil || !found, "/", diskUsagePath)
-	diskInfo, err := disk.Usage(diskUsagePath)
-	if (err != nil || diskInfo == nil || diskInfo.Total == 0) && diskUsagePath != "/" {
-		diskInfo, _ = disk.Usage("/")
+	disks := s.readDisks(ctx, kit.Ternary(err != nil || !found, "/", diskUsagePath))
+	var diskUsed, diskTotal uint64
+	for _, d := range disks {
+		diskUsed += d.UsedBytes
+		diskTotal += d.TotalBytes
 	}
 
 	var gpuStats []types.GPUStats
@@ -120,8 +127,9 @@ func (s *Service) Collect(ctx context.Context, cpuUsage float64) types.SystemSta
 		CPUUsage:       cpuUsage,
 		MemoryUsage:    memUsed,
 		MemoryTotal:    memTotal,
-		DiskUsage:      kit.FromPtr(diskInfo).Used,
-		DiskTotal:      kit.FromPtr(diskInfo).Total,
+		DiskUsage:      diskUsed,
+		DiskTotal:      diskTotal,
+		Disks:          disks,
 		CPUCount:       cpuCount,
 		Architecture:   runtime.GOARCH,
 		Platform:       runtime.GOOS,
@@ -134,6 +142,20 @@ func (s *Service) Collect(ctx context.Context, cpuUsage float64) types.SystemSta
 		NetworkRxBytes: rxBytes,
 		NetworkTxBytes: txBytes,
 	}
+}
+
+// readDisks reports the disk usage path's filesystem first, then every other disk mounted where Arcane can see it.
+func (s *Service) readDisks(ctx context.Context, mainPath string) []types.HostDiskUsage {
+	main, err := disk.UsageWithContext(ctx, mainPath)
+	if (err != nil || main == nil || main.Total == 0) && mainPath != "/" {
+		mainPath = "/"
+		main, _ = disk.UsageWithContext(ctx, mainPath)
+	}
+	partitions, _, _ := s.partitionsCache.GetOrLoad(struct{}{}, func(struct{}) ([]disk.PartitionStat, bool, error) {
+		partitions, listErr := listDiskPartitions(ctx)
+		return partitions, listErr == nil, listErr
+	})
+	return collectDisks(ctx, mainPath, main, partitions)
 }
 
 func (s *Service) applyCgroupLimits(ctx context.Context, cpuCount int, memUsed, memTotal uint64) (int, uint64, uint64) {

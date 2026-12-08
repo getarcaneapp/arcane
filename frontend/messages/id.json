@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Peringatan Metrik",
   "events_action_threshold_exceeded": "Ambang terlampaui",
   "events_action_threshold_resolved": "Pulih",
-  "usage_of_total": "{used} dari {total}"
+  "usage_of_total": "{used} dari {total}",
+  "disks": "Disk",
+  "host_disks_hint": "Arcane menampilkan disk yang dapat dilihatnya. Saat berjalan di dalam container, mount disk lain ke dalamnya untuk memantaunya, misalnya /mnt/data:/mnt/data:ro."
 }

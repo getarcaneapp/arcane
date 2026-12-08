@@ -18,6 +18,7 @@
 	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ImageUpdateItem from '#lib/components/image-update-item.svelte';
+	import { getUsageTone } from '#lib/components/metric-ring.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -75,7 +76,6 @@
 		getContainerDisplayName,
 		getProjectName,
 		getStateBadgeVariant,
-		getUsageTone,
 		getContainerStatusLabel,
 		type ActionStatus
 	} from '../container-table.helpers';

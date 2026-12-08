@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Averto pri metrikoj",
   "events_action_threshold_exceeded": "Sojlo superita",
   "events_action_threshold_resolved": "Resaniĝis",
-  "usage_of_total": "{used} el {total}"
+  "usage_of_total": "{used} el {total}",
+  "disks": "Diskoj",
+  "host_disks_hint": "Arcane listigas la diskojn, kiujn ĝi povas vidi. Kiam ĝi funkcias en ujo, muntu alian diskon en ĝin por monitori ĝin, ekzemple /mnt/data:/mnt/data:ro."
 }

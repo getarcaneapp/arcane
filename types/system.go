@@ -280,13 +280,15 @@ type (
 		Platform     string     `json:"platform"`
 		Hostname     string     `json:"hostname,omitempty"`
 		GPUs         []GPUStats `json:"gpus,omitempty"`
-		CPUUsage     float64    `json:"cpuUsage"`
-		MemoryUsage  uint64     `json:"memoryUsage"`
-		MemoryTotal  uint64     `json:"memoryTotal"`
-		DiskUsage    uint64     `json:"diskUsage,omitempty"`
-		DiskTotal    uint64     `json:"diskTotal,omitempty"`
-		CPUCount     int        `json:"cpuCount"`
-		GPUCount     int        `json:"gpuCount"`
+		// DiskUsage and DiskTotal add up every disk in Disks.
+		Disks       []HostDiskUsage `json:"disks,omitempty"`
+		CPUUsage    float64         `json:"cpuUsage"`
+		MemoryUsage uint64          `json:"memoryUsage"`
+		MemoryTotal uint64          `json:"memoryTotal"`
+		DiskUsage   uint64          `json:"diskUsage,omitempty"`
+		DiskTotal   uint64          `json:"diskTotal,omitempty"`
+		CPUCount    int             `json:"cpuCount"`
+		GPUCount    int             `json:"gpuCount"`
 		// Load averages are host-wide; they read zero on platforms without them.
 		LoadAverage1  float64 `json:"loadAverage1"`
 		LoadAverage5  float64 `json:"loadAverage5"`

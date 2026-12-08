@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Metrikariasztás",
   "events_action_threshold_exceeded": "Küszöb túllépve",
   "events_action_threshold_resolved": "Helyreállt",
-  "usage_of_total": "{used} / {total}"
+  "usage_of_total": "{used} / {total}",
+  "disks": "Lemezek",
+  "host_disks_hint": "Az Arcane azokat a lemezeket listázza, amelyeket lát. Ha konténerben fut, csatolj bele egy másik lemezt a megfigyeléséhez, például /mnt/data:/mnt/data:ro."
 }

@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Ölçüm Uyarısı",
   "events_action_threshold_exceeded": "Eşik aşıldı",
   "events_action_threshold_resolved": "Düzeldi",
-  "usage_of_total": "{used} / {total}"
+  "usage_of_total": "{used} / {total}",
+  "disks": "Diskler",
+  "host_disks_hint": "Arcane görebildiği diskleri listeler. Bir konteynerde çalışıyorsa, izlemek istediğiniz başka bir diski konteynere bağlayın, örneğin /mnt/data:/mnt/data:ro."
 }

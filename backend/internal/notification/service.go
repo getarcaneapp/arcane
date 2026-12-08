@@ -981,7 +981,7 @@ func (s *NotificationService) sendMetricsAlertNotificationForTarget(ctx context.
 	}
 	content := s.templates.MetricsAlert(target.EnvironmentName, alert)
 	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, notifications.NotificationEventMetricsAlert)
-	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventMetricsAlert, notifications.MetricsAlertLabel(alert.Metric), metadata, content)
+	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventMetricsAlert, notifications.MetricsAlertLabel(alert), metadata, content)
 }
 
 func (s *NotificationService) TestNotification(ctx context.Context, provider notifications.NotificationProvider, testType string) (string, error) {

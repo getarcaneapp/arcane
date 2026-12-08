@@ -27,7 +27,7 @@
 	import { resolve } from '$app/paths';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import MetricRing, { formatRingPercent, type MetricRingVariant } from '#lib/components/metric-ring.svelte';
+	import MetricRing, { formatRingPercent, getUsageTone, type MetricRingVariant } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import UsageRing from '#lib/components/usage-ring.svelte';
@@ -38,7 +38,6 @@
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
-	import { getUsageTone } from '../../containers/container-table.helpers';
 	import { getCpuMetric, getDiskMetric, getMemoryMetric } from '../overview.helpers';
 
 	let {

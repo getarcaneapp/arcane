@@ -37,17 +37,35 @@ type (
 		Containers               int       `json:"containers" doc:"Most containers sampled at once in the bucket"`
 	}
 
+	// HostDiskUsage is one filesystem visible to Arcane; bind mounts of the same filesystem count once.
+	HostDiskUsage struct {
+		Mountpoint string `json:"mountpoint" doc:"Where Arcane sees the filesystem; the main disk shows the configured disk usage path"`
+		Device     string `json:"device"`
+		Fstype     string `json:"fstype"`
+		UsedBytes  uint64 `json:"usedBytes"`
+		TotalBytes uint64 `json:"totalBytes"`
+	}
+
+	// HostMetricsHistory adds the current disks to the host history; the history itself charts their total.
+	HostMetricsHistory struct {
+		Disks []HostDiskUsage `json:"disks,omitempty"`
+
+		MetricsHistory[HostMetricPoint] `json:",inline"`
+	}
+
 	// HostStatsSnapshot is an environment's most recent host sample, shown in the agents list.
 	HostStatsSnapshot struct {
 		SampledAt               time.Time `json:"sampledAt"`
 		NetworkRxBytesPerSecond *float64  `json:"networkRxBytesPerSecond,omitempty"`
 		NetworkTxBytesPerSecond *float64  `json:"networkTxBytesPerSecond,omitempty"`
-		CPUPercent              float64   `json:"cpuPercent"`
-		MemoryPercent           float64   `json:"memoryPercent"`
-		DiskPercent             float64   `json:"diskPercent"`
-		LoadAverage1            float64   `json:"loadAverage1"`
-		LoadAverage5            float64   `json:"loadAverage5"`
-		LoadAverage15           float64   `json:"loadAverage15"`
+		// Disks breaks the disk totals down per filesystem; older agents omit it.
+		Disks         []HostDiskUsage `json:"disks,omitzero"`
+		CPUPercent    float64         `json:"cpuPercent"`
+		MemoryPercent float64         `json:"memoryPercent"`
+		DiskPercent   float64         `json:"diskPercent"`
+		LoadAverage1  float64         `json:"loadAverage1"`
+		LoadAverage5  float64         `json:"loadAverage5"`
+		LoadAverage15 float64         `json:"loadAverage15"`
 		// Byte counts back the agents list's hover details; older agents omit them.
 		MemoryUsedBytes  uint64 `json:"memoryUsedBytes,omitzero"`
 		MemoryTotalBytes uint64 `json:"memoryTotalBytes,omitzero"`

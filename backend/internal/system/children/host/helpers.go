@@ -1,11 +1,28 @@
 package host
 
 import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"os"
 	"runtime"
+	"slices"
 	"strings"
+
+	"github.com/shirou/gopsutil/v4/common"
+	"github.com/shirou/gopsutil/v4/disk"
+
+	"getarcane.dev/types/v3"
 )
 
-var virtualInterfacePrefixes = []string{"lo", "veth", "docker", "br-", "virbr", "cni", "flannel", "cali", "podman", "vxlan", "tun", "tap"}
+const maxDisks = 16
+
+var (
+	virtualInterfacePrefixes = []string{"lo", "veth", "docker", "br-", "virbr", "cni", "flannel", "cali", "podman", "vxlan", "tun", "tap"}
+	// Read-only images and boot partitions are full by design and say nothing about free space.
+	skippedFstypes = []string{"squashfs", "iso9660"}
+)
 
 func applyCPUAffinityLimit(cpuCount int) int {
 	if n := runtime.NumCPU(); n > 0 && (cpuCount == 0 || n < cpuCount) {
@@ -22,4 +39,94 @@ func isVirtualInterface(name string) bool {
 		}
 	}
 	return false
+}
+
+// listDiskPartitions lists the disk-backed mounts in Arcane's own mount namespace.
+func listDiskPartitions(ctx context.Context) ([]disk.PartitionStat, error) {
+	// HOST_PROC may point at the host's /proc, whose mount paths are unreachable from inside a container.
+	ctx = context.WithValue(ctx, common.EnvKey, common.EnvMap{common.HostProcMountinfo: "/proc/self/mountinfo"})
+	// Bind mounts are how a container sees extra disks, and gopsutil drops them unless asked for all mounts.
+	partitions, err := disk.PartitionsWithContext(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	filesystems := diskFilesystems()
+	return slices.DeleteFunc(partitions, func(p disk.PartitionStat) bool {
+		if slices.Contains(skippedFstypes, p.Fstype) || p.Mountpoint == "/boot" || strings.HasPrefix(p.Mountpoint, "/boot/") {
+			return true
+		}
+		if filesystems == nil {
+			return !strings.HasPrefix(p.Device, "/dev/")
+		}
+		return !filesystems[p.Fstype]
+	}), nil
+}
+
+// diskFilesystems returns the kernel's disk-backed filesystem types (those not marked nodev, plus zfs);
+// nil where /proc/filesystems does not exist.
+func diskFilesystems() map[string]bool {
+	raw, err := os.ReadFile("/proc/filesystems")
+	if err != nil {
+		return nil
+	}
+	filesystems := map[string]bool{"zfs": true}
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	for scanner.Scan() {
+		if line := scanner.Text(); !strings.HasPrefix(line, "nodev") {
+			filesystems[strings.TrimSpace(line)] = true
+		}
+	}
+	return filesystems
+}
+
+// collectDisks reads each filesystem once: bind mounts share a device, and the main path's
+// filesystem (often an overlay root) is matched to its partition by size.
+func collectDisks(ctx context.Context, mainPath string, main *disk.UsageStat, partitions []disk.PartitionStat) []types.HostDiskUsage {
+	disks := make([]types.HostDiskUsage, 0, 1)
+	if main != nil && main.Total > 0 {
+		disks = append(disks, types.HostDiskUsage{Mountpoint: mainPath, Device: "", Fstype: main.Fstype, UsedBytes: main.Used, TotalBytes: main.Total})
+	}
+	// The shortest mountpoint names a filesystem best, such as /mnt/data over /mnt/data/app.
+	partitions = slices.SortedFunc(slices.Values(partitions), func(a, b disk.PartitionStat) int {
+		return cmp.Or(cmp.Compare(len(a.Mountpoint), len(b.Mountpoint)), strings.Compare(a.Mountpoint, b.Mountpoint))
+	})
+	seen := map[string]bool{}
+	for _, partition := range partitions {
+		if len(disks) >= maxDisks {
+			break
+		}
+		if seen[partition.Device] {
+			continue
+		}
+		seen[partition.Device] = true
+		usage, err := disk.UsageWithContext(ctx, partition.Mountpoint)
+		if err != nil || usage.Total == 0 {
+			continue
+		}
+		if len(disks) > 0 && disks[0].Device == "" && sameFilesystem(main, usage) {
+			disks[0].Device = partition.Device
+			disks[0].Fstype = partition.Fstype
+			continue
+		}
+		disks = append(disks, types.HostDiskUsage{
+			Mountpoint: partition.Mountpoint,
+			Device:     partition.Device,
+			Fstype:     partition.Fstype,
+			UsedBytes:  usage.Used,
+			TotalBytes: usage.Total,
+		})
+	}
+	if len(disks) > 1 {
+		slices.SortFunc(disks[1:], func(a, b types.HostDiskUsage) int { return strings.Compare(a.Mountpoint, b.Mountpoint) })
+	}
+	return disks
+}
+
+// sameFilesystem tells two statfs readings of one filesystem apart from different disks; usage may move a little between reads.
+func sameFilesystem(a, b *disk.UsageStat) bool {
+	if a.Total != b.Total {
+		return false
+	}
+	diff := max(a.Used, b.Used) - min(a.Used, b.Used)
+	return diff <= a.Total/1000
 }

@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Statistiekmelding",
   "events_action_threshold_exceeded": "Drempel overschreden",
   "events_action_threshold_resolved": "Hersteld",
-  "usage_of_total": "{used} van {total}"
+  "usage_of_total": "{used} van {total}",
+  "disks": "Schijven",
+  "host_disks_hint": "Arcane toont de schijven die het kan zien. Draait het in een container, koppel er dan een andere schijf aan om die te monitoren, bijvoorbeeld /mnt/data:/mnt/data:ro."
 }

@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Metrik-Warnung",
   "events_action_threshold_exceeded": "Schwellenwert überschritten",
   "events_action_threshold_resolved": "Erholt",
-  "usage_of_total": "{used} von {total}"
+  "usage_of_total": "{used} von {total}",
+  "disks": "Datenträger",
+  "host_disks_hint": "Arcane listet die Datenträger auf, die es sehen kann. Läuft es in einem Container, binde einen weiteren Datenträger ein, um ihn zu überwachen, zum Beispiel /mnt/data:/mnt/data:ro."
 }

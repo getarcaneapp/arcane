@@ -298,7 +298,7 @@ func (s *Service) AutoHeal(environmentName, containerName string) notifications.
 }
 
 func (s *Service) MetricsAlert(environmentName string, alert types.NotificationDispatchMetricsAlert) notifications.Content {
-	label := notifications.MetricsAlertLabel(alert.Metric)
+	label := notifications.MetricsAlertLabel(alert)
 	heading := kit.Ternary(alert.Resolved, "Metrics Recovered", "Metrics Alert")
 	defaultTitle := notifications.BuildEmailSubject(environmentName, heading)
 	return notifications.Content{

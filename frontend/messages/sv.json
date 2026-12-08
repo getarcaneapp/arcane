@@ -5015,5 +5015,7 @@
   "notifications_test_metrics_alert_notification": "Varning för mätvärden",
   "events_action_threshold_exceeded": "Tröskel överskriden",
   "events_action_threshold_resolved": "Återställd",
-  "usage_of_total": "{used} av {total}"
+  "usage_of_total": "{used} av {total}",
+  "disks": "Diskar",
+  "host_disks_hint": "Arcane listar de diskar den kan se. När den körs i en container monterar du en annan disk i den för att övervaka den, till exempel /mnt/data:/mnt/data:ro."
 }

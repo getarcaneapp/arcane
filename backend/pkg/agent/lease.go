@@ -35,7 +35,7 @@ const (
 
 	leaseDuration     = 4 * DefaultHeartbeatInterval
 	leaseProbeTimeout = 3 * time.Second
-	maxLeaseBodyBytes = 4 << 10
+	maxLeaseBodyBytes = 16 << 10
 )
 
 var ErrAgentNotResponding = errors.New("agent is not responding")

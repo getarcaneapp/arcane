@@ -1,9 +1,7 @@
 <script lang="ts">
-	import MetricRing, { formatRingPercent } from '#lib/components/metric-ring.svelte';
+	import MetricRing, { formatRingPercent, getUsageTone } from '#lib/components/metric-ring.svelte';
 	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-
-	import { getUsageTone } from '../container-table.helpers';
 
 	interface Props {
 		value?: number;
