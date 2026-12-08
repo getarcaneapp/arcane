@@ -172,6 +172,7 @@
 
 	let editingLayout = $state(false);
 	let draftLayout = $state.raw<DashboardWidget[]>([]);
+	let editBaselineLayout = $state.raw<DashboardWidget[]>([]);
 	const savedLayout = $derived(
 		resolveDashboardLayout(userStore.current?.preferences?.dashboardLayout, environmentCards.length, environmentsLayout)
 	);
@@ -179,7 +180,7 @@
 	const hiddenWidgets = $derived(layout.filter((widget) => widget.hidden && !DASHBOARD_WIDGET_TYPES[widget.type].multi));
 	const widgetLimitReached = $derived(draftLayout.length >= MAX_DASHBOARD_WIDGETS);
 	let widgetSheet = $state<WidgetSheet>();
-	const layoutHasChanges = $derived(editingLayout && JSON.stringify(draftLayout) !== JSON.stringify(savedLayout));
+	const layoutHasChanges = $derived(editingLayout && JSON.stringify(draftLayout) !== JSON.stringify(editBaselineLayout));
 	useUnsavedChangesGuard(() => layoutHasChanges);
 	const visibleWidgets = $derived(new Set(layout.filter((widget) => !widget.hidden).map((widget) => widget.type)));
 
@@ -750,7 +751,7 @@
 						class="gap-2"
 						icon={ResetIcon}
 						customLabel={m.common_reset()}
-						onclick={() => (draftLayout = savedLayout)}
+						onclick={() => (draftLayout = editBaselineLayout)}
 					/>
 				{/if}
 				<ArcaneButton action="cancel" onclick={() => (editingLayout = false)} />
@@ -792,6 +793,7 @@
 								class="size-8"
 								customLabel={m.edit_layout()}
 								onclick={() => {
+									editBaselineLayout = savedLayout;
 									draftLayout = savedLayout;
 									editingLayout = true;
 								}}
@@ -983,6 +985,7 @@
 			return;
 		}
 		await saveUserPreferences({ dashboardLayout: addDashboardWidget(draftLayout, widget) });
+		editBaselineLayout = savedLayout;
 		draftLayout = savedLayout;
 	}}
 />

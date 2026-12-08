@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -89,14 +90,6 @@
 
 	const environmentSettings = useEnvironmentSettings(() => environmentId);
 	const queryClient = useQueryClient();
-
-	let mounted = false;
-	$effect(() => {
-		mounted = true;
-		return () => {
-			mounted = false;
-		};
-	});
 
 	const isLoading = $state<LoadingStates>({
 		start: false,
@@ -271,6 +264,8 @@
 					destructive: true,
 					action: async (checkboxStates) => {
 						const removeVolumes = checkboxStates['removeVolumes'] === true;
+						const originPathname = page.url.pathname;
+						const originEnv = page.url.searchParams.get('env');
 
 						const result = await removeMutation.mutateAsync({ removeVolumes, target });
 						await handleApiResultWithCallbacks({
@@ -287,7 +282,7 @@
 										activityToastOptions(activityId)
 									);
 								}
-								if (!mounted) return;
+								if (page.url.pathname !== originPathname || page.url.searchParams.get('env') !== originEnv) return;
 								if (onBeforeRemoveNavigate && !onBeforeRemoveNavigate()) return;
 								goto(type === 'project' ? resolve('/(app)/projects') : resolve('/(app)/containers'));
 							}
