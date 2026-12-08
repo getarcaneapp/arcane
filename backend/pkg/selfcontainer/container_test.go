@@ -158,84 +158,14 @@ func TestFindArcaneContainerIDByLabel_DistinguishesAgentAndManager(t *testing.T)
 	assert.Equal(t, "manager456", FindArcaneContainerIDByLabel(t.Context(), dockerClient))
 }
 
-func TestResolveNetworkModeForEndpoints(t *testing.T) {
-	proxyID := "b00cbd7aa141480eca088ca7422d5813853c87a4a8ffeb5e991b2b20932c548e"
-	frontendID := "fe0df6164d1bef731b530fe82df6a522e7ad6eafb6a315172fb85d6c0c9ee7c6"
-	twoNetworks := map[string]*mobyNetwork.EndpointSettings{
-		"arcane-proxy": {NetworkID: proxyID},
-		"frontend":     {NetworkID: frontendID},
-	}
+func TestAttachedNetworkMode(t *testing.T) {
+	attached := map[string]*mobyNetwork.EndpointSettings{"arcane-proxy": {}, "frontend": {}}
 
-	tests := []struct {
-		name      string
-		mode      mobyContainer.NetworkMode
-		endpoints map[string]*mobyNetwork.EndpointSettings
-		want      mobyContainer.NetworkMode
-	}{
-		{
-			name:      "keeps exact attached network mode",
-			mode:      "frontend",
-			endpoints: twoNetworks,
-			want:      "frontend",
-		},
-		{
-			name:      "resolves stale bridge mode after bridge disconnect",
-			mode:      "bridge",
-			endpoints: twoNetworks,
-			want:      "arcane-proxy",
-		},
-		{
-			name: "maps default mode to bridge when bridge is attached",
-			mode: "default",
-			endpoints: map[string]*mobyNetwork.EndpointSettings{
-				"bridge":   {},
-				"frontend": {},
-			},
-			want: "bridge",
-		},
-		{
-			name:      "resolves default mode when bridge is disconnected",
-			mode:      "default",
-			endpoints: twoNetworks,
-			want:      "arcane-proxy",
-		},
-		{
-			name:      "resolves full network id to matching endpoint name",
-			mode:      mobyContainer.NetworkMode(frontendID),
-			endpoints: twoNetworks,
-			want:      "frontend",
-		},
-		{
-			name:      "resolves short network id prefix to matching endpoint name",
-			mode:      mobyContainer.NetworkMode(frontendID[:12]),
-			endpoints: twoNetworks,
-			want:      "frontend",
-		},
-		{
-			name:      "resolves disconnected former network to first endpoint",
-			mode:      "arcane_default",
-			endpoints: twoNetworks,
-			want:      "arcane-proxy",
-		},
-		{
-			name:      "preserves special modes",
-			mode:      "container:vpn",
-			endpoints: twoNetworks,
-			want:      "container:vpn",
-		},
-		{
-			name:      "preserves mode when endpoints are empty",
-			mode:      "bridge",
-			endpoints: nil,
-			want:      "bridge",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, ResolveNetworkModeForEndpoints(tt.mode, tt.endpoints))
-		})
-	}
+	assert.Equal(t, mobyContainer.NetworkMode("frontend"), AttachedNetworkMode("frontend", attached))
+	assert.Empty(t, AttachedNetworkMode("bridge", attached))
+	assert.Empty(t, AttachedNetworkMode("default", attached))
+	assert.Equal(t, mobyContainer.NetworkMode("container:vpn"), AttachedNetworkMode("container:vpn", attached))
+	assert.Equal(t, mobyContainer.NetworkMode("bridge"), AttachedNetworkMode("bridge", nil))
 }
 
 func newTestDockerClient(t *testing.T, handler http.HandlerFunc) *mobyClient.Client {

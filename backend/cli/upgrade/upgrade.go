@@ -498,7 +498,7 @@ func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldC
 		networkConfig = &mobyNetwork.NetworkingConfig{
 			EndpointsConfig: compat.SanitizeContainerCreateEndpointSettingsForDockerAPI(endpoints, apiVersion),
 		}
-		hostConfig.NetworkMode = selfcontainer.ResolveNetworkModeForEndpoints(hostConfig.NetworkMode, networkConfig.EndpointsConfig)
+		hostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(hostConfig.NetworkMode, networkConfig.EndpointsConfig)
 	}
 
 	fmt.Println("PROGRESS:65:Renaming old container")
