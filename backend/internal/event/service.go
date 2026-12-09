@@ -523,12 +523,12 @@ func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, p
 	return eventDtos, paginationResp, nil
 }
 
-func (s *EventService) GetEventSeverityCounts(ctx context.Context) (types.EventSeverityCounts, error) {
+func (s *EventService) GetEventSeverityCounts(ctx context.Context, environmentID string) (types.EventSeverityCounts, error) {
 	var rows []struct {
 		Severity string
 		Count    int64
 	}
-	if err := s.db.WithContext(ctx).Model(&Event{}).
+	if err := pagination.ApplyFilter(s.db.WithContext(ctx).Model(&Event{}), "environment_id", environmentID).
 		Select("severity, COUNT(*) AS count").
 		Group("severity").
 		Scan(&rows).Error; err != nil {
@@ -570,6 +570,30 @@ func (s *EventService) DeleteEvent(ctx context.Context, eventID string) error {
 		s.PublishChange("0", "event")
 	}
 	return err
+}
+
+// DeleteEvents deletes every event, or only those of the comma-separated environment IDs.
+func (s *EventService) DeleteEvents(ctx context.Context, environmentID string) error {
+	var affected []string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := pagination.ApplyFilter(tx.Model(&Event{}), "environment_id", environmentID).
+			Distinct().Pluck("COALESCE(environment_id, '0')", &affected).Error; err != nil {
+			return fmt.Errorf("failed to list environments of events: %w", err)
+		}
+		// "1 = 1" lets GORM delete without another condition when no environment is given.
+		if err := pagination.ApplyFilter(tx.Where("1 = 1"), "environment_id", environmentID).Delete(&Event{}).Error; err != nil {
+			return fmt.Errorf("failed to delete events: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	// Stream subscribers only receive changes of environments they can access.
+	for _, id := range affected {
+		s.PublishChange(id, "event")
+	}
+	return nil
 }
 
 func (s *EventService) DeleteOldEvents(ctx context.Context, olderThan time.Duration) error {

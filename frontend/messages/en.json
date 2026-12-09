@@ -5048,5 +5048,10 @@
   "force_update_service_confirm": "Force update service \"{name}\"? Its tasks restart on the newest image for the current tag.",
   "force_update_stack_confirm": "Force update stack \"{name}\"? Every service restarts its tasks on the newest image for its current tag.",
   "force_update_started": "Force update started for \"{name}\"",
-  "force_update_failed": "Failed to force update \"{name}\""
+  "force_update_failed": "Failed to force update \"{name}\"",
+  "clear_all": "Clear All",
+  "clear_all_events": "Clear All Events",
+  "clear_all_events_confirm": "Delete all {count} event(s) of the shown environments? Search and table filters are ignored. This cannot be undone.",
+  "clear_all_events_success": "Events cleared",
+  "clear_all_events_failed": "Failed to clear events"
 }
