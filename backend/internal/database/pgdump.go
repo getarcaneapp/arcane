@@ -769,7 +769,8 @@ func queryPostgresIndexes(ctx context.Context, tx pgx.Tx, schemaOID uint32) ([]s
 		WHERE tc.relnamespace = $1
 		  AND tc.relkind = 'r'
 		  AND NOT EXISTS (
-		      SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid
+		      SELECT 1 FROM pg_constraint con
+		      WHERE con.conindid = i.indexrelid AND con.contype IN ('p', 'u', 'x')
 		  )
 		  AND NOT EXISTS (
 		      SELECT 1 FROM pg_depend d
