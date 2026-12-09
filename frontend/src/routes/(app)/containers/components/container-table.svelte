@@ -7,7 +7,7 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
+	import type { GroupedData, SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import { iconBgClass, iconTextClass } from '#lib/components/arcane-table/cards/icon-variants.js';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import { containerStatusFilters } from '#lib/components/arcane-table/data.js';
@@ -158,6 +158,7 @@
 
 	const resourceRefreshIntervalMs = 5000;
 	const resourcePoller = new ContainerResourcePoller(resourceRefreshIntervalMs);
+	const ENVIRONMENT_GROUP_PREFIX = 'environment:';
 	const defaultSort: SortState = { column: 'created', direction: 'desc' };
 
 	function isResourceSort(sort: SearchPaginationSortRequest['sort']): boolean {
@@ -259,6 +260,19 @@
 			items: group.items
 		})) ?? null
 	);
+	const tableGroupedRows = $derived.by((): GroupedData<ContainerRow>[] | null => {
+		if (groupByProject) return backendGroupedRows;
+		if (!groupByEnvironment) return null;
+		// Keyed by id: environment names are not unique.
+		return Array.from(
+			Map.groupBy(containers.data ?? [], (row) => row.environmentId),
+			([environmentId, items]) => ({
+				groupName: `${ENVIRONMENT_GROUP_PREFIX}${environmentId}`,
+				label: environmentName(environmentId),
+				items
+			})
+		);
+	});
 
 	const shouldConnect = $derived.by(() => {
 		if (!resourcesCurrent || resourceSortActive) {
@@ -620,12 +634,12 @@
 		return actions;
 	});
 
-	function getGroupIcon(_groupName: string) {
-		return groupByEnvironment ? EnvironmentsIcon : ProjectsIcon;
+	function getGroupIcon(groupName: string) {
+		return groupName.startsWith(ENVIRONMENT_GROUP_PREFIX) ? EnvironmentsIcon : ProjectsIcon;
 	}
 
 	function getGroupName(item: ContainerRow): string {
-		return groupByEnvironment ? environmentName(item.environmentId) : getProjectName(item);
+		return getProjectName(item);
 	}
 
 	function getContainerIconVariant(state: string): 'emerald' | 'red' | 'amber' | 'gray' {
@@ -1276,8 +1290,8 @@
 	rowActions={RowActions}
 	mobileCard={ContainerMobileCardSnippet}
 	customViewOptions={CustomViewOptions}
-	groupedRows={groupByProject ? backendGroupedRows : null}
-	groupBy={groupByEnvironment || (groupByProject && !backendGroupedRows) ? getGroupName : undefined}
+	groupedRows={tableGroupedRows}
+	groupBy={groupByProject && !backendGroupedRows ? getGroupName : undefined}
 	groupIcon={groupByEnvironment || groupByProject ? getGroupIcon : undefined}
 	groupCollapsedState={collapsedGroups}
 	onGroupToggle={toggleGroup}

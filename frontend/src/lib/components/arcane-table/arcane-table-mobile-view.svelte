@@ -199,7 +199,7 @@
 				}}
 			>
 				<div>
-					<Card.Title>{group.groupName}</Card.Title>
+					<Card.Title>{group.label ?? group.groupName}</Card.Title>
 					<Card.Description class="mt-1">{m.table_group_items({ count: group.items.length })}</Card.Description>
 				</div>
 				<Card.Action class="ml-auto">
