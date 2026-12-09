@@ -36,6 +36,7 @@
 		ImagesIcon,
 		NetworksIcon,
 		ProjectsIcon,
+		EnvironmentsIcon,
 		InspectIcon,
 		UpdateIcon,
 		RedeployIcon,
@@ -62,7 +63,14 @@
 		getThemedIconUrl,
 		parseImageRef
 	} from '#lib/utils/docker.js';
-	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, listScopes, rowKey } from '#lib/utils/environments.js';
+	import {
+		type EnvironmentPage,
+		type EnvironmentRow,
+		environmentName,
+		hasShownPermission,
+		listScopes,
+		rowKey
+	} from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
@@ -237,6 +245,7 @@
 	});
 	let showHidden = $derived((customSettings['showHiddenContainers'] as boolean) ?? false);
 	const showSwarmTaskHostnames = $derived(customSettings['showSwarmTaskHostnames'] === true);
+	const groupByEnvironment = $derived(customSettings['groupByEnvironment'] === true);
 	let hideExposedPorts = $derived.by(() => {
 		return (customSettings['hideExposedPorts'] as boolean) ?? false;
 	});
@@ -393,13 +402,20 @@
 	});
 
 	function setGroupByProject(value: boolean) {
-		customSettings = { ...customSettings, groupByProject: value };
+		// The two groupings are mutually exclusive.
+		customSettings = { ...customSettings, groupByProject: value, ...(value && { groupByEnvironment: false }) };
 		tablePreferences?.persistCustomSettings(customSettings);
 		groupByProject = value;
 		requestOptions = {
 			...requestOptions,
 			pagination: { page: 1, limit: getCurrentLimit() }
 		};
+	}
+
+	function setGroupByEnvironment(value: boolean) {
+		if (value && groupByProject) setGroupByProject(false);
+		customSettings = { ...customSettings, groupByEnvironment: value };
+		tablePreferences?.persistCustomSettings(customSettings);
 	}
 
 	function toggleGroup(groupName: string) {
@@ -605,11 +621,11 @@
 	});
 
 	function getGroupIcon(_groupName: string) {
-		return ProjectsIcon;
+		return groupByEnvironment ? EnvironmentsIcon : ProjectsIcon;
 	}
 
 	function getGroupName(item: ContainerRow): string {
-		return getProjectName(item);
+		return groupByEnvironment ? environmentName(item.environmentId) : getProjectName(item);
 	}
 
 	function getContainerIconVariant(state: string): 'emerald' | 'red' | 'amber' | 'gray' {
@@ -1261,8 +1277,8 @@
 	mobileCard={ContainerMobileCardSnippet}
 	customViewOptions={CustomViewOptions}
 	groupedRows={groupByProject ? backendGroupedRows : null}
-	groupBy={groupByProject && !backendGroupedRows ? getGroupName : undefined}
-	groupIcon={groupByProject ? getGroupIcon : undefined}
+	groupBy={groupByEnvironment || (groupByProject && !backendGroupedRows) ? getGroupName : undefined}
+	groupIcon={groupByEnvironment || groupByProject ? getGroupIcon : undefined}
 	groupCollapsedState={collapsedGroups}
 	onGroupToggle={toggleGroup}
 >
@@ -1274,6 +1290,9 @@
 {#snippet CustomViewOptions()}
 	<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
 		{m.containers_group_by_project()}
+	</DropdownMenu.CheckboxItem>
+	<DropdownMenu.CheckboxItem checked={groupByEnvironment} onCheckedChange={(v) => setGroupByEnvironment(!!v)}>
+		{m.group_by_environment()}
 	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
 		checked={showSwarmTaskHostnames}
