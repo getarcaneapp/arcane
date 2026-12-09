@@ -100,6 +100,9 @@
 	const serviceCountColumn = $derived(
 		table.getAllColumns().some((col) => col.id === 'serviceCount') ? table.getColumn('serviceCount') : undefined
 	);
+	const statusFilterOptions = $derived(
+		statusColumn?.columnDef.meta?.filterOptions ?? (serviceCountColumn ? projectStatusFilters : [])
+	);
 	const typeColumn = $derived(table.getAllColumns().some((col) => col.id === 'type') ? table.getColumn('type') : undefined);
 	const typeColumnFilterOptions = $derived(typeColumn?.columnDef.meta?.filterOptions ?? []);
 	const tagsColumn = $derived(table.getAllColumns().some((col) => col.id === 'tags') ? table.getColumn('tags') : undefined);
@@ -122,7 +125,7 @@
 				severityColumn,
 				vulnSeverityColumn,
 				imageNameColumn && imageNameFilterOptions.length > 0,
-				statusColumn && serviceCountColumn
+				statusColumn && statusFilterOptions.length > 0
 			].some(Boolean)
 	);
 	const activeFilterCount = $derived(table.atoms.columnFilters.get().length);
@@ -158,8 +161,8 @@
 	{#if imageNameColumn && imageNameFilterOptionsFormatted.length > 0}
 		<DataTableFacetedFilter column={imageNameColumn} title={m.common_image()} options={imageNameFilterOptionsFormatted} />
 	{/if}
-	{#if statusColumn && serviceCountColumn}
-		<DataTableFacetedFilter column={statusColumn} title={m.common_status()} options={projectStatusFilters} />
+	{#if statusColumn && statusFilterOptions.length > 0}
+		<DataTableFacetedFilter column={statusColumn} title={m.common_status()} options={statusFilterOptions} />
 	{/if}
 {/snippet}
 
