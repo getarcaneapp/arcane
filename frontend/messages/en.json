@@ -5042,6 +5042,8 @@
   "demote_node_confirm": "Demote node \"{name}\" to a worker? The cluster loses a manager, which can cost it quorum.",
   "detach_agent_failed": "Failed to detach Remote Agent",
   "remove_registration_failed": "Failed to remove dedicated registration",
+  "replace_yaml_title": "Replace current YAML?",
+  "replace_yaml_description": "Generating replaces the YAML in the editor. Your current edits will be discarded.",
   "clear_all": "Clear All",
   "clear_all_events": "Clear All Events",
   "clear_all_events_confirm": "Delete all {count} event(s) of the shown environments? Search and table filters are ignored. This cannot be undone.",
