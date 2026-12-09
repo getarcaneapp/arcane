@@ -84,6 +84,19 @@
 		defaultTab: () => 'overview'
 	});
 
+	// Once opened, logs stay mounted (hidden by Tabs.Content) so the search term and buffer survive tab switches.
+	const quadletName = $derived(quadlet.name);
+	let logsOpened = $derived.by(() => {
+		void [envId, quadletName];
+		return false;
+	});
+
+	function onTabChange(value: string) {
+		// Leaving also counts, which covers direct links and the container row's Logs button.
+		if (value === 'logs' || urlTab.value === 'logs') logsOpened = true;
+		urlTab.select(value);
+	}
+
 	async function refresh() {
 		await queryClient.invalidateQueries({ queryKey: queryKeys.podman.quadlet(envId, quadlet.name) });
 	}
@@ -173,7 +186,7 @@
 	backLabel={m.common_back()}
 	tabItems={urlTab.items}
 	selectedTab={urlTab.value}
-	onTabChange={urlTab.select}
+	{onTabChange}
 >
 	{#snippet headerInfo()}
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -327,7 +340,7 @@
 							</Select.Content>
 						</Select.Root>
 					{/if}
-					{#if activeTab === 'logs'}
+					{#if activeTab === 'logs' || logsOpened}
 						{#key `${envId}:${selectedContainer.id}`}
 							<ContainerLogsPanel
 								containerId={selectedContainer.id}
