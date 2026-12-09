@@ -1,5 +1,6 @@
 import type { Attachment } from 'svelte/attachments';
 
+import type { CodeBlockLineToken } from '#lib/components/ui/code-block/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
 
@@ -65,4 +66,151 @@ export function createLogTailAttachment(getLength: () => number): Attachment<HTM
 		void getLength();
 		node.scrollTop = node.scrollHeight;
 	};
+}
+
+export type UpgradeLogLevel = 'info' | 'pull' | 'ok' | 'warn' | 'error';
+
+type ParsedUpgradeLogLine = {
+	level: UpgradeLogLevel;
+	tokens: CodeBlockLineToken[];
+};
+
+const logfmtAttrPattern = /(^|\s)([A-Za-z_][A-Za-z0-9_.-]*)(=)("(?:\\.|[^"\\])*"|\S+)/g;
+const dockerLayerPattern = /^([0-9a-f]{6,})(:\s+)(.+)$/;
+const dockerStatusPattern = /^(Digest|Status)(:\s+)(.+)$/;
+const numericOrBoolPattern = /^(?:\d+(?:\.\d+)?|true|false)$/;
+const oldContainerPattern = /-old-\d+$/;
+const numberKeys = new Set(['id', 'selfId', 'upgraderId', 'to', 'age', 'totalContainers']);
+const pathKeys = new Set(['path', 'destination']);
+const errorKeys = new Set(['error', 'err', 'reason']);
+const commentKeys = new Set(['time', 'source']);
+
+function classifyUpgradeLogLevel(line: string): UpgradeLogLevel {
+	if (/\blevel=(?:ERROR|ERR|FATAL)\b/i.test(line)) return 'error';
+	if (/\blevel=(?:WARN|WARNING)\b/i.test(line)) return 'warn';
+	if (/\b(?:failed to (?:create|start|pull|tag|connect|find|inspect)|refusing to upgrade|error:\s)/i.test(line)) return 'error';
+	if (/\b(?:could not|unavailable|warning|failed to (?:setup|remove)|rolling back)\b/i.test(line)) return 'warn';
+	if (/\berror=/.test(line)) return 'error';
+	if (
+		/^(?:Starting new container|Upgrade completed|Upgrade complete)\b/i.test(line) ||
+		/^[0-9a-f]{6,}:\s+(?:Pull complete|Download complete)\b/i.test(line) ||
+		/^Status:\s+(?:Downloaded newer image|Image is up to date)\b/i.test(line) ||
+		/\balready up to date\b/i.test(line)
+	) {
+		return 'ok';
+	}
+	if (
+		/^(?:Pulling\b|Determined image to pull\b|Digest:\s)/i.test(line) ||
+		/^[0-9a-f]{6,}:\s+(?:Pulling|Waiting|Downloading|Extracting|Verifying|Already exists)\b/i.test(line) ||
+		/\bmsg="pulling"/i.test(line)
+	) {
+		return 'pull';
+	}
+	return 'info';
+}
+
+function messageClassForLevel(level: UpgradeLogLevel): string {
+	switch (level) {
+		case 'error':
+			return 'text-destructive';
+		case 'warn':
+			return 'text-warning';
+		case 'ok':
+			return 'text-success font-medium';
+		default:
+			return 'text-foreground';
+	}
+}
+
+function classifyValueClass(key: string, rawValue: string, msgClass: string): string {
+	const unquoted = rawValue.startsWith('"') && rawValue.endsWith('"') ? rawValue.slice(1, -1) : rawValue;
+
+	if (errorKeys.has(key)) return 'text-destructive';
+	if (key === 'level') {
+		if (/^(?:error|err|fatal)$/i.test(unquoted)) return 'text-destructive font-medium';
+		if (/^(?:warn|warning)$/i.test(unquoted)) return 'text-warning font-medium';
+		if (/^(?:info|notice)$/i.test(unquoted)) return 'text-(--syntax-operator)';
+		return 'text-muted-foreground';
+	}
+	if (commentKeys.has(key)) return 'text-(--syntax-comment)';
+	if (key === 'msg') return msgClass;
+	if (pathKeys.has(key) || unquoted.startsWith('/')) return 'text-(--syntax-operator)';
+	if (numberKeys.has(key) || numericOrBoolPattern.test(unquoted) || oldContainerPattern.test(unquoted)) {
+		return 'text-(--syntax-number)';
+	}
+	return 'text-(--syntax-string)';
+}
+
+export function parseUpgradeLogLine(line: string): ParsedUpgradeLogLine {
+	const level = classifyUpgradeLogLevel(line);
+	const msgClass = messageClassForLevel(level);
+
+	if (!line) {
+		return { level, tokens: [{ content: '\n' }] };
+	}
+
+	const tokens: CodeBlockLineToken[] = [];
+	let lastIndex = 0;
+
+	for (const match of line.matchAll(logfmtAttrPattern)) {
+		const index = match.index ?? 0;
+		const [, leadingSpace, key, eq, rawValue] = match;
+		if (!key || !eq || !rawValue) continue;
+
+		if (index > lastIndex) {
+			tokens.push({ content: line.slice(lastIndex, index), class: msgClass });
+		}
+		if (leadingSpace) {
+			tokens.push({ content: leadingSpace });
+		}
+		tokens.push(
+			{ content: key, class: 'text-(--syntax-property)' },
+			{ content: eq, class: 'text-muted-foreground/70' },
+			{ content: rawValue, class: classifyValueClass(key, rawValue, msgClass) }
+		);
+		lastIndex = index + match[0].length;
+	}
+
+	if (tokens.length > 0) {
+		if (lastIndex < line.length) {
+			tokens.push({ content: line.slice(lastIndex), class: msgClass });
+		}
+		return { level, tokens };
+	}
+
+	const layerMatch = dockerLayerPattern.exec(line);
+	if (layerMatch) {
+		const [, layerId, sep, status] = layerMatch;
+		if (layerId && sep && status) {
+			let statusClass = msgClass;
+			if (level === 'pull') {
+				statusClass = /^Waiting\b/i.test(status) ? 'text-muted-foreground' : 'text-(--syntax-operator)';
+			}
+			return {
+				level,
+				tokens: [
+					{ content: layerId, class: 'text-(--syntax-number)' },
+					{ content: sep, class: 'text-muted-foreground/70' },
+					{ content: status, class: statusClass }
+				]
+			};
+		}
+	}
+
+	const statusMatch = dockerStatusPattern.exec(line);
+	if (statusMatch) {
+		const [, label, sep, value] = statusMatch;
+		if (label && sep && value) {
+			return {
+				level,
+				tokens: [
+					{ content: label, class: 'text-(--syntax-property)' },
+					{ content: sep, class: 'text-muted-foreground/70' },
+					{ content: value, class: level === 'ok' ? 'text-success' : 'text-(--syntax-operator)' }
+				]
+			};
+		}
+	}
+
+	return { level, tokens: [{ content: line, class: msgClass }] };
 }
