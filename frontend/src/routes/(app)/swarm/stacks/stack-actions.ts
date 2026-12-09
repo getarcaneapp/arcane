@@ -26,6 +26,21 @@ export async function bringUpStack({ name, environmentId, setLoading, onSuccess 
 	});
 }
 
+export function forceUpdateStack({ name, environmentId, setLoading, onSuccess }: StackActionOptions): void {
+	confirmAndRun({
+		title: m.force_update(),
+		message: m.force_update_stack_confirm({ name }),
+		confirmLabel: m.force_update(),
+		setLoading,
+		run: () => swarmService.forceUpdateStack(name, environmentId),
+		failureMessage: m.force_update_failed({ name }),
+		onSuccess: async () => {
+			toast.success(m.force_update_started({ name }));
+			await onSuccess();
+		}
+	});
+}
+
 export function bringDownStack({ name, environmentId, setLoading, onSuccess }: StackActionOptions): void {
 	confirmAndRun({
 		title: m.bring_down_stack(),

@@ -28,7 +28,8 @@
 		LayersIcon,
 		RedeployIcon,
 		TagIcon,
-		TrashIcon
+		TrashIcon,
+		UpdateIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -51,6 +52,7 @@
 	} from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
+	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import {
 		getSwarmServiceModeFromSpec,
 		getSwarmServiceModeLabel,
@@ -73,7 +75,7 @@
 	let scaleDialogOpen = $state(false);
 	let userScaleReplicas = $state<number | null>(null);
 	let userScaleReplicasServiceId = $state<string | null>(null);
-	const isLoading = $state({ update: false, rollback: false, remove: false, scale: false });
+	const isLoading = $state({ update: false, rollback: false, forceUpdate: false, remove: false, scale: false });
 
 	let editOpen = $state(false);
 
@@ -212,6 +214,16 @@
 					onclick: openEdit
 				},
 				{
+					id: 'force-update',
+					action: 'update',
+					group: 'deploy',
+					label: m.force_update(),
+					icon: UpdateIcon,
+					loading: isLoading.forceUpdate,
+					disabled: isLoading.forceUpdate,
+					onclick: handleForceUpdate
+				},
+				{
 					id: 'rollback',
 					action: 'redeploy',
 					group: 'deploy',
@@ -285,6 +297,21 @@
 			onSuccess: async () => {
 				toast.success(m.common_update_success({ resource: `${m.swarm_service()} "${serviceName}"` }));
 				editOpen = false;
+				await refreshData();
+			}
+		});
+	}
+
+	function handleForceUpdate() {
+		confirmAndRun({
+			title: m.force_update(),
+			message: m.force_update_service_confirm({ name: serviceName }),
+			confirmLabel: m.force_update(),
+			setLoading: (v) => (isLoading.forceUpdate = v),
+			run: () => swarmService.forceUpdateService(service.id, envId),
+			failureMessage: m.force_update_failed({ name: serviceName }),
+			onSuccess: async () => {
+				toast.success(m.force_update_started({ name: serviceName }));
 				await refreshData();
 			}
 		});

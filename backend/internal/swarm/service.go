@@ -113,7 +113,7 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		tunnels:            p.Tunnels,
 	}
 
-	s.services = services.NewService(p.DockerService, s.ensureSwarmManager, s.listTasksPaginatedWithFilters)
+	s.services = services.NewService(p.DockerService, s.ensureSwarmManager, s.listTasksPaginatedWithFilters, p.RegistryService.GetRegistryAuthForImage)
 	s.nodes = nodes.NewService(nodes.ServiceParams{
 		DockerService:      p.DockerService,
 		EnsureManager:      s.ensureSwarmManager,
@@ -127,6 +127,7 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		EnsureManager:    s.ensureSwarmManager,
 		ListTasks:        s.listTasksPaginatedWithFilters,
 		PaginateServices: s.services.PaginateSummaries,
+		ForceUpdate:      s.services.ForceUpdateService,
 		RegistryAuth:     p.RegistryService.GetRegistryAuthForImage,
 		SettingsService:  p.SettingsService,
 	})

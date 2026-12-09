@@ -68,7 +68,7 @@ func TestService_UpdateService_DecodesDurationNanoSpec(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	dockerService := newSettingsDockerService(t, newSwarmTestDockerClient(t, server))
-	svc := NewService(dockerService, func(context.Context) error { return nil }, nil)
+	svc := NewService(dockerService, func(context.Context) error { return nil }, nil, nil)
 
 	resp, err := svc.UpdateService(ctx, "service-1", types.SwarmServiceUpdateRequest{
 		Version: 12,
@@ -196,7 +196,7 @@ func TestService_ScaleService_HandlesServiceModes(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			dockerService := newSettingsDockerService(t, newSwarmTestDockerClient(t, server))
-			svc := NewService(dockerService, func(context.Context) error { return nil }, nil)
+			svc := NewService(dockerService, func(context.Context) error { return nil }, nil, nil)
 
 			resp, err := svc.ScaleService(ctx, "service-1", replicas)
 			if tt.wantErr {

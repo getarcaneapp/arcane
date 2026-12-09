@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/containerd/errdefs"
+	"github.com/distribution/reference"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
@@ -32,6 +33,7 @@ type (
 		docker        *dockerInternal.DockerClientService
 		ensureManager func(ctx context.Context) error
 		listTasks     func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
+		registryAuth  func(ctx context.Context, imageRef string) (string, error)
 	}
 )
 
@@ -68,8 +70,9 @@ func NewService(
 	dockerService *dockerInternal.DockerClientService,
 	ensureManager func(ctx context.Context) error,
 	listTasks func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error),
+	registryAuth func(ctx context.Context, imageRef string) (string, error),
 ) *Service {
-	return &Service{docker: dockerService, ensureManager: ensureManager, listTasks: listTasks}
+	return &Service{docker: dockerService, ensureManager: ensureManager, listTasks: listTasks, registryAuth: registryAuth}
 }
 
 func (s *Service) ListServicesPaginated(ctx context.Context, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error) {
@@ -414,6 +417,64 @@ func (s *Service) RollbackService(ctx context.Context, serviceID string) (*types
 	}
 
 	return &types.SwarmServiceUpdateResponse{Warnings: updateResult.Warnings}, nil
+}
+
+// ForceUpdateService restarts the service's tasks on the newest image for its tag.
+func (s *Service) ForceUpdateService(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error) {
+	if err := s.ensureManager(ctx); err != nil {
+		return nil, err
+	}
+
+	serviceResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
+		return dockerClient.ServiceInspect(ctx, serviceID, mobyClient.ServiceInspectOptions{})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to inspect swarm service: %w", err)
+	}
+	spec := serviceResult.Service.Spec
+	spec.TaskTemplate.ForceUpdate++
+
+	encodedRegistryAuth := ""
+	if containerSpec := spec.TaskTemplate.ContainerSpec; containerSpec != nil {
+		containerSpec.Image = tagOnlyImage(containerSpec.Image)
+		encodedRegistryAuth, err = s.registryAuth(ctx, containerSpec.Image)
+		if err != nil {
+			return nil, fmt.Errorf("failed to resolve registry credentials: %w", err)
+		}
+	}
+
+	updateResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
+		return dockerClient.ServiceUpdate(ctx, serviceID, mobyClient.ServiceUpdateOptions{
+			Version:             serviceResult.Service.Version,
+			Spec:                spec,
+			EncodedRegistryAuth: encodedRegistryAuth,
+			QueryRegistry:       true,
+		})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to force update swarm service: %w", err)
+	}
+
+	return &types.SwarmServiceUpdateResponse{Warnings: updateResult.Warnings}, nil
+}
+
+// tagOnlyImage drops the pinned digest from a tagged reference, because the
+// Docker client only re-resolves a tag that has no digest. Digest-only
+// references stay pinned.
+func tagOnlyImage(image string) string {
+	named, err := reference.ParseNormalizedNamed(image)
+	if err != nil {
+		return image
+	}
+	tagged, ok := named.(reference.Tagged)
+	if !ok {
+		return image
+	}
+	withTag, err := reference.WithTag(reference.TrimNamed(named), tagged.Tag())
+	if err != nil {
+		return image
+	}
+	return reference.FamiliarString(withTag)
 }
 
 func (s *Service) ScaleService(ctx context.Context, serviceID string, replicas uint64) (*types.SwarmServiceUpdateResponse, error) {

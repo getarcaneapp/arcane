@@ -5042,5 +5042,10 @@
   "drain_node_confirm": "Drain node \"{name}\"? Its running tasks are stopped and rescheduled onto other nodes.",
   "demote_node_confirm": "Demote node \"{name}\" to a worker? The cluster loses a manager, which can cost it quorum.",
   "detach_agent_failed": "Failed to detach Remote Agent",
-  "remove_registration_failed": "Failed to remove dedicated registration"
+  "remove_registration_failed": "Failed to remove dedicated registration",
+  "force_update": "Force update",
+  "force_update_service_confirm": "Force update service \"{name}\"? Its tasks restart on the newest image for the current tag.",
+  "force_update_stack_confirm": "Force update stack \"{name}\"? Every service restarts its tasks on the newest image for its current tag.",
+  "force_update_started": "Force update started for \"{name}\"",
+  "force_update_failed": "Failed to force update \"{name}\""
 }

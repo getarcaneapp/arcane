@@ -61,7 +61,7 @@ type (
 	SwarmServiceActionInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ServiceID     string `path:"serviceId" doc:"Service ID"`
-		Action        string `query:"action" required:"true" enum:"rollback" doc:"Service action"`
+		Action        string `query:"action" required:"true" enum:"rollback,force-update" doc:"Service action"`
 	}
 
 	ScaleSwarmServiceInput struct {
@@ -153,13 +153,17 @@ func (h *Handler) ListServiceTasks(ctx context.Context, input *ListSwarmServiceT
 	return &handlerutil.Page[types.SwarmTaskSummary]{Body: types.Paginated[types.SwarmTaskSummary]{Success: true, Data: items, Pagination: handlerutil.PaginationResponse(paginationResp)}}, nil
 }
 
-func (h *Handler) RollbackService(ctx context.Context, input *SwarmServiceActionInput) (*handlerutil.Out[types.SwarmServiceUpdateResponse], error) {
-	resp, err := h.service.RollbackService(ctx, input.ServiceID)
+func (h *Handler) ServiceAction(ctx context.Context, input *SwarmServiceActionInput) (*handlerutil.Out[types.SwarmServiceUpdateResponse], error) {
+	run := h.service.RollbackService
+	if input.Action == "force-update" {
+		run = h.service.ForceUpdateService
+	}
+	resp, err := run(ctx, input.ServiceID)
 	if err != nil {
 		return nil, h.mapError(err, "Failed to update swarm service: "+err.Error())
 	}
 
-	h.audit(ctx, input.EnvironmentID, "service.rollback", "swarm_service", input.ServiceID, "", map[string]any{"serviceId": input.ServiceID})
+	h.audit(ctx, input.EnvironmentID, "service."+input.Action, "swarm_service", input.ServiceID, "", map[string]any{"serviceId": input.ServiceID})
 
 	return &handlerutil.Out[types.SwarmServiceUpdateResponse]{Body: types.ApiResponse[types.SwarmServiceUpdateResponse]{Success: true, Data: *resp}}, nil
 }
