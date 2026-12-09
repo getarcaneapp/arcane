@@ -105,6 +105,9 @@
 				<EnvironmentFilter {isCollapsed} />
 			</div>
 		</div>
+		{#if isCollapsed}
+			<Sidebar.Separator class="mx-auto data-[orientation=horizontal]:w-6" />
+		{/if}
 	</Sidebar.Header>
 	<Sidebar.Content>
 		{#if overviewItems.length > 0}
