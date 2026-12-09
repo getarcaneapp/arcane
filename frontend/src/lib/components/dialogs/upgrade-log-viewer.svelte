@@ -2,6 +2,7 @@
 	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
+	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 
 	import { createLogTailAttachment, parseUpgradeLogLine, type UpgradeLogLevel } from './upgrade-job';
 
@@ -15,7 +16,7 @@
 		contentClass?: string;
 	} = $props();
 
-	const parsedLogs = $derived(logs.map((line) => parseUpgradeLogLine(line)));
+	const parsedLogs = $derived(withOccurrenceKeys(logs).map(({ value, key }) => ({ key, ...parseUpgradeLogLine(value) })));
 	const followLogTail = createLogTailAttachment(() => logs.length);
 
 	const levelMeta: Record<UpgradeLogLevel, { label: string; badge: string; row: string }> = {
@@ -50,7 +51,7 @@
 {#if parsedLogs.length > 0}
 	<CodeBlock.Root size="sm" class={className}>
 		<CodeBlock.Content {@attach followLogTail} wrap class={contentClass}>
-			{#each parsedLogs as entry, index (index)}
+			{#each parsedLogs as entry (entry.key)}
 				{@const meta = levelMeta[entry.level]}
 				<CodeBlock.Line>
 					<span class={cn('-mx-2.5 flex items-baseline gap-2 border-l-2 py-0.5 pr-2.5 pl-2', meta.row)}>
@@ -64,7 +65,7 @@
 							{meta.label}
 						</span>
 						<span class="min-w-0 flex-1">
-							{#each entry.tokens as token, tokenIndex (tokenIndex)}
+							{#each entry.tokens as token}
 								<span class={token.class}>{token.content}</span>
 							{/each}
 						</span>

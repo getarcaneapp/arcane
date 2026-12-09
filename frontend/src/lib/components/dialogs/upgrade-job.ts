@@ -85,24 +85,30 @@ const pathKeys = new Set(['path', 'destination']);
 const errorKeys = new Set(['error', 'err', 'reason']);
 const commentKeys = new Set(['time', 'source']);
 
-function classifyUpgradeLogLevel(line: string): UpgradeLogLevel {
+function unquoteLogfmtValue(rawValue: string): string {
+	return rawValue.startsWith('"') && rawValue.endsWith('"') && rawValue.length >= 2
+		? rawValue.slice(1, -1).replace(/\\(["\\])/g, '$1')
+		: rawValue;
+}
+
+function classifyUpgradeLogLevel(line: string, subject: string): UpgradeLogLevel {
 	if (/\blevel=(?:ERROR|ERR|FATAL)\b/i.test(line)) return 'error';
 	if (/\blevel=(?:WARN|WARNING)\b/i.test(line)) return 'warn';
-	if (/\b(?:failed to (?:create|start|pull|tag|connect|find|inspect)|refusing to upgrade|error:\s)/i.test(line)) return 'error';
-	if (/\b(?:could not|unavailable|warning|failed to (?:setup|remove)|rolling back)\b/i.test(line)) return 'warn';
+	if (/\b(?:failed to (?:create|start|pull|tag|connect|find|inspect)|refusing to upgrade|error:\s)/i.test(subject))
+		return 'error';
+	if (/\b(?:could not|unavailable|warning|failed to (?:setup|remove)|rolling back)\b/i.test(subject)) return 'warn';
 	if (/\berror=/.test(line)) return 'error';
 	if (
-		/^(?:Starting new container|Upgrade completed|Upgrade complete)\b/i.test(line) ||
-		/^[0-9a-f]{6,}:\s+(?:Pull complete|Download complete)\b/i.test(line) ||
-		/^Status:\s+(?:Downloaded newer image|Image is up to date)\b/i.test(line) ||
-		/\balready up to date\b/i.test(line)
+		/^(?:Starting new container|Upgrade completed|Upgrade complete)\b/i.test(subject) ||
+		/^[0-9a-f]{6,}:\s+(?:Pull complete|Download complete)\b/i.test(subject) ||
+		/^Status:\s+(?:Downloaded newer image|Image is up to date)\b/i.test(subject) ||
+		/\balready up to date\b/i.test(subject)
 	) {
 		return 'ok';
 	}
 	if (
-		/^(?:Pulling\b|Determined image to pull\b|Digest:\s)/i.test(line) ||
-		/^[0-9a-f]{6,}:\s+(?:Pulling|Waiting|Downloading|Extracting|Verifying|Already exists)\b/i.test(line) ||
-		/\bmsg="pulling"/i.test(line)
+		/^(?:Pulling\b|Determined image to pull\b|Digest:\s)/i.test(subject) ||
+		/^[0-9a-f]{6,}:\s+(?:Pulling|Waiting|Downloading|Extracting|Verifying|Already exists)\b/i.test(subject)
 	) {
 		return 'pull';
 	}
@@ -123,7 +129,7 @@ function messageClassForLevel(level: UpgradeLogLevel): string {
 }
 
 function classifyValueClass(key: string, rawValue: string, msgClass: string): string {
-	const unquoted = rawValue.startsWith('"') && rawValue.endsWith('"') ? rawValue.slice(1, -1) : rawValue;
+	const unquoted = unquoteLogfmtValue(rawValue);
 
 	if (errorKeys.has(key)) return 'text-destructive';
 	if (key === 'level') {
@@ -142,17 +148,20 @@ function classifyValueClass(key: string, rawValue: string, msgClass: string): st
 }
 
 export function parseUpgradeLogLine(line: string): ParsedUpgradeLogLine {
-	const level = classifyUpgradeLogLevel(line);
-	const msgClass = messageClassForLevel(level);
-
 	if (!line) {
-		return { level, tokens: [{ content: '\n' }] };
+		return { level: 'info', tokens: [{ content: '\n' }] };
 	}
+
+	const attrMatches = [...line.matchAll(logfmtAttrPattern)];
+	const msgAttr = attrMatches.find((match) => match[2] === 'msg')?.[4];
+	const subject = msgAttr ? unquoteLogfmtValue(msgAttr) : line;
+	const level = classifyUpgradeLogLevel(line, subject);
+	const msgClass = messageClassForLevel(level);
 
 	const tokens: CodeBlockLineToken[] = [];
 	let lastIndex = 0;
 
-	for (const match of line.matchAll(logfmtAttrPattern)) {
+	for (const match of attrMatches) {
 		const index = match.index ?? 0;
 		const [, leadingSpace, key, eq, rawValue] = match;
 		if (!key || !eq || !rawValue) continue;
