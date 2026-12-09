@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 func TestNewTransport_Defaults(t *testing.T) {
@@ -75,8 +74,9 @@ func TestNewHTTPClient(t *testing.T) {
 	t.Run("instrumented transport", func(t *testing.T) {
 		client := NewHTTPClient(ClientConfig{Instrument: true})
 
-		_, ok := client.Transport.(*otelhttp.Transport)
-		assert.True(t, ok)
+		// otelhttp no longer exports its transport type, so check it is wrapped.
+		_, unwrapped := client.Transport.(*http.Transport)
+		assert.False(t, unwrapped)
 		assert.Zero(t, client.Timeout)
 	})
 
