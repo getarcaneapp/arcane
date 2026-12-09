@@ -35,6 +35,13 @@ type (
 		listTasks     func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
 		registryAuth  func(ctx context.Context, imageRef string) (string, error)
 	}
+
+	ServiceParams struct {
+		DockerService *dockerInternal.DockerClientService
+		EnsureManager func(ctx context.Context) error
+		ListTasks     func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
+		RegistryAuth  func(ctx context.Context, imageRef string) (string, error)
+	}
 )
 
 var servicePagination = pagination.Config[types.SwarmServiceSummary]{
@@ -66,13 +73,13 @@ var servicePagination = pagination.Config[types.SwarmServiceSummary]{
 	},
 }
 
-func NewService(
-	dockerService *dockerInternal.DockerClientService,
-	ensureManager func(ctx context.Context) error,
-	listTasks func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error),
-	registryAuth func(ctx context.Context, imageRef string) (string, error),
-) *Service {
-	return &Service{docker: dockerService, ensureManager: ensureManager, listTasks: listTasks, registryAuth: registryAuth}
+func NewService(p ServiceParams) *Service {
+	return &Service{
+		docker:        p.DockerService,
+		ensureManager: p.EnsureManager,
+		listTasks:     p.ListTasks,
+		registryAuth:  p.RegistryAuth,
+	}
 }
 
 func (s *Service) ListServicesPaginated(ctx context.Context, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error) {

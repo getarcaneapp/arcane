@@ -312,15 +312,17 @@
 	}
 
 	function handleForceUpdate() {
+		// Captured now: the dialog outlives navigation to another service.
+		const target = { id: service.id, envId, name: serviceName };
 		confirmAndRun({
 			title: m.force_update(),
-			message: m.force_update_service_confirm({ name: serviceName }),
+			message: m.force_update_service_confirm({ name: target.name }),
 			confirmLabel: m.force_update(),
 			setLoading: (v) => (isLoading.forceUpdate = v),
-			run: () => swarmService.forceUpdateService(service.id, envId),
-			failureMessage: m.force_update_failed({ name: serviceName }),
+			run: () => swarmService.forceUpdateService(target.id, target.envId),
+			failureMessage: m.force_update_failed({ name: target.name }),
 			onSuccess: async () => {
-				toast.success(m.force_update_started({ name: serviceName }));
+				toast.success(m.force_update_started({ name: target.name }));
 				await refreshData();
 			}
 		});
