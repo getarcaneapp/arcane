@@ -1116,6 +1116,8 @@ func (s *Service) UploadBackup(ctx context.Context, id string, request types.Upl
 	if err != nil {
 		return nil, err
 	}
+	// The destination cannot be removed until the uploaded snapshot's reference is saved.
+	defer s.s3Destinations.HoldForUpload(request.S3DestinationID)()
 	remoteRepository, err := s.remoteRepository(ctx, request.S3DestinationID)
 	if err != nil {
 		return nil, err

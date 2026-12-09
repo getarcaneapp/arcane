@@ -1399,6 +1399,28 @@ func (s *EnvironmentService) CheckGitRepositoryReferences(ctx context.Context, r
 	})
 }
 
+func (s *EnvironmentService) ForgetS3DestinationReferences(ctx context.Context, destinationID string) error {
+	envs, err := s.ListRemoteEnvironments(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to list remote environments for S3 destination removal: %w", err)
+	}
+	for _, env := range envs {
+		// Environments without an access token never receive destination syncs.
+		if strings.TrimSpace(kit.FromPtr(env.AccessToken)) == "" {
+			continue
+		}
+		proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodDelete, "/api/backups/s3/"+url.PathEscape(destinationID)+"?localOnly=true", nil, nil)
+		// An environment that never received the destination has nothing to forget.
+		if statusErr, ok := errors.AsType[*agent.StatusError](proxyErr); ok && statusErr.StatusCode == http.StatusNotFound {
+			continue
+		}
+		if proxyErr != nil {
+			return fmt.Errorf("cannot remove S3 destination records on environment %s: %w", env.Name, proxyErr)
+		}
+	}
+	return nil
+}
+
 func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context, p AgentDeploymentSnippetsParams) (*DeploymentSnippets, error) {
 	managerURL := strings.TrimRight(p.ManagerURL, "/")
 	dockerRun, dockerCompose := snippets.Agent(snippets.AgentParams{

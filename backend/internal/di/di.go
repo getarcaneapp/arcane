@@ -188,7 +188,11 @@ var (
 			},
 			provideGitRepositoryService,
 			func(db *database.DB, localEnvironment *environment.EnvironmentService) *s3domain.S3DestinationService {
-				return s3domain.NewS3DestinationService(db, localEnvironment.CheckS3DestinationReferences)
+				return s3domain.NewS3DestinationService(s3domain.S3DestinationServiceParams{
+					DB:                     db,
+					CheckRemoteReferences:  localEnvironment.CheckS3DestinationReferences,
+					ForgetRemoteReferences: localEnvironment.ForgetS3DestinationReferences,
+				})
 			},
 			func(db *database.DB, localDocker *dockerInternal.DockerClientService, kvService *kv.KVService, settingsService *settings.SettingsService) *registryInternal.ContainerRegistryService {
 				return registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
