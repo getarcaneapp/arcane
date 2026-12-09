@@ -687,7 +687,6 @@
   "containers_bulk_update_accept_partial": "Started {success} of {total} container update(s). {failed} could not start.",
   "containers_bulk_update_partial": "Updated {success} of {total} container(s). {failed} failed.",
   "containers_bulk_update_failed": "Failed to update containers",
-  "containers_group_by_project": "Group by Project",
   "containers_nav_metrics": "Metrics",
   "storage": "Storage",
   "connection_agent": "Connection & Agent",
@@ -4992,7 +4991,6 @@
   "pages": "Pages",
   "confirm_redeploy_project_message": "Are you sure you want to redeploy this project? Containers whose image or configuration changed are recreated. After an Arcane upgrade, the first redeploy may recreate all containers while image digests are re-evaluated.\n\nPull policy: {policy}. A pull_policy set per service in the compose file takes precedence.",
   "pull_latest_images_this_redeploy": "Pull latest images for this redeploy",
-  "group_by_environment": "Group by Environment",
   "backup_storage": "Backup storage",
   "size_saved": "{size} saved",
   "stored": "Stored",
@@ -5024,6 +5022,7 @@
   "deduplication": "Deduplication",
   "ratio_times": "{ratio}×",
   "deduplication_ratio_detail": "{ratio}× deduplication",
+  "group_by": "Group by",
   "leave_swarm_confirm_message": "This node will leave the swarm and stop running its swarm services. Force leave is off, so a manager node will refuse to leave.",
   "leave_swarm_force_confirm_message": "This node will leave the swarm and stop running its swarm services. Force leave is on, so it leaves even if it is a manager, which can break the cluster's quorum.",
   "rotate_join_tokens_confirm_message": "This creates new manager and worker join tokens. The old tokens stop working at once, so any join script or command that uses them will fail."
