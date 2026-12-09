@@ -96,10 +96,16 @@ func (s *Service) Get(ctx context.Context) (types.BackupStorageStats, error) {
 		return types.BackupStorageStats{}, fmt.Errorf("failed to load the latest backup: %w", err)
 	}
 	if len(latest) == 0 {
-		return types.BackupStorageStats{LastBackup: nil, Repositories: repositories}, nil
+		return types.BackupStorageStats{ //exhaustruct:enforce
+			LastBackup:   nil,
+			Repositories: repositories,
+		}, nil
 	}
 	latest[0].S3DestinationName = destinations[latest[0].S3DestinationID].Name
-	return types.BackupStorageStats{LastBackup: &latest[0], Repositories: repositories}, nil
+	return types.BackupStorageStats{ //exhaustruct:enforce
+		LastBackup:   &latest[0],
+		Repositories: repositories,
+	}, nil
 }
 
 func (s *Service) Aggregate(ctx context.Context, timeout time.Duration) (types.ApiResponse[types.BackupStorageStats], error) {

@@ -222,7 +222,8 @@ func (s *S3DestinationService) UpdateS3Destination(ctx context.Context, id strin
 	if configuration.SecretAccessKey == "" && !s3.ConnectionFieldsEqual(stored, configuration) {
 		return nil, errS3SecretRequired
 	}
-	if stored.Endpoint != configuration.Endpoint || stored.Bucket != configuration.Bucket || stored.Region != configuration.Region || stored.Prefix != configuration.Prefix {
+	locationChanged := stored.Endpoint != configuration.Endpoint || stored.Bucket != configuration.Bucket || stored.Region != configuration.Region || stored.Prefix != configuration.Prefix
+	if locationChanged {
 		if ensureUnusedErr := s.ensureUnused(ctx, id); ensureUnusedErr != nil {
 			return nil, fmt.Errorf("the bucket, prefix, endpoint or region cannot change while backups use the destination: %w", ensureUnusedErr)
 		}
@@ -248,8 +249,16 @@ func (s *S3DestinationService) UpdateS3Destination(ctx context.Context, id strin
 		UseSSL:          configuration.UseSSL,
 		ForcePathStyle:  configuration.ForcePathStyle,
 	}
-	if updateDestinationErr := s.db.WithContext(ctx).Save(destination).Error; updateDestinationErr != nil {
-		return nil, fmt.Errorf("failed to update S3 destination: %w", updateDestinationErr)
+	if updateDestinationErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if saveErr := tx.Save(destination).Error; saveErr != nil {
+			return fmt.Errorf("failed to update S3 destination: %w", saveErr)
+		}
+		if locationChanged {
+			return clearRepositoryStats(tx, destination.ID)
+		}
+		return nil
+	}); updateDestinationErr != nil {
+		return nil, updateDestinationErr
 	}
 	dto := destination.ToDTO()
 	return &dto, nil
@@ -268,10 +277,15 @@ func (s *S3DestinationService) DeleteS3Destination(ctx context.Context, id strin
 	if ensureUnusedErr := s.ensureUnused(ctx, id); ensureUnusedErr != nil {
 		return ensureUnusedErr
 	}
-	if deleteDestinationErr := s.db.WithContext(ctx).Delete(destination).Error; deleteDestinationErr != nil {
-		return fmt.Errorf("failed to delete S3 destination: %w", deleteDestinationErr)
-	}
-	return nil
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if clearErr := clearRepositoryStats(tx, destination.ID); clearErr != nil {
+			return clearErr
+		}
+		if deleteDestinationErr := tx.Delete(destination).Error; deleteDestinationErr != nil {
+			return fmt.Errorf("failed to delete S3 destination: %w", deleteDestinationErr)
+		}
+		return nil
+	})
 }
 
 // ForgetS3Destination deletes a destination whose bucket is unreachable: remote copies are never contacted, and
@@ -306,11 +320,26 @@ func (s *S3DestinationService) ForgetS3Destination(ctx context.Context, id strin
 				return fmt.Errorf("failed to clear S3 backup references: %w", updateErr)
 			}
 		}
+		if clearErr := clearRepositoryStats(tx, destination.ID); clearErr != nil {
+			return clearErr
+		}
 		if deleteDestinationErr := tx.Delete(destination).Error; deleteDestinationErr != nil {
 			return fmt.Errorf("failed to delete S3 destination: %w", deleteDestinationErr)
 		}
 		return nil
 	})
+}
+
+func clearRepositoryStats(db *gorm.DB, id string) error {
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(id)
+	if err := db.Exec(
+		"DELETE FROM backup_repository_stats WHERE id = ? OR id LIKE ? ESCAPE '\\'",
+		"system:s3:"+id,
+		"volumes:s3:"+escaped+":%",
+	).Error; err != nil {
+		return fmt.Errorf("failed to clear backup repository stats: %w", err)
+	}
+	return nil
 }
 
 // ensureIdle fails while a backup policy or a running backup uses the destination.
@@ -401,35 +430,43 @@ func (s *S3DestinationService) SyncS3Destinations(ctx context.Context, destinati
 		if err != nil {
 			return fmt.Errorf("failed to apply S3 secret access key for %s: %w", configuration.ID, err)
 		}
-		changed := !exists || secretChanged ||
-			current.Name != configuration.Name ||
-			current.Endpoint != configuration.Endpoint ||
+		locationChanged := exists && (current.Endpoint != configuration.Endpoint ||
 			current.Bucket != configuration.Bucket ||
 			current.Region != configuration.Region ||
+			current.Prefix != configuration.Prefix)
+		changed := !exists || secretChanged || locationChanged ||
+			current.Name != configuration.Name ||
 			current.AccessKeyID != configuration.AccessKeyID ||
-			current.Prefix != configuration.Prefix ||
 			current.UseSSL != configuration.UseSSL ||
 			current.ForcePathStyle != configuration.ForcePathStyle ||
 			(!item.CreatedAt.IsZero() && !current.CreatedAt.Equal(item.CreatedAt)) ||
 			(item.UpdatedAt != nil && !kit.FromPtr(current.UpdatedAt).Equal(*item.UpdatedAt))
 		if changed {
-			if syncDestinationErr := s.db.WithContext(ctx).Save(&S3Destination{ //exhaustruct:enforce
-				BaseModel: database.BaseModel{
-					ID:        configuration.ID,
-					CreatedAt: kit.Ternary(item.CreatedAt.IsZero(), current.CreatedAt, item.CreatedAt),
-					UpdatedAt: kit.Ternary(item.UpdatedAt != nil, item.UpdatedAt, current.UpdatedAt),
-				},
-				Name:            configuration.Name,
-				Endpoint:        configuration.Endpoint,
-				Bucket:          configuration.Bucket,
-				Region:          configuration.Region,
-				AccessKeyID:     configuration.AccessKeyID,
-				SecretAccessKey: encryptedSecret,
-				Prefix:          configuration.Prefix,
-				UseSSL:          configuration.UseSSL,
-				ForcePathStyle:  configuration.ForcePathStyle,
-			}).Error; syncDestinationErr != nil {
-				return fmt.Errorf("failed to sync S3 destination %s: %w", configuration.ID, syncDestinationErr)
+			if syncDestinationErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				if saveErr := tx.Save(&S3Destination{ //exhaustruct:enforce
+					BaseModel: database.BaseModel{
+						ID:        configuration.ID,
+						CreatedAt: kit.Ternary(item.CreatedAt.IsZero(), current.CreatedAt, item.CreatedAt),
+						UpdatedAt: kit.Ternary(item.UpdatedAt != nil, item.UpdatedAt, current.UpdatedAt),
+					},
+					Name:            configuration.Name,
+					Endpoint:        configuration.Endpoint,
+					Bucket:          configuration.Bucket,
+					Region:          configuration.Region,
+					AccessKeyID:     configuration.AccessKeyID,
+					SecretAccessKey: encryptedSecret,
+					Prefix:          configuration.Prefix,
+					UseSSL:          configuration.UseSSL,
+					ForcePathStyle:  configuration.ForcePathStyle,
+				}).Error; saveErr != nil {
+					return fmt.Errorf("failed to sync S3 destination %s: %w", configuration.ID, saveErr)
+				}
+				if locationChanged {
+					return clearRepositoryStats(tx, configuration.ID)
+				}
+				return nil
+			}); syncDestinationErr != nil {
+				return syncDestinationErr
 			}
 		}
 		syncedIDs[configuration.ID] = struct{}{}
