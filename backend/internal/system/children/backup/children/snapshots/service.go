@@ -38,27 +38,21 @@ import (
 	git "getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/rustic"
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
 type (
-	DatabaseSource struct {
-		DataDirectory string
-		DatabaseName  string
-		DatabaseURL   string
-		IsPostgres    bool
-	}
-
 	Service struct {
 		engine              *backup.Engine
 		sqlDB               func() (*sql.DB, error)
 		actorStore          func() (*gorm.DB, error)
 		localRepository     func(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backup.Repository, error)
 		remoteRepository    func(ctx context.Context, destinationID string) (backup.Repository, error)
-		databaseSource      func() (DatabaseSource, error)
 		projectRoots        func(ctx context.Context) ([]string, error)
 		recoveryEnvironment func(ctx context.Context) map[string]string
+		databaseURL         string
 		gitWorkDirectory    string
 	}
 
@@ -68,9 +62,9 @@ type (
 		ActorStore          func() (*gorm.DB, error)
 		LocalRepository     func(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backup.Repository, error)
 		RemoteRepository    func(ctx context.Context, destinationID string) (backup.Repository, error)
-		DatabaseSource      func() (DatabaseSource, error)
 		ProjectRoots        func(ctx context.Context) ([]string, error)
 		RecoveryEnvironment func(ctx context.Context) map[string]string
+		DatabaseURL         string
 		GitWorkDirectory    string
 	}
 
@@ -152,7 +146,6 @@ type (
 const (
 	RecoveryManifestName           = ".arcane-recovery.json"
 	RecoveryRequestName            = ".arcane-recovery-request.json"
-	PostgresDumpName               = ".arcane-postgres.dump"
 	snapshotDataPath               = "/data"
 	snapshotProjectsPath           = "/projects"
 	recoveryDataRestoreTarget      = "/restore"
@@ -177,11 +170,46 @@ func NewService(p ServiceParams) *Service {
 		actorStore:          p.ActorStore,
 		localRepository:     p.LocalRepository,
 		remoteRepository:    p.RemoteRepository,
-		databaseSource:      p.DatabaseSource,
 		projectRoots:        p.ProjectRoots,
 		recoveryEnvironment: p.RecoveryEnvironment,
+		databaseURL:         p.DatabaseURL,
 		gitWorkDirectory:    p.GitWorkDirectory,
 	}
+}
+
+func (s *Service) DatabaseSource() (types.RecoveryDatabaseSource, error) {
+	if strings.HasPrefix(s.databaseURL, "postgres") {
+		dataDirectory, err := filepath.Abs(kit.Ternary(selfcontainer.RunningInContainer(), "/app/data", "data"))
+		if err != nil {
+			return types.RecoveryDatabaseSource{}, fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
+		}
+		return types.RecoveryDatabaseSource{ //exhaustruct:enforce
+			DataDirectory: dataDirectory,
+			DatabaseName:  types.RecoveryPostgresDumpName,
+			DatabaseURL:   s.databaseURL,
+			IsPostgres:    true,
+		}, nil
+	}
+	if !strings.HasPrefix(s.databaseURL, "file:") {
+		return types.RecoveryDatabaseSource{}, errors.New("arcane system recovery requires the SQLite or PostgreSQL database provider")
+	}
+	databasePath, err := kit.SQLitePathFromDSN(s.databaseURL)
+	if err != nil {
+		return types.RecoveryDatabaseSource{}, fmt.Errorf("failed to parse database URL: %w", err)
+	}
+	if strings.TrimSpace(databasePath) == "" {
+		return types.RecoveryDatabaseSource{}, errors.New("cannot resolve the Arcane data directory from the database URL")
+	}
+	absolute, err := filepath.Abs(databasePath)
+	if err != nil {
+		return types.RecoveryDatabaseSource{}, fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
+	}
+	return types.RecoveryDatabaseSource{ //exhaustruct:enforce
+		DataDirectory: filepath.Dir(absolute),
+		DatabaseName:  filepath.Base(absolute),
+		DatabaseURL:   s.databaseURL,
+		IsPostgres:    false,
+	}, nil
 }
 
 func (s *Service) backupSnapshotLocations(ctx context.Context, dockerClient *mobyClient.Client, run types.SystemBackupRun) ([]systemBackupSnapshotLocation, error) {
@@ -849,7 +877,7 @@ func dataMountsOutsideProjects(mounts []mobyContainer.MountPoint, dataDirectory 
 }
 
 func (s *Service) backupSourceLayout(ctx context.Context, dockerClient *mobyClient.Client, opts CreateOptions) (backupSourceLayout, error) {
-	source, err := s.databaseSource()
+	source, err := s.DatabaseSource()
 	if err != nil {
 		return backupSourceLayout{}, err
 	}
@@ -1155,7 +1183,7 @@ func (s *Service) projectsRestoreDestination(ctx context.Context, dockerClient *
 	if err != nil {
 		return projectsRestoreDestination{}, fmt.Errorf("resolve projects directory for restore: %w", err)
 	}
-	source, err := s.databaseSource()
+	source, err := s.DatabaseSource()
 	if err != nil {
 		return projectsRestoreDestination{}, err
 	}

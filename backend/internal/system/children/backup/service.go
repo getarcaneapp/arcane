@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -223,9 +222,9 @@ func NewService(deps Dependencies) *Service {
 			RemoteRepository: func(ctx context.Context, destinationID string) (backup.Repository, error) {
 				return service.remoteRepository(ctx, destinationID)
 			},
-			DatabaseSource:      func() (snapshots.DatabaseSource, error) { return service.databaseSource() },
 			ProjectRoots:        deps.ProjectFolders,
 			RecoveryEnvironment: func(ctx context.Context) map[string]string { return service.recoveryEnvironment(ctx) },
+			DatabaseURL:         kit.FromPtr(deps.Config).DatabaseURL,
 			GitWorkDirectory:    kit.FromPtr(deps.Config).GitWorkDir,
 		}),
 		stats: stats.NewService(stats.Dependencies{
@@ -375,47 +374,6 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine, environments *environme
 	return s.volumes.RegisterWorkflows(engine)
 }
 
-func isSupportedBackupDatabaseURL(databaseURL string) bool {
-	return strings.HasPrefix(databaseURL, "file:") || strings.HasPrefix(databaseURL, "postgres")
-}
-
-// databaseSource resolves the Arcane data directory and database representation
-// for SQLite or PostgreSQL backups.
-func (s *Service) databaseSource() (snapshots.DatabaseSource, error) {
-	if strings.HasPrefix(s.config.DatabaseURL, "postgres") {
-		dataDirectory, err := filepath.Abs(kit.Ternary(selfcontainer.RunningInContainer(), "/app/data", "data"))
-		if err != nil {
-			return snapshots.DatabaseSource{}, fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
-		}
-		return snapshots.DatabaseSource{ //exhaustruct:enforce
-			DataDirectory: dataDirectory,
-			DatabaseName:  snapshots.PostgresDumpName,
-			DatabaseURL:   s.config.DatabaseURL,
-			IsPostgres:    true,
-		}, nil
-	}
-	if !strings.HasPrefix(s.config.DatabaseURL, "file:") {
-		return snapshots.DatabaseSource{}, errors.New("arcane system recovery requires the SQLite or PostgreSQL database provider")
-	}
-	databasePath, err := kit.SQLitePathFromDSN(s.config.DatabaseURL)
-	if err != nil {
-		return snapshots.DatabaseSource{}, fmt.Errorf("failed to parse database URL: %w", err)
-	}
-	if strings.TrimSpace(databasePath) == "" {
-		return snapshots.DatabaseSource{}, errors.New("cannot resolve the Arcane data directory from the database URL")
-	}
-	absolute, err := filepath.Abs(databasePath)
-	if err != nil {
-		return snapshots.DatabaseSource{}, fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
-	}
-	return snapshots.DatabaseSource{ //exhaustruct:enforce
-		DataDirectory: filepath.Dir(absolute),
-		DatabaseName:  filepath.Base(absolute),
-		DatabaseURL:   s.config.DatabaseURL,
-		IsPostgres:    false,
-	}, nil
-}
-
 func (s *Service) localRepository(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backup.Repository, error) {
 	storage, err := s.repository.StorageMount(ctx, dockerClient, "/repository", readOnly)
 	if err != nil {
@@ -467,7 +425,7 @@ func (s *Service) recoveryKey(ctx context.Context, supplied string) (string, err
 }
 
 func (s *Service) prepareBackup(ctx context.Context, trigger string, request types.CreateSystemBackupRequest) (*preparedSystemBackup, error) {
-	if !isSupportedBackupDatabaseURL(s.config.DatabaseURL) {
+	if !strings.HasPrefix(s.config.DatabaseURL, "file:") && !strings.HasPrefix(s.config.DatabaseURL, "postgres") {
 		return nil, errors.New("arcane system recovery requires the SQLite or PostgreSQL database provider")
 	}
 	recoveryKey, err := s.recoveryKey(ctx, request.RecoveryKey)
@@ -1231,7 +1189,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 	if appDataMount == nil {
 		return errors.New("arcane system restore requires /app/data to be mounted")
 	}
-	source, err := s.databaseSource()
+	source, err := s.snapshots.DatabaseSource()
 	if err != nil {
 		return err
 	}
@@ -1871,7 +1829,7 @@ func (s *Service) UpdatePolicies(ctx context.Context, updates []types.UpdateSyst
 			if normalized.Enabled && !configured {
 				return errors.New("configure a recovery key before enabling scheduled system backups")
 			}
-			if normalized.Enabled && !isSupportedBackupDatabaseURL(s.config.DatabaseURL) {
+			if normalized.Enabled && !strings.HasPrefix(s.config.DatabaseURL, "file:") && !strings.HasPrefix(s.config.DatabaseURL, "postgres") {
 				return errors.New("scheduled system backups require the SQLite or PostgreSQL database provider")
 			}
 			environmentIDs := kit.Unique(kit.TrimNonEmpty(update.EnvironmentIDs))
