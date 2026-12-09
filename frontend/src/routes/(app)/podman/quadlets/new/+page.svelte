@@ -10,6 +10,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon, FileTextIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -58,6 +59,9 @@
 	let app = $state('');
 	let submitting = $state(false);
 	const workspace = createQuadletWorkspace();
+	const leaveGuard = useUnsavedChangesGuard(
+		() => !!baseName.trim() || !!app.trim() || content !== templates[quadletType] || workspace.files.length > 0
+	);
 
 	const fileName = $derived(`${baseName.trim()}.${quadletType}`);
 	const canSubmit = $derived(!!baseName.trim() && !!content.trim() && !submitting);
@@ -100,11 +104,13 @@
 					queryClient.invalidateQueries({ queryKey: queryKeys.podman.environment(installEnvironmentId) }),
 					queryClient.invalidateQueries({ queryKey: queryKeys.podman.quadletsAll })
 				]);
-				await goto(
-					resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(installEnvironmentId)}`, {
-						name: encodeURIComponent(installFileName)
-					})
-				);
+				if (leaveGuard.allowLeave()) {
+					await goto(
+						resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(installEnvironmentId)}`, {
+							name: encodeURIComponent(installFileName)
+						})
+					);
+				}
 			}
 		});
 	}
