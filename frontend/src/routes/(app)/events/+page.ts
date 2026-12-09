@@ -33,7 +33,6 @@ export const load: PageLoad = async ({ parent }) => {
 	if (eventData.error !== null) {
 		throwPageLoadError(eventData.error, 'Failed to load events');
 	}
-	const [events, eventStats] = eventData.data;
 
-	return { events, eventStats, eventRequestOptions };
+	return { eventRequestOptions };
 };

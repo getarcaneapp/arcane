@@ -574,11 +574,25 @@ func (s *EventService) DeleteEvent(ctx context.Context, eventID string) error {
 
 // DeleteEvents deletes every event, or only those of the comma-separated environment IDs.
 func (s *EventService) DeleteEvents(ctx context.Context, environmentID string) error {
-	// "1 = 1" lets GORM delete without another condition when no environment is given.
-	if err := pagination.ApplyFilter(s.db.WithContext(ctx).Where("1 = 1"), "environment_id", environmentID).Delete(&Event{}).Error; err != nil {
-		return fmt.Errorf("failed to delete events: %w", err)
+	var affected []string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := pagination.ApplyFilter(tx.Model(&Event{}), "environment_id", environmentID).
+			Distinct().Pluck("COALESCE(environment_id, '0')", &affected).Error; err != nil {
+			return fmt.Errorf("failed to list environments of events: %w", err)
+		}
+		// "1 = 1" lets GORM delete without another condition when no environment is given.
+		if err := pagination.ApplyFilter(tx.Where("1 = 1"), "environment_id", environmentID).Delete(&Event{}).Error; err != nil {
+			return fmt.Errorf("failed to delete events: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	s.PublishChange("0", "event")
+	// Stream subscribers only receive changes of environments they can access.
+	for _, id := range affected {
+		s.PublishChange(id, "event")
+	}
 	return nil
 }
 

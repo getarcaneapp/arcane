@@ -5,14 +5,10 @@ import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 
-function environmentParams(environmentIds: string[]): Record<string, string> {
-	return environmentIds.length ? { environmentId: environmentIds.join(',') } : {};
-}
-
 class EventService extends BaseAPIService {
 	// An empty environmentIds means every environment.
 	async getEvents(options?: SearchPaginationSortRequest, environmentIds: string[] = []): Promise<Paginated<Event>> {
-		const params = { ...transformPaginationParams(options), ...environmentParams(environmentIds) };
+		const params = { ...transformPaginationParams(options), environmentId: environmentIds.join(',') || undefined };
 		const res = await this.api.get<Paginated<Event>>('/events', { params });
 		return res.data;
 	}
@@ -27,7 +23,9 @@ class EventService extends BaseAPIService {
 	}
 
 	async getEventStats(environmentIds: string[] = []): Promise<EventSeverityCounts> {
-		const res = await this.api.get<{ data: EventSeverityCounts }>('/events/stats', { params: environmentParams(environmentIds) });
+		const res = await this.api.get<{ data: EventSeverityCounts }>('/events/stats', {
+			params: { environmentId: environmentIds.join(',') || undefined }
+		});
 		return res.data.data;
 	}
 
@@ -36,7 +34,7 @@ class EventService extends BaseAPIService {
 	}
 
 	async deleteAll(environmentIds: string[] = []): Promise<void> {
-		return this.handleResponse(this.api.delete('/events', { params: environmentParams(environmentIds) }));
+		return this.handleResponse(this.api.delete('/events', { params: { environmentId: environmentIds.join(',') || undefined } }));
 	}
 }
 

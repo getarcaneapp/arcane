@@ -296,7 +296,11 @@ func TestEventService_DeleteEvents_OnlyGivenEnvironments(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	before := svc.EnvironmentChanges("env-a").Kinds
+	untouched := svc.EnvironmentChanges("env-b").Kinds
 	require.NoError(t, svc.DeleteEvents(ctx, "0,env-a"))
+	require.NotEqual(t, before, svc.EnvironmentChanges("env-a").Kinds)
+	require.Equal(t, untouched, svc.EnvironmentChanges("env-b").Kinds)
 	counts, err := svc.GetEventSeverityCounts(ctx, "")
 	require.NoError(t, err)
 	require.Equal(t, int64(1), counts.Total)
