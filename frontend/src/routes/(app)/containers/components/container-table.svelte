@@ -10,6 +10,7 @@
 	import type { SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import { iconBgClass, iconTextClass } from '#lib/components/arcane-table/cards/icon-variants.js';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import { containerStatusFilters } from '#lib/components/arcane-table/data.js';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -456,7 +457,13 @@
 			card: 'meter',
 			cell: MemoryCell
 		},
-		{ accessorKey: 'status', title: m.common_status(), card: 'footerEnd', cell: StatusCell },
+		{
+			accessorKey: 'status',
+			title: m.common_status(),
+			card: 'footerEnd',
+			cell: StatusCell,
+			filterOptions: containerStatusFilters
+		},
 		{
 			accessorKey: 'networkSettings',
 			id: 'ipAddress',
