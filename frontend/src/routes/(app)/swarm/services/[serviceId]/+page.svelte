@@ -329,20 +329,22 @@
 	}
 
 	function handleRollback() {
+		// Captured now: the dialog outlives navigation to another service.
+		const target = { id: service.id, envId, name: serviceName };
 		openConfirmDialog({
 			title: m.swarm_service_rollback_title(),
-			message: m.swarm_service_rollback_confirm({ name: serviceName }),
+			message: m.swarm_service_rollback_confirm({ name: target.name }),
 			confirm: {
 				label: m.swarm_service_rollback(),
 				destructive: false,
 				action: async () => {
 					isLoading.rollback = true;
 					await handleApiResultWithCallbacks({
-						result: await tryCatch(swarmService.rollbackService(service.id, envId)),
-						message: m.swarm_service_rollback_failed({ name: serviceName }),
+						result: await tryCatch(swarmService.rollbackService(target.id, target.envId)),
+						message: m.swarm_service_rollback_failed({ name: target.name }),
 						setLoadingState: (v) => (isLoading.rollback = v),
 						onSuccess: async () => {
-							toast.success(m.swarm_service_rollback_success({ name: serviceName }));
+							toast.success(m.swarm_service_rollback_success({ name: target.name }));
 							await refreshData();
 						}
 					});
@@ -352,6 +354,8 @@
 	}
 
 	function handleDelete() {
+		// Captured now: the dialog outlives navigation to another service.
+		const target = { id: service.id, envId, name: serviceName };
 		openConfirmDialog({
 			title: m.common_delete_title({ resource: m.swarm_service() }),
 			message: m.common_delete_confirm({ resource: m.swarm_service() }),
@@ -361,12 +365,12 @@
 				action: async () => {
 					isLoading.remove = true;
 					await handleApiResultWithCallbacks({
-						result: await tryCatch(swarmService.removeService(service.id, envId)),
-						message: m.common_delete_failed({ resource: `${m.swarm_service()} "${serviceName}"` }),
+						result: await tryCatch(swarmService.removeService(target.id, target.envId)),
+						message: m.common_delete_failed({ resource: `${m.swarm_service()} "${target.name}"` }),
 						setLoadingState: (v) => (isLoading.remove = v),
 						onSuccess: async () => {
-							toast.success(m.common_delete_success({ resource: `${m.swarm_service()} "${serviceName}"` }));
-							goto(resolve('/(app)/swarm/services'));
+							toast.success(m.common_delete_success({ resource: `${m.swarm_service()} "${target.name}"` }));
+							if (service?.id === target.id) goto(resolve('/(app)/swarm/services'));
 						}
 					});
 				}
