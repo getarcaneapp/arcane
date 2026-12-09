@@ -23,6 +23,7 @@
 	import { isEditableTarget, matchesShortcutEvent } from '#lib/utils/navigation.js';
 
 	import type { LayoutProps } from './$types';
+	import QuickSearch from './quick-search.svelte';
 	let { data, children }: LayoutProps = $props();
 
 	const versionInformation = $derived(versionStore.current ?? data.versionInformation);
@@ -156,3 +157,4 @@
 {/if}
 
 <OperationWatchDialog />
+<QuickSearch {user} {permissionsManifest} {swarmEnabled} {podmanStatuses} />
