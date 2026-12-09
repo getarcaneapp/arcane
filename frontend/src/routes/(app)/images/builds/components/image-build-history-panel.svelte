@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onMount } from 'svelte';
@@ -31,7 +32,7 @@
 	import type { Paginated } from '#lib/types/base.js';
 	import type { ImageBuildRecord, ImageBuildStatus } from '#lib/types/image.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, isInAppPath } from '#lib/utils/auth.js';
 	import { type EnvironmentRow, readableEnvironments } from '#lib/utils/environments.js';
 
 	import {
@@ -64,24 +65,9 @@
 	let selectedIds = $state<string[]>([]);
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
 	let selectedOptimistic = $state<BuildRow | null>(null);
-	let selectedEnvironmentId = $state<string | null>(null);
-	let selectedId = $state<string | null>(null);
-
-	let lastUrlSelection = '';
-	$effect(() => {
-		const buildId = page.url.searchParams.get('build');
-		const envId = page.url.searchParams.get('env');
-		if (!buildId || !envId) {
-			lastUrlSelection = '';
-			return;
-		}
-		const key = `${envId}:${buildId}`;
-		if (key === lastUrlSelection) return;
-		lastUrlSelection = key;
-		selectedId = buildId;
-		selectedEnvironmentId = envId;
-		selectedOptimistic = null;
-	});
+	const currentUrl = $derived(new URL((page.shallow?.url ?? page.url).href));
+	const selectedId = $derived(currentUrl.searchParams.get('build'));
+	const selectedEnvironmentId = $derived(currentUrl.searchParams.get('env'));
 
 	const historyQuery = createQuery(() => {
 		const scope = environmentStore.shownKey;
@@ -102,9 +88,15 @@
 		};
 	});
 
+	const optimisticMatch = $derived(
+		selectedOptimistic && selectedOptimistic.id === selectedId && selectedOptimistic.environmentId === selectedEnvironmentId
+			? selectedOptimistic
+			: null
+	);
+
 	const selectedBuild = $derived<ImageBuildRecord | null>(
 		detailQuery.data ??
-			selectedOptimistic ??
+			optimisticMatch ??
 			(selectedId && selectedEnvironmentId
 				? (historyItems.data.find((row) => row.id === selectedId && row.environmentId === selectedEnvironmentId) ?? null)
 				: null)
@@ -190,16 +182,29 @@
 		{ id: 'durationMs', label: m.duration(), defaultVisible: false }
 	];
 
+	function updateSelectionUrl(selection: { id: string; environmentId: string } | null) {
+		const url = new URL((page.shallow?.url ?? page.url).href);
+		if (selection) {
+			url.searchParams.set('build', selection.id);
+			url.searchParams.set('env', selection.environmentId);
+		} else {
+			url.searchParams.delete('build');
+			url.searchParams.delete('env');
+		}
+		const href = `${url.pathname}${url.search}${url.hash}`;
+		if (isInAppPath(href)) {
+			void goto(href, { replace: true, shallow: true, reset: false, state: page.state });
+		}
+	}
+
 	function openDetails(build: BuildRow) {
-		selectedId = build.id;
-		selectedEnvironmentId = build.environmentId;
 		selectedOptimistic = build;
+		updateSelectionUrl(build);
 	}
 
 	function closeDetails() {
-		selectedId = null;
-		selectedEnvironmentId = null;
 		selectedOptimistic = null;
+		updateSelectionUrl(null);
 	}
 
 	function applySelectedBuild() {

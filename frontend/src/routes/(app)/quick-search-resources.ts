@@ -31,7 +31,7 @@ import type { ResourceSearchResult } from '#lib/types/search.js';
 import type { User } from '#lib/types/user.js';
 import { canReachShownAccessSurface, hasPermission } from '#lib/utils/auth.js';
 import { backupStatusLabel } from '#lib/utils/backups.js';
-import { limitEnvironments } from '#lib/utils/environments.js';
+import { environmentHref, limitEnvironments } from '#lib/utils/environments.js';
 import { formatDateTimeShort } from '#lib/utils/formatting.js';
 
 import { getContainerStatusLabel } from './containers/container-table.helpers';
@@ -54,8 +54,6 @@ type ResourceType = {
 	permission?: string;
 	runtime?: 'swarm' | 'podman' | 'podmanQuadlets';
 };
-
-const env = (result: ResourceSearchResult) => encodeURIComponent(result.environmentId ?? '');
 
 const statusMessages: Record<string, () => string> = {
 	running: () => m.common_running(),
@@ -91,20 +89,18 @@ function canReach(surfaceId: string, access: ResourceAccess): boolean {
 	return !!access.user && canReachShownAccessSurface(access.accessManifest, surfaceId, access.user);
 }
 
-function canReachDetail(surfaceId: string, access: ResourceAccess): boolean {
-	return !!access.user && canReachShownAccessSurface(access.accessManifest, surfaceId, access.user);
-}
-
 function backupHref(result: ResourceSearchResult, access: ResourceAccess): string | null {
 	if (result.targetId && result.targetType === 'project' && canReach('route.projects.detail', access)) {
-		return resolve(`/(app)/projects/[projectId]?tab=backups&env=${env(result)}`, {
-			projectId: encodeURIComponent(result.targetId)
-		});
+		return environmentHref(
+			`${resolve('/(app)/projects/[projectId]', { projectId: encodeURIComponent(result.targetId) })}?tab=backups`,
+			result.environmentId ?? ''
+		);
 	}
 	if (result.targetId && result.targetType === 'volume' && canReach('route.volumes.detail', access)) {
-		return resolve(`/(app)/volumes/[volumeName]?tab=backups&env=${env(result)}`, {
-			volumeName: encodeURIComponent(result.targetId)
-		});
+		return environmentHref(
+			`${resolve('/(app)/volumes/[volumeName]', { volumeName: encodeURIComponent(result.targetId) })}?tab=backups`,
+			result.environmentId ?? ''
+		);
 	}
 	if (canReach('settings.category.systembackups', access)) {
 		return resolve('/(app)/system/backups');
@@ -117,7 +113,8 @@ export const resourceTypes: Record<string, ResourceType> = {
 	container: {
 		heading: () => m.containers(),
 		icon: ContainersIcon,
-		href: (result) => resolve(`/(app)/containers/[containerId]?env=${env(result)}`, { containerId: result.id }),
+		href: (result) =>
+			environmentHref(resolve('/(app)/containers/[containerId]', { containerId: result.id }), result.environmentId ?? ''),
 		detail: (result) => getContainerStatusLabel(result.detail ?? ''),
 		accessSurfaces: ['route.containers.detail'],
 		permission: 'containers:list'
@@ -125,7 +122,8 @@ export const resourceTypes: Record<string, ResourceType> = {
 	project: {
 		heading: () => m.projects_title(),
 		icon: ProjectsIcon,
-		href: (result) => resolve(`/(app)/projects/[projectId]?env=${env(result)}`, { projectId: result.id }),
+		href: (result) =>
+			environmentHref(resolve('/(app)/projects/[projectId]', { projectId: result.id }), result.environmentId ?? ''),
 		detail: statusLabel,
 		accessSurfaces: ['route.projects.detail'],
 		permission: 'projects:list'
@@ -133,14 +131,18 @@ export const resourceTypes: Record<string, ResourceType> = {
 	image: {
 		heading: () => m.images(),
 		icon: ImagesIcon,
-		href: (result) => resolve(`/(app)/images/[imageId]?env=${env(result)}`, { imageId: result.id }),
+		href: (result) => environmentHref(resolve('/(app)/images/[imageId]', { imageId: result.id }), result.environmentId ?? ''),
 		accessSurfaces: ['route.images.detail'],
 		permission: 'images:list'
 	},
 	'image-build': {
 		heading: () => m.builds(),
 		icon: HammerIcon,
-		href: (result) => resolve(`/(app)/images/builds?tab=history&build=${encodeURIComponent(result.id)}&env=${env(result)}`),
+		href: (result) =>
+			environmentHref(
+				`${resolve('/(app)/images/builds')}?tab=history&build=${encodeURIComponent(result.id)}`,
+				result.environmentId ?? ''
+			),
 		detail: (result) => buildHistoryStatusLabel(result.detail as ImageBuildStatus),
 		accessSurfaces: ['route.images.builds'],
 		permission: 'images:list'
@@ -148,14 +150,16 @@ export const resourceTypes: Record<string, ResourceType> = {
 	volume: {
 		heading: () => m.resource_volumes_cap(),
 		icon: VolumesIcon,
-		href: (result) => resolve(`/(app)/volumes/[volumeName]?env=${env(result)}`, { volumeName: result.id }),
+		href: (result) =>
+			environmentHref(resolve('/(app)/volumes/[volumeName]', { volumeName: result.id }), result.environmentId ?? ''),
 		accessSurfaces: ['route.volumes.detail'],
 		permission: 'volumes:list'
 	},
 	network: {
 		heading: () => m.resource_networks_cap(),
 		icon: NetworksIcon,
-		href: (result) => resolve(`/(app)/networks/[networkId]?env=${env(result)}`, { networkId: result.id }),
+		href: (result) =>
+			environmentHref(resolve('/(app)/networks/[networkId]', { networkId: result.id }), result.environmentId ?? ''),
 		accessSurfaces: ['route.networks.detail'],
 		permission: 'networks:list'
 	},
@@ -173,7 +177,7 @@ export const resourceTypes: Record<string, ResourceType> = {
 	'gitops-sync': {
 		heading: () => m.gitops(),
 		icon: GitBranchIcon,
-		href: (result) => resolve(`/(app)/gitops?env=${env(result)}`),
+		href: (result) => environmentHref(resolve('/(app)/gitops'), result.environmentId ?? ''),
 		accessSurfaces: ['route.gitops'],
 		permission: 'gitops:list'
 	},
@@ -187,7 +191,8 @@ export const resourceTypes: Record<string, ResourceType> = {
 	'swarm-service': {
 		heading: () => `${m.swarm()} · ${m.services()}`,
 		icon: ContainersIcon,
-		href: (result) => resolve(`/(app)/swarm/services/[serviceId]?env=${env(result)}`, { serviceId: result.id }),
+		href: (result) =>
+			environmentHref(resolve('/(app)/swarm/services/[serviceId]', { serviceId: result.id }), result.environmentId ?? ''),
 		accessSurfaces: ['route.swarm.services.detail'],
 		permission: 'swarm-services:list',
 		runtime: 'swarm'
@@ -195,7 +200,11 @@ export const resourceTypes: Record<string, ResourceType> = {
 	'swarm-stack': {
 		heading: () => `${m.swarm()} · ${m.swarm_stacks_title()}`,
 		icon: LayersIcon,
-		href: (result) => resolve(`/(app)/swarm/stacks/[name]?env=${env(result)}`, { name: encodeURIComponent(result.name) }),
+		href: (result) =>
+			environmentHref(
+				resolve('/(app)/swarm/stacks/[name]', { name: encodeURIComponent(result.name) }),
+				result.environmentId ?? ''
+			),
 		accessSurfaces: ['route.swarm.stacks.detail'],
 		permission: 'swarm-stacks:list',
 		runtime: 'swarm'
@@ -228,7 +237,8 @@ export const resourceTypes: Record<string, ResourceType> = {
 	'podman-pod': {
 		heading: () => `${m.podman()} · ${m.podman_pods_title()}`,
 		icon: ContainersIcon,
-		href: (result) => resolve(`/(app)/podman/pods/[id]?env=${env(result)}`, { id: encodeURIComponent(result.id) }),
+		href: (result) =>
+			environmentHref(resolve('/(app)/podman/pods/[id]', { id: encodeURIComponent(result.id) }), result.environmentId ?? ''),
 		detail: statusLabel,
 		accessSurfaces: ['route.podman.pods.detail'],
 		permission: 'podman-pods:list',
@@ -237,7 +247,11 @@ export const resourceTypes: Record<string, ResourceType> = {
 	'podman-quadlet': {
 		heading: () => `${m.podman()} · ${m.podman_quadlets_title()}`,
 		icon: FileTextIcon,
-		href: (result) => resolve(`/(app)/podman/quadlets/[name]?env=${env(result)}`, { name: encodeURIComponent(result.name) }),
+		href: (result) =>
+			environmentHref(
+				resolve('/(app)/podman/quadlets/[name]', { name: encodeURIComponent(result.name) }),
+				result.environmentId ?? ''
+			),
 		detail: statusLabel,
 		accessSurfaces: ['route.podman.quadlets.detail'],
 		permission: 'podman-quadlets:list',
@@ -261,7 +275,7 @@ export const resourceTypes: Record<string, ResourceType> = {
 		heading: () => m.registries_title(),
 		icon: RegistryIcon,
 		href: (result, access) =>
-			canReachDetail('route.images.registries.browse', access)
+			!!access.user && canReachShownAccessSurface(access.accessManifest, 'route.images.registries.browse', access.user)
 				? resolve('/(app)/images/registries/[id]', { id: result.id })
 				: resolve('/(app)/images/registries'),
 		accessSurfaces: ['route.images.registries']
@@ -301,7 +315,7 @@ export const resourceTypes: Record<string, ResourceType> = {
 		heading: () => m.groups(),
 		icon: UsersIcon,
 		href: (result, access) =>
-			canReachDetail('route.settings.groups.detail', access)
+			!!access.user && canReachShownAccessSurface(access.accessManifest, 'route.settings.groups.detail', access.user)
 				? resolve('/(app)/system/groups/[id]', { id: result.id })
 				: resolve('/(app)/system/groups'),
 		accessSurfaces: ['settings.category.groups']
@@ -310,7 +324,7 @@ export const resourceTypes: Record<string, ResourceType> = {
 		heading: () => m.roles_title(),
 		icon: ShieldAlertIcon,
 		href: (result, access) =>
-			canReachDetail('route.settings.roles.detail', access)
+			!!access.user && canReachShownAccessSurface(access.accessManifest, 'route.settings.roles.detail', access.user)
 				? resolve('/(app)/system/roles/[id]', { id: result.id })
 				: resolve('/(app)/system/roles'),
 		accessSurfaces: ['settings.category.roles']
