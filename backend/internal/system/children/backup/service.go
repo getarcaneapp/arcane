@@ -1467,15 +1467,16 @@ func (s *Service) rekeyRepositories(ctx context.Context, previous, next string) 
 }
 
 func (s *Service) VerifyRecoveryKey(ctx context.Context, supplied string) (*types.SystemBackupRecoveryKeyCheck, error) {
-	key, err := s.recoveryKey(ctx, supplied)
-	if err != nil {
-		return nil, err
-	}
 	lease, err := s.acquireRun(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer lease.Release(ctx)
+	// Read the saved key under the lease so a concurrent SetRecoveryKey cannot leave it stale.
+	key, err := s.recoveryKey(ctx, supplied)
+	if err != nil {
+		return nil, err
+	}
 	runningVolumeBackupsErr := common.Classify(common.ErrConflict, errors.New("wait for the running volume backups to finish before verifying the recovery key"))
 	runningVolumeBackups, err := s.store.CountRunningVolumeBackups(ctx)
 	if err != nil {
