@@ -5043,5 +5043,10 @@
   "detach_agent_failed": "Failed to detach Remote Agent",
   "remove_registration_failed": "Failed to remove dedicated registration",
   "replace_yaml_title": "Replace current YAML?",
-  "replace_yaml_description": "Generating replaces the YAML in the editor. Your current edits will be discarded."
+  "replace_yaml_description": "Generating replaces the YAML in the editor. Your current edits will be discarded.",
+  "force_update": "Force update",
+  "force_update_service_confirm": "Force update service \"{name}\"? Its tasks restart on the newest image for the current tag.",
+  "force_update_stack_confirm": "Force update stack \"{name}\"? Every service restarts its tasks on the newest image for its current tag.",
+  "force_update_started": "Force update started for \"{name}\"",
+  "force_update_failed": "Failed to force update \"{name}\""
 }

@@ -15,7 +15,16 @@
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { ContainersIcon, JobsIcon, TrashIcon, EditIcon, FileTextIcon, StopIcon, PlayIcon } from '#lib/icons/index.js';
+	import {
+		ContainersIcon,
+		JobsIcon,
+		TrashIcon,
+		EditIcon,
+		FileTextIcon,
+		StopIcon,
+		PlayIcon,
+		UpdateIcon
+	} from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -33,7 +42,7 @@
 
 	import SwarmServicesTable from '../../services/components/services-table.svelte';
 	import SwarmTasksTable from '../../tasks/components/tasks-table.svelte';
-	import { bringDownStack, bringUpStack } from '../stack-actions.js';
+	import { bringDownStack, bringUpStack, forceUpdateStack } from '../stack-actions.js';
 
 	let { data } = $props();
 
@@ -98,8 +107,8 @@
 		}
 	}
 	type StackTab = 'services' | 'tasks' | 'source';
-	const isLoading = $state({ refresh: false, remove: false, down: false, up: false });
-	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up);
+	const isLoading = $state({ refresh: false, remove: false, down: false, up: false, forceUpdate: false });
+	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up || isLoading.forceUpdate);
 
 	const stackName = $derived(stack?.name ?? data.stackName);
 	const hasLiveStack = $derived((stack?.services ?? 0) > 0);
@@ -233,6 +242,22 @@
 			});
 		}
 		if (hasLiveStack && canUpdateStack) {
+			buttons.push({
+				id: 'force-update',
+				action: 'update',
+				group: 'deploy',
+				label: m.force_update(),
+				icon: UpdateIcon,
+				onclick: () =>
+					forceUpdateStack({
+						name: stackName,
+						environmentId: envId,
+						setLoading: (loading) => (isLoading.forceUpdate = loading),
+						onSuccess: refresh
+					}),
+				loading: isLoading.forceUpdate,
+				disabled: isMutating
+			});
 			buttons.push({
 				id: 'down',
 				action: 'stop',

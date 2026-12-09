@@ -40,6 +40,7 @@ type (
 		ensureManager    func(ctx context.Context) error
 		listTasks        func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
 		paginateServices func(ctx context.Context, services []mobySwarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
+		forceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		registryAuth     func(ctx context.Context, imageRef string) (string, error)
 		settingsService  *settings.SettingsService
 	}
@@ -49,6 +50,7 @@ type (
 		EnsureManager    func(ctx context.Context) error
 		ListTasks        func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
 		PaginateServices func(ctx context.Context, services []mobySwarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
+		ForceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		RegistryAuth     func(ctx context.Context, imageRef string) (string, error)
 		SettingsService  *settings.SettingsService
 	}
@@ -89,6 +91,7 @@ func NewService(p ServiceParams) *Service {
 		ensureManager:    p.EnsureManager,
 		listTasks:        p.ListTasks,
 		paginateServices: p.PaginateServices,
+		forceUpdate:      p.ForceUpdate,
 		registryAuth:     p.RegistryAuth,
 		settingsService:  p.SettingsService,
 	}
@@ -589,6 +592,28 @@ func (s *Service) DownStack(ctx context.Context, environmentID, stackName string
 		return common.Classify(common.ErrValidation, fmt.Errorf("swarm stack %s cannot be brought back up from its saved source: %s", stackName, renderErr.Error()))
 	}
 	return s.removeStackRuntime(ctx, environmentID, stackName, true)
+}
+
+// ForceUpdateStack restarts every service of the stack on the newest image for its tag.
+func (s *Service) ForceUpdateStack(ctx context.Context, stackName string) error {
+	if err := s.ensureManager(ctx); err != nil {
+		return err
+	}
+
+	services, err := s.listStackServicesRaw(ctx, stackName)
+	if err != nil {
+		return err
+	}
+	if len(services) == 0 {
+		return common.Classify(common.ErrValidation, fmt.Errorf("swarm stack %s is not running", strings.TrimSpace(stackName)))
+	}
+
+	for _, service := range services {
+		if _, err = s.forceUpdate(ctx, service.ID); err != nil {
+			return fmt.Errorf("failed to force update swarm service %s: %w", service.Spec.Name, err)
+		}
+	}
+	return nil
 }
 
 func (s *Service) removeStackRuntime(ctx context.Context, environmentID, stackName string, requireServices bool) error {

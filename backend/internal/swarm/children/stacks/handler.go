@@ -197,6 +197,16 @@ func (h *Handler) DownStack(ctx context.Context, input *DeleteSwarmStackInput) (
 	return handlerutil.MessageOutput("Swarm stack brought down successfully", ""), nil
 }
 
+func (h *Handler) ForceUpdateStack(ctx context.Context, input *DeleteSwarmStackInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if err := h.service.ForceUpdateStack(ctx, input.Name); err != nil {
+		return nil, h.mapError(err, "Failed to force update swarm stack")
+	}
+
+	h.audit(ctx, input.EnvironmentID, "stack.force-update", "swarm_stack", input.Name, input.Name, map[string]any{"stack": input.Name})
+
+	return handlerutil.MessageOutput("Swarm stack force update started", ""), nil
+}
+
 func (h *Handler) ListStackServices(ctx context.Context, input *ListSwarmStackServicesInput) (*handlerutil.Page[types.SwarmServiceSummary], error) {
 	params := handlerutil.PaginationParams(input.Start, input.Limit, input.Sort, input.Order, input.Search)
 	items, paginationResp, err := h.service.ListStackServicesPaginated(ctx, input.EnvironmentID, input.Name, params)
