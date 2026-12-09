@@ -13,7 +13,7 @@
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { cn } from '#lib/utils.js';
@@ -154,7 +154,13 @@
 			.find((col) => col.id === ENVIRONMENT_FILTER)
 			?.filterOptions?.map((option) => ({ id: String(option.value), name: option.label }))
 	);
-	const columnFilters = $derived(fromFilterMap(requestOptions?.filters, environmentFilterScope));
+	const showEnvironmentColumn = $derived((environmentFilterScope ?? environmentStore.shown).length > 1);
+	const activeColumns = $derived(showEnvironmentColumn ? columns : columns.filter((col) => col.id !== ENVIRONMENT_FILTER));
+	const columnFilters = $derived(
+		fromFilterMap(requestOptions?.filters, environmentFilterScope).filter(
+			(filter) => showEnvironmentColumn || filter.id !== ENVIRONMENT_FILTER
+		)
+	);
 	const serverSort = $derived(requestOptions?.sort);
 	let clientSortOverride = $state.raw<{
 		serverSort: SearchPaginationSortRequest['sort'];
@@ -266,7 +272,7 @@
 
 	const clientSortAccessors = $derived.by(() => {
 		return new Map(
-			columns.flatMap((spec, i): [string, (row: TData) => unknown][] => {
+			activeColumns.flatMap((spec, i): [string, (row: TData) => unknown][] => {
 				if (!spec.clientSort) return [];
 				const accessorKey = spec.accessorKey;
 				return [
@@ -467,10 +473,10 @@
 		return hidden;
 	}
 
-	const defaultColumnVisibility = $derived(getInitialHiddenColumns(columns));
+	const defaultColumnVisibility = $derived(getInitialHiddenColumns(activeColumns));
 	const effectiveColumnVisibility = $derived({ ...defaultColumnVisibility, ...columnVisibility });
 
-	const columnsDef = $derived(buildColumns(columns, selectionDisabled));
+	const columnsDef = $derived(buildColumns(activeColumns, selectionDisabled));
 
 	const table = createTable({
 		features: arcaneTableFeatures,

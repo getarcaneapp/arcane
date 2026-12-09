@@ -4986,7 +4986,6 @@
   "search_agents": "Search agents",
   "count_of_total_agents": "{count} of {total} agents",
   "agent_filter_label": "Agent filter: {current}",
-  "include_agent": "Include {name}",
   "hidden_by_agent_filter": "Hidden by the agent filter.",
   "jump_to_bottom": "Jump to bottom"
 }

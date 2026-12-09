@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { mergeProps } from 'bits-ui';
 
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
-	import { AgentIcon, ArrowsUpDownIcon, CheckIcon, EnvironmentsIcon, FilterIcon } from '#lib/icons/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { ArrowsUpDownIcon, CheckIcon, EnvironmentsIcon, FilterIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
-	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { cn } from '#lib/utils.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 
@@ -23,11 +25,7 @@
 			? m.all_environments_count({ count: environments.length })
 			: m.count_of_total_agents({ count: picked.length, total: environments.length })
 	);
-	const TriggerIcon = $derived.by(() => {
-		if (picked.length > 1) return FilterIcon;
-		if (picked.length === 1 && picked[0]!.id !== LOCAL_DOCKER_ENVIRONMENT_ID) return AgentIcon;
-		return EnvironmentsIcon;
-	});
+	const label = $derived(m.agent_filter_label({ current: title }));
 
 	function apply(environmentIds: string[]) {
 		environmentStore.setFilter(environmentIds);
@@ -35,8 +33,8 @@
 		void invalidateAll();
 	}
 
-	function showOnly(environmentIds: string[]) {
-		apply(environmentIds);
+	function showAll() {
+		apply([]);
 		open = false;
 	}
 
@@ -48,50 +46,60 @@
 <!-- With one environment there is nothing to narrow. -->
 {#if environments.length > 1}
 	<Popover.Root bind:open>
-		<Popover.Trigger>
-			{#snippet child({ props })}
-				{#if mobile}
+		{#if mobile}
+			<Popover.Trigger>
+				{#snippet child({ props })}
 					<button
 						{...props}
 						type="button"
-						aria-label={m.agent_filter_label({ current: title })}
+						aria-label={label}
 						data-testid="environment-filter-trigger"
 						class={cn(
 							'flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
 							picked.length > 0 ? 'bg-primary/10 text-foreground' : 'text-muted-foreground hover:text-foreground'
 						)}
 					>
-						<TriggerIcon class="size-5 shrink-0" aria-hidden="true" />
+						<FilterIcon class="size-5 shrink-0" aria-hidden="true" />
 						<span class="min-w-0 flex-1 truncate">{title}</span>
 						<span class="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{subtitle}</span>
 						<ArrowsUpDownIcon class="size-4 shrink-0 opacity-60" aria-hidden="true" />
 					</button>
-				{:else}
-					<button
-						{...props}
-						type="button"
-						title={m.agent_filter_label({ current: title })}
-						aria-label={m.agent_filter_label({ current: title })}
-						data-testid="environment-filter-trigger"
-						class={cn(
-							'relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
-							picked.length > 0
-								? 'bg-primary/15 text-primary hover:bg-primary/20'
-								: 'text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
-						)}
-					>
-						<TriggerIcon class="size-4" aria-hidden="true" />
-						{#if picked.length > 0}
-							<span
-								class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs leading-4 font-bold text-primary-foreground tabular-nums ring-2 ring-sidebar"
-							>
-								{picked.length}
-							</span>
-						{/if}
-					</button>
-				{/if}
-			{/snippet}
-		</Popover.Trigger>
+				{/snippet}
+			</Popover.Trigger>
+		{:else}
+			<Tooltip.Root>
+				<Tooltip.Trigger>
+					{#snippet child({ props: tooltipProps })}
+						<Popover.Trigger>
+							{#snippet child({ props: popoverProps })}
+								<button
+									{...mergeProps(tooltipProps, popoverProps)}
+									type="button"
+									aria-label={label}
+									data-testid="environment-filter-trigger"
+									class={cn(
+										'relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
+										picked.length > 0
+											? 'bg-primary/15 text-primary hover:bg-primary/25'
+											: 'bg-sidebar-accent text-sidebar-foreground/60 hover:text-sidebar-foreground'
+									)}
+								>
+									<FilterIcon class="size-4" aria-hidden="true" />
+									{#if picked.length > 0}
+										<span
+											class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs leading-4 font-bold text-primary-foreground tabular-nums ring-2 ring-sidebar"
+										>
+											{picked.length}
+										</span>
+									{/if}
+								</button>
+							{/snippet}
+						</Popover.Trigger>
+					{/snippet}
+				</Tooltip.Trigger>
+				<Tooltip.Content side={isCollapsed ? 'right' : 'bottom'} hidden={open}>{label}</Tooltip.Content>
+			</Tooltip.Root>
+		{/if}
 		<Popover.Content
 			side={isCollapsed ? 'right' : 'bottom'}
 			align={mobile || isCollapsed ? 'start' : 'end'}
@@ -103,8 +111,8 @@
 				<Command.List>
 					<Command.Empty>{m.common_no_results_found()}</Command.Empty>
 					<Command.Group>
-						<Command.Item value={m.all_environments()} onSelect={() => showOnly([])} data-testid="environment-filter-all">
-							<span class="flex size-6 shrink-0 items-center justify-center">
+						<Command.Item value={m.all_environments()} onSelect={showAll} data-testid="environment-filter-all">
+							<span class="flex size-4 shrink-0 items-center justify-center">
 								<EnvironmentsIcon class="size-4" aria-hidden="true" />
 							</span>
 							<span class="min-w-0 flex-1 truncate">{m.all_environments()}</span>
@@ -120,37 +128,18 @@
 							<Command.Item
 								value={environment.id}
 								keywords={[environment.name]}
-								onSelect={() => showOnly([environment.id])}
+								onSelect={() => toggle(environment.id)}
 								data-testid={`environment-filter-option-${environment.id}`}
 							>
-								<!-- The row shows only this environment; the checkbox adds it to, or removes it from, the ones shown. -->
-								<button
-									type="button"
-									role="checkbox"
-									aria-checked={isPicked}
-									aria-label={m.include_agent({ name: environment.name })}
-									title={m.include_agent({ name: environment.name })}
-									class="group/check flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-									onclick={(event) => {
-										event.stopPropagation();
-										toggle(environment.id);
-									}}
-									onkeydown={(event) => {
-										// Enter and Space tick the box instead of picking the row; Escape still closes the popover.
-										if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-									}}
+								<div
+									class={cn(
+										'flex size-4 shrink-0 items-center justify-center rounded-sm border border-primary',
+										isPicked ? 'bg-primary text-primary-foreground' : 'opacity-50 [&_svg]:invisible'
+									)}
+									aria-hidden="true"
 								>
-									<span
-										class={cn(
-											'flex size-4 items-center justify-center rounded-sm border border-primary',
-											isPicked
-												? 'bg-primary text-primary-foreground'
-												: 'opacity-50 group-hover/check:opacity-100 [&_svg]:invisible'
-										)}
-									>
-										<CheckIcon class="size-6 text-foreground" />
-									</span>
-								</button>
+									<CheckIcon class="size-6 text-foreground" />
+								</div>
 								<span
 									class="size-2 shrink-0 rounded-full bg-(--environment-color)"
 									style:--environment-color={environmentColor(environment.id)}
