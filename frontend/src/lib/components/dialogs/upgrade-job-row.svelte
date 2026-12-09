@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { slide } from 'svelte/transition';
 
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import { SuccessIcon, ClockIcon, AlertIcon, ArrowDownIcon } from '#lib/icons/index.js';
@@ -11,7 +10,8 @@
 	import { cn } from '#lib/utils.js';
 
 	import UpdateAllElapsed from './update-all-elapsed.svelte';
-	import { createLogTailAttachment, formatUpgradeVersions, upgradeStageLabels, upgradeStatusDisplay } from './upgrade-job';
+	import { formatUpgradeVersions, upgradeStageLabels, upgradeStatusDisplay } from './upgrade-job';
+	import UpgradeLogViewer from './upgrade-log-viewer.svelte';
 
 	let { result, logsOpen = false }: { result: UpgradeJobResult; logsOpen?: boolean } = $props();
 
@@ -28,7 +28,6 @@
 	});
 
 	const versions = $derived(formatUpgradeVersions(result));
-	const followLogTail = createLogTailAttachment(() => logs.length);
 </script>
 
 <li class="px-6 py-2.5 text-sm">
@@ -88,13 +87,7 @@
 
 	{#if showLogs}
 		<div class="mt-2 ml-10" transition:slide={{ duration: 200 }}>
-			{#if logs.length > 0}
-				<CodeBlock.Root size="sm" class="w-auto">
-					<CodeBlock.Content {@attach followLogTail} wrap code={logs.join('\n')} class="max-h-48" />
-				</CodeBlock.Root>
-			{:else}
-				<p class="text-xs text-muted-foreground italic">{m.environments_update_all_no_logs()}</p>
-			{/if}
+			<UpgradeLogViewer {logs} class="w-auto" contentClass="max-h-48" />
 		</div>
 	{/if}
 </li>
