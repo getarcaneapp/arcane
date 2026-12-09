@@ -170,11 +170,11 @@
 		mutationFn: ({
 			watch = false,
 			target,
-			pullLatest = false
+			pullPolicy
 		}: {
 			watch?: boolean;
 			target: ActionTarget;
-			pullLatest?: boolean;
+			pullPolicy?: ProjectDeployOptions['pullPolicy'];
 		}) => {
 			if (type === 'container') {
 				return tryCatch<ContainerDetails | Project>(containerService.redeployContainer(target.id, target.environmentId));
@@ -182,8 +182,9 @@
 			// Taken inside mutationFn so cancelling the confirm dialog doesn't
 			// spend the single-shot recreateVolumes opt-in.
 			const options: ProjectDeployOptions = deployOptionsStore.takeRequestOptions();
-			if (pullLatest) {
-				options.pullPolicy = 'always';
+			// The confirm dialog's policy wins: the stored one can change while the dialog is open.
+			if (pullPolicy) {
+				options.pullPolicy = pullPolicy;
 			}
 			return tryCatch<ContainerDetails | Project>(
 				projectService.deployProject(
@@ -363,19 +364,19 @@
 			message: m.confirm_redeploy_project_message({ policy: policyLabels[pullPolicy] }),
 			confirm: {
 				label: m.common_redeploy(),
-				action: (checkboxStates) => handleRedeploy(watch, target, checkboxStates['pullLatest'] === true)
+				action: (checkboxStates) => handleRedeploy(watch, target, checkboxStates['pullLatest'] === true ? 'always' : pullPolicy)
 			},
 			// Already pulling everything under "always", so the one-run override would be a no-op.
 			checkboxes: pullPolicy === 'always' ? undefined : [{ id: 'pullLatest', label: m.pull_latest_images_this_redeploy() }]
 		});
 	}
 
-	async function handleRedeploy(watch: boolean, target: ActionTarget, pullLatest = false) {
+	async function handleRedeploy(watch: boolean, target: ActionTarget, pullPolicy?: ProjectDeployOptions['pullPolicy']) {
 		const operationStartedAt = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 		if (watch) {
 			operationWatchStore.start(`${m.common_redeploy()} — ${name ?? id}`);
 		}
-		const result = await redeployMutation.mutateAsync({ watch, target, pullLatest });
+		const result = await redeployMutation.mutateAsync({ watch, target, pullPolicy });
 		if (watch && result.error) {
 			operationWatchStore.fail(result.error.message || m.common_action_failed_with_type({ action: m.common_redeploy(), type }));
 			return;
