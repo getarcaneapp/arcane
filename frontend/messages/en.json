@@ -5038,5 +5038,9 @@
   "instance_id": "Instance {id}",
   "leave_swarm_confirm_message": "This node will leave the swarm and stop running its swarm services. Force leave is off, so a manager node will refuse to leave.",
   "leave_swarm_force_confirm_message": "This node will leave the swarm and stop running its swarm services. Force leave is on, so it leaves even if it is a manager, which can break the cluster's quorum.",
-  "rotate_join_tokens_confirm_message": "This creates new manager and worker join tokens. The old tokens stop working at once, so any join script or command that uses them will fail."
+  "rotate_join_tokens_confirm_message": "This creates new manager and worker join tokens. The old tokens stop working at once, so any join script or command that uses them will fail.",
+  "drain_node_confirm": "Drain node \"{name}\"? Its running tasks are stopped and rescheduled onto other nodes.",
+  "demote_node_confirm": "Demote node \"{name}\" to a worker? The cluster loses a manager, which can cost it quorum.",
+  "detach_agent_failed": "Failed to detach Remote Agent",
+  "remove_registration_failed": "Failed to remove dedicated registration"
 }
