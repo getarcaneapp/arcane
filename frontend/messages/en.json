@@ -4991,5 +4991,6 @@
   "quick_search_placeholder": "Search pages, containers and settings…",
   "pages": "Pages",
   "confirm_redeploy_project_message": "Are you sure you want to redeploy this project? Containers whose image or configuration changed are recreated. After an Arcane upgrade, the first redeploy may recreate all containers while image digests are re-evaluated.\n\nPull policy: {policy}. A pull_policy set per service in the compose file takes precedence.",
-  "pull_latest_images_this_redeploy": "Pull latest images for this redeploy"
+  "pull_latest_images_this_redeploy": "Pull latest images for this redeploy",
+  "group_by_environment": "Group by Environment"
 }

@@ -133,6 +133,8 @@ export type BulkAction = {
 
 export type GroupedData<T> = {
 	groupName: string;
+	/** Display text when groupName is an opaque key. */
+	label?: string;
 	items: T[];
 };
 
