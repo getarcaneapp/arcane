@@ -34,6 +34,7 @@ func setupS3DestinationServiceTest(t *testing.T) (*S3DestinationService, *gorm.D
 	require.NoError(t, gormDB.Exec("CREATE TABLE volume_backups (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
 	require.NoError(t, gormDB.Exec("CREATE TABLE backup_policies (s3_destination_id text, s3_enabled numeric)").Error)
 	require.NoError(t, gormDB.Exec("CREATE TABLE project_backups (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
+	require.NoError(t, gormDB.Exec("CREATE TABLE backup_repository_stats (id text)").Error)
 	crypto.InitEncryption(crypto.Config{
 		EncryptionKey: "test-encryption-key-for-s3-destination-32bytes",
 		Environment:   "test",
@@ -224,6 +225,9 @@ func TestS3DestinationService_SyncS3Destinations(t *testing.T) {
 	_, err = service.GetS3Destination(ctx, legacy.ID)
 	require.ErrorIs(t, err, ErrS3DestinationNotFound)
 
+	for _, id := range []string{"system:s3:destination-1", "volumes:s3:destination-1:inst-1", "system:local", "volumes:s3:other:inst-1"} {
+		require.NoError(t, gormDB.Exec("INSERT INTO backup_repository_stats (id) VALUES (?)", id).Error)
+	}
 	require.NoError(t, service.SyncS3Destinations(ctx, []types.S3Destination{
 		{
 			ID:              "destination-1",
@@ -235,6 +239,10 @@ func TestS3DestinationService_SyncS3Destinations(t *testing.T) {
 			UseSSL:          true,
 		},
 	}))
+
+	var remainingStats []string
+	require.NoError(t, gormDB.Table("backup_repository_stats").Order("id").Pluck("id", &remainingStats).Error)
+	require.Equal(t, []string{"system:local", "volumes:s3:other:inst-1"}, remainingStats)
 
 	require.NoError(t, gormDB.First(&synced, "id = ?", "destination-1").Error)
 	require.Equal(t, "Remote primary updated", synced.Name)
