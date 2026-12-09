@@ -35,7 +35,7 @@ func RegisterRoutes(api huma.API, h *Handler) {
 			Method:      http.MethodPost,
 			Path:        "/agents/{id}/backups/stats/refresh",
 			Summary:     "Refresh backup storage stats",
-			Description: "Read every backup repository again and save its size and snapshot count; repositories with a backup in progress are skipped",
+			Description: "Read every backup repository again and save its size and snapshot count; busy repositories are skipped, and calls within 30 seconds of the last refresh return the saved figures",
 			Tags: []string{
 				"System Backups",
 			},

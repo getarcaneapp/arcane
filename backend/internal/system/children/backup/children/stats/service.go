@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mobyClient "github.com/moby/moby/client"
@@ -37,7 +38,8 @@ type (
 	}
 
 	Service struct {
-		deps Dependencies
+		deps        Dependencies
+		lastRefresh atomic.Int64
 	}
 
 	target struct {
@@ -47,7 +49,11 @@ type (
 	}
 )
 
-const refreshConcurrency = 4
+const (
+	refreshConcurrency = 4
+	// A refresh starts containers per repository, so repeated calls within the cooldown return the saved figures.
+	refreshCooldown = 30 * time.Second
+)
 
 func NewService(deps Dependencies) *Service {
 	return &Service{deps: deps}
@@ -89,12 +95,11 @@ func (s *Service) Get(ctx context.Context) (types.BackupStorageStats, error) {
 	if err != nil {
 		return types.BackupStorageStats{}, fmt.Errorf("failed to load the latest backup: %w", err)
 	}
-	var lastBackup *types.SystemVolumeBackupHistoryEntry
-	if len(latest) > 0 {
-		latest[0].S3DestinationName = destinations[latest[0].S3DestinationID].Name
-		lastBackup = &latest[0]
+	if len(latest) == 0 {
+		return types.BackupStorageStats{LastBackup: nil, Repositories: repositories}, nil
 	}
-	return types.BackupStorageStats{LastBackup: lastBackup, Repositories: repositories}, nil
+	latest[0].S3DestinationName = destinations[latest[0].S3DestinationID].Name
+	return types.BackupStorageStats{LastBackup: &latest[0], Repositories: repositories}, nil
 }
 
 func (s *Service) Aggregate(ctx context.Context, timeout time.Duration) (types.ApiResponse[types.BackupStorageStats], error) {
@@ -123,6 +128,10 @@ func (s *Service) Aggregate(ctx context.Context, timeout time.Duration) (types.A
 
 func (s *Service) Refresh(ctx context.Context) (types.BackupStorageStats, error) {
 	if !s.deps.Docker.LocalDockerEnabled() {
+		return s.Get(ctx)
+	}
+	now, last := time.Now().UnixNano(), s.lastRefresh.Load()
+	if (last != 0 && now-last < int64(refreshCooldown)) || !s.lastRefresh.CompareAndSwap(last, now) {
 		return s.Get(ctx)
 	}
 	refreshCtx, cancel := context.WithTimeout(ctx, timeouts.DefaultAgentProxy)
