@@ -5023,5 +5023,8 @@
   "saved_by_deduplication": "Saved by deduplication",
   "deduplication": "Deduplication",
   "ratio_times": "{ratio}×",
-  "deduplication_ratio_detail": "{ratio}× deduplication"
+  "deduplication_ratio_detail": "{ratio}× deduplication",
+  "leave_swarm_confirm_message": "This node will leave the swarm and stop running its swarm services. Force leave is off, so a manager node will refuse to leave.",
+  "leave_swarm_force_confirm_message": "This node will leave the swarm and stop running its swarm services. Force leave is on, so it leaves even if it is a manager, which can break the cluster's quorum.",
+  "rotate_join_tokens_confirm_message": "This creates new manager and worker join tokens. The old tokens stop working at once, so any join script or command that uses them will fail."
 }
