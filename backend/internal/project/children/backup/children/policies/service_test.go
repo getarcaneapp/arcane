@@ -231,7 +231,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	agentStore := &database.DB{DB: agentDB}
 	agentSvc := NewService(Dependencies{
 		Policies:       backup.NewPolicies(agentStore),
-		S3Destinations: s3.NewS3DestinationService(agentStore, func(context.Context, string) error { return nil }),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: agentStore, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		Config:         &config.Config{AgentEnabled: true, LocalDockerEnabled: true},
 		Authorize:      func(context.Context, types.BackupRequester, ...string) error { return nil },
 		LatestRun:      func(context.Context, string, string) (*types.ProjectBackup, error) { return nil, nil },

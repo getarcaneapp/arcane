@@ -624,6 +624,10 @@ func (s *UserService) AttachOidcSubjectTransactional(ctx context.Context, userID
 			return fmt.Errorf("failed to load user for OIDC merge: %w", err)
 		}
 
+		if u.Disabled {
+			return common.ErrUserDisabled
+		}
+
 		if current := kit.FromPtr(u.OidcSubjectId); current != "" && current != subject {
 			return common.Classify(common.ErrConflict, errors.New("user already linked to another OIDC subject"))
 		}

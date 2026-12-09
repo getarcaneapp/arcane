@@ -10,7 +10,12 @@
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
 	import BackupTriggerCell from '#lib/components/arcane-table/cells/backup-trigger-cell.svelte';
 	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
-	import { UniversalMobileCard, type ColumnSpec, type MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
+	import {
+		UniversalMobileCard,
+		type BulkAction,
+		type ColumnSpec,
+		type MobileFieldVisibility
+	} from '#lib/components/arcane-table/index.js';
 	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -69,6 +74,7 @@
 		restorableVolumes,
 		s3DestinationOptions
 	} from '#lib/utils/backups.js';
+	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -287,6 +293,42 @@
 			}
 		});
 	}
+
+	let selectedIds = $state<string[]>([]);
+	let deletingSelected = $state(false);
+
+	function handleDeleteSelected(ids: string[]) {
+		bulkConfirmAndRun({
+			ids,
+			title: m.remove_selected_backups_title({ count: ids.length }),
+			message: m.remove_selected_backups_message(),
+			confirmLabel: m.common_remove(),
+			destructive: true,
+			run: (id) => projectService.deleteBackup(projectId, id, environmentId),
+			messages: {
+				success: (count) => m.common_bulk_remove_success({ count, resource: m.backups() }),
+				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
+				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.backups() })
+			},
+			// Deletes hold the project's backup lease, so concurrent ones would reject each other.
+			sequential: true,
+			setLoading: (loading) => (deletingSelected = loading),
+			onComplete: invalidateBackups,
+			clearSelection: () => (selectedIds = [])
+		});
+	}
+
+	const bulkActions = $derived.by<BulkAction[]>(() => [
+		{
+			id: 'remove',
+			label: m.common_remove_selected_count({ count: selectedIds.length }),
+			action: 'remove',
+			onclick: handleDeleteSelected,
+			loading: deletingSelected,
+			disabled: deletingSelected || selectedIds.length === 0,
+			icon: TrashIcon
+		}
+	]);
 
 	function resetRestore(backup: ProjectBackup) {
 		restoreItem = backup;
@@ -587,7 +629,9 @@
 		items={backups}
 		bind:requestOptions
 		bind:mobileFieldVisibility
-		selectionDisabled={true}
+		bind:selectedIds
+		selectionDisabled={!canBackup}
+		{bulkActions}
 		withoutSearch={true}
 		{columns}
 		{mobileFields}
