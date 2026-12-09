@@ -169,7 +169,12 @@ func dispatchEnvironment[R any](ctx context.Context, scope *EnvironmentScope, id
 	if err != nil {
 		return value, fmt.Errorf("invalid environment path: %w", err)
 	}
+	return DispatchRequest[R](ctx, scope, target)
+}
 
+// DispatchRequest serves target in-process as the caller of scope.Request and decodes the JSON response.
+// ctx must carry a deadline.
+func DispatchRequest[R any](ctx context.Context, scope *EnvironmentScope, target *url.URL) (value R, err error) {
 	deadline, _ := ctx.Deadline()
 	requestCtx, cancel := context.WithDeadline(scope.Request.Context(), deadline)
 	defer cancel()

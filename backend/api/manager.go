@@ -24,6 +24,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/oidc"
 	"getarcane.dev/arcane/v3/internal/passkey"
 	"getarcane.dev/arcane/v3/internal/role"
+	"getarcane.dev/arcane/v3/internal/search"
 	"getarcane.dev/arcane/v3/internal/telemetry"
 	"getarcane.dev/arcane/v3/internal/template"
 	"getarcane.dev/arcane/v3/internal/user"
@@ -89,6 +90,7 @@ func registerManagerRoutes(api huma.API, p SetupParams) {
 	p.ManagerDeps.Environment.RegisterRoutes(api, p.AppContext, p.Deps.Version.GetAppVersionInfo)
 	p.ManagerDeps.Enrollment.RegisterRoutes(api, p.Config)
 	p.ManagerDeps.Template.RegisterRoutes(api)
+	search.RegisterRoutes(api)
 	p.ManagerDeps.Notification.RegisterRoutes(api)
 	p.ManagerDeps.Apns.RegisterRoutes(api)
 	p.ManagerDeps.Webhook.RegisterRoutes(api, p.AppContext)
