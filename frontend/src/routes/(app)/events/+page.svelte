@@ -3,15 +3,16 @@
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { EmptyState, LoadingState } from '#lib/components/states/index.js';
 	import { AlertIcon, CheckIcon, CloseIcon, EventsIcon, InfoIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { eventListQuery, eventStatsQuery } from '#lib/query/events.js';
 	import { eventService } from '#lib/services/event-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import type { Paginated } from '#lib/types/base.js';
+	import type { Event, EventSeverityCounts } from '#lib/types/event.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 
@@ -19,42 +20,51 @@
 
 	let { data } = $props();
 
-	let selectedIds = $state<string[]>([]);
-	let requestOptions = $state(untrack(() => data.eventRequestOptions));
 	let isDeleting = $state(false);
 
 	// The global environment filter; empty means every environment.
 	const environmentIds = $derived(environmentStore.filter);
 	const environmentKey = $derived(environmentIds.join(','));
 
-	// A page of the old filter can lie past the end of the new one.
-	let pagedEnvironmentKey = untrack(() => environmentKey);
-	$effect.pre(() => {
-		if (environmentKey === pagedEnvironmentKey) return;
-		pagedEnvironmentKey = environmentKey;
-		untrack(() => {
-			selectedIds = [];
-			requestOptions = { ...requestOptions, pagination: { page: 1, limit: requestOptions.pagination?.limit ?? 20 } };
-		});
-	});
+	// The page and the selection only hold under the environment filter they were made in:
+	// an old page can lie past the end of the new filter, and old selected rows are not shown.
+	let request = $state(untrack(() => ({ environmentKey, options: data.eventRequestOptions })));
+	let selection = $state<{ environmentKey: string; ids: string[] }>({ environmentKey: '', ids: [] });
 
-	// Keeps the last page while the next loads, but never another environment filter's rows: they could be deleted by mistake.
-	function keepSameEnvironment<T>(previous: T | undefined, previousQuery: { queryKey: QueryKey } | undefined): T | undefined {
-		return previousQuery?.queryKey[3] === environmentKey ? previous : undefined;
+	const requestOptions = $derived.by(() => {
+		if (request.environmentKey === environmentKey) return request.options;
+		return { ...request.options, pagination: { page: 1, limit: request.options.pagination?.limit ?? 20 } };
+	});
+	const selectedIds = $derived(selection.environmentKey === environmentKey ? selection.ids : []);
+
+	function setRequestOptions(options: SearchPaginationSortRequest) {
+		request = { environmentKey, options };
 	}
 
-	// The load already cached the first page and the stats under their keys.
+	function setSelectedIds(ids: string[]) {
+		selection = { environmentKey, ids };
+	}
+
+	// The load already cached the first page and the stats under their keys. The last page stays while the next loads,
+	// but never another environment filter's rows: they could be deleted by mistake.
 	const eventsQuery = createQuery(() => ({
 		...eventListQuery(requestOptions, environmentIds),
-		placeholderData: keepSameEnvironment
+		placeholderData: (previous: Paginated<Event> | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
+			previousQuery?.queryKey[3] === environmentKey ? previous : undefined
 	}));
 
 	const statsQuery = createQuery(() => ({
 		...eventStatsQuery(environmentIds),
-		placeholderData: keepSameEnvironment
+		placeholderData: (previous: EventSeverityCounts | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
+			previousQuery?.queryKey[3] === environmentKey ? previous : undefined
 	}));
 
-	const events = $derived(eventsQuery.data);
+	const events = $derived(
+		eventsQuery.data ?? {
+			data: [],
+			pagination: { totalPages: 0, totalItems: 0, currentPage: 1, itemsPerPage: requestOptions.pagination?.limit ?? 20 }
+		}
+	);
 	const counts = $derived(statsQuery.data);
 	const isRefreshing = $derived(eventsQuery.isFetching && !eventsQuery.isPending);
 
@@ -81,11 +91,11 @@
 		} else {
 			delete filters['severity'];
 		}
-		requestOptions = {
+		setRequestOptions({
 			...requestOptions,
 			filters: Object.keys(filters).length ? filters : undefined,
 			pagination: { page: 1, limit: requestOptions.pagination?.limit ?? 20 }
-		};
+		});
 	}
 
 	function handleDeleteSelected() {
@@ -108,7 +118,7 @@
 			onComplete: async ({ success }) => {
 				if (success > 0) await refresh();
 			},
-			clearSelection: () => (selectedIds = []),
+			clearSelection: () => setSelectedIds([]),
 			sequential: true
 		});
 	}
@@ -126,7 +136,7 @@
 			failureMessage: m.clear_all_events_failed(),
 			onSuccess: async () => {
 				toast.success(m.clear_all_events_success());
-				selectedIds = [];
+				setSelectedIds([]);
 				await refresh();
 			}
 		});
@@ -216,18 +226,13 @@
 
 <ResourcePageLayout title={m.events_title()} {actionButtons} {statCards}>
 	{#snippet mainContent()}
-		{#if events}
-			<EventTable {events} bind:selectedIds bind:requestOptions />
-		{:else if eventsQuery.isError}
-			<EmptyState
-				icon={EventsIcon}
-				title={m.common_load_failed({ resource: m.events_title() })}
-				description={extractApiErrorMessage(eventsQuery.error)}
-				actionLabel={m.common_retry()}
-				onAction={() => eventsQuery.refetch()}
-			/>
-		{:else}
-			<LoadingState icon={EventsIcon} title={m.common_loading()} />
-		{/if}
+		<EventTable
+			{events}
+			loading={eventsQuery.isPending}
+			error={eventsQuery.data ? null : eventsQuery.error}
+			onRetry={() => eventsQuery.refetch()}
+			bind:selectedIds={() => selectedIds, setSelectedIds}
+			bind:requestOptions={() => requestOptions, setRequestOptions}
+		/>
 	{/snippet}
 </ResourcePageLayout>
