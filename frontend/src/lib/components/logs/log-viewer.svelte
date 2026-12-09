@@ -139,6 +139,9 @@
 		lastAppend = null;
 		logs = [];
 		trimmed = false;
+		// An emptied view fires no scroll event, so the pause would otherwise survive a refresh.
+		following = true;
+		lastScrollTop = 0;
 	}
 
 	function resetLogState() {
@@ -424,6 +427,11 @@
 		following = true;
 		logContainer?.scrollTo({ top: logContainer.scrollHeight });
 	}
+
+	// Turning Autoscroll on is an explicit request to follow again.
+	$effect(() => {
+		if (autoScroll) following = true;
+	});
 
 	// Follow new output (and late row measurements) to the bottom while auto-scroll is on.
 	$effect(() => {
