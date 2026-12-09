@@ -3,7 +3,6 @@
 
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { AgentIcon, ArrowsUpDownIcon, CheckIcon, EnvironmentsIcon, FilterIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentColor } from '#lib/stores/environment-colors.store.svelte.js';
@@ -68,31 +67,35 @@
 						<ArrowsUpDownIcon class="size-4 shrink-0 opacity-60" aria-hidden="true" />
 					</button>
 				{:else}
-					<Sidebar.Menu>
-						<Sidebar.MenuItem>
-							{#key isCollapsed}
-								<Sidebar.MenuButton
-									{...props}
-									tooltipContent={isCollapsed ? title : undefined}
-									aria-label={m.agent_filter_label({ current: title })}
-									data-testid="environment-filter-trigger"
-								>
-									<TriggerIcon class={picked.length > 0 ? 'text-primary' : 'text-muted-foreground'} aria-hidden="true" />
-									<span class={cn('min-w-0 flex-1 truncate font-normal', picked.length === 0 && 'text-muted-foreground')}>
-										{title}
-									</span>
-									<ArrowsUpDownIcon class="ml-auto size-3.5! opacity-50" aria-hidden="true" />
-								</Sidebar.MenuButton>
-							{/key}
-						</Sidebar.MenuItem>
-					</Sidebar.Menu>
+					<button
+						{...props}
+						type="button"
+						title={m.agent_filter_label({ current: title })}
+						aria-label={m.agent_filter_label({ current: title })}
+						data-testid="environment-filter-trigger"
+						class={cn(
+							'relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
+							picked.length > 0
+								? 'bg-primary/15 text-primary hover:bg-primary/20'
+								: 'text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+						)}
+					>
+						<TriggerIcon class="size-4" aria-hidden="true" />
+						{#if picked.length > 0}
+							<span
+								class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs leading-4 font-bold text-primary-foreground tabular-nums ring-2 ring-sidebar"
+							>
+								{picked.length}
+							</span>
+						{/if}
+					</button>
 				{/if}
 			{/snippet}
 		</Popover.Trigger>
 		<Popover.Content
 			side={isCollapsed ? 'right' : 'bottom'}
-			align="start"
-			class={isCollapsed ? 'w-64' : 'w-(--bits-popover-anchor-width)'}
+			align={mobile || isCollapsed ? 'start' : 'end'}
+			class={mobile ? 'w-(--bits-popover-anchor-width)' : 'w-64'}
 			data-testid="environment-filter-content"
 		>
 			<Command.Root>
@@ -161,7 +164,6 @@
 						{/each}
 					</Command.Group>
 				</Command.List>
-				<p class="border-t border-border/50 px-3 py-2 text-xs text-muted-foreground">{m.agent_filter_hint()}</p>
 			</Command.Root>
 		</Popover.Content>
 	</Popover.Root>

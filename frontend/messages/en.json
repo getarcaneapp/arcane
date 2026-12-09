@@ -4986,9 +4986,9 @@
   "search_agents": "Search agents",
   "count_of_total_agents": "{count} of {total} agents",
   "agent_filter_label": "Agent filter: {current}",
-  "agent_filter_hint": "Pick an agent to show only that one. Tick the boxes to show several.",
   "include_agent": "Include {name}",
   "hidden_by_agent_filter": "Hidden by the agent filter.",
+  "jump_to_bottom": "Jump to bottom",
   "quick_search": "Quick search",
   "quick_search_placeholder": "Search pages, containers and settings…",
   "pages": "Pages"

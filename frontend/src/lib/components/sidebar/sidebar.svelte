@@ -78,8 +78,10 @@
 
 <Sidebar.Root {collapsible} {variant} {...restProps}>
 	<Sidebar.Header collapsed={isCollapsed}>
-		<SidebarLogo {isCollapsed} />
-		<EnvironmentFilter {isCollapsed} />
+		<div class={isCollapsed ? 'flex flex-col items-center gap-2' : 'flex items-center justify-between gap-2'}>
+			<SidebarLogo {isCollapsed} />
+			<EnvironmentFilter {isCollapsed} />
+		</div>
 	</Sidebar.Header>
 	<Sidebar.Content>
 		{#if overviewItems.length > 0}
