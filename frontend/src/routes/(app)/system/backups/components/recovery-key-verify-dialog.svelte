@@ -123,7 +123,7 @@
 			{/if}
 
 			<ul class="divide-y rounded-md border" data-testid="recovery-key-verify-results">
-				{#each result.repositories as item (`${item.type}:${item.destination}:${item.s3DestinationId ?? ''}:${item.instanceId ?? ''}`)}
+				{#each result.repositories as item (`${item.kind}:${item.destination}:${item.s3DestinationId ?? ''}:${item.instanceId ?? ''}`)}
 					{@const badge = statusBadges[item.status]}
 					{@const LocationIcon = item.destination === 'local' ? VolumesIcon : CloudStorageIcon}
 					<li class="flex items-center justify-between gap-3 px-3 py-2.5">
@@ -131,7 +131,7 @@
 							<LocationIcon class="size-4 shrink-0 text-muted-foreground" />
 							<div class="min-w-0">
 								<p class="truncate text-sm font-medium">
-									{item.type === 'system' ? m.jobs_system_backup_group() : m.system_volume_backups_title()}
+									{item.kind === 'system' ? m.jobs_system_backup_group() : m.system_volume_backups_title()}
 								</p>
 								<p class="truncate text-xs text-muted-foreground" title={item.error}>
 									{backupDestinationName(item) || backupDestinationLabel(item.destination)}

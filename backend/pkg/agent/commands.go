@@ -3,7 +3,6 @@ package agent
 import (
 	"cmp"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/samber/mo"
@@ -21,7 +20,11 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/git/repositories/sync", CommandName: "git_repository.sync"},
 		{Method: http.MethodPost, PathPattern: "/api/backups/s3/sync", CommandName: "s3_destination.sync"},
 		{Method: http.MethodGet, PathPattern: "/api/backups/s3/{id}/usage", CommandName: "s3_destination.in_use"},
+		{Method: http.MethodDelete, PathPattern: "/api/backups/s3/{id}", CommandName: "s3_destination.forget"},
 		{Method: http.MethodPost, PathPattern: "/api/backups", CommandName: "system.backup.create"},
+		{Method: http.MethodGet, PathPattern: "/api/backups/projects/options", CommandName: "project.backup.global.options"},
+		{Method: http.MethodPut, PathPattern: "/api/backups/projects/config", CommandName: "project.backup.global.config.update"},
+		{Method: http.MethodPost, PathPattern: "/api/backups/projects/run", CommandName: "project.backup.global.run"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers", CommandName: "container.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/counts", CommandName: "container.counts"},
@@ -170,6 +173,8 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/{volumeName}/backups/upload", CommandName: "volume.backup.import"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/backups/discover", CommandName: "volume.backup.discover"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/backups/history", CommandName: "backup.history.list"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/backups/stats", CommandName: "backup.stats.get"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/backups/stats/refresh", CommandName: "backup.stats.refresh"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/backups/{backupId}", CommandName: "system.backup.action"},
 		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/backups/{backupId}", CommandName: "system.backup.delete"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/backups/{backupId}/files/browse", CommandName: "system.backup.files_browse"},
@@ -210,6 +215,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/updater/run", CommandName: "updater.run"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/updater/status", CommandName: "updater.status"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/updater/history", CommandName: "updater.history"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/updater/overview", CommandName: "updater.overview"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/updater/projects/{projectId}/check", CommandName: "updater.project.check"},
 
 		{Method: http.MethodHead, PathPattern: "/api/agents/{id}/system/health", CommandName: "system.health"},
@@ -315,10 +321,6 @@ var (
 
 	commandRoutesIndex = buildCommandRouteIndex(commandRoutes)
 )
-
-func CommandRoutes() []CommandRoute {
-	return slices.Clone(commandRoutes)
-}
 
 func ResolveCommandName(method, requestPath string, stream bool) mo.Option[string] {
 	requestPath, _, _ = strings.Cut(strings.TrimSpace(requestPath), "?")

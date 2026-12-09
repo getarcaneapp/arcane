@@ -9,6 +9,7 @@
 	import { getNavigationTitleForPath } from '#lib/config/navigation-config.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { setSettingsFormContext } from '#lib/hooks/settings-form-context.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowRightIcon, ArrowLeftIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
@@ -46,6 +47,7 @@
 		}
 	};
 	setSettingsFormContext(formContext);
+	useUnsavedChangesGuard(() => Boolean(formState?.hasChanges));
 
 	function goBackToRoot() {
 		goto(rootUrl);

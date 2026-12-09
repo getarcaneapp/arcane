@@ -12,6 +12,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/user"
@@ -87,6 +88,8 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 		&UserSession{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&role.ApiKeyPermission{},
 		&role.OidcRoleMapping{},
 	))

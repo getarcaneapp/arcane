@@ -137,7 +137,7 @@ func (s *Service) RunScript(
 	actor types.Actor,
 ) (stdoutContent, stderrContent string, exitCode int64, err error) {
 	// Pull a missing runner image through the image service so credentials and the pull timeout apply.
-	if _, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutProject, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, runnerImage)
 	}); inspectErr != nil {
 		if pullErr := s.imageService.Pull(ctx, image.PullRequest{
@@ -151,7 +151,7 @@ func (s *Service) RunScript(
 
 	// MountForSubpath mounts a volume-backed /app/data via VolumeOptions.Subpath (host binds fail on e.g. WSL2).
 	// On the host, or when the mount cannot be derived, projectPath is bound as-is.
-	inspect, inspectErr := s.dockerService.Call(ctx, selfcontainer.InspectCurrentArcaneContainer)
+	inspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutProject, selfcontainer.InspectCurrentArcaneContainer)
 	if inspectErr != nil {
 		slog.WarnContext(ctx, "failed to derive workspace mount; falling back to bind on project path", "projectPath", projectPath, "error", inspectErr)
 	}
@@ -173,7 +173,7 @@ func (s *Service) RunScript(
 		env = append(env, k+"="+v)
 	}
 
-	resp, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutProject, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			// Cmd is the script alone so its shebang picks the interpreter; Entrypoint is cleared for images like getsops/sops.
 			Config: &mobyContainer.Config{
@@ -203,14 +203,14 @@ func (s *Service) RunScript(
 	defer func() {
 		// Cleanup outlives cancellation so a cancelled run never leaks its container.
 		cleanupCtx := context.WithoutCancel(ctx)
-		if _, removeErr := s.dockerService.Call(cleanupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		if _, removeErr := s.dockerService.Call(cleanupCtx, dockerInternal.TimeoutProject, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, resp.ID, mobyClient.ContainerRemoveOptions{Force: true})
 		}); removeErr != nil && !errdefs.IsNotFound(removeErr) {
 			slog.WarnContext(cleanupCtx, "failed to remove lifecycle container", "containerId", resp.ID, "error", removeErr)
 		}
 	}()
 
-	if _, containerStartErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, containerStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutProject, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return dockerClient.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
 		return "", "", 0, fmt.Errorf("start lifecycle container: %w", containerStartErr)
@@ -255,7 +255,7 @@ func (s *Service) RunScript(
 		}
 	case waitErr := <-waitResp.Error:
 		if waitErr != nil {
-			if _, killErr := s.dockerService.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerKillResult, error) {
+			if _, killErr := s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutProject, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerKillResult, error) {
 				return dockerClient.ContainerKill(ctx, resp.ID, mobyClient.ContainerKillOptions{})
 			}); killErr != nil && !errdefs.IsNotFound(killErr) {
 				slog.WarnContext(ctx, "failed to kill lifecycle container", "containerId", resp.ID, "error", killErr)

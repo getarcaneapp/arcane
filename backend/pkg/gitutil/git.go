@@ -187,12 +187,17 @@ func (c *Client) getAuth(ctx context.Context, url string, localConfig AuthConfig
 			return publicKeys, nil
 		}
 		return nil, errors.New("ssh key required for ssh authentication")
-	default:
+	case "", "none":
 		return nil, nil
+	default:
+		return nil, fmt.Errorf("unsupported authentication type %q", localConfig.AuthType)
 	}
 }
 
 func (c *Client) getSSHHostKeyCallback(ctx context.Context, mode string) (gossh.HostKeyCallback, error) {
+	if !slices.Contains([]string{"", SSHHostKeyVerificationStrict, SSHHostKeyVerificationAcceptNew, SSHHostKeyVerificationSkip}, mode) {
+		return nil, fmt.Errorf("unsupported SSH host key verification %q", mode)
+	}
 	if mode == SSHHostKeyVerificationSkip {
 		return gossh.InsecureIgnoreHostKey(), nil //nolint:gosec // User explicitly chose to skip verification
 	}
@@ -486,7 +491,7 @@ func (c *Client) CloneRef(ctx context.Context, url, ref string, auth AuthConfig)
 			repo, err = cloneSingleRef(ctx, prepared, plumbing.NewTagReferenceName(ref))
 		}
 		if errors.Is(err, git.NoMatchingRefSpecError{}) {
-			if isHexPrefix(ref) {
+			if IsHexPrefix(ref) {
 				if err = (acfs.Host{}).RemoveAll(ctx, prepared.tmpDir); err == nil {
 					repo, err = git.PlainCloneContext(ctx, prepared.tmpDir, false, &git.CloneOptions{
 						URL:  prepared.url,
@@ -583,7 +588,7 @@ func checkoutRevision(ctx context.Context, repo *git.Repository, authMethod tran
 	return nil
 }
 
-func isHexPrefix(ref string) bool {
+func IsHexPrefix(ref string) bool {
 	if len(ref) < minShortCommitHexLen || len(ref) >= len(plumbing.ZeroHash)*2 {
 		return false
 	}
@@ -650,6 +655,43 @@ func (c *Client) ProbeRemote(ctx context.Context, url string, auth AuthConfig) e
 	return err
 }
 
+func (c *Client) RemoteRefHead(ctx context.Context, url, ref string, auth AuthConfig) (sha string, found bool, err error) {
+	ref = strings.TrimSpace(ref)
+	if plumbing.IsHash(ref) {
+		return strings.ToLower(ref), true, nil
+	}
+	refs, err := c.listRemoteReferences(ctx, url, auth)
+	if err != nil {
+		return "", false, kit.Ternary(errors.Is(err, transport.ErrEmptyRemoteRepository), nil, err)
+	}
+	byName := make(map[plumbing.ReferenceName]*plumbing.Reference, len(refs))
+	for _, remoteRef := range refs {
+		byName[remoteRef.Name()] = remoteRef
+	}
+	var candidates []plumbing.ReferenceName
+	switch {
+	case ref == "" || ref == string(plumbing.HEAD):
+		candidates = []plumbing.ReferenceName{plumbing.HEAD}
+	case strings.HasPrefix(ref, "refs/"):
+		candidates = []plumbing.ReferenceName{plumbing.ReferenceName(ref)}
+	default:
+		candidates = []plumbing.ReferenceName{plumbing.NewBranchReferenceName(ref), plumbing.NewTagReferenceName(ref)}
+	}
+	for _, name := range candidates {
+		if peeled, ok := byName[name+"^{}"]; ok {
+			return peeled.Hash().String(), true, nil
+		}
+		resolved, ok := byName[name]
+		if ok && resolved.Type() == plumbing.SymbolicReference {
+			resolved, ok = byName[resolved.Target()]
+		}
+		if ok {
+			return resolved.Hash().String(), true, nil
+		}
+	}
+	return "", false, nil
+}
+
 func (c *Client) listRemoteReferences(ctx context.Context, url string, auth AuthConfig) (refs []*plumbing.Reference, err error) {
 	ctx, span := otel.Tracer(logging.InstrumentationName).Start(ctx, "gitrepo.list_remote")
 	defer func() { logging.EndSpan(span, err) }()
@@ -671,7 +713,7 @@ func (c *Client) listRemoteReferences(ctx context.Context, url string, auth Auth
 	defer cancel()
 
 	rem := git.NewRemote(nil, &config.RemoteConfig{Name: "origin", URLs: []string{url}})
-	refs, err = rem.ListContext(listCtx, &git.ListOptions{Auth: authMethod})
+	refs, err = rem.ListContext(listCtx, &git.ListOptions{Auth: authMethod, PeelingOption: git.AppendPeeled})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list remote references: %w", err)
 	}

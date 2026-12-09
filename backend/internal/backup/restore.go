@@ -94,7 +94,7 @@ func (r RestoreSteps) Apply(ctx context.Context, state RestoreState) error {
 	}
 	r.report(held, "Restoring the backup")
 	for _, options := range state.Create {
-		if _, err = r.Docker.Call(held, func(ctx context.Context, dockerClient *mobyClient.Client) (struct{}, error) {
+		if _, err = r.Docker.Call(held, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (struct{}, error) {
 			return struct{}{}, projects.CreateNewVolume(ctx, dockerClient, options)
 		}); err != nil {
 			return r.Rollback(held, state, fmt.Errorf("create the missing volumes: %w", err))
@@ -208,7 +208,7 @@ func (r RestoreSteps) removeAll(ctx context.Context, created []string) []string 
 	if len(created) == 0 {
 		return nil
 	}
-	listed, listErr := r.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	listed, listErr := r.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 	})
 	if listErr != nil {
@@ -220,7 +220,7 @@ func (r RestoreSteps) removeAll(ctx context.Context, created []string) []string 
 	}
 	var leftovers []string
 	for _, id := range slices.Compact(slices.Sorted(slices.Values(users))) {
-		if _, removeErr := r.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		if _, removeErr := r.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, id, mobyClient.ContainerRemoveOptions{Force: true})
 		}); removeErr != nil {
 			leftovers = append(leftovers, fmt.Sprintf("container %s (%v)", id, removeErr))

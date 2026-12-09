@@ -1,5 +1,4 @@
 <script lang="ts">
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import { SuccessIcon, ClockIcon } from '#lib/icons/index.js';
@@ -9,7 +8,8 @@
 	import { cn } from '#lib/utils.js';
 
 	import UpdateAllElapsed from './update-all-elapsed.svelte';
-	import { createLogTailAttachment, formatUpgradeVersions, upgradeStages, upgradeStatusDisplay } from './upgrade-job';
+	import { formatUpgradeVersions, upgradeStages, upgradeStatusDisplay } from './upgrade-job';
+	import UpgradeLogViewer from './upgrade-log-viewer.svelte';
 
 	let { result }: { result: UpgradeJobResult } = $props();
 
@@ -18,7 +18,6 @@
 	const logs = $derived(result.logs ?? []);
 	const stageIndex = $derived(upgradeStages.findIndex((entry) => entry.stage === result.stage));
 	const versions = $derived(formatUpgradeVersions(result));
-	const followLogTail = createLogTailAttachment(() => logs.length);
 </script>
 
 <div class="flex min-w-0 flex-col gap-3 px-5 py-4 text-sm sm:min-h-0 sm:flex-1">
@@ -77,11 +76,5 @@
 		</ol>
 	{/if}
 
-	{#if logs.length > 0}
-		<CodeBlock.Root size="sm" class="w-auto sm:min-h-24 sm:flex-1">
-			<CodeBlock.Content {@attach followLogTail} wrap code={logs.join('\n')} class="max-h-40 sm:max-h-none sm:flex-1" />
-		</CodeBlock.Root>
-	{:else}
-		<p class="text-xs text-muted-foreground italic">{m.environments_update_all_no_logs()}</p>
-	{/if}
+	<UpgradeLogViewer {logs} class="w-auto sm:min-h-24 sm:flex-1" contentClass="max-h-40 sm:max-h-none sm:flex-1" />
 </div>

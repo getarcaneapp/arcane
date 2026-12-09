@@ -2,32 +2,11 @@ import { execFileSync } from 'child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { baseURL, composeFile, reportDirectory } from '../utils/report';
+import { baseURL, captureComposeDiagnostics, composeFile } from '../utils/report';
 import globalTeardown from './global-teardown';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-export function captureComposeDiagnostics(composeFile: string) {
-	const directory = path.join(reportDirectory, 'compose');
-	fs.mkdirSync(directory, { recursive: true });
-	for (const [name, args] of [
-		['services', ['ps', '--all', '--format', 'json']],
-		['logs', ['logs', '--no-color', '--timestamps', '--tail', '20000']]
-	] as const) {
-		try {
-			const output = execFileSync('docker', ['compose', '-f', composeFile, ...args], {
-				encoding: 'utf8',
-				maxBuffer: 32 * 1024 * 1024,
-				timeout: 10_000
-			});
-			fs.writeFileSync(path.join(directory, `${name}.txt`), output);
-		} catch (error) {
-			fs.writeFileSync(path.join(directory, `${name}.txt`), `Capture failed: ${String(error)}\n`);
-			console.error(`Failed to capture Compose ${name}:`, error);
-		}
-	}
-}
 
 function ensureProjectsDirIsContainerWritable(projectsDir: string) {
 	fs.mkdirSync(projectsDir, { recursive: true });
@@ -84,6 +63,7 @@ async function globalSetup() {
 			'public.ecr.aws/docker/library/busybox:1.37',
 			'public.ecr.aws/docker/library/alpine:3.20',
 			'public.ecr.aws/nginx/nginx:stable-alpine',
+			'ghcr.io/getarcaneapp/tools:latest',
 			rusticImage()
 		]) {
 			try {
@@ -105,25 +85,29 @@ async function globalSetup() {
 
 	console.log(`Waiting for server at ${baseURL}...`);
 
-	const maxAttempts = 60;
-	let attempts = 0;
-	while (attempts < maxAttempts) {
+	const deadline = Date.now() + 120_000;
+	let ready = false;
+	while (Date.now() < deadline) {
 		try {
+			const remainingMs = Math.max(1, deadline - Date.now());
 			const response = await fetch(new URL('/api/health', baseURL), {
-				signal: AbortSignal.timeout(2000)
+				signal: AbortSignal.timeout(Math.min(2000, remainingMs))
 			});
 			if (response.ok) {
 				console.log('Server is ready!');
+				ready = true;
 				break;
 			}
 		} catch {
 			// Ignore connection errors
 		}
-		attempts++;
-		await new Promise((resolve) => setTimeout(resolve, 2000));
+		const sleepMs = Math.min(250, Math.max(0, deadline - Date.now()));
+		if (sleepMs > 0) {
+			await new Promise((resolve) => setTimeout(resolve, sleepMs));
+		}
 	}
 
-	if (attempts === maxAttempts) {
+	if (!ready) {
 		captureComposeDiagnostics(composeFile);
 		throw new Error(`Server at ${baseURL} did not become ready in time.`);
 	}

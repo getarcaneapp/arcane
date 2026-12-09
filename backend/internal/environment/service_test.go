@@ -31,6 +31,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment/children/enrollment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
+	"getarcane.dev/arcane/v3/internal/group"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/s3"
@@ -141,6 +142,8 @@ func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 		&apikey.ApiKey{},
 		&role.Role{},
 		&role.UserRoleAssignment{},
+		&group.GroupMember{},
+		&group.GroupRoleAssignment{},
 		&role.ApiKeyPermission{},
 		&event.Event{},
 		&testProjectRow{},
@@ -2044,6 +2047,7 @@ func TestEnvironmentService_CreateEnrollmentToken(t *testing.T) {
 	svc := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:      tunnels,
 		DB:           db,
+		Config:       &config.Config{AppUrl: "https://manager.example.com/"},
 		EventService: event.NewEventService(db, &config.Config{}, nil),
 	})
 	actor := types.Actor{
@@ -2061,6 +2065,7 @@ func TestEnvironmentService_CreateEnrollmentToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(plain.Token, types.EnrollmentTokenPrefix))
 	assert.Equal(t, 3, kit.FromPtr(plain.MaxUses))
+	assert.Equal(t, "https://manager.example.com", types.EnrollmentTokenManagerURL(plain.Token))
 
 	unlimited, err := svc.CreateEnrollmentToken(t.Context(), CreateEnrollmentTokenParams{
 		Request: types.CreateEnrollmentTokenRequest{Name: "Secure"},

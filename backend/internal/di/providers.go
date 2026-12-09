@@ -27,6 +27,7 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/kv"
@@ -119,18 +120,19 @@ type (
 	projectModuleParams struct {
 		fx.In
 
-		Ctx       context.Context
-		Scheduler types.DynamicScheduler
-		Admission *runs.Admission
-		Service   *project.ProjectService
-		Activity  *activity.ActivityService
-		Engine    *flow.Engine
-		Transport environment.RemoteTransport
-		Tunnels   *agent.TunnelRegistry
-		Backups   *backup.Engine
-		Webhooks  *webhook.WebhookService
-		Volumes   *volume.VolumeService
-		Networks  *network.NetworkService
+		Ctx          context.Context
+		Scheduler    types.DynamicScheduler
+		Admission    *runs.Admission
+		Service      *project.ProjectService
+		Activity     *activity.ActivityService
+		Engine       *flow.Engine
+		Environments *environment.EnvironmentService
+		Transport    environment.RemoteTransport
+		Tunnels      *agent.TunnelRegistry
+		Backups      *backup.Engine
+		Webhooks     *webhook.WebhookService
+		Volumes      *volume.VolumeService
+		Networks     *network.NetworkService
 
 		Repository     *backup.VolumeRepository
 		Policies       *backup.Policies
@@ -148,13 +150,23 @@ type (
 		LocalSettings *settings.SettingsService
 	}
 
+	gitRepositoryServiceParams struct {
+		fx.In
+
+		DB               *database.DB
+		Config           *config.Config
+		EventService     *event.EventService
+		SettingsService  *settings.SettingsService
+		LocalEnvironment *environment.EnvironmentService
+	}
+
 	workflowRegistrar interface {
 		RegisterWorkflows(*flow.Engine) error
 	}
 )
 
 func provideBackupEngine(p backupEngineParams) *backup.Engine {
-	engine := backup.NewEngine(p.Admission, p.ImageService, func(ctx context.Context, requester types.BackupRequester) error {
+	engine := backup.NewEngine(p.Admission, p.ImageService, p.DB, func(ctx context.Context, requester types.BackupRequester) error {
 		if p.Config.AgentEnabled && requester.UserID == "agent" && requester.APIKeyID == "" {
 			return nil
 		}
@@ -218,6 +230,16 @@ func provideBackupContainers(dockerService *dockerInternal.DockerClientService, 
 	return &backup.Containers{Docker: dockerService, Stop: containers.StopContainer, Start: containers.StartContainer}
 }
 
+func provideGitRepositoryService(p gitRepositoryServiceParams) *gitrepo.GitRepositoryService {
+	return gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+		DB:                    p.DB,
+		WorkDir:               p.Config.GitWorkDir,
+		EventService:          p.EventService,
+		SettingsService:       p.SettingsService,
+		CheckRemoteReferences: p.LocalEnvironment.CheckGitRepositoryReferences,
+	})
+}
+
 func provideProjectModule(p projectModuleParams) (*project.Module, error) {
 	module := project.New(project.ModuleParams{
 		Service:  p.Service,
@@ -239,6 +261,7 @@ func provideProjectModule(p projectModuleParams) (*project.Module, error) {
 			Ctx:            p.Ctx,
 			Scheduler:      p.Scheduler,
 			Admission:      p.Admission,
+			Environments:   p.Environments,
 			Engine:         p.Backups,
 			Repository:     p.Repository,
 			Policies:       p.Policies,

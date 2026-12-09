@@ -62,8 +62,8 @@ var agentConnectionChanges = map[agent.ConnectionState]agentConnectionChange{
 		status:      environment.EnvironmentStatusError,
 		eventType:   event.EventTypeEnvironmentDisconnect,
 		severity:    event.EventSeverityWarning,
-		title:       "Agent Not Responding",
-		description: "Agent for environment '%s' stopped renewing its readiness lease",
+		title:       "Agent Readiness Unresponsive",
+		description: "Agent for environment '%s' is connected, but its readiness check is not responding (its Docker daemon may be down or slow)",
 	},
 	agent.ConnectionStateOffline: {
 		status:      environment.EnvironmentStatusOffline,

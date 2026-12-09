@@ -81,7 +81,7 @@ func ApplyRequestedRuntimeIdentity(ctx context.Context, cfg *RuntimeIdentityConf
 
 	switch {
 	case os.Geteuid() == req.UID && os.Getegid() == req.GID:
-		// Avoid re-execing forever when the requested runtime identity is already active.
+		// Runtime identity is already active.
 		return ensureSQLiteFilesExist(ctx, cfg.DatabaseURL)
 	case os.Geteuid() != 0:
 		slog.WarnContext(ctx, "Runtime identity warning: process is not root, continuing as current user",
@@ -99,7 +99,11 @@ func ApplyRequestedRuntimeIdentity(ctx context.Context, cfg *RuntimeIdentityConf
 		}
 	}
 
-	return reexecWithRuntimeIdentity(ctx, req)
+	if dropErr := dropRuntimeIdentity(ctx, req); dropErr != nil {
+		return dropErr
+	}
+
+	return ensureSQLiteFilesExist(ctx, cfg.DatabaseURL)
 }
 
 func loadRuntimeIdentityRequest(cfg *RuntimeIdentityConfig, inContainer bool) (runtimeIdentityRequest, string, error) {

@@ -298,17 +298,17 @@
 {#snippet SizeCell({ item }: { item: VolumeRow })}
 	{@const sizeInfo = sizesMap.get(rowKey(item))}
 	{#if sizeInfo && sizeInfo.size >= 0}
-		<span class="text-sm tabular-nums">{bytes.format(sizeInfo.size, { unitSeparator: ' ' })}</span>
+		<span class="text-sm tabular-nums">{bytes.format(sizeInfo.size)}</span>
 	{:else if sizesLoading && sizesMap.size === 0}
 		{#if item.size > 0}
-			<span class="text-sm tabular-nums">{bytes.format(item.size, { unitSeparator: ' ' })}</span>
+			<span class="text-sm tabular-nums">{bytes.format(item.size)}</span>
 		{:else}
 			<span class="flex items-center justify-end gap-1 text-sm text-muted-foreground">
 				<Spinner class="size-4" />
 			</span>
 		{/if}
 	{:else if item.size > 0}
-		<span class="text-sm tabular-nums">{bytes.format(item.size, { unitSeparator: ' ' })}</span>
+		<span class="text-sm tabular-nums">{bytes.format(item.size)}</span>
 	{:else if sizesEnabled && sizesQuery.isError}
 		<span
 			class="text-sm text-muted-foreground"

@@ -46,6 +46,7 @@
 	import { isVulnerabilityScanInProgress } from '#lib/utils/docker.js';
 	import { parseImageRef } from '#lib/utils/docker.js';
 	import { bytes, formatDateTimeShort, nowInstantString } from '#lib/utils/formatting.js';
+	import { isUntrackedLocalImage } from '#lib/utils/image-updates.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { toastVulnerabilityScanStatus } from '#lib/utils/vulnerability.js';
 
@@ -53,6 +54,7 @@
 	import HardenedImagePanel from './components/hardened-image-panel.svelte';
 	import ImageAttestationsPanel from './components/image-attestations-panel.svelte';
 	import ImageHistoryPanel from './components/image-history-panel.svelte';
+	import ImageUsagePanel from './components/image-usage-panel.svelte';
 
 	let { data } = $props();
 
@@ -390,7 +392,7 @@
 									environmentId={currentEnvId}
 									repo={image.repo}
 									tag={image.tag}
-									isLocal={(image.repoDigests?.length ?? 0) === 0}
+									isLocal={isUntrackedLocalImage({ repoDigests: image.repoDigests, labels: image.config?.labels })}
 									onUpdated={() =>
 										queryClient.invalidateQueries({ queryKey: queryKeys.images.detail(currentEnvId, data.imageId) })}
 								/>
@@ -441,6 +443,10 @@
 								{@render kvTile(m.common_working_dir(), image.config.workingDir)}
 							{/if}
 						</div>
+
+						{#if hasPermission('containers:list', currentEnvId)}
+							<ImageUsagePanel imageId={image.id} environmentId={currentEnvId} />
+						{/if}
 
 						{#if hasEnv}
 							<DetailSection title={m.common_environment_variables()}>

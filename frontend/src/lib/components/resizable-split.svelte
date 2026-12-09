@@ -5,6 +5,7 @@
 
 	import { DoubleArrowLeftIcon, DoubleArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { splitPaneSizeState, type PreferenceState } from '#lib/utils/user-preferences.js';
 
 	interface Props {
 		first: Snippet;
@@ -59,12 +60,15 @@
 	let isResizing = false;
 	let lastSize = 0;
 	const initialPreferences = untrack(() => ({ key: persistKey, size, storage: persistStorage }));
-	let persistedState: PersistedState<number | null> | null = null;
+	let persistedState: PreferenceState<number | null> | null = null;
 	if (initialPreferences.key) {
-		persistedState = new PersistedState<number | null>(initialPreferences.key, initialPreferences.size, {
-			storage: initialPreferences.storage,
-			syncTabs: false
-		});
+		persistedState =
+			initialPreferences.storage === 'local'
+				? splitPaneSizeState(initialPreferences.key, initialPreferences.size)
+				: new PersistedState<number | null>(initialPreferences.key, initialPreferences.size, {
+						storage: initialPreferences.storage,
+						syncTabs: false
+					});
 	}
 	const storedSize = persistedState?.current;
 	if (storedSize !== null && storedSize !== undefined) size = storedSize;

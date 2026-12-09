@@ -24,7 +24,7 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func setupGitRepositoryServiceTest(t *testing.T) *GitRepositoryService {
+func setupGitRepositoryServiceTest(t *testing.T, checkRemoteReferences ...func(context.Context, string) error) *GitRepositoryService {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
@@ -35,9 +35,10 @@ func setupGitRepositoryServiceTest(t *testing.T) *GitRepositoryService {
 		&event.Event{},
 		&settings.SettingVariable{},
 	))
-	// DeleteRepository only counts gitops_syncs rows; the model lives in the
-	// project domain, which this package cannot import from an in-package test.
-	require.NoError(t, db.Exec("CREATE TABLE IF NOT EXISTS gitops_syncs (id text PRIMARY KEY, repository_id text)").Error)
+	// DeleteRepository and SyncRepositories check gitops_syncs rows; the model lives
+	// in the project domain, which this package cannot import from an in-package test.
+	require.NoError(t, db.Exec("PRAGMA foreign_keys = ON").Error)
+	require.NoError(t, db.Exec("CREATE TABLE IF NOT EXISTS gitops_syncs (id text PRIMARY KEY, repository_id text NOT NULL REFERENCES git_repositories(id) ON DELETE CASCADE)").Error)
 
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -55,7 +56,18 @@ func setupGitRepositoryServiceTest(t *testing.T) *GitRepositoryService {
 
 	eventService := event.NewEventService(wrappedDB, &config.Config{}, nil)
 
-	return NewGitRepositoryService(wrappedDB, t.TempDir(), eventService, settingsService)
+	remoteCheck := func(context.Context, string) error { return nil }
+	if len(checkRemoteReferences) > 0 && checkRemoteReferences[0] != nil {
+		remoteCheck = checkRemoteReferences[0]
+	}
+
+	return NewGitRepositoryService(GitRepositoryServiceParams{
+		DB:                    wrappedDB,
+		WorkDir:               t.TempDir(),
+		EventService:          eventService,
+		SettingsService:       settingsService,
+		CheckRemoteReferences: remoteCheck,
+	})
 }
 
 func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
@@ -314,4 +326,49 @@ func TestGitRepositoryService_RejectsURLWithEmbeddedPassword(t *testing.T) {
 	stored, loadErr := svc.GetRepositoryByID(t.Context(), repo.ID)
 	require.NoError(t, loadErr)
 	assert.Equal(t, "git@github.com:acme/private.git", stored.URL)
+}
+
+func TestGitRepositoryService_PreservesReferencedRepositoriesOnSyncAndDelete(t *testing.T) {
+	var remoteCheckErr error
+	svc := setupGitRepositoryServiceTest(t, func(context.Context, string) error {
+		return remoteCheckErr
+	})
+	ctx := t.Context()
+
+	require.NoError(t, svc.SyncRepositories(ctx, []types.GitRepositorySync{
+		{ID: "repo-in-use", Name: "in-use", URL: "https://git.example.com/a.git", AuthType: "none", Enabled: true},
+		{ID: "repo-unused", Name: "unused", URL: "https://git.example.com/b.git", AuthType: "none", Enabled: true},
+	}))
+	require.NoError(t, svc.db.WithContext(ctx).Exec("INSERT INTO gitops_syncs (id, repository_id) VALUES (?, ?)", "sync-1", "repo-in-use").Error)
+
+	// Removing both from the manager payload deletes the unused repo, keeps the referenced repo + sync, and reports conflict.
+	err := svc.SyncRepositories(ctx, nil)
+	require.ErrorIs(t, err, common.ErrConflict)
+	assert.Contains(t, err.Error(), "repo-in-use")
+
+	_, err = svc.GetRepositoryByID(ctx, "repo-in-use")
+	require.NoError(t, err)
+	_, err = svc.GetRepositoryByID(ctx, "repo-unused")
+	require.ErrorIs(t, err, common.ErrNotFound)
+
+	var syncCount int64
+	require.NoError(t, svc.db.WithContext(ctx).Table("gitops_syncs").Where("id = ?", "sync-1").Count(&syncCount).Error)
+	assert.Equal(t, int64(1), syncCount)
+
+	// DeleteRepository refuses while referenced locally or remotely.
+	err = svc.DeleteRepository(ctx, "repo-in-use", types.Actor{ID: "admin-1", Username: "admin"})
+	require.ErrorIs(t, err, common.ErrConflict)
+
+	require.NoError(t, svc.db.WithContext(ctx).Exec("DELETE FROM gitops_syncs WHERE id = ?", "sync-1").Error)
+
+	remoteCheckErr = common.Classify(common.ErrConflict, errors.New("still referenced by environment edge-1"))
+	err = svc.DeleteRepository(ctx, "repo-in-use", types.Actor{ID: "admin-1", Username: "admin"})
+	require.ErrorIs(t, err, common.ErrConflict)
+	assert.Contains(t, err.Error(), "edge-1")
+
+	// Once neither local nor remote syncs reference the repository, sync removes it cleanly.
+	remoteCheckErr = nil
+	require.NoError(t, svc.SyncRepositories(ctx, nil))
+	_, err = svc.GetRepositoryByID(ctx, "repo-in-use")
+	require.ErrorIs(t, err, common.ErrNotFound)
 }

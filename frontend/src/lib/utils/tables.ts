@@ -1,8 +1,8 @@
 import { browser } from '$app/env';
-import { PersistedState } from 'runed';
 
-import { decodeSort, type CompactTablePrefs } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
+import { decodeSort } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 import { TABLE_PAGE_SIZE_ALL, TABLE_PAGE_SIZE_OPTIONS } from '#lib/constants/table-pagination.js';
+import userStore from '#lib/stores/user-store.svelte.js';
 import type { FilterMap, FilterValue, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
 const DEFAULT_LIMIT = 20;
@@ -26,11 +26,11 @@ function cloneRequest(options: SearchPaginationSortRequest): SearchPaginationSor
 	};
 }
 
-function buildFilterMap(pairs?: [string, unknown][]): FilterMap {
+function buildFilterMap(entries?: Record<string, unknown>): FilterMap {
 	const filters: FilterMap = {};
-	if (!pairs?.length) return filters;
+	if (!entries) return filters;
 
-	for (const [id, rawValue] of pairs) {
+	for (const [id, rawValue] of Object.entries(entries)) {
 		let value: unknown = rawValue;
 		if (value instanceof Set) {
 			value = Array.from(value);
@@ -83,26 +83,21 @@ export function resolveInitialTableRequest(
 	if (!browser) return base;
 
 	try {
-		const persisted = new PersistedState<CompactTablePrefs>(
-			persistKey,
-			{ v: [], f: [], g: '', l: fallbackLimit },
-			{ syncTabs: false }
-		);
-		const current = persisted.current ?? {};
+		const current = userStore.current?.preferences?.tablePreferences?.[persistKey] ?? {};
 
-		const filters = buildFilterMap(current.f);
+		const filters = buildFilterMap(current.filters);
 		if (Object.keys(filters).length > 0) {
 			base.filters = filters;
 			base.pagination = { ...base.pagination!, page: 1 };
 		}
 
-		const search = normalizeSearch(current.g);
+		const search = normalizeSearch(current.search);
 		if (search !== undefined) {
 			base.search = search;
 			base.pagination = { ...base.pagination!, page: 1 };
 		}
 
-		let limit = normalizeTablePageSize(current.l);
+		let limit = normalizeTablePageSize(current.limit);
 		if (limit === TABLE_PAGE_SIZE_ALL && options.restoreAllPageSize === false) {
 			limit = fallbackLimit;
 		}
@@ -110,7 +105,7 @@ export function resolveInitialTableRequest(
 			base.pagination = { page: 1, limit };
 		}
 
-		const sort = decodeSort(current.s);
+		const sort = decodeSort(current.sort);
 		if (sort && !options.deferredSortColumns?.includes(sort.column)) {
 			base.sort = sort;
 		}

@@ -233,7 +233,7 @@ func TestCheckScheduledRemoteCountsEveryTableOfTheRepository(t *testing.T) {
 		AccessKeyID: "access-key", SecretAccessKey: secret, ForcePathStyle: true,
 	}
 	require.NoError(t, db.Create(destination).Error)
-	destinations := s3.NewS3DestinationService(db, func(context.Context, string) error { return nil })
+	destinations := s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }})
 	check := func(root string, tables []string) error {
 		return CheckScheduledRemote(t.Context(), db, destinations, ScheduledRemoteRequest{DestinationID: destination.ID, Root: root, Tables: tables})
 	}
@@ -252,7 +252,7 @@ func TestAwaitRunWaitsForConflictingRun(t *testing.T) {
 	gate := runs.NewAdmission(runtime.Service(), t.Name())
 	require.NoError(t, gate.Register(runtime))
 	francistest.Start(t, runtime)
-	engine := NewEngine(gate, nil, nil)
+	engine := NewEngine(gate, nil, nil, nil)
 	ctx := t.Context()
 
 	held, admitted, err := engine.TryAcquireRun(ctx, SystemAdmissionScope, SystemAdmissionID)

@@ -7,6 +7,7 @@
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import { preventDefault } from '#lib/utils/settings.svelte.js';
 
 	import BuildConfigSection from './build-config-section.svelte';
@@ -14,6 +15,7 @@
 
 	let {
 		environmentId = $bindable(),
+		environments,
 		inputs = $bindable(),
 		provider,
 		showBuildOptions = $bindable(false),
@@ -27,6 +29,7 @@
 		source
 	}: {
 		environmentId: string;
+		environments: EnvironmentRef[];
 		inputs: BuildFormInputs;
 		provider: 'local' | 'depot';
 		showBuildOptions?: boolean;
@@ -49,7 +52,7 @@
 
 	<section class="space-y-4">
 		<h2 class="text-sm font-semibold">{m.common_image()}</h2>
-		<EnvironmentDestinationSelect bind:value={environmentId} permission="images:build" variant="field" />
+		<EnvironmentDestinationSelect bind:value={environmentId} {environments} permission="images:build" variant="field" />
 		{#if isPushMode}
 			<SelectWithLabel
 				id="build-push-registry"

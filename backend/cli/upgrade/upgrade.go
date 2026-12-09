@@ -498,6 +498,7 @@ func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldC
 		networkConfig = &mobyNetwork.NetworkingConfig{
 			EndpointsConfig: compat.SanitizeContainerCreateEndpointSettingsForDockerAPI(endpoints, apiVersion),
 		}
+		hostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(hostConfig.NetworkMode, networkConfig.EndpointsConfig)
 	}
 
 	fmt.Println("PROGRESS:65:Renaming old container")
@@ -527,6 +528,7 @@ func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldC
 		APIVersion: apiVersion,
 	})
 	if err != nil {
+		slog.ErrorContext(ctx, "Failed to create new container; rolling back", "name", originalName, "error", err)
 		_, _ = dockerClient.ContainerStart(ctx, oldContainer.ID, mobyClient.ContainerStartOptions{})
 		_, _ = dockerClient.ContainerRename(ctx, oldContainer.ID, mobyClient.ContainerRenameOptions{NewName: originalName})
 		return fmt.Errorf("create new container: %w", err)
@@ -550,6 +552,7 @@ func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldC
 		}
 	}
 	if err != nil {
+		slog.ErrorContext(ctx, "Failed to start new container; rolling back", "name", originalName, "error", err)
 		if _, removeErr := dockerClient.ContainerRemove(ctx, resp.ID, mobyClient.ContainerRemoveOptions{Force: true}); removeErr != nil {
 			err = errors.Join(err, fmt.Errorf("remove new container: %w", removeErr))
 		}
@@ -568,7 +571,9 @@ func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldC
 	fmt.Println("PROGRESS:90:Removing old container")
 	slog.InfoContext(ctx, "Removing old container", "id", oldContainer.ID[:12])
 	if _, containerRemoveErr := dockerClient.ContainerRemove(ctx, oldContainer.ID, mobyClient.ContainerRemoveOptions{}); containerRemoveErr != nil {
-		slog.WarnContext(ctx, "Failed to remove old container", "error", containerRemoveErr)
+		slog.WarnContext(ctx, "Failed to remove old container", "name", oldName, "id", oldContainer.ID[:12], "error", containerRemoveErr)
+		fmt.Printf("PROGRESS:95:Upgrade complete (warning: failed to remove old container %s: %v)\n", oldName, containerRemoveErr)
+		return nil
 	}
 
 	fmt.Println("PROGRESS:95:Upgrade complete")

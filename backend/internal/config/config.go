@@ -20,6 +20,7 @@ import (
 
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -42,18 +43,18 @@ type (
 		EncryptionKey     string         `env:"ARCANE_ENCRYPTION_KEY" default:"" options:"file"`
 		AdminStaticAPIKey string         `env:"ARCANE_ADMIN_STATIC_API_KEY" default:"" options:"file"`
 		ApnsRelayUrl      string         `env:"ARCANE_APNS_RELAY_URL" default:"https://apns.getarcane.app" options:"trimTrailingSlash"`
-		ApnsKeyAlgorithm  string         `env:"ARCANE_APNS_KEY_ALGORITHM" default:"ed25519" options:"toLower"`
 
 		OidcRoleMappings string `env:"ARCANE_OIDC_ROLE_MAPPINGS" default:"" options:"file"`
 
 		DefaultAdminUsername string `env:"ARCANE_DEFAULT_ADMIN_USERNAME" default:"arcane"`
 		DefaultAdminPassword string `env:"ARCANE_DEFAULT_ADMIN_PASSWORD" default:"" options:"file"`
 
-		PUID                string `env:"PUID" default:""`
-		PGID                string `env:"PGID" default:""`
-		DockerConfig        string `env:"DOCKER_CONFIG" default:""`
-		LogLevel            string `env:"ARCANE_LOG_LEVEL" default:"info" options:"toLower"`
-		AgentToken          string `env:"ARCANE_AGENT_TOKEN" default:"" options:"file"`
+		PUID         string `env:"PUID" default:""`
+		PGID         string `env:"PGID" default:""`
+		DockerConfig string `env:"DOCKER_CONFIG" default:""`
+		LogLevel     string `env:"ARCANE_LOG_LEVEL" default:"info" options:"toLower"`
+		AgentToken   string `env:"ARCANE_AGENT_TOKEN" default:"" options:"file"`
+		// ARCANE_MANAGER_API_URL is deprecated: enrollment tokens carry the manager URL. It remains as an override.
 		ManagerApiUrl       string `env:"ARCANE_MANAGER_API_URL" default:""`
 		AgentTransport      string `env:"ARCANE_AGENT_TRANSPORT" default:"auto" options:"toLower"`
 		AgentMTLSMode       string `env:"ARCANE_AGENT_MTLS_MODE" default:"disabled" options:"toLower"`
@@ -105,7 +106,21 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	applyOptions(cfg)
+	cfg.Listen = strings.TrimSpace(cfg.Listen)
+	if _, err := strconv.Atoi(cfg.Listen); err == nil {
+		return nil, fmt.Errorf("ARCANE_LISTEN=%q is a port, not an address: set ARCANE_PORT=%s or ARCANE_LISTEN=:%s", cfg.Listen, cfg.Listen, cfg.Listen)
+	}
+	// ARCANE_LISTEN may carry a port (":80", "0.0.0.0:80", "[::1]:80"), which overrides ARCANE_PORT.
+	if host, port, err := net.SplitHostPort(cfg.Listen); err == nil && port != "" {
+		cfg.Listen, cfg.Port = host, port
+	}
 	applyProxyDefaults(cfg)
+	// Enrollment tokens minted by a manager with ARCANE_APP_URL set carry the manager URL.
+	if cfg.AgentEnabled && cfg.AgentToken != "" && types.EnrollmentTokenManagerURL(cfg.AgentToken) == "" {
+		slog.WarnContext(context.Background(), //nolint:forbidigo // Configuration loads before any request context exists.
+			"ARCANE_AGENT_TOKEN does not carry the manager URL; this token format and ARCANE_MANAGER_API_URL are deprecated, set ARCANE_APP_URL on the manager and deploy the agent with a new enrollment token")
+	}
+	cfg.ManagerApiUrl = cmp.Or(cfg.ManagerApiUrl, types.EnrollmentTokenManagerURL(cfg.AgentToken))
 
 	key := strings.TrimSpace(cfg.EncryptionKey)
 	if cfg.Environment.IsProdEnvironment() && !cfg.AgentEnabled && key != "" &&
@@ -315,7 +330,7 @@ func (c *Config) Validate() error {
 		return ErrDirectAgentRemoved
 	}
 	if c.AgentEnabled && (c.ManagerApiUrl == "" || c.AgentToken == "") {
-		return errors.New("ARCANE_AGENT=true requires ARCANE_MANAGER_API_URL and ARCANE_AGENT_TOKEN")
+		return errors.New("ARCANE_AGENT=true requires ARCANE_AGENT_TOKEN, and ARCANE_MANAGER_API_URL when the token does not carry the manager URL")
 	}
 	if !slices.Contains([]string{agent.TransportAuto, agent.TransportGRPC, agent.TransportWebSocket}, c.AgentTransport) {
 		return fmt.Errorf("unsupported ARCANE_AGENT_TRANSPORT %q: use auto, grpc, or websocket", c.AgentTransport)

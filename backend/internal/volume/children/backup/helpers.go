@@ -17,6 +17,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
@@ -38,7 +39,7 @@ func backupMountWarningFromArcaneMounts(mounts []mobyContainer.MountPoint) strin
 }
 
 func (s *Service) backupMountWarning(ctx context.Context) string {
-	inspect, err := s.deps.Docker.Call(ctx, selfcontainer.InspectCurrentArcaneContainer)
+	inspect, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, selfcontainer.InspectCurrentArcaneContainer)
 	if err != nil {
 		return ""
 	}

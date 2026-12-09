@@ -40,6 +40,7 @@ type (
 		SecurityMode  string
 		RemoteAddr    string
 		Capabilities  []string
+		currentCA     bool
 	}
 
 	WaitForActiveOptions struct {
@@ -58,9 +59,8 @@ type (
 	}
 
 	RegisterResult struct {
-		Reason        string
-		Accepted      bool
-		DrainPrevious bool
+		Reason   string
+		Accepted bool
 	}
 
 	registerSessionResult struct {
@@ -93,6 +93,7 @@ func NewAgentTunnel(cfg AgentTunnelConfig) *AgentTunnel {
 		State:          "connected",
 		RemoteAddr:     cfg.RemoteAddr,
 		Capabilities:   cfg.Capabilities,
+		currentCA:      cfg.currentCA,
 	}
 }
 
@@ -136,7 +137,7 @@ func (t *AgentTunnel) CloseWithReason(reason string) error {
 	}
 	t.mu.Lock()
 	t.State = "closed"
-	t.DisconnectErr = cmp.Or(reason, t.DisconnectErr)
+	t.DisconnectErr = cmp.Or(t.DisconnectErr, reason)
 	t.mu.Unlock()
 	t.closeOnce.Do(func() { close(t.done) })
 	t.mux.close()
@@ -293,10 +294,9 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 
 		tunnels[envID] = tunnel
 		return registerSessionResult{
-			Accepted:      true,
-			DrainPrevious: sameAgentInstance,
-			previous:      existing,
-			stored:        true,
+			Accepted: true,
+			previous: existing,
+			stored:   true,
 		}, true, nil
 	})
 	if err != nil {

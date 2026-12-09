@@ -1,7 +1,6 @@
 <script lang="ts" generics="TData extends Record<string, any> & { id: string }">
 	import { createTable, createTableState, renderComponent, renderSnippet } from '@tanstack/svelte-table';
 	import type { ColumnFiltersState, RowSelectionState, SortingState, ColumnVisibilityState } from '@tanstack/table-core';
-	import { PersistedState } from 'runed';
 	import { onDestroy, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import type { Component } from 'svelte';
@@ -14,7 +13,7 @@
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { cn } from '#lib/utils.js';
@@ -22,7 +21,9 @@
 	import { ENVIRONMENT_FILTER, rowKey, type EnvironmentFailure } from '#lib/utils/environments.js';
 	import { trackOverflow, type ScrollOverflow } from '#lib/utils/overflow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';
 
+	import ArcaneTableBulkActions from './arcane-table-bulk-actions.svelte';
 	import ArcaneTableCell from './arcane-table-cell.svelte';
 	import TableCheckbox from './arcane-table-checkbox.svelte';
 	import ArcaneTableDesktopView from './arcane-table-desktop-view.svelte';
@@ -33,7 +34,6 @@
 	import DataTableToolbar from './arcane-table-toolbar.svelte';
 	import type { ColumnSpec } from './arcane-table.types.svelte';
 	import {
-		type CompactTablePrefs,
 		type FieldSpec,
 		type GroupedData,
 		type GroupSelectionState,
@@ -44,7 +44,6 @@
 		applyHiddenPatch,
 		encodeFilters,
 		encodeSort,
-		encodeMobileVisibility,
 		buildMobileVisibility,
 		type BulkAction
 	} from './arcane-table.types.svelte';
@@ -155,7 +154,13 @@
 			.find((col) => col.id === ENVIRONMENT_FILTER)
 			?.filterOptions?.map((option) => ({ id: String(option.value), name: option.label }))
 	);
-	const columnFilters = $derived(fromFilterMap(requestOptions?.filters, environmentFilterScope));
+	const showEnvironmentColumn = $derived((environmentFilterScope ?? environmentStore.shown).length > 1);
+	const activeColumns = $derived(showEnvironmentColumn ? columns : columns.filter((col) => col.id !== ENVIRONMENT_FILTER));
+	const columnFilters = $derived(
+		fromFilterMap(requestOptions?.filters, environmentFilterScope).filter(
+			(filter) => showEnvironmentColumn || filter.id !== ENVIRONMENT_FILTER
+		)
+	);
 	const serverSort = $derived(requestOptions?.sort);
 	let clientSortOverride = $state.raw<{
 		serverSort: SearchPaginationSortRequest['sort'];
@@ -181,13 +186,13 @@
 	const getEffectiveLimit = () => requestOptions?.pagination?.limit ?? items?.pagination?.itemsPerPage ?? DEFAULT_LIMIT;
 	const prefs = untrack(() =>
 		persistKey
-			? new PersistedState<CompactTablePrefs>(persistKey, { v: [], f: [], g: '', l: getEffectiveLimit() }, { syncTabs: false })
+			? tablePreferencesState(persistKey, { hiddenColumns: [], filters: {}, search: '', limit: getEffectiveLimit() })
 			: null
 	);
 
 	const expandedRows = new SvelteSet<string>();
 
-	const wrapTextPref = new PersistedState<boolean>('arcane-table-wrap-text', false);
+	const wrapTextPref = userPreferenceState('tableWrapText', false);
 	const wrapText = $derived(wrapTextPref.current);
 	function toggleWrapText() {
 		wrapTextPref.current = !wrapTextPref.current;
@@ -203,9 +208,10 @@
 
 	function setViewMode(mode: TableViewMode) {
 		viewMode = mode;
-		if (enablePersist && prefs) prefs.current = { ...prefs.current, d: mode };
+		if (enablePersist && prefs) prefs.current = { ...prefs.current, viewMode: mode };
 	}
 	const selectedIdSet = $derived(new Set(selectedIds ?? []));
+	const hasBulkSelection = $derived(!selectionDisabled && selectedIdSet.size > 0 && bulkActions.length > 0);
 
 	function restoreScroll(node: HTMLElement, view: keyof typeof scrollPositions) {
 		const position = scrollPositions[view];
@@ -266,7 +272,7 @@
 
 	const clientSortAccessors = $derived.by(() => {
 		return new Map(
-			columns.flatMap((spec, i): [string, (row: TData) => unknown][] => {
+			activeColumns.flatMap((spec, i): [string, (row: TData) => unknown][] => {
 				if (!spec.clientSort) return [];
 				const accessorKey = spec.accessorKey;
 				return [
@@ -328,7 +334,7 @@
 	function setPageSize(limit: number) {
 		if (limit === pageSize) return;
 		const apply = () => {
-			if (enablePersist && prefs) prefs.current = { ...prefs.current, l: limit };
+			if (enablePersist && prefs) prefs.current = { ...prefs.current, limit };
 			updatePagination({ limit, page: 1 });
 		};
 		if (onPageSizeChangeRequest) {
@@ -467,10 +473,10 @@
 		return hidden;
 	}
 
-	const defaultColumnVisibility = $derived(getInitialHiddenColumns(columns));
+	const defaultColumnVisibility = $derived(getInitialHiddenColumns(activeColumns));
 	const effectiveColumnVisibility = $derived({ ...defaultColumnVisibility, ...columnVisibility });
 
-	const columnsDef = $derived(buildColumns(columns, selectionDisabled));
+	const columnsDef = $derived(buildColumns(activeColumns, selectionDisabled));
 
 	const table = createTable({
 		features: arcaneTableFeatures,
@@ -528,7 +534,7 @@
 			if (enablePersist && prefs) {
 				prefs.current = {
 					...prefs.current,
-					s: encodeSort(sortState)
+					sort: encodeSort(sortState)
 				};
 			}
 			requestOptions = {
@@ -545,7 +551,7 @@
 			if (typeof updater === 'function') next = updater(columnFilters);
 			else next = updater;
 			if (enablePersist && prefs) {
-				prefs.current = { ...prefs.current, f: encodeFilters(next) };
+				prefs.current = { ...prefs.current, filters: encodeFilters(next) };
 			}
 			requestOptions = {
 				...requestOptions,
@@ -562,7 +568,7 @@
 			else nextVisibility = updater;
 			columnVisibility = nextVisibility;
 			if (enablePersist && prefs) {
-				prefs.current = { ...prefs.current, v: encodeHidden(columnVisibility) };
+				prefs.current = { ...prefs.current, hiddenColumns: encodeHidden(columnVisibility) };
 			}
 
 			const activeSort = requestOptions?.sort;
@@ -577,7 +583,7 @@
 					}
 				};
 				if (enablePersist && prefs) {
-					prefs.current = { ...prefs.current, s: encodeSort(hiddenSortFallback) };
+					prefs.current = { ...prefs.current, sort: encodeSort(hiddenSortFallback) };
 				}
 			}
 		},
@@ -591,7 +597,7 @@
 				pagination: { page: 1, limit }
 			};
 			if (enablePersist && prefs) {
-				prefs.current = { ...prefs.current, g: globalFilter() };
+				prefs.current = { ...prefs.current, search: globalFilter() };
 			}
 		}
 	});
@@ -604,7 +610,7 @@
 			[fieldId]: !mobileFieldVisibility[fieldId]
 		};
 		if (enablePersist && prefs) {
-			prefs.current = { ...prefs.current, m: encodeMobileVisibility(mobileFieldVisibility) };
+			prefs.current = { ...prefs.current, mobileVisibility: { ...mobileFieldVisibility } };
 		}
 	}
 
@@ -680,7 +686,7 @@
 
 	export function persistSort(sort: SortState | undefined) {
 		if (!enablePersist || !prefs) return;
-		prefs.current = { ...prefs.current, s: encodeSort(sort) };
+		prefs.current = { ...prefs.current, sort: encodeSort(sort) };
 	}
 
 	export function persistCustomSettings(settings: Record<string, unknown>) {
@@ -690,7 +696,7 @@
 		if (settingsJson === lastPersistedSettings) return;
 		const owner = prefs;
 		persistTimeout = setTimeout(() => {
-			owner.current = { ...owner.current, c: settings };
+			owner.current = { ...owner.current, custom: settings };
 			lastPersistedSettings = settingsJson;
 		}, 100);
 	}
@@ -722,7 +728,7 @@
 			hiddenSortFallback
 		) {
 			snapshot.sort = hiddenSortFallback;
-			if (snapshot.sort !== persistedSort) prefs.current = { ...prefs.current, s: encodeSort(snapshot.sort) };
+			if (snapshot.sort !== persistedSort) prefs.current = { ...prefs.current, sort: encodeSort(snapshot.sort) };
 		}
 		const restoredOptions = restoreTableRequestOptions(requestOptions, snapshot, getEffectiveLimit());
 		if (restoredOptions !== requestOptions) {
@@ -922,9 +928,13 @@
 					onPageSizeChange={withoutPagination ? undefined : setPageSize}
 				/>
 			</div>
-		{:else if hasTableIssues}
-			<div class={cn('flex shrink-0 justify-end', unstyled && 'px-4 pt-2')}>
-				{@render IssuesIndicatorSnippet()}
+		{:else if hasTableIssues || hasBulkSelection}
+			<!-- Without the toolbar, a selection still needs its bulk actions. -->
+			<div class={cn('flex shrink-0 items-center justify-end gap-2', unstyled && 'px-4 pt-2')}>
+				<ArcaneTableBulkActions {selectedIds} {selectionDisabled} {bulkActions} />
+				{#if hasTableIssues}
+					{@render IssuesIndicatorSnippet()}
+				{/if}
 			</div>
 		{/if}
 

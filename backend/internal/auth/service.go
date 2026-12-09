@@ -108,7 +108,6 @@ var (
 	ErrLocalAuthDisabled  = errors.New("local authentication is disabled")
 	ErrOidcAuthDisabled   = errors.New("OIDC authentication is disabled")
 	ErrMFARequired        = errors.New("multi-factor authentication is required")
-	ErrUserDisabled       = common.Classify(common.ErrForbidden, errors.New("user account is disabled"))
 
 	ErrPasswordChangeRequired = common.Classify(common.ErrForbidden, errors.New("password change required"))
 
@@ -278,7 +277,7 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 		return nil, ErrInvalidCredentials
 	}
 	if localUser.Disabled {
-		return nil, ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
 
 	userID := localUser.ID
@@ -306,7 +305,7 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *user.User, m
 		return nil, common.ErrUserNotFound
 	}
 	if localUser.Disabled {
-		return nil, ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
 	source = cmp.Or(strings.TrimSpace(source), session.UserSessionSourceLocal)
 	mfaMethod = strings.TrimSpace(mfaMethod)
@@ -400,6 +399,8 @@ func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.O
 		case !userInfo.EmailVerified:
 			// Only a provider-verified email may claim an existing account.
 			return nil, false, common.Classify(common.ErrForbidden, errors.New("email not verified by OIDC provider; cannot merge accounts"))
+		case existingUser.Disabled:
+			return nil, false, common.ErrUserDisabled
 		default:
 			slog.InfoContext(ctx, "Merging OIDC account with existing user", "email", userInfo.Email, "subject", userInfo.Subject)
 			// Perform the merge atomically to avoid races when multiple OIDC subjects share the same email
@@ -440,15 +441,7 @@ func (s *AuthService) createOidcUser(ctx context.Context, userInfo types.OidcUse
 		return nil, err
 	}
 
-	var displayName *string
-	switch {
-	case userInfo.Name != "":
-		displayName = new(userInfo.Name)
-	case userInfo.GivenName != "" || userInfo.FamilyName != "":
-		displayName = new(strings.TrimSpace(fmt.Sprintf("%s %s", userInfo.GivenName, userInfo.FamilyName)))
-	default:
-		displayName = new(username)
-	}
+	displayName := new(cmp.Or(oidcDisplayName(userInfo), username))
 
 	localUser := &user.User{
 		ID:            uuid.New().String(),
@@ -508,12 +501,23 @@ func (s *AuthService) resolveOidcUsername(ctx context.Context, userInfo types.Oi
 }
 
 func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*user.User, error) {
+	if localUser.Disabled {
+		return nil, common.ErrUserDisabled
+	}
+	mergeAccounts := s.settingsService.GetSettingsConfig().OidcMergeAccounts.IsTrue()
+	displayName := oidcDisplayName(userInfo)
+	email := strings.TrimSpace(userInfo.Email)
+
 	updated, err := s.userService.AttachOidcSubjectTransactional(ctx, localUser.ID, userInfo.Subject, func(u *user.User) {
-		if userInfo.Name != "" && u.DisplayName == nil {
-			u.DisplayName = new(userInfo.Name)
+		if displayName != "" && displayName != kit.FromPtr(u.DisplayName) {
+			u.DisplayName = new(displayName)
 		}
-		if userInfo.Email != "" && u.Email == nil {
-			u.Email = new(userInfo.Email)
+		if email != "" && email != kit.FromPtr(u.Email) {
+			if canSyncOidcEmail(userInfo, mergeAccounts) {
+				u.Email = new(email)
+			} else if !strings.EqualFold(email, kit.FromPtr(u.Email)) {
+				slog.WarnContext(ctx, "Skipping OIDC email update because email is not verified", "userId", u.ID, "email", email)
+			}
 		}
 		s.persistOidcTokens(u, tokenResp)
 		u.LastLogin = new(time.Now())
@@ -521,6 +525,7 @@ func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, 
 	if err != nil {
 		return nil, err
 	}
+	s.tokens.InvalidateUser(updated.ID)
 	if syncErr := s.syncOidcRoleAssignments(ctx, updated, userInfo, tokenResp); syncErr != nil {
 		return nil, fmt.Errorf("failed to sync OIDC role assignments on user update: %w", syncErr)
 	}
@@ -771,6 +776,22 @@ func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, c
 	return dbUser, userSession.ID, nil
 }
 
+// CheckSessionActive fails once the session is revoked or expired, or its user is disabled or deleted.
+func (s *AuthService) CheckSessionActive(ctx context.Context, userID, sessionID string) error {
+	localUser, err := s.userService.GetUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if localUser.Disabled {
+		return common.ErrUserDisabled
+	}
+	userSession, err := s.sessionService.GetSessionByID(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	return session.ValidateActive(userSession)
+}
+
 func (s *AuthService) RequirePasswordChanged(localUser *user.User, operationID string) error {
 	if !localUser.RequiresPasswordChange || buildables.HasBuildFeature("autologin") || slices.Contains(passwordChangeAllowedOperations, operationID) {
 		return nil
@@ -947,6 +968,27 @@ func (s *AuthService) IssueFederatedToken(ctx context.Context, localUser *user.U
 		AccessToken: accessToken,
 		ExpiresAt:   accessTokenExpiry,
 	}, nil
+}
+
+func oidcDisplayName(userInfo types.OidcUserInfo) string {
+	if userInfo.Name != "" {
+		return userInfo.Name
+	}
+	if userInfo.GivenName != "" || userInfo.FamilyName != "" {
+		return strings.TrimSpace(userInfo.GivenName + " " + userInfo.FamilyName)
+	}
+	return ""
+}
+
+func canSyncOidcEmail(userInfo types.OidcUserInfo, mergeAccounts bool) bool {
+	if userInfo.EmailVerified {
+		return true
+	}
+	if mergeAccounts {
+		return false
+	}
+	_, claimPresent := userInfo.Extra["email_verified"]
+	return !claimPresent
 }
 
 func generateUsernameFromEmail(email, subject string) string {

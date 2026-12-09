@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-	import { PersistedState } from 'runed';
+	import { createQuery, hashKey } from '@tanstack/svelte-query';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -14,6 +13,7 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { AddIcon, AlertIcon, InspectIcon, LayoutGridIcon, LayoutListIcon, ResetIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiKeyListQuery } from '#lib/query/api-keys.js';
@@ -52,11 +52,9 @@
 	import { hasAnyPermission, hasPermission } from '#lib/utils/auth.js';
 	import {
 		addDashboardWidget,
-		DASHBOARD_ENVIRONMENTS_VIEW_KEY,
 		DASHBOARD_WIDGET_TYPES,
 		type DashboardWidget,
 		defaultDashboardLayout,
-		type EnvironmentsBoardViewPref,
 		type EnvironmentsLayoutOptions,
 		MAX_DASHBOARD_WIDGETS,
 		resolveDashboardLayout,
@@ -67,7 +65,7 @@
 	import { readableEnvironments, readEachEnvironment, type EnvironmentFailure } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
+	import { saveUserPreferences, userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import { canLoadLiveStats, DashboardLiveStats } from '../live-stats.svelte';
 	import {
@@ -145,7 +143,8 @@
 			return [];
 		}
 
-		return environmentStore.available.filter((environment) => environment.enabled && !isLocalDockerDisabled(environment));
+		const shownIds = new Set(environmentStore.shown.map((environment) => environment.id));
+		return environmentStore.available.filter((environment) => shownIds.has(environment.id));
 	});
 
 	function canPruneInEnvironment(envId: string): boolean {
@@ -165,7 +164,7 @@
 
 	const isMobile = new IsMobile();
 	const hasTwoCardColumns = new MediaQuery('(width >= 80rem)');
-	const boardViewPref = new PersistedState<EnvironmentsBoardViewPref>(DASHBOARD_ENVIRONMENTS_VIEW_KEY, 'table');
+	const boardViewPref = userPreferenceState('dashboardEnvironmentsView', 'table');
 	const boardView = $derived(resolveEnvironmentsBoardView(boardViewPref.current, environmentCards.length, isMobile.current));
 	const environmentsLayout = $derived<EnvironmentsLayoutOptions>({
 		view: boardView,
@@ -174,6 +173,7 @@
 
 	let editingLayout = $state(false);
 	let draftLayout = $state.raw<DashboardWidget[]>([]);
+	let editBaselineLayout = $state.raw<DashboardWidget[]>([]);
 	const savedLayout = $derived(
 		resolveDashboardLayout(userStore.current?.preferences?.dashboardLayout, environmentCards.length, environmentsLayout)
 	);
@@ -181,7 +181,8 @@
 	const hiddenWidgets = $derived(layout.filter((widget) => widget.hidden && !DASHBOARD_WIDGET_TYPES[widget.type].multi));
 	const widgetLimitReached = $derived(draftLayout.length >= MAX_DASHBOARD_WIDGETS);
 	let widgetSheet = $state<WidgetSheet>();
-	const layoutHasChanges = $derived(editingLayout && JSON.stringify(draftLayout) !== JSON.stringify(savedLayout));
+	const layoutHasChanges = $derived(editingLayout && JSON.stringify(draftLayout) !== JSON.stringify(editBaselineLayout));
+	useUnsavedChangesGuard(() => layoutHasChanges);
 	const visibleWidgets = $derived(new Set(layout.filter((widget) => !widget.hidden).map((widget) => widget.type)));
 
 	function anyWidgetVisible(types: BuiltinDashboardWidgetType[]): boolean {
@@ -200,39 +201,66 @@
 		return value?.currentVersion !== undefined;
 	}
 
-	const containersQuery = createQuery(() => ({
-		...dashboardContainerCountsQuery(loadableEnvironments('containers:list')),
-		placeholderData: keepPreviousData
-	}));
+	// Earlier totals bridge an agent going on or offline, never a change of the global filter: those are another set's numbers.
+	const filterByQuery = new Map<string, string>();
+	function keepWithinFilter(queryKey: readonly unknown[]) {
+		const filter = environmentStore.shownKey;
+		filterByQuery.set(hashKey(queryKey), filter);
+		return <T>(previous: T | undefined, previousQuery?: { queryHash: string }) =>
+			previousQuery && filterByQuery.get(previousQuery.queryHash) === filter ? previous : undefined;
+	}
 
-	const projectsQuery = createQuery(() => ({
-		...dashboardProjectCountsQuery(loadableEnvironments('projects:list')),
-		placeholderData: keepPreviousData
-	}));
+	const containersQuery = createQuery(() => {
+		const options = dashboardContainerCountsQuery(loadableEnvironments('containers:list'));
+		return {
+			...options,
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
-	const imagesQuery = createQuery(() => ({
-		...dashboardImageCountsQuery(loadableEnvironments('images:list')),
-		placeholderData: keepPreviousData
-	}));
+	const projectsQuery = createQuery(() => {
+		const options = dashboardProjectCountsQuery(loadableEnvironments('projects:list'));
+		return {
+			...options,
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
-	const vulnerabilitiesQuery = createQuery(() => ({
-		...dashboardVulnerabilitySummaryQuery(
+	const imagesQuery = createQuery(() => {
+		const options = dashboardImageCountsQuery(loadableEnvironments('images:list'));
+		return {
+			...options,
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
+
+	const vulnerabilitiesQuery = createQuery(() => {
+		const options = dashboardVulnerabilitySummaryQuery(
 			loadableEnvironments('vulnerabilities:list').filter((environment) =>
 				featureStore.isEnabled('vulnerabilityManagement', environment.id)
 			)
-		),
-		placeholderData: keepPreviousData
-	}));
+		);
+		return {
+			...options,
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
-	const podmanQuery = createQuery(() => ({
-		...dashboardPodmanStatusQuery(loadableEnvironments('podman:read')),
-		placeholderData: keepPreviousData
-	}));
+	const podmanQuery = createQuery(() => {
+		const options = dashboardPodmanStatusQuery(loadableEnvironments('podman:read'));
+		return {
+			...options,
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
-	const versionsQuery = createQuery(() => ({
-		...dashboardVersionsQuery(loadableEnvironments('environments:read')),
-		placeholderData: keepPreviousData
-	}));
+	const versionsQuery = createQuery(() => {
+		const options = dashboardVersionsQuery(loadableEnvironments('environments:read'));
+		return {
+			...options,
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
 	const riskEnvironments = $derived(
 		loadableEnvironments('vulnerabilities:list').filter((environment) =>
@@ -240,36 +268,53 @@
 		)
 	);
 
-	const riskQuery = createQuery(() => ({
-		...dashboardRiskQuery(riskEnvironments),
-		enabled: riskEnvironments.length > 0 && anyWidgetVisible(['risk', ...ATTENTION_WIDGETS]),
-		placeholderData: keepPreviousData
-	}));
+	const riskQuery = createQuery(() => {
+		const options = dashboardRiskQuery(riskEnvironments);
+		return {
+			...options,
+			enabled: riskEnvironments.length > 0 && anyWidgetVisible(['risk', ...ATTENTION_WIDGETS]),
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
-	const eventsQuery = createQuery(() => ({
-		...dashboardRecentEventsQuery(userStore.hasPermission('events:list') ? loadableEnvironments('events:list') : []),
-		enabled: anyWidgetVisible(ATTENTION_WIDGETS),
-		placeholderData: keepPreviousData
-	}));
+	const eventsQuery = createQuery(() => {
+		const options = dashboardRecentEventsQuery(userStore.hasPermission('events:list') ? loadableEnvironments('events:list') : []);
+		return {
+			...options,
+			enabled: anyWidgetVisible(ATTENTION_WIDGETS),
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
-	const jobsQuery = createQuery(() => ({
-		...dashboardJobsQuery(loadableEnvironments('jobs:list')),
-		enabled: anyWidgetVisible(['jobs', ...ATTENTION_WIDGETS]),
-		placeholderData: keepPreviousData
-	}));
+	const jobsQuery = createQuery(() => {
+		const options = dashboardJobsQuery(loadableEnvironments('jobs:list'));
+		return {
+			...options,
+			enabled: anyWidgetVisible(['jobs', ...ATTENTION_WIDGETS]),
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
-	const diskUsageQuery = createQuery(() => ({
-		...dashboardDiskUsageQuery(loadableEnvironments('system:read')),
-		enabled: anyWidgetVisible(['reclaimable', 'reclaimableTotal', 'environments']),
-		placeholderData: keepPreviousData
-	}));
+	const diskUsageQuery = createQuery(() => {
+		const options = dashboardDiskUsageQuery(loadableEnvironments('system:read'));
+		return {
+			...options,
+			enabled: anyWidgetVisible(['reclaimable', 'reclaimableTotal', 'environments']),
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
 
 	const topMemoryQuery = createQuery(() => {
 		const environments = loadableEnvironments('containers:read');
+		const options = containerListQuery(
+			environments.map((environment) => environment.id).join(','),
+			environments,
+			TOP_MEMORY_REQUEST
+		);
 		return {
-			...containerListQuery(environments.map((environment) => environment.id).join(','), environments, TOP_MEMORY_REQUEST),
+			...options,
 			enabled: anyWidgetVisible(['memory']),
-			placeholderData: keepPreviousData
+			placeholderData: keepWithinFilter(options.queryKey)
 		};
 	});
 
@@ -751,7 +796,7 @@
 						class="gap-2"
 						icon={ResetIcon}
 						customLabel={m.common_reset()}
-						onclick={() => (draftLayout = savedLayout)}
+						onclick={() => (draftLayout = editBaselineLayout)}
 					/>
 				{/if}
 				<ArcaneButton action="cancel" onclick={() => (editingLayout = false)} />
@@ -793,6 +838,7 @@
 								class="size-8"
 								customLabel={m.edit_layout()}
 								onclick={() => {
+									editBaselineLayout = savedLayout;
 									draftLayout = savedLayout;
 									editingLayout = true;
 								}}
@@ -984,6 +1030,7 @@
 			return;
 		}
 		await saveUserPreferences({ dashboardLayout: addDashboardWidget(draftLayout, widget) });
+		editBaselineLayout = savedLayout;
 		draftLayout = savedLayout;
 	}}
 />

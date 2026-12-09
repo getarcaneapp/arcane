@@ -45,7 +45,8 @@ const SYSTEM_BACKUPS_SUPPORTED = !readFileSync(composeFile, 'utf8').includes(
 const PROJECT_COMPOSE = `services:
   app:
     image: public.ecr.aws/docker/library/busybox:1.37
-    command: ['sleep', '3600']
+    command: ['sh', '-c', 'trap exit TERM; sleep 3600 & wait']
+    stop_grace_period: 1s
     volumes:
       - data:/data
 
@@ -614,7 +615,7 @@ test.describe.skipIf(!SYSTEM_BACKUPS_SUPPORTED)('System backup and restore', () 
 					await expect
 						.poll(async () => (await destinationIds(page))?.includes(dropped as string), {
 							timeout: 300_000,
-							intervals: [2000]
+							intervals: [250, 500, 1000]
 						})
 						.toBe(false);
 					expect(await destinationIds(page)).toContain(kept);

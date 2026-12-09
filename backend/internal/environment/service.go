@@ -370,7 +370,7 @@ func (s *EnvironmentService) ResolveEnvironmentName(ctx context.Context, environ
 
 func (s *EnvironmentService) EnsureLocalEnvironment(ctx context.Context, appUrl string) error {
 	hostName := func() string {
-		info, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		info, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 		})
 		osHostName, _ := os.Hostname()
@@ -1356,22 +1356,66 @@ func (s *EnvironmentService) SyncToRemoteEnvironments(ctx context.Context, kind 
 	return nil
 }
 
-func (s *EnvironmentService) CheckS3DestinationReferences(ctx context.Context, destinationID string) error {
+func (s *EnvironmentService) checkRemoteReferences(ctx context.Context, resource string, inUse func(Environment) (bool, error)) error {
 	envs, err := s.ListRemoteEnvironments(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to list remote environments for S3 destination reference check: %w", err)
+		return fmt.Errorf("failed to list remote environments for %s reference check: %w", resource, err)
+	}
+	for _, env := range envs {
+		// Environments without an access token never receive synced manager resources.
+		if strings.TrimSpace(kit.FromPtr(env.AccessToken)) == "" {
+			continue
+		}
+		used, checkErr := inUse(env)
+		if checkErr != nil {
+			return common.Classify(common.ErrConflict, fmt.Errorf("cannot verify %s references on environment %s; restore connectivity before deleting: %w", resource, env.Name, checkErr))
+		}
+		if used {
+			return common.Classify(common.ErrConflict, fmt.Errorf("still referenced by environment %s", env.Name))
+		}
+	}
+	return nil
+}
+
+func (s *EnvironmentService) CheckS3DestinationReferences(ctx context.Context, destinationID string) error {
+	path := "/api/backups/s3/" + url.PathEscape(destinationID) + "/usage"
+	return s.checkRemoteReferences(ctx, "S3 destination", func(env Environment) (bool, error) {
+		var result types.S3DestinationUsage
+		if err := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodGet, path, nil, &result); err != nil {
+			return false, err
+		}
+		return result.InUse, nil
+	})
+}
+
+func (s *EnvironmentService) CheckGitRepositoryReferences(ctx context.Context, repositoryID string) error {
+	path := "/api/agents/0/gitops/syncs?limit=1&repositoryId=" + url.QueryEscape(repositoryID)
+	return s.checkRemoteReferences(ctx, "git repository", func(env Environment) (bool, error) {
+		var result types.Paginated[types.GitOpsSync]
+		if err := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodGet, path, nil, &result); err != nil {
+			return false, err
+		}
+		return result.Pagination.TotalItems > 0 || len(result.Data) > 0, nil
+	})
+}
+
+func (s *EnvironmentService) ForgetS3DestinationReferences(ctx context.Context, destinationID string) error {
+	envs, err := s.ListRemoteEnvironments(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to list remote environments for S3 destination removal: %w", err)
 	}
 	for _, env := range envs {
 		// Environments without an access token never receive destination syncs.
 		if strings.TrimSpace(kit.FromPtr(env.AccessToken)) == "" {
 			continue
 		}
-		var result types.S3DestinationUsage
-		if proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodGet, "/api/backups/s3/"+url.PathEscape(destinationID)+"/usage", nil, &result); proxyErr != nil {
-			return fmt.Errorf("cannot verify S3 destination references on environment %s; restore connectivity before deleting: %w", env.Name, proxyErr)
+		proxyErr := s.ProxyJSONRequestForEnvironment(ctx, env, http.MethodDelete, "/api/backups/s3/"+url.PathEscape(destinationID)+"?localOnly=true", nil, nil)
+		// An environment that never received the destination has nothing to forget.
+		if statusErr, ok := errors.AsType[*agent.StatusError](proxyErr); ok && statusErr.StatusCode == http.StatusNotFound {
+			continue
 		}
-		if result.InUse {
-			return fmt.Errorf("still referenced by environment %s", env.Name)
+		if proxyErr != nil {
+			return fmt.Errorf("cannot remove S3 destination records on environment %s: %w", env.Name, proxyErr)
 		}
 	}
 	return nil
@@ -1635,8 +1679,9 @@ func (s *EnvironmentService) ListEnrollmentTokens(ctx context.Context) ([]types.
 
 func (s *EnvironmentService) CreateEnrollmentToken(ctx context.Context, p CreateEnrollmentTokenParams) (*types.EnrollmentTokenCreated, error) {
 	created, err := s.enrollment.Create(ctx, enrollment.CreateParams{
-		MaxUses: p.Request.MaxUses,
-		Name:    p.Request.Name,
+		MaxUses:    p.Request.MaxUses,
+		Name:       p.Request.Name,
+		ManagerURL: s.config.AppUrl,
 	})
 	if err != nil {
 		return nil, err
@@ -1717,6 +1762,7 @@ func (s *EnvironmentService) MintDeploymentSnippets(ctx context.Context, envID s
 		EnvironmentID: &env.ID,
 		MaxUses:       new(1),
 		Name:          env.Name,
+		ManagerURL:    s.config.AppUrl,
 	})
 	if err != nil {
 		return nil, err

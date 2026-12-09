@@ -57,6 +57,7 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import {
 		buildWorkspaceMultipartUpdate,
+		isWorkspaceEntryLocked,
 		isWorkspaceFileSelectionUnder,
 		joinWorkspaceFilePath,
 		remapSelectedWorkspaceFileKey,
@@ -155,17 +156,13 @@
 
 	const visibleWorkspaceFiles = $derived.by(() =>
 		workspaceFolders.displayFiles.map((file) => {
-			const modeType = file.mode?.[0];
 			const metadata = workspaceFileMetadata[file.relativePath];
-			const editable = metadata?.editable ?? file.editable;
-			return {
+			const entry = {
 				...file,
-				editable,
-				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason,
-				locked:
-					!file.isDirectory &&
-					(editable === false || file.isSymlink === true || (!!modeType && modeType !== '-' && modeType !== 'd'))
+				editable: metadata?.editable ?? file.editable,
+				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason
 			};
+			return { ...entry, locked: isWorkspaceEntryLocked(entry) };
 		})
 	);
 	const workspaceFilePaths = $derived.by(() => new Set(visibleWorkspaceFiles.map((file) => file.relativePath)));
@@ -760,7 +757,7 @@
 	}
 
 	function formatWorkspaceBackupLabel(backup: VolumeBackupEntry): string {
-		return `${backup.id} · ${bytes.format(backup.size, { unitSeparator: ' ' }) ?? '-'}`;
+		return `${backup.id} · ${bytes.format(backup.size) ?? '-'}`;
 	}
 
 	async function downloadVolumeWorkspaceFile(relativePath: string) {
@@ -920,7 +917,7 @@
 				</Card.Header>
 				<Card.Content>
 					<div class="flex flex-col gap-2 text-sm text-muted-foreground">
-						<p>{m.common_size()}: {bytes.format(selectedWorkspaceMetadata.size, { unitSeparator: ' ' })}</p>
+						<p>{m.common_size()}: {bytes.format(selectedWorkspaceMetadata.size)}</p>
 						{#if selectedWorkspaceMetadata.mimeType}<p>
 								{m.common_type()}: {selectedWorkspaceMetadata.mimeType}
 							</p>{/if}

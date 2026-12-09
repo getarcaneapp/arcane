@@ -3,16 +3,18 @@ import type {
 	BackupRestoreSelection,
 	CreateSystemBackupRequest,
 	SystemBackupDestination,
+	SystemBackupOption,
 	SystemVolumeBackupHistoryEntry,
 	SystemBackupPolicyCollection,
 	SystemBackupRecoveryKey,
 	SystemBackupRecoveryKeyCheck,
 	SystemBackupRun,
-	UpdateBackupPolicy,
+	UpdateSystemBackupPolicy,
 	SystemVolumeBackupPolicyCollection,
 	UpdateSystemVolumeBackupPolicy,
 	SystemVolumeBackupOption,
 	BackupRunAccepted,
+	BackupStorageStats,
 	RunSystemVolumeBackupsRequest
 } from '#lib/types/backup.js';
 import type { MessageResponse, Paginated } from '#lib/types/base.js';
@@ -55,6 +57,14 @@ class SystemBackupService extends BaseAPIService {
 			params: transformPaginationParams(options)
 		});
 		return response.data;
+	}
+
+	async getStorageStats(environmentId: string, config?: APIRequestConfig): Promise<BackupStorageStats> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/backups/stats`, config));
+	}
+
+	async refreshStorageStats(environmentId: string, config?: APIRequestConfig): Promise<BackupStorageStats> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/backups/stats/refresh`, undefined, config));
 	}
 
 	async getSystemVolumeConfig(): Promise<SystemVolumeBackupPolicyCollection> {
@@ -100,8 +110,12 @@ class SystemBackupService extends BaseAPIService {
 		return this.handleResponse(this.api.get('/backups/policies'));
 	}
 
-	async updatePolicies(policies: UpdateBackupPolicy[]): Promise<SystemBackupPolicyCollection> {
+	async updatePolicies(policies: UpdateSystemBackupPolicy[]): Promise<SystemBackupPolicyCollection> {
 		return this.handleResponse(this.api.put('/backups/policies', { policies }));
+	}
+
+	async listSystemOptions(): Promise<SystemBackupOption[]> {
+		return this.handleResponse(this.api.get('/backups/options'));
 	}
 
 	async generateRecoveryKey(): Promise<SystemBackupRecoveryKey> {

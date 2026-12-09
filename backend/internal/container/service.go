@@ -32,16 +32,16 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
 	dockertypes "kit.getarcane.app/docker/types"
 	"kit.getarcane.app/sys/cgroup"
-	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/container/children/stats"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -63,12 +63,12 @@ import (
 	libpodman "getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
-	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	ContainerService struct {
+		db              *database.DB
 		dockerService   *dockerInternal.DockerClientService
 		eventService    *event.EventService
 		imageService    *image.ImageService
@@ -76,7 +76,8 @@ type (
 		projectService  *project.ProjectService
 		kvService       *kv.KVService
 		podmanService   *podman.Service
-		iconMetaCache   *cache.Cache[string, projects.ArcaneComposeMetadata]
+		buildService    *build.BuildService
+		backupRepo      *backupInternal.VolumeRepository
 		stats           *stats.Service
 		// opLock serializes mutating operations on the same container.
 		opLock concurrency.KeyedMutex
@@ -130,6 +131,7 @@ type (
 	ContainerServiceParams struct {
 		fx.In
 
+		DB              *database.DB
 		EventService    *event.EventService
 		DockerService   *dockerInternal.DockerClientService
 		ImageService    *image.ImageService
@@ -137,6 +139,8 @@ type (
 		ProjectService  *project.ProjectService
 		KVService       *kv.KVService
 		PodmanService   *podman.Service
+		BuildService    *build.BuildService
+		BackupRepo      *backupInternal.VolumeRepository
 	}
 
 	// SetAutoUpdateOptions names the container to change and whether auto-update should be on.
@@ -159,11 +163,9 @@ type (
 const (
 	AutoShell = "auto"
 
-	containerGroupByProject  = "project"
-	containerNoProjectGroup  = "No Project"
-	containerIconMetadataTTL = 5 * time.Second
-	leaseWaitTimeout         = 30 * time.Second
-	rollbackTimeout          = 2 * timeouts.DefaultDockerAPI
+	containerGroupByProject = "project"
+	containerNoProjectGroup = "No Project"
+	leaseWaitTimeout        = 30 * time.Second
 	// redeployBackupInfix joins a container's name and a Unix timestamp to name the original kept during a redeploy.
 	redeployBackupInfix = "-arcane-redeploy-"
 
@@ -181,6 +183,7 @@ var (
 
 func NewContainerService(p ContainerServiceParams) *ContainerService {
 	return &ContainerService{
+		db:              p.DB,
 		eventService:    p.EventService,
 		dockerService:   p.DockerService,
 		imageService:    p.ImageService,
@@ -188,11 +191,8 @@ func NewContainerService(p ContainerServiceParams) *ContainerService {
 		projectService:  p.ProjectService,
 		kvService:       p.KVService,
 		podmanService:   p.PodmanService,
-		iconMetaCache: &cache.Cache[string, projects.ArcaneComposeMetadata]{
-			Capacity:        1024,
-			TTL:             containerIconMetadataTTL,
-			JanitorInterval: containerIconMetadataTTL,
-		},
+		buildService:    p.BuildService,
+		backupRepo:      p.BackupRepo,
 		stats: stats.New(stats.Params{
 			GetClient:  p.DockerService.GetClient,
 			DockerHost: p.DockerService.DockerHost,
@@ -282,7 +282,7 @@ func (s *ContainerService) RecoverInterruptedRedeploys(ctx context.Context) erro
 		return nil
 	}
 
-	list, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	list, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 	})
 	if err != nil {
@@ -320,7 +320,7 @@ func (s *ContainerService) RecoverInterruptedRedeploys(ctx context.Context) erro
 		replacement, exists := byName[cmp.Or(journal.NewName, journal.OriginalName)]
 		switch {
 		case exists && replacement.State == mobyContainer.StateRunning:
-			if _, removeErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			if _, removeErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 				return dockerClient.ContainerRemove(ctx, backup.ID, mobyClient.ContainerRemoveOptions{Force: true})
 			}); removeErr != nil {
 				slog.WarnContext(ctx, "Failed to remove leftover redeploy backup", "container", journal.BackupName, "error", removeErr)
@@ -336,7 +336,7 @@ func (s *ContainerService) RecoverInterruptedRedeploys(ctx context.Context) erro
 				"state", replacement.State)
 			skipped++
 		default:
-			if _, renameErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRenameResult, error) {
+			if _, renameErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRenameResult, error) {
 				return dockerClient.ContainerRename(ctx, backup.ID, mobyClient.ContainerRenameOptions{NewName: journal.OriginalName})
 			}); renameErr != nil {
 				slog.WarnContext(ctx, "Failed to restore leftover redeploy backup", "container", journal.BackupName, "error", renameErr)
@@ -368,12 +368,12 @@ func (s *ContainerService) restoreContainerAfterRedeployFailure(
 	wasRunning bool,
 	user types.Actor,
 ) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*s.dockerService.CallTimeout(dockerInternal.TimeoutContainer))
 	defer cancel()
 
 	s.eventService.MarkDockerExpectation("container", containerID, containerName)
 	if wasRunning {
-		if _, startErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+		if _, startErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 			return dockerClient.ContainerStart(ctx, containerID, mobyClient.ContainerStartOptions{})
 		}); startErr != nil {
 			s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
@@ -397,7 +397,7 @@ func (s *ContainerService) restoreContainerAfterRedeployFailure(
 		return
 	}
 
-	if _, renameErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRenameResult, error) {
+	if _, renameErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRenameResult, error) {
 		return dockerClient.ContainerRename(ctx, containerID, mobyClient.ContainerRenameOptions{NewName: containerName})
 	}); renameErr != nil {
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
@@ -434,7 +434,7 @@ func (s *ContainerService) renameToRedeployBackup(ctx context.Context, container
 		return fmt.Errorf("write redeploy journal: %w", setErr)
 	}
 
-	if _, renameErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRenameResult, error) {
+	if _, renameErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRenameResult, error) {
 		return dockerClient.ContainerRename(ctx, containerID, mobyClient.ContainerRenameOptions{NewName: backupName})
 	}); renameErr != nil {
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
@@ -527,7 +527,7 @@ func (s *ContainerService) StartContainer(ctx context.Context, containerID strin
 			if handled, unitErr := s.podmanService.ContainerUnitAction(ctx, containerID, libpodman.Systemd.Start); handled {
 				return unitErr
 			}
-			_, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+			_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 				return dockerClient.ContainerStart(ctx, containerID, mobyClient.ContainerStartOptions{})
 			})
 			return err
@@ -572,7 +572,7 @@ func (s *ContainerService) KillContainer(ctx context.Context, containerID, signa
 		eventType: event.EventTypeContainerKill,
 		metadata:  database.JSON{"signal": signal},
 		runContainerAction: func(ctx context.Context) error {
-			_, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerKillResult, error) {
+			_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerKillResult, error) {
 				return dockerClient.ContainerKill(ctx, containerID, mobyClient.ContainerKillOptions{Signal: signal})
 			})
 			return err
@@ -585,7 +585,7 @@ func (s *ContainerService) PauseContainer(ctx context.Context, containerID strin
 		action:    "pause",
 		eventType: event.EventTypeContainerPause,
 		runContainerAction: func(ctx context.Context) error {
-			_, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerPauseResult, error) {
+			_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerPauseResult, error) {
 				return dockerClient.ContainerPause(ctx, containerID, mobyClient.ContainerPauseOptions{})
 			})
 			return err
@@ -598,7 +598,7 @@ func (s *ContainerService) UnpauseContainer(ctx context.Context, containerID str
 		action:    "unpause",
 		eventType: event.EventTypeContainerUnpause,
 		runContainerAction: func(ctx context.Context) error {
-			_, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerUnpauseResult, error) {
+			_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerUnpauseResult, error) {
 				return dockerClient.ContainerUnpause(ctx, containerID, mobyClient.ContainerUnpauseOptions{})
 			})
 			return err
@@ -682,7 +682,7 @@ func (s *ContainerService) RedeployContainer(ctx context.Context, containerID st
 	}
 	defer unlock()
 
-	containerJSON, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	containerJSON, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
@@ -726,7 +726,7 @@ func (s *ContainerService) RedeployContainer(ctx context.Context, containerID st
 	}
 
 	containerName := strings.TrimPrefix(containerInfo.Name, "/")
-	apiVersion, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+	apiVersion, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 		return compat.DetectDockerAPIVersion(ctx, dockerClient), nil
 	})
 
@@ -886,11 +886,13 @@ func (s *ContainerService) recreateContainer(
 
 	var err error
 	restoreHostConfig := kit.FromPtr(containerInfo.HostConfig)
+	restoreHostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(restoreHostConfig.NetworkMode, kit.FromPtr(containerInfo.NetworkSettings).Networks)
 	restoreHostConfig.Binds, restoreHostConfig.Mounts, err = docker.PreserveVolumeMounts(ctx, restoreHostConfig.Binds, restoreHostConfig.Mounts, containerInfo.Mounts)
 	if err != nil {
 		return "", fmt.Errorf("preserve volumes of container %s: %w", containerName, err)
 	}
 	createHostConfig := kit.FromPtr(newHostConfig)
+	createHostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(createHostConfig.NetworkMode, kit.FromPtr(networkingConfig).EndpointsConfig)
 	createHostConfig.Binds, createHostConfig.Mounts, err = docker.PreserveVolumeMounts(
 		ctx,
 		createHostConfig.Binds,
@@ -900,7 +902,7 @@ func (s *ContainerService) recreateContainer(
 	if err != nil {
 		return "", fmt.Errorf("preserve volumes of container %s: %w", containerName, err)
 	}
-	prepared, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (recreateHostConfigs, error) {
+	prepared, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (recreateHostConfigs, error) {
 		return prepareRecreateHostConfigs(ctx, dockerClient, containerInfo.ID, &restoreHostConfig, &createHostConfig)
 	})
 	if err != nil {
@@ -928,7 +930,7 @@ func (s *ContainerService) recreateContainer(
 		}
 
 		defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", containerName)()
-		restoreResp, restoreCreateErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+		restoreResp, restoreCreateErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 			return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{
 				Options: mobyClient.ContainerCreateOptions{
 					Config:           &originalConfig,
@@ -957,7 +959,7 @@ func (s *ContainerService) recreateContainer(
 		}
 
 		defer s.eventService.BeginDockerResourceSuppressionWindow("container", restoreResp.ID, containerName)()
-		if _, restoreStartErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+		if _, restoreStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 			return dockerClient.ContainerStart(ctx, restoreResp.ID, mobyClient.ContainerStartOptions{})
 		}); restoreStartErr != nil {
 			s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
@@ -1016,7 +1018,7 @@ func (s *ContainerService) recreateContainer(
 	}
 
 	defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", newName)()
-	createResp, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	createResp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{
 			Options: mobyClient.ContainerCreateOptions{
 				Config:           newConfig,
@@ -1050,7 +1052,7 @@ func (s *ContainerService) recreateContainer(
 
 	if stopAfterCreate {
 		if containerStopErr := s.stopContainer(ctx, containerInfo.ID); containerStopErr != nil {
-			if _, removeErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			if _, removeErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 				return dockerClient.ContainerRemove(ctx, createResp.ID, mobyClient.ContainerRemoveOptions{Force: true})
 			}); removeErr != nil {
 				s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
@@ -1086,15 +1088,15 @@ func (s *ContainerService) recreateContainer(
 	}
 
 	if wasRunning {
-		if _, err = s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+		if _, err = s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 			return dockerClient.ContainerStart(ctx, createResp.ID, mobyClient.ContainerStartOptions{})
 		}); err != nil {
 			// Remove the replacement and roll back to the original. A deferred-stop auto-remove original
 			// is rebuilt from its inspected config; a failed restore joins the start error.
-			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), 2*s.dockerService.CallTimeout(dockerInternal.TimeoutContainer))
 			defer cancelRollback()
 			s.eventService.MarkDockerExpectation("container", createResp.ID, containerName)
-			_, removeErr := s.dockerService.Call(rollbackCtx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			_, removeErr := s.dockerService.Call(rollbackCtx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 				return dockerClient.ContainerRemove(ctx, createResp.ID, mobyClient.ContainerRemoveOptions{Force: true})
 			})
 			if removeErr != nil {
@@ -1151,7 +1153,7 @@ func (s *ContainerService) recreateContainer(
 	// keeps the journal so startup recovery removes the backup.
 	if stopAfterCreate {
 		s.clearRedeployJournal(ctx, containerInfo.ID)
-	} else if _, containerRemoveErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+	} else if _, containerRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 		return dockerClient.ContainerRemove(ctx, containerInfo.ID, mobyClient.ContainerRemoveOptions{
 			Force:         true,
 			RemoveVolumes: false,
@@ -1411,7 +1413,7 @@ func buildEditNetworkingConfig(containerInspect mobyContainer.InspectResponse, r
 }
 
 func (s *ContainerService) GetContainerEditConfig(ctx context.Context, containerID string) (types.ContainerEditConfig, error) {
-	containerJSON, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	containerJSON, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
@@ -1438,7 +1440,7 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 	}
 	defer unlock()
 
-	containerJSON, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	containerJSON, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
@@ -1497,14 +1499,14 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 
 	newName := cmp.Or(strings.TrimPrefix(strings.TrimSpace(kit.FromPtr(req.Name)), "/"), containerName)
 	if newName != containerName {
-		if _, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, dockerClient, newName, mobyClient.ContainerInspectOptions{})
 		}); inspectErr == nil {
 			return "", fmt.Errorf("container name %s: %w", newName, common.ErrContainerNameTaken)
 		}
 	}
 
-	apiVersion, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+	apiVersion, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 		return compat.DetectDockerAPIVersion(ctx, dockerClient), nil
 	})
 
@@ -1524,7 +1526,7 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 	// Unlike redeploy, edit only pulls when the effective image is missing
 	// locally so an unrelated config change never surprise-upgrades the image.
 	if newConfig.Image != "" {
-		if _, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, newConfig.Image)
 		}); inspectErr != nil {
 			if pullRedeployImageErr := s.pullRedeployImage(ctx, newConfig.Image, containerID, containerName, "edit", req.Credentials, user); pullRedeployImageErr != nil {
@@ -1537,7 +1539,7 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 }
 
 func (s *ContainerService) GetContainerByReference(ctx context.Context, ref string) (*mobyContainer.InspectResponse, error) {
-	containerInspect, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	containerInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, ref, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
@@ -1558,7 +1560,7 @@ func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, ids []stri
 	group, groupCtx := errgroup.WithContext(batchCtx)
 	group.SetLimit(8)
 	engineHostname := sync.OnceValue(func() string {
-		info, err := s.dockerService.Call(groupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		info, err := s.dockerService.Call(groupCtx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 		})
 		if err != nil {
@@ -1588,7 +1590,7 @@ func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, ids []stri
 				hostname = ""
 			}
 			if hostname != "" && kit.FromPtr(inspected.HostConfig).NetworkMode.IsHost() && hostname == engineHostname() {
-				task, taskErr := s.dockerService.Call(groupCtx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskInspectResult, error) {
+				task, taskErr := s.dockerService.Call(groupCtx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskInspectResult, error) {
 					return dockerClient.TaskInspect(ctx, config.Labels["com.docker.swarm.task.id"], mobyClient.TaskInspectOptions{})
 				})
 				if taskErr != nil {
@@ -1628,13 +1630,13 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to fetch container update info", "error", err)
 	}
-	imageInspect, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	imageInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, details.ImageID)
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to inspect container image", "imageId", details.ImageID, "error", err)
 	}
-	resolvedIcon := s.resolveContainerIcon(ctx, details.Labels, map[string]projects.ArcaneComposeMetadata{})
+	resolvedIcon := resolveContainerIcon(ctx, details.Labels, s.projectIconMetadata(ctx, []map[string]string{details.Labels}))
 	autoUpdatePolicy := s.settingsService.AutoUpdatePolicy(ctx)
 
 	return types.ContainerDetails{ //exhaustruct:enforce
@@ -1668,7 +1670,7 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 }
 
 func (s *ContainerService) GetContainerProcesses(ctx context.Context, containerID string) (types.ContainerProcesses, error) {
-	result, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerTopResult, error) {
+	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerTopResult, error) {
 		var result mobyClient.ContainerTopResult
 		var err error
 		for _, args := range containerProcessesPsArgs {
@@ -1733,7 +1735,7 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 	}
 	defer unlock()
 
-	containerJSON, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	containerJSON, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
 	})
 	if inspectErr != nil {
@@ -1745,10 +1747,16 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 
 	var volumesToRemove []string
 	if opts.RemoveVolumes {
+		backupVolume := strings.TrimSpace(s.backupRepo.StorageVolume(ctx))
 		for _, mount := range containerJSON.Container.Mounts {
-			if mount.Type == "volume" && mount.Name != "" {
-				volumesToRemove = append(volumesToRemove, mount.Name)
+			if mount.Type != "volume" || mount.Name == "" {
+				continue
 			}
+			if s.isInternalVolume(ctx, mount.Name, backupVolume) {
+				slog.DebugContext(ctx, "Keeping internal volume on container delete", "containerId", containerID, "volume", mount.Name)
+				continue
+			}
+			volumesToRemove = append(volumesToRemove, mount.Name)
 		}
 	}
 
@@ -1762,7 +1770,7 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 	for _, volumeName := range volumesToRemove {
 		volumeReleases = append(volumeReleases, s.eventService.BeginDockerResourceSuppressionWindow("volume", volumeName, volumeName))
 	}
-	_, err = s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+	_, err = s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 		return dockerClient.ContainerRemove(ctx, containerID, mobyClient.ContainerRemoveOptions{
 			Force:         opts.Force,
 			RemoveVolumes: opts.RemoveVolumes,
@@ -1787,7 +1795,7 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 	}
 
 	for _, volumeName := range volumesToRemove {
-		if _, removeErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
+		if _, removeErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
 			return dockerClient.VolumeRemove(ctx, volumeName, mobyClient.VolumeRemoveOptions{Force: false})
 		}); removeErr != nil {
 			// Log but don't fail if volume removal fails (might be in use by another container)
@@ -1820,6 +1828,20 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 	}
 
 	return nil
+}
+
+func (s *ContainerService) isInternalVolume(ctx context.Context, name, backupVolume string) bool {
+	if backupVolume != "" && strings.EqualFold(name, backupVolume) {
+		return true
+	}
+	inspected, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
+	})
+	if err != nil {
+		return false
+	}
+	internal, _ := kit.ParseBool(inspected.Volume.Labels[selfcontainer.InternalResourceLabel])
+	return internal
 }
 
 func validateContainerHostname(hostname string) error {
@@ -1865,7 +1887,7 @@ func (s *ContainerService) CreateContainer(
 	if err := validateContainerHostname(config.Hostname); err != nil {
 		return nil, err
 	}
-	if _, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, config.Image)
 	}); inspectErr != nil {
 		if pullErr := s.pullRedeployImage(ctx, config.Image, "", containerName, "create", credentials, user); pullErr != nil {
@@ -1874,7 +1896,7 @@ func (s *ContainerService) CreateContainer(
 	}
 
 	defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", containerName)()
-	resp, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{Options: mobyClient.ContainerCreateOptions{
 			Config:           config,
 			HostConfig:       hostConfig,
@@ -1916,10 +1938,10 @@ func (s *ContainerService) CreateContainer(
 		slog.WarnContext(ctx, "could not log container stop action", "error", logErr)
 	}
 
-	if _, containerStartErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, containerStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return dockerClient.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
-		_, _ = s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, _ = s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, resp.ID, mobyClient.ContainerRemoveOptions{Force: true})
 		})
 		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
@@ -1939,7 +1961,7 @@ func (s *ContainerService) CreateContainer(
 		return nil, fmt.Errorf("failed to start container: %w", containerStartErr)
 	}
 
-	containerJSON, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	containerJSON, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, resp.ID, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
@@ -1991,49 +2013,25 @@ func (s *ContainerService) SampleResources(ctx context.Context, ids []string, ma
 	return s.stats.Collect(ctx, matched, maxAge, false)
 }
 
-func (s *ContainerService) allowedComposeProjects(ctx context.Context, envID, perm string) (map[string]struct{}, bool) {
-	ps, ok := middleware.PermissionsFromContext(ctx)
-	if !ok || ps.Allows(perm, envID) {
-		return nil, true
-	}
-	projectIDs := ps.ResourceIDs(perm, envID, authz.ResourceTypeProject)
-	allowed := make(map[string]struct{}, len(projectIDs))
-	if s.projectService == nil {
-		return allowed, false
-	}
-	for _, projectID := range projectIDs {
-		proj, err := s.projectService.GetProjectFromDatabaseByID(ctx, projectID)
-		if err != nil || proj == nil {
-			continue
-		}
-		canonical := cmp.Or(
-			strings.TrimSpace(kit.FromPtr(proj.ComposeProjectName)),
-			projects.NormalizeProjectName(strings.TrimSpace(kit.FromPtr(proj.DirName))),
-			strings.TrimSpace(proj.Name),
-		)
-		if name := strings.ToLower(canonical); name != "" {
-			allowed[name] = struct{}{}
-		}
-	}
-	return allowed, false
-}
-
 func (s *ContainerService) CheckContainerAccess(ctx context.Context, envID, perm, containerID string) error {
 	ps, ok := middleware.PermissionsFromContext(ctx)
 	if !ok || ps.Allows(perm, envID) {
 		return nil
 	}
-	details, err := s.GetContainerDetails(ctx, containerID)
+	inspected, err := s.GetContainerByReference(ctx, containerID)
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
-	allowedCompose, _ := s.allowedComposeProjects(ctx, envID, perm)
+	allowedCompose, _, err := middleware.AllowedComposeProjects(ctx, s.db, envID, perm)
+	if err != nil {
+		return err
+	}
 	if !middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
 		EnvID:          envID,
 		Permission:     perm,
-		ContainerID:    details.ID,
-		Names:          []string{details.Name},
-		Labels:         details.Labels,
+		ContainerID:    inspected.ID,
+		Names:          []string{inspected.Name},
+		Labels:         kit.FromPtr(inspected.Config).Labels,
 		AllowedCompose: allowedCompose,
 	}) {
 		return huma.Error403Forbidden("permission denied: " + perm)
@@ -2064,7 +2062,9 @@ func (s *ContainerService) ListContainersPaginated(
 	}
 
 	dockerContainers = FilterExcludedContainers(dockerContainers, includeInternal, includeHidden)
-	if allowedCompose, unrestricted := s.allowedComposeProjects(ctx, types.LocalDockerEnvironmentID, authz.PermContainersList); !unrestricted {
+	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermContainersList); permErr != nil {
+		return ContainerListResult{}, permErr
+	} else if !unrestricted {
 		ps, _ := middleware.PermissionsFromContext(ctx)
 		dockerContainers = slices.DeleteFunc(slices.Clone(dockerContainers), func(dc mobyContainer.Summary) bool {
 			return !middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
@@ -2077,10 +2077,11 @@ func (s *ContainerService) ListContainersPaginated(
 			})
 		})
 	}
-	// Update lookup failures degrade to missing status rather than a failed list.
-	updateInfoMap, err := s.imageService.GetUpdateInfoByContainers(ctx, dockerContainers)
-	if err != nil {
-		slog.WarnContext(ctx, "Failed to fetch container update info", "error", err)
+	// Only the updates filter needs update info for every row; otherwise only the returned page loads it.
+	filterByUpdates := strings.TrimSpace(params.Filters["updates"]) != ""
+	var updateInfoMap map[string]*types.ImageUpdateInfo
+	if filterByUpdates {
+		updateInfoMap = s.updateInfo(ctx, dockerContainers)
 	}
 	currentContainerID, currentContainerErr := cgroup.CurrentContainerID()
 	items := s.BuildSummaries(ctx, dockerContainers, updateInfoMap, currentContainerID, currentContainerErr)
@@ -2097,11 +2098,11 @@ func (s *ContainerService) ListContainersPaginated(
 		})
 		groups, paginationResp := paginateContainerProjectGroups(result, params)
 
-		// Icons must be resolved before flattening: groups hold value copies,
-		// so the flattened items only carry icons applied to the groups first.
-		metadataByProject := map[string]projects.ArcaneComposeMetadata{}
+		// Enrich before flattening: groups hold value copies,
+		// so the flattened items only carry what was applied to the groups first.
+		metadataByProject, pageUpdates := s.pageEnrichment(ctx, flattenContainerProjectGroups(groups), !filterByUpdates)
 		for gi := range groups {
-			s.ApplySummaryIcons(ctx, groups[gi].Items, metadataByProject)
+			applyPageEnrichment(ctx, groups[gi].Items, metadataByProject, pageUpdates)
 		}
 
 		return ContainerListResult{
@@ -2155,7 +2156,8 @@ func (s *ContainerService) ListContainersPaginated(
 		}
 
 		page := config.OrderAndPaginate(sampled, params)
-		s.ApplySummaryIcons(ctx, page, nil)
+		metadataByProject, pageUpdates := s.pageEnrichment(ctx, page, !filterByUpdates)
+		applyPageEnrichment(ctx, page, metadataByProject, pageUpdates)
 
 		return ContainerListResult{
 			Items:      page,
@@ -2165,7 +2167,8 @@ func (s *ContainerService) ListContainersPaginated(
 	}
 
 	result := config.SearchOrderAndPaginate(items, params)
-	s.ApplySummaryIcons(ctx, result.Items, nil)
+	metadataByProject, pageUpdates := s.pageEnrichment(ctx, result.Items, !filterByUpdates)
+	applyPageEnrichment(ctx, result.Items, metadataByProject, pageUpdates)
 
 	return ContainerListResult{
 		Items:      result.Items,
@@ -2416,7 +2419,7 @@ func (s *ContainerService) BuildSummaries(
 	autoUpdatePolicy := s.settingsService.AutoUpdatePolicy(ctx)
 	for _, dc := range containers {
 		summary := types.NewContainerSummary(dc)
-		policy := updater.DefaultLabelPolicy().TagPolicy(dc.Labels)
+		policy := s.buildService.TagPolicy(ctx, dc.Image, dc.Labels)
 		resolved, policyErr := tagpolicy.Resolve(dc.Image, policy)
 		hidden, _ := kit.ParseBool(dc.Labels[selfcontainer.HiddenResourceLabel])
 		items = append(items, types.ContainerSummary{ //exhaustruct:enforce
@@ -2453,43 +2456,61 @@ func (s *ContainerService) BuildSummaries(
 	return items
 }
 
-func (s *ContainerService) ApplySummaryIcons(ctx context.Context, summaries []types.ContainerSummary, metadataByProject map[string]projects.ArcaneComposeMetadata) {
-	if metadataByProject == nil {
-		metadataByProject = map[string]projects.ArcaneComposeMetadata{}
+// updateInfo degrades lookup failures to missing status rather than a failed list.
+func (s *ContainerService) updateInfo(ctx context.Context, containers []mobyContainer.Summary) map[string]*types.ImageUpdateInfo {
+	updates, err := s.imageService.GetUpdateInfoByContainers(ctx, containers)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to fetch container update info", "error", err)
+		return map[string]*types.ImageUpdateInfo{}
 	}
-	for i := range summaries {
-		resolvedIcon := s.resolveContainerIcon(ctx, summaries[i].Labels, metadataByProject)
-		summaries[i].IconLightURL = resolvedIcon.IconLightURL // keep: the exported API enriches caller-owned rows in place
-		summaries[i].IconDarkURL = resolvedIcon.IconDarkURL   // keep: the exported API enriches caller-owned rows in place
+	return updates
+}
+
+// pageEnrichment loads icon metadata, and update info when loadUpdateInfo is set, for one page of rows.
+func (s *ContainerService) pageEnrichment(ctx context.Context, page []types.ContainerSummary, loadUpdateInfo bool) (map[string]projects.ArcaneComposeMetadata, map[string]*types.ImageUpdateInfo) {
+	labelSets := make([]map[string]string, 0, len(page))
+	containers := make([]mobyContainer.Summary, 0, len(page))
+	for _, item := range page {
+		labelSets = append(labelSets, item.Labels)
+		containers = append(containers, mobyContainer.Summary{ID: item.ID, Image: item.Image, ImageID: item.ImageID, Labels: item.Labels})
+	}
+	if !loadUpdateInfo {
+		return s.projectIconMetadata(ctx, labelSets), nil
+	}
+	return s.projectIconMetadata(ctx, labelSets), s.updateInfo(ctx, containers)
+}
+
+// applyPageEnrichment sets icons on rows in place, and update info when updates is non-nil.
+func applyPageEnrichment(ctx context.Context, page []types.ContainerSummary, metadataByProject map[string]projects.ArcaneComposeMetadata, updates map[string]*types.ImageUpdateInfo) {
+	for i := range page {
+		resolvedIcon := resolveContainerIcon(ctx, page[i].Labels, metadataByProject)
+		page[i].IconLightURL = resolvedIcon.IconLightURL // keep: enriches caller-owned rows in place
+		page[i].IconDarkURL = resolvedIcon.IconDarkURL   // keep: enriches caller-owned rows in place
+		if updates != nil {
+			page[i].UpdateInfo = updates[page[i].ID] // keep: enriches caller-owned rows in place
+		}
 	}
 }
 
-func (s *ContainerService) resolveContainerIcon(ctx context.Context, localLabels map[string]string, metadataByProject map[string]projects.ArcaneComposeMetadata) iconcatalog.ResolvedIconSet {
+// projectIconMetadata loads compose metadata for every project whose rows have no explicit icon.
+func (s *ContainerService) projectIconMetadata(ctx context.Context, labelSets []map[string]string) map[string]projects.ArcaneComposeMetadata {
+	names := make([]string, 0, len(labelSets))
+	for _, localLabels := range labelSets {
+		if name := docker.ComposeProjectLabel(localLabels); name != "" && projects.FindArcaneIconSet(localLabels).IsEmpty() {
+			names = append(names, name)
+		}
+	}
+	return s.projectService.ComposeMetadataByName(ctx, kit.Unique(names))
+}
+
+func resolveContainerIcon(ctx context.Context, localLabels map[string]string, metadataByProject map[string]projects.ArcaneComposeMetadata) iconcatalog.ResolvedIconSet {
 	explicitIcon := projects.FindArcaneIconSet(localLabels)
 	projectName := docker.ComposeProjectLabel(localLabels)
 	if !explicitIcon.IsEmpty() || projectName == "" {
 		return iconcatalog.Resolve(project.IconCatalogForContext(ctx), explicitIcon)
 	}
 
-	meta, ok := metadataByProject[projectName]
-	if !ok {
-		meta, ok, _ = s.iconMetaCache.Get(projectName)
-	}
-	if !ok {
-		meta = func() projects.ArcaneComposeMetadata {
-			proj, err := s.projectService.GetProjectByComposeName(ctx, projectName)
-			if err != nil {
-				return projects.ArcaneComposeMetadata{ServiceIconSets: map[string]projects.IconSet{}}
-			}
-			return s.projectService.ProjectMetadata(ctx, *proj, nil)
-		}()
-		s.iconMetaCache.Set(cache.Entry[string, projects.ArcaneComposeMetadata]{
-			Key:   projectName,
-			Value: meta,
-		})
-	}
-	metadataByProject[projectName] = meta
-
+	meta := metadataByProject[projectName]
 	return iconcatalog.Resolve(project.IconCatalogForContext(ctx), cmp.Or(
 		explicitIcon,
 		meta.ServiceIconSets[docker.ComposeServiceLabel(localLabels)],
@@ -2683,7 +2704,7 @@ func (s *ContainerService) CreateExec(ctx context.Context, containerID string, o
 }
 
 func (s *ContainerService) ResizeExec(ctx context.Context, execID string, cols, rows uint) error {
-	_, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ExecResizeResult, error) {
+	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ExecResizeResult, error) {
 		return dockerClient.ExecResize(ctx, execID, mobyClient.ExecResizeOptions{Height: rows, Width: cols})
 	})
 	if err != nil {
@@ -2758,7 +2779,7 @@ func (d *demuxedLogs) Close() error {
 }
 
 func (s *ContainerService) openLogs(ctx context.Context, containerID string, options mobyClient.ContainerLogsOptions) (io.ReadCloser, mobyClient.ContainerInspectResult, error) {
-	containerInspect, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	containerInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, containerID, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {

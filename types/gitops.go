@@ -13,9 +13,9 @@ type (
 		Name                   string    `json:"name" required:"false" unorm:"nfc" trim:"true" doc:"Display name of the repository; required on create"`
 		URL                    string    `json:"url" required:"false" doc:"http, https, ssh or git URL, or scp-like user@host:path (https if no scheme); a change needs a stored token or sshKey resent"`
 		Provider               string    `json:"provider,omitempty" doc:"Forge used to build web links; empty detects it from the URL host" enum:",github,gitlab,gitea,bitbucket"`
-		AuthType               string    `json:"authType" required:"false" doc:"Authentication method: none, http or ssh; required on create"`
+		AuthType               string    `json:"authType" required:"false" enum:"none,http,ssh" doc:"Authentication method: none, http or ssh; required on create"`
 		Username               string    `json:"username,omitempty" doc:"Username for http authentication, sent with the token"`
-		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" doc:"strict (known_hosts only), accept_new (trust an unknown host on first use; default) or skip"`
+		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" enum:",strict,accept_new,skip" doc:"strict (known_hosts only), accept_new (trust on first use; default) or skip"`
 		CommitAuthorName       string    `json:"commitAuthorName,omitempty" unorm:"nfc" trim:"true" doc:"Author name on commits Arcane pushes; defaults to Arcane"`
 		CommitAuthorEmail      string    `json:"commitAuthorEmail,omitempty" trim:"true" doc:"Author email on commits Arcane pushes; defaults to arcane@localhost"`
 
@@ -70,6 +70,7 @@ type (
 		Mode            string   `json:"mode" required:"false" doc:"deploy (default) applies the repository to the project, backup commits the project to it, bidirectional does both; ignored on update"`
 		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, not the root; required for backup and bidirectional syncs only, ignored on update"`
 		BackupState     string   `json:"backupState,omitempty" readOnly:"true"`
+		RedeployPolicy  string   `json:"redeployPolicy,omitempty" required:"false" enum:",running,always,never" doc:"Post-sync redeploy: running (default), always (even if stopped), or never (files only)"`
 		BackupPaths     []string `json:"backupPaths,omitempty" doc:"Project-relative files and directories included in the sync; backup and bidirectional syncs only"`
 
 		PreDeployTimeoutSec int `json:"preDeployTimeoutSec" required:"false" doc:"Pre-deploy script timeout in seconds, default 60; at least 1 and at most the lifecycleMaxTimeoutSec setting"`
@@ -86,7 +87,7 @@ type (
 
 		PullImageAfterSync bool `json:"pullImageAfterSync" required:"false" doc:"Pull the project images after a sync that changed files when no redeploy follows"`
 
-		RedeployAfterSync bool `json:"redeployAfterSync" required:"false" doc:"Redeploy the project after a sync that changed files even when it is stopped; a running project always is"`
+		RedeployAfterSync bool `json:"redeployAfterSync" required:"false" doc:"Shorthand for redeployPolicy \"always\" when redeployPolicy is omitted"`
 		BackupOnSave      bool `json:"backupOnSave" required:"false" doc:"Run the sync when project files are saved in Arcane; defaults to true, backup and bidirectional syncs only"`
 		BackupPending     bool `json:"backupPending" readOnly:"true"`
 	}
@@ -193,13 +194,14 @@ type (
 
 		MaxSyncTotalSize *int64 `json:"maxSyncTotalSize,omitempty" doc:"Max total bytes a directory sync copies, 0 for no limit; defaults to gitSyncMaxTotalSizeMb, env var wins"`
 
-		MaxSyncBinarySize  *int64 `json:"maxSyncBinarySize,omitempty" doc:"Directory syncs skip binary files over this many bytes, 0 for no limit; defaults to gitSyncMaxBinarySizeMb, env var wins"`
-		PullImageAfterSync *bool  `json:"pullImageAfterSync,omitempty" doc:"Pull the project images after a sync that changed files when no redeploy follows"`
-		RedeployAfterSync  *bool  `json:"redeployAfterSync,omitempty" doc:"Redeploy the project after a sync that changed files even when it is stopped; a running project always is"`
-		SyncName           string `json:"syncName"`
-		GitRepo            string `json:"gitRepo" doc:"Name of an existing Git repository to sync from"`
-		Branch             string `json:"branch"`
-		DockerComposePath  string `json:"dockerComposePath" doc:"Compose file path in the repository"`
+		MaxSyncBinarySize  *int64  `json:"maxSyncBinarySize,omitempty" doc:"Directory syncs skip binary files over this many bytes, 0 for no limit; defaults to gitSyncMaxBinarySizeMb, env var wins"`
+		PullImageAfterSync *bool   `json:"pullImageAfterSync,omitempty" doc:"Pull the project images after a sync that changed files when no redeploy follows"`
+		RedeployAfterSync  *bool   `json:"redeployAfterSync,omitempty" doc:"Shorthand for redeployPolicy \"always\" when redeployPolicy is omitted"`
+		RedeployPolicy     *string `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"Post-sync redeploy: running (default), always (even if stopped), or never (files only)"`
+		SyncName           string  `json:"syncName"`
+		GitRepo            string  `json:"gitRepo" doc:"Name of an existing Git repository to sync from"`
+		Branch             string  `json:"branch"`
+		DockerComposePath  string  `json:"dockerComposePath" doc:"Compose file path in the repository"`
 
 		ProjectName string `json:"projectName,omitempty" doc:"Name of the project the sync deploys; defaults to syncName"`
 
@@ -257,6 +259,9 @@ const (
 	GitOpsSyncModeDeploy                                    = "deploy"
 	GitOpsSyncModeBackup                                    = "backup"
 	GitOpsSyncModeBidirectional                             = "bidirectional"
+	GitOpsRedeployPolicyRunning                             = "running"
+	GitOpsRedeployPolicyAlways                              = "always"
+	GitOpsRedeployPolicyNever                               = "never"
 	GitOpsBackupStateNever                                  = "never"
 	GitOpsBackupStatePending                                = "pending"
 	GitOpsBackupStateBackingUp                              = "backing_up"

@@ -3,14 +3,14 @@
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
-	import { PersistedState } from 'runed';
 	import { onDestroy, onMount } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
+	import type { GroupedData, SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import { iconBgClass, iconTextClass } from '#lib/components/arcane-table/cards/icon-variants.js';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import { containerStatusFilters } from '#lib/components/arcane-table/data.js';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -36,6 +36,7 @@
 		ImagesIcon,
 		NetworksIcon,
 		ProjectsIcon,
+		EnvironmentsIcon,
 		InspectIcon,
 		UpdateIcon,
 		RedeployIcon,
@@ -55,10 +56,24 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
-	import { COMPOSE_PROJECT_LABEL, getContainerIpAddresses, getThemedIconUrl, parseImageRef } from '#lib/utils/docker.js';
-	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, listScopes, rowKey } from '#lib/utils/environments.js';
+	import {
+		COMPOSE_PROJECT_LABEL,
+		SWARM_TASK_LABEL,
+		getContainerIpAddresses,
+		getThemedIconUrl,
+		parseImageRef
+	} from '#lib/utils/docker.js';
+	import {
+		type EnvironmentPage,
+		type EnvironmentRow,
+		environmentName,
+		hasShownPermission,
+		listScopes,
+		rowKey
+	} from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
+	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import { ContainerHostnames } from '../container-hostnames.svelte';
 	import { createContainerActions } from '../container-table.actions';
@@ -143,6 +158,7 @@
 
 	const resourceRefreshIntervalMs = 5000;
 	const resourcePoller = new ContainerResourcePoller(resourceRefreshIntervalMs);
+	const ENVIRONMENT_GROUP_PREFIX = 'environment:';
 	const defaultSort: SortState = { column: 'created', direction: 'desc' };
 
 	function isResourceSort(sort: SearchPaginationSortRequest['sort']): boolean {
@@ -230,10 +246,11 @@
 	});
 	let showHidden = $derived((customSettings['showHiddenContainers'] as boolean) ?? false);
 	const showSwarmTaskHostnames = $derived(customSettings['showSwarmTaskHostnames'] === true);
+	const groupByEnvironment = $derived(customSettings['groupByEnvironment'] === true);
 	let hideExposedPorts = $derived.by(() => {
 		return (customSettings['hideExposedPorts'] as boolean) ?? false;
 	});
-	const collapsedGroupsState = new PersistedState<Record<string, boolean>>('container-groups-collapsed', {});
+	const collapsedGroupsState = userPreferenceState('containerGroupsCollapsed', {});
 	let collapsedGroups = $derived(collapsedGroupsState.current);
 	let columnVisibility = $state<Record<string, boolean>>({});
 	let viewMode = $state<TableViewMode>('list');
@@ -243,6 +260,19 @@
 			items: group.items
 		})) ?? null
 	);
+	const tableGroupedRows = $derived.by((): GroupedData<ContainerRow>[] | null => {
+		if (groupByProject) return backendGroupedRows;
+		if (!groupByEnvironment) return null;
+		// Keyed by id: environment names are not unique.
+		return Array.from(
+			Map.groupBy(containers.data ?? [], (row) => row.environmentId),
+			([environmentId, items]) => ({
+				groupName: `${ENVIRONMENT_GROUP_PREFIX}${environmentId}`,
+				label: environmentName(environmentId),
+				items
+			})
+		);
+	});
 
 	const shouldConnect = $derived.by(() => {
 		if (!resourcesCurrent || resourceSortActive) {
@@ -270,7 +300,7 @@
 			showSwarmTaskHostnames &&
 			resourcesCurrent &&
 			!loading &&
-			item.labels?.['com.docker.swarm.task.id'] &&
+			item.labels?.[SWARM_TASK_LABEL] &&
 			hasPermission('containers:read', item.environmentId)
 		) {
 			return hostnames.watch(item);
@@ -386,13 +416,20 @@
 	});
 
 	function setGroupByProject(value: boolean) {
-		customSettings = { ...customSettings, groupByProject: value };
+		// The two groupings are mutually exclusive.
+		customSettings = { ...customSettings, groupByProject: value, ...(value && { groupByEnvironment: false }) };
 		tablePreferences?.persistCustomSettings(customSettings);
 		groupByProject = value;
 		requestOptions = {
 			...requestOptions,
 			pagination: { page: 1, limit: getCurrentLimit() }
 		};
+	}
+
+	function setGroupByEnvironment(value: boolean) {
+		if (value && groupByProject) setGroupByProject(false);
+		customSettings = { ...customSettings, groupByEnvironment: value };
+		tablePreferences?.persistCustomSettings(customSettings);
 	}
 
 	function toggleGroup(groupName: string) {
@@ -450,7 +487,13 @@
 			card: 'meter',
 			cell: MemoryCell
 		},
-		{ accessorKey: 'status', title: m.common_status(), card: 'footerEnd', cell: StatusCell },
+		{
+			accessorKey: 'status',
+			title: m.common_status(),
+			card: 'footerEnd',
+			cell: StatusCell,
+			filterOptions: containerStatusFilters
+		},
 		{
 			accessorKey: 'networkSettings',
 			id: 'ipAddress',
@@ -591,8 +634,8 @@
 		return actions;
 	});
 
-	function getGroupIcon(_groupName: string) {
-		return ProjectsIcon;
+	function getGroupIcon(groupName: string) {
+		return groupName.startsWith(ENVIRONMENT_GROUP_PREFIX) ? EnvironmentsIcon : ProjectsIcon;
 	}
 
 	function getGroupName(item: ContainerRow): string {
@@ -1247,9 +1290,9 @@
 	rowActions={RowActions}
 	mobileCard={ContainerMobileCardSnippet}
 	customViewOptions={CustomViewOptions}
-	groupedRows={groupByProject ? backendGroupedRows : null}
+	groupedRows={tableGroupedRows}
 	groupBy={groupByProject && !backendGroupedRows ? getGroupName : undefined}
-	groupIcon={groupByProject ? getGroupIcon : undefined}
+	groupIcon={groupByEnvironment || groupByProject ? getGroupIcon : undefined}
 	groupCollapsedState={collapsedGroups}
 	onGroupToggle={toggleGroup}
 >
@@ -1261,6 +1304,9 @@
 {#snippet CustomViewOptions()}
 	<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
 		{m.containers_group_by_project()}
+	</DropdownMenu.CheckboxItem>
+	<DropdownMenu.CheckboxItem checked={groupByEnvironment} onCheckedChange={(v) => setGroupByEnvironment(!!v)}>
+		{m.group_by_environment()}
 	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
 		checked={showSwarmTaskHostnames}

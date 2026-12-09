@@ -13,6 +13,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { ArrowRightIcon, CodeIcon, InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { GitOpsRedeployPolicy } from '#lib/types/gitops.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	import type { GitOpsSyncBrowseTarget, GitOpsSyncFormState, GitOpsSyncTargetType } from './gitops-sync-form.svelte';
@@ -71,6 +72,29 @@
 		{ value: 'project', label: m.project() },
 		{ value: 'swarm_stack', label: m.swarm_stack() }
 	] satisfies { value: GitOpsSyncTargetType; label: string }[];
+
+	const allRedeployPolicyOptions = [
+		{ value: 'running', label: m.when_running() },
+		{ value: 'always', label: m.common_always() },
+		{ value: 'never', label: m.never_files_only() }
+	] satisfies { value: GitOpsRedeployPolicy; label: string }[];
+
+	const redeployPolicyOptions = $derived(
+		selectedTargetType === 'swarm_stack'
+			? allRedeployPolicyOptions.filter((option) => option.value !== 'never')
+			: allRedeployPolicyOptions
+	);
+
+	const redeployPolicyDescription = $derived.by(() => {
+		switch (inputs.redeployPolicy.value) {
+			case 'always':
+				return m.git_sync_redeploy_after_sync_description();
+			case 'never':
+				return m.redeploy_policy_never_description();
+			default:
+				return m.redeploy_policy_running_description();
+		}
+	});
 
 	const newProjectOption = '__new__';
 	const deployProjectOptions = $derived([{ value: newProjectOption, label: m.create_new_project() }, ...projectOptions]);
@@ -154,7 +178,7 @@
 		<div class="min-w-0">
 			<Label for="pullImageAfterSyncSwitch" class="mb-0">{m.git_sync_pull_image_after_sync()}</Label>
 			<p class="text-xs text-muted-foreground">
-				{inputs.redeployAfterSync.value
+				{inputs.redeployPolicy.value === 'always'
 					? m.git_sync_pull_image_after_sync_redundant_description()
 					: m.git_sync_pull_image_after_sync_description()}
 			</p>
@@ -165,19 +189,20 @@
 		<Switch
 			id="pullImageAfterSyncSwitch"
 			bind:checked={inputs.pullImageAfterSync.value}
-			disabled={inputs.redeployAfterSync.value}
+			disabled={inputs.redeployPolicy.value === 'always'}
 		/>
 	</div>
 
-	<div class="flex items-center justify-between gap-4 py-3">
-		<div class="min-w-0">
-			<Label for="redeployAfterSyncSwitch" class="mb-0">{m.git_sync_redeploy_after_sync()}</Label>
-			<p class="text-xs text-muted-foreground">{m.git_sync_redeploy_after_sync_description()}</p>
-			{#if inputs.redeployAfterSync.error}
-				<p class="text-xs font-medium text-destructive">{inputs.redeployAfterSync.error}</p>
-			{/if}
-		</div>
-		<Switch id="redeployAfterSyncSwitch" bind:checked={inputs.redeployAfterSync.value} />
+	<div class="py-3">
+		<SelectWithLabel
+			id="redeployPolicySelect"
+			label={m.git_sync_redeploy_after_sync()}
+			description={redeployPolicyDescription}
+			value={inputs.redeployPolicy.value}
+			options={redeployPolicyOptions}
+			error={inputs.redeployPolicy.error}
+			onValueChange={(value) => (inputs.redeployPolicy.value = value as GitOpsRedeployPolicy)}
+		/>
 	</div>
 </div>
 

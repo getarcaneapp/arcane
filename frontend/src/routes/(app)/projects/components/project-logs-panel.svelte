@@ -3,6 +3,7 @@
 
 	import LogControls from '#lib/components/logs/log-controls.svelte';
 	import LogViewer from '#lib/components/logs/log-viewer.svelte';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { UseLogPreferences } from '#lib/hooks/use-log-preferences.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -55,6 +56,9 @@
 			/>
 		</div>
 	</div>
+	<div class="shrink-0 px-1.5 pb-1.5 sm:hidden">
+		<Input type="search" placeholder={m.common_search()} bind:value={logSearchTerm} size="sm" aria-label={m.common_search()} />
+	</div>
 	<LogViewer
 		class="min-h-0 flex-1"
 		searchTerm={logSearchTerm}
@@ -66,7 +70,7 @@
 		bind:showParsedJson={preferences.showParsedJson}
 		showStreamLabels={preferences.showStreamLabels}
 		type="project"
-		maxLines={500}
+		maxLines={preferences.maxLines}
 		showTimestamps={preferences.showTimestamps}
 		height="100%"
 		onStart={() => (isStreaming = true)}

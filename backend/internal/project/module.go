@@ -3,12 +3,14 @@ package project
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	mobyContainer "github.com/moby/moby/api/types/container"
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/backup"
+	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectbackup "getarcane.dev/arcane/v3/internal/project/children/backup"
 	"getarcane.dev/arcane/v3/internal/project/children/bundle"
@@ -19,6 +21,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -42,6 +45,7 @@ type (
 		Ctx            context.Context
 		Scheduler      types.DynamicScheduler
 		Admission      *runs.Admission
+		Environments   *environment.EnvironmentService
 		Engine         *backup.Engine
 		Repository     *backup.VolumeRepository
 		Policies       *backup.Policies
@@ -117,6 +121,7 @@ func New(p ModuleParams) *Module {
 		DeleteVolume: base.DeleteVolume,
 		Activities:   p.Activity,
 		Config:       p.Service.config,
+		Environments: p.Backups.Environments,
 		Ctx:          p.Backups.Ctx,
 		Scheduler:    p.Backups.Scheduler,
 		Admission:    p.Backups.Admission,
@@ -180,8 +185,11 @@ func New(p ModuleParams) *Module {
 			CountWebhooks:    p.Transfer.CountWebhooks,
 			VolumeSizes:      p.Transfer.VolumeSizes,
 			BackupStore:      p.Backups.Repository.StorageVolume,
-			Activities:       p.Activity,
-			Backups:          p.Transfer.Backups,
+			Timeout: func() time.Duration {
+				return timeouts.GetDuration(p.Service.settingsService.GetSettingsConfig().ProjectTransferTimeout.AsInt(), timeouts.DefaultProjectTransfer)
+			},
+			Activities: p.Activity,
+			Backups:    p.Transfer.Backups,
 		}),
 		backups: backups,
 	}

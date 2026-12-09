@@ -32,6 +32,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { useWorkspaceFolders } from '#lib/hooks/use-workspace-folders.svelte.js';
 	import {
@@ -98,6 +99,7 @@
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 	import {
 		buildWorkspaceMultipartUpdate,
+		isWorkspaceEntryLocked,
 		isWorkspaceFileSelectionUnder,
 		planWorkspaceFileMove,
 		workspaceFileBasename,
@@ -226,12 +228,13 @@
 		overrideContent: z.string().optional().default('')
 	});
 
-	const initialFormData = untrack(() => ({
-		name: data.editorState.originalName,
-		composeContent: data.editorState.originalComposeContent,
-		envContent: data.editorState.originalEnvContent || '',
-		overrideContent: data.editorState.originalOverrideContent || ''
-	}));
+	const initialProjectDetail = queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
+	const initialFormData = {
+		name: initialProjectDetail.name ?? '',
+		composeContent: initialProjectDetail.composeContent ?? '',
+		envContent: initialProjectDetail.envContent ?? '',
+		overrideContent: initialProjectDetail.overrideContent ?? ''
+	};
 
 	const form = createForm<typeof formSchema>(formSchema, initialFormData);
 	let inputs = $derived(form.inputs);
@@ -288,13 +291,12 @@
 	const projectWorkspaceEntries = $derived.by(() =>
 		projectWorkspaceFolders.displayFiles.map((file) => {
 			const metadata = projectWorkspaceFileMetadata[file.relativePath];
-			const editable = metadata?.editable ?? file.editable;
-			return {
+			const entry = {
 				...file,
-				editable,
-				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason,
-				locked: !file.isDirectory && editable === false
+				editable: metadata?.editable ?? file.editable,
+				readOnlyReason: metadata?.readOnlyReason ?? file.readOnlyReason
 			};
+			return { ...entry, locked: isWorkspaceEntryLocked(entry) };
 		})
 	);
 	const projectWorkspacePaths = $derived.by(() => new Set(projectWorkspaceEntries.map((file) => file.relativePath)));
@@ -432,7 +434,7 @@
 	);
 	let archiveRequiresStopped = $derived(!!project && !project.isArchived && projectRunning);
 
-	let autoScrollStackLogs = $state(true);
+	let autoScrollProjectLogs = $state(true);
 
 	type ProjectTab = 'services' | 'compose' | 'backup' | 'backups' | 'logs';
 	let selectedTab = $state<ProjectTab>('compose');
@@ -550,6 +552,7 @@
 		])
 	);
 	let hasChanges = $derived(nameHasChanges || dirtyFileKeys.size > 0 || projectWorkspaceChanges.length > 0);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	let hasAnyErrors = $derived(
 		(composeHasChanges && (!composeValidationReady || composeHasErrors)) ||
@@ -800,7 +803,7 @@
 		// override defaults to collapsed to keep compose primary on load.
 		overrideOpen = cur.overrideOpen ?? false;
 		envOpen = cur.envOpen ?? defaultComposeUIPrefs.envOpen;
-		autoScrollStackLogs = cur.autoScroll ?? defaultComposeUIPrefs.autoScroll;
+		autoScrollProjectLogs = cur.autoScroll ?? defaultComposeUIPrefs.autoScroll;
 		selectedFilePreference = cur.selectedFile ?? defaultComposeUIPrefs.selectedFile ?? 'compose';
 		openTabsPreference = [selectedFilePreference];
 		if (cur.openTabs && cur.openTabs.length > 0) openTabsPreference = cur.openTabs;
@@ -971,7 +974,7 @@
 			composeOpen,
 			overrideOpen,
 			envOpen,
-			autoScroll: autoScrollStackLogs,
+			autoScroll: autoScrollProjectLogs,
 			layoutMode,
 			layoutPreference: projectEditorLayoutPreference(),
 			selectedFile,
@@ -2117,7 +2120,7 @@
 						{#snippet second()}
 							<div class="flex h-full min-h-0 flex-col overflow-hidden">
 								{#key project.id}
-									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollStackLogs} />
+									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollProjectLogs} />
 								{/key}
 							</div>
 						{/snippet}
@@ -2136,7 +2139,7 @@
 	{@const includeFile = project?.includeFiles?.find((f) => f.relativePath === selectedIncludeTab)}
 	{@const workspaceEntry = projectWorkspaceEntries.find((f) => f.relativePath === selectedIncludeTab)}
 	{@const dirFile = !includeFile ? workspaceEntry : undefined}
-	{@const sourceLocked = workspaceEntry?.locked === true}
+	{@const sourceLocked = workspaceEntry?.editable === false}
 	{#if projectWorkspaceLoadErrors[selectedIncludeTab]}
 		<div class="flex h-full min-h-0 items-center justify-center rounded-lg border px-4 text-sm text-destructive">
 			{projectWorkspaceLoadErrors[selectedIncludeTab]}
@@ -2589,6 +2592,7 @@
 				extraActions={projectExtraActions}
 				hasUnsavedChanges={hasChanges}
 				onSaveChanges={handleSaveChanges}
+				onBeforeRemoveNavigate={() => leaveGuard.allowLeave()}
 			/>
 		{/snippet}
 

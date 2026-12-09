@@ -34,6 +34,7 @@ import (
 	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
@@ -65,6 +66,7 @@ type (
 		tags                *tags.Service
 		releaseNotes        *releasenotes.Service
 		activityService     *activity.ActivityService
+		buildService        *build.BuildService
 		engine              *flow.Engine
 		checkWorkflow       *flow.Workflow
 		// requestCredentials keeps caller credentials out of the workflow journal; they expire with the check's timeout.
@@ -131,6 +133,7 @@ type (
 		Tag               string
 		PrimaryDigest     string
 		Version           string
+		Labels            map[string]string
 		AllDigests        []string
 		RepositoryDigests []string
 		RepoTags          []string
@@ -155,6 +158,7 @@ type (
 		EventService        *event.EventService
 		NotificationService *notification.NotificationService
 		ActivityService     *activity.ActivityService
+		BuildService        *build.BuildService
 	}
 )
 
@@ -191,6 +195,7 @@ func NewImageUpdateService(p ImageUpdateServiceParams) *ImageUpdateService {
 		tags:                tags.NewService(p.RegistryService, p.DockerService, p.SettingsService, registryLimiter),
 		releaseNotes:        releasenotes.NewService(p.DockerService, p.SettingsService, p.RegistryService.ImageConfig),
 		activityService:     p.ActivityService,
+		buildService:        p.BuildService,
 		// They outlive the longest check: its slot wait plus its workflow timeout.
 		requestCredentials: &cache.Cache[string, []types.ContainerRegistryCredential]{
 			Capacity: 64,
@@ -477,7 +482,8 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		}
 		return map[string]string{imageRef: digestResult.LatestDigest}
 	}()
-	containerUpdates, tagErr := s.checkContainerTagUpdates(ctx, kit.Ternary(digestResult.UpdateType == UpdateTypeLocal, nil, []string{imageRef}), nil, seedDigests)
+	unregistered := digestResult.UpdateType == UpdateTypeLocal || digestResult.UpdateType == UpdateTypeSource
+	containerUpdates, tagErr := s.checkContainerTagUpdates(ctx, kit.Ternary(unregistered, nil, []string{imageRef}), nil, seedDigests)
 	if tagErr != nil {
 		if err == nil {
 			if saveErr := s.saveUpdateResultWithSnapshot(ctx, imageRef, digestResult, snapshot); saveErr != nil {
@@ -489,6 +495,8 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 	}
 	if err != nil {
 		result := &types.ImageUpdateResponse{
+			UpdateType:     digestResult.UpdateType,
+			CurrentVersion: digestResult.CurrentVersion,
 			Error:          err.Error(),
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(startTime).Milliseconds()),
@@ -523,8 +531,11 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		return attached, err
 	}
 
-	if digestResult.UpdateType == UpdateTypeLocal {
+	switch digestResult.UpdateType {
+	case UpdateTypeLocal:
 		s.appendImageUpdateActivityMessage(ctx, activityID, imageRef+" — local build, registry check skipped", new(100), "Skipping image update check")
+	case UpdateTypeSource:
+		s.appendImageUpdateActivityMessage(ctx, activityID, imageRef+" — built from Git, source repository checked", new(100), "Checking source repository")
 	}
 	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
 		Type:          event.EventTypeImageScan,
@@ -665,7 +676,7 @@ func (s *ImageUpdateService) getImageRefByID(ctx context.Context, imageID string
 	imageID = strings.TrimPrefix(imageID, "sha256:")
 
 	if imageRef, ok := func() (string, bool) {
-		inspectResponse, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		inspectResponse, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, imageID)
 		})
 		if inspectErr != nil {
@@ -796,7 +807,7 @@ func filterImageSummariesByContainerOptOut(images []mobyImage.Summary, container
 }
 
 func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imageRef string, composeBuildRefs map[string]struct{}) (*localImageSnapshot, error) {
-	inspectResponse, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	inspectResponse, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageRef)
 	})
 	if err != nil {
@@ -832,6 +843,7 @@ func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imag
 		AllDigests:        kit.Ternary(len(allDigests) > 0, allDigests, []string{inspectResponse.ID}),
 		RepositoryDigests: repositoryDigests,
 		RepoTags:          inspectResponse.RepoTags,
+		Labels:            kit.FromPtr(inspectResponse.Config).Labels,
 		IsLocalBuild:      imageref.IsLocalImage(inspectResponse.InspectResponse) || isLocalBuildImageRef(imageRef, composeBuildRefs),
 		Version:           strings.TrimSpace(kit.FromPtr(inspectResponse.Config).Labels[registryInternal.OCIImageVersionLabel]),
 		Created:           created,
@@ -869,7 +881,7 @@ func (s *ImageUpdateService) CheckImageUpdateByID(ctx context.Context, imageID s
 	}
 	if len(result.ContainerUpdates) == 0 {
 		saveErr := func() error {
-			dockerImage, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			dockerImage, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 				return dockerClient.ImageInspect(ctx, imageID)
 			})
 			if inspectErr != nil {
@@ -906,7 +918,7 @@ func (s *ImageUpdateService) saveUpdateResultWithSnapshot(ctx context.Context, i
 		if kit.FromPtr(snapshot).ImageID != "" {
 			return snapshot, nil
 		}
-		inspectResponse, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		inspectResponse, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, imageRef)
 		})
 		if inspectErr != nil {
@@ -1379,6 +1391,29 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 ) (*types.ImageUpdateResponse, *localImageSnapshot, error) {
 	imageRef := fmt.Sprintf("%s/%s:%s", parts.Registry, parts.Repository, parts.Tag)
 	snapshot, ldErr := s.inspectLocalImageSnapshot(ctx, imageRef, composeBuildRefs)
+	if ldErr == nil {
+		source, sourceErr := s.buildService.CheckSource(ctx, imageRef, snapshot.Labels)
+		if source.Tracked {
+			return &types.ImageUpdateResponse{
+				UpdateType:     UpdateTypeSource,
+				CurrentVersion: source.Current,
+				LatestVersion:  source.Latest,
+				Error: func() string {
+					if sourceErr == nil {
+						return ""
+					}
+					return sourceErr.Error()
+				}(),
+				CheckTime:      time.Now(),
+				ResponseTimeMs: int(time.Since(start).Milliseconds()),
+				ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				HasUpdate:      source.HasUpdate,
+			}, snapshot, sourceErr
+		}
+		if sourceErr != nil {
+			slog.WarnContext(ctx, "failed to look up the source build of an image", "imageRef", imageRef, "error", sourceErr)
+		}
+	}
 	if ldErr == nil && snapshot.IsLocalBuild {
 		return &types.ImageUpdateResponse{
 			UpdateType:     UpdateTypeLocal,
@@ -1757,6 +1792,10 @@ func (s *ImageUpdateService) checkImage(ctx context.Context, t flow.Task) (any, 
 			return types.ActivityMessageLevelInfo, group[0] + " — local build, registry check skipped"
 		case res.UpdateType == UpdateTypeNotPulled:
 			return types.ActivityMessageLevelInfo, group[0] + " — not pulled locally, no local digest to compare"
+		case res.UpdateType == UpdateTypeSource && res.HasUpdate:
+			return types.ActivityMessageLevelSuccess, group[0] + " — new commits in its Git source"
+		case res.UpdateType == UpdateTypeSource:
+			return types.ActivityMessageLevelInfo, group[0] + " — Git source up to date"
 		case res.HasUpdate:
 			return types.ActivityMessageLevelSuccess, group[0] + " — update available"
 		default:
@@ -1774,9 +1813,10 @@ func (s *ImageUpdateService) checkImage(ctx context.Context, t flow.Task) (any, 
 	if checkErr != nil {
 		return nil, checkErr
 	}
+	unregistered := res.UpdateType == UpdateTypeLocal || res.UpdateType == UpdateTypeSource
 	return imageCheckResult{
-		Local:  res.UpdateType == UpdateTypeLocal,
-		Digest: kit.Ternary(res.UpdateType != UpdateTypeLocal, res.LatestDigest, ""),
+		Local:  unregistered,
+		Digest: kit.Ternary(unregistered, "", res.LatestDigest),
 		Result: kit.Ternary(input.Report, res, nil),
 	}, nil
 }
@@ -2214,7 +2254,8 @@ func (s *ImageUpdateService) checkContainerTagUpdates(
 			}
 			return nil
 		},
-		Save: s.saveContainerTagResult,
+		TagPolicy: s.buildService.TagPolicy,
+		Save:      s.saveContainerTagResult,
 	})
 }
 

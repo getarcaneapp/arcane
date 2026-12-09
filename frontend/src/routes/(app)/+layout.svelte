@@ -23,7 +23,10 @@
 	import { isEditableTarget, matchesShortcutEvent } from '#lib/utils/navigation.js';
 
 	import type { LayoutProps } from './$types';
+	import QuickSearch from './quick-search.svelte';
 	let { data, children }: LayoutProps = $props();
+
+	let quickSearchOpen = $state(false);
 
 	const versionInformation = $derived(versionStore.current ?? data.versionInformation);
 	const user = $derived(data.user);
@@ -137,7 +140,14 @@
 		<MobileNav {user} {versionInformation} {swarmEnabled} {podmanStatuses} {permissionsManifest} />
 	{:else}
 		<BackdropImage />
-		<AppSidebar {versionInformation} {user} {swarmEnabled} {podmanStatuses} {permissionsManifest} />
+		<AppSidebar
+			{versionInformation}
+			{user}
+			{swarmEnabled}
+			{podmanStatuses}
+			{permissionsManifest}
+			onOpenSearch={() => (quickSearchOpen = true)}
+		/>
 
 		<div class="relative z-(--arcane-z-content) my-2 mr-2 h-screen-inset-1 min-w-0 flex-1">
 			<!-- The glass lives on its own layer so it never becomes the containing block for fixed page content. -->
@@ -156,3 +166,4 @@
 {/if}
 
 <OperationWatchDialog />
+<QuickSearch bind:open={quickSearchOpen} {user} {permissionsManifest} {swarmEnabled} {podmanStatuses} />

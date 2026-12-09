@@ -15,9 +15,9 @@ import (
 
 	buildtypes "kit.getarcane.app/builds/types"
 
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	projectsync "getarcane.dev/arcane/v3/internal/project/children/sync"
-	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -26,19 +26,18 @@ type (
 	builder interface {
 		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
 		BuildSettings() buildtypes.BuildSettings
+		RebuildFromSource(ctx context.Context, imageRef string, options build.SourceRebuildOptions) (bool, error)
 	}
 
 	projectMetadataEnv struct {
-		settings    *settings.Settings
-		gitOpsSyncs map[string]GitOpsSync
-		pathMapper  func() *projects.PathMapper
-
-		composeFiles      map[string]string
-		projectsDirectory string
-		projectsRoots     []types.ProjectsDirectoryStatus
-
-		composeFilesMu sync.Mutex
-		autoInjectEnv  bool
+		projectsDirectoryErr error
+		gitOpsSyncs          map[string]GitOpsSync
+		pathMapper           func() *projects.PathMapper
+		projectsRoots        func() []types.ProjectsDirectoryStatus
+		composeFiles         map[string]string
+		projectsDirectory    string
+		composeFilesMu       sync.Mutex
+		autoInjectEnv        bool
 	}
 
 	composeNameCache struct {

@@ -408,10 +408,6 @@
 		}
 	}
 
-	function formatBytes(value: number): string {
-		return bytes.format(value, { unitSeparator: ' ' }) ?? '-';
-	}
-
 	const columns = [
 		{ accessorKey: 'id', title: m.common_id(), sortable: true, cell: IdCell },
 		...backupRunColumns({ status: StatusCell, trigger: TriggerCell, destination: DestinationCell, size: SizeCell }),
@@ -598,7 +594,7 @@
 			},
 			{
 				label: m.common_size(),
-				getValue: (item) => formatBytes(item.size),
+				getValue: (item) => bytes.format(item.size) ?? '-',
 				icon: InfoIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['size'] ?? true

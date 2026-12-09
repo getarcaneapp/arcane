@@ -23,16 +23,18 @@ export type FixtureSource = string | { volume: string; subpath: string };
 
 function mountArgs(source: FixtureSource, readOnly: boolean) {
 	if (typeof source === 'string') return ['-v', `${source}:/v${readOnly ? ':ro' : ''}`];
-	execFileSync('docker', [
-		'run',
-		'--rm',
-		'-v',
-		`${source.volume}:/volume`,
-		HELPER_IMAGE,
-		'mkdir',
-		'-p',
-		`/volume/${source.subpath}`
-	]);
+	if (!readOnly) {
+		execFileSync('docker', [
+			'run',
+			'--rm',
+			'-v',
+			`${source.volume}:/volume`,
+			HELPER_IMAGE,
+			'mkdir',
+			'-p',
+			`/volume/${source.subpath}`
+		]);
+	}
 	return [
 		'--mount',
 		`type=volume,src=${source.volume},dst=/v,volume-subpath=${source.subpath}${readOnly ? ',readonly' : ''}`
@@ -175,7 +177,7 @@ export async function waitForCompletion<T extends { status: string; error?: stri
 				last = await read();
 				return last?.status ?? 'missing';
 			},
-			{ timeout: 180_000, intervals: [1000] }
+			{ timeout: 180_000, intervals: [250, 500, 1000] }
 		)
 		.not.toBe('running');
 	expect(last?.status, `${what} failed: ${last?.error ?? 'unknown error'}`).toBe('succeeded');

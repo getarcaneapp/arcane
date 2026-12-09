@@ -98,7 +98,7 @@ func TestResetMFACommandServiceStatePreservesPasskey(t *testing.T) {
 		ExpiresAt:         time.Now().Add(time.Minute),
 	}).Error)
 
-	service := passkey.NewPasskeyService(db, &config.Config{AppUrl: "https://arcane.example.test"})
+	service := passkey.NewPasskeyService(db, &config.Config{AppUrl: "https://arcane.example.test"}, func(string) {})
 	require.NoError(t, service.ResetMFAForUser(ctx, user.ID))
 
 	var updatedUser userdomain.User

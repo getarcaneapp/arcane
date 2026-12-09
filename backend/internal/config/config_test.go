@@ -13,6 +13,7 @@ import (
 	"kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/types/v3"
 )
 
 func TestConfig_LoadPermissions(t *testing.T) {
@@ -283,10 +284,18 @@ func TestConfig_ValidateRequiresAgentManagerAndToken(t *testing.T) {
 	t.Setenv("ARCANE_MANAGER_API_URL", "https://manager.example.com")
 	t.Setenv("ARCANE_AGENT_TOKEN", "")
 
-	require.EqualError(t, mustLoad(t).Validate(), "ARCANE_AGENT=true requires ARCANE_MANAGER_API_URL and ARCANE_AGENT_TOKEN")
+	require.EqualError(t, mustLoad(t).Validate(), "ARCANE_AGENT=true requires ARCANE_AGENT_TOKEN, and ARCANE_MANAGER_API_URL when the token does not carry the manager URL")
 
 	t.Setenv("ARCANE_AGENT_TOKEN", "agent-token")
 	require.NoError(t, mustLoad(t).Validate())
+
+	t.Setenv("ARCANE_MANAGER_API_URL", "")
+	require.Error(t, mustLoad(t).Validate(), "a token without a manager URL still needs ARCANE_MANAGER_API_URL")
+
+	t.Setenv("ARCANE_AGENT_TOKEN", types.NewEnrollmentToken("https://manager.example.com", "secret"))
+	cfg := mustLoad(t)
+	require.NoError(t, cfg.Validate())
+	require.Equal(t, "https://manager.example.com", cfg.ManagerApiUrl)
 }
 
 func TestConfig_ListenAddr(t *testing.T) {
@@ -331,6 +340,28 @@ func TestConfig_ListenAddr(t *testing.T) {
 			assert.Equal(t, testCase.expected, cfg.ListenAddr())
 		})
 	}
+}
+
+func TestLoad_ListenWithPort(t *testing.T) {
+	t.Setenv("ARCANE_PORT", "3552")
+
+	for _, testCase := range []struct {
+		listen   string
+		expected string
+	}{
+		{listen: ":80", expected: ":80"},
+		{listen: "0.0.0.0:80", expected: "0.0.0.0:80"},
+		{listen: "[::1]:80", expected: "[::1]:80"},
+		{listen: "::1", expected: "[::1]:3552"},
+		{listen: "127.0.0.1", expected: "127.0.0.1:3552"},
+	} {
+		t.Setenv("ARCANE_LISTEN", testCase.listen)
+		assert.Equal(t, testCase.expected, mustLoad(t).ListenAddr(), testCase.listen)
+	}
+
+	t.Setenv("ARCANE_LISTEN", "80")
+	_, err := Load()
+	require.ErrorContains(t, err, "ARCANE_LISTEN")
 }
 
 func TestConfig_GetManagerGRPCAddr(t *testing.T) {

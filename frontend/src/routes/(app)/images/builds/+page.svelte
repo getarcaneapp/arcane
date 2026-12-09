@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { ClockIcon, FolderOpenIcon, HammerIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
@@ -56,8 +58,14 @@
 		sort: { column: 'url', direction: 'asc' }
 	} satisfies SearchPaginationSortRequest;
 
-	let pickedEnvironmentId = $state('');
-	const buildEnvironmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'images:build'));
+	// Held once resolved: a global filter change would otherwise move the build to another environment and drop unsaved workspace edits.
+	let pickedEnvironmentId = $state(untrack(() => destinationEnvironmentId('', 'images:build')));
+	const buildEnvironments = $derived(
+		environmentStore.filterable.filter(
+			(env) => env.id === pickedEnvironmentId || environmentStore.shown.some((shown) => shown.id === env.id)
+		)
+	);
+	const buildEnvironmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'images:build', buildEnvironments));
 	const queryClient = useQueryClient();
 	const buildSettingsQuery = createQuery(() => mergedSettingsQuery(buildEnvironmentId));
 	const buildsRoot = $derived(buildsRootOf(buildSettingsQuery.data));
@@ -86,6 +94,7 @@
 			onWorkspace: (next) => queryClient.setQueryData(queryKeys.buildWorkspace.workspace(buildEnvironmentId), next)
 		})
 	);
+	useUnsavedChangesGuard(() => workspace.hasChanges);
 	const run = new BuildRun();
 
 	let contextMode = $state<'workspace' | 'remote'>('workspace');
@@ -355,6 +364,7 @@
 			<div class="grid items-start gap-4 lg:grid-cols-build-form">
 				<BuildConfigPanel
 					bind:environmentId={() => buildEnvironmentId, selectEnvironment}
+					environments={buildEnvironments}
 					bind:inputs
 					provider={resolvedProvider}
 					bind:showBuildOptions
