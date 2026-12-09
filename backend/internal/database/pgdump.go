@@ -17,18 +17,28 @@ import (
 
 type (
 	postgresDumpMeta struct {
-		Schema     string              `json:"schema"`
-		Extensions []string            `json:"extensions,omitempty"`
-		PreData    []string            `json:"preData,omitempty"`
-		Tables     []postgresDumpTable `json:"tables,omitempty"`
-		PostData   []string            `json:"postData,omitempty"`
-		Version    int                 `json:"version"`
+		Schema     string                      `json:"schema"`
+		Extensions []string                    `json:"extensions,omitempty"`
+		PreData    []string                    `json:"preData,omitempty"`
+		Tables     []postgresDumpTable         `json:"tables,omitempty"`
+		Sequences  []postgresDumpSequenceState `json:"sequences,omitempty"`
+		PostData   []string                    `json:"postData,omitempty"`
+		Version    int                         `json:"version"`
 	}
 
 	postgresDumpTable struct {
-		Name     string `json:"name"`
-		CopyFrom string `json:"copyFrom"`
-		File     string `json:"file"`
+		Name    string   `json:"name"`
+		File    string   `json:"file"`
+		Columns []string `json:"columns"`
+	}
+
+	postgresDumpSequenceState struct {
+		Name        string `json:"name"`
+		OwnerTable  string `json:"ownerTable,omitempty"`
+		OwnerColumn string `json:"ownerColumn,omitempty"`
+		LastValue   int64  `json:"lastValue"`
+		IsCalled    bool   `json:"isCalled"`
+		IsIdentity  bool   `json:"isIdentity,omitempty"`
 	}
 
 	postgresSequence struct {
@@ -48,12 +58,12 @@ type (
 	}
 
 	postgresTable struct {
-		name     string
-		create   string
-		copyTo   string
-		copyFrom string
-		file     string
-		oid      uint32
+		name    string
+		create  string
+		copyTo  string
+		file    string
+		columns []string
+		oid     uint32
 	}
 )
 
@@ -82,8 +92,20 @@ func DumpPostgres(ctx context.Context, databaseURL, destinationPath string) (err
 		return fmt.Errorf("begin PostgreSQL backup transaction: %w", err)
 	}
 	defer func() {
+		// Read-only snapshot transaction; rollback on exit is best-effort cleanup.
 		_ = tx.Rollback(context.WithoutCancel(ctx))
 	}()
+
+	for _, setting := range []string{
+		"SET LOCAL DateStyle = 'ISO, MDY'",
+		"SET LOCAL IntervalStyle = 'postgres'",
+		"SET LOCAL TimeZone = 'UTC'",
+		"SET LOCAL standard_conforming_strings = on",
+	} {
+		if _, err = tx.Exec(ctx, setting); err != nil {
+			return fmt.Errorf("configure PostgreSQL backup session: %w", err)
+		}
+	}
 
 	var schema string
 	if err = tx.QueryRow(ctx, "SELECT COALESCE(current_schema(), '')").Scan(&schema); err != nil {
@@ -151,28 +173,37 @@ func DumpPostgres(ctx context.Context, databaseURL, destinationPath string) (err
 		}
 		preData = append(preData, fmt.Sprintf(
 			"ALTER SEQUENCE %s OWNED BY %s.%s",
-			quoteQualified(schema, seq.name),
-			quoteQualified(schema, seq.ownerTable),
-			quoteIdent(seq.ownerColumn),
+			pgx.Identifier{schema, seq.name}.Sanitize(),
+			pgx.Identifier{schema, seq.ownerTable}.Sanitize(),
+			pgx.Identifier{seq.ownerColumn}.Sanitize(),
 		))
 	}
 
 	dumpTables := make([]postgresDumpTable, 0, len(tables))
 	for _, tbl := range tables {
-		if tbl.copyFrom == "" {
+		if len(tbl.columns) == 0 {
 			continue
 		}
 		dumpTables = append(dumpTables, postgresDumpTable{ //exhaustruct:enforce
-			Name:     tbl.name,
-			CopyFrom: tbl.copyFrom,
-			File:     tbl.file,
+			Name:    tbl.name,
+			Columns: tbl.columns,
+			File:    tbl.file,
 		})
 	}
 
-	postData := make([]string, 0, len(sequences)+len(nonFKConstraints)+len(indexes)+len(fkConstraints)+len(views)+len(functions)+len(triggers))
+	sequenceStates := make([]postgresDumpSequenceState, 0, len(sequences))
 	for _, seq := range sequences {
-		postData = append(postData, setSequenceValueSQL(schema, seq))
+		sequenceStates = append(sequenceStates, postgresDumpSequenceState{ //exhaustruct:enforce
+			Name:        seq.name,
+			OwnerTable:  seq.ownerTable,
+			OwnerColumn: seq.ownerColumn,
+			LastValue:   seq.lastValue,
+			IsCalled:    seq.isCalled,
+			IsIdentity:  seq.depType == "i",
+		})
 	}
+
+	postData := make([]string, 0, len(nonFKConstraints)+len(indexes)+len(fkConstraints)+len(views)+len(functions)+len(triggers))
 	postData = append(postData, nonFKConstraints...)
 	postData = append(postData, indexes...)
 	postData = append(postData, fkConstraints...)
@@ -186,6 +217,7 @@ func DumpPostgres(ctx context.Context, databaseURL, destinationPath string) (err
 		Extensions: extensions,
 		PreData:    preData,
 		Tables:     dumpTables,
+		Sequences:  sequenceStates,
 		PostData:   postData,
 	}
 	metaBytes, err := json.Marshal(meta)
@@ -276,6 +308,7 @@ func RestorePostgres(ctx context.Context, databaseURL, dumpPath string) (err err
 		return fmt.Errorf("begin PostgreSQL restore transaction: %w", err)
 	}
 	defer func() {
+		// No-op after Commit; rollback on failure is best-effort cleanup.
 		_ = tx.Rollback(context.WithoutCancel(ctx))
 	}()
 
@@ -291,11 +324,16 @@ func RestorePostgres(ctx context.Context, databaseURL, dumpPath string) (err err
 		return fmt.Errorf("resolve target PostgreSQL schema %q: %w", currentSchema, err)
 	}
 
-	if _, err = tx.Exec(ctx, "SET LOCAL check_function_bodies = false"); err != nil {
-		return fmt.Errorf("configure PostgreSQL restore session: %w", err)
-	}
-	if _, err = tx.Exec(ctx, "SET LOCAL standard_conforming_strings = on"); err != nil {
-		return fmt.Errorf("configure PostgreSQL string handling: %w", err)
+	for _, setting := range []string{
+		"SET LOCAL check_function_bodies = false",
+		"SET LOCAL DateStyle = 'ISO, MDY'",
+		"SET LOCAL IntervalStyle = 'postgres'",
+		"SET LOCAL TimeZone = 'UTC'",
+		"SET LOCAL standard_conforming_strings = on",
+	} {
+		if _, err = tx.Exec(ctx, setting); err != nil {
+			return fmt.Errorf("configure PostgreSQL restore session: %w", err)
+		}
 	}
 	if extErr := ensurePostgresExtensions(ctx, tx, meta.Extensions); extErr != nil {
 		return extErr
@@ -304,19 +342,74 @@ func RestorePostgres(ctx context.Context, databaseURL, dumpPath string) (err err
 		return dropErr
 	}
 
-	for _, stmt := range meta.PreData {
-		if _, err = tx.Exec(ctx, stmt); err != nil {
-			return fmt.Errorf("execute PostgreSQL pre-data DDL: %w", err)
-		}
+	if preErr := restorePostgresDDL(ctx, tx, meta.PreData, []string{
+		"CREATE TYPE ",
+		"CREATE SEQUENCE ",
+		"CREATE TABLE ",
+		"ALTER SEQUENCE ",
+	}, "pre-data"); preErr != nil {
+		return preErr
 	}
 
-	expectedTables := make(map[string]postgresDumpTable, len(meta.Tables))
-	for _, tbl := range meta.Tables {
+	if copyErr := restorePostgresTableStreams(ctx, tx, tr, meta.Schema, meta.Tables); copyErr != nil {
+		return copyErr
+	}
+
+	if seqErr := restorePostgresSequences(ctx, tx, meta.Schema, meta.Sequences); seqErr != nil {
+		return seqErr
+	}
+
+	if postErr := restorePostgresDDL(ctx, tx, meta.PostData, []string{
+		"ALTER TABLE ONLY ",
+		"CREATE INDEX ",
+		"CREATE UNIQUE INDEX ",
+		"CREATE VIEW ",
+		"CREATE FUNCTION ",
+		"CREATE OR REPLACE FUNCTION ",
+		"CREATE PROCEDURE ",
+		"CREATE OR REPLACE PROCEDURE ",
+		"CREATE TRIGGER ",
+	}, "post-data"); postErr != nil {
+		return postErr
+	}
+
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit PostgreSQL restore transaction: %w", err)
+	}
+	return nil
+}
+
+func restorePostgresDDL(ctx context.Context, tx pgx.Tx, statements, allowedPrefixes []string, stage string) error {
+	for _, stmt := range statements {
+		trimmed := strings.TrimSpace(stmt)
+		allowed := false
+		for _, prefix := range allowedPrefixes {
+			if strings.HasPrefix(trimmed, prefix) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return fmt.Errorf("unexpected SQL statement in PostgreSQL %s DDL", stage)
+		}
+		if _, err := tx.Conn().PgConn().ExecParams(ctx, stmt, nil, nil, nil, nil).Close(); err != nil {
+			return fmt.Errorf("execute PostgreSQL %s DDL: %w", stage, err)
+		}
+	}
+	return nil
+}
+
+func restorePostgresTableStreams(ctx context.Context, tx pgx.Tx, tr *tar.Reader, schema string, tables []postgresDumpTable) error {
+	expectedTables := make(map[string]postgresDumpTable, len(tables))
+	for _, tbl := range tables {
+		if tbl.Name == "" || len(tbl.Columns) == 0 {
+			return fmt.Errorf("invalid table entry %q in PostgreSQL dump archive", tbl.Name)
+		}
 		expectedTables[tbl.File] = tbl
 	}
-	restoredTables := make(map[string]struct{}, len(meta.Tables))
+	restoredTables := make(map[string]struct{}, len(tables))
 	for {
-		hdr, err = tr.Next()
+		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -327,7 +420,12 @@ func RestorePostgres(ctx context.Context, databaseURL, dumpPath string) (err err
 		if !ok {
 			return fmt.Errorf("unexpected table stream %q in PostgreSQL dump archive", hdr.Name)
 		}
-		if _, err = tx.Conn().PgConn().CopyFrom(ctx, tr, tbl.CopyFrom); err != nil {
+		quotedCols := make([]string, 0, len(tbl.Columns))
+		for _, col := range tbl.Columns {
+			quotedCols = append(quotedCols, pgx.Identifier{col}.Sanitize())
+		}
+		copyFrom := fmt.Sprintf("COPY %s (%s) FROM STDIN", pgx.Identifier{schema, tbl.Name}.Sanitize(), strings.Join(quotedCols, ", "))
+		if _, err = tx.Conn().PgConn().CopyFrom(ctx, tr, copyFrom); err != nil {
 			return fmt.Errorf("restore PostgreSQL table %q: %w", tbl.Name, err)
 		}
 		restoredTables[hdr.Name] = struct{}{}
@@ -335,15 +433,22 @@ func RestorePostgres(ctx context.Context, databaseURL, dumpPath string) (err err
 	if len(restoredTables) != len(expectedTables) {
 		return fmt.Errorf("incomplete PostgreSQL dump archive: restored %d of %d tables", len(restoredTables), len(expectedTables))
 	}
+	return nil
+}
 
-	for _, stmt := range meta.PostData {
-		if _, err = tx.Exec(ctx, stmt); err != nil {
-			return fmt.Errorf("execute PostgreSQL post-data DDL: %w", err)
+func restorePostgresSequences(ctx context.Context, tx pgx.Tx, schema string, sequences []postgresDumpSequenceState) error {
+	for _, seq := range sequences {
+		if seq.IsIdentity && seq.OwnerTable != "" && seq.OwnerColumn != "" {
+			qualifiedTable := pgx.Identifier{schema, seq.OwnerTable}.Sanitize()
+			if _, err := tx.Exec(ctx, "SELECT pg_catalog.setval(pg_get_serial_sequence($1, $2)::regclass, $3, $4)", qualifiedTable, seq.OwnerColumn, seq.LastValue, seq.IsCalled); err != nil {
+				return fmt.Errorf("restore PostgreSQL identity sequence for %q.%q: %w", seq.OwnerTable, seq.OwnerColumn, err)
+			}
+			continue
 		}
-	}
-
-	if err = tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit PostgreSQL restore transaction: %w", err)
+		qualifiedSeq := pgx.Identifier{schema, seq.Name}.Sanitize()
+		if _, err := tx.Exec(ctx, "SELECT pg_catalog.setval($1::regclass, $2, $3)", qualifiedSeq, seq.LastValue, seq.IsCalled); err != nil {
+			return fmt.Errorf("restore PostgreSQL sequence %q: %w", seq.Name, err)
+		}
 	}
 	return nil
 }
@@ -355,6 +460,7 @@ func writeTableCopyToTar(ctx context.Context, tx pgx.Tx, tw *tar.Writer, scratch
 	}
 	tmpPath := tmp.Name()
 	defer func() {
+		// Best-effort cleanup of the temporary per-table copy scratch file after its bytes are copied into the tar archive.
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 	}()
@@ -432,9 +538,9 @@ func queryPostgresEnumDDL(ctx context.Context, tx pgx.Tx, schema string, schemaO
 		}
 		quoted := make([]string, 0, len(labels))
 		for _, label := range labels {
-			quoted = append(quoted, quoteLiteral(label))
+			quoted = append(quoted, "'"+strings.ReplaceAll(label, "'", "''")+"'")
 		}
-		statements = append(statements, fmt.Sprintf("CREATE TYPE %s AS ENUM (%s)", quoteQualified(schema, name), strings.Join(quoted, ", ")))
+		statements = append(statements, fmt.Sprintf("CREATE TYPE %s AS ENUM (%s)", pgx.Identifier{schema, name}.Sanitize(), strings.Join(quoted, ", ")))
 	}
 	return statements, rows.Err()
 }
@@ -490,7 +596,7 @@ func queryPostgresSequences(ctx context.Context, tx pgx.Tx, schema string, schem
 		return nil, rowsErr
 	}
 	for index, seq := range sequences {
-		query := "SELECT last_value, is_called FROM " + quoteQualified(schema, seq.name)
+		query := "SELECT last_value, is_called FROM " + pgx.Identifier{schema, seq.name}.Sanitize()
 		if err = tx.QueryRow(ctx, query).Scan(&sequences[index].lastValue, &sequences[index].isCalled); err != nil {
 			return nil, fmt.Errorf("read PostgreSQL sequence %q state: %w", seq.name, err)
 		}
@@ -554,7 +660,7 @@ func queryPostgresTables(ctx context.Context, tx pgx.Tx, schema string, schemaOI
 		if colErr != nil {
 			return nil, fmt.Errorf("query PostgreSQL columns for %q: %w", tbl.name, colErr)
 		}
-		var colDefs, copyCols []string
+		var colDefs, rawCols, copyCols []string
 		for colRows.Next() {
 			var colName, dataType, identity, generated, defaultExpr, collName, collSchema string
 			var notNull bool
@@ -563,12 +669,12 @@ func queryPostgresTables(ctx context.Context, tx pgx.Tx, schema string, schemaOI
 				return nil, fmt.Errorf("scan PostgreSQL column for %q: %w", tbl.name, err)
 			}
 			var def strings.Builder
-			def.WriteString(quoteIdent(colName))
+			def.WriteString(pgx.Identifier{colName}.Sanitize())
 			def.WriteByte(' ')
 			def.WriteString(dataType)
 			if collName != "" {
 				def.WriteString(" COLLATE ")
-				def.WriteString(quoteQualified(collSchema, collName))
+				def.WriteString(pgx.Identifier{collSchema, collName}.Sanitize())
 			}
 			if notNull {
 				def.WriteString(" NOT NULL")
@@ -588,28 +694,27 @@ func queryPostgresTables(ctx context.Context, tx pgx.Tx, schema string, schemaOI
 			}
 			colDefs = append(colDefs, def.String())
 			if generated == "" {
-				copyCols = append(copyCols, quoteIdent(colName))
+				rawCols = append(rawCols, colName)
+				copyCols = append(copyCols, pgx.Identifier{colName}.Sanitize())
 			}
 		}
 		colRows.Close()
 		if colRowsErr := colRows.Err(); colRowsErr != nil {
 			return nil, colRowsErr
 		}
-		qualified := quoteQualified(schema, tbl.name)
-		var copyTo, copyFrom, file string
+		qualified := pgx.Identifier{schema, tbl.name}.Sanitize()
+		var copyTo, file string
 		if len(copyCols) > 0 {
-			cols := strings.Join(copyCols, ", ")
-			copyTo = fmt.Sprintf("COPY %s (%s) TO STDOUT", qualified, cols)
-			copyFrom = fmt.Sprintf("COPY %s (%s) FROM STDIN", qualified, cols)
+			copyTo = fmt.Sprintf("COPY %s (%s) TO STDOUT", qualified, strings.Join(copyCols, ", "))
 			file = fmt.Sprintf("data/%04d_%s.copy", index, tbl.name)
 		}
 		tables[index] = postgresTable{ //exhaustruct:enforce
-			oid:      tbl.oid,
-			name:     tbl.name,
-			create:   fmt.Sprintf("CREATE TABLE %s (%s)", qualified, strings.Join(colDefs, ", ")),
-			copyTo:   copyTo,
-			copyFrom: copyFrom,
-			file:     file,
+			oid:     tbl.oid,
+			name:    tbl.name,
+			create:  fmt.Sprintf("CREATE TABLE %s (%s)", qualified, strings.Join(colDefs, ", ")),
+			copyTo:  copyTo,
+			file:    file,
+			columns: rawCols,
 		}
 	}
 	return tables, nil
@@ -645,7 +750,7 @@ func queryPostgresConstraints(ctx context.Context, tx pgx.Tx, schema string, sch
 		if err = rows.Scan(&tableName, &conName, &conType, &def); err != nil {
 			return nil, nil, fmt.Errorf("scan PostgreSQL constraint: %w", err)
 		}
-		stmt := fmt.Sprintf("ALTER TABLE ONLY %s ADD CONSTRAINT %s %s", quoteQualified(schema, tableName), quoteIdent(conName), def)
+		stmt := fmt.Sprintf("ALTER TABLE ONLY %s ADD CONSTRAINT %s %s", pgx.Identifier{schema, tableName}.Sanitize(), pgx.Identifier{conName}.Sanitize(), def)
 		if conType == "f" {
 			fk = append(fk, stmt)
 		} else {
@@ -709,7 +814,7 @@ func queryPostgresViews(ctx context.Context, tx pgx.Tx, schema string, schemaOID
 		if err = rows.Scan(&name, &def); err != nil {
 			return nil, fmt.Errorf("scan PostgreSQL view: %w", err)
 		}
-		views = append(views, fmt.Sprintf("CREATE VIEW %s AS %s", quoteQualified(schema, name), def))
+		views = append(views, fmt.Sprintf("CREATE VIEW %s AS %s", pgx.Identifier{schema, name}.Sanitize(), def))
 	}
 	return views, rows.Err()
 }
@@ -786,7 +891,7 @@ func ensurePostgresExtensions(ctx context.Context, tx pgx.Tx, required []string)
 		if _, ok := installed[name]; ok {
 			continue
 		}
-		if _, err = tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+quoteIdent(name)); err != nil {
+		if _, err = tx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+pgx.Identifier{name}.Sanitize()); err != nil {
 			return fmt.Errorf("create PostgreSQL extension %q: %w", name, err)
 		}
 	}
@@ -816,7 +921,7 @@ func dropPostgresSchemaObjects(ctx context.Context, tx pgx.Tx, schema string, sc
 			classRows.Close()
 			return fmt.Errorf("scan PostgreSQL object to drop: %w", err)
 		}
-		qualified := quoteQualified(schema, name)
+		qualified := pgx.Identifier{schema, name}.Sanitize()
 		switch kind {
 		case "v":
 			statements = append(statements, "DROP VIEW IF EXISTS "+qualified+" CASCADE")
@@ -854,9 +959,9 @@ func dropPostgresSchemaObjects(ctx context.Context, tx pgx.Tx, schema string, sc
 			return fmt.Errorf("scan PostgreSQL function to drop: %w", err)
 		}
 		if kind == "p" {
-			statements = append(statements, fmt.Sprintf("DROP PROCEDURE IF EXISTS %s(%s) CASCADE", quoteQualified(schema, name), args))
+			statements = append(statements, fmt.Sprintf("DROP PROCEDURE IF EXISTS %s(%s) CASCADE", pgx.Identifier{schema, name}.Sanitize(), args))
 		} else {
-			statements = append(statements, fmt.Sprintf("DROP FUNCTION IF EXISTS %s(%s) CASCADE", quoteQualified(schema, name), args))
+			statements = append(statements, fmt.Sprintf("DROP FUNCTION IF EXISTS %s(%s) CASCADE", pgx.Identifier{schema, name}.Sanitize(), args))
 		}
 	}
 	funcRows.Close()
@@ -884,7 +989,7 @@ func dropPostgresSchemaObjects(ctx context.Context, tx pgx.Tx, schema string, sc
 			typeRows.Close()
 			return fmt.Errorf("scan PostgreSQL type to drop: %w", err)
 		}
-		statements = append(statements, "DROP TYPE IF EXISTS "+quoteQualified(schema, name)+" CASCADE")
+		statements = append(statements, "DROP TYPE IF EXISTS "+pgx.Identifier{schema, name}.Sanitize()+" CASCADE")
 	}
 	typeRows.Close()
 	if typeRowsErr := typeRows.Err(); typeRowsErr != nil {
@@ -906,7 +1011,7 @@ func createSequenceSQL(schema string, seq postgresSequence) string {
 	}
 	return fmt.Sprintf(
 		"CREATE SEQUENCE %s AS %s START WITH %d INCREMENT BY %d MINVALUE %d MAXVALUE %d CACHE %d %s",
-		quoteQualified(schema, seq.name),
+		pgx.Identifier{schema, seq.name}.Sanitize(),
 		seq.dataType,
 		seq.startValue,
 		seq.increment,
@@ -915,34 +1020,4 @@ func createSequenceSQL(schema string, seq postgresSequence) string {
 		seq.cacheSize,
 		cycleClause,
 	)
-}
-
-func setSequenceValueSQL(schema string, seq postgresSequence) string {
-	if seq.depType == "i" && seq.ownerTable != "" && seq.ownerColumn != "" {
-		return fmt.Sprintf(
-			"SELECT pg_catalog.setval(pg_get_serial_sequence(%s, %s), %d, %t)",
-			quoteLiteral(quoteQualified(schema, seq.ownerTable)),
-			quoteLiteral(seq.ownerColumn),
-			seq.lastValue,
-			seq.isCalled,
-		)
-	}
-	return fmt.Sprintf(
-		"SELECT pg_catalog.setval(%s, %d, %t)",
-		quoteLiteral(quoteQualified(schema, seq.name)),
-		seq.lastValue,
-		seq.isCalled,
-	)
-}
-
-func quoteIdent(name string) string {
-	return pgx.Identifier{name}.Sanitize()
-}
-
-func quoteQualified(schema, name string) string {
-	return pgx.Identifier{schema, name}.Sanitize()
-}
-
-func quoteLiteral(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }

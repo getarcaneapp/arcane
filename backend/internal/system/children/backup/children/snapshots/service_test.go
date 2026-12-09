@@ -243,12 +243,12 @@ func TestSnapshotLayoutFromManifest(t *testing.T) {
 	}{
 		{
 			name: "version 1 projects inside data", manifest: types.RecoveryManifest{FormatVersion: 1, Environment: legacy}, root: "/",
-			expected: snapshotLayout{dataPath: "/", projectsPath: "/projects", databaseName: "arcane.db"},
+			expected: snapshotLayout{dataPath: "/", projectsPath: "/projects", databaseName: "arcane.db", databaseURL: "file:/app/data/arcane.db"},
 		},
 		{
 			name:     "version 1 projects outside data are omitted",
 			manifest: types.RecoveryManifest{FormatVersion: 1, Environment: map[string]string{"DATABASE_URL": "file:/app/data/arcane.db", "ARCANE_PROJECTS_DIRECTORY": "/srv/projects"}},
-			root:     "/app/data", expected: snapshotLayout{dataPath: "/app/data", databaseName: "arcane.db"},
+			root:     "/app/data", expected: snapshotLayout{dataPath: "/app/data", databaseName: "arcane.db", databaseURL: "file:/app/data/arcane.db"},
 		},
 		{
 			name: "version 2 external projects", manifest: types.RecoveryManifest{FormatVersion: 2, DataPath: "/data", ProjectsPath: "/projects", DatabasePath: "arcane.db"}, root: "/data",

@@ -110,6 +110,7 @@ type (
 
 	RestorePlan struct {
 		SnapshotID       string
+		DatabaseURL      string
 		Stages           []types.RecoveryRestoreStage
 		ProjectsIncluded bool
 	}
@@ -137,6 +138,7 @@ type (
 		dataPath      string // "/" or "/app/data" for version 1, "/data" for version 2
 		projectsPath  string // absolute snapshot path; empty when the backup omitted projects
 		databaseName  string
+		databaseURL   string
 		excludedRoots []string // data-relative project roots the backup left out
 	}
 
@@ -618,7 +620,7 @@ func (s *Service) PlanRestore(
 			return RestorePlan{}, fmt.Errorf("plan system restore: %w", err)
 		}
 	}
-	return RestorePlan{SnapshotID: snapshot.snapshotID, ProjectsIncluded: (snapshot.layout.projectsPath != ""), Stages: stages}, nil
+	return RestorePlan{SnapshotID: snapshot.snapshotID, DatabaseURL: snapshot.layout.databaseURL, ProjectsIncluded: (snapshot.layout.projectsPath != ""), Stages: stages}, nil
 }
 
 func (s *Service) PlanRollback(
@@ -992,6 +994,7 @@ func (session systemBackupSnapshotSession) readSnapshotLayout(ctx context.Contex
 
 func snapshotLayoutFromManifest(manifest types.RecoveryManifest, manifestRoot string) (snapshotLayout, error) {
 	manifest.Environment = schema.ManifestEnvironment(manifest)
+	databaseURL := strings.TrimSpace(manifest.Environment["ARCANE_DATABASE_URL"])
 	switch manifest.FormatVersion {
 	case 1:
 		// Version 1 derives the layout from the manifest environment; projects
@@ -1002,7 +1005,7 @@ func snapshotLayoutFromManifest(manifest types.RecoveryManifest, manifestRoot st
 		}
 		relative, err := projectsRelativePathFromManifest(manifest)
 		if errors.Is(err, errProjectsOutsideData) {
-			return snapshotLayout{dataPath: manifestRoot, databaseName: path.Base(databasePath)}, nil
+			return snapshotLayout{dataPath: manifestRoot, databaseName: path.Base(databasePath), databaseURL: databaseURL}, nil
 		}
 		if err != nil {
 			return snapshotLayout{}, fmt.Errorf("resolve projects directory: %w", err)
@@ -1011,6 +1014,7 @@ func snapshotLayoutFromManifest(manifest types.RecoveryManifest, manifestRoot st
 			dataPath:     manifestRoot,
 			projectsPath: path.Join(manifestRoot, relative),
 			databaseName: path.Base(databasePath),
+			databaseURL:  databaseURL,
 		}, nil
 	case 2, types.RecoveryManifestProjectsFormatVersion, types.RecoveryManifestFormatVersion:
 		dataPath, err := kit.NormalizeRelativePath(strings.TrimPrefix(manifest.DataPath, "/"))
@@ -1031,13 +1035,13 @@ func snapshotLayoutFromManifest(manifest types.RecoveryManifest, manifestRoot st
 					return snapshotLayout{}, fmt.Errorf("invalid excluded projects folder %q", root)
 				}
 			}
-			return snapshotLayout{dataPath: dataPath, databaseName: databaseName, excludedRoots: manifest.ExcludedProjectRoots}, nil
+			return snapshotLayout{dataPath: dataPath, databaseName: databaseName, databaseURL: databaseURL, excludedRoots: manifest.ExcludedProjectRoots}, nil
 		}
 		projectsPath, err := kit.NormalizeRelativePath(strings.TrimPrefix(manifest.ProjectsPath, "/"))
 		if err != nil {
 			return snapshotLayout{}, fmt.Errorf("invalid projects path: %w", err)
 		}
-		return snapshotLayout{dataPath: dataPath, projectsPath: "/" + projectsPath, databaseName: databaseName}, nil
+		return snapshotLayout{dataPath: dataPath, projectsPath: "/" + projectsPath, databaseName: databaseName, databaseURL: databaseURL}, nil
 	default:
 		return snapshotLayout{}, fmt.Errorf("uses unsupported format %d", manifest.FormatVersion)
 	}
