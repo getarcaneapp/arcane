@@ -44,7 +44,8 @@
 		ZapIcon,
 		AlertIcon,
 		InfoIcon,
-		HealthIcon
+		HealthIcon,
+		LayersIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -1290,6 +1291,7 @@
 	rowActions={RowActions}
 	mobileCard={ContainerMobileCardSnippet}
 	customViewOptions={CustomViewOptions}
+	viewActions={GroupByMenu}
 	groupedRows={tableGroupedRows}
 	groupBy={groupByProject && !backendGroupedRows ? getGroupName : undefined}
 	groupIcon={groupByEnvironment || groupByProject ? getGroupIcon : undefined}
@@ -1302,12 +1304,6 @@
 </ArcaneTable>
 
 {#snippet CustomViewOptions()}
-	<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
-		{m.containers_group_by_project()}
-	</DropdownMenu.CheckboxItem>
-	<DropdownMenu.CheckboxItem checked={groupByEnvironment} onCheckedChange={(v) => setGroupByEnvironment(!!v)}>
-		{m.group_by_environment()}
-	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
 		checked={showSwarmTaskHostnames}
 		aria-label={m.show_swarm_task_hostnames()}
@@ -1343,6 +1339,31 @@
 	>
 		{m.containers_hide_unexposed_ports()}
 	</DropdownMenu.CheckboxItem>
+{/snippet}
+
+{#snippet GroupByMenu()}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<ArcaneButton
+					{...props}
+					action="base"
+					tone="ghost"
+					icon={LayersIcon}
+					customLabel={m.group_by()}
+					class="border border-input hover:bg-card/60 hover:text-inherit"
+				/>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="end">
+			<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
+				{m.project()}
+			</DropdownMenu.CheckboxItem>
+			<DropdownMenu.CheckboxItem checked={groupByEnvironment} onCheckedChange={(v) => setGroupByEnvironment(!!v)}>
+				{m.environment()}
+			</DropdownMenu.CheckboxItem>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
 {/snippet}
 
 {#if killTarget}

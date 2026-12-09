@@ -38,6 +38,7 @@
 		onToggleMobileField,
 		customViewOptions,
 		customToolbarActions,
+		viewActions,
 		statusIndicator,
 		class: className,
 		imageNameFilterOptions = [],
@@ -60,6 +61,7 @@
 		onToggleMobileField?: (fieldId: string) => void;
 		customViewOptions?: Snippet;
 		customToolbarActions?: Snippet;
+		viewActions?: Snippet;
 		statusIndicator?: Snippet;
 		class?: string;
 		imageNameFilterOptions?: string[];
@@ -282,6 +284,12 @@
 				{@render viewModeButton('list', LayoutListIcon, m.table_view_list())}
 				{@render viewModeButton('grid', LayoutGridIcon, m.table_view_grid())}
 			</ButtonGroup.Root>
+		{/if}
+
+		{#if viewActions}
+			<div class="order-3 shrink-0 md:order-none">
+				{@render viewActions()}
+			</div>
 		{/if}
 
 		<div class="order-3 hidden shrink-0 md:order-none md:block">
