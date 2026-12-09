@@ -1,4 +1,5 @@
 import type { CreateQueryOptions, QueryKey } from '@tanstack/svelte-query';
+import { watch } from 'runed';
 
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 
@@ -10,6 +11,14 @@ export class ResourceListPageState<TReq> {
 
 	constructor(requestOptions: TReq) {
 		this.requestOptions = requestOptions;
+		// A pick must not carry over to environments the list no longer shows.
+		watch(
+			() => this.scope,
+			() => {
+				this.selectedIds = [];
+			},
+			{ lazy: true }
+		);
 	}
 }
 

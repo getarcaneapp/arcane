@@ -8,7 +8,7 @@ import { userHasPermission } from '#lib/utils/auth.js';
 export function useEasyJoinCandidates() {
 	const user = userStore;
 	const managerEnvironments = $derived(
-		environmentStore.shown.filter((env) => userHasPermission(user.current, 'swarm:join', env.id))
+		environmentStore.filterable.filter((env) => userHasPermission(user.current, 'swarm:join', env.id))
 	);
 	const managerEnvironmentIds = $derived(managerEnvironments.map((env) => env.id));
 	const candidatesQuery = createQuery(() => ({
