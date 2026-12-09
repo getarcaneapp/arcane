@@ -124,12 +124,14 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 	records = slices.DeleteFunc(records, func(record updater.ImageUpdateRecord) bool {
 		return !record.HasUpdate || excluded[refs.NormalizeImageUpdateRef(record.ImageRef())] || excluded[record.ContainerID]
 	})
+	// The newest check freezes the digest for every target sharing its reference, since one pull serves them all.
+	slices.SortStableFunc(records, func(a, b updater.ImageUpdateRecord) int { return b.CheckTime.Compare(a.CheckTime) })
 	failures := map[string]error{}
 	digests := map[string]string{}
 	selected := make([]updater.ImageUpdateRecord, 0, len(records))
 	var targets []types.FrozenUpdateTarget
 	if len(records) > 0 {
-		listed, listErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+		listed, listErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 			return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: false})
 		})
 		if listErr != nil {
@@ -137,7 +139,7 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 		}
 		candidateRefs := make(map[string]string, len(listed.Items))
 		for _, candidate := range listed.Items {
-			configured, _ := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+			configured, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 				return imageref.ConfiguredImage(ctx, dockerClient, candidate), nil
 			})
 			candidateRefs[candidate.ID] = refs.NormalizeImageUpdateRef(configured)
@@ -212,12 +214,13 @@ func (s *Service) freezeRecordTarget(
 	if err != nil {
 		return nil, record, err
 	}
+	digestKey := refs.NormalizeImageUpdateRef(record.NewImageRef())
 	digest, err := func() (string, error) {
+		if resolved, ok := digests[digestKey]; ok {
+			return resolved, nil
+		}
 		if pinned := kit.Ternary(record.IsTagUpdate(), "", kit.FromPtr(record.LatestDigest)); pinned != "" {
 			return pinned, nil
-		}
-		if resolved, ok := digests[record.NewImageRef()]; ok {
-			return resolved, nil
 		}
 		return s.images.RemoteDigest(ctx, record.NewImageRef(), nil)
 	}()
@@ -227,7 +230,7 @@ func (s *Service) freezeRecordTarget(
 	if digest == "" {
 		return nil, record, errors.New("registry returned no desired digest")
 	}
-	digests[record.NewImageRef()] = digest
+	digests[digestKey] = digest
 	return &types.FrozenUpdateTarget{ //exhaustruct:enforce
 			ContainerID:          frozen.ContainerID,
 			ContainerName:        frozen.ContainerName,
@@ -258,7 +261,7 @@ func (s *Service) freezeRecordTarget(
 }
 
 func (s *Service) FreezeContainer(ctx context.Context, id string) (*types.FrozenUpdateTarget, error) {
-	result, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, id, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil {
@@ -285,7 +288,7 @@ func (s *Service) ResumeTarget(ctx context.Context, target types.FrozenUpdateTar
 	if !target.BaselineRunning || current.BaselineRunning {
 		return target, false, nil
 	}
-	if _, startErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, startErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return dockerClient.ContainerStart(ctx, target.ContainerID, mobyClient.ContainerStartOptions{})
 	}); startErr != nil {
 		return target, false, startErr
@@ -370,7 +373,7 @@ func (s *Service) PreparePull(ctx context.Context, imageRef string) (string, err
 }
 
 func (s *Service) ConfirmTarget(ctx context.Context, target types.FrozenUpdateTarget) (bool, bool, error) {
-	listed, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	listed, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 	})
 	if err != nil {
@@ -381,7 +384,7 @@ func (s *Service) ConfirmTarget(ctx context.Context, target types.FrozenUpdateTa
 		if imageErr != nil {
 			return ""
 		}
-		inspected, imageInspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		inspected, imageInspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return dockerClient.ImageInspect(ctx, immutable)
 		})
 		if imageInspectErr != nil {
@@ -393,7 +396,7 @@ func (s *Service) ConfirmTarget(ctx context.Context, target types.FrozenUpdateTa
 		if !slices.ContainsFunc(candidate.Names, func(name string) bool { return strings.TrimPrefix(name, "/") == target.ContainerName }) {
 			continue
 		}
-		result, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		result, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, dockerClient, candidate.ID, mobyClient.ContainerInspectOptions{})
 		})
 		if inspectErr != nil {
@@ -412,7 +415,7 @@ func (s *Service) ConfirmTarget(ctx context.Context, target types.FrozenUpdateTa
 			case !target.BaselineRunning || kit.FromPtr(result.Container.State).Running:
 				return true, false, nil
 			case result.Container.ID != target.ContainerID && kit.FromPtr(result.Container.State).Status == mobyContainer.StateCreated:
-				if _, startErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+				if _, startErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 					return dockerClient.ContainerStart(ctx, result.Container.ID, mobyClient.ContainerStartOptions{})
 				}); startErr != nil {
 					return false, false, startErr

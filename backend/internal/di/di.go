@@ -79,20 +79,24 @@ var (
 			job.NewJobService,
 			fx.Annotate(role.NewRoleService, fx.OnStop((*role.RoleService).Stop)),
 			fx.Annotate(apikey.NewApiKeyService, fx.OnStop((*apikey.ApiKeyService).Stop)),
-			func(db *database.DB, roles *role.RoleService, settingsService *settings.SettingsService) *user.UserService {
-				return user.NewUserService(user.UserServiceParams{
-					DB:                   db,
-					RoleService:          roles,
-					SettingsService:      settingsService,
-					RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-				})
-			},
+			fx.Annotate(
+				func(db *database.DB, roles *role.RoleService, settingsService *settings.SettingsService) *user.UserService {
+					return user.NewUserService(user.UserServiceParams{
+						DB:                   db,
+						RoleService:          roles,
+						SettingsService:      settingsService,
+						RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+					})
+				},
+				fx.OnStop((*user.UserService).Stop),
+			),
 			kv.NewKVService,
 			session.NewSessionService,
 			environment.NewLister,
 			fx.Annotate(environment.NewRemoteTransport, fx.As(fx.Self()), fx.As(new(environment.RemoteProxy))),
-			func(roles *role.RoleService, tokens *auth.TokenCache) environment.UserInvalidator {
+			func(users *user.UserService, roles *role.RoleService, tokens *auth.TokenCache) environment.UserInvalidator {
 				return func(userID string) {
+					users.InvalidateUser(userID)
 					roles.InvalidateUser(userID)
 					tokens.InvalidateUser(userID)
 				}
@@ -104,7 +108,7 @@ var (
 			),
 			apns.NewApnsService,
 			notification.NewNotificationService,
-			fx.Annotate(provideWithWorkflows(vulnerability.NewVulnerabilityService), fx.As(fx.Self()), fx.As(new(updater.VulnerabilityScanner))),
+			fx.Annotate(provideWithWorkflows(vulnerability.NewVulnerabilityService), fx.As(fx.Self()), fx.As(new(vulnerability.ImageScanner))),
 			provideImageUpdateService,
 			provideWithWorkflows(image.NewImageService),
 			build.NewBuildService,
@@ -182,11 +186,13 @@ var (
 					SettingsService:          settingsService,
 				})
 			},
-			func(db *database.DB, cfg *config.Config, eventService *event.EventService, settingsService *settings.SettingsService) *gitrepo.GitRepositoryService {
-				return gitrepo.NewGitRepositoryService(db, cfg.GitWorkDir, eventService, settingsService)
-			},
+			provideGitRepositoryService,
 			func(db *database.DB, localEnvironment *environment.EnvironmentService) *s3domain.S3DestinationService {
-				return s3domain.NewS3DestinationService(db, localEnvironment.CheckS3DestinationReferences)
+				return s3domain.NewS3DestinationService(s3domain.S3DestinationServiceParams{
+					DB:                     db,
+					CheckRemoteReferences:  localEnvironment.CheckS3DestinationReferences,
+					ForgetRemoteReferences: localEnvironment.ForgetS3DestinationReferences,
+				})
 			},
 			func(db *database.DB, localDocker *dockerInternal.DockerClientService, kvService *kv.KVService, settingsService *settings.SettingsService) *registryInternal.ContainerRegistryService {
 				return registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
@@ -203,7 +209,7 @@ var (
 				return podman.NewService(podman.Config{
 					Engine: localDocker.Engine,
 					ContainerLabels: func(ctx context.Context, containerRef string) (map[string]string, error) {
-						inspect, err := localDocker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+						inspect, err := localDocker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 							return dockerClient.ContainerInspect(ctx, containerRef, mobyClient.ContainerInspectOptions{})
 						})
 						if err != nil {

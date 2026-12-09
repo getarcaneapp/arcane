@@ -1,5 +1,4 @@
 <script lang="ts" generics="TData extends Record<string, any> & { id: string }">
-	import { PersistedState } from 'runed';
 	import { untrack, type Snippet, type Component } from 'svelte';
 
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -10,6 +9,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { TableDisplayEntry } from '#lib/types/ui/tabledisplay.js';
 	import { cn } from '#lib/utils.js';
+	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import { setMobileRowSelection, type GroupedData, type SelectionModifiers } from './arcane-table.types.svelte';
 	import { getTableDisplayEntries } from './arcane-table.utils';
@@ -66,7 +66,7 @@
 	const tableId = $props.id();
 	const hasExpand = $derived(!!expandedRowContent);
 
-	const groupExpansion = new PersistedState<Record<string, boolean>>('collapsible-cards-expanded', {}, { syncTabs: false });
+	const groupExpansion = userPreferenceState('mobileGroupsExpanded', {});
 	const collapsedGroups = $derived.by(() => {
 		const collapsed: Record<string, boolean> = {};
 		for (const group of groupedRows ?? []) {

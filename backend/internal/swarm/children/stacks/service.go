@@ -99,7 +99,7 @@ func (s *Service) ListStacksPaginated(ctx context.Context, environmentID string,
 		return nil, pagination.Response{}, err
 	}
 
-	servicesResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
+	servicesResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
 		return dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{})
 	})
 	if err != nil {
@@ -107,7 +107,7 @@ func (s *Service) ListStacksPaginated(ctx context.Context, environmentID string,
 	}
 	services := servicesResult.Items
 
-	infoResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+	infoResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {
@@ -242,10 +242,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		slog.WarnContext(ctx, "failed to persist swarm stack source", "environmentId", cmp.Or(strings.TrimSpace(environmentID), "0"), "stackName", stackName, "error", upsertStackSourceErr)
 	}
 
-	workingDir := req.WorkingDir
-	if workingDir == "" || len(req.Files) > 0 {
-		workingDir = stackSourceDir
-	}
+	workingDir := cmp.Or(req.WorkingDir, stackSourceDir)
 
 	pm := projects.NewPathMapperForConfiguredDirectory(
 		ctx,
@@ -265,6 +262,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		ResolveImage:         req.ResolveImage,
 		WorkingDir:           workingDir,
 		PathMapper:           pm,
+		ProjectsDirectory:    s.projectsDirectory(ctx),
 	}); deployStackErr != nil {
 		return nil, classifySwarmStackError(deployStackErr)
 	}
@@ -392,6 +390,16 @@ func readStackEnvContent(ctx context.Context, stackSourceDir string) (string, er
 		return "", fmt.Errorf("failed to read swarm stack env source: %w", err)
 	}
 	return string(envBytes), nil
+}
+
+// projectsDirectory holds the global variables a stack loads, as projects do.
+func (s *Service) projectsDirectory(ctx context.Context) string {
+	dir, err := projects.GetProjectsDirectory(ctx, s.settingsService.GetStringSetting(ctx, "projectsDirectory"))
+	if err != nil {
+		slog.WarnContext(ctx, "failed to locate global variables for swarm stack", "error", err)
+		return ""
+	}
+	return dir
 }
 
 func (s *Service) UpdateStackSource(ctx context.Context, environmentID, stackName string, change StackSourceUpdate) (*types.SwarmStackSource, error) {
@@ -624,14 +632,14 @@ func (s *Service) removeStackServices(ctx context.Context, stackName string, ser
 	serviceIDs := make(map[string]struct{}, len(services))
 	for _, service := range services {
 		serviceIDs[service.ID] = struct{}{}
-		if _, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceRemoveResult, error) {
+		if _, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceRemoveResult, error) {
 			return dockerClient.ServiceRemove(ctx, service.ID, mobyClient.ServiceRemoveOptions{})
 		}); err != nil && !errdefs.IsNotFound(err) {
 			return fmt.Errorf("failed to remove swarm service %s: %w", service.Spec.Name, err)
 		}
 	}
 
-	if err := s.waitForRemovedServiceTasks(ctx, stackName, serviceIDs, 30*time.Second); err != nil {
+	if err := s.waitForRemovedServiceTasks(ctx, stackName, serviceIDs, s.docker.CallTimeout(dockerInternal.TimeoutSwarm)); err != nil {
 		return err
 	}
 
@@ -702,12 +710,13 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 	)
 
 	result, err := libswarm.RenderStackConfig(ctx, libswarm.StackRenderOptions{
-		Name:            req.Name,
-		ComposeContent:  req.ComposeContent,
-		OverrideContent: req.OverrideContent,
-		EnvContent:      req.EnvContent,
-		WorkingDir:      stackSourceDir,
-		PathMapper:      pm,
+		Name:              req.Name,
+		ComposeContent:    req.ComposeContent,
+		OverrideContent:   req.OverrideContent,
+		EnvContent:        req.EnvContent,
+		WorkingDir:        stackSourceDir,
+		PathMapper:        pm,
+		ProjectsDirectory: s.projectsDirectory(ctx),
 	})
 	if err != nil {
 		return nil, classifySwarmStackError(err)
@@ -731,7 +740,7 @@ func (s *Service) listStackServicesRaw(ctx context.Context, stackName string) ([
 	}
 
 	stackFilter := make(mobyClient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
-	servicesResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
+	servicesResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
 		return dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{
 			Filters: stackFilter,
 			Status:  true,
@@ -759,7 +768,7 @@ func (s *Service) waitForRemovedServiceTasks(ctx context.Context, stackName stri
 	taskFilters := make(mobyClient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
 
 	for {
-		tasksResult, err := s.docker.Call(waitCtx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
+		tasksResult, err := s.docker.Call(waitCtx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
 			return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{Filters: taskFilters})
 		})
 		if err != nil {

@@ -362,11 +362,15 @@ func (s *Service) completeSystemPruneActivity(ctx context.Context, activityID st
 
 func (s *Service) pruneContainers(ctx context.Context, options types.PruneContainersOptions) (types.PruneAllResult, error) {
 	filterArgs := make(mobyClient.Filters)
-	if options.Mode == types.PruneContainerModeOlderThan {
+	switch options.Mode {
+	case types.PruneContainerModeStopped:
+	case types.PruneContainerModeOlderThan:
 		if strings.TrimSpace(options.Until) == "" {
 			return types.PruneAllResult{}, errors.New("container prune mode olderThan requires until")
 		}
 		filterArgs = filterArgs.Add("until", options.Until)
+	default:
+		return types.PruneAllResult{}, fmt.Errorf("unsupported container prune mode: %s", options.Mode)
 	}
 
 	cli, err := s.dockerService.GetClient(ctx)
@@ -446,8 +450,14 @@ func (s *Service) pruneImages(ctx context.Context, options types.PruneImagesOpti
 }
 
 func (s *Service) pruneBuildCache(ctx context.Context, options types.PruneBuildCacheOptions) (types.PruneAllResult, error) {
-	if options.Mode == types.PruneBuildCacheModeOlderThan && strings.TrimSpace(options.Until) == "" {
-		return types.PruneAllResult{}, errors.New("build cache prune mode olderThan requires until")
+	switch options.Mode {
+	case types.PruneBuildCacheModeUnused, types.PruneBuildCacheModeAll:
+	case types.PruneBuildCacheModeOlderThan:
+		if strings.TrimSpace(options.Until) == "" {
+			return types.PruneAllResult{}, errors.New("build cache prune mode olderThan requires until")
+		}
+	default:
+		return types.PruneAllResult{}, fmt.Errorf("unsupported build cache prune mode: %s", options.Mode)
 	}
 
 	slog.DebugContext(ctx, "starting build cache pruning", "mode", options.Mode, "until", options.Until)
@@ -501,11 +511,15 @@ func (s *Service) pruneVolumes(ctx context.Context, options types.PruneVolumesOp
 
 func (s *Service) pruneNetworks(ctx context.Context, options types.PruneNetworksOptions) (types.PruneAllResult, error) {
 	filterArgs := make(mobyClient.Filters)
-	if options.Mode == types.PruneNetworkModeOlderThan {
+	switch options.Mode {
+	case types.PruneNetworkModeUnused:
+	case types.PruneNetworkModeOlderThan:
 		if strings.TrimSpace(options.Until) == "" {
 			return types.PruneAllResult{}, errors.New("network prune mode olderThan requires until")
 		}
 		filterArgs = filterArgs.Add("until", options.Until)
+	default:
+		return types.PruneAllResult{}, fmt.Errorf("unsupported network prune mode: %s", options.Mode)
 	}
 
 	cli, err := s.dockerService.GetClient(ctx)
@@ -779,7 +793,7 @@ func (s *Service) selectPruneVolumes(ctx context.Context, req types.PruneAllRequ
 }
 
 func (s *Service) prepareVolumePlanWithoutUsage(ctx context.Context, req types.PruneAllRequest) (prunePlan, error) {
-	volumes, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+	volumes, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.VolumeListResult, error) {
 		return cli.VolumeList(ctx, mobyClient.VolumeListOptions{})
 	})
 	if err != nil {
@@ -807,7 +821,7 @@ func volumePrunable(mode types.PruneVolumeMode, name string, labels map[string]s
 	// The backup volume is unused between backups but holds them, so it is never pruned.
 	return !strings.EqualFold(labels[selfcontainer.InternalResourceLabel], "true") &&
 		!isBackupVolume(name) &&
-		(mode != types.PruneVolumeModeAnonymous || anonymous)
+		(mode == types.PruneVolumeModeAll || (mode == types.PruneVolumeModeAnonymous && anonymous))
 }
 
 func (s *Service) selectPruneNetworks(ctx context.Context, req types.PruneAllRequest, selectedContainers map[string]bool) ([]pruneResource, error) {
@@ -818,7 +832,7 @@ func (s *Service) selectPruneNetworks(ctx context.Context, req types.PruneAllReq
 	if err != nil {
 		return nil, err
 	}
-	networks, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NetworkListResult, error) {
+	networks, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NetworkListResult, error) {
 		return cli.NetworkList(ctx, mobyClient.NetworkListOptions{})
 	})
 	if err != nil {
@@ -830,7 +844,7 @@ nextNetwork:
 		if item.Name == "bridge" || item.Name == "host" || item.Name == "none" || item.Ingress || item.Scope != "local" || (!until.IsZero() && !item.Created.Before(until)) {
 			continue
 		}
-		inspect, networkInspectWithCompatibilityErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
+		inspect, networkInspectWithCompatibilityErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
 			return compat.NetworkInspectWithCompatibility(ctx, cli, item.ID, mobyClient.NetworkInspectOptions{})
 		})
 		if networkInspectWithCompatibilityErr != nil {
@@ -1019,14 +1033,14 @@ func (s *Service) executePrunePlan(
 func (s *Service) removePruneResource(ctx context.Context, resource pruneResource) error {
 	switch resource.Kind {
 	case "container":
-		_, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return cli.ContainerRemove(ctx, resource.ID, mobyClient.ContainerRemoveOptions{})
 		})
 		return err
 	case "image":
 		untagged := false
 		for _, name := range resource.Names {
-			inspected, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			inspected, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 				return cli.ImageInspect(ctx, name)
 			})
 			if errdefs.IsNotFound(inspectErr) {
@@ -1038,14 +1052,14 @@ func (s *Service) removePruneResource(ctx context.Context, resource pruneResourc
 			if inspected.ID != resource.ID {
 				continue
 			}
-			if _, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
+			if _, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
 				return cli.ImageRemove(ctx, name, mobyClient.ImageRemoveOptions{PruneChildren: false})
 			}); err != nil {
 				return err
 			}
 			untagged = true
 		}
-		_, err := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
+		_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
 			return cli.ImageRemove(ctx, resource.ID, mobyClient.ImageRemoveOptions{PruneChildren: false})
 		})
 		if untagged && errdefs.IsNotFound(err) {
@@ -1112,20 +1126,20 @@ func (s *Service) executePruneCache(ctx context.Context, plan prunePlan, recover
 
 func (s *Service) pruneResourceEligible(ctx context.Context, plan prunePlan, resource pruneResource) (size int64, eligible, exists bool, err error) {
 	if resource.Kind == "network" {
-		inspected, networkInspectWithCompatibilityErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
+		inspected, networkErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
 			return compat.NetworkInspectWithCompatibility(ctx, cli, resource.ID, mobyClient.NetworkInspectOptions{})
 		})
-		if errdefs.IsNotFound(networkInspectWithCompatibilityErr) {
+		if errdefs.IsNotFound(networkErr) {
 			return resource.Size, false, false, nil
 		}
-		if networkInspectWithCompatibilityErr != nil {
-			return resource.Size, false, false, networkInspectWithCompatibilityErr
+		if networkErr != nil {
+			return resource.Size, false, false, networkErr
 		}
 		return resource.Size, len(inspected.Network.Containers) == 0 && !inspected.Network.Ingress, true, nil
 	}
 	switch resource.Kind {
 	case "container":
-		inspected, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		inspected, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 			return compat.ContainerInspectWithCompatibility(ctx, cli, resource.ID, mobyClient.ContainerInspectOptions{})
 		})
 		if errdefs.IsNotFound(inspectErr) {
@@ -1137,7 +1151,7 @@ func (s *Service) pruneResourceEligible(ctx context.Context, plan prunePlan, res
 		state := kit.FromPtr(inspected.Container.State)
 		return resource.Size, !state.Running && !state.Paused && !state.Restarting, true, nil
 	case "image":
-		inspected, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		inspected, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return cli.ImageInspect(ctx, resource.ID)
 		})
 		if errdefs.IsNotFound(inspectErr) {
@@ -1149,7 +1163,7 @@ func (s *Service) pruneResourceEligible(ctx context.Context, plan prunePlan, res
 		if slices.ContainsFunc(inspected.RepoTags, func(tag string) bool { return !slices.Contains(resource.Names, tag) }) {
 			return resource.Size, false, true, nil
 		}
-		users, listErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+		users, listErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 			return cli.ContainerList(ctx, mobyClient.ContainerListOptions{
 				All:     true,
 				Filters: make(mobyClient.Filters).Add("ancestor", resource.ID),
@@ -1160,7 +1174,7 @@ func (s *Service) pruneResourceEligible(ctx context.Context, plan prunePlan, res
 		}
 		return resource.Size, len(users.Items) == 0 && (plan.Request.Images.Mode != types.PruneImageModeDangling || len(inspected.RepoTags) == 0), true, nil
 	case "volume":
-		inspected, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+		inspected, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 			return cli.VolumeInspect(ctx, resource.ID, mobyClient.VolumeInspectOptions{})
 		})
 		if errdefs.IsNotFound(inspectErr) {
@@ -1169,7 +1183,7 @@ func (s *Service) pruneResourceEligible(ctx context.Context, plan prunePlan, res
 		if inspectErr != nil {
 			return resource.Size, false, false, inspectErr
 		}
-		users, usersErr := s.dockerService.Call(ctx, func(ctx context.Context, cli *mobyClient.Client) ([]string, error) {
+		users, usersErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) ([]string, error) {
 			return docker.GetContainersUsingVolume(ctx, cli, resource.ID)
 		})
 		if usersErr != nil {

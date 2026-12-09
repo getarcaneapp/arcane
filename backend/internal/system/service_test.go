@@ -166,7 +166,7 @@ func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 	service := NewSystemService(SystemServiceParams{
 		DB:              db,
 		SettingsService: settingsService,
-		S3Destinations:  s3.NewS3DestinationService(db, func(context.Context, string) error { return nil }),
+		S3Destinations:  s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		Config:          &config.Config{},
 	})
 
@@ -289,7 +289,7 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "system-backup-policy-test-key-32bytes", Environment: "test"})
 	db := &database.DB{DB: gormDB}
 	recoveryKeys := backup.NewRecoveryKeyStore(db)
-	s3Destinations := s3.NewS3DestinationService(db, func(context.Context, string) error { return nil })
+	s3Destinations := s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }})
 	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
@@ -339,9 +339,9 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "QWERTY-ABCDEF-234567-GHIJKL-MNOPQR-STUVWX-YZ2345-ZXCVBN", storedKey)
 
-	collection, err := service.backup.UpdatePolicies(t.Context(), []types.UpdateBackupPolicy{
-		{Enabled: true, Schedule: "0 2 * * *", RetentionCount: 5, LocalEnabled: true},
-		{Enabled: true, Schedule: "0 14 * * *", RetentionCount: 30, LocalEnabled: true},
+	collection, err := service.backup.UpdatePolicies(t.Context(), []types.UpdateSystemBackupPolicy{
+		{UpdateBackupPolicy: types.UpdateBackupPolicy{Enabled: true, Schedule: "0 2 * * *", RetentionCount: 5, LocalEnabled: true}},
+		{UpdateBackupPolicy: types.UpdateBackupPolicy{Enabled: true, Schedule: "0 14 * * *", RetentionCount: 30, LocalEnabled: true}},
 	})
 	require.NoError(t, err)
 	require.True(t, collection.RecoveryKeyStored)
@@ -349,8 +349,8 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 	require.Len(t, jobScheduler.jobs, 2)
 
 	firstID := collection.Policies[0].ID
-	collection, err = service.backup.UpdatePolicies(t.Context(), []types.UpdateBackupPolicy{{
-		ID: firstID, Enabled: true, Schedule: "*/30 * * * *", RetentionCount: 9, LocalEnabled: true,
+	collection, err = service.backup.UpdatePolicies(t.Context(), []types.UpdateSystemBackupPolicy{{
+		UpdateBackupPolicy: types.UpdateBackupPolicy{ID: firstID, Enabled: true, Schedule: "*/30 * * * *", RetentionCount: 9, LocalEnabled: true},
 	}})
 	require.NoError(t, err)
 	require.Len(t, collection.Policies, 1)
@@ -408,14 +408,16 @@ func TestSystemBackupPolicyRequiresConfiguredRecoveryKeyWhenEnabled(t *testing.T
 	db := &database.DB{DB: gormDB}
 	service := NewSystemService(SystemServiceParams{
 		DB:             db,
-		S3Destinations: s3.NewS3DestinationService(db, func(context.Context, string) error { return nil }),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		RecoveryKeys:   backup.NewRecoveryKeyStore(db),
 		Config:         &config.Config{DatabaseURL: "file:system-backup-key-required-test.db"},
 		Policies:       backup.NewPolicies(db),
 	})
 
-	_, err = service.backup.UpdatePolicies(t.Context(), []types.UpdateBackupPolicy{{
-		Enabled: true, Schedule: "0 2 * * *", RetentionCount: 7, LocalEnabled: true,
+	_, err = service.backup.UpdatePolicies(t.Context(), []types.UpdateSystemBackupPolicy{{
+		UpdateBackupPolicy: types.UpdateBackupPolicy{
+			Enabled: true, Schedule: "0 2 * * *", RetentionCount: 7, LocalEnabled: true,
+		},
 	}})
 	require.ErrorContains(t, err, "configure a recovery key")
 }

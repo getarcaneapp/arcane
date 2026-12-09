@@ -5,6 +5,7 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { AlertIcon, ExternalLinkIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -31,6 +32,7 @@
 
 	const isReadOnly = $derived(!!gitOpsManagedBy);
 	let isSaving = $state(false);
+	useUnsavedChangesGuard(() => isDirty);
 
 	async function handleSave() {
 		isSaving = true;

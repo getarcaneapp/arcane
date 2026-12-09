@@ -117,6 +117,15 @@ const (
 	LockReasonReadOnly LockReason = "readOnly"
 )
 
+var dockerAPITimeoutHeirs = []string{
+	"containerOperationTimeout",
+	"imageOperationTimeout",
+	"volumeOperationTimeout",
+	"networkOperationTimeout",
+	"swarmOperationTimeout",
+	"projectOperationTimeout",
+}
+
 func NewSettingsService(p SettingsServiceParams) (*SettingsService, error) {
 	svc := &SettingsService{
 		db:           p.DB,
@@ -261,6 +270,10 @@ func (s *SettingsService) LoadDatabaseSettings(ctx context.Context) error {
 			rv.Field(field.index).FieldByName("Value").SetString(storedValue)
 		default:
 			sources[field.position] = SourceDefault
+			// These calls used dockerApiTimeout before they got their own settings, so an env override still applies until they are set.
+			if inherited, ok := s.env["dockerApiTimeout"]; ok && slices.Contains(dockerAPITimeoutHeirs, field.key) {
+				rv.Field(field.index).FieldByName("Value").SetString(inherited)
+			}
 		}
 	}
 

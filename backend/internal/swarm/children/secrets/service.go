@@ -53,7 +53,7 @@ func (s *Service) ListSecrets(ctx context.Context, params pagination.QueryParams
 		return nil, pagination.Response{}, err
 	}
 
-	listResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretListResult, error) {
+	listResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretListResult, error) {
 		return dockerClient.SecretList(ctx, mobyClient.SecretListOptions{})
 	})
 	if err != nil {
@@ -73,7 +73,7 @@ func (s *Service) GetSecret(ctx context.Context, secretID string) (*types.SwarmS
 		return nil, err
 	}
 
-	secretResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretInspectResult, error) {
+	secretResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretInspectResult, error) {
 		return dockerClient.SecretInspect(ctx, secretID, mobyClient.SecretInspectOptions{})
 	})
 	if err != nil {
@@ -92,7 +92,7 @@ func (s *Service) CreateSecret(ctx context.Context, secret types.SwarmSecret) (*
 		return nil, errors.New("secret spec name is required")
 	}
 
-	createResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretCreateResult, error) {
+	createResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretCreateResult, error) {
 		return dockerClient.SecretCreate(ctx, mobyClient.SecretCreateOptions{Spec: secret.Spec})
 	})
 	if err != nil {
@@ -108,7 +108,7 @@ func (s *Service) UpdateSecret(ctx context.Context, secretID string, req types.S
 		return nil, err
 	}
 
-	if _, updateErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretUpdateResult, error) {
+	if _, updateErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretUpdateResult, error) {
 		return dockerClient.SecretUpdate(ctx, current.ID, mobyClient.SecretUpdateOptions{
 			Version: mobySwarm.Version{Index: cmp.Or(req.Version, current.Version.Index)},
 			Spec: mobySwarm.SecretSpec{
@@ -132,7 +132,7 @@ func (s *Service) RemoveSecret(ctx context.Context, secretID string) error {
 		return err
 	}
 
-	if _, secretRemoveErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretRemoveResult, error) {
+	if _, secretRemoveErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SecretRemoveResult, error) {
 		return dockerClient.SecretRemove(ctx, secretID, mobyClient.SecretRemoveOptions{})
 	}); secretRemoveErr != nil {
 		return fmt.Errorf("failed to remove swarm secret: %w", secretRemoveErr)

@@ -115,7 +115,12 @@ test.describe('Templates', () => {
 				'    command:',
 				'      - sh',
 				'      - -c',
-				'      - test "$' + publicKey + '" = "' + publicValue + '" && sleep 3600',
+				'      - test "$' +
+					publicKey +
+					'" = "' +
+					publicValue +
+					'" || exit 1; trap exit TERM; sleep 3600 & wait',
+				'    stop_grace_period: 1s',
 				'    environment:',
 				`      ${publicKey}: \${${publicKey}}`,
 				''

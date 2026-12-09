@@ -211,9 +211,7 @@
 							{:else if row.reclaimable === null}
 								<span class="text-xs text-muted-foreground">—</span>
 							{:else}
-								<span class="text-sm whitespace-nowrap tabular-nums"
-									>{bytes.format(row.reclaimable, { unitSeparator: ' ' }) ?? '-'}</span
-								>
+								<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
 							{/if}
 						</td>
 						<td class={cn(bodyCell, 'text-right')}>{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</td>

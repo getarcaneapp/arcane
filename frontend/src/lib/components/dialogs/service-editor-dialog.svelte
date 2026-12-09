@@ -4,12 +4,13 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import FormInput from '#lib/components/form/form-input.svelte';
+	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
+	import RowListEditor from '#lib/components/form/row-list-editor.svelte';
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { AddIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import { getSwarmServiceModeLabel } from '#lib/utils/docker.js';
@@ -47,20 +48,10 @@
 		protocol: 'tcp' | 'udp';
 	};
 
-	type ServiceEnvDraft = {
-		key: string;
-		value: string;
-	};
-
 	type ServiceMountDraft = {
 		type: 'volume' | 'bind';
 		source: string;
 		target: string;
-	};
-
-	type ServiceLabelDraft = {
-		key: string;
-		value: string;
 	};
 
 	type SwarmServiceMountRaw = {
@@ -117,9 +108,9 @@
 		user: TextFieldState;
 		hostname: TextFieldState;
 		ports: ServicePortDraft[];
-		envVars: ServiceEnvDraft[];
+		envVars: KeyValueRow[];
 		mounts: ServiceMountDraft[];
-		labels: ServiceLabelDraft[];
+		labels: KeyValueRow[];
 		baseSpec: Record<string, unknown>;
 	};
 
@@ -248,38 +239,6 @@
 			return;
 		}
 		delete target[key];
-	}
-
-	function addPort() {
-		form.ports = [...form.ports, { target: '', published: '', protocol: 'tcp' }];
-	}
-
-	function removePort(index: number) {
-		form.ports = form.ports.filter((_, i) => i !== index);
-	}
-
-	function addEnvVar() {
-		form.envVars = [...form.envVars, { key: '', value: '' }];
-	}
-
-	function removeEnvVar(index: number) {
-		form.envVars = form.envVars.filter((_, i) => i !== index);
-	}
-
-	function addMount() {
-		form.mounts = [...form.mounts, { type: 'volume', source: '', target: '' }];
-	}
-
-	function removeMount(index: number) {
-		form.mounts = form.mounts.filter((_, i) => i !== index);
-	}
-
-	function addLabel() {
-		form.labels = [...form.labels, { key: '', value: '' }];
-	}
-
-	function removeLabel(index: number) {
-		form.labels = form.labels.filter((_, i) => i !== index);
 	}
 
 	function handleSubmit() {
@@ -430,12 +389,29 @@
 				<Accordion.Item value="ports">
 					<Accordion.Trigger>{m.common_ports()}</Accordion.Trigger>
 					<Accordion.Content>
-						<div class="space-y-4 pt-6 pb-5">
-							{#each form.ports as port, i (port)}
-								<div class="flex items-center gap-4">
-									<Input placeholder="8080" bind:value={port.target} disabled={isLoading} class="flex-1" />
-									<span class="text-muted-foreground">:</span>
-									<Input placeholder="80" bind:value={port.published} disabled={isLoading} class="flex-1" />
+						<div class="pt-6 pb-5">
+							<RowListEditor
+								bind:rows={form.ports}
+								disabled={isLoading}
+								createRow={() => ({ target: '', published: '', protocol: 'tcp' })}
+								addLabel={m.swarm_service_form_add_port()}
+							>
+								{#snippet children(port)}
+									<Input
+										placeholder={m.container_port_placeholder()}
+										bind:value={port.target}
+										disabled={isLoading}
+										mono
+										class="flex-1"
+									/>
+									<span class="hidden text-muted-foreground sm:inline">:</span>
+									<Input
+										placeholder={m.notifications_signal_port_placeholder()}
+										bind:value={port.published}
+										disabled={isLoading}
+										mono
+										class="flex-1"
+									/>
 									<Select.Root type="single" bind:value={port.protocol} disabled={isLoading}>
 										<Select.Trigger class="w-20">
 											<span class="uppercase">{port.protocol}</span>
@@ -445,16 +421,8 @@
 											<Select.Item value="udp" label={m.protocol_udp()}>{m.protocol_udp()}</Select.Item>
 										</Select.Content>
 									</Select.Root>
-									<ArcaneButton action="remove" onclick={() => removePort(i)} disabled={isLoading} icon={TrashIcon} />
-								</div>
-							{/each}
-							<ArcaneButton
-								action="create"
-								onclick={addPort}
-								disabled={isLoading}
-								icon={AddIcon}
-								customLabel={m.swarm_service_form_add_port()}
-							/>
+								{/snippet}
+							</RowListEditor>
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>
@@ -462,22 +430,8 @@
 				<Accordion.Item value="env">
 					<Accordion.Trigger>{m.common_environment_variables()}</Accordion.Trigger>
 					<Accordion.Content>
-						<div class="space-y-4 pt-6 pb-5">
-							{#each form.envVars as env, i (env)}
-								<div class="flex items-center gap-4">
-									<Input placeholder="KEY" bind:value={env.key} disabled={isLoading} class="flex-1" />
-									<span class="text-muted-foreground">=</span>
-									<Input placeholder="value" bind:value={env.value} disabled={isLoading} class="flex-1" />
-									<ArcaneButton action="remove" onclick={() => removeEnvVar(i)} disabled={isLoading} icon={TrashIcon} />
-								</div>
-							{/each}
-							<ArcaneButton
-								action="create"
-								onclick={addEnvVar}
-								disabled={isLoading}
-								icon={AddIcon}
-								customLabel={m.swarm_service_form_add_variable()}
-							/>
+						<div class="pt-6 pb-5">
+							<KeyValueEditor bind:rows={form.envVars} addLabel={m.swarm_service_form_add_variable()} disabled={isLoading} />
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>
@@ -485,9 +439,14 @@
 				<Accordion.Item value="mounts">
 					<Accordion.Trigger>{m.swarm_service_form_mounts()}</Accordion.Trigger>
 					<Accordion.Content>
-						<div class="space-y-4 pt-6 pb-5">
-							{#each form.mounts as mount, i (mount)}
-								<div class="flex items-center gap-4">
+						<div class="pt-6 pb-5">
+							<RowListEditor
+								bind:rows={form.mounts}
+								disabled={isLoading}
+								createRow={() => ({ type: 'volume', source: '', target: '' })}
+								addLabel={m.swarm_service_form_add_mount()}
+							>
+								{#snippet children(mount)}
 									<Select.Root type="single" bind:value={mount.type} disabled={isLoading}>
 										<Select.Trigger class="w-24">
 											<span class="capitalize">{mount.type}</span>
@@ -497,19 +456,17 @@
 											<Select.Item value="bind" label={m.bind()}>{m.bind()}</Select.Item>
 										</Select.Content>
 									</Select.Root>
-									<Input placeholder="source" bind:value={mount.source} disabled={isLoading} class="flex-1" />
-									<span class="text-muted-foreground">→</span>
-									<Input placeholder="/target" bind:value={mount.target} disabled={isLoading} class="flex-1" />
-									<ArcaneButton action="remove" onclick={() => removeMount(i)} disabled={isLoading} icon={TrashIcon} />
-								</div>
-							{/each}
-							<ArcaneButton
-								action="create"
-								onclick={addMount}
-								disabled={isLoading}
-								icon={AddIcon}
-								customLabel={m.swarm_service_form_add_mount()}
-							/>
+									<Input
+										placeholder={m.container_source_path_or_volume()}
+										bind:value={mount.source}
+										disabled={isLoading}
+										mono
+										class="flex-1"
+									/>
+									<span class="hidden text-muted-foreground sm:inline">→</span>
+									<Input placeholder={m.container_path()} bind:value={mount.target} disabled={isLoading} mono class="flex-1" />
+								{/snippet}
+							</RowListEditor>
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>
@@ -517,16 +474,13 @@
 				<Accordion.Item value="labels">
 					<Accordion.Trigger>{m.common_labels()}</Accordion.Trigger>
 					<Accordion.Content>
-						<div class="space-y-4 pt-6 pb-5">
-							{#each form.labels as label, i (label)}
-								<div class="flex items-center gap-4">
-									<Input placeholder="key" bind:value={label.key} disabled={isLoading} class="flex-1" />
-									<span class="text-muted-foreground">=</span>
-									<Input placeholder="value" bind:value={label.value} disabled={isLoading} class="flex-1" />
-									<ArcaneButton action="remove" onclick={() => removeLabel(i)} disabled={isLoading} icon={TrashIcon} />
-								</div>
-							{/each}
-							<ArcaneButton action="create" onclick={addLabel} disabled={isLoading} icon={AddIcon} customLabel={m.add_label()} />
+						<div class="pt-6 pb-5">
+							<KeyValueEditor
+								bind:rows={form.labels}
+								keyPlaceholder={m.swarm_service_form_key_placeholder()}
+								addLabel={m.add_label()}
+								disabled={isLoading}
+							/>
 						</div>
 					</Accordion.Content>
 				</Accordion.Item>

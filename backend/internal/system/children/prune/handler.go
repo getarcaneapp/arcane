@@ -32,12 +32,14 @@ func (h *Handler) GetDiskUsage(ctx context.Context, input *types.EnvironmentInpu
 	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
 		body, err := h.service.AggregateDiskUsage(ctx)
 		if err != nil {
+			slog.ErrorContext(ctx, "Failed to aggregate disk usage", "environmentId", input.EnvironmentID, "error", err)
 			return nil, huma.Error500InternalServerError("Failed to get disk usage: " + err.Error())
 		}
 		return &handlerutil.Out[types.SystemDiskUsage]{Body: body}, nil
 	}
 	usage, err := h.service.GetDiskUsage(ctx)
 	if err != nil {
+		slog.ErrorContext(ctx, "Failed to get disk usage", "environmentId", input.EnvironmentID, "error", err)
 		return nil, huma.Error500InternalServerError("Failed to get disk usage: " + err.Error())
 	}
 

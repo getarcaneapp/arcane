@@ -227,7 +227,7 @@ func (o ArchiveOutput) add(ctx context.Context, dockerClient *mobyClient.Client,
 }
 
 func StartHelper(ctx context.Context, dockerService *dockerInternal.DockerClientService, image string, mounts []mobyMount.Mount) (string, func(), error) {
-	helper, err := dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	helper, err := dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config:     &mobyContainer.Config{Image: image, Cmd: []string{"sleep", "infinity"}, NetworkDisabled: true, Labels: volumes.Labels()},
 			HostConfig: volumes.HostConfig(volumes.HelperHost{Image: image, Mounts: mounts}),
@@ -237,13 +237,13 @@ func StartHelper(ctx context.Context, dockerService *dockerInternal.DockerClient
 		return "", nil, fmt.Errorf("create helper container: %w", err)
 	}
 	remove := func() {
-		if _, removeErr := dockerService.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
-			return dockerClient.ContainerRemove(ctx, helper.ID, volumes.RemoveOptions())
+		if _, removeErr := dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			return cli.ContainerRemove(ctx, helper.ID, volumes.RemoveOptions())
 		}); removeErr != nil {
 			slog.WarnContext(ctx, "Failed to remove the backup helper container", "containerId", helper.ID, "error", removeErr)
 		}
 	}
-	if _, err = dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, err = dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return dockerClient.ContainerStart(ctx, helper.ID, mobyClient.ContainerStartOptions{})
 	}); err != nil {
 		remove()

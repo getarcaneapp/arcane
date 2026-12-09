@@ -33,13 +33,21 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	stagedFiles: Record<string, File> = {},
 	stagedUploadedText: Record<string, string> = {}
 ): { fileChanges: T[]; files: File[] } {
-	const fileChanges = draftChanges.map(
-		({ uploadIndex: _uploadIndex, baselineIndex: _baselineIndex, ...change }) => ({ ...change }) as T
-	);
+	const fileChanges = draftChanges
+		.filter(
+			(change, index) =>
+				change.operation !== 'update_file' ||
+				workspaceFileDisplayPath(draftChanges.slice(index + 1), change.relativePath) !== null
+		)
+		.map(({ uploadIndex: _uploadIndex, baselineIndex: _baselineIndex, ...change }) => ({ ...change }) as T);
 	const files: File[] = [];
 	const changedPaths = Object.keys(fileContents).filter(
 		(relativePath) => fileContents[relativePath] !== loadedFileContents[relativePath]
 	);
+	const displayPaths = new Map(
+		fileChanges.map((change, index) => [change, workspaceFileDisplayPath(fileChanges.slice(index + 1), change.relativePath)])
+	);
+	const displayPath = (change: T) => displayPaths.get(change) ?? null;
 
 	const stageText = (change: T, content: string) => {
 		change.uploadIndex = files.length;
@@ -51,11 +59,13 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	// uploads are compared against their own decoded bytes; a staged binary
 	// replacement is always authoritative.
 	const stageStagedFile = (change: T): boolean => {
-		const staged = stagedFiles[change.relativePath];
+		const relativePath = displayPath(change);
+		if (relativePath === null) return false;
+		const staged = stagedFiles[relativePath];
 		if (!staged) return false;
-		const uploaded = stagedUploadedText[change.relativePath];
+		const uploaded = stagedUploadedText[relativePath];
 		if (uploaded !== undefined) {
-			const current = fileContents[change.relativePath];
+			const current = fileContents[relativePath];
 			if (current !== undefined && current !== uploaded) return false;
 		}
 		change.uploadIndex = files.length;
@@ -71,26 +81,38 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 
 	for (const change of fileChanges) {
 		if (change.operation === 'create_file' && change.uploadIndex === undefined) {
-			stageText(change, fileContents[change.relativePath] ?? '');
+			const relativePath = displayPath(change);
+			stageText(change, relativePath === null ? '' : (fileContents[relativePath] ?? ''));
 		}
 	}
 
-	for (const relativePath of changedPaths) {
-		if (
-			fileChanges.some((change) => change.operation === 'delete' && workspaceFilePathMatches(relativePath, change.relativePath))
-		) {
-			continue;
+	const reversedDraftChanges = draftChanges.toReversed();
+	changedFiles: for (const relativePath of changedPaths) {
+		let currentPath = relativePath;
+		for (const change of reversedDraftChanges) {
+			if (change.operation === 'delete' && workspaceFilePathMatches(currentPath, change.relativePath)) {
+				continue changedFiles;
+			}
+			if (change.operation === 'create_file' && currentPath === change.relativePath) break;
+			if (change.operation === 'rename' || change.operation === 'move') {
+				const target = workspaceFileChangeTargetPath(change, change.relativePath);
+				currentPath = remapWorkspaceFilePath(currentPath, target, change.relativePath);
+			}
 		}
-		let change = fileChanges.findLast(
+		const changes = fileChanges.filter(
 			(candidate) =>
 				(candidate.operation === 'create_file' || candidate.operation === 'update_file') &&
-				candidate.relativePath === relativePath
+				displayPath(candidate) === relativePath
 		);
-		if (!change) {
-			change = { operation: 'update_file', relativePath } as T;
+		if (changes.length === 0) {
+			const change = { operation: 'update_file', relativePath } as T;
 			fileChanges.push(change);
+			displayPaths.set(change, relativePath);
+			changes.push(change);
 		}
-		if (change.uploadIndex === undefined) stageText(change, fileContents[relativePath] ?? '');
+		for (const change of changes) {
+			if (change.uploadIndex === undefined) stageText(change, fileContents[relativePath] ?? '');
+		}
 	}
 
 	for (const change of fileChanges) {
@@ -100,7 +122,7 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 	// Every update also carries the content the draft was based on, so the
 	// backend can reject a save that would overwrite a concurrent external
 	// edit to the same file.
-	appendWorkspaceBaselines(fileChanges, loadedFileContents, files);
+	appendWorkspaceBaselines(fileChanges, loadedFileContents, files, displayPath);
 
 	return { fileChanges, files };
 }
@@ -108,11 +130,14 @@ export function buildWorkspaceMultipartUpdate<T extends WorkspaceDisplayFileChan
 function appendWorkspaceBaselines<T extends WorkspaceDisplayFileChange>(
 	fileChanges: T[],
 	loadedFileContents: Record<string, string>,
-	files: File[]
+	files: File[],
+	displayPath: (change: T) => string | null
 ) {
 	for (const change of fileChanges) {
 		if (change.operation !== 'update_file') continue;
-		const baseline = loadedFileContents[change.relativePath];
+		const relativePath = displayPath(change);
+		if (relativePath === null) continue;
+		const baseline = loadedFileContents[relativePath];
 		if (baseline === undefined) continue;
 		change.baselineIndex = files.length;
 		files.push(new File([baseline], workspaceFileBasename(change.relativePath), { type: 'text/plain' }));
@@ -220,6 +245,16 @@ export function workspaceReadOnlyMessage(reason: WorkspaceReadOnlyReason | undef
 	if (reason === 'special') return m.workspace_special_readonly();
 	if (reason === 'gitops_managed') return m.workspace_gitops_readonly();
 	return m.workspace_readonly();
+}
+
+// Binary and oversized files are read-only in the editor but can still be renamed, moved, or deleted.
+export function isWorkspaceEntryLocked(
+	entry: Pick<WorkspaceDisplayEntry, 'isDirectory' | 'isSymlink' | 'mode' | 'editable' | 'readOnlyReason'>
+): boolean {
+	if (entry.isDirectory) return false;
+	const modeType = entry.mode?.[0];
+	if (entry.isSymlink || (!!modeType && modeType !== '-' && modeType !== 'd')) return true;
+	return entry.editable === false && entry.readOnlyReason !== 'binary' && entry.readOnlyReason !== 'too_large';
 }
 
 export function workspaceFilePathMatches(relativePath: string, rootPath: string): boolean {
@@ -338,6 +373,16 @@ export function workspaceFileServerPath(changes: WorkspaceDisplayFileChange[], r
 			change.operation === 'rename' || change.operation === 'move' ? workspaceFileChangeTargetPath(change, source) : '';
 		if (target && workspaceFilePathMatches(current, target)) current = remapWorkspaceFilePath(current, target, source);
 		else if (workspaceFilePathMatches(current, source)) return null;
+	}
+	return current;
+}
+
+function workspaceFileDisplayPath(changes: WorkspaceDisplayFileChange[], relativePath: string): string | null {
+	let current = relativePath;
+	for (const change of changes) {
+		if (change.operation === 'delete' && workspaceFilePathMatches(current, change.relativePath)) return null;
+		if (change.operation !== 'rename' && change.operation !== 'move') continue;
+		current = remapWorkspaceFilePath(current, change.relativePath, workspaceFileChangeTargetPath(change, change.relativePath));
 	}
 	return current;
 }

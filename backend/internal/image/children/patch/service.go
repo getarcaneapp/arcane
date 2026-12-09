@@ -47,6 +47,8 @@ import (
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/registry"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/vuln"
 	"getarcane.dev/copacetic"
 	"getarcane.dev/types/v3"
@@ -163,7 +165,7 @@ func (s *Service) startPatch(
 	if storeErr := s.requireContainerdImageStore(ctx); storeErr != nil {
 		return nil, nil, storeErr
 	}
-	imageInspect, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	imageInspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageID)
 	})
 	if err != nil {
@@ -207,7 +209,7 @@ func (s *Service) startPatch(
 	// patches one platform and keeps the plain patched tag. Report-mode patches are always single-platform.
 	copaImageRef := func() string {
 		if mode == types.PatchModeUpdateAll && !s.settingsService.GetSettingsConfig().ImagePatchAllPlatforms.IsTrue() {
-			return cmp.Or(platformPinnedRef(ctx, imageRef, v1.Platform{
+			return cmp.Or(s.platformPinnedRef(ctx, imageRef, v1.Platform{
 				OS:           imageInspect.Os,
 				Architecture: imageInspect.Architecture,
 				Variant:      imageInspect.Variant,
@@ -433,7 +435,7 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts t
 // verifyPatchedImage warns when the expected tag is missing (copa may arch-suffix
 // multi-platform tags) and otherwise re-scans it to show whether the patch worked.
 func (s *Service) verifyPatchedImage(ctx context.Context, record *ImagePatchRecord, activityID string) {
-	if patchedInspect, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+	if patchedInspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, record.PatchedRef)
 	}); inspectErr != nil {
 		slog.WarnContext(ctx, "patched image tag not found after patching", "patchedRef", record.PatchedRef, "error", inspectErr)
@@ -452,13 +454,47 @@ func (s *Service) verifyPatchedImage(ctx context.Context, record *ImagePatchReco
 // of every platform in the index. Returns "" when the reference is not a
 // multi-platform index or cannot be resolved, in which case the plain tag is
 // used and copa's own discovery decides.
-func platformPinnedRef(ctx context.Context, imageRef string, target v1.Platform) string {
+func (s *Service) platformPinnedRef(ctx context.Context, imageRef string, target v1.Platform) string {
 	ref, err := name.ParseReference(imageRef)
 	if err != nil {
 		return ""
 	}
-	desc, err := remote.Get(ref, remote.WithContext(ctx), remote.WithTransport(registryTransport), remote.WithAuthFromKeychain(authn.DefaultKeychain))
-	if err != nil || !desc.MediaType.IsIndex() {
+	var desc *remote.Descriptor
+	if info, infoErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
+	}); infoErr == nil {
+		endpoints := registry.ResolveEndpoints(info.Info.RegistryConfig, ref.Context().RegistryStr())
+		for i, mirror := range endpoints[:len(endpoints)-1] {
+			if ctx.Err() != nil {
+				break
+			}
+			mirrorRef, refErr := registry.WithReferenceRegistry(ref, mirror)
+			if refErr != nil {
+				continue
+			}
+			deadline, hasDeadline := ctx.Deadline()
+			budget := kit.Ternary(hasDeadline, time.Until(deadline), timeouts.DefaultRegistry)
+			mirrorCtx, cancel := context.WithTimeout(ctx, budget/time.Duration(len(endpoints)-i))
+			mirrorDesc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx), remote.WithTransport(registryTransport))
+			cancel()
+			if getErr == nil {
+				desc = mirrorDesc
+				break
+			}
+		}
+		if desc == nil && endpoints[len(endpoints)-1].Insecure {
+			if insecureRef, refErr := registry.WithReferenceRegistry(ref, endpoints[len(endpoints)-1]); refErr == nil {
+				ref = insecureRef
+			}
+		}
+	}
+	if desc == nil {
+		desc, err = remote.Get(ref, remote.WithContext(ctx), remote.WithTransport(registryTransport), remote.WithAuthFromKeychain(authn.DefaultKeychain))
+		if err != nil {
+			return ""
+		}
+	}
+	if !desc.MediaType.IsIndex() {
 		return ""
 	}
 	idx, err := desc.ImageIndex()
@@ -760,7 +796,7 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 		inspectGroup.Go(func() (workerErr error) {
 			defer concurrency.RecoverToError(&workerErr, "patch target inspect worker")
 
-			inspect, inspectErr := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			inspect, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 				return dockerClient.ImageInspect(ctx, scans[i].ID)
 			})
 			localOnly[i] = inspectErr == nil && imageref.IsLocalImage(inspect.InspectResponse)
@@ -914,7 +950,7 @@ func (s *Service) Targets(ctx context.Context, envID string) ([]Target, error) {
 
 // Copa needs BuildKit's docker exporter, which dockerd only offers with the containerd image store.
 func (s *Service) requireContainerdImageStore(ctx context.Context) error {
-	info, err := s.dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+	info, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 	})
 	if err != nil {

@@ -128,8 +128,8 @@
 		0 10px 24px -14px color-mix(in oklch, var(--glass-shadow-color) 65%, transparent),
 		0 24px 48px -24px color-mix(in oklch, var(--glass-shadow-color) 45%, transparent);
 
-	--shell-background: color-mix(in oklch, var(--background) 93%, var(--foreground));
-	--shell-glass: color-mix(in oklch, color-mix(in oklch, var(--background) 90%, var(--foreground)) 70%, transparent);
+	--shell-background: color-mix(in oklch, var(--background) 96%, var(--foreground));
+	--shell-glass: color-mix(in oklch, var(--background) 75%, transparent);
 	--shell-glass-blur: blur(64px) saturate(1.3) brightness(1.08);
 	--shell-glass-shadow: 0 0 0 1px oklch(0 0 0 / 0.06), 0 2px 16px -4px oklch(0 0 0 / 0.12);
 
@@ -494,14 +494,15 @@ html.reduce-effects *::after {
 }
 
 @theme static {
-	--font-sans: var(--font-sans-user, 'Mona Sans'), 'Mona Sans', var(--font-cjk), sans-serif;
-	--font-mono: var(--font-mono-user, 'JetBrains Mono'), 'JetBrains Mono', var(--font-cjk), monospace;
-	--font-code:
-		var(--font-code-user, 'JetBrains Mono'), ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'Courier New',
-		var(--font-cjk), monospace;
+	--font-sans: var(--font-sans-user, 'Mona Sans'), 'Mona Sans', var(--font-sans-fallback), var(--font-cjk), sans-serif;
+	--font-mono: var(--font-mono-user, 'JetBrains Mono'), 'JetBrains Mono', var(--font-mono-fallback), var(--font-cjk), monospace;
+	--font-code: var(--font-code-user, 'JetBrains Mono'), 'JetBrains Mono', var(--font-mono-fallback), var(--font-cjk), monospace;
 }
 
 :root {
+	--font-sans-fallback: 'Helvetica Neue', 'Segoe UI', Roboto, 'Noto Sans', 'Liberation Sans', 'DejaVu Sans', Arial;
+	--font-mono-fallback:
+		SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'Noto Sans Mono', 'Liberation Mono', 'DejaVu Sans Mono', 'Courier New';
 	--font-cjk-sc:
 		'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC',
 		'Source Han Sans SC';

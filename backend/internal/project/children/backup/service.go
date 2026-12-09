@@ -35,6 +35,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/project/children/backup/children/policies"
 	"getarcane.dev/arcane/v3/internal/s3"
@@ -47,7 +48,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	s3util "getarcane.dev/arcane/v3/pkg/s3"
-	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -82,6 +82,7 @@ type (
 		DeleteVolume       func(ctx context.Context, name string, user types.Actor) error
 		Activities         activity.MessageAppender
 		Config             *config.Config
+		Environments       *environment.EnvironmentService
 		Ctx                context.Context
 		Scheduler          types.DynamicScheduler
 		Admission          *runs.Admission
@@ -210,6 +211,7 @@ func NewService(deps Dependencies) *Service {
 			S3Destinations: deps.S3Destinations,
 			Settings:       deps.Settings,
 			Config:         deps.Config,
+			Environments:   deps.Environments,
 			ProjectName:    deps.ProjectName,
 			ListProjects:   deps.ListProjects,
 			ProjectVolumes: s.projectVolumes,
@@ -762,11 +764,12 @@ func (s *Service) writeManifest(ctx context.Context, dockerClient *mobyClient.Cl
 		files[envName] = env
 	}
 	name := stagingPrefix + uuid.New().String()
+	cleanupTimeout := s.deps.Docker.CallTimeout(dockerInternal.TimeoutProject)
 	if _, createErr := dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{Name: name, Labels: volumes.Labels()}); createErr != nil {
 		return "", nil, fmt.Errorf("create project backup manifest volume: %w", createErr)
 	}
 	remove := func() {
-		removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+		removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()
 		if _, removeErr := dockerClient.VolumeRemove(removeCtx, name, mobyClient.VolumeRemoveOptions{Force: true}); removeErr != nil {
 			slog.WarnContext(ctx, "Failed to remove a project backup manifest volume", "volume", name, "error", removeErr)
@@ -781,7 +784,7 @@ func (s *Service) writeManifest(ctx context.Context, dockerClient *mobyClient.Cl
 		return "", nil, fmt.Errorf("create project backup manifest holder: %w", err)
 	}
 	copyErr := docker.CopyToContainer(ctx, dockerClient, holder.ID, "/meta", files)
-	removeHolderCtx, cancelRemoveHolder := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+	removeHolderCtx, cancelRemoveHolder := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancelRemoveHolder()
 	_, removeHolderErr := dockerClient.ContainerRemove(removeHolderCtx, holder.ID, volumes.RemoveOptions())
 	if err = errors.Join(copyErr, removeHolderErr); err != nil {

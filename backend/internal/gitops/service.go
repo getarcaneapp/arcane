@@ -51,6 +51,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -128,7 +129,6 @@ type (
 )
 
 const (
-	defaultGitSyncTimeout      = 5 * time.Minute
 	defaultMaxSyncFiles        = 500
 	defaultMaxSyncTotalSizeMB  = 50
 	defaultMaxSyncBinarySizeMB = 10
@@ -138,6 +138,7 @@ const (
 var (
 	errBidirectionalOverride    = errors.New("a compose override path cannot be set on a bidirectional sync")
 	errBidirectionalBinaryLimit = errors.New("the binary size limit does not apply to a bidirectional sync and must be 0")
+	errRepositoryDisabled       = common.Classify(common.ErrBadRequest, &types.FieldError{Field: "repositoryId", Err: errors.New("repository is disabled")})
 
 	syncRuns = func() metric.Int64Counter {
 		counter, err := otel.Meter(logging.InstrumentationName).Int64Counter("arcane.gitops.syncs",
@@ -314,6 +315,14 @@ func (s *GitOpsSyncService) RegisterWorkflows(engine *flow.Engine) error {
 					SyncID:        target.SyncID,
 					Actor:         types.SystemUser,
 				})
+				if errors.Is(err, errRepositoryDisabled) {
+					// The target was already saved as running, so it has to be replaced.
+					return types.SchedulerOutcome{
+						Status:  types.RunStatusSkipped,
+						Message: err.Error(),
+						Targets: []types.TargetOutcome{{ID: target.SyncID, Status: types.RunStatusSkipped}},
+					}, nil
+				}
 				if err != nil {
 					slog.ErrorContext(ctx, "gitops auto-sync run failed", "syncId", target.SyncID, "error", err)
 					return nil, err
@@ -348,7 +357,14 @@ func (s *GitOpsSyncService) registerSyncJob(ctx context.Context, syncID, environ
 		SkipRunFn: func(runCtx context.Context) string {
 			run, _ := jobcontext.Run(runCtx)
 			syncRecord, err := s.GetSyncByID(runCtx, environmentID, syncID)
-			if err != nil || len(run.Outcome.Targets) > 0 || !s.sync.Unchanged(runCtx, syncRecord) {
+			if err != nil || len(run.Outcome.Targets) > 0 {
+				return ""
+			}
+			// Checked before Unchanged, which polls the remote and refreshes last_sync_at.
+			if syncRecord.Repository != nil && !syncRecord.Repository.Enabled {
+				return errRepositoryDisabled.Error()
+			}
+			if !s.sync.Unchanged(runCtx, syncRecord) {
 				return ""
 			}
 			return "Branch " + syncRecord.Branch + " is unchanged at " + kit.FromPtr(syncRecord.LastSyncCommit)
@@ -438,23 +454,30 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 	q = pagination.ApplyFilter(q, "repository_id", params.Filters["repositoryId"])
 	q = pagination.ApplyFilter(q, "project_id", params.Filters["projectId"])
 
-	var total, active, successful, backups, bidirectional int64
-	if err := errors.Join(
-		q.Session(&gorm.Session{}).Count(&total).Error,
-		q.Session(&gorm.Session{}).Where("auto_sync = ?", true).Count(&active).Error,
-		q.Session(&gorm.Session{}).Where("last_sync_status = ?", "success").Count(&successful).Error,
-		q.Session(&gorm.Session{}).Where("mode = ?", types.GitOpsSyncModeBackup).Count(&backups).Error,
-		q.Session(&gorm.Session{}).Where("mode = ?", types.GitOpsSyncModeBidirectional).Count(&bidirectional).Error,
-	); err != nil {
+	var row struct {
+		Total         int64
+		Active        int64
+		Successful    int64
+		Backups       int64
+		Bidirectional int64
+	}
+	if err := q.Session(&gorm.Session{}).Select(
+		"COUNT(*) AS total, "+
+			"COALESCE(SUM(CASE WHEN auto_sync = ? THEN 1 ELSE 0 END), 0) AS active, "+
+			"COALESCE(SUM(CASE WHEN last_sync_status = ? THEN 1 ELSE 0 END), 0) AS successful, "+
+			"COALESCE(SUM(CASE WHEN mode = ? THEN 1 ELSE 0 END), 0) AS backups, "+
+			"COALESCE(SUM(CASE WHEN mode = ? THEN 1 ELSE 0 END), 0) AS bidirectional",
+		true, "success", types.GitOpsSyncModeBackup, types.GitOpsSyncModeBidirectional,
+	).Scan(&row).Error; err != nil {
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to get sync counts: %w", err)
 	}
 	counts := types.GitOpsSyncCounts{
-		TotalSyncs:         int(total),
-		ActiveSyncs:        int(active),
-		SuccessfulSyncs:    int(successful),
-		DeploySyncs:        int(total - backups - bidirectional),
-		BackupSyncs:        int(backups),
-		BidirectionalSyncs: int(bidirectional),
+		TotalSyncs:         int(row.Total),
+		ActiveSyncs:        int(row.Active),
+		SuccessfulSyncs:    int(row.Successful),
+		DeploySyncs:        int(row.Total - row.Backups - row.Bidirectional),
+		BackupSyncs:        int(row.Backups),
+		BidirectionalSyncs: int(row.Bidirectional),
 	}
 
 	paginationResp, err := pagination.PaginateAndSortDB(params, q.Preload("Repository").Preload("Project"), &syncs)
@@ -568,6 +591,7 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	case mode == types.GitOpsSyncModeBackup &&
 		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
 			change.Request.SyncDirectory || change.Request.PullImageAfterSync || change.Request.RedeployAfterSync ||
+			hasBackupDisallowedRedeployPolicy(change.Request, change.Submitted) ||
 			change.Submitted["composeOverridePath"] || change.Submitted["envContent"] ||
 			hasPreDeployConfig(change.Submitted)):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("deployment options cannot be set on a backup sync")})
@@ -582,6 +606,9 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	if err != nil {
 		slog.ErrorContext(ctx, "Repository not found for GitOps sync", "repositoryId", change.Request.RepositoryID, "error", err)
 		return nil, fmt.Errorf("repository not found: %w", err)
+	}
+	if !repo.Enabled {
+		return nil, errRepositoryDisabled
 	}
 	slog.InfoContext(ctx, "Found repository for GitOps sync", "repositoryId", change.Request.RepositoryID, "repositoryName", repo.Name)
 
@@ -602,6 +629,14 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		return nil, lifecycleErr
 	}
 
+	redeployPolicy, err := resolveRedeployPolicy(change.Request, change.Submitted, "")
+	if err != nil {
+		return nil, err
+	}
+	if targetErr := validateRedeployPolicyForTarget(change.Request.TargetType, redeployPolicy); targetErr != nil {
+		return nil, targetErr
+	}
+
 	defaultMaxFiles, defaultMaxTotalSize, defaultMaxBinarySize := s.getEnvironmentSyncLimits(ctx)
 	syncRecord := projectpkg.GitOpsSync{
 		Name:                 change.Request.Name,
@@ -618,7 +653,8 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		SyncInterval:         kit.Ternary(change.Submitted["syncInterval"], change.Request.SyncInterval, 60),
 		SyncDirectory:        change.Request.SyncDirectory,
 		PullImageAfterSync:   change.Request.PullImageAfterSync,
-		RedeployAfterSync:    change.Request.RedeployAfterSync,
+		RedeployAfterSync:    redeployPolicy == types.GitOpsRedeployPolicyAlways,
+		RedeployPolicy:       redeployPolicy,
 		MaxSyncFiles:         kit.Ternary(change.Submitted["maxSyncFiles"], change.Request.MaxSyncFiles, defaultMaxFiles),
 		MaxSyncTotalSize:     kit.Ternary(change.Submitted["maxSyncTotalSize"], change.Request.MaxSyncTotalSize, defaultMaxTotalSize),
 		MaxSyncBinarySize:    kit.Ternary(change.Submitted["maxSyncBinarySize"] || mode == types.GitOpsSyncModeBidirectional, change.Request.MaxSyncBinarySize, defaultMaxBinarySize),
@@ -697,7 +733,7 @@ func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *pr
 			if backups > 0 {
 				return common.Classify(common.ErrConflict, errors.New("project is backed up to Git; disconnect that backup before deploying it from Git"))
 			}
-			if rootErr := s.projectService.EnsureProjectPathUnderRoot(ctx, project, false); rootErr != nil {
+			if rootErr := s.projectService.EnsureProjectPathUnderRoot(ctx, project); rootErr != nil {
 				return rootErr
 			}
 			adoptedProject = project
@@ -736,35 +772,35 @@ func (s *GitOpsSyncService) insertSyncRecord(ctx context.Context, syncRecord *pr
 	return adoptedProject, err
 }
 
+// A push-mode destination change waits for the running sync and holds its lease, so the baseline checked against the new branch cannot move before the save.
+func (s *GitOpsSyncService) leaseDestinationChange(ctx context.Context, syncRecord *projectpkg.GitOpsSync, change SyncUpdate) (*projectpkg.GitOpsSync, *runs.Lease, error) {
+	repositoryChanged := change.Submitted["repositoryId"] && change.Request.RepositoryID != syncRecord.RepositoryID
+	branchChanged := change.Submitted["branch"] && change.Request.Branch != syncRecord.Branch
+	if !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) || (!repositoryChanged && !branchChanged) {
+		return syncRecord, nil, nil
+	}
+	lease, err := s.jobs.Acquire(ctx, syncRecord.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to wait for the running GitOps sync: %w", err)
+	}
+	reloaded, err := s.GetSyncByID(ctx, syncRecord.EnvironmentID, syncRecord.ID)
+	return reloaded, lease, err
+}
+
 func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id string, change SyncUpdate) (*projectpkg.GitOpsSync, error) {
 	syncRecord, err := s.GetSyncByID(ctx, environmentID, id)
 	if err != nil {
 		return nil, err
 	}
 
-	switch {
-	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"]):
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a deployment sync")})
-	case syncRecord.Mode == types.GitOpsSyncModeBackup &&
-		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
-			change.Submitted["composePath"] ||
-			change.Submitted["composeOverridePath"] ||
-			change.Submitted["envContent"] ||
-			change.Submitted["projectName"] ||
-			change.Request.SyncDirectory ||
-			change.Request.PullImageAfterSync ||
-			change.Request.RedeployAfterSync ||
-			hasPreDeployConfig(change.Submitted)):
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("deployment options cannot be set on a backup sync")})
-	case syncRecord.Mode == types.GitOpsSyncModeBidirectional &&
-		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
-			change.Submitted["composePath"] && change.Request.ComposePath != syncRecord.ComposePath ||
-			change.Submitted["projectName"] && change.Request.ProjectName != syncRecord.ProjectName):
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("the project, target, and compose path of a bidirectional sync cannot be changed")})
-	case syncRecord.Mode == types.GitOpsSyncModeBidirectional && change.Submitted["composeOverridePath"] && strings.TrimSpace(change.Request.ComposeOverridePath) != "":
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "composeOverridePath", Err: errBidirectionalOverride})
-	case syncRecord.Mode == types.GitOpsSyncModeBidirectional && change.Submitted["maxSyncBinarySize"] && change.Request.MaxSyncBinarySize != 0:
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "maxSyncBinarySize", Err: errBidirectionalBinaryLimit})
+	syncRecord, destinationLease, err := s.leaseDestinationChange(ctx, syncRecord, change)
+	defer destinationLease.Release(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if modeErr := validateUpdateMode(syncRecord, change); modeErr != nil {
+		return nil, modeErr
 	}
 	// Only checked when the name or target changes, so unrelated edits to an existing sync still save.
 	if change.Submitted["targetType"] || change.Submitted["projectName"] {
@@ -826,7 +862,6 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		"syncInterval":        {column: "sync_interval", value: change.Request.SyncInterval},
 		"syncDirectory":       {column: "sync_directory", value: change.Request.SyncDirectory, current: syncRecord.SyncDirectory},
 		"pullImageAfterSync":  {column: "pull_image_after_sync", value: change.Request.PullImageAfterSync, current: syncRecord.PullImageAfterSync},
-		"redeployAfterSync":   {column: "redeploy_after_sync", value: change.Request.RedeployAfterSync, current: syncRecord.RedeployAfterSync},
 		"maxSyncFiles":        {column: "max_sync_files", value: change.Request.MaxSyncFiles, current: syncRecord.MaxSyncFiles},
 		"maxSyncTotalSize":    {column: "max_sync_total_size", value: change.Request.MaxSyncTotalSize, current: syncRecord.MaxSyncTotalSize},
 		"maxSyncBinarySize":   {column: "max_sync_binary_size", value: change.Request.MaxSyncBinarySize, current: syncRecord.MaxSyncBinarySize},
@@ -874,12 +909,26 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		updates["pre_deploy_network_mode"] = cmp.Or(strings.TrimSpace(*lifecycleCfg.networkMode), "none")
 		changed = append(changed, updates["pre_deploy_network_mode"] != syncRecord.PreDeployNetworkMode)
 	}
-	if slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) {
+	policySubmitting := change.Submitted["redeployPolicy"] || change.Submitted["redeployAfterSync"]
+	if destinationLease == nil && ((slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode)) ||
+		(syncRecord.Mode != types.GitOpsSyncModeBackup && policySubmitting)) {
 		lease, leaseErr := s.jobs.Acquire(ctx, syncRecord.ID)
 		if leaseErr != nil {
 			return nil, fmt.Errorf("failed to wait for the running GitOps sync: %w", leaseErr)
 		}
 		defer lease.Release(ctx)
+		reloaded, reloadErr := s.GetSyncByID(ctx, environmentID, id)
+		if reloadErr != nil {
+			return nil, reloadErr
+		}
+		syncRecord = reloaded
+	}
+	policyChanged, policyErr := applyRedeployPolicyUpdate(syncRecord, change.Request, change.Submitted, updates)
+	if policyErr != nil {
+		return nil, policyErr
+	}
+	changed = append(changed, policyChanged)
+	if slices.Contains(changed, true) && !slices.Contains(projectpkg.GitOpsPushModes, syncRecord.Mode) {
 		updates["last_sync_status"] = "pending"
 	}
 
@@ -928,7 +977,7 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 	}()
 
 	if opts.RemoveStack && loadErr == nil && syncRecord.TargetType == "swarm_stack" {
-		admitCtx, cancelAdmit := context.WithTimeout(ctx, defaultGitSyncTimeout)
+		admitCtx, cancelAdmit := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 		lease, leaseErr := s.jobs.Acquire(admitCtx, id)
 		cancelAdmit()
 		if leaseErr != nil {
@@ -997,8 +1046,9 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 		logging.EndSpan(span, syncErr)
 	}()
 
+	syncTimeout := timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync)
 	// Overlapping runs of one sync (schedule, kick, manual, webhook) must not race the clone and redeploy.
-	admitCtx, cancelAdmit := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	admitCtx, cancelAdmit := context.WithTimeout(ctx, syncTimeout)
 	lease, err := s.jobs.Acquire(admitCtx, req.SyncID)
 	cancelAdmit()
 	if err != nil {
@@ -1007,7 +1057,7 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 	defer lease.Release(ctx)
 	counted = true
 
-	syncCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	syncCtx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
 
 	syncRecord, err := s.GetSyncByID(syncCtx, req.EnvironmentID, req.SyncID)
@@ -1021,6 +1071,9 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 	)
 	if syncRecord.Repository != nil {
 		span.SetAttributes(git.RepositoryAttribute(syncRecord.Repository.URL))
+		if !syncRecord.Repository.Enabled {
+			return nil, errRepositoryDisabled
+		}
 	}
 
 	result := &types.GitOpsSyncResult{
@@ -1029,17 +1082,20 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 	}
 
 	if syncRecord.Mode == types.GitOpsSyncModeBackup {
-		return s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{Adopt: req.Resolve == types.GitOpsBackupConflictUseArcane})
+		pushed, backupErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{Adopt: req.Resolve == types.GitOpsBackupConflictUseArcane})
+		return pushed.Result, backupErr
 	}
 	if syncRecord.Mode == types.GitOpsSyncModeBidirectional && kit.FromPtr(syncRecord.ProjectID) != "" {
 		return s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
 	}
 
-	return s.sync.Run(ctx, defaultGitSyncTimeout, syncRecord, req.Actor, result)
+	return s.sync.Run(ctx, syncTimeout, syncRecord, req.Actor, result)
 }
 
 func (s *GitOpsSyncService) performBidirectional(ctx, syncCtx context.Context, syncRecord *projectpkg.GitOpsSync, req SyncRequest, result *types.GitOpsSyncResult) (*types.GitOpsSyncResult, error) {
-	pulled := result
+	hadBaseline := syncRecord.BackupSnapshot() != nil
+	pendingBefore := syncRecord.PendingRedeploy
+	pulled := gitopssync.PullResult{Result: result}
 	var pullErr error
 	for range backup.BackupSnapshotMaxRetry {
 		plan, err := s.backup.Plan(syncCtx, backup.PlanRequest{
@@ -1052,20 +1108,20 @@ func (s *GitOpsSyncService) performBidirectional(ctx, syncCtx context.Context, s
 			return result, err
 		}
 		pulled, pullErr = s.sync.Pull(ctx, syncCtx, gitopssync.PullRequest{
-			Sync:     syncRecord,
-			Actor:    req.Actor,
-			Result:   &types.GitOpsSyncResult{SyncedAt: result.SyncedAt},
-			Expected: plan.Expected,
-			Commit:   plan.Commit,
-			Files:    plan.Files,
-			Removed:  plan.Removed,
+			Sync:        syncRecord,
+			Actor:       req.Actor,
+			Result:      &types.GitOpsSyncResult{SyncedAt: result.SyncedAt},
+			Expected:    plan.Expected,
+			Commit:      plan.Commit,
+			Files:       plan.Files,
+			Removed:     plan.Removed,
+			DeferDeploy: true,
 		})
 		switch {
-		case errors.Is(pullErr, common.ErrRedeployAfterSyncFailed):
 		case errors.Is(pullErr, common.ErrConflict) && !errors.Is(pullErr, common.ErrProjectLocked):
 			continue
 		case pullErr != nil:
-			return pulled, pullErr
+			return pulled.Result, pullErr
 		}
 		if recordErr := s.backup.RecordPull(syncCtx, backup.RecordPullRequest{
 			Sync:   syncRecord,
@@ -1073,23 +1129,40 @@ func (s *GitOpsSyncService) performBidirectional(ctx, syncCtx context.Context, s
 			Result: result,
 			Plan:   plan,
 		}); recordErr != nil {
-			return result, errors.Join(pullErr, recordErr)
+			return result, recordErr
 		}
-		pushed, err := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{
-			Baseline:  plan.Baseline,
-			RunFailed: pullErr != nil,
+		willDeployOnPush := hadBaseline || req.Resolve == types.GitOpsBackupConflictUseArcane
+		pushed, pushErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{
+			Baseline: plan.Baseline,
+			BeforePush: func(pushCtx context.Context) error {
+				if !willDeployOnPush {
+					return nil
+				}
+				return s.sync.MarkPendingRedeploy(pushCtx, syncRecord)
+			},
 		})
-		if err != nil {
-			return pushed, errors.Join(pullErr, err)
+		if pushErr != nil {
+			if pulled.Changed {
+				deployErr := s.sync.Deploy(ctx, syncRecord, req.Actor, pulled.Result, plan.Commit)
+				return pushed.Result, errors.Join(pushErr, deployErr)
+			}
+			return pushed.Result, pushErr
 		}
+		var deployErr error
+		if pulled.NeedsDeploy || (pushed.Committed && willDeployOnPush) {
+			deployErr = s.sync.Deploy(ctx, syncRecord, req.Actor, pushed.Result, cmp.Or(pushed.Commit, plan.Commit))
+		} else if syncRecord.PendingRedeploy && !pendingBefore {
+			s.sync.ClearPendingRedeploy(ctx, syncRecord)
+		}
+		errMsg := cmp.Or(pulled.Result.Error, pushed.Result.Error)
 		return &types.GitOpsSyncResult{
-			SyncedAt: pushed.SyncedAt,
-			Message:  pulled.Message + "; " + pushed.Message,
-			Success:  pushed.Success && pullErr == nil,
-			Error:    pulled.Error,
-		}, pullErr
+			SyncedAt: pushed.Result.SyncedAt,
+			Message:  pulled.Result.Message + "; " + pushed.Result.Message,
+			Success:  pushed.Result.Success && deployErr == nil,
+			Error:    errMsg,
+		}, deployErr
 	}
-	return pulled, pullErr
+	return pulled.Result, pullErr
 }
 
 func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, environmentID, id string) (*types.GitOpsSyncStatus, error) {
@@ -1224,7 +1297,7 @@ func (s *GitOpsSyncService) ReconcileDirectorySyncProjectsOnStartup(ctx context.
 }
 
 func (s *GitOpsSyncService) BrowseFiles(ctx context.Context, environmentID, id, localPath string) (*types.GitOpsBrowseResponse, error) {
-	browseCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	browseCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 	defer cancel()
 
 	syncRecord, err := s.GetSyncByID(browseCtx, environmentID, id)
@@ -1285,6 +1358,7 @@ func (s *GitOpsSyncService) ImportSyncs(ctx context.Context, environmentID strin
 			SyncDirectory:        kit.FromPtr(importItem.SyncDirectory),
 			PullImageAfterSync:   kit.FromPtr(importItem.PullImageAfterSync),
 			RedeployAfterSync:    kit.FromPtr(importItem.RedeployAfterSync),
+			RedeployPolicy:       kit.FromPtr(importItem.RedeployPolicy),
 			MaxSyncFiles:         kit.FromPtr(importItem.MaxSyncFiles),
 			MaxSyncTotalSize:     kit.FromPtr(importItem.MaxSyncTotalSize),
 			MaxSyncBinarySize:    kit.FromPtr(importItem.MaxSyncBinarySize),
@@ -1299,6 +1373,8 @@ func (s *GitOpsSyncService) ImportSyncs(ctx context.Context, environmentID strin
 			"autoSync":             true,
 			"syncInterval":         true,
 			"syncDirectory":        importItem.SyncDirectory != nil,
+			"redeployAfterSync":    importItem.RedeployAfterSync != nil,
+			"redeployPolicy":       importItem.RedeployPolicy != nil,
 			"maxSyncFiles":         importItem.MaxSyncFiles != nil,
 			"maxSyncTotalSize":     importItem.MaxSyncTotalSize != nil,
 			"maxSyncBinarySize":    importItem.MaxSyncBinarySize != nil,
@@ -1427,7 +1503,7 @@ func (s *GitOpsSyncService) SubscribeProjectFileChanges() {
 }
 
 func (s *GitOpsSyncService) PreviewBackup(ctx context.Context, environmentID, id string) (*types.GitOpsBackupPreview, error) {
-	previewCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	previewCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 	defer cancel()
 
 	syncRecord, err := s.getBackupSync(previewCtx, environmentID, id)
@@ -1438,7 +1514,7 @@ func (s *GitOpsSyncService) PreviewBackup(ctx context.Context, environmentID, id
 }
 
 func (s *GitOpsSyncService) GetBackupHistory(ctx context.Context, environmentID, id string, limit int) (*types.GitOpsBackupHistoryResponse, error) {
-	historyCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	historyCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 	defer cancel()
 
 	syncRecord, err := s.getBackupSync(historyCtx, environmentID, id)
@@ -1449,7 +1525,7 @@ func (s *GitOpsSyncService) GetBackupHistory(ctx context.Context, environmentID,
 }
 
 func (s *GitOpsSyncService) GetBackupRevision(ctx context.Context, environmentID, id, commit string) (*types.GitOpsBackupRevision, error) {
-	revisionCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	revisionCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().GitSyncTimeout.AsInt(), timeouts.DefaultGitSync))
 	defer cancel()
 
 	syncRecord, err := s.getBackupSync(revisionCtx, environmentID, id)

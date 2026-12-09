@@ -1,12 +1,16 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lmittmann/tint"
@@ -38,6 +42,16 @@ type (
 		handler slog.Handler
 		level   slog.Leveler
 	}
+
+	nonBlockingWriter struct {
+		ch    chan []byte
+		flush chan chan struct{}
+	}
+)
+
+const (
+	stdoutLogBufferSize = 512
+	logFlushTimeout     = 250 * time.Millisecond
 )
 
 var (
@@ -47,6 +61,9 @@ var (
 		"warning": slog.LevelWarn,
 		"error":   slog.LevelError,
 	}
+
+	stdoutLogWriterOnce sync.Once
+	stdoutLogWriter     atomic.Pointer[nonBlockingWriter]
 
 	_ logger.Interface  = gormLogger{}
 	_ gorm.ParamsFilter = gormLogger{}
@@ -231,6 +248,80 @@ func redactLogAttrs(attrs []slog.Attr) []slog.Attr {
 	return redacted
 }
 
+func newNonBlockingWriter(dst io.Writer, capacity int) *nonBlockingWriter {
+	w := &nonBlockingWriter{
+		ch:    make(chan []byte, capacity),
+		flush: make(chan chan struct{}),
+	}
+	go w.run(dst)
+	return w
+}
+
+func (w *nonBlockingWriter) run(dst io.Writer) {
+	for {
+		select {
+		case data := <-w.ch:
+			// Stdout log writes have no safe fallback sink (e.g., EPIPE after the log reader closes) and must not recurse into slog.
+			_, _ = dst.Write(data)
+		case ack := <-w.flush:
+			w.drain(dst)
+			close(ack)
+		}
+	}
+}
+
+func (w *nonBlockingWriter) drain(dst io.Writer) {
+	for {
+		select {
+		case data := <-w.ch:
+			// Best-effort flush to stdout; ignore write errors so shutdown is never blocked or recursed into slog.
+			_, _ = dst.Write(data)
+		default:
+			return
+		}
+	}
+}
+
+func (w *nonBlockingWriter) Write(p []byte) (int, error) {
+	buf := bytes.Clone(p)
+	select {
+	case w.ch <- buf:
+	default:
+		// Drop queued writes when stdout is stalled so logging cannot deadlock signal handling or shutdown.
+	}
+	return len(p), nil
+}
+
+func (w *nonBlockingWriter) Flush(timeout time.Duration) {
+	ack := make(chan struct{})
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case w.flush <- ack:
+	case <-timer.C:
+		return
+	}
+
+	select {
+	case <-ack:
+	case <-timer.C:
+	}
+}
+
+func defaultStdoutLogWriter() *nonBlockingWriter {
+	stdoutLogWriterOnce.Do(func() {
+		stdoutLogWriter.Store(newNonBlockingWriter(os.Stdout, stdoutLogBufferSize))
+	})
+	return stdoutLogWriter.Load()
+}
+
+func FlushLogs() {
+	if w := stdoutLogWriter.Load(); w != nil {
+		w.Flush(logFlushTimeout)
+	}
+}
+
 func SetupSlogLogger(cfg *config.Config, telemetryHandler slog.Handler) {
 	lv := new(slog.LevelVar)
 	lv.Set(logLevels[strings.ToLower(cfg.LogLevel)])
@@ -242,14 +333,16 @@ func SetupSlogLogger(cfg *config.Config, telemetryHandler slog.Handler) {
 		return a
 	}
 
+	out := defaultStdoutLogWriter()
+
 	var h slog.Handler
 	if cfg.LogJson {
-		h = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		h = slog.NewJSONHandler(out, &slog.HandlerOptions{
 			Level:       lv,
 			ReplaceAttr: replaceErrorAttr,
 		})
 	} else {
-		h = tint.NewTextHandler(os.Stdout, &tint.Options{
+		h = tint.NewTextHandler(out, &tint.Options{
 			Level:       lv,
 			TimeFormat:  "Jan 02 15:04:05.000",
 			ReplaceAttr: replaceErrorAttr,

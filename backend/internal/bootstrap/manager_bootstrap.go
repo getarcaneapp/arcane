@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -136,10 +137,13 @@ func createAuthValidator(deps api.HandlerDeps, mgrDeps api.ManagerHandlerDeps) m
 		if err != nil || token == "" {
 			return nil, nil, false
 		}
-		u, _, err := verify(ctx, token)
+		u, sessionID, err := verify(ctx, token)
 		if err != nil || u == nil || deps.AuthService.RequirePasswordChanged(u, "") != nil {
 			return nil, nil, false
 		}
+		// Lets the proxy re-check the session while a WebSocket stays open.
+		c.Set(string(middleware.ContextKeyUserID), u.ID)
+		c.Set(string(middleware.ContextKeyCurrentSessionID), sessionID)
 		return resolveUser(ctx, u.Actor()), u.Actor(), true
 	}
 }
@@ -185,7 +189,12 @@ func newRouter(p RouterParams) *echo.Echo {
 		}, 5, 5,
 	))
 	apiGroup.Use(middleware.PerIPRateLimitForPaths(
-		[]string{"/api/auth/refresh"}, 30, 30,
+		[]string{
+			"/api/auth/refresh",
+			// Each call hits the identity provider; the CLI polls the token path every 5s.
+			"/api/oidc/device/code",
+			"/api/oidc/device/token",
+		}, 30, 30,
 	))
 	apiGroup.Use(middleware.PerIPRateLimitForPaths(
 		[]string{"/api/auth/federated/token"}, 10, 10,
@@ -221,6 +230,7 @@ func newRouter(p RouterParams) *echo.Echo {
 		ParamName:     "id",
 		Resolver:      envResolver,
 		AuthValidator: createAuthValidator(p.HandlerDeps, p.ManagerDeps),
+		SessionCheck:  p.HandlerDeps.AuthService.CheckSessionActive,
 		Matcher:       permissionMatcher,
 		Registry:      p.TunnelRegistry,
 		CheckOrigin:   httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
@@ -250,6 +260,9 @@ func newRouter(p RouterParams) *echo.Echo {
 
 	permissionMatcher.CollectFromHumaAPI(humaAPI)
 	ws.AddProxiedPermissions(permissionMatcher)
+	// Agent-only sudo routes are absent from the manager API; known here so they answer 403, not 404.
+	permissionMatcher.AddDenied(http.MethodGet, "/templates/variables")
+	permissionMatcher.AddDenied(http.MethodPut, "/templates/variables")
 
 	return finishRouter(e, apiGroup, AgentRouterParams{
 		Context:        p.Context,

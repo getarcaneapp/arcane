@@ -1,6 +1,10 @@
+<script module lang="ts">
+	const settledWidthsCache = new Map<string, Record<string, number>>();
+</script>
+
 <script lang="ts" generics="TData extends Record<string, any> & { id: string }">
 	import { FlexRender as FlexRenderBase } from '@tanstack/svelte-table';
-	import { untrack, type Component, type Snippet } from 'svelte';
+	import { flushSync, onDestroy, untrack, type Component, type Snippet } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 
 	import Skeleton from '#lib/components/ui/skeleton/skeleton.svelte';
@@ -92,6 +96,9 @@
 
 	const VIRTUALIZE_THRESHOLD = 100;
 	const ROW_ESTIMATE_PX = 44;
+	const ROW_CHUNK = 10;
+	const CHUNK_BUDGET_MS = 8;
+	const PLACEHOLDER_ROWS = 15;
 	let measuredRowHeight = $state<number | null>(null);
 	let tableElement = $state<HTMLTableElement | null>(null);
 	let bodyElement = $state<HTMLTableSectionElement | null>(null);
@@ -101,6 +108,49 @@
 		getTableDisplayEntries(flatRows, rowIndex, groupedRows, groupCollapsedState, hasExpand ? expandedRows : undefined)
 	);
 	const shouldVirtualize = $derived(entries.length > VIRTUALIZE_THRESHOLD);
+	let mountedCount = $state(
+		untrack(() => initialScrollTop > 0 || entries.length <= ROW_CHUNK || shouldVirtualize) ? Infinity : ROW_CHUNK
+	);
+	const mountedEntries = $derived(mountedCount < entries.length ? entries.slice(0, mountedCount) : entries);
+	// Rows past the first chunk mount hidden behind skeleton rows and are revealed together.
+	const pending = $derived(!shouldVirtualize && mountedCount < entries.length);
+	const placeholderRows = $derived(pending ? Math.min(entries.length - ROW_CHUNK, PLACEHOLDER_ROWS) : 0);
+	const pendingHeight = $derived(
+		pending ? (entries.length - ROW_CHUNK - placeholderRows) * (measuredRowHeight ?? ROW_ESTIMATE_PX) : 0
+	);
+	let mountFrame = 0;
+	let painted = false;
+
+	function mountNextChunk() {
+		mountFrame = requestAnimationFrame(() => {
+			// Virtualized rows mount on scroll, so staged mounting has nothing left to do.
+			if (shouldVirtualize) {
+				mountedCount = Infinity;
+				return;
+			}
+			const first = bodyElement?.rows.item(0);
+			const placeholder = bodyElement?.querySelector('tr[aria-hidden]');
+			if (first && placeholder) {
+				measuredRowHeight = (placeholder.getBoundingClientRect().top - first.getBoundingClientRect().top) / ROW_CHUNK;
+			}
+			// The first frame only measures, so the initial rows paint before more are mounted.
+			if (painted) {
+				// Mount as many rows as fit in the frame budget, so the rest never drops frames.
+				const deadline = performance.now() + CHUNK_BUDGET_MS;
+				do {
+					const next = mountedCount + 1;
+					flushSync(() => {
+						mountedCount = next < entries.length ? next : Infinity;
+					});
+				} while (mountedCount !== Infinity && performance.now() < deadline);
+			}
+			painted = true;
+			if (mountedCount !== Infinity) mountNextChunk();
+		});
+	}
+
+	if (untrack(() => mountedCount) !== Infinity) mountNextChunk();
+	onDestroy(() => cancelAnimationFrame(mountFrame));
 	// Widths in px from an auto-layout pass, locked so overflowing tables scroll instead of squashing.
 	let lockedColumns = $state<{ key: string; widths: number[] } | null>(null);
 	const columnKey = $derived(
@@ -113,7 +163,11 @@
 	let settledWidths = $state<{ key: string; widths: Record<string, number> }>({ key: '', widths: {} });
 	let layoutWidth = $state(0);
 	const settleKey = $derived(`${columnKey}:${layoutWidth}`);
-	const minWidths = $derived(settledWidths.key === settleKey && flatRows.length > 0 ? settledWidths.widths : {});
+	const minWidths = $derived.by(() => {
+		if (flatRows.length === 0) return {};
+		if (settledWidths.key === settleKey) return settledWidths.widths;
+		return settledWidthsCache.get(settleKey) ?? {};
+	});
 
 	$effect(() => {
 		const container = scrollElement;
@@ -128,6 +182,7 @@
 	$effect(() => {
 		const tableNode = tableElement;
 		const key = settleKey;
+		const allMounted = mountedEntries === entries;
 		if (!tableNode || columnWidths || flatRows.length === 0) return;
 		const frame = requestAnimationFrame(() => {
 			const previous = settledWidths.key === key ? settledWidths.widths : {};
@@ -142,6 +197,7 @@
 				}
 			}
 			if (grew || settledWidths.key !== key) settledWidths = { key, widths: next };
+			if (allMounted) settledWidthsCache.set(key, next);
 		});
 		return () => cancelAnimationFrame(frame);
 	});
@@ -362,9 +418,14 @@
 	</Table.Row>
 {/snippet}
 
-{#snippet skeletonRows()}
-	{#each Array.from({ length: 8 }, (_, i) => i) as r (r)}
-		<Table.Row variant="static">
+{#snippet skeletonRows(count: number, rowHeight?: number)}
+	{#each Array.from({ length: count }, (_, i) => i) as r (r)}
+		<Table.Row
+			variant="static"
+			aria-hidden="true"
+			class={rowHeight ? 'h-(--row)' : undefined}
+			style={rowHeight ? `--row: ${rowHeight}px` : undefined}
+		>
 			{#each Array.from({ length: columnsCount }, (_, i) => i) as c (c)}
 				<Table.Cell>
 					<Skeleton class="h-4 w-full max-w-35" />
@@ -501,17 +562,24 @@
 		style={lockedTableWidth ? `--table-width: ${lockedTableWidth}px` : undefined}
 	>
 		{@render tableHeader()}
-		<Table.Body bind:ref={bodyElement}>
+		<!-- nth-child(n+11) is every row past ROW_CHUNK -->
+		<Table.Body bind:ref={bodyElement} class={cn(pending && '[&>tr:nth-child(n+11):not([aria-hidden])]:hidden')}>
 			{#if loading && entries.length === 0}
-				{@render skeletonRows()}
+				{@render skeletonRows(8)}
 			{:else if entries.length === 0}
 				{@render emptyState()}
 			{:else if shouldVirtualize}
 				{@render virtualRows()}
 			{:else}
-				{#each entries as entry (entry.key)}
+				{#each mountedEntries as entry (entry.key)}
 					{@render displayEntry(entry)}
 				{/each}
+				{@render skeletonRows(placeholderRows, measuredRowHeight ?? ROW_ESTIMATE_PX)}
+				{#if pendingHeight > 0}
+					<tr aria-hidden="true">
+						<td colspan={columnsCount} class="h-(--pad) border-0 p-0" style="--pad: {pendingHeight}px"></td>
+					</tr>
+				{/if}
 			{/if}
 		</Table.Body>
 	</Table.Root>

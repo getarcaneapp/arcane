@@ -9,6 +9,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -19,6 +20,8 @@ type (
 	AgentParams struct {
 		ManagerURL string
 		Token      string
+		// MTLSAssetsDir switches the snippets to automatic mTLS enrollment when set.
+		MTLSAssetsDir string
 	}
 )
 
@@ -36,7 +39,15 @@ func Agent(p AgentParams) (string, string) {
 		"ARCANE_AGENT=true",
 		"ARCANE_AGENT_TRANSPORT=auto",
 		"ARCANE_AGENT_TOKEN=" + p.Token,
-		"ARCANE_MANAGER_API_URL=" + p.ManagerURL,
+	}
+	// Deprecated path: only tokens without an embedded manager URL need ARCANE_MANAGER_API_URL.
+	if types.EnrollmentTokenManagerURL(p.Token) == "" {
+		env = append(env, "ARCANE_MANAGER_API_URL="+p.ManagerURL)
+	}
+	comment := "# Agent - connects outbound, no exposed ports required"
+	if p.MTLSAssetsDir != "" {
+		env = append(env, "ARCANE_AGENT_MTLS_MODE=required", "ARCANE_AGENT_MTLS_ASSETS_DIR="+p.MTLSAssetsDir)
+		comment = "# Agent with automatic mTLS enrollment"
 	}
 
 	dockerRun := []string{
@@ -45,7 +56,7 @@ func Agent(p AgentParams) (string, string) {
 		"  --restart unless-stopped \\",
 	}
 	dockerCompose := []string{
-		"# Agent - connects outbound, no exposed ports required",
+		comment,
 		"services:",
 		"  arcane-agent:",
 		"    image: ghcr.io/getarcaneapp/agent:latest",
@@ -113,42 +124,10 @@ func (s *Service) GenerateMTLS(ctx context.Context, mtls *agent.MTLS, envID, env
 		}
 	}
 
-	mtlsDockerRun := strings.Join([]string{
-		"docker run -d \\",
-		"  --name arcane-agent \\",
-		"  --restart unless-stopped \\",
-		"  -e ARCANE_AGENT=true \\",
-		"  -e ARCANE_AGENT_TRANSPORT=auto \\",
-		"  -e ARCANE_AGENT_MTLS_MODE=required \\",
-		fmt.Sprintf("  -e ARCANE_AGENT_MTLS_ASSETS_DIR=%s \\", DeploymentSnippetsMTLSPath),
-		fmt.Sprintf("  -e ARCANE_AGENT_TOKEN=%s \\", apiKey),
-		fmt.Sprintf("  -e ARCANE_MANAGER_API_URL=%s \\", managerURL),
-		"  -v /var/run/docker.sock:/var/run/docker.sock \\",
-		fmt.Sprintf("  -v arcane-data:%s \\", DeploymentSnippetsDataPath),
-		"  ghcr.io/getarcaneapp/agent:latest",
-	}, "\n")
-
-	mtlsDockerCompose := strings.Join([]string{
-		"# Agent with automatic mTLS enrollment",
-		"services:",
-		"  arcane-agent:",
-		"    image: ghcr.io/getarcaneapp/agent:latest",
-		"    container_name: arcane-agent",
-		"    restart: unless-stopped",
-		"    environment:",
-		"      - ARCANE_AGENT=true",
-		"      - ARCANE_AGENT_TRANSPORT=auto",
-		"      - ARCANE_AGENT_MTLS_MODE=required",
-		"      - ARCANE_AGENT_MTLS_ASSETS_DIR=" + DeploymentSnippetsMTLSPath,
-		"      - ARCANE_AGENT_TOKEN=" + apiKey,
-		"      - ARCANE_MANAGER_API_URL=" + managerURL,
-		"    volumes:",
-		"      - /var/run/docker.sock:/var/run/docker.sock",
-		"      - arcane-data:" + DeploymentSnippetsDataPath,
-		"",
-		"volumes:",
-		"  arcane-data:",
-	}, "\n")
-
+	mtlsDockerRun, mtlsDockerCompose := Agent(AgentParams{
+		ManagerURL:    managerURL,
+		Token:         apiKey,
+		MTLSAssetsDir: DeploymentSnippetsMTLSPath,
+	})
 	return generatedAssets, mtlsDockerRun, mtlsDockerCompose
 }

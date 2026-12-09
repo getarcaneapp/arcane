@@ -53,8 +53,6 @@ export const DASHBOARD_WIDGET_TYPES: Record<DashboardWidgetType, DashboardWidget
 
 const WIDGET_TYPES = Object.keys(DASHBOARD_WIDGET_TYPES) as DashboardWidgetType[];
 
-export const DASHBOARD_ENVIRONMENTS_VIEW_KEY = 'dashboard-environments-view';
-
 export type EnvironmentsBoardView = 'cards' | 'table';
 export type EnvironmentsBoardViewPref = 'auto' | EnvironmentsBoardView;
 
@@ -76,18 +74,7 @@ export function resolveEnvironmentsBoardView(
 }
 
 function readPersistedEnvironmentsLayout(environmentCount: number): EnvironmentsLayoutOptions {
-	let pref: EnvironmentsBoardViewPref = 'table';
-	if (typeof window !== 'undefined') {
-		try {
-			const raw = window.localStorage.getItem(DASHBOARD_ENVIRONMENTS_VIEW_KEY);
-			const parsed: unknown = raw ? JSON.parse(raw) : null;
-			if (parsed === 'auto' || parsed === 'cards' || parsed === 'table') {
-				pref = parsed;
-			}
-		} catch {
-			// Fall back to default table view when stored preference is unreadable.
-		}
-	}
+	const pref: EnvironmentsBoardViewPref = userStore.current?.preferences?.dashboardEnvironmentsView ?? 'table';
 	const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
 	const hasTwoCardColumns = typeof window !== 'undefined' && window.matchMedia('(width >= 80rem)').matches;
 	return {

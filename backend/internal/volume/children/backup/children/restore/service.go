@@ -283,7 +283,7 @@ func (s *Service) run(ctx context.Context, dockerClient *mobyClient.Client, opts
 			if err := s.deps.StopHelper(ctx, name); err != nil && !errdefs.IsNotFound(err) {
 				return err
 			}
-			_, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
+			_, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
 				return dockerClient.VolumeRemove(ctx, name, mobyClient.VolumeRemoveOptions{})
 			})
 			return err
@@ -559,7 +559,7 @@ func (s *Service) restoreArchiveBackup(ctx context.Context, dockerClient *mobyCl
 		"sh",
 		path.Join("/backups", filename),
 	}
-	resp, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
+	resp, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config: &mobyContainer.Config{
 				Image:           helperImage,
@@ -579,7 +579,7 @@ func (s *Service) restoreArchiveBackup(ctx context.Context, dockerClient *mobyCl
 		return fmt.Errorf("failed to create restore container: %w", err)
 	}
 	defer func() {
-		_, removeErr := s.deps.Docker.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+		_, removeErr := s.deps.Docker.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
 		})
 		switch {
@@ -590,7 +590,7 @@ func (s *Service) restoreArchiveBackup(ctx context.Context, dockerClient *mobyCl
 			slog.WarnContext(ctx, "Failed to remove the restore helper container", "containerId", resp.ID, "error", removeErr)
 		}
 	}()
-	if _, containerStartErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+	if _, containerStartErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return dockerClient.ContainerStart(ctx, resp.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
 		return fmt.Errorf("failed to start restore container: %w", containerStartErr)

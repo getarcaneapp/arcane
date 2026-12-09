@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/libtnb/sqlite"
+	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -53,7 +57,7 @@ func TestHistoryDestinationDecoration(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 	service := NewService(Dependencies{
-		S3Destinations: s3.NewS3DestinationService(store, func(context.Context, string) error { return nil }),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: store, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		Settings:       settingsService,
 		Config:         &config.Config{},
 		Store: Store{
@@ -172,7 +176,7 @@ func TestSetRecoveryKeyKeepsCurrentKeyWhenRekeyFails(t *testing.T) {
 		}),
 		Engine:         engine,
 		Repository:     backupengine.NewVolumeRepository(backupengine.VolumeRepositoryDependencies{Docker: dockerService, Engine: engine, BackupVolumeName: "arcane-backups"}),
-		S3Destinations: s3.NewS3DestinationService(db, func(context.Context, string) error { return nil }),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		RecoveryKeys:   recoveryKeys,
 	})
 
@@ -260,7 +264,7 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 		recorded[target.ID] = target
 		return nil
 	})
-	service.backUpRemoteEnvironments(ctx, run, "")
+	service.backUpRemoteEnvironments(ctx, run, "", types.SystemVolumeSelectionAll, nil)
 
 	require.Equal(t, []string{"POST /api/backups", "POST /api/backups"}, transport.paths)
 	require.Equal(t, map[string]types.CreateSystemBackupRequest{
@@ -282,6 +286,30 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 		"environment:env-offline": {ResourceType: "environment", ID: "environment:env-offline", Status: types.RunStatusFailed, Message: "agent is not connected"},
 	}, recorded)
 
+	scopedTransport := &recordingTransport{calls: map[string]types.CreateSystemBackupRequest{}}
+	service.environments = environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		DB:              db,
+		RemoteTransport: scopedTransport,
+	})
+	service.backUpRemoteEnvironments(t.Context(), run, "", types.SystemVolumeSelectionAllowlist, []string{"env-new"})
+	require.Equal(t, []string{"env-new"}, func() []string {
+		ids := make([]string, 0, len(scopedTransport.calls))
+		for id := range scopedTransport.calls {
+			ids = append(ids, id)
+		}
+		return ids
+	}())
+
+	blocklistTransport := &recordingTransport{calls: map[string]types.CreateSystemBackupRequest{}}
+	service.environments = environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		DB:              db,
+		RemoteTransport: blocklistTransport,
+	})
+	service.backUpRemoteEnvironments(t.Context(), run, "", types.SystemVolumeSelectionBlocklist, []string{"env-offline", "env-done"})
+	require.Contains(t, blocklistTransport.calls, "env-new")
+	require.NotContains(t, blocklistTransport.calls, "env-offline")
+	require.NotContains(t, blocklistTransport.calls, "env-done")
+
 	agentTransport := &recordingTransport{calls: map[string]types.CreateSystemBackupRequest{}}
 	agentService := NewService(Dependencies{
 		Config:       &config.Config{AgentEnabled: true},
@@ -291,6 +319,93 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 		DB:              db,
 		RemoteTransport: agentTransport,
 	})
-	agentService.backUpRemoteEnvironments(t.Context(), run, "")
+	agentService.backUpRemoteEnvironments(t.Context(), run, "", types.SystemVolumeSelectionAll, nil)
 	require.Empty(t, agentTransport.calls)
+}
+
+func TestRecoveryHelperHostConfigSELinux(t *testing.T) {
+	newService := func(t *testing.T, status int, body string, infoHits *int) *Service {
+		t.Helper()
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if strings.HasSuffix(r.URL.Path, "/info") {
+				*infoHits++
+				if status != http.StatusOK {
+					w.WriteHeader(status)
+					return
+				}
+				if _, writeErr := w.Write([]byte(body)); writeErr != nil {
+					t.Errorf("write /info response: %v", writeErr)
+				}
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(server.Close)
+
+		dockerClient, err := mobyClient.New(
+			mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
+			mobyClient.WithAPIVersion("1.41"),
+		)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, dockerClient.Close()) })
+
+		return NewService(Dependencies{
+			Docker: newSettingsDockerService(t, dockerClient),
+		})
+	}
+
+	t.Run("appends label=disable on selinux daemon without mutating host security opts", func(t *testing.T) {
+		infoHits := 0
+		service := newService(t, http.StatusOK, `{"SecurityOptions":["name=apparmor","name=selinux"]}`, &infoHits)
+		base := []string{"no-new-privileges:true"}
+		current := &mobyContainer.InspectResponse{
+			HostConfig: &mobyContainer.HostConfig{
+				SecurityOpt: base,
+			},
+		}
+
+		hostConfig := service.recoveryHelperHostConfig(t.Context(), current, "bridge", nil)
+		require.Equal(t, 1, infoHits)
+		require.Equal(t, []string{"no-new-privileges:true", "label=disable"}, hostConfig.SecurityOpt)
+		require.Equal(t, []string{"no-new-privileges:true"}, base)
+		require.False(t, hostConfig.Privileged)
+		require.True(t, hostConfig.AutoRemove)
+
+		// Existing label options and privileged mode skip querying daemon /info.
+		labeled := &mobyContainer.InspectResponse{
+			HostConfig: &mobyContainer.HostConfig{
+				SecurityOpt: []string{" label=type:container_runtime_t"},
+			},
+		}
+		require.Equal(t, []string{" label=type:container_runtime_t"}, service.recoveryHelperHostConfig(t.Context(), labeled, "bridge", nil).SecurityOpt)
+
+		privileged := &mobyContainer.InspectResponse{
+			HostConfig: &mobyContainer.HostConfig{
+				Privileged: true,
+			},
+		}
+		privilegedCfg := service.recoveryHelperHostConfig(t.Context(), privileged, "bridge", nil)
+		require.True(t, privilegedCfg.Privileged)
+		require.Empty(t, privilegedCfg.SecurityOpt)
+		require.Equal(t, 1, infoHits)
+	})
+
+	t.Run("preserves existing security opts when daemon lacks selinux or info fails", func(t *testing.T) {
+		appArmorHits := 0
+		appArmorService := newService(t, http.StatusOK, `{"SecurityOptions":["name=apparmor"]}`, &appArmorHits)
+		current := &mobyContainer.InspectResponse{
+			HostConfig: &mobyContainer.HostConfig{
+				SecurityOpt: []string{"seccomp=unconfined"},
+			},
+		}
+		require.Equal(t, []string{"seccomp=unconfined"}, appArmorService.recoveryHelperHostConfig(t.Context(), current, "bridge", nil).SecurityOpt)
+		require.Equal(t, 1, appArmorHits)
+
+		errHits := 0
+		errService := newService(t, http.StatusInternalServerError, "", &errHits)
+		require.Equal(t, []string{"seccomp=unconfined"}, errService.recoveryHelperHostConfig(t.Context(), current, "bridge", nil).SecurityOpt)
+		require.Equal(t, 1, errHits)
+	})
 }

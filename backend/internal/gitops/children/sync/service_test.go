@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/libtnb/sqlite"
+	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +27,9 @@ import (
 	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	projectpkg "getarcane.dev/arcane/v3/internal/project"
+	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -121,6 +126,31 @@ func TestGitOpsSyncService_SyncProjectDirectory_RefusesDuplicateOnNameCollision(
 
 	_, statErr := os.Stat(filepath.Join(projectsDir, "Dozzle-1"))
 	require.ErrorIs(t, statErr, os.ErrNotExist, "must not mint a -N duplicate")
+}
+
+func TestGitOpsSyncService_SyncProjectDirectory_NamesUnwritableProjectsDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission bits are not enforced on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("permission bits are ignored when running as root")
+	}
+
+	svc, _, projectsDir := setupSyncTestService(t)
+	require.NoError(t, os.Chmod(projectsDir, 0o555))
+	t.Cleanup(func() { require.NoError(t, os.Chmod(projectsDir, 0o755)) })
+
+	sync := &projectpkg.GitOpsSync{
+		ID:            "sync-unwritable",
+		Name:          "nod",
+		EnvironmentID: "0",
+		ComposePath:   "docker-compose.yaml",
+		ProjectName:   "nod",
+		SyncDirectory: true,
+	}
+	_, _, _, _, err := svc.syncProjectDirectory(t.Context(), sync, nil, nil, types.Actor{})
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.ErrorContains(t, err, "projects directory "+projectsDir+" is not writable by the runtime user")
 }
 
 func TestGitOpsSyncService_SyncProjectDirectory_CreatesProjectPreservingRepoLayout(t *testing.T) {
@@ -1078,6 +1108,154 @@ func TestGitOpsSyncService_SyncProjectDirectory_PartialPullLeavesUnlistedFiles(t
 			for _, name := range test.wantAbsent {
 				assert.NoFileExists(t, filepath.Join(projectPath, name))
 			}
+		})
+	}
+}
+
+func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *testing.T) {
+	baseCompose := "services:\n  web:\n    image: nginx:base\n"
+	repoOverride := "services:\n  web:\n    image: nginx:from-repo\n"
+	envContent := "COMPOSE_FILE=compose.yaml:docker-compose.override.yml\n"
+
+	tests := []struct {
+		name             string
+		selectedOverride string
+		globalEnv        string
+		wantImage        string
+	}{
+		{
+			name:             "non-default override replaces repo copy",
+			selectedOverride: "services:\n  web:\n    image: nginx:from-override\n",
+			wantImage:        "nginx:from-override",
+		},
+		{
+			name:             "empty non-default override clears repo copy",
+			selectedOverride: "",
+			wantImage:        "nginx:base",
+		},
+		{
+			name:      "global COMPOSE_ENV_FILES entry missing from the saved source is rejected",
+			globalEnv: "COMPOSE_ENV_FILES=stack.env\n",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			stackSourcesDir := t.TempDir()
+			t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", stackSourcesDir)
+
+			svc, db, projectsDir := setupSyncTestService(t)
+			require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}))
+			if test.globalEnv != "" {
+				writeFile(t, projectsDir, ".env.global", []byte(test.globalEnv))
+			}
+
+			var deployedImages []string
+			dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				reqPath := strings.TrimPrefix(r.URL.Path, "/v1.41")
+				switch {
+				case r.Method == http.MethodGet && reqPath == "/info":
+					_, _ = w.Write([]byte(`{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`))
+				case r.Method == http.MethodGet && (reqPath == "/services" || reqPath == "/networks" || reqPath == "/configs" || reqPath == "/secrets"):
+					_, _ = w.Write([]byte(`[]`))
+				case r.Method == http.MethodPost && reqPath == "/networks/create":
+					_, _ = w.Write([]byte(`{"Id":"net-1"}`))
+				case r.Method == http.MethodPost && reqPath == "/services/create":
+					var spec mobySwarm.ServiceSpec
+					assert.NoError(t, json.UnmarshalRead(r.Body, &spec))
+					deployedImages = append(deployedImages, spec.TaskTemplate.ContainerSpec.Image)
+					_, _ = w.Write([]byte(`{"ID":"svc-1"}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(dockerServer.Close)
+
+			cli, err := mobyClient.New(mobyClient.WithHost(dockerServer.URL), mobyClient.WithAPIVersion("1.41"), mobyClient.WithHTTPClient(dockerServer.Client()))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = cli.Close() })
+
+			settingsEnv, err := settings.LoadEnv()
+			require.NoError(t, err)
+			settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+				Ctx:    ctx,
+				DB:     db,
+				Config: &config.Config{},
+				Env:    settingsEnv,
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
+
+			svc.swarmService = swarm.NewSwarmService(swarm.SwarmServiceParams{
+				DockerService:   dockerInternal.NewDockerClientService(ctx, db, settingsSvc, dockerInternal.ClientServiceOptions{}).WithClient(cli),
+				SettingsService: settingsSvc,
+				RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db}),
+			})
+
+			repoPath := t.TempDir()
+			writeFile(t, repoPath, "apps/demo/compose.yaml", []byte(baseCompose))
+			writeFile(t, repoPath, "apps/demo/docker-compose.override.yml", []byte(repoOverride))
+
+			sync := &projectpkg.GitOpsSync{
+				ID:            "sync-swarm-single-override",
+				Name:          "demo-swarm-sync",
+				EnvironmentID: "0",
+				ComposePath:   "apps/demo/compose.yaml",
+				ProjectName:   "demo-stack",
+				TargetType:    "swarm_stack",
+				SyncDirectory: false,
+			}
+			require.NoError(t, db.Create(sync).Error)
+
+			source := &preparedSyncSource{
+				repoPath:         repoPath,
+				composeContent:   baseCompose,
+				overrideContent:  new(test.selectedOverride),
+				overrideFileName: "docker-compose.override.yml",
+				envContent:       new(envContent),
+			}
+
+			_, _, _, err = svc.syncTarget(ctx, ctx, sync, types.Actor{}, &types.GitOpsSyncResult{}, source, nil)
+			if test.globalEnv != "" {
+				require.ErrorContains(t, err, "Sync entire directory")
+				require.Empty(t, deployedImages)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{test.wantImage}, deployedImages)
+			cloneOverride, err := os.ReadFile(filepath.Join(repoPath, "apps", "demo", "docker-compose.override.yml"))
+			require.NoError(t, err)
+			assert.Equal(t, test.selectedOverride, string(cloneOverride))
+
+			// Simulate a later UI redeploy from the saved stack source after the clone is discarded.
+			require.NoError(t, os.RemoveAll(repoPath))
+			stackSourceDir := filepath.Join(stackSourcesDir, "0", "demo-stack")
+			savedCompose, err := os.ReadFile(filepath.Join(stackSourceDir, "compose.yaml"))
+			require.NoError(t, err)
+			savedOverride, err := os.ReadFile(filepath.Join(stackSourceDir, "compose.override.yaml"))
+			if errors.Is(err, os.ErrNotExist) {
+				savedOverride = nil
+			} else {
+				require.NoError(t, err)
+			}
+			savedNamedOverride, err := os.ReadFile(filepath.Join(stackSourceDir, "docker-compose.override.yml"))
+			require.NoError(t, err)
+			savedEnv, err := os.ReadFile(filepath.Join(stackSourceDir, ".env"))
+			require.NoError(t, err)
+
+			_, err = svc.swarmService.DeployStack(ctx, "0", types.SwarmStackDeployRequest{
+				Name:             "demo-stack",
+				ComposeContent:   string(savedCompose),
+				OverrideContent:  string(savedOverride),
+				EnvContent:       string(savedEnv),
+				Files:            []types.SwarmSyncFile{{RelativePath: "docker-compose.override.yml", Content: savedNamedOverride}},
+				Prune:            true,
+				WithRegistryAuth: true,
+			})
+			require.NoError(t, err)
+			require.Equal(t, []string{test.wantImage, test.wantImage}, deployedImages)
 		})
 	}
 }

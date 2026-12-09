@@ -2,6 +2,7 @@ export type VersionInfo = {
 	currentVersion: string;
 	currentTag?: string;
 	currentDigest?: string;
+	digestPinned?: boolean;
 	displayVersion: string;
 	revision: string;
 	shortRevision: string;

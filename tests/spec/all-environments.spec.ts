@@ -45,14 +45,38 @@ type Preferences = Record<string, unknown>;
 async function withPreferences(
 	page: Page,
 	preferences: () => Preferences,
-	environments?: object[]
+	environments?: object[],
+	onSave?: (patch: Preferences) => void
 ) {
+	let localPrefs: Preferences = { tablePreferences: {} };
+	let currentUser = (await (await page.request.get('/api/auth/me')).json()).data as {
+		preferences?: Preferences;
+	};
+	const mergePrefs = (base: Preferences | undefined, patch: Preferences): Preferences => {
+		const merged: Preferences = { ...base, ...patch };
+		if (patch.tablePreferences && typeof patch.tablePreferences === 'object') {
+			merged.tablePreferences = {
+				...(base?.tablePreferences as Record<string, unknown> | undefined),
+				...(patch.tablePreferences as Record<string, unknown>)
+			};
+		}
+		return merged;
+	};
+	const applyPrefs = (user: { preferences?: Preferences }) => ({
+		...user,
+		preferences: mergePrefs(
+			mergePrefs({ ...user.preferences, tablePreferences: {} }, localPrefs),
+			preferences()
+		)
+	});
+
 	await page.route(/\/api\/auth\/(?:me|bootstrap)(?:\?.*)?$/, async (route) => {
 		const response = await route.fetch();
 		const body = await response.json();
 		const bootstrap = new URL(route.request().url()).pathname.endsWith('/bootstrap');
 		const user = bootstrap ? body.data.user : body.data;
-		const patchedUser = { ...user, preferences: { ...user.preferences, ...preferences() } };
+		currentUser = user;
+		const patchedUser = applyPrefs(user);
 		await route.fulfill({
 			response,
 			json: {
@@ -64,6 +88,17 @@ async function withPreferences(
 							environments: environments ? paginated(environments) : body.data.environments
 						}
 					: patchedUser
+			}
+		});
+	});
+	await page.route(/\/api\/auth\/me\/profile(?:\?.*)?$/, async (route) => {
+		const patch = (route.request().postDataJSON()?.preferences ?? {}) as Preferences;
+		localPrefs = mergePrefs(localPrefs, patch);
+		onSave?.(patch);
+		await route.fulfill({
+			json: {
+				success: true,
+				data: applyPrefs(currentUser)
 			}
 		});
 	});
@@ -136,17 +171,14 @@ async function mockRemoteEnvironment(page: Page, preferences: Preferences = {}) 
 test.describe('All environments', () => {
 	test('the environment label style is saved to the user preferences', async ({ page }) => {
 		let saved: Preferences = {};
-		await withPreferences(page, () => saved);
-		await page.route(/\/api\/auth\/me\/profile(?:\?.*)?$/, async (route) => {
-			saved = { ...saved, ...route.request().postDataJSON().preferences };
-			const me = await (await page.request.get('/api/auth/me')).json();
-			await route.fulfill({
-				json: {
-					success: true,
-					data: { ...me.data, preferences: { ...me.data.preferences, ...saved } }
-				}
-			});
-		});
+		await withPreferences(
+			page,
+			() => saved,
+			undefined,
+			(patch) => {
+				saved = { ...saved, ...patch };
+			}
+		);
 
 		await page.goto('/account?tab=preferences');
 		const labelStyle = page.locator('#account-environment-label-style');

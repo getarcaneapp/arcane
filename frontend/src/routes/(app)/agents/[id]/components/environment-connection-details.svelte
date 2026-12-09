@@ -7,14 +7,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Environment, EnvironmentStatus } from '#lib/types/environment.js';
 	import { cn } from '#lib/utils.js';
-	import {
-		bytes,
-		formatDateTimeShort,
-		formatElapsedTime,
-		formatRelativeTime,
-		instantEpochMilliseconds,
-		nowInstantString
-	} from '#lib/utils/formatting.js';
+	import { bytes, formatDateTimeShort, formatElapsedTime, formatRelativeTime, nowInstantString } from '#lib/utils/formatting.js';
 
 	let {
 		environment,
@@ -23,9 +16,6 @@
 		environment: Environment;
 		currentStatus: EnvironmentStatus;
 	} = $props();
-
-	// Heartbeats arrive every 30s, so three missed ones means the tunnel is struggling.
-	const staleHeartbeatMs = 90_000;
 
 	// Relative times keep ticking between data refreshes; 10s keeps second-level labels close without a per-second render.
 	const subscribeToClock = createSubscriber((update) => {
@@ -40,8 +30,16 @@
 	});
 
 	let live = $derived(Boolean(environment.connected));
+	// The tunnel can stay up while the agent fails every request, e.g. when Docker on its host is down.
+	let notResponding = $derived(live && currentStatus === 'error');
 
 	let status = $derived.by((): { label: string; description?: string } => {
+		if (notResponding) {
+			return {
+				label: m.environments_agent_status_connected(),
+				description: m.agent_not_responding_description()
+			};
+		}
 		if (live) {
 			return {
 				label: m.environments_agent_status_connected()
@@ -57,12 +55,6 @@
 			label: m.disconnected(),
 			description: m.environments_agent_disconnected_description()
 		};
-	});
-
-	let heartbeatStale = $derived.by(() => {
-		const heartbeat = instantEpochMilliseconds(environment.lastHeartbeat);
-		const current = instantEpochMilliseconds(now);
-		return heartbeat !== null && current !== null && current - heartbeat > staleHeartbeatMs;
 	});
 
 	let transportLabel = $derived.by(() => {
@@ -148,8 +140,8 @@
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 			<span class="text-base font-semibold">{status.label}</span>
 			{#if environment.connected}
-				<Badge variant={heartbeatStale ? 'amber' : 'green'} size="sm" hoverEffect="none">
-					{heartbeatStale ? m.environments_agent_health_stale() : m.environments_agent_health_healthy()}
+				<Badge variant={notResponding ? 'amber' : 'green'} size="sm" hoverEffect="none">
+					{notResponding ? m.not_responding() : m.environments_agent_health_healthy()}
 				</Badge>
 				<span class="text-xs text-muted-foreground">
 					{#if environment.connectedAt}
@@ -168,7 +160,7 @@
 		{#if status.description}
 			<p class="text-sm text-muted-foreground">
 				{status.description}
-				{#if transportLabel}
+				{#if transportLabel && !environment.connected}
 					{m.environments_agent_last_transport({
 						transport: transportLabel
 					})}

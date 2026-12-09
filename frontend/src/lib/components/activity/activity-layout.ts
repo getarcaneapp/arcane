@@ -1,10 +1,10 @@
-import { PersistedState } from 'runed';
-
 import { m } from '#lib/paraglide/messages.js';
+import type { ActivityCenterLayout } from '#lib/types/user.js';
+import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
-export type ActivityCenterLayout = 'tray' | 'inspector';
+export type { ActivityCenterLayout };
 
-export const activityCenterLayout = new PersistedState<ActivityCenterLayout>('arcane-activity-layout', 'tray');
+export const activityCenterLayout = userPreferenceState('activityCenterLayout', 'tray');
 
 export const activityCenterLayouts: { value: ActivityCenterLayout; label: () => string }[] = [
 	{ value: 'tray', label: m.activity_layout_tray },

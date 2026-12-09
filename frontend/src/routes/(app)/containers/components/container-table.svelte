@@ -3,7 +3,6 @@
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
-	import { PersistedState } from 'runed';
 	import { onDestroy, onMount } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -11,6 +10,7 @@
 	import type { SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import { iconBgClass, iconTextClass } from '#lib/components/arcane-table/cards/icon-variants.js';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import { containerStatusFilters } from '#lib/components/arcane-table/data.js';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -55,10 +55,17 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
-	import { COMPOSE_PROJECT_LABEL, getContainerIpAddresses, getThemedIconUrl, parseImageRef } from '#lib/utils/docker.js';
+	import {
+		COMPOSE_PROJECT_LABEL,
+		SWARM_TASK_LABEL,
+		getContainerIpAddresses,
+		getThemedIconUrl,
+		parseImageRef
+	} from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, listScopes, rowKey } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
+	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import { ContainerHostnames } from '../container-hostnames.svelte';
 	import { createContainerActions } from '../container-table.actions';
@@ -233,8 +240,8 @@
 	let hideExposedPorts = $derived.by(() => {
 		return (customSettings['hideExposedPorts'] as boolean) ?? false;
 	});
-	let collapsedGroupsState = $state<PersistedState<Record<string, boolean>> | null>(null);
-	let collapsedGroups = $derived(collapsedGroupsState?.current ?? {});
+	const collapsedGroupsState = userPreferenceState('containerGroupsCollapsed', {});
+	let collapsedGroups = $derived(collapsedGroupsState.current);
 	let columnVisibility = $state<Record<string, boolean>>({});
 	let viewMode = $state<TableViewMode>('list');
 	const backendGroupedRows = $derived(
@@ -270,7 +277,7 @@
 			showSwarmTaskHostnames &&
 			resourcesCurrent &&
 			!loading &&
-			item.labels?.['com.docker.swarm.task.id'] &&
+			item.labels?.[SWARM_TASK_LABEL] &&
 			hasPermission('containers:read', item.environmentId)
 		) {
 			return hostnames.watch(item);
@@ -347,10 +354,12 @@
 		killTarget = container;
 	}
 
-	onMount(() => {
-		updateTableMounted = true;
-		const unsubscribeActivities = activityStore.subscribeActivities(updateActivities.observe);
-		collapsedGroupsState = new PersistedState<Record<string, boolean>>('container-groups-collapsed', {});
+	let tablePreferencesReady = $state(false);
+
+	function setTablePreferencesReady(ready: boolean) {
+		const wasReady = tablePreferencesReady;
+		tablePreferencesReady = ready;
+		if (!ready || wasReady) return;
 
 		const persistedInternal = (customSettings['showInternalContainers'] as boolean) ?? false;
 		const persistedHidden = (customSettings['showHiddenContainers'] as boolean) ?? false;
@@ -369,6 +378,12 @@
 			};
 		}
 		requestOptions = withSupportedSort(requestOptions);
+	}
+
+	onMount(() => {
+		updateTableMounted = true;
+		const unsubscribeActivities = activityStore.subscribeActivities(updateActivities.observe);
+		if (!resourceSortSupported) tablePreferences?.persistSort(requestOptions?.sort);
 
 		return () => {
 			updateTableMounted = false;
@@ -388,7 +403,6 @@
 	}
 
 	function toggleGroup(groupName: string) {
-		if (!collapsedGroupsState) return;
 		collapsedGroupsState.current = {
 			...collapsedGroupsState.current,
 			// Groups with no recorded state render collapsed, so toggle from that default
@@ -443,7 +457,13 @@
 			card: 'meter',
 			cell: MemoryCell
 		},
-		{ accessorKey: 'status', title: m.common_status(), card: 'footerEnd', cell: StatusCell },
+		{
+			accessorKey: 'status',
+			title: m.common_status(),
+			card: 'footerEnd',
+			cell: StatusCell,
+			filterOptions: containerStatusFilters
+		},
 		{
 			accessorKey: 'networkSettings',
 			id: 'ipAddress',
@@ -1229,6 +1249,7 @@
 	bind:customSettings
 	bind:columnVisibility
 	bind:viewMode
+	bind:preferencesReady={() => tablePreferencesReady, setTablePreferencesReady}
 	{withoutFilters}
 	{loading}
 	{onRetry}

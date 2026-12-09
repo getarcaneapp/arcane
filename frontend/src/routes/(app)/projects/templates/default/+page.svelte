@@ -8,6 +8,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ComposeTemplateEditor from '#lib/components/compose-template-editor.svelte';
 	import TemplateSelectionDialog from '#lib/components/dialogs/template-selection-dialog.svelte';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -54,6 +55,7 @@
 	const hasChanges = $derived(
 		form.inputs.composeContent.value !== originalComposeContent || form.inputs.envContent.value !== originalEnvContent
 	);
+	useUnsavedChangesGuard(() => hasChanges);
 	const saveState = $derived(getTemplateEditorSaveState(validation, hasChanges));
 	const validationState = $derived(saveState.validationState);
 	const canSave = $derived(saveState.canSave);

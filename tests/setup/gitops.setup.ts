@@ -4,7 +4,7 @@ import type { TestProject } from 'vite-plus/test/node';
 import { authStateFile, baseURL } from '../utils/report';
 
 export default async function gitopsSetup(project: TestProject) {
-	if (!project.vitest.projects.some((candidate) => candidate.name === 'chromium')) return;
+	if (!project.vitest.projects.some((candidate) => candidate.name.startsWith('chromium'))) return;
 	const endpoint = project.getProvidedContext().browserEndpoint;
 	const browser = await (endpoint
 		? chromium.connect(endpoint, { exposeNetwork: '<loopback>' })

@@ -172,13 +172,14 @@ type (
 	}
 
 	PolicyReconciliation[U any] struct {
-		UpdateID   func(U) string
-		Build      func(ctx context.Context, policy *Policy, update U) error
-		Unregister func(ctx context.Context, policyID string)
-		Reschedule func(ctx context.Context, policy *Policy)
-		Kind       string
-		SubjectID  string
-		Domain     string
+		UpdateID          func(U) string
+		Build             func(ctx context.Context, policy *Policy, update U) error
+		Unregister        func(ctx context.Context, policyID string)
+		Reschedule        func(ctx context.Context, policy *Policy)
+		Kind              string
+		SubjectID         string
+		Domain            string
+		AllowCreateWithID bool
 	}
 
 	ScheduledRemoteRequest struct {
@@ -1220,7 +1221,10 @@ func (p *Policies) Reconcile[U any](ctx context.Context, r PolicyReconciliation[
 			var ok bool
 			policy, ok = byID[updateID]
 			if !ok {
-				return fmt.Errorf("%s backup policy not found", r.Domain)
+				if !r.AllowCreateWithID {
+					return fmt.Errorf("%s backup policy not found", r.Domain)
+				}
+				policy = Policy{BaseModel: database.BaseModel{ID: updateID}, SubjectKind: r.Kind, SubjectID: r.SubjectID}
 			}
 			if _, duplicate := kept[updateID]; duplicate {
 				return fmt.Errorf("duplicate %s backup policy", r.Domain)
@@ -1337,6 +1341,34 @@ func (p *Policies) DisableRemote(ctx context.Context, policy *Policy, field stri
 		Where("id = ? AND s3_destination_id = ? AND enabled = ? AND s3_enabled = ? AND local_enabled = ?", policy.ID, policy.S3DestinationID, true, true, policy.LocalEnabled).
 		Update(field, false)
 	return result.Error == nil && result.RowsAffected > 0, result.Error
+}
+
+// ObserveRemote checks this instance's S3 repository without mutating a shared policy.
+func (p *Policies) ObserveRemote(ctx context.Context, policy *Policy, check RemoteCheck) (bool, error) {
+	if !policy.S3Enabled {
+		return false, nil
+	}
+	remote := ScheduledRemoteRequest{
+		DestinationID: policy.S3DestinationID,
+		Root:          check.Root,
+		Tables:        check.Tables,
+	}
+	if check.Root == "" {
+		remote = ScheduledRemoteRequest{
+			DestinationID: policy.S3DestinationID,
+			Root:          path.Join(VolumeRoot, check.Settings.GetSettingsConfig().InstanceID.Value),
+			Tables:        VolumeRepositoryTables,
+		}
+	}
+	err := CheckScheduledRemote(ctx, p.db, check.S3Destinations, remote)
+	if !errors.Is(err, ErrRemoteRepositoryMissing) {
+		return false, err
+	}
+	policy.S3Enabled = false
+	if !policy.LocalEnabled {
+		return true, ErrRemoteOnlyDisabled
+	}
+	return true, nil
 }
 
 func (p *Policies) CheckRemote(ctx context.Context, policy *Policy, check RemoteCheck) (bool, error) {
@@ -1580,10 +1612,10 @@ func (r *VolumeRepository) StorageMount(ctx context.Context, dockerClient *mobyC
 	} else if mirrored := storageMountFromMounts(ctx, inspect.Mounts, target, readOnly); mirrored != nil {
 		return *mirrored, nil
 	}
-	if _, inspectErr := r.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
+	if _, inspectErr := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, r.deps.BackupVolumeName, mobyClient.VolumeInspectOptions{})
 	}); inspectErr != nil {
-		if _, createErr := r.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
+		if _, createErr := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
 			return dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{
 				Name:   r.deps.BackupVolumeName,
 				Labels: map[string]string{selfcontainer.InternalResourceLabel: "true"},
@@ -1596,7 +1628,7 @@ func (r *VolumeRepository) StorageMount(ctx context.Context, dockerClient *mobyC
 }
 
 func (r *VolumeRepository) StorageVolume(ctx context.Context) string {
-	inspect, err := r.deps.Docker.Call(ctx, selfcontainer.InspectCurrentArcaneContainer)
+	inspect, err := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, selfcontainer.InspectCurrentArcaneContainer)
 	if err == nil {
 		if mirrored := docker.MountForDestination(inspect.Mounts, "/backups", "/backups"); mirrored != nil {
 			if mirrored.Type != mobyMount.TypeVolume {
@@ -1946,7 +1978,7 @@ func (r *VolumeRepository) DescribeRemote(ctx context.Context) func(destinationI
 }
 
 func (c *Containers) StopContainers(ctx context.Context, scope ContainerScope, user types.Actor) ([]mobyContainer.Summary, error) {
-	containers, err := c.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
+	containers, err := c.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
 		return dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{})
 	})
 	if err != nil {

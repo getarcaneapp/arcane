@@ -1,8 +1,9 @@
 <script lang="ts">
+	import MountTypeIcon, { mountTypeLabel } from '#lib/components/containers/mount-type-icon.svelte';
 	import { KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { VolumesIcon, TerminalIcon, FolderOpenIcon } from '#lib/icons/index.js';
+	import { VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SwarmServiceMount } from '#lib/types/swarm.js';
 
@@ -15,20 +16,6 @@
 	function isBindBackedVolume(mount: SwarmServiceMount): boolean {
 		const opts = mount.volumeOptions;
 		return opts?.['type'] === 'none' && opts?.['o'] === 'bind';
-	}
-
-	function getMountLabel(type: string): string {
-		if (type === 'bind') return m.containers_mount_type_bind();
-		if (type === 'tmpfs') return m.containers_mount_type_tmpfs();
-		return m.containers_mount_type_volume();
-	}
-
-	function getMountIconColor(type: string, mount: SwarmServiceMount): { bg: string; text: string } {
-		if (type === 'bind' || (type === 'volume' && isBindBackedVolume(mount))) {
-			return { bg: 'bg-info/10', text: 'text-info' };
-		}
-		if (type === 'volume') return { bg: 'bg-purple/10', text: 'text-purple' };
-		return { bg: 'bg-warning/10', text: 'text-warning' };
 	}
 </script>
 
@@ -49,27 +36,18 @@
 						{@const source = mount.source || ''}
 						{@const target = mount.target || ''}
 						{@const readOnly = mount.readOnly || false}
-						{@const iconColor = getMountIconColor(type, mount)}
 						{@const bindBacked = type === 'volume' && isBindBackedVolume(mount)}
 						<section class="py-5 first:pt-0 last:pb-0">
 							<div>
 								<div class="flex items-center justify-between gap-3 pb-1">
 									<div class="flex items-center gap-3">
-										<div class="rounded-lg p-2 {iconColor.bg}">
-											{#if type === 'volume' && !bindBacked}
-												<VolumesIcon class="size-4 {iconColor.text}" />
-											{:else if type === 'bind' || bindBacked}
-												<FolderOpenIcon class="size-4 {iconColor.text}" />
-											{:else}
-												<TerminalIcon class="size-4 {iconColor.text}" />
-											{/if}
-										</div>
+										<MountTypeIcon type={bindBacked ? 'bind' : type} />
 										<div class="min-w-0 flex-1">
 											<div class="text-sm font-semibold break-all text-foreground">
 												{type === 'tmpfs' ? m.containers_mount_type_tmpfs() : source || m.image_update_auth_anonymous()}
 											</div>
 											<div class="mt-1 flex flex-wrap items-center gap-1.5">
-												<span class="text-xs text-muted-foreground">{getMountLabel(type)}</span>
+												<span class="text-xs text-muted-foreground">{mountTypeLabel(type)}</span>
 												{#if mount.volumeDriver}
 													<Badge variant="gray" size="sm">{mount.volumeDriver}</Badge>
 												{/if}

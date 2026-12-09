@@ -312,7 +312,7 @@ func (s *Service) CreateSystemManagedBackup(ctx context.Context, volumeName stri
 		SubjectID:       volumeName,
 		Schedule:        policy.Schedule,
 		S3DestinationID: policy.S3DestinationID,
-		Options:         backup.PolicyOptions{Volumes: nil, SelectionMode: "", ProjectIDs: nil, VolumeSelection: "", ProjectVolumes: nil, VolumeNames: nil, IgnoreAnonymous: false},
+		Options:         backup.PolicyOptions{Volumes: nil, SelectionMode: "", EnvironmentIDs: nil, ProjectIDs: nil, VolumeSelection: "", ProjectVolumes: nil, VolumeNames: nil, IgnoreAnonymous: false},
 		RetentionCount:  policy.RetentionCount,
 		Enabled:         true,
 		StopContainers:  policy.StopContainers,
@@ -573,6 +573,8 @@ func (s *Service) UploadBackup(ctx context.Context, backupID, s3DestinationID st
 	if strings.TrimSpace(s3DestinationID) == "" {
 		return nil, common.Classify(common.ErrValidation, errors.New("select an S3 destination for the upload"))
 	}
+	// The destination cannot be removed until the uploaded snapshot's reference is saved.
+	defer s.deps.S3Destinations.HoldForUpload(s3DestinationID)()
 	remoteRepository, err := s.deps.Repository.Remote(ctx, s3DestinationID, "")
 	if err != nil {
 		return nil, err
@@ -750,7 +752,7 @@ func (s *Service) backupsByID(ctx context.Context, ids []string) ([]*types.Volum
 }
 
 func (s *Service) expiredUnmanagedBackupIDs(ctx context.Context, sweep types.UnmanagedBackupSweep) ([]string, error) {
-	listed, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+	listed, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
 		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
 	})
 	if err != nil {
@@ -875,13 +877,13 @@ func (s *Service) DownloadBackup(ctx context.Context, backupID string, user *typ
 	} else {
 		archivePath = "/tmp/" + entry.ID + ".tar.gz"
 		scratchVolume := "arcane-rustic-download-" + uuid.New().String()
-		if _, volumeCreateErr := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
+		if _, volumeCreateErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeCreateResult, error) {
 			return dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{Name: scratchVolume, Labels: volumes.Labels()})
 		}); volumeCreateErr != nil {
 			return nil, 0, fmt.Errorf("failed to create download scratch volume: %w", volumeCreateErr)
 		}
 		removeScratch := func() {
-			_, _ = s.deps.Docker.Call(context.WithoutCancel(ctx), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
+			_, _ = s.deps.Docker.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
 				return dockerClient.VolumeRemove(ctx, scratchVolume, mobyClient.VolumeRemoveOptions{Force: true})
 			})
 		}
@@ -920,7 +922,7 @@ func (s *Service) ExportVolumeArchive(ctx context.Context, volumeName string) (*
 		return nil, err
 	}
 	defer unlock()
-	exists, err := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (bool, error) {
+	exists, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (bool, error) {
 		_, found, inspectErr := backup.InspectVolume(ctx, dockerClient, volumeName)
 		return found, inspectErr
 	})

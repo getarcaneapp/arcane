@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/go-git/go-billy/v5/osfs"
 	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	"github.com/go-git/go-git/v5/plumbing/transport/server"
 	"github.com/libtnb/sqlite"
@@ -29,6 +31,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -37,8 +40,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
+	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	projectpkg "getarcane.dev/arcane/v3/internal/project"
+	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -58,6 +63,7 @@ type (
 		submitted []types.SchedulerRequest
 		added     []string
 		removed   []string
+		jobs      []types.SchedulerJob
 	}
 
 	backupTestEnv struct {
@@ -144,12 +150,32 @@ func setupGitOpsSyncDirectoryTestService(t *testing.T, scheduler types.DynamicSc
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
 	eventService := event.NewEventService(db, loadTestConfig(t), nil)
-	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
+	dockerService := newGitOpsTestDockerService(t, settingsService)
+	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
+		DB: db,
+	})
+	imageService := image.NewImageService(image.ImageServiceParams{
 		DB:              db,
-		SettingsService: settingsService,
+		DockerService:   dockerService,
 		EventService:    eventService,
-		DockerService:   newGitOpsTestDockerService(t, settingsService),
-		Config:          loadTestConfig(t),
+		SettingsService: settingsService,
+		RegistryService: registryService,
+	})
+	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             eventService,
+		DockerService:            dockerService,
+		ImageService:             imageService,
+		ContainerRegistryService: registryService,
+		LifecycleService: projectpkg.NewLifecycleService(projectpkg.LifecycleServiceParams{
+			DB:              db,
+			SettingsService: settingsService,
+			EventService:    eventService,
+			DockerService:   dockerService,
+			ImageService:    imageService,
+		}),
+		Config: loadTestConfig(t),
 	})
 
 	return NewGitOpsSyncService(GitOpsSyncServiceParams{
@@ -194,6 +220,7 @@ func TestGitOpsSyncService_OverlappingSyncWaitsThenRuns(t *testing.T) {
 
 func (s *gitOpsSyncTestScheduler) AddJob(_ context.Context, job types.SchedulerJob) error {
 	s.added = append(s.added, job.Name())
+	s.jobs = append(s.jobs, job)
 	return nil
 }
 
@@ -220,14 +247,50 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
 	eventService := event.NewEventService(db, loadTestConfig(t), nil)
-	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
-		DB:              db,
-		SettingsService: settingsService,
-		EventService:    eventService,
-		DockerService:   newGitOpsTestDockerService(t, settingsService),
-		Config:          loadTestConfig(t),
+	dockerService := newGitOpsTestDockerService(t, settingsService)
+	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
+		DB: db,
 	})
-	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), eventService, settingsService)
+	imageService := image.NewImageService(image.ImageServiceParams{
+		DB:              db,
+		DockerService:   dockerService,
+		EventService:    eventService,
+		SettingsService: settingsService,
+		RegistryService: registryService,
+	})
+	repoService := gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+		DB:                    db,
+		WorkDir:               t.TempDir(),
+		EventService:          eventService,
+		SettingsService:       settingsService,
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
+	buildService, err := build.NewBuildService(build.BuildServiceParams{
+		DB:              db,
+		LocalSettings:   settingsService,
+		DockerService:   dockerService,
+		RegistryService: registryService,
+		GitRepository:   repoService,
+		EventService:    eventService,
+	})
+	require.NoError(t, err)
+	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             eventService,
+		DockerService:            dockerService,
+		ImageService:             imageService,
+		ContainerRegistryService: registryService,
+		BuildService:             buildService,
+		LifecycleService: projectpkg.NewLifecycleService(projectpkg.LifecycleServiceParams{
+			DB:              db,
+			SettingsService: settingsService,
+			EventService:    eventService,
+			DockerService:   dockerService,
+			ImageService:    imageService,
+		}),
+		Config: loadTestConfig(t),
+	})
 
 	testScheduler := &gitOpsSyncTestScheduler{}
 	service := NewGitOpsSyncService(GitOpsSyncServiceParams{
@@ -283,6 +346,42 @@ func TestGitOpsSyncService_GetOrCreateProject_RefusesDuplicateOnNameCollision(t 
 	var got projectpkg.GitOpsSync
 	require.NoError(t, db.Where("id = ?", syncRecord.ID).First(&got).Error)
 	assert.False(t, got.AutoSync, "auto-sync should be disabled on broken binding")
+}
+
+func TestGitOpsSyncService_DisabledRepositoryBlocksSyncs(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir, testScheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
+	require.NoError(t, db.Model(&gitrepo.GitRepository{}).Where("id = ?", "repo-1").Update("enabled", false).Error)
+
+	_, err := svc.CreateSync(ctx, "0", SyncUpdate{Request: types.GitOpsSync{Name: "blocked", RepositoryID: "repo-1", Branch: "main", ComposePath: "compose.yaml"}})
+	require.ErrorIs(t, err, errRepositoryDisabled)
+
+	syncRecord := &projectpkg.GitOpsSync{
+		ID:            "sync-disabled-repo",
+		Name:          "existing",
+		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
+		Branch:        "main",
+		ComposePath:   "compose.yaml",
+		ProjectName:   "existing",
+		AutoSync:      true,
+		SyncInterval:  1,
+	}
+	require.NoError(t, db.Create(syncRecord).Error)
+	_, err = svc.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: syncRecord.ID})
+	require.ErrorIs(t, err, common.ErrBadRequest)
+
+	_, statErr := os.Stat(filepath.Join(projectsDir, "existing"))
+	require.ErrorIs(t, statErr, os.ErrNotExist, "a disabled repository must not be pulled")
+
+	// A scheduled run skips before polling the remote or marking the sync as running.
+	svc.registerSyncJob(ctx, syncRecord.ID, "0", syncRecord.SyncInterval)
+	require.Len(t, testScheduler.jobs, 1)
+	outcome, err := testScheduler.jobs[0].Run(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, types.RunStatusSkipped, outcome.Status)
+	assert.Equal(t, "repository is disabled", outcome.Message)
+	assert.Empty(t, outcome.Targets)
 }
 
 func TestGitOpsSyncService_SyncProjectDirectory_FailsWhenBoundProjectMissing(t *testing.T) {
@@ -1149,7 +1248,15 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 
 	ctx := t.Context()
 	db := setupGitOpsProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&projectpkg.GitOpsSync{}, &projectpkg.ProjectTag{}, &gitrepo.GitRepository{}, &environment.Environment{}, &activity.Activity{}, &activity.ActivityMessage{}))
+	require.NoError(t, db.AutoMigrate(
+		&projectpkg.GitOpsSync{},
+		&projectpkg.ProjectTag{},
+		&gitrepo.GitRepository{},
+		&environment.Environment{},
+		&activity.Activity{},
+		&activity.ActivityMessage{},
+		&registryInternal.ContainerRegistry{},
+	))
 
 	settingsService, err := newGitOpsSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -1158,14 +1265,50 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
 	eventService := event.NewEventService(db, loadTestConfig(t), nil)
-	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
-		DB:              db,
-		SettingsService: settingsService,
-		EventService:    eventService,
-		DockerService:   newGitOpsTestDockerService(t, settingsService),
-		Config:          loadTestConfig(t),
+	dockerService := newGitOpsTestDockerService(t, settingsService)
+	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
+		DB: db,
 	})
-	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), eventService, settingsService)
+	imageService := image.NewImageService(image.ImageServiceParams{
+		DB:              db,
+		DockerService:   dockerService,
+		EventService:    eventService,
+		SettingsService: settingsService,
+		RegistryService: registryService,
+	})
+	repoService := gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+		DB:                    db,
+		WorkDir:               t.TempDir(),
+		EventService:          eventService,
+		SettingsService:       settingsService,
+		CheckRemoteReferences: func(context.Context, string) error { return nil },
+	})
+	buildService, err := build.NewBuildService(build.BuildServiceParams{
+		DB:              db,
+		LocalSettings:   settingsService,
+		DockerService:   dockerService,
+		RegistryService: registryService,
+		GitRepository:   repoService,
+		EventService:    eventService,
+	})
+	require.NoError(t, err)
+	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
+		DB:                       db,
+		SettingsService:          settingsService,
+		EventService:             eventService,
+		DockerService:            dockerService,
+		ImageService:             imageService,
+		ContainerRegistryService: registryService,
+		BuildService:             buildService,
+		LifecycleService: projectpkg.NewLifecycleService(projectpkg.LifecycleServiceParams{
+			DB:              db,
+			SettingsService: settingsService,
+			EventService:    eventService,
+			DockerService:   dockerService,
+			ImageService:    imageService,
+		}),
+		Config: loadTestConfig(t),
+	})
 
 	scheduler := &gitOpsBackupTestScheduler{}
 	service := NewGitOpsSyncService(GitOpsSyncServiceParams{
@@ -2761,4 +2904,229 @@ func TestGitOpsCreateSync_LinksExistingProjectInEveryMode(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestGitOpsBidirectional_BranchSwitchPullsDescendantBranch(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+
+	remoteCompose := "services:\n  app:\n    image: nginx:1.28-alpine\n"
+	auth := git.AuthConfig{AuthType: "none"}
+	bare, err := gogit.PlainOpen(strings.TrimPrefix(env.repoURL, "http://localhost"))
+	require.NoError(t, err)
+	require.NoError(t, bare.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName("feature"), plumbing.NewHash(env.remoteHead(t)))))
+	checkout, err := env.remote.CheckoutForWrite(t.Context(), env.repoURL, "feature", auth)
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(checkout.RepoPath) }()
+	_, _, err = env.remote.CommitAndPush(t.Context(), checkout, git.CommitRequest{
+		Message:     "edited on feature",
+		AuthorName:  "Other",
+		AuthorEmail: "other@localhost",
+		Files:       []git.CommitFile{{Path: "backups/demo/compose.yaml", Content: []byte(remoteCompose)}},
+	}, auth)
+	require.NoError(t, err)
+
+	_, err = env.service.UpdateSync(t.Context(), "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+
+	_, err = env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assertFileContents(t, env.projectPath, map[string]string{"compose.yaml": remoteCompose})
+}
+
+func TestGitOpsBidirectional_BranchSwitchFailurePreservesBaseline(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+	before := env.reload(t, syncRecord.ID)
+	require.NotNil(t, before.LastBackupSnapshot)
+	require.Equal(t, "main", before.Branch)
+
+	// Transient remote failure: unreachable repository fails the branch switch without wiping the baseline.
+	require.NoError(t, env.db.Model(&gitrepo.GitRepository{}).
+		Where("id = ?", "repo-backup").
+		Update("url", "http://localhost"+filepath.Join(t.TempDir(), "missing.git")).Error)
+
+	_, err := env.service.UpdateSync(t.Context(), "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrUnavailable)
+
+	afterUnavailable := env.reload(t, syncRecord.ID)
+	assert.Equal(t, "main", afterUnavailable.Branch)
+	assert.Equal(t, before.LastBackupSnapshot, afterUnavailable.LastBackupSnapshot)
+
+	// Context cancellation during remote check fails the branch switch without wiping the baseline.
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	require.NoError(t, env.db.Model(&gitrepo.GitRepository{}).
+		Where("id = ?", "repo-backup").
+		Update("url", "git://"+ln.Addr().String()+"/backups.git").Error)
+
+	updateCtx, cancelUpdate := context.WithCancel(t.Context())
+	defer cancelUpdate()
+
+	defer func() { _ = ln.Close() }()
+
+	// The connection stays open so only cancellation can end the remote call.
+	returned := make(chan struct{})
+	stoppedByCancel := make(chan bool, 1)
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			stoppedByCancel <- false
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		cancelUpdate()
+		select {
+		case <-returned:
+			stoppedByCancel <- true
+		case <-time.After(10 * time.Second):
+			stoppedByCancel <- false
+		}
+	}()
+
+	_, err = env.service.UpdateSync(updateCtx, "0", syncRecord.ID, SyncUpdate{
+		Request:   types.GitOpsSync{Branch: "feature"},
+		Submitted: map[string]bool{"branch": true},
+		Actor:     types.SystemUser,
+	})
+	close(returned)
+	require.True(t, <-stoppedByCancel, "update should return on cancellation while the remote is still connected")
+	require.ErrorIs(t, err, common.ErrTimeout)
+
+	afterCancel := env.reload(t, syncRecord.ID)
+	assert.Equal(t, "main", afterCancel.Branch)
+	assert.Equal(t, before.LastBackupSnapshot, afterCancel.LastBackupSnapshot)
+}
+
+func TestGitOpsBidirectional_RedeploysAfterLocalComposeEditPush(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	syncRecord := env.createBackup(t, types.GitOpsSync{
+		Mode:              types.GitOpsSyncModeBidirectional,
+		RedeployAfterSync: true,
+	})
+	initial := env.reload(t, syncRecord.ID)
+	require.Equal(t, "success", kit.FromPtr(initial.LastSyncStatus))
+	assert.False(t, initial.PendingRedeploy)
+
+	// No changes since initial sync: does not trigger a redeploy.
+	headBefore := env.remoteHead(t)
+	noop, err := env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, noop.Success)
+	assert.Equal(t, headBefore, env.remoteHead(t))
+	assert.False(t, env.reload(t, syncRecord.ID).PendingRedeploy)
+
+	// Editing the compose file in Arcane pushes the change and attempts to redeploy.
+	updatedCompose := "services:\n  app:\n    image: nginx:1.29-alpine\n"
+	writeBackupProjectFile(t, env.projectPath, "compose.yaml", updatedCompose)
+
+	result, err := env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrRedeployAfterSyncFailed)
+	assert.False(t, result.Success)
+	assert.NotEqual(t, headBefore, env.remoteHead(t))
+	assertFileContents(t, filepath.Join(env.checkoutRemote(t), "backups", "demo"), map[string]string{
+		"compose.yaml": updatedCompose,
+	})
+
+	stored := env.reload(t, syncRecord.ID)
+	assert.True(t, stored.PendingRedeploy)
+	assert.Equal(t, "failed", kit.FromPtr(stored.LastSyncStatus))
+	assert.False(t, stored.BackupPending)
+}
+
+func TestGitOpsSync_RedeployPolicyNeverSkipsRedeploy(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+
+	// Mark the project as running in the DB so a default ("running") policy would attempt a redeploy.
+	require.NoError(t, env.db.Model(&projectpkg.Project{}).Where("id = ?", env.project.ID).Update("status", projectpkg.ProjectStatusRunning).Error)
+
+	// Conflicting redeployPolicy + redeployAfterSync is rejected.
+	_, err := env.service.CreateSync(t.Context(), "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:              "conflict-sync",
+			RepositoryID:      "repo-backup",
+			Branch:            "main",
+			ComposePath:       "apps/demo/compose.yaml",
+			RedeployPolicy:    types.GitOpsRedeployPolicyNever,
+			RedeployAfterSync: true,
+		},
+		Submitted: map[string]bool{"redeployPolicy": true, "redeployAfterSync": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+
+	// Swarm stacks do not support files-only redeploy policy.
+	_, err = env.service.CreateSync(t.Context(), "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:           "stack-files-only",
+			RepositoryID:   "repo-backup",
+			Branch:         "main",
+			ComposePath:    "apps/demo/compose.yaml",
+			TargetType:     "swarm_stack",
+			RedeployPolicy: types.GitOpsRedeployPolicyNever,
+		},
+		Submitted: map[string]bool{"redeployPolicy": true},
+		Actor:     types.SystemUser,
+	})
+	require.ErrorIs(t, err, common.ErrValidation)
+
+	// Empty redeployPolicy alongside redeployAfterSync: true resolves to "always" instead of conflicting.
+	resolved, err := resolveRedeployPolicy(
+		types.GitOpsSync{RedeployPolicy: "", RedeployAfterSync: true},
+		map[string]bool{"redeployPolicy": true, "redeployAfterSync": true},
+		"",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, types.GitOpsRedeployPolicyAlways, resolved)
+
+	// Incoming repository-side change with redeployPolicy: "never" updates project files without redeploying.
+	syncRecord := env.createBackup(t, types.GitOpsSync{
+		Mode:           types.GitOpsSyncModeBidirectional,
+		RedeployPolicy: types.GitOpsRedeployPolicyNever,
+	})
+	require.Equal(t, types.GitOpsRedeployPolicyNever, syncRecord.RedeployPolicy)
+	assert.False(t, syncRecord.RedeployAfterSync)
+
+	remoteCompose := "services:\n  app:\n    image: nginx:1.29-alpine\n"
+	pushRemoteBackupFiles(t, env, "update compose from git", map[string]string{
+		"compose.yaml": remoteCompose,
+	}, nil)
+
+	result, err := env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        syncRecord.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Success)
+	assertFileContents(t, env.projectPath, map[string]string{
+		"compose.yaml": remoteCompose,
+	})
+
+	stored := env.reload(t, syncRecord.ID)
+	assert.False(t, stored.PendingRedeploy)
+	assert.Equal(t, "success", kit.FromPtr(stored.LastSyncStatus))
+	assert.Equal(t, types.GitOpsRedeployPolicyNever, stored.RedeployPolicy)
 }

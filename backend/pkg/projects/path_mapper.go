@@ -9,13 +9,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 
+	"github.com/compose-spec/compose-go/v2/paths"
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -41,7 +44,15 @@ type (
 		key     string
 		current string
 	}
+
+	currentMounts struct {
+		client *mobyClient.Client
+		mounts []HostMount
+	}
 )
+
+// A running container's mounts never change, so the first successful inspect per client is reused.
+var currentMountsCache atomic.Pointer[currentMounts]
 
 func NewPathMapper(containerDir, hostDir string) *PathMapper {
 	container := filepath.Clean(containerDir)
@@ -154,6 +165,10 @@ func joinHostRelativePath(base, rel string) string {
 }
 
 func (pm *PathMapper) ContainerToHost(containerPath string) (string, bool, error) {
+	if !filepath.IsAbs(containerPath) && paths.IsWindowsAbs(containerPath) {
+		return containerPath, false, nil
+	}
+
 	// Auto-discovery mode: resolve against Arcane's real mount table so nested,
 	// independently bind-mounted directories map to their own host path.
 	if len(pm.mounts) > 0 {
@@ -477,6 +492,9 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client
 	if dockerCli == nil {
 		return nil, nil
 	}
+	if cached := currentMountsCache.Load(); cached != nil && cached.client == dockerCli {
+		return cached.mounts, nil
+	}
 
 	inspect, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerCli)
 	if err != nil {
@@ -497,6 +515,10 @@ func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client
 	slices.SortFunc(mounts, func(a, b HostMount) int {
 		return strings.Compare(a.Destination, b.Destination)
 	})
+	// Unlabeled hits can be a network_mode sidecar fallback, so only a labeled Arcane container is trusted for reuse.
+	if inspect.Config != nil && labels.IsArcaneContainer(inspect.Config.Labels) {
+		currentMountsCache.Store(&currentMounts{client: dockerCli, mounts: mounts})
+	}
 	return mounts, nil
 }
 

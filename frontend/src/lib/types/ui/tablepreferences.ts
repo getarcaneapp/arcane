@@ -9,7 +9,7 @@ export type PersistedPreferencesSnapshot = {
 	search: string;
 	sort?: { column: string; direction: 'asc' | 'desc' };
 	limit: number;
-	mobileVisibility?: string[];
+	mobileVisibility?: Record<string, boolean>;
 	viewMode?: 'list' | 'grid';
 	customSettings?: Record<string, unknown>;
 };

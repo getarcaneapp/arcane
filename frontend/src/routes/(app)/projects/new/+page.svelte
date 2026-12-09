@@ -22,6 +22,7 @@
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon, CreateFileIcon, TrashIcon } from '#lib/icons/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -141,6 +142,14 @@
 	const canUseTemplates = $derived(data.templatePermissions.canListTemplates && data.templatePermissions.canReadTemplates);
 	const loadNotices = $derived(templateLoadNotices(data));
 	const newProjectWorkspaceEntries = $derived(workspaceDraft.entries);
+	const hasChanges = $derived(
+		inputs.name.value !== formData.name ||
+			inputs.composeContent.value !== formData.composeContent ||
+			inputs.envContent.value !== formData.envContent ||
+			newProjectWorkspaceEntries.length > 0 ||
+			newProjectTags.length > 0
+	);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 	const newProjectWorkspaceLeadingRows = $derived.by(() => {
 		const composeRow = { key: 'compose', label: 'compose.yaml', iconClass: 'text-info', locked: true };
 		if (!envRequested) {
@@ -262,9 +271,11 @@
 					}
 				}
 				// fallow-ignore-next-line code-duplication -- create-success handler; navigation target diverges per page
-				goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}`, { projectId: project.id }), {
-					refreshAll: true
-				});
+				if (leaveGuard.allowLeave()) {
+					goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}`, { projectId: project.id }), {
+						refreshAll: true
+					});
+				}
 			}
 		});
 	}

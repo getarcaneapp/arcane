@@ -172,6 +172,7 @@ export const queryKeys = {
 			['system-backups', 'history', scope, stableSerialize(options)] as const,
 		policies: () => ['system-backups', 'policies'] as const,
 		storageStats: (scope: string) => ['system-backups', 'storage-stats', scope] as const,
+		systemOptions: () => ['system-backups', 'system-options'] as const,
 		systemVolumeConfig: () => ['system-backups', 'system-volume-config'] as const,
 		systemVolumeOptions: () => ['system-backups', 'system-volume-options'] as const,
 		projectConfig: () => ['system-backups', 'project-config'] as const,
@@ -210,6 +211,7 @@ export const queryKeys = {
 		listPrefix: (scope: string) => ['containers', scope] as const,
 		list: (environmentId: string, options: SearchPaginationSortRequest) =>
 			['containers', environmentId, stableSerialize(options)] as const,
+		inventory: (environmentId: string) => ['containers', environmentId, 'inventory'] as const,
 		create: (environmentId: string) => ['containers', environmentId, 'create'] as const,
 		statusCounts: (environmentId: string) => ['containers', environmentId, 'status-counts'] as const,
 		environment: (environmentId: string) => ['container', environmentId] as const,
@@ -224,6 +226,7 @@ export const queryKeys = {
 			['images', environmentId, stableSerialize(options)] as const,
 		usageCounts: (environmentId: string) => ['images', environmentId, 'usage-counts'] as const,
 		uploadLimit: (environmentId: string) => ['images', environmentId, 'upload-limit'] as const,
+		updaterOverview: (environmentId: string, days: number) => ['images', environmentId, 'updater-overview', days] as const,
 		environment: (environmentId: string) => ['image', environmentId] as const,
 		history: (environmentId: string, imageId: string) => ['image', environmentId, imageId, 'history'] as const,
 		detail: (environmentId: string, imageId: string) => ['image', environmentId, imageId] as const,

@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/samber/mo"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/builds/pkg/contextsource"
@@ -31,9 +34,18 @@ type (
 	GitRepositoryService struct {
 		*git.Client
 
-		db              *database.DB
-		eventService    *event.EventService
-		settingsService *settings.SettingsService
+		db                    *database.DB
+		eventService          *event.EventService
+		settingsService       *settings.SettingsService
+		checkRemoteReferences func(ctx context.Context, repositoryID string) error
+	}
+
+	GitRepositoryServiceParams struct {
+		DB                    *database.DB
+		EventService          *event.EventService
+		SettingsService       *settings.SettingsService
+		CheckRemoteReferences func(ctx context.Context, repositoryID string) error
+		WorkDir               string
 	}
 
 	RepositoryUpdate struct {
@@ -48,12 +60,13 @@ const (
 	defaultCommitAuthorEmail = "arcane@localhost"
 )
 
-func NewGitRepositoryService(db *database.DB, workDir string, eventService *event.EventService, settingsService *settings.SettingsService) *GitRepositoryService {
+func NewGitRepositoryService(p GitRepositoryServiceParams) *GitRepositoryService {
 	return &GitRepositoryService{
-		Client:          git.NewClient(workDir),
-		db:              db,
-		eventService:    eventService,
-		settingsService: settingsService,
+		Client:                git.NewClient(p.WorkDir),
+		db:                    p.DB,
+		eventService:          p.EventService,
+		settingsService:       p.SettingsService,
+		checkRemoteReferences: p.CheckRemoteReferences,
 	}
 }
 
@@ -300,26 +313,27 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 }
 
 func (s *GitRepositoryService) DeleteRepository(ctx context.Context, id string, actor types.Actor) error {
-	var count int64
-	if err := s.db.WithContext(ctx).Table("gitops_syncs").Where("repository_id = ?", id).Count(&count).Error; err != nil {
-		return fmt.Errorf("failed to check repository usage: %w", err)
-	}
-
-	if count > 0 {
-		return common.Classify(common.ErrConflict, fmt.Errorf("repository is used by %d sync configuration(s)", count))
-	}
-
-	repository, err := s.GetRepositoryByID(ctx, id)
-	if err != nil {
+	if _, err := s.GetRepositoryByID(ctx, id); err != nil {
 		return err
 	}
 
-	if deleteRepositoryErr := s.db.WithContext(ctx).Where("id = ?", id).Delete(&GitRepository{}).Error; deleteRepositoryErr != nil {
-		return fmt.Errorf("failed to delete repository: %w", deleteRepositoryErr)
+	if checkRemoteReferencesErr := s.checkRemoteReferences(ctx, id); checkRemoteReferencesErr != nil {
+		return checkRemoteReferencesErr
 	}
 
-	s.logRepositoryEvent(ctx, repository, actor, event.EventTypeGitRepositoryDelete, event.EventSeverityInfo,
-		"Git repository deleted", fmt.Sprintf("Deleted git repository '%s'", repository.Name))
+	deleted, keptIDs, err := s.deleteUnusedRepositories(ctx, []string{id})
+	if err != nil {
+		return err
+	}
+	if len(keptIDs) > 0 {
+		return common.Classify(common.ErrConflict, errors.New("repository is used by sync configuration(s)"))
+	}
+	if len(deleted) == 0 {
+		return common.Classify(common.ErrNotFound, errors.New("repository not found"))
+	}
+
+	s.logRepositoryEvent(ctx, &deleted[0], actor, event.EventTypeGitRepositoryDelete, event.EventSeverityInfo,
+		"Git repository deleted", fmt.Sprintf("Deleted git repository '%s'", deleted[0].Name))
 
 	return nil
 }
@@ -678,8 +692,60 @@ func (s *GitRepositoryService) deleteUnsynced(ctx context.Context, existingMap m
 	if len(unsyncedIDs) == 0 {
 		return nil
 	}
-	if err := s.db.WithContext(ctx).Delete(&GitRepository{}, "id IN ?", unsyncedIDs).Error; err != nil {
-		return fmt.Errorf("failed to delete repositories %v: %w", unsyncedIDs, err)
+	slices.Sort(unsyncedIDs)
+
+	_, keptIDs, err := s.deleteUnusedRepositories(ctx, unsyncedIDs)
+	if err != nil {
+		return err
+	}
+	if len(keptIDs) > 0 {
+		return common.Classify(common.ErrConflict, fmt.Errorf("repositories %v are used by sync configuration(s) and were not deleted", keptIDs))
 	}
 	return nil
+}
+
+func (s *GitRepositoryService) deleteUnusedRepositories(ctx context.Context, ids []string) ([]GitRepository, []string, error) {
+	if len(ids) == 0 {
+		return nil, nil, nil
+	}
+	var deleted []GitRepository
+	var keptIDs []string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var locked []GitRepository
+		if lockErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id IN ?", ids).Order("id").Find(&locked).Error; lockErr != nil {
+			return fmt.Errorf("failed to lock repositories %v: %w", ids, lockErr)
+		}
+		if len(locked) == 0 {
+			return nil
+		}
+		lockedIDs := make([]string, len(locked))
+		for i := range locked {
+			lockedIDs[i] = locked[i].ID
+		}
+		if usageErr := tx.Table("gitops_syncs").Distinct().Where("repository_id IN ?", lockedIDs).Order("repository_id").Pluck("repository_id", &keptIDs).Error; usageErr != nil {
+			return fmt.Errorf("failed to check repository usage: %w", usageErr)
+		}
+		keptSet := make(map[string]struct{}, len(keptIDs))
+		for _, id := range keptIDs {
+			keptSet[id] = struct{}{}
+		}
+		var deletableIDs []string
+		for _, repo := range locked {
+			if _, kept := keptSet[repo.ID]; !kept {
+				deletableIDs = append(deletableIDs, repo.ID)
+				deleted = append(deleted, repo)
+			}
+		}
+		if len(deletableIDs) == 0 {
+			return nil
+		}
+		if deleteErr := tx.Where("id IN ?", deletableIDs).Delete(&GitRepository{}).Error; deleteErr != nil {
+			return fmt.Errorf("failed to delete repositories %v: %w", deletableIDs, deleteErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return deleted, keptIDs, nil
 }

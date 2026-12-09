@@ -72,6 +72,7 @@ import (
 
 type (
 	RegistryDaemonClient interface {
+		Info(ctx context.Context, options mobyClient.InfoOptions) (mobyClient.SystemInfoResult, error)
 		RegistryLogin(ctx context.Context, options mobyClient.RegistryLoginOptions) (mobyClient.RegistryLoginResult, error)
 		DistributionInspect(ctx context.Context, imageRef string, options mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error)
 	}
@@ -146,6 +147,7 @@ type (
 		registryPings           *cache.Cache[string, *transport.Challenge]
 		authTransports          *cache.Cache[string, http.RoundTripper]
 		distributionUnsupported *cache.Cache[any, bool]
+		daemonRegistryConfigs   *cache.Cache[any, *mobyRegistry.ServiceConfig]
 		distributionHTTPClient  *http.Client
 		kvService               *kv.KVService
 		settingsService         *settings.SettingsService
@@ -175,6 +177,8 @@ const (
 	registryAuthTokenExpiryBuffer        = 15 * time.Second
 	registryAuthMinTTL                   = 5 * time.Second
 	distributionUnsupportedTTL           = 5 * time.Minute
+	daemonRegistryConfigTTL              = 5 * time.Minute
+	daemonInfoTimeout                    = 5 * time.Second
 	RegistryTypeGeneric           string = "generic"
 	RegistryTypeECR               string = "ecr"
 	registryPullCountKeyPrefix           = "container_registry:pulls:"
@@ -272,6 +276,10 @@ func NewContainerRegistryService(p ContainerRegistryServiceParams) *ContainerReg
 		distributionUnsupported: &cache.Cache[any, bool]{
 			Capacity: 8,
 			TTL:      distributionUnsupportedTTL,
+		},
+		daemonRegistryConfigs: &cache.Cache[any, *mobyRegistry.ServiceConfig]{
+			Capacity: 8,
+			TTL:      daemonRegistryConfigTTL,
 		},
 		distributionHTTPClient: distributionHTTPClient,
 		baseRegistryTransport:  baseRegistryTransport,
@@ -957,7 +965,7 @@ func (s *ContainerRegistryService) InspectImageDigest(
 
 	_, retryErr := backoff.Retry(ctx, func() (*types.ContainerRegistryDigestResult, error) {
 		dockerClient, clientErr := s.getDockerClient(ctx)
-		if clientErr == nil && s.shouldSkipDaemonDistributionInspect(ctx, dockerClient) {
+		if clientErr == nil && (s.shouldSkipDaemonDistributionInspect(ctx, dockerClient) || len(arcaneregistry.ResolveEndpoints(s.daemonRegistryConfig(ctx), parts.RegistryHost)) > 1) {
 			fallbackResult, fallbackErr := s.inspectDigestViaFallback(ctx, parts, externalCreds)
 			lastResult, lastErr = fallbackResult, fallbackErr
 			if fallbackErr == nil {
@@ -1088,10 +1096,10 @@ func (s *ContainerRegistryService) inspectDigestViaFallback(
 	parts *refs.Reference,
 	externalCreds []types.ContainerRegistryCredential,
 ) (*types.ContainerRegistryDigestResult, error) {
-	return withDigestResult(registryOperationWithCredentials(ctx, s, parts.RegistryHost, parts.NormalizedRef,
+	return withDigestResult(registryOperationAcrossEndpoints(ctx, s, parts.RegistryHost, parts.NormalizedRef,
 		"registry manifest inspect of "+parts.RegistryHost+"/"+parts.Repository+":"+parts.Tag, externalCreds,
-		func(ctx context.Context, credential *resolvedRegistryCredential) (string, error) {
-			httpClient, transportErr := s.authorizedHTTPClient(ctx, parts.RegistryHost, parts.Repository, credential)
+		func(ctx context.Context, endpoint arcaneregistry.Endpoint, credential *resolvedRegistryCredential) (string, error) {
+			httpClient, transportErr := s.authorizedHTTPClient(ctx, endpoint, parts.Repository, credential)
 			if transportErr != nil {
 				return "", transportErr
 			}
@@ -1103,7 +1111,7 @@ func (s *ContainerRegistryService) inspectDigestViaFallback(
 					return &authn.AuthConfig{Username: credential.Username, Password: credential.Token}
 				}(),
 				HTTPClient: httpClient,
-				Host:       parts.RegistryHost,
+				Host:       endpoint.Host,
 				Repository: parts.Repository,
 				Tag:        parts.Tag,
 			})
@@ -1157,16 +1165,84 @@ func (s *ContainerRegistryService) shouldSkipDaemonDistributionInspect(ctx conte
 	return err == nil && found && unsupported
 }
 
+func (s *ContainerRegistryService) daemonRegistryConfig(ctx context.Context) *mobyRegistry.ServiceConfig {
+	if s.dockerClient == nil || ctx.Err() != nil {
+		return nil
+	}
+	dockerClient, err := s.getDockerClient(ctx)
+	if err != nil || dockerClient == nil {
+		return nil
+	}
+	load := func(any) (*mobyRegistry.ServiceConfig, bool, error) {
+		infoCtx, cancel := context.WithTimeout(ctx, daemonInfoTimeout)
+		defer cancel()
+		info, infoErr := dockerClient.Info(infoCtx, mobyClient.InfoOptions{})
+		if infoErr != nil {
+			slog.DebugContext(ctx, "failed to read docker daemon registry config", "error", infoErr)
+			return nil, false, infoErr
+		}
+		return info.Info.RegistryConfig, true, nil
+	}
+	if !reflect.TypeOf(dockerClient).Comparable() {
+		cfg, _, _ := load(nil)
+		return cfg
+	}
+	cfg, _, _ := s.daemonRegistryConfigs.GetOrLoad(dockerClient, load)
+	return cfg
+}
+
+func registryOperationAcrossEndpoints[T any](
+	ctx context.Context,
+	s *ContainerRegistryService,
+	registryHost, imageRef, operation string,
+	externalCreds []types.ContainerRegistryCredential,
+	fetch func(context.Context, arcaneregistry.Endpoint, *resolvedRegistryCredential) (T, error),
+) (T, *types.ContainerRegistryDigestResult, error) {
+	endpoints := arcaneregistry.ResolveEndpoints(s.daemonRegistryConfig(ctx), registryHost)
+	var mirrorErrs []string
+	for i, mirror := range endpoints[:len(endpoints)-1] {
+		if ctx.Err() != nil {
+			if len(mirrorErrs) > 0 {
+				slog.WarnContext(ctx, "registry mirror lookups failed before context ended",
+					"registry", registryHost, "imageRef", imageRef, "mirrorErrors", mirrorErrs, "error", ctx.Err())
+			}
+			return *new(T), &types.ContainerRegistryDigestResult{AuthMethod: "anonymous", AuthRegistry: registryHost},
+				fmt.Errorf("%s failed: %w", operation, ctx.Err())
+		}
+		deadline, hasDeadline := ctx.Deadline()
+		budget := kit.Ternary(hasDeadline, time.Until(deadline), timeouts.DefaultRegistry)
+		mirrorCtx, cancel := context.WithTimeout(ctx, budget/time.Duration(len(endpoints)-i))
+		// Mirrors are anonymous pull-through caches; never forward upstream credentials to a mirror host.
+		value, mirrorErr := fetch(mirrorCtx, mirror, nil)
+		cancel()
+		if mirrorErr == nil {
+			return value, &types.ContainerRegistryDigestResult{AuthMethod: "anonymous", AuthRegistry: registryHost}, nil
+		}
+		slog.DebugContext(ctx, "registry mirror lookup failed, trying next endpoint", "mirror", mirror.Host, "registry", registryHost, "imageRef", imageRef, "error", mirrorErr)
+		mirrorErrs = append(mirrorErrs, fmt.Sprintf("%s: %v", mirror.Host, mirrorErr))
+	}
+
+	upstream := endpoints[len(endpoints)-1]
+	value, result, err := registryOperationWithCredentials(ctx, s, registryHost, imageRef, operation, externalCreds,
+		func(opCtx context.Context, credential *resolvedRegistryCredential) (T, error) {
+			return fetch(opCtx, upstream, credential)
+		})
+	if err != nil && len(mirrorErrs) > 0 {
+		// Keep mirror diagnostics out of the returned error so callers classify strictly on the upstream failure.
+		slog.WarnContext(ctx, "registry mirror lookups failed before upstream error",
+			"registry", registryHost, "imageRef", imageRef, "mirrorErrors", mirrorErrs, "error", err)
+	}
+	return value, result, err
+}
+
 func (s *ContainerRegistryService) authorizedHTTPClient(
 	ctx context.Context,
-	registryHost, repository string,
+	endpoint arcaneregistry.Endpoint,
+	repository string,
 	credential *resolvedRegistryCredential,
 ) (*http.Client, error) {
-	host := kitregistry.Normalize(registryHost)
-	if host == "docker.io" {
-		host = defaultDockerRegistryHost
-	}
-	repo, err := name.NewRepository(host + "/" + strings.Trim(repository, "/"))
+	opts := kit.Ternary(endpoint.Insecure, []name.Option{name.Insecure}, nil)
+	repo, err := name.NewRepository(endpoint.Host+"/"+strings.Trim(repository, "/"), opts...)
 	if err != nil {
 		return nil, fmt.Errorf("parse registry repository: %w", err)
 	}
@@ -1582,9 +1658,9 @@ func (s *ContainerRegistryService) ListImageTags(ctx context.Context, imageRef s
 	lookupCtx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().RegistryTagTimeout.AsInt(), timeouts.DefaultRegistryTags))
 	defer cancel()
 
-	tags, _, err := registryOperationWithCredentials(lookupCtx, s, parts.RegistryHost, parts.NormalizedRef, "registry tag listing of "+parts.NormalizedRef, externalCreds,
-		func(ctx context.Context, credential *resolvedRegistryCredential) ([]string, error) {
-			httpClient, transportErr := s.authorizedHTTPClient(ctx, parts.RegistryHost, parts.Repository, credential)
+	tags, _, err := registryOperationAcrossEndpoints(lookupCtx, s, parts.RegistryHost, parts.NormalizedRef, "registry tag listing of "+parts.NormalizedRef, externalCreds,
+		func(ctx context.Context, endpoint arcaneregistry.Endpoint, credential *resolvedRegistryCredential) ([]string, error) {
+			httpClient, transportErr := s.authorizedHTTPClient(ctx, endpoint, parts.Repository, credential)
 			if transportErr != nil {
 				return nil, transportErr
 			}
@@ -1596,7 +1672,7 @@ func (s *ContainerRegistryService) ListImageTags(ctx context.Context, imageRef s
 					return &authn.AuthConfig{Username: credential.Username, Password: credential.Token}
 				}(),
 				HTTPClient: httpClient,
-				Host:       parts.RegistryHost,
+				Host:       endpoint.Host,
 				Repository: parts.Repository,
 			})
 		})
@@ -1745,13 +1821,17 @@ func (s *ContainerRegistryService) ImageConfig(ctx context.Context, imageRef str
 		if parseErr != nil {
 			return nil, false, parseErr
 		}
-		img, _, fetchErr := registryOperationWithCredentials(loadCtx, s, parsedRef.Context().RegistryStr(), parsedRef.Name(), "image config fetch for "+strings.TrimSpace(imageRef), opts.Credentials,
-			func(ctx context.Context, credential *resolvedRegistryCredential) (v1.Image, error) {
-				tr, transportErr := s.authorizedTransport(ctx, parsedRef.Context(), credential)
+		configFile, _, fetchErr := registryOperationAcrossEndpoints(loadCtx, s, parsedRef.Context().RegistryStr(), parsedRef.Name(), "image config fetch for "+strings.TrimSpace(imageRef), opts.Credentials,
+			func(ctx context.Context, endpoint arcaneregistry.Endpoint, credential *resolvedRegistryCredential) (*v1.ConfigFile, error) {
+				endpointRef, refErr := arcaneregistry.WithReferenceRegistry(parsedRef, endpoint)
+				if refErr != nil {
+					return nil, refErr
+				}
+				tr, transportErr := s.authorizedTransport(ctx, endpointRef.Context(), credential)
 				if transportErr != nil {
 					return nil, transportErr
 				}
-				return remote.Image(parsedRef,
+				img, imageErr := remote.Image(endpointRef,
 					remote.WithContext(ctx),
 					remote.WithPlatform(platform),
 					remote.WithTransport(tr),
@@ -1762,18 +1842,22 @@ func (s *ContainerRegistryService) ImageConfig(ctx context.Context, imageRef str
 						return authn.FromConfig(authn.AuthConfig{Username: credential.Username, Password: credential.Token})
 					}()),
 				)
+				if imageErr != nil {
+					return nil, imageErr
+				}
+				config, configErr := img.ConfigFile()
+				if configErr != nil {
+					return nil, configErr
+				}
+				if config == nil {
+					return nil, errors.New("missing config")
+				}
+				return config, nil
 			})
 		if fetchErr != nil {
 			return nil, false, fetchErr
 		}
-		cfg, configErr := img.ConfigFile()
-		if configErr != nil {
-			return nil, false, fmt.Errorf("image config fetch failed for %s: %w", strings.TrimSpace(imageRef), configErr)
-		}
-		if cfg == nil {
-			return nil, false, fmt.Errorf("image config fetch failed for %s: missing config", strings.TrimSpace(imageRef))
-		}
-		return cfg, true, nil
+		return configFile, true, nil
 	})
 	if err != nil {
 		return nil, err
@@ -1814,13 +1898,17 @@ func (s *ContainerRegistryService) HasImagePlatform(ctx context.Context, imageRe
 	ctx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().RegistryTimeout.AsInt(), timeouts.DefaultRegistry))
 	defer cancel()
 	matcher := platforms.Only(platform)
-	matched, _, err := registryOperationWithCredentials(ctx, s, parsedRef.Context().RegistryStr(), parsedRef.Name(), "manifest fetch for "+strings.TrimSpace(imageRef), externalCreds,
-		func(ctx context.Context, credential *resolvedRegistryCredential) (bool, error) {
-			tr, transportErr := s.authorizedTransport(ctx, parsedRef.Context(), credential)
+	matched, _, err := registryOperationAcrossEndpoints(ctx, s, parsedRef.Context().RegistryStr(), parsedRef.Name(), "manifest fetch for "+strings.TrimSpace(imageRef), externalCreds,
+		func(ctx context.Context, endpoint arcaneregistry.Endpoint, credential *resolvedRegistryCredential) (bool, error) {
+			endpointRef, refErr := arcaneregistry.WithReferenceRegistry(parsedRef, endpoint)
+			if refErr != nil {
+				return false, refErr
+			}
+			tr, transportErr := s.authorizedTransport(ctx, endpointRef.Context(), credential)
 			if transportErr != nil {
 				return false, transportErr
 			}
-			desc, getErr := remote.Get(parsedRef, remote.WithContext(ctx), remote.WithTransport(tr))
+			desc, getErr := remote.Get(endpointRef, remote.WithContext(ctx), remote.WithTransport(tr))
 			if getErr != nil {
 				return false, getErr
 			}

@@ -1,6 +1,8 @@
 package types
 
 import (
+	"encoding/base64"
+	"strings"
 	"time"
 )
 
@@ -49,3 +51,26 @@ type (
 const (
 	EnrollmentTokenPrefix = "arc_etkn_"
 )
+
+// NewEnrollmentToken builds an enrollment token; a non-empty managerURL is embedded so the agent needs no ARCANE_MANAGER_API_URL.
+// The format without a manager URL is deprecated and kept for managers that do not set ARCANE_APP_URL.
+func NewEnrollmentToken(managerURL, secret string) string {
+	if managerURL == "" {
+		return EnrollmentTokenPrefix + secret
+	}
+	return EnrollmentTokenPrefix + base64.RawURLEncoding.EncodeToString([]byte(managerURL)) + "." + secret
+}
+
+// EnrollmentTokenManagerURL returns the manager URL embedded in an enrollment token, or "" when it carries none.
+func EnrollmentTokenManagerURL(token string) string {
+	rest, isEnrollment := strings.CutPrefix(token, EnrollmentTokenPrefix)
+	encoded, _, embedded := strings.Cut(rest, ".")
+	if !isEnrollment || !embedded {
+		return ""
+	}
+	managerURL, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return ""
+	}
+	return string(managerURL)
+}

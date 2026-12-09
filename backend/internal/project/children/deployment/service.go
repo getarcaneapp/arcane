@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
@@ -19,6 +20,7 @@ import (
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/updater/refs"
 
+	"getarcane.dev/arcane/v3/internal/build"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -29,6 +31,7 @@ type (
 	Builder interface {
 		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
 		BuildSettings() buildtypes.BuildSettings
+		RebuildFromSource(ctx context.Context, imageRef string, options build.SourceRebuildOptions) (bool, error)
 	}
 
 	Service struct {
@@ -83,11 +86,37 @@ func (s *Service) NamespaceDependents(ctx context.Context, compProj *composeType
 	return running, stopped
 }
 
+// RebuildSourceServices rebuilds the selected build services whose Git source has moved on.
+func (s *Service) RebuildSourceServices(ctx context.Context, compProj *composeTypes.Project, services []string, progress io.Writer, user *types.Actor) error {
+	selected := projects.NormalizeBuildSelections(services)
+	for _, name := range slices.Sorted(maps.Keys(compProj.Services)) {
+		svc := compProj.Services[name]
+		if svc.Build == nil || svc.Image == "" || !projects.ServiceSelected(selected, name) {
+			continue
+		}
+		if _, err := s.buildService.RebuildFromSource(ctx, svc.Image, build.SourceRebuildOptions{
+			Progress:    progress,
+			User:        cmp.Or(user, &types.SystemUser),
+			ScanCurrent: false,
+		}); err != nil {
+			return fmt.Errorf("rebuild service %s from source: %w", name, err)
+		}
+	}
+	return nil
+}
+
 func (s *Service) ImageOperations(user *types.Actor, credentials []types.ContainerRegistryCredential, pinnedImages map[string]string) types.ComposeImageOperations {
 	return types.ComposeImageOperations{
 		Exists:     s.imageService.ImageExistsLocally,
 		LastTagged: s.imageService.ImageLastTagTime,
 		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
+			if handled, err := s.buildService.RebuildFromSource(ctx, ref, build.SourceRebuildOptions{
+				Progress:    progress,
+				User:        cmp.Or(user, &types.SystemUser),
+				ScanCurrent: false,
+			}); handled || err != nil {
+				return err
+			}
 			return s.imageService.Pull(ctx, image.PullRequest{
 				Ref:         cmp.Or(pinnedImages[refs.NormalizeImageUpdateRef(ref)], ref),
 				Tag:         ref,
@@ -109,7 +138,7 @@ func PrepareProjectBindDirectories(projectPath string) projects.PrepareProjectFu
 	return func(ctx context.Context, project *composeTypes.Project) error {
 		for _, serviceName := range slices.Sorted(maps.Keys(project.Services)) {
 			for _, volume := range project.Services[serviceName].Volumes {
-				if volume.Type != composeTypes.VolumeTypeBind || volume.Source == "" {
+				if volume.Type != composeTypes.VolumeTypeBind || volume.Source == "" || !filepath.IsAbs(volume.Source) {
 					continue
 				}
 				if volume.Bind != nil && !bool(volume.Bind.CreateHostPath) {

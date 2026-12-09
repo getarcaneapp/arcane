@@ -1,12 +1,12 @@
-import { PersistedState } from 'runed';
 import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
 import type { Activity, ActivityType } from '#lib/types/activity.js';
+import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 import { activityTarget, activityTitle } from './activity-labels';
 
-export const activityCompletionToastsEnabled = new PersistedState<boolean>('arcane-activity-toasts', true);
+export const activityCompletionToastsEnabled = userPreferenceState('activityCompletionToasts', true);
 
 const DEBOUNCE_MS = 1500;
 const MAX_WAIT_MS = 4000;

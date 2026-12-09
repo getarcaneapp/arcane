@@ -21,7 +21,7 @@
 				backupOnSave: z.boolean().default(true),
 				syncDirectory: z.boolean().default(false),
 				pullImageAfterSync: z.boolean().default(false),
-				redeployAfterSync: z.boolean().default(false),
+				redeployPolicy: z.enum(['running', 'always', 'never']).default('running'),
 				maxSyncFiles: z.coerce.number().int().nonnegative(),
 				maxSyncTotalSizeMb: z.coerce.number().int().nonnegative(),
 				maxSyncBinarySizeMb: z.coerce.number().int().nonnegative(),
@@ -180,6 +180,12 @@
 			maxSyncBinarySizeMb = bytesToMegabytes(syncToEdit.maxSyncBinarySize, 0);
 			preDeployRunnerImage = syncToEdit.preDeployRunnerImage ?? '';
 		}
+		let initialRedeployPolicy: 'running' | 'always' | 'never' = 'running';
+		if (syncToEdit?.redeployPolicy) {
+			initialRedeployPolicy = syncToEdit.redeployPolicy;
+		} else if (syncToEdit?.redeployAfterSync) {
+			initialRedeployPolicy = 'always';
+		}
 		return {
 			name: syncToEdit?.name ?? '',
 			projectId: syncToEdit?.projectId ?? projectId ?? '',
@@ -194,7 +200,7 @@
 			backupOnSave: syncToEdit?.backupOnSave ?? true,
 			syncDirectory: syncToEdit?.syncDirectory ?? false,
 			pullImageAfterSync: syncToEdit?.pullImageAfterSync ?? false,
-			redeployAfterSync: syncToEdit?.redeployAfterSync ?? false,
+			redeployPolicy: initialRedeployPolicy,
 			maxSyncFiles,
 			maxSyncTotalSizeMb,
 			maxSyncBinarySizeMb,
@@ -439,7 +445,12 @@
 	function handleTargetTypeChange(value: GitOpsSyncTargetType) {
 		const previousDefault = composePathFor(selectedTargetType);
 		selectedTargetType = value;
-		if (value === 'swarm_stack') inputs.projectId.value = '';
+		if (value === 'swarm_stack') {
+			inputs.projectId.value = '';
+			if (inputs.redeployPolicy.value === 'never') {
+				inputs.redeployPolicy.value = 'running';
+			}
+		}
 		if (inputs.composePath.value === previousDefault) {
 			inputs.composePath.value = composePathFor(value);
 		}
@@ -493,7 +504,7 @@
 			envContent: data.envContent.trim(),
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
-			redeployAfterSync: data.redeployAfterSync,
+			redeployPolicy: data.redeployPolicy,
 			maxSyncFiles: data.maxSyncFiles,
 			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
 			autoSync: data.autoSync,
@@ -568,7 +579,7 @@
 			projectName: selectedProject?.name ?? data.name,
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
-			redeployAfterSync: data.redeployAfterSync,
+			redeployPolicy: data.redeployPolicy,
 			maxSyncFiles: data.maxSyncFiles,
 			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
 			maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb),

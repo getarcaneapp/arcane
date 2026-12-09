@@ -11,7 +11,12 @@
 	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
-	import { UniversalMobileCard, type ColumnSpec, type MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
+	import {
+		UniversalMobileCard,
+		type BulkAction,
+		type ColumnSpec,
+		type MobileFieldVisibility
+	} from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
@@ -22,9 +27,13 @@
 		VolumesIcon,
 		FileTextIcon,
 		ProjectsIcon,
-		CopyIcon
+		CopyIcon,
+		TrashIcon
 	} from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { projectService } from '#lib/services/project-service.js';
+	import { systemBackupService } from '#lib/services/system-backup-service.js';
+	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type { SystemVolumeBackupHistoryEntry } from '#lib/types/backup.js';
 	import type { Paginated } from '#lib/types/base.js';
@@ -37,7 +46,8 @@
 		backupStatusVariant,
 		backupTriggerLabel
 	} from '#lib/utils/backups.js';
-	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
+	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
+	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
 
 	type BackupRow = EnvironmentRow<SystemVolumeBackupHistoryEntry>;
@@ -55,7 +65,10 @@
 		onOpenVolume,
 		onOpenProject,
 		onRestoreProjectAsNew,
-		emptyState
+		emptyState,
+		loadingState,
+		loading,
+		refreshError
 	}: {
 		backups: EnvironmentPage<Paginated<SystemVolumeBackupHistoryEntry>>;
 		localDockerDisabled: boolean;
@@ -70,6 +83,9 @@
 		onOpenProject: (backup: BackupRow) => void;
 		onRestoreProjectAsNew: (backup: BackupRow) => void;
 		emptyState?: Snippet;
+		loadingState?: Snippet;
+		loading: boolean;
+		refreshError: unknown;
 	} = $props();
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
@@ -91,6 +107,71 @@
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: CreatedAtCell },
 		{ accessorKey: 'error', title: m.common_error(), sortable: false, cell: ErrorCell }
 	]);
+	// A selection spans pages and each backup type deletes through its own endpoint, so the selection keeps its rows.
+	let selectedRows = $state.raw(new Map<string, BackupRow>());
+	const selectedIds = $derived([...selectedRows.keys()]);
+	let deletingSelected = $state(false);
+	const canDeleteSelected = $derived([...selectedRows.values()].every(canDeleteRow));
+
+	function selectRows(ids: string[]) {
+		const page = new Map(backups.data.map((row) => [rowKey(row), row]));
+		selectedRows = new Map(
+			ids.flatMap((id): [string, BackupRow][] => {
+				const row = selectedRows.get(id) ?? page.get(id);
+				return row ? [[id, row]] : [];
+			})
+		);
+	}
+
+	function canDeleteRow(row: BackupRow): boolean {
+		if (row.resourceType === 'system') return canDeleteBackups;
+		if (row.resourceType === 'project') return hasPermission('projects:backup', row.environmentId);
+		return hasPermission('volumes:backup', row.environmentId);
+	}
+
+	function deleteRow(row: BackupRow): Promise<unknown> {
+		if (row.resourceType === 'system') return systemBackupService.delete(row.environmentId, row.id, '');
+		if (row.resourceType === 'project') return projectService.deleteBackup(row.resourceId ?? '', row.id, row.environmentId);
+		return volumeBackupService.deleteBackup(row.id, row.environmentId);
+	}
+
+	function handleDeleteSelected(ids: string[]) {
+		// Fixed for the whole run: the table stays editable while the deletes are sent.
+		const rows = selectedRows;
+		bulkConfirmAndRun({
+			ids,
+			title: m.remove_selected_backups_title({ count: ids.length }),
+			message: m.remove_selected_backups_message(),
+			confirmLabel: m.common_remove(),
+			destructive: true,
+			runInEnvironment: (id, environmentId) =>
+				deleteRow(rows.get(rowKey({ id, environmentId, environmentTagged: true })) as BackupRow),
+			messages: {
+				success: (count) => m.common_bulk_remove_success({ count, resource: m.backups() }),
+				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
+				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.backups() })
+			},
+			// System deletes share one run lease, so concurrent ones would reject each other.
+			sequential: true,
+			setLoading: (loading) => (deletingSelected = loading),
+			onComplete: onRetry,
+			clearSelection: () => (selectedRows = new Map())
+		});
+	}
+
+	const bulkActions = $derived.by<BulkAction[]>(() => [
+		{
+			id: 'remove',
+			label: m.common_remove_selected_count({ count: selectedIds.length }),
+			action: 'remove',
+			onclick: handleDeleteSelected,
+			loading: deletingSelected,
+			disabled: !canDeleteSelected || deletingSelected || selectedIds.length === 0,
+			disabledReason: canDeleteSelected ? undefined : m.remove_selected_backups_not_permitted(),
+			icon: TrashIcon
+		}
+	]);
+
 	const mobileFields = [
 		{ id: 'resourceName', label: m.backups_resource(), defaultVisible: true },
 		{ id: 'type', label: m.common_type(), defaultVisible: true },
@@ -201,10 +282,15 @@
 
 <ArcaneTable
 	{emptyState}
+	{loadingState}
+	{loading}
+	{refreshError}
 	persistKey="arcane-system-backups-table"
 	items={backups}
 	bind:requestOptions
 	bind:mobileFieldVisibility
+	bind:selectedIds={() => selectedIds, selectRows}
+	{bulkActions}
 	{onRetry}
 	{columns}
 	{mobileFields}

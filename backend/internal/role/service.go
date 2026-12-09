@@ -253,11 +253,6 @@ func (s *RoleService) CreateRole(ctx context.Context, name string, description *
 	return role, nil
 }
 
-func hasGroupTables(tx *gorm.DB) bool {
-	m := tx.Migrator()
-	return m.HasTable("group_members") && m.HasTable("group_role_assignments")
-}
-
 func lockAssignedUserRows(tx *gorm.DB, roleID string) ([]string, error) {
 	var ids []string
 	if err := tx.Model(&UserRoleAssignment{}).
@@ -266,19 +261,17 @@ func lockAssignedUserRows(tx *gorm.DB, roleID string) ([]string, error) {
 		Pluck("user_id", &ids).Error; err != nil {
 		return nil, fmt.Errorf("failed to list users assigned to role: %w", err)
 	}
-	if hasGroupTables(tx) {
-		var groupUserIDs []string
-		if err := tx.Table("group_members AS gm").
-			Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
-			Where("gra.role_id = ?", roleID).
-			Distinct("gm.user_id").
-			Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
-			return nil, fmt.Errorf("failed to list group users assigned to role: %w", err)
-		}
-		for _, id := range groupUserIDs {
-			if !slices.Contains(ids, id) {
-				ids = append(ids, id)
-			}
+	var groupUserIDs []string
+	if err := tx.Table("group_members AS gm").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+		Where("gra.role_id = ?", roleID).
+		Distinct("gm.user_id").
+		Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
+		return nil, fmt.Errorf("failed to list group users assigned to role: %w", err)
+	}
+	for _, id := range groupUserIDs {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
@@ -414,9 +407,6 @@ func (s *RoleService) CountUsersAssignedToRole(ctx context.Context, roleID strin
 		Where("role_id = ?", roleID).
 		Pluck("user_id", &directIDs).Error; err != nil {
 		return 0, fmt.Errorf("failed to count users assigned to role: %w", err)
-	}
-	if !hasGroupTables(db) {
-		return len(directIDs), nil
 	}
 	var groupUserIDs []string
 	if err := db.Table("group_members AS gm").
@@ -601,23 +591,21 @@ func (s *RoleService) CountGlobalAdmins(ctx context.Context, tx *gorm.DB, exclud
 	if err := query.Scan(&rows).Error; err != nil {
 		return 0, fmt.Errorf("failed to list global role permissions for admin count: %w", err)
 	}
-	if hasGroupTables(tx) {
-		var groupRows []globalPermissionRow
-		groupQuery := tx.WithContext(ctx).
-			Table("users AS u").
-			Select("u.id AS user_id, r.permissions AS permissions").
-			Joins("INNER JOIN group_members gm ON gm.user_id = u.id").
-			Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id AND gra.environment_id IS NULL").
-			Joins("INNER JOIN roles r ON r.id = gra.role_id").
-			Where("u.is_service_account = ? AND u.disabled = ?", false, false)
-		if strings.TrimSpace(excludedUserID) != "" {
-			groupQuery = groupQuery.Where("u.id <> ?", excludedUserID)
-		}
-		if err := groupQuery.Scan(&groupRows).Error; err != nil {
-			return 0, fmt.Errorf("failed to list group global role permissions for admin count: %w", err)
-		}
-		rows = append(rows, groupRows...)
+	var groupRows []globalPermissionRow
+	groupQuery := tx.WithContext(ctx).
+		Table("users AS u").
+		Select("u.id AS user_id, r.permissions AS permissions").
+		Joins("INNER JOIN group_members gm ON gm.user_id = u.id").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id AND gra.environment_id IS NULL").
+		Joins("INNER JOIN roles r ON r.id = gra.role_id").
+		Where("u.is_service_account = ? AND u.disabled = ?", false, false)
+	if strings.TrimSpace(excludedUserID) != "" {
+		groupQuery = groupQuery.Where("u.id <> ?", excludedUserID)
 	}
+	if err := groupQuery.Scan(&groupRows).Error; err != nil {
+		return 0, fmt.Errorf("failed to list group global role permissions for admin count: %w", err)
+	}
+	rows = append(rows, groupRows...)
 
 	permissionsByUser := make(map[string]*authz.PermissionSet, len(rows))
 	for _, r := range rows {
@@ -681,18 +669,16 @@ func (s *RoleService) ResolveUserPermissionsInDB(_ context.Context, tx *gorm.DB,
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to resolve user permissions: %w", err)
 	}
-	if hasGroupTables(tx) {
-		var groupRows []row
-		if err := tx.Table("group_members AS gm").
-			Select("r.permissions AS permissions, gra.environment_id AS environment_id, gra.resource_type AS resource_type, gra.resource_id AS resource_id").
-			Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
-			Joins("INNER JOIN roles r ON r.id = gra.role_id").
-			Where("gm.user_id = ?", userID).
-			Scan(&groupRows).Error; err != nil {
-			return nil, fmt.Errorf("failed to resolve group permissions: %w", err)
-		}
-		rows = append(rows, groupRows...)
+	var groupRows []row
+	if err := tx.Table("group_members AS gm").
+		Select("r.permissions AS permissions, gra.environment_id AS environment_id, gra.resource_type AS resource_type, gra.resource_id AS resource_id").
+		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
+		Joins("INNER JOIN roles r ON r.id = gra.role_id").
+		Where("gm.user_id = ?", userID).
+		Scan(&groupRows).Error; err != nil {
+		return nil, fmt.Errorf("failed to resolve group permissions: %w", err)
 	}
+	rows = append(rows, groupRows...)
 	ps := authz.NewPermissionSet()
 	for _, r := range rows {
 		perms, err := decodePermissionsJSON(r.Permissions)

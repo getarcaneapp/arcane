@@ -1,5 +1,7 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
 
+import { isRecord } from '#lib/utils/payload.js';
+
 export const MOBILE_PASSKEY_BRIDGE_VERSION = 2;
 export const MOBILE_PASSKEY_MAX_REQUEST_BYTES = 65_536;
 export const MOBILE_PASSKEY_MAX_RESPONSE_BYTES = 65_536;
@@ -32,10 +34,6 @@ export class MobilePasskeyBridgeRequestError extends Error {
 		super(code);
 		this.name = 'MobilePasskeyBridgeRequestError';
 	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function decodeBase64URL(value: string, maximumBytes: number): Uint8Array {

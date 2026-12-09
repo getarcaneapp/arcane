@@ -50,6 +50,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/startup"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -97,7 +98,7 @@ func Bootstrap(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load settings environment: %w", err)
 	}
-	if err = startup.ApplyRequestedRuntimeIdentity(ctx, &startup.RuntimeIdentityConfig{
+	runtimeIdentityCfg := &startup.RuntimeIdentityConfig{
 		PUID:              cfg.PUID,
 		PGID:              cfg.PGID,
 		DockerHost:        startup.ResolveDockerHost(settingsEnv.ValueOrDefault("dockerHost"), os.Stat),
@@ -105,11 +106,18 @@ func Bootstrap(ctx context.Context) error {
 		DatabaseURL:       cfg.DatabaseURL,
 		ProjectsDirectory: settingsEnv.ValueOrDefault("projectsDirectory"),
 		InContainer:       cfg.InContainer,
-	}); err != nil {
+	}
+	if err = startup.ApplyRequestedRuntimeIdentity(ctx, runtimeIdentityCfg); err != nil {
 		return fmt.Errorf("apply runtime identity: %w", err)
+	}
+	cfg.DockerConfig = runtimeIdentityCfg.DockerConfig
+	settingsEnv, err = settings.LoadEnv()
+	if err != nil {
+		return fmt.Errorf("reload settings environment: %w", err)
 	}
 
 	SetupSlogLogger(cfg, nil)
+	defer FlushLogs()
 	database.SetGormLogger(BuildGormLogger(cfg))
 	slog.InfoContext(ctx, "Arcane is starting...", "version", config.Version)
 	startup.ApplyMemoryLimit(ctx)
@@ -144,6 +152,7 @@ func Bootstrap(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	volumes.SetOwner(instanceID)
 	providers, err := setupTelemetry(ctx, cfg, slog.Default(), instanceID)
 	if err != nil {
 		return fmt.Errorf("setup telemetry: %w", err)
@@ -255,8 +264,7 @@ func applicationOptions(
 							ReadinessProbe: systemService.PingDocker,
 						}).Start(appCtx)
 						if err != nil {
-							slog.ErrorContext(appCtx, "Failed to start agent tunnel client", "error", err)
-							return nil
+							return fmt.Errorf("failed to start agent tunnel client: %w", err)
 						}
 						stop = tunnelStop
 						slog.InfoContext(appCtx, "Agent tunnel client started", "managerUrl", cfg.ManagerApiUrl)
@@ -289,7 +297,7 @@ func applicationOptions(
 						dockerCtx, cancelDocker := context.WithTimeout(appCtx, startupTaskTimeout)
 						defer cancelDocker()
 						startup.TestDockerConnection(dockerCtx, func(ctx context.Context) error {
-							_, err := dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (struct{}, error) {
+							_, err := dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (struct{}, error) {
 								version, err := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
 								if err != nil {
 									return struct{}{}, err
@@ -302,7 +310,7 @@ func applicationOptions(
 							return err
 						})
 						startup.WarnDeprecatedImage(dockerCtx, func(ctx context.Context) (string, error) {
-							return dockerService.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+							return dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 								self, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
 								if err != nil {
 									return "", err
@@ -402,7 +410,7 @@ func initializeStartupState(p initializeStartupStateParams) error {
 			slog.WarnContext(p.AppCtx, "ARCANE_AGENT_MODE is ignored", "guidance", config.ErrDirectAgentRemoved.Error())
 		}
 		describeHost := func(ctx context.Context) (types.AgentEnrollRequest, error) {
-			result, err := p.Docker.Call(ctx, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+			result, err := p.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
 				return dockerClient.Info(ctx, mobyClient.InfoOptions{})
 			})
 			if err != nil {

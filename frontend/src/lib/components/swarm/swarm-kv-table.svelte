@@ -1,4 +1,4 @@
-<script lang="ts">
+<script lang="ts" generics="T extends { id: string; createdAt: string; updatedAt: string }">
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -10,18 +10,15 @@
 	import { LabelBadges } from '#lib/components/badges/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { CalendarIcon, EditIcon, TrashIcon } from '#lib/icons/index.js';
+	import { CalendarIcon, EditIcon, LockIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
-	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import type { SwarmKvSummary } from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
-	import type { SwarmKvResource } from '#lib/utils/swarm-kv.js';
+	import type { KvTableResource } from '#lib/utils/swarm-kv.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -32,7 +29,7 @@
 		onRetry,
 		onEdit
 	}: {
-		resource: SwarmKvResource;
+		resource: KvTableResource<T>;
 		items: KvPage;
 		scope: string;
 		requestOptions: SearchPaginationSortRequest;
@@ -40,8 +37,8 @@
 		onEdit: (item: KvRow) => void;
 	} = $props();
 
-	type KvRow = EnvironmentRow<SwarmKvSummary>;
-	type KvPage = EnvironmentPage<Paginated<SwarmKvSummary>>;
+	type KvRow = EnvironmentRow<T>;
+	type KvPage = EnvironmentPage<Paginated<T>>;
 
 	let isDeleting = $state(false);
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
@@ -49,7 +46,7 @@
 	const queryClient = useQueryClient();
 
 	function handleDelete(item: KvRow) {
-		const name = item.spec.Name;
+		const name = resource.name(item);
 		openConfirmDialog({
 			title: m.common_delete_title({ resource: resource.resource() }),
 			message: resource.deleteConfirm(name),
@@ -59,12 +56,12 @@
 				action: async () => {
 					isDeleting = true;
 					await handleApiResultWithCallbacks({
-						result: await tryCatch(swarmService.removeKvItem(resource.kind, item.id, item.environmentId)),
+						result: await tryCatch(resource.remove(item)),
 						message: resource.deleteFailed(name),
 						setLoadingState: (value) => (isDeleting = value),
 						onSuccess: async () => {
 							toast.success(resource.deleteSuccess(name));
-							await queryClient.invalidateQueries({ queryKey: queryKeys.swarm.listPrefix(scope, resource.kind) });
+							await queryClient.invalidateQueries({ queryKey: resource.listKey(scope) });
 						}
 					});
 				}
@@ -73,38 +70,56 @@
 	}
 
 	const driverColumns = $derived.by((): ColumnSpec<KvRow>[] => {
-		if (resource.kind !== 'secrets') return [];
+		if (!resource.driver) return [];
 		return [
-			{ id: 'driver', accessorFn: (item: KvRow) => item.spec.Driver?.Name ?? '', title: m.common_driver(), cell: DriverCell }
+			{
+				id: 'driver',
+				accessorFn: resource.driver.value,
+				title: m.common_driver(),
+				sortable: resource.driver.sortable,
+				cell: DriverCell
+			}
 		];
 	});
 
 	const columns = $derived([
 		{ accessorKey: 'id', title: m.common_id(), hidden: true },
 		...environmentColumns<KvRow>(),
-		{ id: 'name', accessorFn: (item) => item.spec.Name, title: m.common_name(), sortable: true, cell: NameCell },
+		{ id: 'name', accessorFn: resource.name, title: m.common_name(), sortable: true, cell: NameCell },
 		...driverColumns,
-		{ id: 'labels', accessorFn: (item) => item.spec.Labels, title: m.common_labels(), cell: LabelsCell },
+		{ id: 'labels', accessorFn: resource.labels, title: m.common_labels(), cell: LabelsCell },
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: TimeCell },
 		{ accessorKey: 'updatedAt', title: m.common_updated(), sortable: true, cell: TimeCell }
 	] satisfies ColumnSpec<KvRow>[]);
 
-	const mobileFields = [
-		{ id: 'labels', label: m.common_labels(), defaultVisible: true },
+	const mobileFieldSpecs = {
+		id: { id: 'id', label: m.common_id(), defaultVisible: false },
+		driver: { id: 'driver', label: m.common_driver(), defaultVisible: true },
+		labels: { id: 'labels', label: m.common_labels(), defaultVisible: true }
+	};
+
+	const mobileFields = $derived([
+		...resource.mobileFields.map((field) => mobileFieldSpecs[field]),
 		{ id: 'createdAt', label: m.common_created(), defaultVisible: true }
-	];
+	]);
+
+	function mobileSubtitle(item: KvRow, visibility: MobileFieldVisibility) {
+		if (resource.mobileFields.includes('id')) return (visibility['id'] ?? false) ? item.id : null;
+		if (!(visibility['labels'] ?? true)) return null;
+		return Object.keys(resource.labels(item) ?? {}).join(', ') || null;
+	}
 </script>
 
 {#snippet NameCell({ item }: { item: KvRow })}
-	<button type="button" class="font-medium hover:underline" onclick={() => onEdit(item)}>{item.spec.Name}</button>
+	<button type="button" class="font-medium hover:underline" onclick={() => onEdit(item)}>{resource.name(item)}</button>
 {/snippet}
 
 {#snippet DriverCell({ item }: { item: KvRow })}
-	<span class="text-sm text-muted-foreground">{item.spec.Driver?.Name || '-'}</span>
+	<span class="text-sm text-muted-foreground">{resource.driver?.value(item) || '-'}</span>
 {/snippet}
 
 {#snippet LabelsCell({ item }: { item: KvRow })}
-	<LabelBadges labels={item.spec.Labels} />
+	<LabelBadges labels={resource.labels(item)} />
 {/snippet}
 
 {#snippet TimeCell({ value }: { value: unknown })}
@@ -115,9 +130,19 @@
 	<UniversalMobileCard
 		{item}
 		icon={{ component: resource.icon, variant: 'purple' }}
-		title={(item: KvRow) => item.spec.Name}
-		subtitle={(item: KvRow) =>
-			(mobileFieldVisibility['labels'] ?? true) ? Object.keys(item.spec.Labels ?? {}).join(', ') || null : null}
+		title={resource.name}
+		subtitle={(item: KvRow) => mobileSubtitle(item, mobileFieldVisibility)}
+		fields={resource.driver && resource.mobileFields.includes('driver')
+			? [
+					{
+						label: m.common_driver(),
+						getValue: resource.driver.value,
+						icon: LockIcon,
+						iconVariant: 'gray' as const,
+						show: mobileFieldVisibility['driver'] ?? true
+					}
+				]
+			: []}
 		footer={(mobileFieldVisibility['createdAt'] ?? true)
 			? {
 					label: m.common_created(),
@@ -131,7 +156,7 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: KvRow })}
-	<RowActionsMenu name={item.spec.Name}>
+	<RowActionsMenu name={resource.name(item)}>
 		{#if hasPermission(resource.permissions.read, item.environmentId)}
 			<DropdownMenu.Item onclick={() => onEdit(item)}>
 				<EditIcon class="size-4" />
