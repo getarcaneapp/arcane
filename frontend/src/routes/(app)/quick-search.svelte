@@ -28,18 +28,19 @@
 	import { getContainerDisplayName, getContainerStatusLabel } from './containers/container-table.helpers';
 
 	let {
+		open = $bindable(false),
 		user,
 		permissionsManifest,
 		swarmEnabled,
 		podmanStatuses
 	}: {
+		open?: boolean;
 		user: User | null | undefined;
 		permissionsManifest: PermissionsManifest | null | undefined;
 		swarmEnabled: boolean | undefined;
 		podmanStatuses: Record<string, PodmanStatus>;
 	} = $props();
 
-	let open = $state(false);
 	let query = $state('');
 	let containerSearch = $state('');
 	const setContainerSearch = debounced((value: string) => (containerSearch = value), 300);
