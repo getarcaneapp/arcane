@@ -517,7 +517,7 @@
 				{#if IconComponent}
 					<IconComponent class="size-4 text-muted-foreground" aria-hidden="true" />
 				{/if}
-				<span>{group.groupName}</span>
+				<span>{group.label ?? group.groupName}</span>
 				<span class="text-xs font-normal text-muted-foreground" aria-hidden="true">({group.items.length})</span>
 			</button>
 		</Table.Cell>
