@@ -222,7 +222,7 @@ func NewService(deps Dependencies) *Service {
 			RemoteRepository: func(ctx context.Context, destinationID string) (backup.Repository, error) {
 				return service.remoteRepository(ctx, destinationID)
 			},
-			DatabaseFile:        func() (string, error) { return service.databaseFile() },
+			DatabaseSource:      func() (snapshots.DatabaseSource, error) { return service.databaseSource() },
 			ProjectRoots:        deps.ProjectFolders,
 			RecoveryEnvironment: func(ctx context.Context) map[string]string { return service.recoveryEnvironment(ctx) },
 			GitWorkDirectory:    kit.FromPtr(deps.Config).GitWorkDir,
@@ -374,21 +374,45 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine, environments *environme
 	return s.volumes.RegisterWorkflows(engine)
 }
 
-// databaseFile resolves the SQLite database file: under /app/data in
-// the container, the local data directory in host development.
-func (s *Service) databaseFile() (string, error) {
+func isSupportedBackupDatabaseURL(databaseURL string) bool {
+	return strings.HasPrefix(databaseURL, "file:") || strings.HasPrefix(databaseURL, "postgres")
+}
+
+// databaseSource resolves the Arcane data directory and database representation
+// for SQLite or PostgreSQL backups.
+func (s *Service) databaseSource() (snapshots.DatabaseSource, error) {
+	if strings.HasPrefix(s.config.DatabaseURL, "postgres") {
+		dataDirectory, err := filepath.Abs(kit.Ternary(selfcontainer.RunningInContainer(), "/app/data", "data"))
+		if err != nil {
+			return snapshots.DatabaseSource{}, fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
+		}
+		return snapshots.DatabaseSource{ //exhaustruct:enforce
+			DataDirectory: dataDirectory,
+			DatabaseName:  snapshots.PostgresDumpName,
+			DatabaseURL:   s.config.DatabaseURL,
+			IsPostgres:    true,
+		}, nil
+	}
+	if !strings.HasPrefix(s.config.DatabaseURL, "file:") {
+		return snapshots.DatabaseSource{}, errors.New("arcane system recovery requires the SQLite or PostgreSQL database provider")
+	}
 	databasePath, err := kit.SQLitePathFromDSN(s.config.DatabaseURL)
 	if err != nil {
-		return "", fmt.Errorf("failed to parse database URL: %w", err)
+		return snapshots.DatabaseSource{}, fmt.Errorf("failed to parse database URL: %w", err)
 	}
 	if strings.TrimSpace(databasePath) == "" {
-		return "", errors.New("cannot resolve the Arcane data directory from the database URL")
+		return snapshots.DatabaseSource{}, errors.New("cannot resolve the Arcane data directory from the database URL")
 	}
 	absolute, err := filepath.Abs(databasePath)
 	if err != nil {
-		return "", fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
+		return snapshots.DatabaseSource{}, fmt.Errorf("failed to resolve the Arcane data directory: %w", err)
 	}
-	return absolute, nil
+	return snapshots.DatabaseSource{ //exhaustruct:enforce
+		DataDirectory: filepath.Dir(absolute),
+		DatabaseName:  filepath.Base(absolute),
+		DatabaseURL:   s.config.DatabaseURL,
+		IsPostgres:    false,
+	}, nil
 }
 
 func (s *Service) localRepository(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backup.Repository, error) {
@@ -442,8 +466,8 @@ func (s *Service) recoveryKey(ctx context.Context, supplied string) (string, err
 }
 
 func (s *Service) prepareBackup(ctx context.Context, trigger string, request types.CreateSystemBackupRequest) (*preparedSystemBackup, error) {
-	if !strings.HasPrefix(s.config.DatabaseURL, "file:") {
-		return nil, errors.New("arcane system recovery currently requires the SQLite database provider")
+	if !isSupportedBackupDatabaseURL(s.config.DatabaseURL) {
+		return nil, errors.New("arcane system recovery requires the SQLite or PostgreSQL database provider")
 	}
 	recoveryKey, err := s.recoveryKey(ctx, request.RecoveryKey)
 	if err != nil {
@@ -1206,11 +1230,11 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 	if appDataMount == nil {
 		return errors.New("arcane system restore requires /app/data to be mounted")
 	}
-	databaseFile, err := s.databaseFile()
+	source, err := s.databaseSource()
 	if err != nil {
 		return err
 	}
-	target := snapshots.RestoreTarget{Mounts: current.Mounts, DataDirectory: filepath.Dir(databaseFile)}
+	target := snapshots.RestoreTarget{Mounts: current.Mounts, DataDirectory: source.DataDirectory}
 	plan, err := s.snapshots.PlanRestore(ctx, dockerClient, key, *run, target)
 	if err != nil {
 		return err
@@ -1313,7 +1337,8 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 			ClusterOptions: executableMount.ClusterOptions,
 		})
 	}
-	helperHostConfig := s.recoveryHelperHostConfig(ctx, current, networkMode, mounts)
+	primaryNetwork, extraNetworks := recoveryHelperNetworks(current, networkMode)
+	helperHostConfig := s.recoveryHelperHostConfig(ctx, current, primaryNetwork, mounts)
 	created, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return cli.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config: &mobyContainer.Config{
@@ -1324,23 +1349,58 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 				Labels: map[string]string{"com.getarcaneapp.arcane.recovery": "true", "com.getarcaneapp.arcane": "true"},
 			},
 			HostConfig:       helperHostConfig,
-			NetworkingConfig: selfcontainer.UpgraderNetworking(networkMode),
+			NetworkingConfig: selfcontainer.UpgraderNetworking(primaryNetwork),
 			Name:             fmt.Sprintf("%s-recovery-%d", strings.TrimPrefix(current.Name, "/"), time.Now().Unix()),
 		})
 	})
 	if err != nil {
 		return fmt.Errorf("create recovery helper container: %w", err)
 	}
+	removeHelper := func() {
+		_, _ = s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			return cli.ContainerRemove(ctx, created.ID, mobyClient.ContainerRemoveOptions{Force: true})
+		})
+	}
+	for _, extraNet := range extraNetworks {
+		if _, connectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NetworkConnectResult, error) {
+			return cli.NetworkConnect(ctx, extraNet, mobyClient.NetworkConnectOptions{Container: created.ID})
+		}); connectErr != nil {
+			removeHelper()
+			return fmt.Errorf("connect recovery helper container to network %q: %w", extraNet, connectErr)
+		}
+	}
 	if _, containerStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 		return cli.ContainerStart(ctx, created.ID, mobyClient.ContainerStartOptions{})
 	}); containerStartErr != nil {
-		_, _ = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
-			return cli.ContainerRemove(ctx, created.ID, mobyClient.ContainerRemoveOptions{Force: true})
-		})
+		removeHelper()
 		return fmt.Errorf("start recovery helper container: %w", containerStartErr)
 	}
 	cleanupRequest = false
 	return nil
+}
+
+func recoveryHelperNetworks(current *mobyContainer.InspectResponse, requested mobyContainer.NetworkMode) (mobyContainer.NetworkMode, []string) {
+	var userNetworks []string
+	for _, name := range slices.Sorted(maps.Keys(kit.FromPtr(kit.FromPtr(current).NetworkSettings).Networks)) {
+		if name == "bridge" || name == "none" || name == "host" {
+			continue
+		}
+		userNetworks = append(userNetworks, name)
+	}
+	if requested == "" {
+		if kit.FromPtr(kit.FromPtr(current).HostConfig).NetworkMode.IsHost() {
+			return mobyContainer.NetworkMode("host"), nil
+		}
+		if len(userNetworks) > 0 {
+			return mobyContainer.NetworkMode(userNetworks[0]), userNetworks[1:]
+		}
+		return "", nil
+	}
+	if requested.IsHost() || requested.IsContainer() || requested.IsNone() {
+		return requested, nil
+	}
+	extra := slices.DeleteFunc(userNetworks, func(name string) bool { return name == string(requested) })
+	return requested, extra
 }
 
 func (s *Service) recoveryHelperHostConfig(
@@ -1676,8 +1736,8 @@ func (s *Service) UpdatePolicies(ctx context.Context, updates []types.UpdateSyst
 			if normalized.Enabled && !configured {
 				return errors.New("configure a recovery key before enabling scheduled system backups")
 			}
-			if normalized.Enabled && !strings.HasPrefix(s.config.DatabaseURL, "file:") {
-				return errors.New("scheduled system backups require the SQLite database provider")
+			if normalized.Enabled && !isSupportedBackupDatabaseURL(s.config.DatabaseURL) {
+				return errors.New("scheduled system backups require the SQLite or PostgreSQL database provider")
 			}
 			environmentIDs := kit.Unique(kit.TrimNonEmpty(update.EnvironmentIDs))
 			slices.Sort(environmentIDs)
