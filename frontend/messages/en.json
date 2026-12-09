@@ -5035,5 +5035,9 @@
   "unreachable": "Unreachable",
   "recovery_key_rejected_by_repositories_one": "This key does not open one of your backup repositories. It only opens with the recovery key it currently uses.",
   "recovery_key_unchecked_repositories_one": "1 backup repository could not be reached, so the key was not checked against it.",
-  "instance_id": "Instance {id}"
+  "instance_id": "Instance {id}",
+  "drain_node_confirm": "Drain node \"{name}\"? Its running tasks are stopped and rescheduled onto other nodes.",
+  "demote_node_confirm": "Demote node \"{name}\" to a worker? The cluster loses a manager, which can cost it quorum.",
+  "detach_agent_failed": "Failed to detach Remote Agent",
+  "remove_registration_failed": "Failed to remove dedicated registration"
 }
