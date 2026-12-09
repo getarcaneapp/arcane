@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { backupRunColumns, backupRunMobileFields, backupManagementBadge } from '#lib/components/arcane-table/backup-columns.js';
@@ -107,18 +107,21 @@
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cellComponent: CreatedAtCell },
 		{ accessorKey: 'error', title: m.common_error(), sortable: false, cell: ErrorCell }
 	]);
-	let selectedIds = $state<string[]>([]);
+	// A selection spans pages and each backup type deletes through its own endpoint, so the selection keeps its rows.
+	let selectedRows = $state.raw(new Map<string, BackupRow>());
+	const selectedIds = $derived([...selectedRows.keys()]);
 	let deletingSelected = $state(false);
-	// A selection spans pages, and each backup type deletes through its own endpoint, so the selected rows are kept
-	// along with the current page.
-	let knownRows = $state.raw(new Map<string, BackupRow>());
-	$effect(() => {
-		const selected = new Set(selectedIds);
-		const kept = [...untrack(() => knownRows)].filter(([key]) => selected.has(key));
-		knownRows = new Map([...kept, ...backups.data.map((row): [string, BackupRow] => [rowKey(row), row])]);
-	});
-	const selectedRows = $derived(selectedIds.flatMap((id) => knownRows.get(id) ?? []));
-	const canDeleteSelected = $derived(selectedRows.length === selectedIds.length && selectedRows.every(canDeleteRow));
+	const canDeleteSelected = $derived([...selectedRows.values()].every(canDeleteRow));
+
+	function selectRows(ids: string[]) {
+		const page = new Map(backups.data.map((row) => [rowKey(row), row]));
+		selectedRows = new Map(
+			ids.flatMap((id): [string, BackupRow][] => {
+				const row = selectedRows.get(id) ?? page.get(id);
+				return row ? [[id, row]] : [];
+			})
+		);
+	}
 
 	function canDeleteRow(row: BackupRow): boolean {
 		if (row.resourceType === 'system') return canDeleteBackups;
@@ -133,6 +136,8 @@
 	}
 
 	function handleDeleteSelected(ids: string[]) {
+		// Fixed for the whole run: the table stays editable while the deletes are sent.
+		const rows = selectedRows;
 		bulkConfirmAndRun({
 			ids,
 			title: m.remove_selected_backups_title({ count: ids.length }),
@@ -140,7 +145,7 @@
 			confirmLabel: m.common_remove(),
 			destructive: true,
 			runInEnvironment: (id, environmentId) =>
-				deleteRow(knownRows.get(rowKey({ id, environmentId, environmentTagged: true })) as BackupRow),
+				deleteRow(rows.get(rowKey({ id, environmentId, environmentTagged: true })) as BackupRow),
 			messages: {
 				success: (count) => m.common_bulk_remove_success({ count, resource: m.backups() }),
 				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
@@ -150,7 +155,7 @@
 			sequential: true,
 			setLoading: (loading) => (deletingSelected = loading),
 			onComplete: onRetry,
-			clearSelection: () => (selectedIds = [])
+			clearSelection: () => (selectedRows = new Map())
 		});
 	}
 
@@ -284,7 +289,7 @@
 	items={backups}
 	bind:requestOptions
 	bind:mobileFieldVisibility
-	bind:selectedIds
+	bind:selectedIds={() => selectedIds, selectRows}
 	{bulkActions}
 	{onRetry}
 	{columns}

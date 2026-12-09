@@ -28,8 +28,10 @@ type (
 		db                     *database.DB
 		checkRemoteReferences  func(ctx context.Context, destinationID string) error
 		forgetRemoteReferences func(ctx context.Context, destinationID string) error
-		// uploads is read-held while a backup is uploaded, so a destination is not removed under it.
-		uploads sync.RWMutex
+		// uploads holds one *sync.RWMutex per destination ID, read-held while a backup is uploaded to it, so the
+		// destination is not removed under the upload.
+		// shortcut: a removed destination's lock stays in the map, drop it on removal if destinations churn.
+		uploads sync.Map
 	}
 
 	S3DestinationServiceParams struct {
@@ -49,13 +51,23 @@ var (
 )
 
 func NewS3DestinationService(p S3DestinationServiceParams) *S3DestinationService {
-	return &S3DestinationService{db: p.DB, checkRemoteReferences: p.CheckRemoteReferences, forgetRemoteReferences: p.ForgetRemoteReferences}
+	return &S3DestinationService{
+		db:                     p.DB,
+		checkRemoteReferences:  p.CheckRemoteReferences,
+		forgetRemoteReferences: p.ForgetRemoteReferences,
+	}
 }
 
-// HoldForUpload keeps destinations from being removed until release; take it before resolving the destination.
-func (s *S3DestinationService) HoldForUpload() (release func()) {
-	s.uploads.RLock()
-	return s.uploads.RUnlock
+// HoldForUpload keeps the destination from being removed until release; take it before resolving the destination.
+func (s *S3DestinationService) HoldForUpload(id string) (release func()) {
+	lock := s.uploadLock(id)
+	lock.RLock()
+	return lock.RUnlock
+}
+
+func (s *S3DestinationService) uploadLock(id string) *sync.RWMutex {
+	lock, _ := s.uploads.LoadOrStore(strings.TrimSpace(id), &sync.RWMutex{})
+	return lock.(*sync.RWMutex)
 }
 
 func destinationConfiguration(id string, input types.S3Destination) s3.Configuration {
@@ -248,10 +260,11 @@ func (s *S3DestinationService) DeleteS3Destination(ctx context.Context, id strin
 	if err != nil {
 		return err
 	}
-	if !s.uploads.TryLock() {
+	uploads := s.uploadLock(id)
+	if !uploads.TryLock() {
 		return errUploadRunning
 	}
-	defer s.uploads.Unlock()
+	defer uploads.Unlock()
 	if ensureUnusedErr := s.ensureUnused(ctx, id); ensureUnusedErr != nil {
 		return ensureUnusedErr
 	}
@@ -268,10 +281,11 @@ func (s *S3DestinationService) ForgetS3Destination(ctx context.Context, id strin
 	if err != nil {
 		return err
 	}
-	if !s.uploads.TryLock() {
+	uploads := s.uploadLock(id)
+	if !uploads.TryLock() {
 		return errUploadRunning
 	}
-	defer s.uploads.Unlock()
+	defer uploads.Unlock()
 	if ensureIdleErr := s.ensureIdle(s.db.WithContext(ctx), id); ensureIdleErr != nil {
 		return ensureIdleErr
 	}

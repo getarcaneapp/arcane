@@ -574,7 +574,7 @@ func (s *Service) UploadBackup(ctx context.Context, backupID, s3DestinationID st
 		return nil, common.Classify(common.ErrValidation, errors.New("select an S3 destination for the upload"))
 	}
 	// The destination cannot be removed until the uploaded snapshot's reference is saved.
-	defer s.deps.S3Destinations.HoldForUpload()()
+	defer s.deps.S3Destinations.HoldForUpload(s3DestinationID)()
 	remoteRepository, err := s.deps.Repository.Remote(ctx, s3DestinationID, "")
 	if err != nil {
 		return nil, err
