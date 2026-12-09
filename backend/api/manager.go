@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
 	"os"
@@ -90,7 +91,9 @@ func registerManagerRoutes(api huma.API, p SetupParams) {
 	p.ManagerDeps.Environment.RegisterRoutes(api, p.AppContext, p.Deps.Version.GetAppVersionInfo)
 	p.ManagerDeps.Enrollment.RegisterRoutes(api, p.Config)
 	p.ManagerDeps.Template.RegisterRoutes(api)
-	search.RegisterRoutes(api)
+	search.RegisterRoutes(api, func(ctx context.Context) int {
+		return p.Deps.Settings.Service().GetIntSetting(ctx, "allEnvironmentsLimit")
+	})
 	p.ManagerDeps.Notification.RegisterRoutes(api)
 	p.ManagerDeps.Apns.RegisterRoutes(api)
 	p.ManagerDeps.Webhook.RegisterRoutes(api, p.AppContext)

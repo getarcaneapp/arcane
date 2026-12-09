@@ -18,6 +18,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -32,7 +33,7 @@ type (
 		permission string
 		sort       string
 		global     bool // lives in the manager, not in an environment
-		runtime    bool // swarm or podman only: environments without it are not failures
+		runtime    bool // swarm or podman only: unsupported-runtime errors are ignored
 		clustered  bool // every manager of a swarm lists the same resources
 		unfiltered bool // the list route has no search
 	}
@@ -42,13 +43,14 @@ type (
 		failures []types.EnvironmentFailure
 	}
 
-	request struct {
-		Scope        *httpx.EnvironmentScope
-		Permissions  *authz.PermissionSet
-		Query        string
-		Environments []string
-		Types        []string
-		Limit        int
+	Request struct {
+		Scope           *httpx.EnvironmentScope
+		Permissions     *authz.PermissionSet
+		Query           string
+		Environments    []string
+		Types           []string
+		Limit           int
+		MaxEnvironments int
 	}
 
 	named struct {
@@ -87,7 +89,16 @@ var kinds = []kind{
 		if len(row.Names) > 0 {
 			name = row.Names[0]
 		}
-		return types.ResourceSearchResult{ID: row.ID, Name: name, Detail: row.State, EnvironmentID: row.EnvironmentID}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.ID,
+			Name:          name,
+			Detail:        row.State,
+			EnvironmentID: row.EnvironmentID,
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "project", path: "/projects", permission: authz.PermProjectsList, sort: "name", parse: rows(namedStatus)},
 	{name: "image", path: "/images", permission: authz.PermImagesList, sort: "repo", parse: rows(func(row struct {
@@ -101,7 +112,16 @@ var kinds = []kind{
 		if row.Repo != "" && row.Repo != "<none>" {
 			name = row.Repo + ":" + row.Tag
 		}
-		return types.ResourceSearchResult{ID: row.ID, Name: name, EnvironmentID: row.EnvironmentID}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.ID,
+			Name:          name,
+			Detail:        "",
+			EnvironmentID: row.EnvironmentID,
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "image-build", path: "/images/builds", permission: authz.PermImagesList, sort: "createdAt", parse: rows(func(row struct {
 		ID            string   `json:"id"`
@@ -115,7 +135,16 @@ var kinds = []kind{
 		if len(row.Tags) > 0 {
 			name = row.Tags[0]
 		}
-		return types.ResourceSearchResult{ID: row.ID, Name: name, Detail: row.Status, EnvironmentID: row.EnvironmentID}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.ID,
+			Name:          name,
+			Detail:        row.Status,
+			EnvironmentID: row.EnvironmentID,
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "volume", path: "/volumes", permission: authz.PermVolumesList, sort: "name", parse: rows(namedDriver)},
 	{name: "network", path: "/networks", permission: authz.PermNetworksList, sort: "name", parse: rows(namedDriver)},
@@ -131,7 +160,8 @@ var kinds = []kind{
 	},
 	) types.ResourceSearchResult {
 		// A volume backup carries no resource ID; its volume is addressed by name.
-		return types.ResourceSearchResult{
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
 			ID:            row.ID,
 			Name:          row.ResourceName,
 			Detail:        row.Status,
@@ -144,7 +174,8 @@ var kinds = []kind{
 	{name: "gitops-sync", path: "/gitops/syncs", permission: authz.PermGitOpsList, sort: "name", parse: rows(namedOnly)},
 	{name: "webhook", path: "/webhooks", permission: authz.PermWebhooksList, parse: rows(namedOnly)},
 	{name: "swarm-service", path: "/swarm/services", permission: authz.PermSwarmServicesList, sort: "name", runtime: true, clustered: true, parse: rows(namedOnly)},
-	{name: "swarm-stack", path: "/swarm/stacks", permission: authz.PermSwarmStacksList, sort: "name", runtime: true, clustered: true, parse: rows(namedOnly)},
+	// The stacks endpoint already deduplicates per cluster ID and stack name, keeping separate clusters distinct.
+	{name: "swarm-stack", path: "/swarm/stacks", permission: authz.PermSwarmStacksList, sort: "name", runtime: true, parse: rows(namedOnly)},
 	{name: "swarm-node", path: "/swarm/nodes", permission: authz.PermSwarmNodesList, sort: "hostname", runtime: true, clustered: true, parse: rows(func(row struct {
 		ID            string `json:"id"`
 		Hostname      string `json:"hostname"`
@@ -152,13 +183,31 @@ var kinds = []kind{
 		EnvironmentID string `json:"environmentId"`
 	},
 	) types.ResourceSearchResult {
-		return types.ResourceSearchResult{ID: row.ID, Name: row.Hostname, Detail: row.Role, EnvironmentID: row.EnvironmentID}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.ID,
+			Name:          row.Hostname,
+			Detail:        row.Role,
+			EnvironmentID: row.EnvironmentID,
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "swarm-config", path: "/swarm/configs", permission: authz.PermSwarmConfigsList, sort: "name", runtime: true, clustered: true, parse: rows(swarmKv)},
 	{name: "swarm-secret", path: "/swarm/secrets", permission: authz.PermSwarmSecretsList, sort: "name", runtime: true, clustered: true, parse: rows(swarmKv)},
 	{name: "podman-pod", path: "/podman/pods", permission: authz.PermPodmanPodsList, sort: "name", runtime: true, parse: rows(namedStatus)},
 	{name: "podman-quadlet", path: "/podman/quadlets", permission: authz.PermPodmanQuadletsList, sort: "name", runtime: true, parse: rows(func(row namedWithStatus) types.ResourceSearchResult {
-		return types.ResourceSearchResult{ID: row.Name, Name: row.Name, Detail: row.Status, EnvironmentID: row.EnvironmentID}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.Name,
+			Name:          row.Name,
+			Detail:        row.Status,
+			EnvironmentID: row.EnvironmentID,
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "podman-secret", path: "/podman/secrets", permission: authz.PermPodmanSecretsList, sort: "name", runtime: true, parse: rows(func(row struct {
 		ID   string `json:"id"`
@@ -168,7 +217,16 @@ var kinds = []kind{
 		EnvironmentID string `json:"environmentId"`
 	},
 	) types.ResourceSearchResult {
-		return types.ResourceSearchResult{ID: row.ID, Name: row.Spec.Name, EnvironmentID: row.EnvironmentID}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.ID,
+			Name:          row.Spec.Name,
+			Detail:        "",
+			EnvironmentID: row.EnvironmentID,
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "template", path: "/templates", permission: authz.PermTemplatesList, global: true, parse: rows(namedOnly)},
 	{name: "registry", path: "/registries", permission: authz.PermRegistriesList, global: true, parse: rows(func(row struct {
@@ -176,7 +234,16 @@ var kinds = []kind{
 		URL string `json:"url"`
 	},
 	) types.ResourceSearchResult {
-		return types.ResourceSearchResult{ID: row.ID, Name: row.URL}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.ID,
+			Name:          row.URL,
+			Detail:        "",
+			EnvironmentID: "",
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "git-repository", path: "/gitops/repositories", permission: authz.PermGitReposList, global: true, parse: rows(namedOnly)},
 	{name: "variable", path: "/variables", permission: authz.PermVariablesList, global: true, unfiltered: true, parse: rows(func(row struct {
@@ -184,7 +251,16 @@ var kinds = []kind{
 		Key string `json:"key"`
 	},
 	) types.ResourceSearchResult {
-		return types.ResourceSearchResult{ID: row.ID, Name: row.Key}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.ID,
+			Name:          row.Key,
+			Detail:        "",
+			EnvironmentID: "",
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "agent", path: "/agents", permission: authz.PermEnvironmentsList, global: true, parse: rows(namedStatus)},
 	{name: "s3-destination", path: "/backups/s3", permission: authz.PermS3DestinationsList, global: true, parse: rows(namedOnly)},
@@ -194,7 +270,16 @@ var kinds = []kind{
 		Username    string  `json:"username"`
 	},
 	) types.ResourceSearchResult {
-		return types.ResourceSearchResult{ID: row.ID, Name: row.Username, Detail: kit.FromPtr(row.DisplayName)}
+		return types.ResourceSearchResult{ //exhaustruct:enforce
+			Type:          "",
+			ID:            row.ID,
+			Name:          row.Username,
+			Detail:        kit.FromPtr(row.DisplayName),
+			EnvironmentID: "",
+			TargetType:    "",
+			TargetID:      "",
+			CreatedAt:     "",
+		}
 	})},
 	{name: "group", path: "/groups", permission: authz.PermGroupsList, global: true, parse: rows(namedOnly)},
 	{name: "role", path: "/roles", permission: authz.PermRolesList, global: true, parse: rows(namedOnly)},
@@ -202,15 +287,42 @@ var kinds = []kind{
 }
 
 func namedOnly(row named) types.ResourceSearchResult {
-	return types.ResourceSearchResult{ID: row.ID, Name: row.Name, EnvironmentID: row.EnvironmentID}
+	return types.ResourceSearchResult{ //exhaustruct:enforce
+		Type:          "",
+		ID:            row.ID,
+		Name:          row.Name,
+		Detail:        "",
+		EnvironmentID: row.EnvironmentID,
+		TargetType:    "",
+		TargetID:      "",
+		CreatedAt:     "",
+	}
 }
 
 func namedStatus(row namedWithStatus) types.ResourceSearchResult {
-	return types.ResourceSearchResult{ID: row.ID, Name: row.Name, Detail: row.Status, EnvironmentID: row.EnvironmentID}
+	return types.ResourceSearchResult{ //exhaustruct:enforce
+		Type:          "",
+		ID:            row.ID,
+		Name:          row.Name,
+		Detail:        row.Status,
+		EnvironmentID: row.EnvironmentID,
+		TargetType:    "",
+		TargetID:      "",
+		CreatedAt:     "",
+	}
 }
 
 func namedDriver(row namedWithDriver) types.ResourceSearchResult {
-	return types.ResourceSearchResult{ID: row.ID, Name: row.Name, Detail: row.Driver, EnvironmentID: row.EnvironmentID}
+	return types.ResourceSearchResult{ //exhaustruct:enforce
+		Type:          "",
+		ID:            row.ID,
+		Name:          row.Name,
+		Detail:        row.Driver,
+		EnvironmentID: row.EnvironmentID,
+		TargetType:    "",
+		TargetID:      "",
+		CreatedAt:     "",
+	}
 }
 
 func swarmKv(row struct {
@@ -221,7 +333,16 @@ func swarmKv(row struct {
 	EnvironmentID string `json:"environmentId"`
 },
 ) types.ResourceSearchResult {
-	return types.ResourceSearchResult{ID: row.ID, Name: row.Spec.Name, EnvironmentID: row.EnvironmentID}
+	return types.ResourceSearchResult{ //exhaustruct:enforce
+		Type:          "",
+		ID:            row.ID,
+		Name:          row.Spec.Name,
+		Detail:        "",
+		EnvironmentID: row.EnvironmentID,
+		TargetType:    "",
+		TargetID:      "",
+		CreatedAt:     "",
+	}
 }
 
 func rows[T any](toResult func(T) types.ResourceSearchResult) func(jsontext.Value) (page, error) {
@@ -241,9 +362,9 @@ func rows[T any](toResult func(T) types.ResourceSearchResult) func(jsontext.Valu
 	}
 }
 
-// search runs each permitted kind's list route in-process as the caller, so every route keeps
+// Search runs each permitted kind's list route in-process as the caller, so every route keeps
 // its own permission checks, resource filtering and environment fan-out.
-func search(ctx context.Context, req request) ([]types.ResourceSearchResult, []types.EnvironmentFailure) {
+func Search(ctx context.Context, req Request) ([]types.ResourceSearchResult, []types.EnvironmentFailure) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 
@@ -276,7 +397,14 @@ func search(ctx context.Context, req request) ([]types.ResourceSearchResult, []t
 	return results, failures
 }
 
-func searchKind(ctx context.Context, req request, k kind) page {
+func isUnsupportedRuntimeError(message string) bool {
+	return strings.Contains(message, common.ErrSwarmNotEnabled.Error()) ||
+		strings.Contains(message, common.ErrSwarmManagerRequired.Error()) ||
+		strings.Contains(message, common.ErrPodmanNotDetected.Error()) ||
+		strings.Contains(message, "quadlet management requires Podman")
+}
+
+func searchKind(ctx context.Context, req Request, k kind) page {
 	var environments []string
 	if k.global {
 		if !req.Permissions.Allows(k.permission, "") {
@@ -291,12 +419,15 @@ func searchKind(ctx context.Context, req request, k kind) page {
 		if len(environments) == 0 {
 			return page{}
 		}
+		if req.MaxEnvironments > 0 && len(environments) > req.MaxEnvironments {
+			environments = environments[:req.MaxEnvironments]
+		}
 	}
 
 	found, err := listKind(ctx, req, k, environments)
 	switch {
-	case k.runtime:
-		return page{results: found.results}
+	case err != nil && k.runtime && isUnsupportedRuntimeError(err.Error()):
+		return page{}
 	case err != nil && k.global:
 		slog.WarnContext(ctx, "resource search could not list a resource type", "type", k.name, "error", err)
 		return page{}
@@ -309,11 +440,15 @@ func searchKind(ctx context.Context, req request, k kind) page {
 			})
 		}
 		return page{failures: failures}
+	case k.runtime:
+		found.failures = slices.DeleteFunc(found.failures, func(failure types.EnvironmentFailure) bool {
+			return isUnsupportedRuntimeError(failure.Message)
+		})
 	}
 	return found
 }
 
-func listKind(ctx context.Context, req request, k kind, environments []string) (found page, err error) {
+func listKind(ctx context.Context, req Request, k kind, environments []string) (found page, err error) {
 	defer concurrency.RecoverToError(&err, "resource search worker", "type", k.name)
 
 	query := url.Values{}
@@ -347,10 +482,10 @@ func listKind(ctx context.Context, req request, k kind, environments []string) (
 		return page{}, err
 	}
 
-	// A single-environment list does not tag its rows.
-	untagged := ""
-	if !k.global {
-		untagged = environments[0]
+	// A single-environment request targets one agent whose rows may carry its own local "0" ID.
+	singleEnv := ""
+	if !k.global && len(environments) == 1 {
+		singleEnv = environments[0]
 	}
 	needle := strings.ToLower(req.Query)
 	seen := map[string]struct{}{}
@@ -362,12 +497,16 @@ func listKind(ctx context.Context, req request, k kind, environments []string) (
 			k.unfiltered && !strings.Contains(strings.ToLower(result.Name), needle) {
 			continue
 		}
+		environmentID := result.EnvironmentID
+		if singleEnv != "" {
+			environmentID = singleEnv
+		}
 		results = append(results, types.ResourceSearchResult{ //exhaustruct:enforce
 			Type:          k.name,
 			ID:            result.ID,
 			Name:          result.Name,
 			Detail:        result.Detail,
-			EnvironmentID: cmp.Or(result.EnvironmentID, untagged),
+			EnvironmentID: environmentID,
 			TargetType:    result.TargetType,
 			TargetID:      result.TargetID,
 			CreatedAt:     result.CreatedAt,

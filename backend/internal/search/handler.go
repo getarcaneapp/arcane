@@ -1,4 +1,4 @@
-package resources
+package search
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/internal/search/children/resources"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -25,6 +26,10 @@ type (
 	}
 
 	dispatchScopeKey struct{}
+
+	handler struct {
+		envLimit func(context.Context) int
+	}
 )
 
 // withDispatchScope keeps the caller's request, which the search replays against each list route.
@@ -36,7 +41,7 @@ func withDispatchScope(ctx huma.Context, next func(huma.Context)) {
 	}))
 }
 
-func Search(ctx context.Context, input *SearchInput) (*handlerutil.Out[[]types.ResourceSearchResult], error) {
+func (h *handler) searchResources(ctx context.Context, input *SearchInput) (*handlerutil.Out[[]types.ResourceSearchResult], error) {
 	scope, ok := ctx.Value(dispatchScopeKey{}).(*httpx.EnvironmentScope)
 	if !ok {
 		return nil, huma.Error500InternalServerError("Failed to search resources: request cannot be replayed")
@@ -44,13 +49,14 @@ func Search(ctx context.Context, input *SearchInput) (*handlerutil.Out[[]types.R
 	permissions, _ := middleware.PermissionsFromContext(ctx)
 	// An empty query parameter decodes as one empty value.
 	blank := func(value string) bool { return value == "" }
-	results, failures := search(ctx, request{
-		Scope:        scope,
-		Permissions:  permissions,
-		Query:        strings.TrimSpace(input.Query),
-		Environments: slices.DeleteFunc(kit.Unique(input.Environments), blank),
-		Types:        slices.DeleteFunc(slices.Clone(input.Types), blank),
-		Limit:        input.Limit,
+	results, failures := resources.Search(ctx, resources.Request{
+		Scope:           scope,
+		Permissions:     permissions,
+		Query:           strings.TrimSpace(input.Query),
+		Environments:    slices.DeleteFunc(kit.Unique(input.Environments), blank),
+		Types:           slices.DeleteFunc(slices.Clone(input.Types), blank),
+		Limit:           input.Limit,
+		MaxEnvironments: h.envLimit(ctx),
 	})
 	return &handlerutil.Out[[]types.ResourceSearchResult]{
 		Body: types.ApiResponse[[]types.ResourceSearchResult]{

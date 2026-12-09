@@ -24,7 +24,7 @@
 	import { formatShortcutKeys, matchesShortcutEvent } from '#lib/utils/navigation.js';
 	import { debounced } from '#lib/utils/ws.js';
 
-	import { resourceTypes, searchableResourceTypes } from './quick-search-resources';
+	import { excludedSearchEnvironments, resourceTypes, searchableResourceTypes } from './quick-search-resources';
 
 	let {
 		open = $bindable(false),
@@ -71,23 +71,29 @@
 			.flatMap((category) => category.settings.map((setting) => ({ category, setting })))
 	);
 
+	const activeTypes = $derived(
+		searchableResourceTypes({
+			swarm: !!swarmEnabled,
+			podman: environmentStore.shown.some((env) => podmanStatuses[env.id]),
+			podmanQuadlets: environmentStore.shown.some((env) => podmanStatuses[env.id]?.quadletsSupported),
+			user,
+			accessManifest: permissionsManifest
+		})
+	);
 	const resourcesQuery = createQuery(() => ({
-		...resourceSearchQuery(
-			environmentStore.shownKey,
-			environmentStore.shown,
-			resourceSearch,
-			searchableResourceTypes({
-				swarm: !!swarmEnabled,
-				podman: environmentStore.shown.some((env) => podmanStatuses[env.id])
-			})
-		),
-		enabled: open && resourceSearch.length > 0
+		...resourceSearchQuery(environmentStore.shownKey, environmentStore.shown, resourceSearch, activeTypes),
+		enabled: open && resourceSearch.length > 0 && activeTypes.length > 0
 	}));
 	const found = $derived(resourceSearch ? resourcesQuery.data : undefined);
+	const excludedEnvironments = $derived(found ? excludedSearchEnvironments(environmentStore.shown, activeTypes) : []);
 	const resourceGroups = $derived(
 		Object.entries(resourceTypes).flatMap(([name, type]) => {
-			const results = (found?.results ?? []).filter((result) => result.type === name);
-			return results.length > 0 ? [{ name, type, results }] : [];
+			const items = (found?.results ?? []).flatMap((result) => {
+				if (result.type !== name) return [];
+				const href = type.href(result, { user, accessManifest: permissionsManifest });
+				return href ? [{ result, href }] : [];
+			});
+			return items.length > 0 ? [{ name, type, items }] : [];
 		})
 	);
 	const searchError = $derived(resourcesQuery.error ?? categoriesQuery.error);
@@ -139,10 +145,10 @@
 				{m.unavailable_agents()}: {found.failedEnvironments.map((failure) => failure.environment.name).join(', ')}
 			</p>
 		{/if}
-		{#if found?.excludedEnvironments.length}
+		{#if excludedEnvironments.length}
 			<p class="px-4 py-2 text-xs text-muted-foreground" role="status">
 				{m.all_environments_excluded({
-					count: found.excludedEnvironments.length,
+					count: excludedEnvironments.length,
 					limit: settingsStore.current?.allEnvironmentsLimit ?? 0
 				})}
 			</p>
@@ -157,12 +163,12 @@
 		</Command.Group>
 		{#each resourceGroups as group (group.name)}
 			<Command.Group heading={group.type.heading()}>
-				{#each group.results as result (`${result.environmentId}:${result.id}`)}
+				{#each group.items as { result, href } (`${result.environmentId}:${result.id}`)}
 					{@const name = result.name || result.id.replace('sha256:', '').slice(0, 12)}
 					{@const detail = group.type.detail ? group.type.detail(result) : result.detail}
 					<!-- The server already matched these rows, so the search term is a keyword to keep the client filter from hiding them. -->
 					<Command.LinkItem
-						href={group.type.href(result)}
+						{href}
 						value={`${group.name} ${name} ${result.environmentId} ${result.id}`}
 						keywords={[resourceSearch]}
 						onSelect={() => setOpen(false)}
