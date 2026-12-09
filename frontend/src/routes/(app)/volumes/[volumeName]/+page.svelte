@@ -27,6 +27,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { useWorkspaceFolders } from '#lib/hooks/use-workspace-folders.svelte.js';
 	import {
@@ -172,6 +173,7 @@
 		)
 	);
 	const hasWorkspaceChanges = $derived(workspaceFileChanges.length > 0 || changedWorkspaceTextPaths.length > 0);
+	const leaveGuard = useUnsavedChangesGuard(() => hasWorkspaceChanges);
 	const canSaveWorkspace = $derived(
 		hasWorkspaceChanges &&
 			!isLoading.save &&
@@ -797,7 +799,9 @@
 						setLoadingState: (value) => (isLoading.remove = value),
 						onSuccess: async (data) => {
 							toast.success(m.volumes_remove_success({ name: safeName }), activityToastOptions(extractActivityId(data)));
-							goto(resolve('/(app)/volumes'));
+							if (leaveGuard.allowLeave()) {
+								goto(resolve('/(app)/volumes'));
+							}
 						}
 					});
 				}
