@@ -5035,5 +5035,8 @@
   "unreachable": "Unreachable",
   "recovery_key_rejected_by_repositories_one": "This key does not open one of your backup repositories. It only opens with the recovery key it currently uses.",
   "recovery_key_unchecked_repositories_one": "1 backup repository could not be reached, so the key was not checked against it.",
-  "instance_id": "Instance {id}"
+  "instance_id": "Instance {id}",
+  "leave_swarm_confirm_message": "This node will leave the swarm and stop running its swarm services. Force leave is off, so a manager node will refuse to leave.",
+  "leave_swarm_force_confirm_message": "This node will leave the swarm and stop running its swarm services. Force leave is on, so it leaves even if it is a manager, which can break the cluster's quorum.",
+  "rotate_join_tokens_confirm_message": "This creates new manager and worker join tokens. The old tokens stop working at once, so any join script or command that uses them will fail."
 }
