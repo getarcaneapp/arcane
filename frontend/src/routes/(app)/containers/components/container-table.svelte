@@ -1291,7 +1291,7 @@
 	rowActions={RowActions}
 	mobileCard={ContainerMobileCardSnippet}
 	customViewOptions={CustomViewOptions}
-	customToolbarActions={GroupByMenu}
+	viewActions={GroupByMenu}
 	groupedRows={tableGroupedRows}
 	groupBy={groupByProject && !backendGroupedRows ? getGroupName : undefined}
 	groupIcon={groupByEnvironment || groupByProject ? getGroupIcon : undefined}

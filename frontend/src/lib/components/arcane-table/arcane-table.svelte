@@ -80,6 +80,7 @@
 		persistKey,
 		customViewOptions,
 		customToolbarActions,
+		viewActions,
 		customTableView,
 		customSettings = $bindable<Record<string, unknown>>({}),
 		columnVisibility = $bindable<ColumnVisibilityState>({}),
@@ -120,6 +121,7 @@
 		persistKey?: string;
 		customViewOptions?: Snippet;
 		customToolbarActions?: Snippet;
+		viewActions?: Snippet;
 		customTableView?: Snippet<
 			[
 				{
@@ -915,6 +917,7 @@
 					{onToggleMobileField}
 					{customViewOptions}
 					{customToolbarActions}
+					{viewActions}
 					statusIndicator={hasTableIssues ? IssuesIndicatorSnippet : undefined}
 					{imageNameFilterOptions}
 					{wrapText}
