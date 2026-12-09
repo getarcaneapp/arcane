@@ -197,8 +197,9 @@ export const queryKeys = {
 	events: {
 		all: ['events'] as const,
 		global: ['events', 'global'] as const,
-		listGlobal: (options: SearchPaginationSortRequest) => ['events', 'global', stableSerialize(options)] as const,
-		statsGlobal: () => ['events', 'global', 'stats'] as const
+		listGlobal: (options: SearchPaginationSortRequest, environmentIds: string[]) =>
+			['events', 'global', stableSerialize(options), environmentIds.join(',')] as const,
+		statsGlobal: (environmentIds: string[]) => ['events', 'global', 'stats', environmentIds.join(',')] as const
 	},
 	system: {
 		appVersion: () => ['system', 'app-version'] as const,
