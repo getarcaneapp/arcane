@@ -8,6 +8,7 @@
 	import BackdropImage from '#lib/components/backdrop/backdrop-image.svelte';
 	import MobileNav from '#lib/components/mobile-nav/mobile-nav.svelte';
 	import OperationWatchDialog from '#lib/components/operation-watch-dialog.svelte';
+	import QuickSearch from '#lib/components/quick-search.svelte';
 	import AppSidebar from '#lib/components/sidebar/sidebar.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { navigationItems, filterByPermissions, type NavigationItem } from '#lib/config/navigation-config.js';
@@ -156,3 +157,4 @@
 {/if}
 
 <OperationWatchDialog />
+<QuickSearch {user} {permissionsManifest} {swarmEnabled} {podmanStatuses} />
