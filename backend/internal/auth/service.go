@@ -108,7 +108,6 @@ var (
 	ErrLocalAuthDisabled  = errors.New("local authentication is disabled")
 	ErrOidcAuthDisabled   = errors.New("OIDC authentication is disabled")
 	ErrMFARequired        = errors.New("multi-factor authentication is required")
-	ErrUserDisabled       = common.Classify(common.ErrForbidden, errors.New("user account is disabled"))
 
 	ErrPasswordChangeRequired = common.Classify(common.ErrForbidden, errors.New("password change required"))
 
@@ -278,7 +277,7 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 		return nil, ErrInvalidCredentials
 	}
 	if localUser.Disabled {
-		return nil, ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
 
 	userID := localUser.ID
@@ -306,7 +305,7 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *user.User, m
 		return nil, common.ErrUserNotFound
 	}
 	if localUser.Disabled {
-		return nil, ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
 	source = cmp.Or(strings.TrimSpace(source), session.UserSessionSourceLocal)
 	mfaMethod = strings.TrimSpace(mfaMethod)
@@ -401,7 +400,7 @@ func (s *AuthService) findOrCreateOidcUser(ctx context.Context, userInfo types.O
 			// Only a provider-verified email may claim an existing account.
 			return nil, false, common.Classify(common.ErrForbidden, errors.New("email not verified by OIDC provider; cannot merge accounts"))
 		case existingUser.Disabled:
-			return nil, false, ErrUserDisabled
+			return nil, false, common.ErrUserDisabled
 		default:
 			slog.InfoContext(ctx, "Merging OIDC account with existing user", "email", userInfo.Email, "subject", userInfo.Subject)
 			// Perform the merge atomically to avoid races when multiple OIDC subjects share the same email
@@ -503,7 +502,7 @@ func (s *AuthService) resolveOidcUsername(ctx context.Context, userInfo types.Oi
 
 func (s *AuthService) updateOidcUser(ctx context.Context, localUser *user.User, userInfo types.OidcUserInfo, tokenResp *types.OidcTokenResponse) (*user.User, error) {
 	if localUser.Disabled {
-		return nil, ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
 	mergeAccounts := s.settingsService.GetSettingsConfig().OidcMergeAccounts.IsTrue()
 	displayName := oidcDisplayName(userInfo)
@@ -784,7 +783,7 @@ func (s *AuthService) CheckSessionActive(ctx context.Context, userID, sessionID 
 		return err
 	}
 	if localUser.Disabled {
-		return ErrUserDisabled
+		return common.ErrUserDisabled
 	}
 	userSession, err := s.sessionService.GetSessionByID(ctx, sessionID)
 	if err != nil {

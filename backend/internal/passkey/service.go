@@ -29,7 +29,7 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/session"
@@ -577,7 +577,7 @@ func (s *PasskeyService) FinishPasskeyLogin(ctx context.Context, ceremonyID stri
 		return nil, ErrPasskeyResponse
 	}
 	if resolved.model.Disabled {
-		return nil, auth.ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
 
 	if updateCredentialAfterAssertionErr := s.updateCredentialAfterAssertion(ctx, resolved, credential); updateCredentialAfterAssertionErr != nil {
@@ -716,7 +716,7 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 			return fmt.Errorf("failed to load user: %w", err)
 		}
 		if owner.Disabled {
-			return auth.ErrUserDisabled
+			return common.ErrUserDisabled
 		}
 		now := time.Now()
 		result := tx.Model(&PasskeyRecoveryCode{}).
@@ -1183,7 +1183,7 @@ func (s *PasskeyService) finishKnownUserAssertion(ctx context.Context, transacti
 		return nil, ErrPasskeyResponse
 	}
 	if adapter.model.Disabled {
-		return nil, auth.ErrUserDisabled
+		return nil, common.ErrUserDisabled
 	}
 	if updateCredentialAfterAssertionErr := s.updateCredentialAfterAssertion(ctx, adapter, credential); updateCredentialAfterAssertionErr != nil {
 		return nil, updateCredentialAfterAssertionErr
