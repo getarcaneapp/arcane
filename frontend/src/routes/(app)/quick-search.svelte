@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import * as Command from '#lib/components/ui/command/index.js';
@@ -9,9 +8,9 @@
 		navigationItems,
 		type NavigationItem
 	} from '#lib/config/navigation-config.js';
-	import { ContainersIcon, SettingsIcon } from '#lib/icons/index.js';
+	import { SettingsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { containerListQuery } from '#lib/query/containers.js';
+	import { resourceSearchQuery } from '#lib/query/search.js';
 	import { settingsCategoriesQuery } from '#lib/query/settings.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -21,11 +20,11 @@
 	import type { User } from '#lib/types/user.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { canReachAccessSurfaceUrl } from '#lib/utils/auth.js';
-	import { readableEnvironments } from '#lib/utils/environments.js';
+	import { environmentName } from '#lib/utils/environments.js';
 	import { formatShortcutKeys, matchesShortcutEvent } from '#lib/utils/navigation.js';
 	import { debounced } from '#lib/utils/ws.js';
 
-	import { getContainerDisplayName, getContainerStatusLabel } from './containers/container-table.helpers';
+	import { excludedSearchEnvironments, resourceTypes, searchableResourceTypes } from './quick-search-resources';
 
 	let {
 		open = $bindable(false),
@@ -42,20 +41,20 @@
 	} = $props();
 
 	let query = $state('');
-	let containerSearch = $state('');
-	const setContainerSearch = debounced((value: string) => (containerSearch = value), 300);
+	let resourceSearch = $state('');
+	const setResourceSearch = debounced((value: string) => (resourceSearch = value), 300);
 
 	function setOpen(value: boolean) {
 		open = value;
 		if (value) return;
 		query = '';
-		containerSearch = '';
-		setContainerSearch('');
+		resourceSearch = '';
+		setResourceSearch('');
 	}
 
 	function setQuery(value: string) {
 		query = value;
-		setContainerSearch(value.trim());
+		setResourceSearch(value.trim());
 	}
 
 	const pages = $derived(
@@ -72,19 +71,32 @@
 			.flatMap((category) => category.settings.map((setting) => ({ category, setting })))
 	);
 
-	const containersQuery = createQuery(() => ({
-		...containerListQuery(environmentStore.shownKey, readableEnvironments('containers:list'), {
-			search: containerSearch,
-			pagination: { page: 1, limit: 8 },
-			// The backend only limits each agent's response when a sort is given.
-			sort: { column: 'name', direction: 'asc' }
-		}),
-		enabled: open && containerSearch.length > 0
+	const activeTypes = $derived(
+		searchableResourceTypes({
+			swarm: !!swarmEnabled,
+			podman: environmentStore.shown.some((env) => podmanStatuses[env.id]),
+			podmanQuadlets: environmentStore.shown.some((env) => podmanStatuses[env.id]?.quadletsSupported),
+			user,
+			accessManifest: permissionsManifest
+		})
+	);
+	const resourcesQuery = createQuery(() => ({
+		...resourceSearchQuery(environmentStore.shownKey, environmentStore.shown, resourceSearch, activeTypes),
+		enabled: open && resourceSearch.length > 0 && activeTypes.length > 0
 	}));
-	const containers = $derived(containerSearch ? (containersQuery.data?.data ?? []) : []);
-	const failedEnvironments = $derived((containerSearch && containersQuery.data?.failedEnvironments) || []);
-	const excludedEnvironments = $derived((containerSearch && containersQuery.data?.excludedEnvironments) || []);
-	const searchError = $derived(containersQuery.error ?? categoriesQuery.error);
+	const found = $derived(resourceSearch ? resourcesQuery.data : undefined);
+	const excludedEnvironments = $derived(found ? excludedSearchEnvironments(environmentStore.shown, activeTypes) : []);
+	const resourceGroups = $derived(
+		Object.entries(resourceTypes).flatMap(([name, type]) => {
+			const items = (found?.results ?? []).flatMap((result) => {
+				if (result.type !== name) return [];
+				const href = type.href(result, { user, accessManifest: permissionsManifest });
+				return href ? [{ result, href }] : [];
+			});
+			return items.length > 0 ? [{ name, type, items }] : [];
+		})
+	);
+	const searchError = $derived(resourcesQuery.error ?? categoriesQuery.error);
 
 	function sectionLabel(item: NavigationItem): string | undefined {
 		if (navigationItems.swarmItems.includes(item)) return m.swarm();
@@ -124,16 +136,16 @@
 <Command.Dialog bind:open={() => open, setOpen} title={m.quick_search()} description={m.quick_search_placeholder()}>
 	<Command.Input bind:value={() => query, setQuery} placeholder={m.quick_search_placeholder()} />
 	<Command.List>
-		<Command.Empty>{containersQuery.isFetching ? m.searching() : m.common_no_results_found()}</Command.Empty>
+		<Command.Empty>{resourcesQuery.isFetching ? m.searching() : m.common_no_results_found()}</Command.Empty>
 		{#if searchError}
 			<p class="px-4 py-2 text-sm text-destructive" role="alert">{extractApiErrorMessage(searchError)}</p>
 		{/if}
-		{#if failedEnvironments.length > 0}
+		{#if found?.failedEnvironments.length}
 			<p class="px-4 py-2 text-xs text-muted-foreground" role="status">
-				{m.unavailable_agents()}: {failedEnvironments.map((failure) => failure.environment.name).join(', ')}
+				{m.unavailable_agents()}: {found.failedEnvironments.map((failure) => failure.environment.name).join(', ')}
 			</p>
 		{/if}
-		{#if excludedEnvironments.length > 0}
+		{#if excludedEnvironments.length}
 			<p class="px-4 py-2 text-xs text-muted-foreground" role="status">
 				{m.all_environments_excluded({
 					count: excludedEnvironments.length,
@@ -149,28 +161,27 @@
 				{/each}
 			{/each}
 		</Command.Group>
-		{#if containers.length > 0}
-			<Command.Group heading={m.containers()}>
-				{#each containers as container (`${container.environmentId}:${container.id}`)}
-					{@const name = getContainerDisplayName(container)}
+		{#each resourceGroups as group (group.name)}
+			<Command.Group heading={group.type.heading()}>
+				{#each group.items as { result, href } (`${result.environmentId}:${result.id}`)}
+					{@const name = result.name || result.id.replace('sha256:', '').slice(0, 12)}
+					{@const detail = group.type.detail ? group.type.detail(result) : result.detail}
 					<!-- The server already matched these rows, so the search term is a keyword to keep the client filter from hiding them. -->
 					<Command.LinkItem
-						href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(container.environmentId)}`, {
-							containerId: container.id
-						})}
-						value={`${name} ${container.environmentName} ${container.id}`}
-						keywords={[containerSearch]}
+						{href}
+						value={`${group.name} ${name} ${result.environmentId} ${result.id}`}
+						keywords={[resourceSearch]}
 						onSelect={() => setOpen(false)}
 					>
-						<ContainersIcon />
+						<group.type.icon />
 						<span class="flex-1 truncate">{name}</span>
-						<span class="truncate text-xs text-muted-foreground"
-							>{container.environmentName} · {getContainerStatusLabel(container.state)}</span
-						>
+						<span class="truncate text-xs text-muted-foreground">
+							{[result.environmentId && environmentName(result.environmentId), detail].filter(Boolean).join(' · ')}
+						</span>
 					</Command.LinkItem>
 				{/each}
 			</Command.Group>
-		{/if}
+		{/each}
 		{#if query.trim()}
 			<Command.Group heading={m.settings()}>
 				{#each settings as { category, setting } (`${category.id}:${setting.key}`)}

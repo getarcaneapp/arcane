@@ -202,6 +202,9 @@ func newRouter(p RouterParams) *echo.Echo {
 	apiGroup.Use(middleware.PerIPRateLimitForPaths(
 		[]string{"/api/agents/enroll"}, 30, 10,
 	))
+	apiGroup.Use(middleware.PerIPRateLimitForPaths(
+		[]string{"/api/search"}, 60, 15,
+	))
 	apiGroup.Use(middleware.PerTokenRateLimitForPaths(
 		[]string{"/api/webhooks/trigger/:token"}, 60, 10,
 		func(c *echo.Context) string { return c.Param("token") },
