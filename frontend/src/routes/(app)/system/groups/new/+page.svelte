@@ -18,12 +18,15 @@
 
 	let isLoading = $state(false);
 
-	async function handleSubmit(payload: {
-		name: string;
-		description: string | null;
-		memberUserIds: string[];
-		roleAssignments: UserRoleAssignmentInput[];
-	}) {
+	async function handleSubmit(
+		payload: {
+			name: string;
+			description: string | null;
+			memberUserIds: string[];
+			roleAssignments: UserRoleAssignmentInput[];
+		},
+		allowLeave: () => boolean
+	) {
 		isLoading = true;
 		const safeName = payload.name.trim() || m.common_unknown();
 		const result = await tryCatch(
@@ -47,7 +50,7 @@
 					queryClient.invalidateQueries({ queryKey: queryKeys.auth.currentUser() })
 				]);
 				toast.success(m.common_create_success({ resource: `${m.group()} "${safeName}"` }));
-				await goto(resolve('/(app)/system/groups'));
+				if (allowLeave()) await goto(resolve('/(app)/system/groups'));
 			}
 		});
 	}
