@@ -372,6 +372,14 @@
 	}
 
 	const scopeKey = () => environmentStore.shownKey;
+	// A pick must not carry over to environments the list no longer shows.
+	watch(
+		scopeKey,
+		() => {
+			selectedVulnerabilityIds = [];
+		},
+		{ lazy: true }
+	);
 	watch(
 		() => vulnerabilityManagementEnabled,
 		(enabled, wasEnabled) => {

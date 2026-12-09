@@ -4987,5 +4987,6 @@
   "count_of_total_agents": "{count} of {total} agents",
   "agent_filter_label": "Agent filter: {current}",
   "agent_filter_hint": "Pick an agent to show only that one. Tick the boxes to show several.",
-  "include_agent": "Include {name}"
+  "include_agent": "Include {name}",
+  "hidden_by_agent_filter": "Hidden by the agent filter."
 }

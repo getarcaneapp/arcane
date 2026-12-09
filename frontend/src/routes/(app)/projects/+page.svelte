@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { watch } from 'runed';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -56,6 +57,14 @@
 	let isManualRefreshing = $state(false);
 	const queryClient = useQueryClient();
 	const scope = $derived(environmentStore.shownKey);
+	// A pick must not carry over to environments the list no longer shows.
+	watch(
+		() => scope,
+		() => {
+			selectedIds = [];
+		},
+		{ lazy: true }
+	);
 	const showArchived = $derived(page.url.searchParams.get('archived') === 'true');
 	const projectRequestOptions = $derived(withArchivedFilter(baseProjectRequestOptions, showArchived));
 	const countsFallback: ProjectStatusCounts = {
