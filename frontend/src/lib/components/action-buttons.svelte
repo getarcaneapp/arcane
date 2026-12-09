@@ -167,9 +167,23 @@
 
 	const redeployMutation = createMutation(() => ({
 		mutationKey: ['action', 'redeploy', type, id],
-		mutationFn: ({ watch = false, target }: { watch?: boolean; target: ActionTarget }) => {
+		mutationFn: ({
+			watch = false,
+			target,
+			pullLatest = false
+		}: {
+			watch?: boolean;
+			target: ActionTarget;
+			pullLatest?: boolean;
+		}) => {
 			if (type === 'container') {
 				return tryCatch<ContainerDetails | Project>(containerService.redeployContainer(target.id, target.environmentId));
+			}
+			// Taken inside mutationFn so cancelling the confirm dialog doesn't
+			// spend the single-shot recreateVolumes opt-in.
+			const options: ProjectDeployOptions = deployOptionsStore.takeRequestOptions();
+			if (pullLatest) {
+				options.pullPolicy = 'always';
 			}
 			return tryCatch<ContainerDetails | Project>(
 				projectService.deployProject(
@@ -181,9 +195,7 @@
 							operationWatchStore.onLine(frame);
 						}
 					},
-					// Taken inside mutationFn so cancelling the confirm dialog doesn't
-					// spend the single-shot recreateVolumes opt-in.
-					deployOptionsStore.takeRequestOptions(),
+					options,
 					target.environmentId
 				)
 			);
@@ -329,22 +341,41 @@
 			confirmSaveBeforeDeploy(m.projects_save_and_redeploy(), () => handleRedeploy(watch, target));
 			return;
 		}
+		if (type === 'container') {
+			openConfirmDialog({
+				title: m.container_confirm_redeploy_title(),
+				message: m.container_confirm_redeploy_message(),
+				confirm: {
+					label: m.common_redeploy(),
+					action: () => handleRedeploy(watch, target)
+				}
+			});
+			return;
+		}
+		const pullPolicy = deployOptionsStore.pullPolicy;
+		const policyLabels = {
+			missing: m.deploy_pull_policy_missing(),
+			always: m.deploy_pull_policy_always(),
+			never: m.deploy_pull_policy_never()
+		};
 		openConfirmDialog({
-			title: type === 'container' ? m.container_confirm_redeploy_title() : m.common_confirm_redeploy_title(),
-			message: type === 'container' ? m.container_confirm_redeploy_message() : m.common_confirm_redeploy_message(),
+			title: m.common_confirm_redeploy_title(),
+			message: m.confirm_redeploy_project_message({ policy: policyLabels[pullPolicy] }),
 			confirm: {
 				label: m.common_redeploy(),
-				action: () => handleRedeploy(watch, target)
-			}
+				action: (checkboxStates) => handleRedeploy(watch, target, checkboxStates['pullLatest'] === true)
+			},
+			// Already pulling everything under "always", so the one-run override would be a no-op.
+			checkboxes: pullPolicy === 'always' ? undefined : [{ id: 'pullLatest', label: m.pull_latest_images_this_redeploy() }]
 		});
 	}
 
-	async function handleRedeploy(watch: boolean, target: ActionTarget) {
+	async function handleRedeploy(watch: boolean, target: ActionTarget, pullLatest = false) {
 		const operationStartedAt = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 		if (watch) {
 			operationWatchStore.start(`${m.common_redeploy()} — ${name ?? id}`);
 		}
-		const result = await redeployMutation.mutateAsync({ watch, target });
+		const result = await redeployMutation.mutateAsync({ watch, target, pullLatest });
 		if (watch && result.error) {
 			operationWatchStore.fail(result.error.message || m.common_action_failed_with_type({ action: m.common_redeploy(), type }));
 			return;

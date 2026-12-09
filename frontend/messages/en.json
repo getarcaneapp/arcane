@@ -359,7 +359,6 @@
   "common_confirm_removal_message": "Are you sure you want to remove this {type}? This action is DESTRUCTIVE and cannot be undone.",
   "common_confirm_destroy_message": "Are you sure you want to destroy this {type}? This action is DESTRUCTIVE and will remove associated resources and cannot be undone.",
   "common_confirm_redeploy_title": "Confirm Redeploy",
-  "common_confirm_redeploy_message": "Are you sure you want to redeploy this project? This will pull the latest images and recreate any containers whose image or configuration changed. After an Arcane upgrade, the first redeploy may recreate all containers while image digests are re-evaluated.",
   "container_confirm_redeploy_title": "Confirm Container Redeploy",
   "container_confirm_redeploy_message": "Are you sure you want to redeploy this container? This will pull the latest image and recreate the container if its image or configuration changed.",
   "container_redeploy_success": "Container redeployed successfully.",
@@ -4988,5 +4987,7 @@
   "agent_filter_label": "Agent filter: {current}",
   "agent_filter_hint": "Pick an agent to show only that one. Tick the boxes to show several.",
   "include_agent": "Include {name}",
-  "hidden_by_agent_filter": "Hidden by the agent filter."
+  "hidden_by_agent_filter": "Hidden by the agent filter.",
+  "confirm_redeploy_project_message": "Are you sure you want to redeploy this project? Containers whose image or configuration changed are recreated. After an Arcane upgrade, the first redeploy may recreate all containers while image digests are re-evaluated.\n\nPull policy: {policy}. A pull_policy set per service in the compose file takes precedence.",
+  "pull_latest_images_this_redeploy": "Pull latest images for this redeploy"
 }
