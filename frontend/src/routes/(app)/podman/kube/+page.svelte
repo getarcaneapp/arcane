@@ -107,10 +107,10 @@
 			message: m.podman_kube_play_failed(),
 			setLoadingState: (value) => (loading.play = value),
 			onSuccess: async (report) => {
-				settledYaml = playYaml;
 				if ((report.pods ?? []).some((pod) => (pod.containerErrors ?? []).length > 0)) {
 					toast.error(m.podman_kube_play_partial({ count: report.pods?.length ?? 0 }));
 				} else {
+					settledYaml = playYaml;
 					toast.success(m.podman_kube_play_success({ count: report.pods?.length ?? 0 }));
 				}
 				await invalidatePods(targetId);
