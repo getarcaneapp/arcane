@@ -154,7 +154,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	gate := runs.NewAdmission(runtime.Service(), t.Name())
 	require.NoError(t, gate.Register(runtime))
 	francistest.Start(t, runtime)
-	engine := backup.NewEngine(gate, nil, func(context.Context, types.BackupRequester) error { return nil })
+	engine := backup.NewEngine(gate, nil, nil, func(context.Context, types.BackupRequester) error { return nil })
 	t.Cleanup(func() { require.NoError(t, engine.Stop(context.WithoutCancel(t.Context()))) })
 
 	transport := &recordingRemoteTransport{

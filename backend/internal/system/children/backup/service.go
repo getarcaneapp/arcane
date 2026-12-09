@@ -420,19 +420,7 @@ func (s *Service) repositories(ctx context.Context, dockerClient *mobyClient.Cli
 	if err != nil {
 		return nil, err
 	}
-	destinations, err := s.s3Destinations.ListAllS3Destinations(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list S3 destinations: %w", err)
-	}
-	repositories := []backup.Repository{local}
-	for _, destination := range destinations {
-		remote, remoteErr := s.remoteRepository(ctx, destination.ID)
-		if remoteErr != nil {
-			return nil, remoteErr
-		}
-		repositories = append(repositories, remote)
-	}
-	return repositories, nil
+	return backup.AllRepositories(ctx, s.s3Destinations, local, s.remoteRepository)
 }
 
 func (s *Service) recoveryKey(ctx context.Context, supplied string) (string, error) {

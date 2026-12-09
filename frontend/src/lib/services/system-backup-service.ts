@@ -59,17 +59,11 @@ class SystemBackupService extends BaseAPIService {
 	}
 
 	async getStorageStats(environmentId: string, config?: APIRequestConfig): Promise<BackupStorageStats> {
-		const response = await this.api.get<{ data: BackupStorageStats }>(`/agents/${environmentId}/backups/stats`, config);
-		return response.data.data;
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/backups/stats`, config));
 	}
 
 	async refreshStorageStats(environmentId: string, config?: APIRequestConfig): Promise<BackupStorageStats> {
-		const response = await this.api.post<{ data: BackupStorageStats }>(
-			`/agents/${environmentId}/backups/stats/refresh`,
-			undefined,
-			config
-		);
-		return response.data.data;
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/backups/stats/refresh`, undefined, config));
 	}
 
 	async getSystemVolumeConfig(): Promise<SystemVolumeBackupPolicyCollection> {

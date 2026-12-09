@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -15,7 +14,6 @@
 		EnvironmentsIcon,
 		InfoIcon,
 		LayersIcon,
-		RefreshIcon,
 		type IconType
 	} from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -23,17 +21,15 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
-	import type { SystemVolumeBackupHistoryEntry } from '#lib/types/backup.js';
 	import { cn } from '#lib/utils.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import {
 		backupDestinationDisplay,
 		backupManagementLabel,
-		backupStorageRatios,
-		backupStorageSegments,
+		backupStorageMetrics,
 		backupStorageTotals
 	} from '#lib/utils/backups.js';
-	import { actAcrossEnvironments } from '#lib/utils/environments.js';
+	import { actAcrossEnvironments, environmentScope } from '#lib/utils/environments.js';
 	import { bytes, formatRelativeTime, instantEpochMilliseconds } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -47,57 +43,53 @@
 	let { environments }: Props = $props();
 
 	const queryClient = useQueryClient();
-	const scope = $derived(environments.map((environment) => environment.id).join(','));
 	const statsQuery = createQuery(() => ({
-		...backupStorageStatsQuery(scope, environments),
+		...backupStorageStatsQuery(environments),
 		refetchInterval: 60_000
 	}));
 	const report = $derived(statsQuery.data);
 	const failures = $derived(report?.failedEnvironments ?? []);
 	const repositories = $derived(report?.byEnvironment.flatMap(({ data }) => data.repositories) ?? []);
 	const totals = $derived(backupStorageTotals(repositories));
-	const segments = $derived(backupStorageSegments(totals));
+	const metrics = $derived(backupStorageMetrics(totals));
 	const percentages = $derived.by(() => {
-		if (segments.totalBytes <= 0) return { stored: 0, compression: 0, deduplication: 0 };
-		const stored = Math.round((segments.storedBytes / segments.totalBytes) * 100);
-		const compression = Math.round((segments.compressionBytes / segments.totalBytes) * 100);
+		if (metrics.totalBytes <= 0) return { stored: 0, compression: 0, deduplication: 0 };
+		const stored = Math.round((metrics.storedBytes / metrics.totalBytes) * 100);
+		const compression = Math.round((metrics.compressionBytes / metrics.totalBytes) * 100);
 		return { stored, compression, deduplication: Math.max(100 - stored - compression, 0) };
 	});
-	const ratios = $derived(backupStorageRatios(segments));
-	const updatedAt = $derived(
-		repositories.reduce<string | undefined>((latest, repository) => {
-			if (latest && (instantEpochMilliseconds(repository.updatedAt) ?? 0) <= (instantEpochMilliseconds(latest) ?? 0))
-				return latest;
-			return repository.updatedAt;
-		}, undefined)
-	);
-	const lastBackup = $derived(
-		(report?.byEnvironment ?? []).reduce<SystemVolumeBackupHistoryEntry | undefined>((latest, { data }) => {
-			if (!data.lastBackup) return latest;
-			if (
-				latest &&
-				(instantEpochMilliseconds(data.lastBackup.createdAt) ?? 0) <= (instantEpochMilliseconds(latest.createdAt) ?? 0)
-			) {
+
+	function latestBy<T>(items: T[], timestamp: (item: T) => string): T | undefined {
+		return items.reduce<T | undefined>((latest, item) => {
+			if (latest && (instantEpochMilliseconds(timestamp(item)) ?? 0) <= (instantEpochMilliseconds(timestamp(latest)) ?? 0)) {
 				return latest;
 			}
-			return data.lastBackup;
-		}, undefined)
+			return item;
+		}, undefined);
+	}
+
+	const updatedAt = $derived(latestBy(repositories, (repository) => repository.updatedAt)?.updatedAt);
+	const lastBackup = $derived(
+		latestBy(
+			(report?.byEnvironment ?? []).flatMap(({ data }) => (data.lastBackup ? [data.lastBackup] : [])),
+			(entry) => entry.createdAt
+		)
 	);
 	const legend = $derived([
-		{ label: m.stored(), value: segments.storedBytes, percent: percentages.stored, swatch: 'bg-primary' },
+		{ label: m.stored(), value: metrics.storedBytes, percent: percentages.stored, swatch: 'bg-primary' },
 		{
 			label: m.saved_by_compression(),
-			value: segments.compressionBytes,
+			value: metrics.compressionBytes,
 			percent: percentages.compression,
 			swatch: 'bg-saved-hatch'
 		},
 		{
 			label: m.saved_by_deduplication(),
-			value: segments.deduplicationBytes,
+			value: metrics.deduplicationBytes,
 			percent: percentages.deduplication,
 			swatch: 'bg-deduplicated-hatch'
 		},
-		{ label: m.backed_up(), value: segments.totalBytes, percent: undefined, swatch: 'border-[1.5px] border-muted-foreground' }
+		{ label: m.backed_up(), value: metrics.totalBytes, percent: undefined, swatch: 'border-[1.5px] border-muted-foreground' }
 	]);
 	let refreshing = $state(false);
 	let breakdownOpen = $state(false);
@@ -105,15 +97,14 @@
 	async function refresh() {
 		refreshing = true;
 		const result = await tryCatch(
-			actAcrossEnvironments(environments, (scope, config) => systemBackupService.refreshStorageStats(scope, config))
+			actAcrossEnvironments(environments, (id, config) => systemBackupService.refreshStorageStats(id, config))
 		);
-		refreshing = false;
-		if (result.error !== null) {
-			toast.error(m.common_refresh_failed({ resource: m.backup_storage() }), {
-				description: extractApiErrorMessage(result.error)
-			});
-		}
-		await queryClient.invalidateQueries({ queryKey: queryKeys.systemBackups.storageStats(scope) });
+		await handleApiResultWithCallbacks({
+			result,
+			message: m.common_refresh_failed({ resource: m.backup_storage() }),
+			setLoadingState: (value) => (refreshing = value)
+		});
+		await queryClient.invalidateQueries({ queryKey: queryKeys.systemBackups.storageStats(environmentScope(environments)) });
 	}
 </script>
 
@@ -152,10 +143,8 @@
 				<ArcaneButton
 					action="refresh"
 					size="icon"
-					showLabel={false}
-					icon={RefreshIcon}
 					loading={refreshing}
-					disabled={refreshing || environments.length === 0}
+					disabled={environments.length === 0}
 					onclick={refresh}
 					class="size-8"
 					data-testid="backup-storage-refresh"
@@ -184,7 +173,7 @@
 				<span class="text-3xl leading-none font-semibold text-muted-foreground">–</span>
 				<span class="text-sm text-muted-foreground">{m.no_storage_figures_yet()}</span>
 			</div>
-			<BackupStorageBar stats={totals} />
+			<BackupStorageBar segments={metrics} />
 			<p class="mt-3 flex items-start gap-2 text-sm text-muted-foreground">
 				<InfoIcon class="mt-0.5 size-4 shrink-0" />
 				{m.storage_figures_recorded_after_backup()}
@@ -192,25 +181,25 @@
 		{:else}
 			<div class="mt-4 mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
 				<span class="text-2xl leading-none font-semibold tracking-tight tabular-nums @lg:text-3xl">
-					{bytes.format(segments.storedBytes, { unitSeparator: ' ' })}
+					{bytes.format(metrics.storedBytes)}
 				</span>
 				<span class="text-sm text-muted-foreground">
-					{m.stored_of_backed_up({ total: bytes.format(segments.totalBytes, { unitSeparator: ' ' }) ?? '-' })}
+					{m.stored_of_backed_up({ total: bytes.format(metrics.totalBytes) ?? '-' })}
 				</span>
-				{#if segments.totalBytes > segments.storedBytes}
+				{#if metrics.totalBytes > metrics.storedBytes}
 					<Badge variant="green" size="sm" class="self-center @lg:ml-auto">
 						<ArrowDownIcon />
-						{m.size_saved({ size: bytes.format(segments.totalBytes - segments.storedBytes, { unitSeparator: ' ' }) ?? '-' })}
+						{m.size_saved({ size: bytes.format(metrics.totalBytes - metrics.storedBytes) ?? '-' })}
 					</Badge>
 				{/if}
 			</div>
-			<BackupStorageBar stats={totals} />
+			<BackupStorageBar segments={metrics} />
 			<dl class="mt-2.5 grid gap-1.5 text-xs-plus @lg:flex @lg:flex-wrap @lg:gap-x-5">
 				{#each legend as item (item.label)}
 					<div class="flex items-center gap-2">
 						<span class={cn('size-2.5 shrink-0 rounded-full', item.swatch)}></span>
 						<dt class="min-w-0 flex-1 truncate text-muted-foreground @lg:flex-none">{item.label}</dt>
-						<dd class="font-semibold tabular-nums">{bytes.format(item.value, { unitSeparator: ' ' })}</dd>
+						<dd class="font-semibold tabular-nums">{bytes.format(item.value)}</dd>
 						<dd class="w-9 text-right text-muted-foreground tabular-nums @lg:w-auto @lg:text-left">
 							{item.percent === undefined ? '' : `${item.percent}%`}
 						</dd>
@@ -223,23 +212,23 @@
 					'bg-primary/10 text-primary',
 					m.snapshots(),
 					totals.snapshotCount.toLocaleString(),
-					totals.repositoryCount === 1
+					repositories.length === 1
 						? m.in_repository_count_one()
-						: m.in_repository_count({ count: totals.repositoryCount.toLocaleString() })
+						: m.in_repository_count({ count: repositories.length.toLocaleString() })
 				)}
 				{@render tile(
 					ArrowDownIcon,
 					'bg-success/10 text-success',
 					m.compression(),
-					m.ratio_times({ ratio: ratios.compression.toFixed(2) }),
-					m.size_saved({ size: bytes.format(segments.compressionBytes, { unitSeparator: ' ' }) ?? '-' })
+					m.ratio_times({ ratio: metrics.compressionRatio.toFixed(2) }),
+					m.size_saved({ size: bytes.format(metrics.compressionBytes) ?? '-' })
 				)}
 				{@render tile(
 					CopyIcon,
 					'bg-info/10 text-info',
 					m.deduplication(),
-					m.ratio_times({ ratio: ratios.deduplication.toFixed(2) }),
-					m.size_saved({ size: bytes.format(segments.deduplicationBytes, { unitSeparator: ' ' }) ?? '-' })
+					m.ratio_times({ ratio: metrics.deduplicationRatio.toFixed(2) }),
+					m.size_saved({ size: bytes.format(metrics.deduplicationBytes) ?? '-' })
 				)}
 				{@render tile(
 					ClockIcon,
@@ -267,9 +256,9 @@
 				<span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
 					<EnvironmentsIcon class="size-3.5 shrink-0" />
 					<span class="truncate">
-						{totals.repositoryCount === 1
+						{repositories.length === 1
 							? m.repository_count_one()
-							: m.repository_count({ count: totals.repositoryCount.toLocaleString() })}
+							: m.repository_count({ count: repositories.length.toLocaleString() })}
 						{#if report.byEnvironment.length > 1}
 							<span class="hidden @md:inline">{m.across_environment_count({ count: report.byEnvironment.length })}</span>
 						{/if}

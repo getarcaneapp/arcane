@@ -1,8 +1,8 @@
 package stats
 
 import (
-	"cmp"
 	"context"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -21,39 +21,29 @@ func NewHandler(service *Service) *Handler {
 }
 
 func (h *Handler) Get(ctx context.Context, _ *types.EnvironmentInput) (*handlerutil.Out[types.BackupStorageStats], error) {
-	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
-		body, err := h.service.Aggregate(ctx)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("Failed to load backup storage stats: " + err.Error())
-		}
-		return &handlerutil.Out[types.BackupStorageStats]{Body: body}, nil
-	}
-	stats, err := h.service.Get(ctx)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to load backup storage stats: " + err.Error())
-	}
-	return &handlerutil.Out[types.BackupStorageStats]{Body: types.ApiResponse[types.BackupStorageStats]{Success: true, Data: stats}}, nil
+	return h.respond(ctx, "Failed to load backup storage stats: ", 0, h.service.Get)
 }
 
 func (h *Handler) Refresh(ctx context.Context, _ *types.EnvironmentInput) (*handlerutil.Out[types.BackupStorageStats], error) {
-	if scope, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
-		body, err := h.service.Aggregate(httpx.WithEnvironmentScope(ctx, &httpx.EnvironmentScope{ //exhaustruct:enforce
-			Handler: scope.Handler,
-			Request: scope.Request,
-			Resolve: scope.Resolve,
-			Path:    scope.Path,
-			IDs:     scope.IDs,
-			Body:    scope.Body,
-			Timeout: cmp.Or(scope.Timeout, timeouts.DefaultAgentProxy),
-		}))
+	return h.respond(ctx, "Failed to refresh backup storage stats: ", timeouts.DefaultAgentProxy, h.service.Refresh)
+}
+
+func (h *Handler) respond(
+	ctx context.Context,
+	errPrefix string,
+	timeout time.Duration,
+	load func(context.Context) (types.BackupStorageStats, error),
+) (*handlerutil.Out[types.BackupStorageStats], error) {
+	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
+		body, err := h.service.Aggregate(ctx, timeout)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("Failed to refresh backup storage stats: " + err.Error())
+			return nil, huma.Error500InternalServerError(errPrefix + err.Error())
 		}
 		return &handlerutil.Out[types.BackupStorageStats]{Body: body}, nil
 	}
-	stats, err := h.service.Refresh(ctx)
+	stats, err := load(ctx)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to refresh backup storage stats: " + err.Error())
+		return nil, huma.Error500InternalServerError(errPrefix + err.Error())
 	}
 	return &handlerutil.Out[types.BackupStorageStats]{Body: types.ApiResponse[types.BackupStorageStats]{Success: true, Data: stats}}, nil
 }

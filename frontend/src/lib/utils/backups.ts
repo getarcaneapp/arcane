@@ -226,55 +226,38 @@ export function restorableVolumes(volumes: ProjectBackupVolume[]): ProjectVolume
 		.map((volume) => ({ key: volume.key, name: volume.name, kind: volume.kind ?? 'named', included: true }));
 }
 
-export type BackupStorageTotals = {
-	storedBytes: number;
-	rawBytes: number;
-	logicalBytes: number;
-	snapshotCount: number;
-	repositoryCount: number;
-};
-
-export function backupStorageTotals(repositories: BackupRepositoryStats[]): BackupStorageTotals {
+export function backupStorageTotals(repositories: BackupRepositoryStats[]) {
 	return repositories.reduce(
 		(totals, repository) => ({
 			storedBytes: totals.storedBytes + repository.storedBytes,
 			rawBytes: totals.rawBytes + repository.rawBytes,
 			logicalBytes: totals.logicalBytes + repository.logicalBytes,
-			snapshotCount: totals.snapshotCount + repository.snapshotCount,
-			repositoryCount: totals.repositoryCount + 1
+			snapshotCount: totals.snapshotCount + repository.snapshotCount
 		}),
-		{ storedBytes: 0, rawBytes: 0, logicalBytes: 0, snapshotCount: 0, repositoryCount: 0 }
+		{ storedBytes: 0, rawBytes: 0, logicalBytes: 0, snapshotCount: 0 }
 	);
 }
 
-export type BackupStorageSegments = {
+export type BackupStorageMetrics = {
 	totalBytes: number;
 	storedBytes: number;
 	compressionBytes: number;
 	deduplicationBytes: number;
+	compressionRatio: number;
+	deduplicationRatio: number;
 };
 
-export function backupStorageSegments(
-	stats: Pick<BackupStorageTotals, 'storedBytes' | 'rawBytes' | 'logicalBytes'>
-): BackupStorageSegments {
+export function backupStorageMetrics(
+	stats: Pick<BackupRepositoryStats, 'storedBytes' | 'rawBytes' | 'logicalBytes'>
+): BackupStorageMetrics {
 	const rawBytes = Math.max(stats.rawBytes, stats.storedBytes);
 	const totalBytes = Math.max(stats.logicalBytes, rawBytes);
 	return {
 		totalBytes,
 		storedBytes: stats.storedBytes,
 		compressionBytes: rawBytes - stats.storedBytes,
-		deduplicationBytes: totalBytes - rawBytes
+		deduplicationBytes: totalBytes - rawBytes,
+		compressionRatio: stats.storedBytes > 0 ? rawBytes / stats.storedBytes : 1,
+		deduplicationRatio: rawBytes > 0 ? totalBytes / rawBytes : 1
 	};
-}
-
-export function backupStorageRatios(segments: BackupStorageSegments): { compression: number; deduplication: number } {
-	const rawBytes = segments.storedBytes + segments.compressionBytes;
-	return {
-		compression: segments.storedBytes > 0 ? rawBytes / segments.storedBytes : 1,
-		deduplication: rawBytes > 0 ? segments.totalBytes / rawBytes : 1
-	};
-}
-
-export function backupRepositoryKindLabel(kind: BackupRepositoryStats['kind']): string {
-	return kind === 'system' ? m.system() : m.volumes_and_projects();
 }

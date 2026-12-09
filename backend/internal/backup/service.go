@@ -832,15 +832,14 @@ func (e *Engine) ForgetSnapshots(ctx context.Context, dockerClient *mobyClient.C
 		e.queueStats(ctx, dockerClient, repository, password)
 		return nil
 	}
+	defer e.queueStats(ctx, dockerClient, repository, password)
 	batches := slices.Collect(slices.Chunk(listed, DeletionBatchSize))
 	for i, batch := range batches {
 		command := slices.Concat([]string{"forget"}, kit.Ternary(i == len(batches)-1, []string{"--prune"}, nil), []string{"--"}, batch)
 		if _, err = e.runContainer(ctx, dockerClient, repository, password, command); err != nil {
-			e.queueStats(ctx, dockerClient, repository, password)
 			return err
 		}
 	}
-	e.queueStats(ctx, dockerClient, repository, password)
 	return nil
 }
 
@@ -1080,7 +1079,13 @@ func (e *Engine) lockRepository(ctx context.Context, id string, wait bool) (cont
 	if ctx.Value(heldRepository{engine: e, id: id}) != nil {
 		return ctx, func() {}, nil
 	}
-	lock := e.repositoryLock(id)
+	e.mu.Lock()
+	lock := e.repositories[id]
+	if lock == nil {
+		lock = make(chan struct{}, 1)
+		e.repositories[id] = lock
+	}
+	e.mu.Unlock()
 	select {
 	case lock <- struct{}{}:
 	default:
@@ -1688,24 +1693,31 @@ func (r *VolumeRepository) Remote(ctx context.Context, destinationID, instanceID
 	}, nil
 }
 
+func AllRepositories(ctx context.Context, destinations *s3.S3DestinationService, local Repository, remote func(ctx context.Context, destinationID string) (Repository, error)) ([]Repository, error) {
+	list, err := destinations.ListAllS3Destinations(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list S3 destinations: %w", err)
+	}
+	repositories := make([]Repository, 1, 1+len(list))
+	repositories[0] = local
+	for _, destination := range list {
+		repo, remoteErr := remote(ctx, destination.ID)
+		if remoteErr != nil {
+			return nil, remoteErr
+		}
+		repositories = append(repositories, repo)
+	}
+	return repositories, nil
+}
+
 func (r *VolumeRepository) Repositories(ctx context.Context, dockerClient *mobyClient.Client, opts LocalRepositoryOptions) ([]Repository, error) {
 	local, err := r.Local(ctx, dockerClient, opts)
 	if err != nil {
 		return nil, err
 	}
-	destinations, err := r.deps.S3Destinations.ListAllS3Destinations(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list S3 destinations: %w", err)
-	}
-	repositories := []Repository{local}
-	for _, destination := range destinations {
-		remote, remoteErr := r.Remote(ctx, destination.ID, "")
-		if remoteErr != nil {
-			return nil, remoteErr
-		}
-		repositories = append(repositories, remote)
-	}
-	return repositories, nil
+	return AllRepositories(ctx, r.deps.S3Destinations, local, func(ctx context.Context, destinationID string) (Repository, error) {
+		return r.Remote(ctx, destinationID, "")
+	})
 }
 
 func (r *VolumeRepository) Password(ctx context.Context, dockerClient *mobyClient.Client, repositories ...Repository) (string, error) {

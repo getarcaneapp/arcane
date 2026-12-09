@@ -56,10 +56,6 @@ func (e *Engine) RefreshStats(ctx context.Context, dockerClient *mobyClient.Clie
 		return err
 	}
 	defer release()
-	return e.saveStats(ctx, dockerClient, repository, password)
-}
-
-func (e *Engine) saveStats(ctx context.Context, dockerClient *mobyClient.Client, repository Repository, password string) error {
 	info, err := e.runContainer(ctx, dockerClient, repository, password, []string{"repoinfo", "--json"})
 	if err != nil && strings.Contains(err.Error(), rusticRepositoryMissingMessage) {
 		if deleteErr := e.db.WithContext(ctx).Where("id = ?", repository.ID).Delete(&RepositoryStats{}).Error; deleteErr != nil {
@@ -74,13 +70,9 @@ func (e *Engine) saveStats(ctx context.Context, dockerClient *mobyClient.Client,
 	if decodeErr := json.Unmarshal([]byte(info), &decoded); decodeErr != nil {
 		return fmt.Errorf("failed to decode backup repository info: %w", decodeErr)
 	}
-	listing, err := e.runContainer(ctx, dockerClient, repository, password, []string{"snapshots", "--json"})
+	snapshots, err := e.ListSnapshots(ctx, dockerClient, repository, password)
 	if err != nil {
 		return fmt.Errorf("failed to list backup repository snapshots: %w", err)
-	}
-	snapshots, err := decodeSnapshots(listing)
-	if err != nil {
-		return err
 	}
 	var stored, raw, logical int64
 	for _, file := range decoded.Files.Repo {
@@ -151,15 +143,4 @@ func (e *Engine) refreshQueuedStats(id string) {
 	case err != nil && !errors.Is(err, ErrRepositoryMissing):
 		slog.WarnContext(queued.ctx, "Failed to refresh backup repository stats", "repositoryId", id, "error", err)
 	}
-}
-
-func (e *Engine) repositoryLock(id string) chan struct{} {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	lock := e.repositories[id]
-	if lock == nil {
-		lock = make(chan struct{}, 1)
-		e.repositories[id] = lock
-	}
-	return lock
 }

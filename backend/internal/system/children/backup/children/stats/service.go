@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	mobyClient "github.com/moby/moby/client"
 	"golang.org/x/sync/errgroup"
@@ -96,8 +97,28 @@ func (s *Service) Get(ctx context.Context) (types.BackupStorageStats, error) {
 	return types.BackupStorageStats{LastBackup: lastBackup, Repositories: repositories}, nil
 }
 
-func (s *Service) Aggregate(ctx context.Context) (types.ApiResponse[types.BackupStorageStats], error) {
-	return httpx.CollectEnvironmentData(ctx, nil, mergeEnvironments)
+func (s *Service) Aggregate(ctx context.Context, timeout time.Duration) (types.ApiResponse[types.BackupStorageStats], error) {
+	if scope, ok := httpx.EnvironmentScopeFromContext(ctx); ok && timeout > 0 && scope.Timeout == 0 {
+		ctx = httpx.WithEnvironmentScope(ctx, &httpx.EnvironmentScope{ //exhaustruct:enforce
+			Handler: scope.Handler,
+			Request: scope.Request,
+			Resolve: scope.Resolve,
+			Path:    scope.Path,
+			IDs:     scope.IDs,
+			Body:    scope.Body,
+			Timeout: timeout,
+		})
+	}
+	return httpx.CollectEnvironmentData(ctx, nil, func(environments []types.EnvironmentData[types.BackupStorageStats]) types.BackupStorageStats {
+		var merged types.BackupStorageStats
+		for _, environment := range environments {
+			merged.Repositories = append(merged.Repositories, environment.Data.Repositories...)
+			if latest := environment.Data.LastBackup; latest != nil && (merged.LastBackup == nil || latest.CreatedAt.After(merged.LastBackup.CreatedAt)) {
+				merged.LastBackup = latest
+			}
+		}
+		return merged
+	})
 }
 
 func (s *Service) Refresh(ctx context.Context) (types.BackupStorageStats, error) {
@@ -179,15 +200,4 @@ func (s *Service) targets(ctx context.Context, dockerClient *mobyClient.Client) 
 		targets = append(targets, target{repository: repository, password: "", volume: true})
 	}
 	return targets, nil
-}
-
-func mergeEnvironments(environments []types.EnvironmentData[types.BackupStorageStats]) types.BackupStorageStats {
-	merged := types.BackupStorageStats{LastBackup: nil, Repositories: []types.BackupRepositoryStats{}}
-	for _, environment := range environments {
-		merged.Repositories = append(merged.Repositories, environment.Data.Repositories...)
-		if latest := environment.Data.LastBackup; latest != nil && (merged.LastBackup == nil || latest.CreatedAt.After(merged.LastBackup.CreatedAt)) {
-			merged.LastBackup = latest
-		}
-	}
-	return merged
 }

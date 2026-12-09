@@ -9,7 +9,7 @@ import type { Activity } from '#lib/types/activity.js';
 import type { BackupStorageStats } from '#lib/types/backup.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { hasPermission } from '#lib/utils/auth.js';
-import { fetchAcrossEnvironments, readEachEnvironment } from '#lib/utils/environments.js';
+import { environmentScope, fetchAcrossEnvironments, readEachEnvironment } from '#lib/utils/environments.js';
 
 export function systemBackupHistoryQuery(scope: string, requestOptions: SearchPaginationSortRequest) {
 	return queryOptions({
@@ -35,9 +35,9 @@ export function systemBackupHistoryQuery(scope: string, requestOptions: SearchPa
 	});
 }
 
-export function backupStorageStatsQuery(scope: string, environments: EnvironmentRef[]) {
+export function backupStorageStatsQuery(environments: EnvironmentRef[]) {
 	return queryOptions({
-		queryKey: queryKeys.systemBackups.storageStats(scope),
+		queryKey: queryKeys.systemBackups.storageStats(environmentScope(environments)),
 		queryFn: () =>
 			readEachEnvironment(environments, (id, config) => systemBackupService.getStorageStats(id, config), {
 				repositories: []

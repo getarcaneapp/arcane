@@ -2,18 +2,12 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
-	import { CloudStorageIcon, EnvironmentsIcon, LocalFolderComputerIcon, RefreshIcon } from '#lib/icons/index.js';
+	import { CloudStorageIcon, EnvironmentsIcon, LocalFolderComputerIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { BackupStorageStats } from '#lib/types/backup.js';
 	import { cn } from '#lib/utils.js';
-	import {
-		backupDestinationName,
-		backupRepositoryKindLabel,
-		backupStorageRatios,
-		backupStorageSegments,
-		backupStorageTotals
-	} from '#lib/utils/backups.js';
+	import { backupDestinationName, backupStorageMetrics, backupStorageTotals } from '#lib/utils/backups.js';
 	import type { EnvironmentFailure } from '#lib/utils/environments.js';
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 
@@ -33,13 +27,9 @@
 	const largestTotal = $derived(
 		Math.max(
 			1,
-			...environments.flatMap(({ data }) => data.repositories.map((repository) => backupStorageSegments(repository).totalBytes))
+			...environments.flatMap(({ data }) => data.repositories.map((repository) => backupStorageMetrics(repository).totalBytes))
 		)
 	);
-
-	function snapshotCount(count: number): string {
-		return count === 1 ? m.snapshot_count_one() : m.snapshot_count({ count: count.toLocaleString() });
-	}
 </script>
 
 {#snippet environmentHeader(environment: EnvironmentRef, online: boolean, summary: string)}
@@ -58,9 +48,7 @@
 			<ArcaneButton
 				action="refresh"
 				size="sm"
-				icon={RefreshIcon}
 				loading={refreshing}
-				disabled={refreshing}
 				onclick={onRefresh}
 				data-testid="backup-storage-breakdown-refresh"
 			/>
@@ -70,19 +58,18 @@
 		</div>
 
 		{#each environments as { environment, data } (environment.id)}
-			{@const totals = backupStorageTotals(data.repositories)}
+			{@const totals = backupStorageMetrics(backupStorageTotals(data.repositories))}
 			<section>
 				{@render environmentHeader(
 					environment,
 					true,
-					`${bytes.format(totals.storedBytes, { unitSeparator: ' ' })} ${m.of_size({ size: bytes.format(backupStorageSegments(totals).totalBytes, { unitSeparator: ' ' }) ?? '-' })}`
+					`${bytes.format(totals.storedBytes)} ${m.of_size({ size: bytes.format(totals.totalBytes) ?? '-' })}`
 				)}
 				<div class="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60">
 					{#each data.repositories as repository (repository.id)}
 						{@const local = repository.destination === 'local'}
 						{@const Icon = local ? LocalFolderComputerIcon : CloudStorageIcon}
-						{@const segments = backupStorageSegments(repository)}
-						{@const ratios = backupStorageRatios(segments)}
+						{@const metrics = backupStorageMetrics(repository)}
 						<div class="flex gap-2.5 p-3">
 							<span
 								class={cn(
@@ -96,23 +83,27 @@
 								<div class="flex min-w-0 items-center gap-1.5">
 									<span class="min-w-0 truncate text-sm font-medium">{local ? m.local() : backupDestinationName(repository)}</span
 									>
-									<Badge variant="outline" size="xs" class="shrink-0">{backupRepositoryKindLabel(repository.kind)}</Badge>
+									<Badge variant="outline" size="xs" class="shrink-0">
+										{repository.kind === 'system' ? m.system() : m.volumes_and_projects()}
+									</Badge>
 								</div>
-								<div class="w-(--total-share)" style:--total-share="{Math.max((segments.totalBytes / largestTotal) * 100, 8)}%">
-									<BackupStorageBar stats={repository} size="slim" />
+								<div class="w-(--total-share)" style:--total-share="{Math.max((metrics.totalBytes / largestTotal) * 100, 8)}%">
+									<BackupStorageBar segments={metrics} size="slim" />
 								</div>
 								<p class="text-xs-plus tabular-nums">
-									<span class="font-semibold">{bytes.format(repository.storedBytes, { unitSeparator: ' ' })}</span>
+									<span class="font-semibold">{bytes.format(repository.storedBytes)}</span>
 									<span class="text-muted-foreground">
-										{m.of_size({
-											size: bytes.format(segments.totalBytes, { unitSeparator: ' ' }) ?? '-'
-										})}
+										{m.of_size({ size: bytes.format(metrics.totalBytes) ?? '-' })}
 									</span>
 								</p>
 								<div class="flex flex-wrap gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-									<span>{snapshotCount(repository.snapshotCount)}</span>
-									<span>{m.compression_ratio_detail({ ratio: ratios.compression.toFixed(1) })}</span>
-									<span>{m.deduplication_ratio_detail({ ratio: ratios.deduplication.toFixed(1) })}</span>
+									<span>
+										{repository.snapshotCount === 1
+											? m.snapshot_count_one()
+											: m.snapshot_count({ count: repository.snapshotCount.toLocaleString() })}
+									</span>
+									<span>{m.compression_ratio_detail({ ratio: metrics.compressionRatio.toFixed(1) })}</span>
+									<span>{m.deduplication_ratio_detail({ ratio: metrics.deduplicationRatio.toFixed(1) })}</span>
 									<span>{m.updated_time({ time: formatRelativeTime(repository.updatedAt) })}</span>
 								</div>
 							</div>
