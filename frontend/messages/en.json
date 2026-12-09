@@ -5042,5 +5042,7 @@
   "drain_node_confirm": "Drain node \"{name}\"? Its running tasks are stopped and rescheduled onto other nodes.",
   "demote_node_confirm": "Demote node \"{name}\" to a worker? The cluster loses a manager, which can cost it quorum.",
   "detach_agent_failed": "Failed to detach Remote Agent",
-  "remove_registration_failed": "Failed to remove dedicated registration"
+  "remove_registration_failed": "Failed to remove dedicated registration",
+  "replace_yaml_title": "Replace current YAML?",
+  "replace_yaml_description": "Generating replaces the YAML in the editor. Your current edits will be discarded."
 }
