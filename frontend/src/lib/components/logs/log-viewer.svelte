@@ -409,7 +409,11 @@
 	}));
 
 	// False while the user has scrolled up to read; back at the bottom resumes following.
-	let following = $state(true);
+	// Writable derived: toggling the Autoscroll setting clears the pause.
+	let following = $derived.by(() => {
+		void autoScroll;
+		return true;
+	});
 	let lastScrollTop = 0;
 
 	function handleScroll(event: Event & { currentTarget: HTMLElement }) {
@@ -427,11 +431,6 @@
 		following = true;
 		logContainer?.scrollTo({ top: logContainer.scrollHeight });
 	}
-
-	// Turning Autoscroll on is an explicit request to follow again.
-	$effect(() => {
-		if (autoScroll) following = true;
-	});
 
 	// Follow new output (and late row measurements) to the bottom while auto-scroll is on.
 	$effect(() => {
