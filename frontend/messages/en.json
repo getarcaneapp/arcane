@@ -4977,5 +4977,10 @@
   "leave_without_saving": "Leave without saving",
   "showing_latest_log_lines": "Older log lines were trimmed. Showing the latest {count} lines.",
   "registry_mirrors": "Registry Mirrors",
-  "insecure_registries": "Insecure Registries"
+  "insecure_registries": "Insecure Registries",
+  "search_agents": "Search agents",
+  "count_of_total_agents": "{count} of {total} agents",
+  "agent_filter_label": "Agent filter: {current}",
+  "agent_filter_hint": "Pick an agent to show only that one. Tick the boxes to show several.",
+  "include_agent": "Include {name}"
 }

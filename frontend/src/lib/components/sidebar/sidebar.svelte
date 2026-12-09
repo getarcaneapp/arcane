@@ -12,6 +12,7 @@
 
 	import ActivityCenterTrigger from '#lib/components/activity/activity-center-trigger.svelte';
 	import VersionInfoDialog from '#lib/components/dialogs/version-info-dialog.svelte';
+	import EnvironmentFilter from '#lib/components/environment-filter.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -78,6 +79,7 @@
 <Sidebar.Root {collapsible} {variant} {...restProps}>
 	<Sidebar.Header collapsed={isCollapsed}>
 		<SidebarLogo {isCollapsed} />
+		<EnvironmentFilter {isCollapsed} />
 	</Sidebar.Header>
 	<Sidebar.Content>
 		{#if overviewItems.length > 0}

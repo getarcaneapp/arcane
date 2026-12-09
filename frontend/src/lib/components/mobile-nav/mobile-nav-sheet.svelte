@@ -3,6 +3,7 @@
 
 	import ActivityCenterTrigger from '#lib/components/activity/activity-center-trigger.svelte';
 	import UpdateAllDialog from '#lib/components/dialogs/update-all-dialog.svelte';
+	import EnvironmentFilter from '#lib/components/environment-filter.svelte';
 	import UpdateAvailableBanner from '#lib/components/sidebar/update-available-banner.svelte';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
 	import { navigationItems, filterByPermissions } from '#lib/config/navigation-config.js';
@@ -121,7 +122,10 @@
 			{#if memoizedUser}
 				<MobileUserCard user={memoizedUser} class="mb-6" />
 			{/if}
-			<ActivityCenterTrigger mobile class="mb-4" onOpen={handleItemClick} />
+			<ActivityCenterTrigger mobile class="mb-2" onOpen={handleItemClick} />
+			<div class="mb-4">
+				<EnvironmentFilter mobile />
+			</div>
 		</div>
 
 		<div class="scrollbar-hide flex-1 overflow-y-auto px-6">

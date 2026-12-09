@@ -143,7 +143,8 @@
 			return [];
 		}
 
-		return environmentStore.available.filter((environment) => environment.enabled && !isLocalDockerDisabled(environment));
+		const shownIds = new Set(environmentStore.shown.map((environment) => environment.id));
+		return environmentStore.available.filter((environment) => shownIds.has(environment.id));
 	});
 
 	function canPruneInEnvironment(envId: string): boolean {
