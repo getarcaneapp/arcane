@@ -158,7 +158,7 @@ func (h *AuthHandler) Login(ctx context.Context, input *LoginInput) (*LoginOutpu
 			return nil, huma.Error401Unauthorized("Invalid username or password")
 		case errors.Is(err, ErrLocalAuthDisabled):
 			return nil, huma.Error400BadRequest("Local authentication is disabled")
-		case errors.Is(err, ErrUserDisabled):
+		case errors.Is(err, common.ErrUserDisabled):
 			return nil, handlerutil.APIError(err)
 		default:
 			return nil, huma.Error500InternalServerError("Authentication failed")

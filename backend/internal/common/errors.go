@@ -37,6 +37,7 @@ var (
 	ErrExpiredToken                      = errors.New("token expired")
 	ErrTokenVersionMismatch              = errors.New("token version mismatch")
 	ErrUserNotFound                      = errors.New("user not found")
+	ErrUserDisabled                      = Classify(ErrForbidden, errors.New("user account is disabled"))
 	ErrAmbiguousUserEmail                = Classify(ErrConflict, errors.New("multiple accounts share this email"))
 	ErrTokenValidation                   = Classify(ErrUnauthorized, errors.New("Invalid token claims"))
 	ErrSessionRevoked                    = Classify(ErrUnauthorized, errors.New("Session has been revoked"))
