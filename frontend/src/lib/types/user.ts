@@ -168,6 +168,7 @@ export type RoleAssignmentSource = 'manual' | 'oidc' | 'ldap';
 
 export type RoleAssignmentSummary = {
 	roleId: string;
+	roleName?: string;
 	environmentId?: string;
 	resourceType?: ResourceScopeType;
 	resourceId?: string;

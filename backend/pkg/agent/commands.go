@@ -257,6 +257,7 @@ var (
 		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/swarm/stacks/{name}", CommandName: "swarm.stack.delete"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/down", CommandName: "swarm.stack.down"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/up", CommandName: "swarm.stack.up"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/force-update", CommandName: "swarm.stack.force_update"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source", CommandName: "swarm.stack.source.get"},
 		{Method: http.MethodPatch, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source", CommandName: "swarm.stack.source.update"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/services", CommandName: "swarm.stack.services"},

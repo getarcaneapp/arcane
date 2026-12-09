@@ -16,8 +16,10 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import type { RoleAssignmentSummary } from '#lib/types/user.js';
 	import { avatarUploadLimitBytes, prepareAvatarUploadFile } from '#lib/utils/avatar-upload.js';
 	import { getDefaultProfilePicture } from '#lib/utils/docker.js';
+	import { environmentName } from '#lib/utils/environments.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -48,8 +50,8 @@
 		role_viewer: m.account_role_viewer
 	};
 
-	function prettyRoleName(roleId: string): string {
-		return BUILT_IN_ROLE_LABELS[roleId]?.() ?? roleId.replace('role_', '').replaceAll('_', ' ');
+	function prettyRoleName(ra: RoleAssignmentSummary): string {
+		return BUILT_IN_ROLE_LABELS[ra.roleId]?.() ?? ra.roleName ?? ra.roleId;
 	}
 
 	const queryClient = useQueryClient();
@@ -336,9 +338,11 @@
 								<ul class="flex flex-wrap gap-2">
 									{#each currentUser.roleAssignments as ra (`${ra.source}-${ra.roleId}-${ra.environmentId ?? 'global'}`)}
 										<li class="rounded-lg border border-border/60 bg-muted/20 px-3 py-1.5">
-											<span class="text-sm font-medium">{prettyRoleName(ra.roleId)}</span>
+											<span class="text-sm font-medium">{prettyRoleName(ra)}</span>
 											<span class="ml-2 text-xs text-muted-foreground">
-												{ra.environmentId ? m.account_role_environment({ env: ra.environmentId }) : m.account_global_scope()}
+												{ra.environmentId
+													? m.account_role_environment({ env: environmentName(ra.environmentId) })
+													: m.account_global_scope()}
 												{#if ra.source === 'oidc'}
 													<span class="ml-1 opacity-70">{m.account_via_sso()}</span>
 												{:else if ra.source === 'ldap'}
