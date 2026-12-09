@@ -4988,7 +4988,7 @@
   "hidden_by_agent_filter": "Hidden by the agent filter.",
   "jump_to_bottom": "Jump to bottom",
   "quick_search": "Quick search",
-  "quick_search_placeholder": "Search pages, containers and settings…",
+  "quick_search_placeholder": "Search pages, resources and settings…",
   "pages": "Pages",
   "confirm_redeploy_project_message": "Are you sure you want to redeploy this project? Containers whose image or configuration changed are recreated. After an Arcane upgrade, the first redeploy may recreate all containers while image digests are re-evaluated.\n\nPull policy: {policy}. A pull_policy set per service in the compose file takes precedence.",
   "pull_latest_images_this_redeploy": "Pull latest images for this redeploy"
