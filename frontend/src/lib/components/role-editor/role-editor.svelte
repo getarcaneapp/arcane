@@ -7,6 +7,7 @@
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { CopyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Role, PermissionsManifest } from '#lib/types/role.js';
@@ -46,15 +47,31 @@
 
 	const selectedCount = $derived(form.inputs.permissions?.value?.length ?? 0);
 
-	function handleSubmit() {
-		if (isBuiltIn) return;
+	function snapshot() {
+		const { name, description, permissions } = form.inputs;
+		return JSON.stringify([name.value, description.value, permissions.value.toSorted()]);
+	}
+
+	const initialSnapshot = untrack(snapshot);
+	let isSubmitting = $state(false);
+
+	// Released while saving so the page's redirect after a successful save is not blocked.
+	useUnsavedChangesGuard(() => !isSubmitting && snapshot() !== initialSnapshot);
+
+	async function handleSubmit() {
+		if (isBuiltIn || isSubmitting) return;
 		const data = form.validate();
 		if (!data) return;
-		onSubmit({
-			name: data.name,
-			description: data.description || null,
-			permissions: data.permissions
-		});
+		isSubmitting = true;
+		try {
+			await onSubmit({
+				name: data.name,
+				description: data.description || null,
+				permissions: data.permissions
+			});
+		} finally {
+			isSubmitting = false;
+		}
 	}
 </script>
 
@@ -118,7 +135,6 @@
 					class="w-full"
 					disabled={isLoading}
 					loading={isLoading}
-					onclick={handleSubmit}
 					customLabel={role ? m.roles_save_changes() : m.common_create_button({ resource: m.roles_title() })}
 				/>
 			{/if}
