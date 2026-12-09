@@ -19,12 +19,15 @@
 
 	let isLoading = $state(false);
 
-	async function handleSubmit(payload: {
-		name: string;
-		description: string | null;
-		memberUserIds: string[];
-		roleAssignments: UserRoleAssignmentInput[];
-	}) {
+	async function handleSubmit(
+		payload: {
+			name: string;
+			description: string | null;
+			memberUserIds: string[];
+			roleAssignments: UserRoleAssignmentInput[];
+		},
+		allowLeave: () => boolean
+	) {
 		isLoading = true;
 		const safeName = payload.name.trim() || data.group.name || m.common_unknown();
 		const patch = changedFields(
@@ -51,7 +54,7 @@
 					queryClient.invalidateQueries({ queryKey: queryKeys.auth.currentUser() })
 				]);
 				toast.success(m.common_update_success({ resource: `${m.group()} "${safeName}"` }));
-				await goto(resolve('/(app)/system/groups'));
+				if (allowLeave()) await goto(resolve('/(app)/system/groups'));
 			}
 		});
 	}

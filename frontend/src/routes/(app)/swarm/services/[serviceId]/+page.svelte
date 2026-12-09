@@ -266,7 +266,16 @@
 	});
 	const selectedTab = $derived(urlTab.value);
 
+	// Once opened, logs stay mounted (hidden by Tabs.Content) so the search term and buffer survive tab switches.
+	const logsServiceId = $derived(service?.id);
+	let logsOpened = $derived.by(() => {
+		void [envId, logsServiceId];
+		return false;
+	});
+
 	function onTabChange(value: string) {
+		// Leaving also counts, which covers direct links to the Logs tab.
+		if (value === 'logs' || selectedTab === 'logs') logsOpened = true;
 		urlTab.select(value);
 	}
 
@@ -412,8 +421,10 @@
 			</Tabs.Content>
 
 			<Tabs.Content value="logs" class="h-full">
-				{#if selectedTab === 'logs'}
-					<ServiceLogsPanel environmentId={envId} serviceId={service.id} />
+				{#if selectedTab === 'logs' || logsOpened}
+					{#key `${envId}:${service.id}`}
+						<ServiceLogsPanel environmentId={envId} serviceId={service.id} />
+					{/key}
 				{/if}
 			</Tabs.Content>
 

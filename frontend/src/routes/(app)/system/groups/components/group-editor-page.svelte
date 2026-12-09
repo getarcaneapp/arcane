@@ -6,12 +6,14 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import RoleAssignmentsEditor from '#lib/components/forms/role-assignments-editor.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { CloseIcon } from '#lib/icons/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -41,7 +43,7 @@
 		roles: Role[];
 		environments: Environment[];
 		isLoading?: boolean;
-		onSubmit: (payload: SubmitPayload) => void | Promise<void>;
+		onSubmit: (payload: SubmitPayload, allowLeave: () => boolean) => void | Promise<void>;
 	};
 
 	let {
@@ -84,18 +86,29 @@
 		});
 	}
 
-	async function handleDeleteIdpMapping(mapping: GroupIdpMapping) {
+	function handleDeleteIdpMapping(mapping: GroupIdpMapping) {
 		if (!group || isUpdatingMappings) return;
 		const groupId = group.id;
-		isUpdatingMappings = true;
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(groupService.deleteIdpMapping(mapping.id)),
-			message: m.common_delete_failed({ resource: mapping.claimValue }),
-			setLoadingState: (value) => (isUpdatingMappings = value),
-			onSuccess: async () => {
-				mappings = mappings.filter((item) => item.id !== mapping.id);
-				await queryClient.invalidateQueries({ queryKey: queryKeys.groups.idpMappings(groupId) });
-				toast.success(m.common_delete_success({ resource: mapping.claimValue }));
+		const resource = `"${mapping.claimValue}"`;
+		openConfirmDialog({
+			title: m.common_remove_title({ resource }),
+			message: m.common_remove_confirm({ resource }),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: async () => {
+					isUpdatingMappings = true;
+					await handleApiResultWithCallbacks({
+						result: await tryCatch(groupService.deleteIdpMapping(mapping.id)),
+						message: m.common_delete_failed({ resource: mapping.claimValue }),
+						setLoadingState: (value) => (isUpdatingMappings = value),
+						onSuccess: async () => {
+							mappings = mappings.filter((item) => item.id !== mapping.id);
+							await queryClient.invalidateQueries({ queryKey: queryKeys.groups.idpMappings(groupId) });
+							toast.success(m.common_delete_success({ resource: mapping.claimValue }));
+						}
+					});
+				}
 			}
 		});
 	}
@@ -116,6 +129,12 @@
 				}))
 		)
 	);
+
+	// Mappings save on their own, so they are not part of the unsaved form state.
+	const formSnapshot = () =>
+		JSON.stringify([name.trim(), description.trim(), [...selectedUserIds].sort(), manualRoleAssignments]);
+	const initialSnapshot = untrack(formSnapshot);
+	const leaveGuard = useUnsavedChangesGuard(() => formSnapshot() !== initialSnapshot);
 
 	const syncedMemberIds = $derived(
 		new Set(members.filter((member) => member.source !== 'manual').map((member) => member.userId))
@@ -151,12 +170,15 @@
 		const trimmedName = name.trim();
 		if (!trimmedName) return;
 		const trimmedDesc = description.trim();
-		await onSubmit({
-			name: trimmedName,
-			description: trimmedDesc ? trimmedDesc : null,
-			memberUserIds: selectedUserIds,
-			roleAssignments: manualRoleAssignments
-		});
+		await onSubmit(
+			{
+				name: trimmedName,
+				description: trimmedDesc ? trimmedDesc : null,
+				memberUserIds: selectedUserIds,
+				roleAssignments: manualRoleAssignments
+			},
+			leaveGuard.allowLeave
+		);
 	}
 </script>
 
