@@ -29,7 +29,7 @@ func LoadPresets(fsys fs.FS, dir string) ([]types.SecretSourcePreset, error) {
 		if parseErr != nil {
 			return nil, fmt.Errorf("invalid secret source preset %s: %w", entry.Name(), parseErr)
 		}
-		presets = append(presets, types.SecretSourcePreset{
+		presets = append(presets, types.SecretSourcePreset{ //exhaustruct:enforce
 			Definition: definition,
 			Source:     string(source),
 		})

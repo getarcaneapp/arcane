@@ -84,7 +84,7 @@ func (e *Engine) Fetch(ctx context.Context, req Request) ([]types.EnvVariable, e
 		if marshalErr != nil {
 			return nil, fmt.Errorf("failed to key login cache: %w", marshalErr)
 		}
-		document, fetchErr := e.fetchHTTP(ctx, httpFetch{
+		document, fetchErr := e.fetchHTTP(ctx, httpFetch{ //exhaustruct:enforce
 			definition:  req.Definition,
 			inputs:      inputs,
 			credentials: credentials,

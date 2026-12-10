@@ -54,12 +54,7 @@ func (h *SecretSourceHandler) ListSecretSources(ctx context.Context, _ *ListSecr
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[[]types.SecretSource]{
-		Body: types.ApiResponse[[]types.SecretSource]{
-			Success: true,
-			Data:    sources,
-		},
-	}, nil
+	return handlerutil.OK(sources), nil
 }
 
 func (h *SecretSourceHandler) GetSecretSource(ctx context.Context, input *SecretSourceIDInput) (*handlerutil.Out[types.SecretSource], error) {
@@ -67,12 +62,7 @@ func (h *SecretSourceHandler) GetSecretSource(ctx context.Context, input *Secret
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.SecretSource]{
-		Body: types.ApiResponse[types.SecretSource]{
-			Success: true,
-			Data:    source,
-		},
-	}, nil
+	return handlerutil.OK(source), nil
 }
 
 func (h *SecretSourceHandler) CreateSecretSource(ctx context.Context, input *CreateSecretSourceInput) (*handlerutil.Out[types.SecretSourceMutationResponse], error) {
@@ -84,15 +74,10 @@ func (h *SecretSourceHandler) CreateSecretSource(ctx context.Context, input *Cre
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.SecretSourceMutationResponse]{
-		Body: types.ApiResponse[types.SecretSourceMutationResponse]{
-			Success: true,
-			Data: types.SecretSourceMutationResponse{
-				Source:      &source,
-				SyncResults: h.sync(ctx),
-			},
-		},
-	}, nil
+	return handlerutil.OK(types.SecretSourceMutationResponse{
+		Source:      &source,
+		SyncResults: h.sync(ctx),
+	}), nil
 }
 
 func (h *SecretSourceHandler) UpdateSecretSource(ctx context.Context, input *UpdateSecretSourceInput) (*handlerutil.Out[types.SecretSourceMutationResponse], error) {
@@ -104,29 +89,19 @@ func (h *SecretSourceHandler) UpdateSecretSource(ctx context.Context, input *Upd
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.SecretSourceMutationResponse]{
-		Body: types.ApiResponse[types.SecretSourceMutationResponse]{
-			Success: true,
-			Data: types.SecretSourceMutationResponse{
-				Source:      &source,
-				SyncResults: h.sync(ctx),
-			},
-		},
-	}, nil
+	return handlerutil.OK(types.SecretSourceMutationResponse{
+		Source:      &source,
+		SyncResults: h.sync(ctx),
+	}), nil
 }
 
 func (h *SecretSourceHandler) DeleteSecretSource(ctx context.Context, input *SecretSourceIDInput) (*handlerutil.Out[types.SecretSourceMutationResponse], error) {
 	if err := h.service.Delete(ctx, input.ID); err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.SecretSourceMutationResponse]{
-		Body: types.ApiResponse[types.SecretSourceMutationResponse]{
-			Success: true,
-			Data: types.SecretSourceMutationResponse{
-				SyncResults: h.sync(ctx),
-			},
-		},
-	}, nil
+	return handlerutil.OK(types.SecretSourceMutationResponse{
+		SyncResults: h.sync(ctx),
+	}), nil
 }
 
 func (h *SecretSourceHandler) RefreshSecretSource(ctx context.Context, input *SecretSourceIDInput) (*handlerutil.Out[types.SecretSourceMutationResponse], error) {
@@ -134,15 +109,10 @@ func (h *SecretSourceHandler) RefreshSecretSource(ctx context.Context, input *Se
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.SecretSourceMutationResponse]{
-		Body: types.ApiResponse[types.SecretSourceMutationResponse]{
-			Success: true,
-			Data: types.SecretSourceMutationResponse{
-				Source:      &source,
-				SyncResults: h.sync(ctx),
-			},
-		},
-	}, nil
+	return handlerutil.OK(types.SecretSourceMutationResponse{
+		Source:      &source,
+		SyncResults: h.sync(ctx),
+	}), nil
 }
 
 func (h *SecretSourceHandler) TestSecretSource(ctx context.Context, input *TestSecretSourceInput) (*handlerutil.Out[types.SecretSourceTestResult], error) {
@@ -159,12 +129,7 @@ func (h *SecretSourceHandler) TestSecretSource(ctx context.Context, input *TestS
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.SecretSourceTestResult]{
-		Body: types.ApiResponse[types.SecretSourceTestResult]{
-			Success: true,
-			Data:    result,
-		},
-	}, nil
+	return handlerutil.OK(result), nil
 }
 
 func (h *SecretSourceHandler) ValidateDefinition(_ context.Context, input *ValidateSecretSourceInput) (*handlerutil.Out[types.SecretSourceDefinition], error) {
@@ -172,12 +137,7 @@ func (h *SecretSourceHandler) ValidateDefinition(_ context.Context, input *Valid
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[types.SecretSourceDefinition]{
-		Body: types.ApiResponse[types.SecretSourceDefinition]{
-			Success: true,
-			Data:    definition,
-		},
-	}, nil
+	return handlerutil.OK(definition), nil
 }
 
 func (h *SecretSourceHandler) ListPresets(_ context.Context, _ *ListSecretSourcePresetsInput) (*handlerutil.Out[[]types.SecretSourcePreset], error) {
@@ -185,10 +145,5 @@ func (h *SecretSourceHandler) ListPresets(_ context.Context, _ *ListSecretSource
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return &handlerutil.Out[[]types.SecretSourcePreset]{
-		Body: types.ApiResponse[[]types.SecretSourcePreset]{
-			Success: true,
-			Data:    presets,
-		},
-	}, nil
+	return handlerutil.OK(presets), nil
 }

@@ -2,6 +2,7 @@ package variable
 
 import (
 	"cmp"
+	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -50,65 +51,35 @@ func (m *Module) RegisterRoutes(api huma.API, cfg *config.Config) {
 func RegisterVariables(api huma.API, variableService *VariableService, proxyRemoteJSON handlerutil.RemoteJSONProxy) {
 	h := &VariableHandler{variableService: variableService, proxyRemoteJSON: proxyRemoteJSON}
 
-	middleware.RegisterWithPermission(api, huma.Operation{
-		OperationID: "listVariables",
-		Method:      "GET",
-		Path:        "/variables",
-		Summary:     "List global variables",
-		Description: "List all global variables with their environment scope (secret values are redacted)",
-		Tags:        []string{"Variables"},
-		Security:    handlerutil.DefaultOperationSecurity(),
-	}, authz.PermVariablesList, h.ListVariables)
+	handlerutil.RegisterSecured(api, handlerutil.Operation(
+		"listVariables", http.MethodGet, "/variables",
+		"List global variables", "List all global variables with their environment scope (secret values are redacted)", "Variables",
+	), authz.PermVariablesList, h.ListVariables)
 
-	middleware.RegisterWithPermission(api, huma.Operation{
-		OperationID: "createVariable",
-		Method:      "POST",
-		Path:        "/variables",
-		Summary:     "Create a global variable",
-		Description: "Create a global variable scoped to all or specific environments",
-		Tags:        []string{"Variables"},
-		Security:    handlerutil.DefaultOperationSecurity(),
-	}, authz.PermVariablesCreate, h.CreateVariable)
+	handlerutil.RegisterSecured(api, handlerutil.Operation(
+		"createVariable", http.MethodPost, "/variables",
+		"Create a global variable", "Create a global variable scoped to all or specific environments", "Variables",
+	), authz.PermVariablesCreate, h.CreateVariable)
 
-	middleware.RegisterWithPermission(api, huma.Operation{
-		OperationID: "updateVariable",
-		Method:      "PATCH",
-		Path:        "/variables/{id}",
-		Summary:     "Update a global variable",
-		Description: "Update a global variable's key, value, secret flag, or environment scope",
-		Tags:        []string{"Variables"},
-		Security:    handlerutil.DefaultOperationSecurity(),
-	}, authz.PermVariablesUpdate, h.UpdateVariable)
+	handlerutil.RegisterSecured(api, handlerutil.Operation(
+		"updateVariable", http.MethodPatch, "/variables/{id}",
+		"Update a global variable", "Update a global variable's key, value, secret flag, or environment scope", "Variables",
+	), authz.PermVariablesUpdate, h.UpdateVariable)
 
-	middleware.RegisterWithPermission(api, huma.Operation{
-		OperationID: "deleteVariable",
-		Method:      "DELETE",
-		Path:        "/variables/{id}",
-		Summary:     "Delete a global variable",
-		Description: "Delete a global variable and re-sync affected environments",
-		Tags:        []string{"Variables"},
-		Security:    handlerutil.DefaultOperationSecurity(),
-	}, authz.PermVariablesDelete, h.DeleteVariable)
+	handlerutil.RegisterSecured(api, handlerutil.Operation(
+		"deleteVariable", http.MethodDelete, "/variables/{id}",
+		"Delete a global variable", "Delete a global variable and re-sync affected environments", "Variables",
+	), authz.PermVariablesDelete, h.DeleteVariable)
 
-	middleware.RegisterWithPermission(api, huma.Operation{
-		OperationID: "syncVariables",
-		Method:      "POST",
-		Path:        "/variables/sync",
-		Summary:     "Sync global variables",
-		Description: "Push the effective global variable set to every environment now",
-		Tags:        []string{"Variables"},
-		Security:    handlerutil.DefaultOperationSecurity(),
-	}, authz.PermVariablesSync, h.SyncVariables)
+	handlerutil.RegisterSecured(api, handlerutil.Operation(
+		"syncVariables", http.MethodPost, "/variables/sync",
+		"Sync global variables", "Push the effective global variable set to every environment now", "Variables",
+	), authz.PermVariablesSync, h.SyncVariables)
 
-	middleware.RegisterWithPermission(api, huma.Operation{
-		OperationID: "getVariableSyncStatus",
-		Method:      "GET",
-		Path:        "/variables/sync",
-		Summary:     "Get variable sync status",
-		Description: "Get the last global-variable sync result per environment",
-		Tags:        []string{"Variables"},
-		Security:    handlerutil.DefaultOperationSecurity(),
-	}, authz.PermVariablesRead, h.GetSyncStatus)
+	handlerutil.RegisterSecured(api, handlerutil.Operation(
+		"getVariableSyncStatus", http.MethodGet, "/variables/sync",
+		"Get variable sync status", "Get the last global-variable sync result per environment", "Variables",
+	), authz.PermVariablesRead, h.GetSyncStatus)
 
 	source.RegisterRoutes(api, source.NewHandler(cmp.Or(variableService, &VariableService{}).sources, variableService.SyncAllBackground))
 }

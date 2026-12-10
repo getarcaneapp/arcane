@@ -66,7 +66,7 @@ var (
 	ErrSecretSourceNameRequired = common.Classify(common.ErrValidation, &types.FieldError{Field: "name", Err: errors.New("name is required")})
 	ErrDefinitionChangeDenied   = common.Classify(common.ErrForbidden, fmt.Errorf("testing a saved secret source with changed settings requires %s", authz.PermVariablesSourcesUpdate))
 	ErrUnsavedTestDenied        = common.Classify(common.ErrForbidden, fmt.Errorf("testing an unsaved secret source requires %s", authz.PermVariablesSourcesCreate))
-	sourceScope                 = environment.ScopeTable{
+	sourceScope                 = environment.ScopeTable[SecretSource]{
 		Table:       "secret_source_environments",
 		OwnerColumn: "secret_source_id",
 	}
@@ -93,15 +93,15 @@ func (s *Service) ValidateDefinition(source string) (types.SecretSourceDefinitio
 }
 
 func (s *Service) List(ctx context.Context) ([]types.SecretSource, error) {
-	var records []SecretSource
-	if err := s.db.WithContext(ctx).Preload("Environments").Order("created_at, id").Find(&records).Error; err != nil {
+	records, err := sourceScope.List(ctx, s.db, "created_at, id")
+	if err != nil {
 		return nil, fmt.Errorf("failed to list secret sources: %w", err)
 	}
 	result := make([]types.SecretSource, 0, len(records))
 	for _, record := range records {
-		dto, err := toDTO(record)
-		if err != nil {
-			return nil, err
+		dto, dtoErr := toDTO(record)
+		if dtoErr != nil {
+			return nil, dtoErr
 		}
 		result = append(result, dto)
 	}
@@ -109,7 +109,7 @@ func (s *Service) List(ctx context.Context) ([]types.SecretSource, error) {
 }
 
 func (s *Service) Get(ctx context.Context, id string) (types.SecretSource, error) {
-	record, err := s.load(ctx, id)
+	record, err := sourceScope.Load(ctx, s.db, id, ErrSecretSourceNotFound)
 	if err != nil {
 		return types.SecretSource{}, err
 	}
@@ -125,7 +125,10 @@ func (s *Service) Create(ctx context.Context, input types.SecretSourceInput, sub
 	if err != nil {
 		return types.SecretSource{}, err
 	}
-	envIDs, err := environment.NormalizeScope(ctx, s.db, input.AllEnvironments, input.EnvironmentIDs)
+	envIDs, err := environment.NormalizeScope(ctx, s.db, environment.Scope{
+		AllEnvironments: input.AllEnvironments,
+		EnvironmentIDs:  input.EnvironmentIDs,
+	})
 	if err != nil {
 		return types.SecretSource{}, err
 	}
@@ -175,7 +178,7 @@ func (s *Service) Update(ctx context.Context, id string, input types.SecretSourc
 	}
 	defer unlock()
 
-	record, err := s.load(ctx, id)
+	record, err := sourceScope.Load(ctx, s.db, id, ErrSecretSourceNotFound)
 	if err != nil {
 		return types.SecretSource{}, err
 	}
@@ -192,11 +195,13 @@ func (s *Service) Update(ctx context.Context, id string, input types.SecretSourc
 		return types.SecretSource{}, ErrSecretSourceNameRequired
 	}
 	envIDs, allEnvironments, err := environment.ResolveScope(ctx, s.db, environment.ScopeChange{
-		Submitted:       submitted,
-		Current:         record.Environments,
-		EnvironmentIDs:  input.EnvironmentIDs,
-		AllEnvironments: input.AllEnvironments,
-		CurrentAll:      record.AllEnvironments,
+		Submitted: submitted,
+		Current:   record.Environments,
+		Desired: environment.Scope{
+			EnvironmentIDs:  input.EnvironmentIDs,
+			AllEnvironments: input.AllEnvironments,
+		},
+		CurrentAll: record.AllEnvironments,
 	})
 	if err != nil {
 		return types.SecretSource{}, err
@@ -206,7 +211,7 @@ func (s *Service) Update(ctx context.Context, id string, input types.SecretSourc
 		return types.SecretSource{}, err
 	}
 
-	updated := SecretSource{
+	updated := SecretSource{ //exhaustruct:enforce
 		BaseModel:            record.BaseModel,
 		LastFetchedAt:        record.LastFetchedAt,
 		Name:                 name,
@@ -218,6 +223,7 @@ func (s *Service) Update(ctx context.Context, id string, input types.SecretSourc
 		Path:                 config.path,
 		KeyPrefix:            config.keyPrefix,
 		LastError:            record.LastError,
+		Environments:         record.Environments,
 		LastKeyCount:         record.LastKeyCount,
 		LastSkippedKeyCount:  record.LastSkippedKeyCount,
 		AllEnvironments:      allEnvironments,
@@ -253,18 +259,8 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	}
 	defer unlock()
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Delete(&SecretSource{}, "id = ?", id)
-		if result.Error != nil {
-			return fmt.Errorf("failed to delete secret source: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return ErrSecretSourceNotFound
-		}
-		return sourceScope.Replace(tx, id, nil)
-	})
-	if err != nil {
-		return err
+	if deleteErr := sourceScope.Delete(ctx, s.db, id, ErrSecretSourceNotFound); deleteErr != nil {
+		return deleteErr
 	}
 	s.engine.ForgetSource(id)
 	s.entries.Delete(id)
@@ -305,7 +301,8 @@ func (s *Service) Test(ctx context.Context, req TestRequest) (types.SecretSource
 	for _, entry := range entries {
 		keys = append(keys, entry.Key)
 	}
-	return types.SecretSourceTestResult{
+	return types.SecretSourceTestResult{ //exhaustruct:enforce
+		Error:           "",
 		Keys:            keys,
 		KeyCount:        len(keys),
 		SkippedKeyCount: skipped,
@@ -317,7 +314,7 @@ func (s *Service) testBase(ctx context.Context, id string) (sourceConfig, error)
 	if id == "" {
 		return sourceConfig{}, nil
 	}
-	record, err := s.load(ctx, id)
+	record, err := sourceScope.Load(ctx, s.db, id, ErrSecretSourceNotFound)
 	if err != nil {
 		return sourceConfig{}, err
 	}
@@ -332,7 +329,7 @@ func (s *Service) EffectiveLayers(ctx context.Context, envID string) ([][]types.
 
 	var global, scoped [][]types.EnvVariable
 	for _, record := range records {
-		if !record.AllEnvironments && !slices.Contains(environment.IDs(record.Environments), envID) {
+		if !record.AllEnvironments && !environment.ContainsID(record.Environments, envID) {
 			continue
 		}
 		entries, allEnvironments, err := s.scopedEntries(ctx, record.ID, envID)
@@ -352,7 +349,7 @@ func (s *Service) EffectiveLayers(ctx context.Context, envID string) ([][]types.
 }
 
 func (s *Service) refetch(ctx context.Context, id string, invalidate bool) (types.SecretSource, error) {
-	record, err := s.load(ctx, id)
+	record, err := sourceScope.Load(ctx, s.db, id, ErrSecretSourceNotFound)
 	if err != nil {
 		return types.SecretSource{}, err
 	}
@@ -383,14 +380,14 @@ func (s *Service) scopedEntries(ctx context.Context, id, envID string) ([]types.
 	}
 	defer unlock()
 
-	current, err := s.load(ctx, id)
+	current, err := sourceScope.Load(ctx, s.db, id, ErrSecretSourceNotFound)
 	if errors.Is(err, ErrSecretSourceNotFound) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	if !current.Enabled || (!current.AllEnvironments && !slices.Contains(environment.IDs(current.Environments), envID)) {
+	if !current.Enabled || (!current.AllEnvironments && !environment.ContainsID(current.Environments, envID)) {
 		return nil, false, nil
 	}
 	entries, ok, _ := s.entries.Get(current.ID)
@@ -454,8 +451,8 @@ func (s *Service) fetchConfig(ctx context.Context, sourceID string, config sourc
 
 	accepted := make([]types.EnvVariable, 0, len(entries))
 	for _, entry := range entries {
-		key := config.keyPrefix + strings.TrimSpace(entry.Key)
-		if projects.EnvKeyPattern.MatchString(key) {
+		key := config.keyPrefix + entry.Key
+		if entry.Key != "" && projects.EnvKeyPattern.MatchString(key) {
 			accepted = append(accepted, types.EnvVariable{
 				Key:   key,
 				Value: entry.Value,
@@ -521,7 +518,7 @@ func (s *Service) mergeConfig(base sourceConfig, input types.SecretSourceInput, 
 		}
 	}
 
-	config := sourceConfig{
+	config := sourceConfig{ //exhaustruct:enforce
 		definition:  definition,
 		inputs:      inputs,
 		credentials: credentials,
@@ -543,18 +540,6 @@ func (s *Service) mergeConfig(base sourceConfig, input types.SecretSourceInput, 
 	return config, nil
 }
 
-func (s *Service) load(ctx context.Context, id string) (SecretSource, error) {
-	var record SecretSource
-	err := s.db.WithContext(ctx).Preload("Environments").First(&record, "id = ?", id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return SecretSource{}, ErrSecretSourceNotFound
-	}
-	if err != nil {
-		return SecretSource{}, fmt.Errorf("failed to load secret source: %w", err)
-	}
-	return record, nil
-}
-
 func configOf(record SecretSource) (sourceConfig, error) {
 	var definition types.SecretSourceDefinition
 	if err := json.Unmarshal([]byte(record.Definition), &definition); err != nil {
@@ -570,7 +555,7 @@ func configOf(record SecretSource) (sourceConfig, error) {
 			return sourceConfig{}, fmt.Errorf("failed to decode secret source credentials: %w", unmarshalErr)
 		}
 	}
-	return sourceConfig{
+	return sourceConfig{ //exhaustruct:enforce
 		definition:  definition,
 		inputs:      record.Inputs,
 		credentials: credentials,
@@ -619,7 +604,7 @@ func toDTO(record SecretSource) (types.SecretSource, error) {
 	if err != nil {
 		return types.SecretSource{}, err
 	}
-	return types.SecretSource{
+	return types.SecretSource{ //exhaustruct:enforce
 		CreatedAt:            record.CreatedAt,
 		UpdatedAt:            record.UpdatedAt,
 		LastFetchedAt:        record.LastFetchedAt,

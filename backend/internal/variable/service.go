@@ -77,10 +77,13 @@ const (
 	variableSyncTimeout             = 15 * time.Second
 )
 
-var variableScope = environment.ScopeTable{
-	Table:       "global_variable_environments",
-	OwnerColumn: "global_variable_id",
-}
+var (
+	errVariableNotFound = common.Classify(common.ErrGlobalVariableNotFound, errors.New("global variable not found"))
+	variableScope       = environment.ScopeTable[GlobalVariable]{
+		Table:       "global_variable_environments",
+		OwnerColumn: "global_variable_id",
+	}
+)
 
 func validateVariableKey(key string) error {
 	if projects.EnvKeyPattern.MatchString(key) {
@@ -124,7 +127,10 @@ func (s *VariableService) CreateVariable(ctx context.Context, req types.GlobalVa
 		return nil, validateKeyErr
 	}
 
-	envIDs, err := environment.NormalizeScope(ctx, s.db, req.AllEnvironments, req.EnvironmentIDs)
+	envIDs, err := environment.NormalizeScope(ctx, s.db, environment.Scope{
+		AllEnvironments: req.AllEnvironments,
+		EnvironmentIDs:  req.EnvironmentIDs,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -164,10 +170,10 @@ func (s *VariableService) CreateVariable(ctx context.Context, req types.GlobalVa
 }
 
 func (s *VariableService) UpdateVariable(ctx context.Context, id string, req types.GlobalVariable, submitted map[string]bool) (*types.GlobalVariable, error) {
-	var variable GlobalVariable
-	if err := s.db.WithContext(ctx).Preload("Environments").First(&variable, "id = ?", id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, common.Classify(common.ErrGlobalVariableNotFound, errors.New("global variable not found"))
+	variable, err := variableScope.Load(ctx, s.db, id, errVariableNotFound)
+	if err != nil {
+		if errors.Is(err, common.ErrGlobalVariableNotFound) {
+			return nil, err
 		}
 		return nil, fmt.Errorf("failed to retrieve global variables: %w", err)
 	}
@@ -185,11 +191,13 @@ func (s *VariableService) UpdateVariable(ctx context.Context, id string, req typ
 	}
 
 	envIDs, allEnvironments, err := environment.ResolveScope(ctx, s.db, environment.ScopeChange{
-		Submitted:       submitted,
-		Current:         variable.Environments,
-		EnvironmentIDs:  req.EnvironmentIDs,
-		AllEnvironments: req.AllEnvironments,
-		CurrentAll:      variable.AllEnvironments,
+		Submitted: submitted,
+		Current:   variable.Environments,
+		Desired: environment.Scope{
+			EnvironmentIDs:  req.EnvironmentIDs,
+			AllEnvironments: req.AllEnvironments,
+		},
+		CurrentAll: variable.AllEnvironments,
 	})
 	if err != nil {
 		return nil, err
@@ -252,17 +260,7 @@ func resolveUpdatedValue(variable *GlobalVariable, reqValue string, valueSubmitt
 }
 
 func (s *VariableService) DeleteVariable(ctx context.Context, id string) error {
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Delete(&GlobalVariable{}, "id = ?", id)
-		if result.Error != nil {
-			return fmt.Errorf("failed to delete global variable: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return common.Classify(common.ErrGlobalVariableNotFound, errors.New("global variable not found"))
-		}
-		return tx.Exec("DELETE FROM global_variable_environments WHERE global_variable_id = ?", id).Error
-	})
-	if err != nil {
+	if err := variableScope.Delete(ctx, s.db, id, errVariableNotFound); err != nil {
 		return wrapVariableMutationError(err)
 	}
 	return nil
@@ -277,19 +275,13 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve secret sources: %w", err)
 	}
-	return mergeVariableLayers(append(layers, explicitVariables(ctx, variables, envID))...), nil
+	global, scoped := explicitVariables(ctx, variables, envID)
+	return mergeVariableLayers(append(layers, global, scoped)...), nil
 }
 
-func explicitVariables(ctx context.Context, variables []GlobalVariable, envID string) []types.EnvVariable {
-	result := make([]types.EnvVariable, 0, len(variables))
-	positions := make(map[string]int, len(variables))
-	scopedKeys := make(map[string]bool)
+func explicitVariables(ctx context.Context, variables []GlobalVariable, envID string) (global, scoped []types.EnvVariable) {
 	for _, variable := range variables {
-		scoped := !variable.AllEnvironments
-		if scoped && !slices.Contains(environment.IDs(variable.Environments), envID) {
-			continue
-		}
-		if !scoped && scopedKeys[variable.Key] {
+		if !variable.AllEnvironments && !environment.ContainsID(variable.Environments, envID) {
 			continue
 		}
 		value := variable.Value
@@ -307,15 +299,13 @@ func explicitVariables(ctx context.Context, variables []GlobalVariable, envID st
 			Value:    value,
 			NoInject: !variable.InjectIntoContainers,
 		}
-		if index, ok := positions[variable.Key]; ok {
-			result[index] = entry
+		if variable.AllEnvironments {
+			global = append(global, entry)
 		} else {
-			positions[variable.Key] = len(result)
-			result = append(result, entry)
+			scoped = append(scoped, entry)
 		}
-		scopedKeys[variable.Key] = scopedKeys[variable.Key] || scoped
 	}
-	return result
+	return global, scoped
 }
 
 func mergeVariableLayers(layers ...[]types.EnvVariable) []types.EnvVariable {
@@ -684,7 +674,7 @@ func (s *VariableService) importVariables(ctx context.Context, vars []types.EnvV
 	covered := make(map[string]bool, len(existing))
 	for _, variable := range existing {
 		if variable.AllEnvironments || scopeEnvID == "" ||
-			slices.Contains(environment.IDs(variable.Environments), scopeEnvID) {
+			environment.ContainsID(variable.Environments, scopeEnvID) {
 			covered[variable.Key] = true
 		}
 	}
@@ -721,8 +711,8 @@ func (s *VariableService) importVariables(ctx context.Context, vars []types.EnvV
 }
 
 func (s *VariableService) loadVariables(ctx context.Context) ([]GlobalVariable, error) {
-	var variables []GlobalVariable
-	if err := s.db.WithContext(ctx).Preload("Environments").Order("created_at, key").Find(&variables).Error; err != nil {
+	variables, err := variableScope.List(ctx, s.db, "created_at, key")
+	if err != nil {
 		return nil, fmt.Errorf("failed to load global variables: %w", err)
 	}
 	return variables, nil
@@ -784,7 +774,7 @@ func environmentsFromIDs(envIDs []string) []environment.Environment {
 
 func globalVariableToDTO(variable GlobalVariable) types.GlobalVariable {
 	value := kit.Ternary(variable.IsSecret, "", variable.Value)
-	return types.GlobalVariable{
+	return types.GlobalVariable{ //exhaustruct:enforce
 		ID:                   variable.ID,
 		Key:                  variable.Key,
 		Value:                value,

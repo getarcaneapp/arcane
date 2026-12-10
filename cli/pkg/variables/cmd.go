@@ -20,9 +20,51 @@ import (
 	"getarcane.dev/types/v3"
 )
 
+type (
+	flagField struct {
+		value any
+		flag  string
+		key   string
+	}
+
+	variableFlags struct {
+		key    string
+		value  string
+		envIDs []string
+		secret bool
+		inject bool
+	}
+)
+
 const (
 	secretMask = "********"
 )
+
+func bindVariableFlags(command *cobra.Command, opts *variableFlags, agentUsage string) {
+	command.Flags().StringVar(&opts.key, "key", "", "Variable key")
+	command.Flags().StringVar(&opts.value, "value", "", "Variable value")
+	command.Flags().BoolVar(&opts.secret, "secret", false, "Store the value as a secret")
+	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the variable into every container's environment (otherwise it is only available for ${VAR} interpolation)")
+	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, agentUsage)
+}
+
+func changedFlagFields(cmd *cobra.Command, fields ...flagField) map[string]any {
+	req := make(map[string]any, len(fields))
+	for _, field := range fields {
+		if cmd.Flags().Changed(field.flag) {
+			req[field.key] = field.value
+		}
+	}
+	return req
+}
+
+func agentScopeFields(envIDs []string) []flagField {
+	all := slices.Equal(envIDs, []string{"all"})
+	return []flagField{
+		{flag: "agent", key: "allEnvironments", value: all},
+		{flag: "agent", key: "environmentIds", value: kit.Ternary(all, nil, envIDs)},
+	}
+}
 
 func Command() *cobra.Command {
 	command := &cobra.Command{
@@ -106,13 +148,7 @@ func newListCmd() *cobra.Command {
 }
 
 func newCreateCmd() *cobra.Command {
-	var opts struct {
-		key    string
-		value  string
-		envIDs []string
-		secret bool
-		inject bool
-	}
+	var opts variableFlags
 	command := &cobra.Command{
 		Use:          "create",
 		Short:        "Create a global variable",
@@ -144,46 +180,26 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.key, "key", "", "Variable key")
-	command.Flags().StringVar(&opts.value, "value", "", "Variable value")
-	command.Flags().BoolVar(&opts.secret, "secret", false, "Store the value as a secret")
-	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the variable into every container's environment (otherwise it is only available for ${VAR} interpolation)")
-	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, "Agent ID to scope the variable to (repeatable; default: all agents)")
+	bindVariableFlags(command, &opts, "Agent ID to scope the variable to (repeatable; default: all agents)")
+	// "key" is registered by bindVariableFlags.
 	_ = command.MarkFlagRequired("key")
 	return command
 }
 
 func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		key    string
-		value  string
-		envIDs []string
-		secret bool
-		inject bool
-	}
+	var opts variableFlags
 	command := &cobra.Command{
 		Use:          "update <id>",
 		Short:        "Update a global variable",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := map[string]any{}
-			for _, field := range []struct {
-				value any
-				flag  string
-				key   string
-			}{
+			req := changedFlagFields(cmd, append([]flagField{
 				{flag: "key", key: "key", value: opts.key},
 				{flag: "value", key: "value", value: opts.value},
 				{flag: "secret", key: "isSecret", value: opts.secret},
 				{flag: "inject", key: "injectIntoContainers", value: opts.inject},
-				{flag: "agent", key: "allEnvironments", value: slices.Equal(opts.envIDs, []string{"all"})},
-				{flag: "agent", key: "environmentIds", value: kit.Ternary(slices.Equal(opts.envIDs, []string{"all"}), nil, opts.envIDs)},
-			} {
-				if cmd.Flags().Changed(field.flag) {
-					req[field.key] = field.value
-				}
-			}
+			}, agentScopeFields(opts.envIDs)...)...)
 			if len(req) == 0 {
 				return errors.New("no updates provided (set at least one flag)")
 			}
@@ -203,11 +219,7 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.key, "key", "", "Variable key")
-	command.Flags().StringVar(&opts.value, "value", "", "Variable value")
-	command.Flags().BoolVar(&opts.secret, "secret", false, "Store the value as a secret")
-	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the variable into every container's environment (otherwise it is only available for ${VAR} interpolation)")
-	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, "Agent ID to scope the variable to (repeatable; pass \"all\" for every agent)")
+	bindVariableFlags(command, &opts, "Agent ID to scope the variable to (repeatable; pass \"all\" for every agent)")
 	return command
 }
 

@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	cerrdefs "github.com/containerd/errdefs"
+	"github.com/containerd/errdefs"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 
@@ -93,7 +93,7 @@ func (e *Engine) fetchContainer(ctx context.Context, definition types.SecretSour
 	defer func() {
 		removeCtx, removeCancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
 		defer removeCancel()
-		if _, removeErr := dockerClient.ContainerRemove(removeCtx, created.ID, volumes.RemoveOptions()); removeErr != nil && !cerrdefs.IsNotFound(removeErr) {
+		if _, removeErr := dockerClient.ContainerRemove(removeCtx, created.ID, volumes.RemoveOptions()); removeErr != nil && !errdefs.IsNotFound(removeErr) {
 			slog.WarnContext(removeCtx, "failed to remove secret source container", "containerId", created.ID, "error", removeErr)
 		}
 	}()

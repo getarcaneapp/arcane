@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"gorm.io/gorm"
 
@@ -16,17 +15,21 @@ import (
 )
 
 type (
-	ScopeTable struct {
+	Scope struct {
+		EnvironmentIDs  []string
+		AllEnvironments bool
+	}
+
+	ScopeTable[T any] struct {
 		Table       string
 		OwnerColumn string
 	}
 
 	ScopeChange struct {
-		Submitted       map[string]bool
-		Current         []Environment
-		EnvironmentIDs  []string
-		AllEnvironments bool
-		CurrentAll      bool
+		Submitted  map[string]bool
+		Current    []Environment
+		Desired    Scope
+		CurrentAll bool
 	}
 )
 
@@ -38,7 +41,33 @@ func IDs(environments []Environment) []string {
 	return ids
 }
 
-func (t ScopeTable) Replace(tx *gorm.DB, ownerID string, envIDs []string) error {
+func ContainsID(environments []Environment, envID string) bool {
+	return slices.ContainsFunc(environments, func(env Environment) bool {
+		return env.ID == envID
+	})
+}
+
+func (t ScopeTable[T]) List(ctx context.Context, db *database.DB, order string) ([]T, error) {
+	var records []T
+	if err := db.WithContext(ctx).Preload("Environments").Order(order).Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("failed to list %s: %w", t.Table, err)
+	}
+	return records, nil
+}
+
+func (t ScopeTable[T]) Load(ctx context.Context, db *database.DB, id string, notFoundErr error) (T, error) {
+	var record T
+	err := db.WithContext(ctx).Preload("Environments").First(&record, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return record, notFoundErr
+	}
+	if err != nil {
+		return record, fmt.Errorf("failed to load %s: %w", t.Table, err)
+	}
+	return record, nil
+}
+
+func (t ScopeTable[T]) Replace(tx *gorm.DB, ownerID string, envIDs []string) error {
 	if err := tx.Table(t.Table).Where(t.OwnerColumn+" = ?", ownerID).Delete(map[string]any{}).Error; err != nil {
 		return fmt.Errorf("failed to clear %s scope: %w", t.Table, err)
 	}
@@ -58,18 +87,25 @@ func (t ScopeTable) Replace(tx *gorm.DB, ownerID string, envIDs []string) error 
 	return nil
 }
 
-func NormalizeScope(ctx context.Context, db *database.DB, allEnvironments bool, envIDs []string) ([]string, error) {
-	if allEnvironments {
+func (t ScopeTable[T]) Delete(ctx context.Context, db *database.DB, id string, notFoundErr error) error {
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Delete(new(T), "id = ?", id)
+		if result.Error != nil {
+			return fmt.Errorf("failed to delete %s: %w", t.Table, result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return notFoundErr
+		}
+		return t.Replace(tx, id, nil)
+	})
+}
+
+func NormalizeScope(ctx context.Context, db *database.DB, scope Scope) ([]string, error) {
+	if scope.AllEnvironments {
 		return nil, nil
 	}
 
-	unique := make([]string, 0, len(envIDs))
-	for _, id := range envIDs {
-		id = strings.TrimSpace(id)
-		if id != "" && !slices.Contains(unique, id) {
-			unique = append(unique, id)
-		}
-	}
+	unique := kit.Unique(kit.TrimNonEmpty(scope.EnvironmentIDs))
 	if len(unique) == 0 {
 		return nil, common.Classify(
 			common.ErrGlobalVariableScopeRequired,
@@ -98,12 +134,10 @@ func ResolveScope(ctx context.Context, db *database.DB, change ScopeChange) ([]s
 		return envIDs, change.CurrentAll, nil
 	}
 
-	normalized, err := NormalizeScope(
-		ctx,
-		db,
-		kit.Ternary(change.Submitted["allEnvironments"], change.AllEnvironments, change.CurrentAll),
-		kit.Ternary(change.Submitted["environmentIds"], change.EnvironmentIDs, envIDs),
-	)
+	normalized, err := NormalizeScope(ctx, db, Scope{
+		AllEnvironments: kit.Ternary(change.Submitted["allEnvironments"], change.Desired.AllEnvironments, change.CurrentAll),
+		EnvironmentIDs:  kit.Ternary(change.Submitted["environmentIds"], change.Desired.EnvironmentIDs, envIDs),
+	})
 	if err != nil {
 		return nil, false, err
 	}

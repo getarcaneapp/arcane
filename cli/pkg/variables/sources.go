@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -89,12 +88,7 @@ func sourceRequest(cmd *cobra.Command, opts sourceFlags) (map[string]any, error)
 	}
 	maps.Copy(credentials, opts.credentials)
 
-	req := map[string]any{}
-	for _, field := range []struct {
-		value any
-		flag  string
-		key   string
-	}{
+	req := changedFlagFields(cmd, append([]flagField{
 		{flag: "name", key: "name", value: opts.name},
 		{flag: "preset", key: "presetId", value: opts.preset},
 		{flag: "input", key: "inputs", value: opts.inputs},
@@ -102,15 +96,9 @@ func sourceRequest(cmd *cobra.Command, opts sourceFlags) (map[string]any, error)
 		{flag: "credentials-file", key: "credentials", value: credentials},
 		{flag: "path", key: "path", value: opts.path},
 		{flag: "key-prefix", key: "keyPrefix", value: opts.keyPrefix},
-		{flag: "agent", key: "allEnvironments", value: slices.Equal(opts.envIDs, []string{"all"})},
-		{flag: "agent", key: "environmentIds", value: kit.Ternary(slices.Equal(opts.envIDs, []string{"all"}), nil, opts.envIDs)},
 		{flag: "inject", key: "injectIntoContainers", value: opts.inject},
 		{flag: "disabled", key: "enabled", value: !opts.disabled},
-	} {
-		if cmd.Flags().Changed(field.flag) {
-			req[field.key] = field.value
-		}
-	}
+	}, agentScopeFields(opts.envIDs)...)...)
 	if opts.definitionFile != "" {
 		content, err := os.ReadFile(opts.definitionFile)
 		if err != nil {
@@ -265,6 +253,7 @@ func newSourcesCreateCmd() *cobra.Command {
 		},
 	}
 	bindSourceFlags(command, &opts)
+	// "name" is registered by bindSourceFlags.
 	_ = command.MarkFlagRequired("name")
 	return command
 }

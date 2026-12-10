@@ -16,6 +16,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
 
@@ -28,7 +29,7 @@ func serveSecrets(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if _, err := w.Write([]byte(`{"DB_PASSWORD": "pw", "bad-key": "x"}`)); err != nil {
+	if _, err := w.Write([]byte(`{"DB_PASSWORD": "pw", " DB_PASSWORD ": "dup", "bad-key": "x"}`)); err != nil {
 		panic(err)
 	}
 }
@@ -77,7 +78,18 @@ func TestSecretSource_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"token"}, created.CredentialKeys)
 	require.Equal(t, 1, created.LastKeyCount)
-	require.Equal(t, 1, created.LastSkippedKeyCount)
+	require.Equal(t, 2, created.LastSkippedKeyCount)
+
+	perms := authz.NewPermissionSet()
+	perms.AddGlobal(authz.PermVariablesSourcesRefresh)
+	preview, err := service.Test(ctx, TestRequest{
+		Permissions: perms,
+		Input:       types.SecretSourceTestInput{ID: created.ID},
+	})
+	require.NoError(t, err)
+	require.True(t, preview.Success)
+	require.Equal(t, []string{"APP_DB_PASSWORD"}, preview.Keys)
+	require.Equal(t, 2, preview.SkippedKeyCount)
 
 	var stored SecretSource
 	require.NoError(t, db.First(&stored, "id = ?", created.ID).Error)

@@ -171,8 +171,7 @@ func (e *Engine) send(ctx context.Context, base *url.URL, name string, step type
 
 	resp, err := e.httpClient.Do(req)
 	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			err = urlErr.Err
 		}
 		return httpResponse{}, fmt.Errorf("%s request to %s failed: %w", name, base.Host, err)
