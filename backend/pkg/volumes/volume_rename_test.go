@@ -75,5 +75,7 @@ func TestPlanRenamePreservesStandaloneVolumeConfiguration(t *testing.T) {
 	require.Equal(t, "renamed-data", entry.CreateOptions.Name)
 	require.Equal(t, "local", entry.CreateOptions.Driver)
 	require.Equal(t, map[string]string{"type": "none", "device": "/srv/data"}, entry.CreateOptions.DriverOpts)
-	require.Equal(t, map[string]string{"owner": "arcane"}, entry.CreateOptions.Labels)
+	require.Equal(t, "arcane", entry.CreateOptions.Labels["owner"])
+	require.NotEmpty(t, entry.Owner)
+	require.Equal(t, entry.Owner, entry.CreateOptions.Labels[projectVolumeRenameOwnerLabel])
 }

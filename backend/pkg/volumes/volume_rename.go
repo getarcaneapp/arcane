@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"uuid"
 
 	cerrdefs "github.com/containerd/errdefs"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -20,6 +21,7 @@ import (
 	"kit.getarcane.app/docker"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -58,7 +60,8 @@ type (
 )
 
 const (
-	projectVolumeCopyMountPath = "/volume"
+	projectVolumeCopyMountPath    = "/volume"
+	projectVolumeRenameOwnerLabel = "com.getarcaneapp.arcane.rename-owner"
 )
 
 var errProjectRenameRollbackSourceMissing = errors.New("source volume is missing and target volume may contain the only remaining data copy")
@@ -67,10 +70,31 @@ func NewMigration(cfg MigrationConfig) types.VolumeMigration {
 	if len(cfg.Entries) == 0 {
 		return nil
 	}
+	owner := uuid.New().String()
+	entries := make([]types.VolumeRenameEntry, 0, len(cfg.Entries))
+	for _, entry := range cfg.Entries {
+		labels := make(map[string]string, len(entry.CreateOptions.Labels)+1)
+		maps.Copy(labels, entry.CreateOptions.Labels)
+		labels[projectVolumeRenameOwnerLabel] = owner
+		entries = append(entries, types.VolumeRenameEntry{ //exhaustruct:enforce
+			OldVolume: entry.OldVolume,
+			CreateOptions: mobyClient.VolumeCreateOptions{
+				Name:              entry.CreateOptions.Name,
+				Driver:            entry.CreateOptions.Driver,
+				DriverOpts:        cloneStringMap(entry.CreateOptions.DriverOpts),
+				Labels:            labels,
+				ClusterVolumeSpec: entry.CreateOptions.ClusterVolumeSpec,
+			},
+			Key:     entry.Key,
+			OldName: entry.OldName,
+			NewName: entry.NewName,
+			Owner:   owner,
+		})
+	}
 	return &dockerProjectVolumeRenameMigration{
 		dockerClient:   cfg.DockerClient,
 		usageCache:     cfg.UsageCache,
-		entries:        cfg.Entries,
+		entries:        entries,
 		oldComposeName: cfg.OldProject,
 		newComposeName: cfg.NewProject,
 		toolsImage:     cfg.ToolsImage,
@@ -130,7 +154,8 @@ func (m *dockerProjectVolumeRenameMigration) Apply(ctx context.Context) error {
 		return err
 	}
 
-	rollbackCtx := context.WithoutCancel(ctx)
+	rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+	defer cancelRollback()
 	for _, entry := range m.entries {
 		if _, volumeCreateErr := dockerClient.VolumeCreate(ctx, entry.CreateOptions); volumeCreateErr != nil {
 			return errors.Join(
@@ -194,6 +219,7 @@ func (m *dockerProjectVolumeRenameMigration) JournalVolumes() []types.VolumeJour
 			Driver:  entry.OldVolume.Driver,
 			Options: cloneStringMap(entry.OldVolume.Options),
 			Labels:  cloneStringMap(entry.OldVolume.Labels),
+			Owner:   entry.Owner,
 		})
 	}
 	return volumes
@@ -450,11 +476,11 @@ func EnsureTargetsReadyForCleanup(ctx context.Context, dockerClient *mobyClient.
 	var missingWithSource *types.TargetMissingWithSourceError
 	var externallyRemoved []types.VolumeJournalVolume
 	for _, vol := range volumes {
-		targetExists, err := VolumeExists(ctx, dockerClient, vol.NewName)
-		if err != nil {
-			return err
+		target, err := dockerClient.VolumeInspect(ctx, vol.NewName, mobyClient.VolumeInspectOptions{})
+		if err != nil && !cerrdefs.IsNotFound(err) {
+			return fmt.Errorf("inspect target volume %s: %w", vol.NewName, err)
 		}
-		if targetExists {
+		if err == nil && (vol.Owner == "" || target.Volume.Labels[projectVolumeRenameOwnerLabel] == vol.Owner) {
 			continue
 		}
 
@@ -525,9 +551,14 @@ func reconcileRollbackTargetVolume(ctx context.Context, dockerClient *mobyClient
 	if err != nil {
 		return wrapInspectErr("source", vol.OldName, err)
 	}
-	newExists, err := VolumeExists(ctx, dockerClient, vol.NewName)
-	if err != nil {
+	target, err := dockerClient.VolumeInspect(ctx, vol.NewName, mobyClient.VolumeInspectOptions{})
+	if err != nil && !cerrdefs.IsNotFound(err) {
 		return wrapInspectErr("target", vol.NewName, err)
+	}
+	newExists := err == nil
+	if newExists && vol.Owner != "" && target.Volume.Labels[projectVolumeRenameOwnerLabel] != vol.Owner {
+		slog.WarnContext(ctx, "preserving project rename target volume owned by another operation", "sourceVolume", vol.OldName, "targetVolume", vol.NewName)
+		return nil
 	}
 
 	switch {

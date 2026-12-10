@@ -80,6 +80,7 @@
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
+		composeMayRenameManagedVolumes,
 		composeTreeSplitProps,
 		extractComposeYamlName,
 		projectEditorLayoutPreference,
@@ -311,16 +312,9 @@
 	// effective name without writing to form state reactively.
 	const effectiveName = $derived(composeYamlName ?? inputs.name.value);
 	const nameHasChanges = $derived(!composeYamlName && inputs.name.value !== serverName);
-	const projectHasManagedVolumes = $derived.by(() => {
-		const volumes = project?.volumes;
-		if (!volumes) return false;
-		const composeName = project?.composeName;
-		return Object.entries(volumes).some(([key, volume]) => {
-			if (!volume || volume.external) return false;
-			if (!volume.name || !composeName) return true;
-			return volume.name === `${composeName}_${key}`;
-		});
-	});
+	const projectHasManagedVolumes = $derived(
+		composeMayRenameManagedVolumes(inputs.composeContent.value) || composeMayRenameManagedVolumes(inputs.overrideContent.value)
+	);
 
 	const gitOwnsFiles = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode !== 'bidirectional');
 	const gitSyncsBothWays = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode === 'bidirectional');

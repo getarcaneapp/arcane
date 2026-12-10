@@ -133,12 +133,6 @@ export interface ProjectUrl {
 	label?: string;
 }
 
-export interface ProjectComposeVolume {
-	name?: string;
-	driver?: string;
-	external?: boolean | { name?: string };
-}
-
 export interface Project {
 	id: string;
 	name: string;
@@ -173,7 +167,6 @@ export interface Project {
 	services?: ProjectService[];
 	runtimeServices?: ProjectRuntimeService[];
 	jobs?: ProjectJob[];
-	volumes?: Record<string, ProjectComposeVolume>;
 	composeContent?: string;
 	composeFileName?: string;
 	composeFiles?: string[];

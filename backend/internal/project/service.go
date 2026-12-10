@@ -3890,7 +3890,9 @@ func (s *ProjectService) applyProjectUpdate(
 	volumeMigrationApplied := false
 	defer func() {
 		if err != nil && volumeMigrationApplied {
-			if rollbackErr := volumeMigration.Rollback(context.WithoutCancel(ctx)); rollbackErr != nil {
+			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+			defer cancelRollback()
+			if rollbackErr := volumeMigration.Rollback(rollbackCtx); rollbackErr != nil {
 				err = errors.Join(err, fmt.Errorf("failed to rollback project volume rename: %w", rollbackErr))
 			}
 		}

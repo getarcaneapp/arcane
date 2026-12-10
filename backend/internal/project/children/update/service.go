@@ -35,6 +35,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -291,7 +292,8 @@ func (s *Service) RollbackFailedUpdate(
 	journalActive bool,
 	err error,
 ) error {
-	rollbackCtx := context.WithoutCancel(ctx)
+	rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+	defer cancelRollback()
 	renameErr := func() error {
 		switch {
 		case currentPath == originalPath:

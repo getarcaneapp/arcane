@@ -29,6 +29,7 @@ import (
 	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -426,7 +427,8 @@ func FinalizeRenameAfterCommit(ctx context.Context,
 	renameJournal *types.ProjectRenameJournal,
 	journalActive *bool,
 ) {
-	finalizeCtx := context.WithoutCancel(ctx)
+	finalizeCtx, cancelFinalize := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+	defer cancelFinalize()
 	if renameJournal != nil {
 		if err := operations.WriteJournal(finalizeCtx, renameJournal, types.ProjectRenameJournalPhaseProjectStateCommitted); err != nil {
 			slog.WarnContext(finalizeCtx, "failed to mark project rename journal committed", "projectId", projectID, "error", err)
