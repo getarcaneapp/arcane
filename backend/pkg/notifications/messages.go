@@ -437,6 +437,24 @@ func BuildMetricsAlertNotificationMessage(format MessageFormat, environmentName 
 	return message.String()
 }
 
+func BuildContainerEventNotificationMessage(format MessageFormat, environmentName, containerName, title, status string) string {
+	var message strings.Builder
+
+	if format == MessageFormatNtfyMarkdown {
+		fmt.Fprintf(&message, "🖥️ %s\n\n", environmentName)
+		fmt.Fprintf(&message, "🐳 **%s**\n", containerName)
+		fmt.Fprintf(&message, "⚠️ %s\n", status)
+
+		return message.String()
+	}
+
+	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, title))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), containerName)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), status)
+	return message.String()
+}
+
 func UpdateVersions(update *types.ImageUpdateResponse) (string, string) {
 	info := kit.FromPtr(update)
 	if (info.UpdateType == "tag" && (info.LatestVersion != "" || info.CurrentVersion != "")) || (info.LatestVersion != "" && info.LatestVersion != info.CurrentVersion) {

@@ -35,6 +35,9 @@ export interface BaseProviderFormValues {
 	eventPruneReport: boolean;
 	eventAutoHeal: boolean;
 	eventMetricsAlert: boolean;
+	eventContainerOom: boolean;
+	eventContainerDied: boolean;
+	eventContainerUnhealthy: boolean;
 }
 
 export interface DiscordFormValues extends BaseProviderFormValues {
@@ -166,7 +169,18 @@ export type ProviderFormValuesMap = {
 
 type ProviderConfig = Record<string, unknown>;
 type ProviderEvents = Partial<
-	Record<'image_update' | 'container_update' | 'vulnerability_found' | 'prune_report' | 'auto_heal' | 'metrics_alert', boolean>
+	Record<
+		| 'image_update'
+		| 'container_update'
+		| 'vulnerability_found'
+		| 'prune_report'
+		| 'auto_heal'
+		| 'metrics_alert'
+		| 'container_oom'
+		| 'container_died'
+		| 'container_unhealthy',
+		boolean
+	>
 >;
 
 function getConfig(settings?: NotificationSettings): ProviderConfig {
@@ -215,6 +229,9 @@ function eventFlagsToFormValues(
 	| 'eventPruneReport'
 	| 'eventAutoHeal'
 	| 'eventMetricsAlert'
+	| 'eventContainerOom'
+	| 'eventContainerDied'
+	| 'eventContainerUnhealthy'
 > {
 	return {
 		eventImageUpdate: events['image_update'] ?? true,
@@ -222,7 +239,10 @@ function eventFlagsToFormValues(
 		eventVulnerabilityFound: events['vulnerability_found'] ?? true,
 		eventPruneReport: events['prune_report'] ?? true,
 		eventAutoHeal: events['auto_heal'] ?? true,
-		eventMetricsAlert: events['metrics_alert'] ?? true
+		eventMetricsAlert: events['metrics_alert'] ?? true,
+		eventContainerOom: events['container_oom'] ?? true,
+		eventContainerDied: events['container_died'] ?? true,
+		eventContainerUnhealthy: events['container_unhealthy'] ?? true
 	};
 }
 
@@ -233,7 +253,10 @@ function formValuesToEventFlags(values: BaseProviderFormValues): ProviderEvents 
 		vulnerability_found: values.eventVulnerabilityFound,
 		prune_report: values.eventPruneReport,
 		auto_heal: values.eventAutoHeal,
-		metrics_alert: values.eventMetricsAlert
+		metrics_alert: values.eventMetricsAlert,
+		container_oom: values.eventContainerOom,
+		container_died: values.eventContainerDied,
+		container_unhealthy: values.eventContainerUnhealthy
 	};
 }
 
