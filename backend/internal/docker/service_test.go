@@ -20,6 +20,7 @@ import (
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/concurrency"
@@ -498,6 +499,78 @@ func TestDockerClientService_ListContainersCachedUntilInvalidated(t *testing.T) 
 	_, err = svc.ListContainers(t.Context(), false)
 	require.NoError(t, err)
 	assert.Equal(t, int32(4), listCalls.Load(), "an Arcane write drops the cached list before its event arrives")
+}
+
+func TestDockerClientService_GetDiskUsageSharesOneFetchAcrossQueuedInventoryChanges(t *testing.T) {
+	var usageCalls atomic.Int32
+	daemonEvents := make(chan mobyEvents.Message)
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch path.Base(r.URL.Path) {
+		case "_ping":
+			w.Header().Set("Api-Version", "1.41")
+			w.WriteHeader(http.StatusOK)
+		case "events":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			assert.NoError(t, http.NewResponseController(w).Flush())
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case message := <-daemonEvents:
+					assert.NoError(t, json.MarshalWrite(w, message))
+					assert.NoError(t, http.NewResponseController(w).Flush())
+				}
+			}
+		case "df":
+			usageCalls.Add(1)
+			// Slow enough that every queued request has arrived before the rest after this fetch ends.
+			time.Sleep(200 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		case "json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	svc := newDockerClientServiceForTest(t, server.URL)
+	t.Cleanup(svc.Close)
+	stop := concurrency.Supervise(t.Context(), concurrency.SuperviseConfig{
+		Run: func(ctx context.Context) error {
+			svc.WatchEvents(ctx)
+			return nil
+		},
+		Name: "Docker event watcher",
+	}).Stop
+	t.Cleanup(func() { _ = stop(context.WithoutCancel(t.Context())) })
+	require.Eventually(t, func() bool { return svc.inventory.Load() != nil }, time.Second, time.Millisecond)
+
+	var requests errgroup.Group
+	request := func() {
+		requests.Go(func() error {
+			_, err := svc.GetDiskUsage(t.Context())
+			return err
+		})
+	}
+	request()
+	require.Eventually(t, func() bool { return usageCalls.Load() == 1 }, time.Second, time.Millisecond)
+	// Each event replaces the inventory, as on a busy host, while a fetch is still running.
+	changeInventory := func(timeNano int64) {
+		previous := svc.inventory.Load()
+		daemonEvents <- mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: mobyEvents.ActionDie, TimeNano: timeNano}
+		require.Eventually(t, func() bool { return svc.inventory.Load() != previous }, time.Second, time.Millisecond)
+	}
+	for i := range 3 {
+		changeInventory(int64(i + 1))
+		request()
+	}
+	require.Eventually(t, func() bool { return usageCalls.Load() == 2 }, 2*time.Second, time.Millisecond)
+	changeInventory(4)
+
+	require.NoError(t, requests.Wait())
+	assert.Equal(t, int32(2), usageCalls.Load(), "requests queued behind a fetch share the next one")
 }
 
 func TestFetchDiskUsage_RetriesWithoutDeadStatusForPodman(t *testing.T) {
