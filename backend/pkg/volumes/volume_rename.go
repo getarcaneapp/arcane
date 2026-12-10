@@ -130,14 +130,21 @@ func (m *dockerProjectVolumeRenameMigration) Apply(ctx context.Context) error {
 		return err
 	}
 
+	rollbackCtx := context.WithoutCancel(ctx)
 	for _, entry := range m.entries {
 		if _, volumeCreateErr := dockerClient.VolumeCreate(ctx, entry.CreateOptions); volumeCreateErr != nil {
-			return errors.Join(fmt.Errorf("create target volume %s: %w", entry.NewName, volumeCreateErr), m.rollbackCreatedTargetsPreserving(ctx, dockerClient, nil))
+			return errors.Join(
+				fmt.Errorf("create target volume %s: %w", entry.NewName, volumeCreateErr),
+				m.rollbackCreatedTargetsPreserving(rollbackCtx, dockerClient, nil),
+			)
 		}
 		m.createdNew = append(m.createdNew, entry)
 
 		if copyProjectVolumeDataErr := copyProjectVolumeData(ctx, dockerClient, copyRuntime, entry.OldName, entry.NewName); copyProjectVolumeDataErr != nil {
-			return errors.Join(fmt.Errorf("copy volume data from %s to %s: %w", entry.OldName, entry.NewName, copyProjectVolumeDataErr), m.rollbackCreatedTargetsPreserving(ctx, dockerClient, nil))
+			return errors.Join(
+				fmt.Errorf("copy volume data from %s to %s: %w", entry.OldName, entry.NewName, copyProjectVolumeDataErr),
+				m.rollbackCreatedTargetsPreserving(rollbackCtx, dockerClient, nil),
+			)
 		}
 	}
 

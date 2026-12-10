@@ -408,11 +408,15 @@ func ApplyRenameVolumeMigration(ctx context.Context,
 	if volumeMigration == nil {
 		return nil
 	}
+	// Mark target volumes active before copying so crash recovery cleans up partial copies.
+	if err := operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseTargetsCopied); err != nil {
+		return err
+	}
 	if err := volumeMigration.Apply(ctx); err != nil {
 		return fmt.Errorf("failed to rename project volumes: %w", err)
 	}
 	*applied = true
-	return operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseTargetsCopied)
+	return nil
 }
 
 func FinalizeRenameAfterCommit(ctx context.Context,
@@ -422,27 +426,28 @@ func FinalizeRenameAfterCommit(ctx context.Context,
 	renameJournal *types.ProjectRenameJournal,
 	journalActive *bool,
 ) {
+	finalizeCtx := context.WithoutCancel(ctx)
 	if renameJournal != nil {
-		if err := operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseProjectStateCommitted); err != nil {
-			slog.WarnContext(ctx, "failed to mark project rename journal committed", "projectId", projectID, "error", err)
+		if err := operations.WriteJournal(finalizeCtx, renameJournal, types.ProjectRenameJournalPhaseProjectStateCommitted); err != nil {
+			slog.WarnContext(finalizeCtx, "failed to mark project rename journal committed", "projectId", projectID, "error", err)
 		}
 	}
 
 	if committer, ok := volumeMigration.(types.VolumeRenameCommitter); ok {
-		if err := committer.Commit(ctx); err != nil {
-			slog.WarnContext(ctx, "failed to clean up project source volumes after committed rename", "projectId", projectID, "error", err)
+		if err := committer.Commit(finalizeCtx); err != nil {
+			slog.WarnContext(finalizeCtx, "failed to clean up project source volumes after committed rename", "projectId", projectID, "error", err)
 			if _, localOk := errors.AsType[*types.SourceCleanupError](err); localOk {
-				if writeErr := operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseSourceCleanupPending); writeErr != nil {
-					slog.WarnContext(ctx, "failed to mark project rename source cleanup pending", "projectId", projectID, "error", writeErr)
+				if writeErr := operations.WriteJournal(finalizeCtx, renameJournal, types.ProjectRenameJournalPhaseSourceCleanupPending); writeErr != nil {
+					slog.WarnContext(finalizeCtx, "failed to mark project rename source cleanup pending", "projectId", projectID, "error", writeErr)
 				}
 			}
 			return
-		} else if writeJournalErr := operations.WriteJournal(ctx, renameJournal, types.ProjectRenameJournalPhaseOldVolumesRemoved); writeJournalErr != nil {
-			slog.WarnContext(ctx, "failed to mark old project rename volumes removed", "projectId", projectID, "error", writeJournalErr)
+		} else if writeJournalErr := operations.WriteJournal(finalizeCtx, renameJournal, types.ProjectRenameJournalPhaseOldVolumesRemoved); writeJournalErr != nil {
+			slog.WarnContext(finalizeCtx, "failed to mark old project rename volumes removed", "projectId", projectID, "error", writeJournalErr)
 		}
 	}
 
-	completeRenameJournal(ctx, operations, renameJournal, projectID, journalActive)
+	completeRenameJournal(finalizeCtx, operations, renameJournal, projectID, journalActive)
 }
 
 func completeRenameJournal(ctx context.Context, operations types.ProjectRenameRecoveryOperations, renameJournal *types.ProjectRenameJournal, projectID string, journalActive *bool) {

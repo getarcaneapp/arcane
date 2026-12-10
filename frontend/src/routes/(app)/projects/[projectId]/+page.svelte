@@ -311,6 +311,16 @@
 	// effective name without writing to form state reactively.
 	const effectiveName = $derived(composeYamlName ?? inputs.name.value);
 	const nameHasChanges = $derived(!composeYamlName && inputs.name.value !== serverName);
+	const projectHasManagedVolumes = $derived.by(() => {
+		const volumes = project?.volumes;
+		if (!volumes) return false;
+		const composeName = project?.composeName;
+		return Object.entries(volumes).some(([key, volume]) => {
+			if (!volume || volume.external) return false;
+			if (!volume.name || !composeName) return true;
+			return volume.name === `${composeName}_${key}`;
+		});
+	});
 
 	const gitOwnsFiles = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode !== 'bidirectional');
 	const gitSyncsBothWays = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode === 'bidirectional');
@@ -827,6 +837,21 @@
 
 	afterNavigate(initializeProjectPreferences);
 
+	function confirmProjectVolumeRename(oldName: string, newName: string): Promise<boolean> {
+		return new Promise((resolve) => {
+			openConfirmDialog({
+				title: m.rename_project(),
+				message: m.rename_project_volumes_warning({ oldName, newName }),
+				confirm: {
+					label: m.rename(),
+					button: 'edit',
+					action: () => resolve(true)
+				},
+				onCancel: () => resolve(false)
+			});
+		});
+	}
+
 	async function saveProjectConfiguration(projectUpdate: Partial<Pick<ProjectUpdate, ProjectWritable>>) {
 		const updatedProject = await projectService.updateProject(projectId, projectUpdate, envId);
 		rebaseEditorDraft(updatedProject, {
@@ -873,6 +898,15 @@
 			},
 			editedFields
 		);
+		if (projectUpdate.name !== undefined && projectHasManagedVolumes) {
+			const confirmed = await confirmProjectVolumeRename(serverName, projectUpdate.name);
+			if (!confirmed) {
+				if (!composeYamlName && inputs.name.value !== serverName) {
+					inputs.name.value = serverName;
+				}
+				return false;
+			}
+		}
 		const workspaceUpdate = buildWorkspaceMultipartUpdate(
 			projectWorkspaceChanges,
 			{ ...projectWorkspaceContents, ...includeFilesState },

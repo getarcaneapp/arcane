@@ -3,7 +3,7 @@ import type { ConfirmDialogOptions, ConfirmDialogState } from '#lib/types/ui/con
 
 export const confirmDialogState = $state<ConfirmDialogState>({ current: null });
 
-export function openConfirmDialog({ title, message, confirm, checkboxes }: ConfirmDialogOptions) {
+export function openConfirmDialog({ title, message, confirm, onCancel, checkboxes }: ConfirmDialogOptions) {
 	confirmDialogState.current = {
 		open: true,
 		checkboxStates: Object.fromEntries((checkboxes ?? []).map((checkbox) => [checkbox.id, Boolean(checkbox.initialState)])),
@@ -15,6 +15,7 @@ export function openConfirmDialog({ title, message, confirm, checkboxes }: Confi
 			button: confirm.button,
 			action: confirm.action
 		},
+		onCancel,
 		checkboxes
 	};
 }
