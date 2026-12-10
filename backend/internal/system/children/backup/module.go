@@ -8,6 +8,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/internal/system/children/backup/children/stats"
 	"getarcane.dev/arcane/v3/internal/system/children/backup/children/volumes"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -133,6 +134,20 @@ func RegisterRoutes(api huma.API, h *Handler) {
 	)
 	middleware.RegisterWithPermission(
 		api,
+		middleware.RequireGlobalAdmin(api, huma.Operation{
+			OperationID: "verify-system-backup-recovery-key",
+			Method:      http.MethodPost,
+			Path:        "/backups/recovery/key/verify",
+			Summary:     "Verify a recovery key opens the Arcane backup repositories",
+			Tags: []string{
+				"System Backups",
+			},
+		}),
+		authz.PermSystemBackupsRecoveryKey,
+		h.VerifyRecoveryKey,
+	)
+	middleware.RegisterWithPermission(
+		api,
 		huma.Operation{
 			OperationID:   "create-system-backup",
 			DefaultStatus: http.StatusAccepted,
@@ -222,5 +237,6 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		h.Delete,
 	)
 
+	stats.RegisterRoutes(api, stats.NewHandler(kit.FromPtr(h.service).stats))
 	volumes.RegisterRoutes(api, volumes.NewHandler(kit.FromPtr(h.service).volumes, h.appCtx))
 }

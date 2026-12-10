@@ -15,6 +15,7 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { AlertIcon, CodeIcon, ContainersIcon, FileTextIcon, InfoIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
@@ -67,7 +68,9 @@
 	const canViewLogs = $derived(hasPermission('containers:logs', envId));
 
 	let content = $derived(data.file.content);
+	let savedContent = $derived(data.file.content);
 	let workspace = $state.raw(createQuadletWorkspace());
+	const leaveGuard = useUnsavedChangesGuard(() => content !== savedContent || workspace.files.length > 0);
 	let saving = $state(false);
 	let pendingAction = $state<PodmanQuadletAction | null>(null);
 	let selectedContainerId = $state('');
@@ -84,16 +87,34 @@
 		defaultTab: () => 'overview'
 	});
 
+	// Once opened, logs stay mounted (hidden by Tabs.Content) so the search term and buffer survive tab switches.
+	const quadletName = $derived(quadlet.name);
+	let logsOpened = $derived.by(() => {
+		void [envId, quadletName];
+		return false;
+	});
+
+	function onTabChange(value: string) {
+		// Leaving also counts, which covers direct links and the container row's Logs button.
+		if (value === 'logs' || urlTab.value === 'logs') logsOpened = true;
+		urlTab.select(value);
+	}
+
 	async function refresh() {
 		await queryClient.invalidateQueries({ queryKey: queryKeys.podman.quadlet(envId, quadlet.name) });
 	}
 
 	async function handleSave() {
 		const extraFiles = quadletWorkspaceFiles(workspace);
+		const submitted = content;
 		saving = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(
-				podmanService.updateQuadlet(quadlet.name, { content, extraFiles: extraFiles.length > 0 ? extraFiles : undefined }, envId)
+				podmanService.updateQuadlet(
+					quadlet.name,
+					{ content: submitted, extraFiles: extraFiles.length > 0 ? extraFiles : undefined },
+					envId
+				)
 			),
 			message: m.common_update_failed({ resource: quadlet.name }),
 			setLoadingState: (value) => (saving = value),
@@ -106,6 +127,7 @@
 					return;
 				}
 				toast.success(m.common_update_success({ resource: quadlet.name }));
+				savedContent = submitted;
 				workspace = createQuadletWorkspace();
 				await refresh();
 			}
@@ -142,7 +164,10 @@
 				destructive: true,
 				placement: 'menu',
 				label: m.common_remove(),
-				onclick: () => confirmRemoveQuadlet(quadlet.name, envId, () => goto(resolve('/(app)/podman/quadlets')))
+				onclick: () =>
+					confirmRemoveQuadlet(quadlet.name, envId, async () => {
+						if (leaveGuard.allowLeave()) await goto(resolve('/(app)/podman/quadlets'));
+					})
 			});
 		}
 		return buttons;
@@ -173,7 +198,7 @@
 	backLabel={m.common_back()}
 	tabItems={urlTab.items}
 	selectedTab={urlTab.value}
-	onTabChange={urlTab.select}
+	{onTabChange}
 >
 	{#snippet headerInfo()}
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -327,7 +352,7 @@
 							</Select.Content>
 						</Select.Root>
 					{/if}
-					{#if activeTab === 'logs'}
+					{#if activeTab === 'logs' || logsOpened}
 						{#key `${envId}:${selectedContainer.id}`}
 							<ContainerLogsPanel
 								containerId={selectedContainer.id}

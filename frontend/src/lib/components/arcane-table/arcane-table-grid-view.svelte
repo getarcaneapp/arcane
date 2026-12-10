@@ -265,7 +265,7 @@
 		{#if IconComponent}
 			<IconComponent class="size-4 text-muted-foreground" />
 		{/if}
-		<span>{group.groupName}</span>
+		<span>{group.label ?? group.groupName}</span>
 		<span class="text-xs font-normal text-muted-foreground">{m.table_group_items({ count: group.items.length })}</span>
 	</div>
 {/snippet}

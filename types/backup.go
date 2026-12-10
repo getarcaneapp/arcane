@@ -138,6 +138,23 @@ type (
 		RecoveryKey string `json:"recoveryKey"`
 	}
 
+	RecoveryKeyCheckStatus string
+
+	SystemBackupRecoveryKeyCheck struct {
+		Repositories []BackupRepositoryKeyCheck `json:"repositories"`
+	}
+
+	BackupRepositoryKeyCheck struct {
+		Kind              BackupRepositoryKind    `json:"kind" enum:"system,volumes"`
+		Destination       SystemBackupDestination `json:"destination" enum:"local,s3"`
+		S3DestinationID   string                  `json:"s3DestinationId,omitempty"`
+		S3DestinationName string                  `json:"s3DestinationName,omitempty"`
+		InstanceID        string                  `json:"instanceId,omitempty"`
+		Status            RecoveryKeyCheckStatus  `json:"status" enum:"valid,invalid,missing,error"`
+		Error             string                  `json:"error,omitempty"`
+		Snapshots         int                     `json:"snapshots"`
+	}
+
 	CreateSystemBackupRequest struct {
 		ID              string                    `json:"id,omitempty"`
 		Destination     SystemBackupDestination   `json:"destination,omitempty"`
@@ -169,6 +186,8 @@ type (
 	}
 
 	BackupManagementType string
+
+	BackupRepositoryKind string
 
 	SystemVolumeSelectionMode string
 
@@ -261,6 +280,24 @@ type (
 		Size              int64                   `json:"size" sortable:"true"`
 	}
 
+	BackupRepositoryStats struct {
+		UpdatedAt         time.Time               `json:"updatedAt"`
+		ID                string                  `json:"id"`
+		Kind              BackupRepositoryKind    `json:"kind" enum:"system,volumes"`
+		Destination       SystemBackupDestination `json:"destination" enum:"local,s3"`
+		S3DestinationID   string                  `json:"s3DestinationId,omitempty"`
+		S3DestinationName string                  `json:"s3DestinationName,omitempty"`
+		SnapshotCount     int64                   `json:"snapshotCount"`
+		StoredBytes       int64                   `json:"storedBytes" doc:"Bytes the repository occupies in storage"`
+		RawBytes          int64                   `json:"rawBytes" doc:"Uncompressed size of the unique data the repository holds"`
+		LogicalBytes      int64                   `json:"logicalBytes" doc:"Combined size of every snapshot before deduplication"`
+	}
+
+	BackupStorageStats struct {
+		LastBackup   *SystemVolumeBackupHistoryEntry `json:"lastBackup,omitempty"`
+		Repositories []BackupRepositoryStats         `json:"repositories"`
+	}
+
 	BackupRunAccepted struct {
 		ActivityID string `json:"activityId"`
 		Status     string `json:"status"`
@@ -285,6 +322,11 @@ const (
 	SystemBackupDestinationS3      SystemBackupDestination = "s3"
 	SystemBackupDestinationLocalS3 SystemBackupDestination = "local_s3"
 
+	RecoveryKeyCheckValid   RecoveryKeyCheckStatus = "valid"
+	RecoveryKeyCheckInvalid RecoveryKeyCheckStatus = "invalid"
+	RecoveryKeyCheckMissing RecoveryKeyCheckStatus = "missing"
+	RecoveryKeyCheckError   RecoveryKeyCheckStatus = "error"
+
 	SystemBackupStatusRunning    = "running"
 	SystemBackupStatusSucceeded  = "succeeded"
 	SystemBackupStatusFailed     = "failed"
@@ -296,6 +338,8 @@ const (
 	BackupManagementTypeSystem     BackupManagementType      = "system"
 	BackupManagementTypeVolume     BackupManagementType      = "volume"
 	BackupManagementTypeProject    BackupManagementType      = "project"
+	BackupRepositoryKindSystem     BackupRepositoryKind      = "system"
+	BackupRepositoryKindVolumes    BackupRepositoryKind      = "volumes"
 	SystemVolumePolicyPrefix                                 = "system-volume:"
 	GlobalProjectPolicyPrefix                                = "global-project:"
 	SystemVolumeManualSeriesOwner                            = "manual"

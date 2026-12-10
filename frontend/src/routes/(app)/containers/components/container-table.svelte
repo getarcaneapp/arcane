@@ -7,9 +7,10 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
+	import type { GroupedData, SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import { iconBgClass, iconTextClass } from '#lib/components/arcane-table/cards/icon-variants.js';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import { containerStatusFilters } from '#lib/components/arcane-table/data.js';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
@@ -36,6 +37,7 @@
 		ImagesIcon,
 		NetworksIcon,
 		ProjectsIcon,
+		EnvironmentsIcon,
 		InspectIcon,
 		UpdateIcon,
 		RedeployIcon,
@@ -43,7 +45,8 @@
 		ZapIcon,
 		AlertIcon,
 		InfoIcon,
-		HealthIcon
+		HealthIcon,
+		LayersIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -62,7 +65,14 @@
 		getThemedIconUrl,
 		parseImageRef
 	} from '#lib/utils/docker.js';
-	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, listScopes, rowKey } from '#lib/utils/environments.js';
+	import {
+		type EnvironmentPage,
+		type EnvironmentRow,
+		environmentName,
+		hasShownPermission,
+		listScopes,
+		rowKey
+	} from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
@@ -149,6 +159,7 @@
 
 	const resourceRefreshIntervalMs = 5000;
 	const resourcePoller = new ContainerResourcePoller(resourceRefreshIntervalMs);
+	const ENVIRONMENT_GROUP_PREFIX = 'environment:';
 	const defaultSort: SortState = { column: 'created', direction: 'desc' };
 
 	function isResourceSort(sort: SearchPaginationSortRequest['sort']): boolean {
@@ -236,6 +247,7 @@
 	});
 	let showHidden = $derived((customSettings['showHiddenContainers'] as boolean) ?? false);
 	const showSwarmTaskHostnames = $derived(customSettings['showSwarmTaskHostnames'] === true);
+	const groupByEnvironment = $derived(customSettings['groupByEnvironment'] === true);
 	let hideExposedPorts = $derived.by(() => {
 		return (customSettings['hideExposedPorts'] as boolean) ?? false;
 	});
@@ -249,6 +261,19 @@
 			items: group.items
 		})) ?? null
 	);
+	const tableGroupedRows = $derived.by((): GroupedData<ContainerRow>[] | null => {
+		if (groupByProject) return backendGroupedRows;
+		if (!groupByEnvironment) return null;
+		// Keyed by id: environment names are not unique.
+		return Array.from(
+			Map.groupBy(containers.data ?? [], (row) => row.environmentId),
+			([environmentId, items]) => ({
+				groupName: `${ENVIRONMENT_GROUP_PREFIX}${environmentId}`,
+				label: environmentName(environmentId),
+				items
+			})
+		);
+	});
 
 	const shouldConnect = $derived.by(() => {
 		if (!resourcesCurrent || resourceSortActive) {
@@ -392,13 +417,20 @@
 	});
 
 	function setGroupByProject(value: boolean) {
-		customSettings = { ...customSettings, groupByProject: value };
+		// The two groupings are mutually exclusive.
+		customSettings = { ...customSettings, groupByProject: value, ...(value && { groupByEnvironment: false }) };
 		tablePreferences?.persistCustomSettings(customSettings);
 		groupByProject = value;
 		requestOptions = {
 			...requestOptions,
 			pagination: { page: 1, limit: getCurrentLimit() }
 		};
+	}
+
+	function setGroupByEnvironment(value: boolean) {
+		if (value && groupByProject) setGroupByProject(false);
+		customSettings = { ...customSettings, groupByEnvironment: value };
+		tablePreferences?.persistCustomSettings(customSettings);
 	}
 
 	function toggleGroup(groupName: string) {
@@ -456,7 +488,13 @@
 			card: 'meter',
 			cell: MemoryCell
 		},
-		{ accessorKey: 'status', title: m.common_status(), card: 'footerEnd', cell: StatusCell },
+		{
+			accessorKey: 'status',
+			title: m.common_status(),
+			card: 'footerEnd',
+			cell: StatusCell,
+			filterOptions: containerStatusFilters
+		},
 		{
 			accessorKey: 'networkSettings',
 			id: 'ipAddress',
@@ -597,8 +635,8 @@
 		return actions;
 	});
 
-	function getGroupIcon(_groupName: string) {
-		return ProjectsIcon;
+	function getGroupIcon(groupName: string) {
+		return groupName.startsWith(ENVIRONMENT_GROUP_PREFIX) ? EnvironmentsIcon : ProjectsIcon;
 	}
 
 	function getGroupName(item: ContainerRow): string {
@@ -1253,9 +1291,10 @@
 	rowActions={RowActions}
 	mobileCard={ContainerMobileCardSnippet}
 	customViewOptions={CustomViewOptions}
-	groupedRows={groupByProject ? backendGroupedRows : null}
+	viewActions={GroupByMenu}
+	groupedRows={tableGroupedRows}
 	groupBy={groupByProject && !backendGroupedRows ? getGroupName : undefined}
-	groupIcon={groupByProject ? getGroupIcon : undefined}
+	groupIcon={groupByEnvironment || groupByProject ? getGroupIcon : undefined}
 	groupCollapsedState={collapsedGroups}
 	onGroupToggle={toggleGroup}
 >
@@ -1265,9 +1304,6 @@
 </ArcaneTable>
 
 {#snippet CustomViewOptions()}
-	<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
-		{m.containers_group_by_project()}
-	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
 		checked={showSwarmTaskHostnames}
 		aria-label={m.show_swarm_task_hostnames()}
@@ -1303,6 +1339,31 @@
 	>
 		{m.containers_hide_unexposed_ports()}
 	</DropdownMenu.CheckboxItem>
+{/snippet}
+
+{#snippet GroupByMenu()}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<ArcaneButton
+					{...props}
+					action="base"
+					tone="ghost"
+					icon={LayersIcon}
+					customLabel={m.group_by()}
+					class="border border-input hover:bg-card/60 hover:text-inherit"
+				/>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="end">
+			<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
+				{m.project()}
+			</DropdownMenu.CheckboxItem>
+			<DropdownMenu.CheckboxItem checked={groupByEnvironment} onCheckedChange={(v) => setGroupByEnvironment(!!v)}>
+				{m.environment()}
+			</DropdownMenu.CheckboxItem>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
 {/snippet}
 
 {#if killTarget}

@@ -1150,3 +1150,31 @@ func TestUpdateProfilePrunesLegacySwarmStackTableKeysAndEnforcesByteCap(t *testi
 	require.NotContains(t, kit.FromPtr(afterReject.Preferences.TablePreferences), "arcane-image-table")
 	require.Equal(t, chunk, kit.FromPtr(afterReject.Preferences.TablePreferences)["arcane-container-table"].Search)
 }
+
+func TestAttachOidcSubjectTransactional_RefusesDisabledUser(t *testing.T) {
+	ctx := t.Context()
+	db := setupAuthServiceTestDB(t)
+	userSvc := userdomain.NewUserService(userdomain.UserServiceParams{
+		DB:                   db,
+		RoleService:          role.NewRoleService(db),
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	t.Cleanup(userSvc.Stop)
+
+	u := createTestUser(t, userSvc, "u-disabled-oidc", "alice")
+	require.NoError(t, db.Model(&userdomain.User{}).Where("id = ?", u.ID).Update("disabled", true).Error)
+
+	called := false
+	got, err := userSvc.AttachOidcSubjectTransactional(ctx, u.ID, "oidc-sub-1", func(target *userdomain.User) {
+		called = true
+		target.DisplayName = new("Changed")
+	})
+	require.Nil(t, got)
+	require.ErrorIs(t, err, common.ErrUserDisabled)
+	require.False(t, called)
+
+	var reloaded userdomain.User
+	require.NoError(t, db.Where("id = ?", u.ID).First(&reloaded).Error)
+	require.Nil(t, reloaded.OidcSubjectId)
+	require.NotEqual(t, "Changed", kit.FromPtr(reloaded.DisplayName))
+}

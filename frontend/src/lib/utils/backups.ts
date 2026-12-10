@@ -7,6 +7,7 @@ import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import type {
+	BackupRepositoryStats,
 	SystemBackupDestination,
 	BackupManagementType,
 	UpdateBackupPolicy,
@@ -223,4 +224,40 @@ export function restorableVolumes(volumes: ProjectBackupVolume[]): ProjectVolume
 	return volumes
 		.filter((volume) => volume.included)
 		.map((volume) => ({ key: volume.key, name: volume.name, kind: volume.kind ?? 'named', included: true }));
+}
+
+export function backupStorageTotals(repositories: BackupRepositoryStats[]) {
+	return repositories.reduce(
+		(totals, repository) => ({
+			storedBytes: totals.storedBytes + repository.storedBytes,
+			rawBytes: totals.rawBytes + repository.rawBytes,
+			logicalBytes: totals.logicalBytes + repository.logicalBytes,
+			snapshotCount: totals.snapshotCount + repository.snapshotCount
+		}),
+		{ storedBytes: 0, rawBytes: 0, logicalBytes: 0, snapshotCount: 0 }
+	);
+}
+
+export type BackupStorageMetrics = {
+	totalBytes: number;
+	storedBytes: number;
+	compressionBytes: number;
+	deduplicationBytes: number;
+	compressionRatio: number;
+	deduplicationRatio: number;
+};
+
+export function backupStorageMetrics(
+	stats: Pick<BackupRepositoryStats, 'storedBytes' | 'rawBytes' | 'logicalBytes'>
+): BackupStorageMetrics {
+	const rawBytes = Math.max(stats.rawBytes, stats.storedBytes);
+	const totalBytes = Math.max(stats.logicalBytes, rawBytes);
+	return {
+		totalBytes,
+		storedBytes: stats.storedBytes,
+		compressionBytes: rawBytes - stats.storedBytes,
+		deduplicationBytes: totalBytes - rawBytes,
+		compressionRatio: stats.storedBytes > 0 ? rawBytes / stats.storedBytes : 1,
+		deduplicationRatio: rawBytes > 0 ? totalBytes / rawBytes : 1
+	};
 }

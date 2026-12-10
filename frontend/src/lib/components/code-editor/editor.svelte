@@ -789,18 +789,22 @@
 		}
 
 		extensions.push(...(options.languageExtensions ?? activeLanguageExtensions));
+		// Popups cover the small editing area on touch devices.
+		const popups = !isTouchDevice.current;
 		switch (lang) {
 			case 'yaml':
 				if (!readOnly && !lightweight && effectiveValidationMode === 'compose') {
 					extensions.push(
 						lintGutter(),
 						linter(yamlLinter, { delay: 140 }),
-						yamlHover,
 						autocompletion({
-							activateOnTyping: true,
+							activateOnTyping: popups,
 							override: [composeCompletionSource]
 						})
 					);
+					if (popups) {
+						extensions.push(yamlHover);
+					}
 				}
 				break;
 			case 'env':
@@ -809,7 +813,7 @@
 						lintGutter(),
 						linter(envLinter, { delay: 140 }),
 						autocompletion({
-							activateOnTyping: true,
+							activateOnTyping: popups,
 							override: [envCompletionSource]
 						})
 					);

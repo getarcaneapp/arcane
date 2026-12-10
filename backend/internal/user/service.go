@@ -624,6 +624,10 @@ func (s *UserService) AttachOidcSubjectTransactional(ctx context.Context, userID
 			return fmt.Errorf("failed to load user for OIDC merge: %w", err)
 		}
 
+		if u.Disabled {
+			return common.ErrUserDisabled
+		}
+
 		if current := kit.FromPtr(u.OidcSubjectId); current != "" && current != subject {
 			return common.Classify(common.ErrConflict, errors.New("user already linked to another OIDC subject"))
 		}
@@ -911,8 +915,13 @@ func (s *UserService) toUserResponseDto(ctx context.Context, u User) types.User 
 	if rows, err := s.roleService.ListUserAssignments(ctx, u.ID); err == nil {
 		dto.RoleAssignments = make([]types.RoleAssignmentSummary, len(rows))
 		for i, r := range rows {
+			var roleName string
+			if r.Role != nil {
+				roleName = r.Role.Name
+			}
 			dto.RoleAssignments[i] = types.RoleAssignmentSummary{
 				RoleID:        r.RoleID,
+				RoleName:      roleName,
 				EnvironmentID: r.EnvironmentID,
 				ResourceType:  r.ResourceType,
 				ResourceID:    r.ResourceID,

@@ -3,6 +3,7 @@
 
 	import LogControls from '#lib/components/logs/log-controls.svelte';
 	import LogViewer from '#lib/components/logs/log-viewer.svelte';
+	import { Input } from '#lib/components/ui/input/index.js';
 	// Dozzle reference: the compact CPU/memory monitors in the logs header were informed
 	// by amir20/dozzle's ContainerLog.vue and MultiContainerStat.vue.
 	import { UseLogPreferences } from '#lib/hooks/use-log-preferences.svelte.js';
@@ -184,6 +185,9 @@
 					onDownload={handleDownload}
 				/>
 			</div>
+		</div>
+		<div class="shrink-0 px-1.5 pb-1.5 sm:hidden">
+			<Input type="search" placeholder={m.common_search()} bind:value={logSearchTerm} size="sm" aria-label={m.common_search()} />
 		</div>
 		<LogViewer
 			class="min-h-0 flex-1"

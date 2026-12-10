@@ -8,8 +8,8 @@
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { ActivityIcon, ContainersIcon, ProjectsIcon, UpdateIcon } from '#lib/icons/index.js';
-	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
+	import { ActivityIcon, ContainersIcon, ProjectsIcon } from '#lib/icons/index.js';
+	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
 	import { updaterOverviewQuery } from '#lib/query/images.js';
@@ -215,27 +215,6 @@
 		});
 		return buttons;
 	});
-
-	const statCards: StatCardConfig[] = $derived([
-		{
-			title: m.common_total(),
-			value: totalAffectedResources,
-			icon: UpdateIcon,
-			iconColor: 'text-info'
-		},
-		{
-			title: m.standalone_containers(),
-			value: containerCount,
-			icon: ContainersIcon,
-			iconColor: 'text-success'
-		},
-		{
-			title: m.projects_title(),
-			value: projectCount,
-			icon: ProjectsIcon,
-			iconColor: 'text-warning'
-		}
-	]);
 </script>
 
 {#snippet loadingState()}
@@ -245,7 +224,7 @@
 	</div>
 {/snippet}
 
-<ResourcePageLayout title={m.updates()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.updates()} {actionButtons}>
 	{#snippet mainContent()}
 		<div class="space-y-6">
 			<Tabs.Root value={effectiveTab}>

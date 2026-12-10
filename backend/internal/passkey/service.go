@@ -29,6 +29,7 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/session"
@@ -575,6 +576,9 @@ func (s *PasskeyService) FinishPasskeyLogin(ctx context.Context, ceremonyID stri
 		slog.WarnContext(ctx, "passkey login validation failed", "stage", "assertion", "error", err)
 		return nil, ErrPasskeyResponse
 	}
+	if resolved.model.Disabled {
+		return nil, common.ErrUserDisabled
+	}
 
 	if updateCredentialAfterAssertionErr := s.updateCredentialAfterAssertion(ctx, resolved, credential); updateCredentialAfterAssertionErr != nil {
 		return nil, updateCredentialAfterAssertionErr
@@ -706,6 +710,13 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 		}
 		if matched == nil {
 			return ErrPasskeyRecoveryCode
+		}
+		var owner userdomain.User
+		if err := tx.Where("id = ?", transaction.UserID).First(&owner).Error; err != nil {
+			return fmt.Errorf("failed to load user: %w", err)
+		}
+		if owner.Disabled {
+			return common.ErrUserDisabled
 		}
 		now := time.Now()
 		result := tx.Model(&PasskeyRecoveryCode{}).
@@ -1170,6 +1181,9 @@ func (s *PasskeyService) finishKnownUserAssertion(ctx context.Context, transacti
 	credential, err := s.webAuthn.ValidateLogin(adapter, localSession, parsed)
 	if err != nil || credential == nil {
 		return nil, ErrPasskeyResponse
+	}
+	if adapter.model.Disabled {
+		return nil, common.ErrUserDisabled
 	}
 	if updateCredentialAfterAssertionErr := s.updateCredentialAfterAssertion(ctx, adapter, credential); updateCredentialAfterAssertionErr != nil {
 		return nil, updateCredentialAfterAssertionErr

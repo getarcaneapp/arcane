@@ -168,7 +168,7 @@ func TestRestoreDataInternalSkipsRollbackWhenTheSwapChangesNothing(t *testing.T)
 		require.NoError(t, os.MkdirAll(staging, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(staging, "arcane.db"), []byte("restored"), 0o600))
 		return os.Chmod(data, 0o500)
-	}, countingArcane(&restarts))
+	}, countingArcane(&restarts), nil)
 
 	require.ErrorIs(t, err, backup.ErrSwapNotApplied)
 	require.ErrorContains(t, err, "nothing was restored")
@@ -192,7 +192,7 @@ func TestRestoreDataInternalSwapsStagedRestoreAroundProjects(t *testing.T) {
 		staging := filepath.Join(data, backup.SwapStagingPrefix+stage.SnapshotID)
 		require.NoError(t, os.MkdirAll(staging, 0o700))
 		return os.WriteFile(filepath.Join(staging, "arcane.db"), []byte("restored"), 0o600)
-	}, countingArcane(&restarts))
+	}, countingArcane(&restarts), nil)
 
 	require.NoError(t, err)
 	require.Zero(t, restarts)

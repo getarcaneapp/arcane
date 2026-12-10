@@ -93,6 +93,9 @@ export const queryKeys = {
 		passkeyCapabilities: () => ['auth', 'passkey-capabilities'] as const,
 		mfaStatus: () => ['auth', 'mfa-status'] as const
 	},
+	search: {
+		resources: (scope: string, query: string, types: string[]) => ['search', 'resources', scope, query, types.join(',')] as const
+	},
 	settings: {
 		all: ['settings'] as const,
 		byEnvironment: (environmentId: string) => ['settings', environmentId] as const,
@@ -172,6 +175,7 @@ export const queryKeys = {
 		history: (scope: string, options: SearchPaginationSortRequest) =>
 			['system-backups', 'history', scope, stableSerialize(options)] as const,
 		policies: () => ['system-backups', 'policies'] as const,
+		storageStats: (scope: string) => ['system-backups', 'storage-stats', scope] as const,
 		systemOptions: () => ['system-backups', 'system-options'] as const,
 		systemVolumeConfig: () => ['system-backups', 'system-volume-config'] as const,
 		systemVolumeOptions: () => ['system-backups', 'system-volume-options'] as const,
@@ -194,8 +198,9 @@ export const queryKeys = {
 	events: {
 		all: ['events'] as const,
 		global: ['events', 'global'] as const,
-		listGlobal: (options: SearchPaginationSortRequest) => ['events', 'global', stableSerialize(options)] as const,
-		statsGlobal: () => ['events', 'global', 'stats'] as const
+		listGlobal: (options: SearchPaginationSortRequest, environmentIds: string[]) =>
+			['events', 'global', stableSerialize(options), environmentIds.join(',')] as const,
+		statsGlobal: (environmentIds: string[]) => ['events', 'global', 'stats', environmentIds.join(',')] as const
 	},
 	system: {
 		appVersion: () => ['system', 'app-version'] as const,

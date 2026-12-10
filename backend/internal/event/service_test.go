@@ -281,9 +281,34 @@ func TestEventService_GetEventSeverityCounts(t *testing.T) {
 		require.NoError(t, err, "seed event %d", i)
 	}
 
-	counts, err := svc.GetEventSeverityCounts(ctx)
+	counts, err := svc.GetEventSeverityCounts(ctx, "")
 	require.NoError(t, err)
 	require.Equal(t, types.EventSeverityCounts{Total: 4, Info: 2, Success: 1, Warning: 0, Error: 1}, counts)
+}
+
+func TestEventService_DeleteEvents_OnlyGivenEnvironments(t *testing.T) {
+	ctx := t.Context()
+	db := setupEventServiceTestDB(t)
+	svc := NewEventService(db, &config.Config{}, nil)
+
+	for _, environmentID := range []string{"0", "env-a", "env-b"} {
+		_, err := svc.CreateEvent(ctx, CreateEventRequest{Type: EventTypeContainerStart, Title: "event", EnvironmentID: new(environmentID)})
+		require.NoError(t, err)
+	}
+
+	before := svc.EnvironmentChanges("env-a").Kinds
+	untouched := svc.EnvironmentChanges("env-b").Kinds
+	require.NoError(t, svc.DeleteEvents(ctx, "0,env-a"))
+	require.NotEqual(t, before, svc.EnvironmentChanges("env-a").Kinds)
+	require.Equal(t, untouched, svc.EnvironmentChanges("env-b").Kinds)
+	counts, err := svc.GetEventSeverityCounts(ctx, "")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), counts.Total)
+
+	require.NoError(t, svc.DeleteEvents(ctx, ""))
+	counts, err = svc.GetEventSeverityCounts(ctx, "")
+	require.NoError(t, err)
+	require.Zero(t, counts.Total)
 }
 
 func TestEventService_ListEventsPaginated_TypeCategoryFilter(t *testing.T) {

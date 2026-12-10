@@ -1409,7 +1409,7 @@ func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
 			settings: map[string]string{"authLocalEnabled": "true", "ldapEnabled": "false"},
 			login:    "disabled",
 			password: "hunter22!",
-			wantErr:  ErrUserDisabled,
+			wantErr:  common.ErrUserDisabled,
 		},
 	}
 	for _, tc := range tests {
@@ -1453,7 +1453,7 @@ func TestCheckSessionActive(t *testing.T) {
 
 	require.NoError(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID))
 	require.NoError(t, db.Model(&user.User{}).Where("id = ?", "u-live").Update("disabled", true).Error)
-	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID), ErrUserDisabled)
+	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID), common.ErrUserDisabled)
 }
 
 func TestVerifyToken_RejectsDisabledUser(t *testing.T) {

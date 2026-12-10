@@ -57,7 +57,7 @@ func TestHistoryDestinationDecoration(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 	service := NewService(Dependencies{
-		S3Destinations: s3.NewS3DestinationService(store, func(context.Context, string) error { return nil }),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: store, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		Settings:       settingsService,
 		Config:         &config.Config{},
 		Store: Store{
@@ -153,7 +153,7 @@ func TestSetRecoveryKeyKeepsCurrentKeyWhenRekeyFails(t *testing.T) {
 	gate := runs.NewAdmission(runtime.Service(), t.Name())
 	require.NoError(t, gate.Register(runtime))
 	francistest.Start(t, runtime)
-	engine := backupengine.NewEngine(gate, nil, func(context.Context, types.BackupRequester) error {
+	engine := backupengine.NewEngine(gate, nil, nil, func(context.Context, types.BackupRequester) error {
 		return nil
 	})
 	t.Cleanup(func() { require.NoError(t, engine.Stop(context.WithoutCancel(t.Context()))) })
@@ -176,7 +176,7 @@ func TestSetRecoveryKeyKeepsCurrentKeyWhenRekeyFails(t *testing.T) {
 		}),
 		Engine:         engine,
 		Repository:     backupengine.NewVolumeRepository(backupengine.VolumeRepositoryDependencies{Docker: dockerService, Engine: engine, BackupVolumeName: "arcane-backups"}),
-		S3Destinations: s3.NewS3DestinationService(db, func(context.Context, string) error { return nil }),
+		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		RecoveryKeys:   recoveryKeys,
 	})
 

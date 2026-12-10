@@ -18,6 +18,7 @@ type (
 		EnvironmentID *string `json:"environmentId,omitempty" gorm:"column:environment_id;index"`
 		ResourceType  *string `json:"resourceType,omitempty" gorm:"column:resource_type"`
 		ResourceID    *string `json:"resourceId,omitempty" gorm:"column:resource_id"`
+		Role          *Role   `json:"-" gorm:"foreignKey:RoleID"`
 		UserID        string  `json:"userId" gorm:"column:user_id;not null;index"`
 		RoleID        string  `json:"roleId" gorm:"column:role_id;not null;index"`
 		Source        string  `json:"source" gorm:"column:source;not null;default:'manual'"`

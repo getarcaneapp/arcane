@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
@@ -57,8 +58,14 @@
 		sort: { column: 'url', direction: 'asc' }
 	} satisfies SearchPaginationSortRequest;
 
-	let pickedEnvironmentId = $state('');
-	const buildEnvironmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'images:build'));
+	// Held once resolved: a global filter change would otherwise move the build to another environment and drop unsaved workspace edits.
+	let pickedEnvironmentId = $state(untrack(() => destinationEnvironmentId('', 'images:build')));
+	const buildEnvironments = $derived(
+		environmentStore.filterable.filter(
+			(env) => env.id === pickedEnvironmentId || environmentStore.shown.some((shown) => shown.id === env.id)
+		)
+	);
+	const buildEnvironmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'images:build', buildEnvironments));
 	const queryClient = useQueryClient();
 	const buildSettingsQuery = createQuery(() => mergedSettingsQuery(buildEnvironmentId));
 	const buildsRoot = $derived(buildsRootOf(buildSettingsQuery.data));
@@ -357,6 +364,7 @@
 			<div class="grid items-start gap-4 lg:grid-cols-build-form">
 				<BuildConfigPanel
 					bind:environmentId={() => buildEnvironmentId, selectEnvironment}
+					environments={buildEnvironments}
 					bind:inputs
 					provider={resolvedProvider}
 					bind:showBuildOptions

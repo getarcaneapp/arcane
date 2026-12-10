@@ -31,17 +31,24 @@
 	import type { Event } from '#lib/types/event.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
 		events,
+		loading,
+		error,
+		onRetry,
 		selectedIds = $bindable(),
 		requestOptions = $bindable()
 	}: {
 		events: Paginated<Event>;
+		loading: boolean;
+		/** Set when the current page could not be loaded at all. */
+		error: Error | null;
+		onRetry: () => Promise<unknown>;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 	} = $props();
@@ -273,6 +280,9 @@
 <ArcaneTable
 	persistKey="arcane-events-table"
 	items={events}
+	{loading}
+	refreshError={error}
+	{onRetry}
 	bind:requestOptions
 	bind:selectedIds
 	bind:mobileFieldVisibility
@@ -284,6 +294,16 @@
 	expandedRowContent={ExpandedEvent}
 >
 	{#snippet emptyState()}
-		<EmptyState icon={EventsIcon} title={m.no_events_yet()} description={m.events_appear_as_they_happen()} />
+		{#if error}
+			<EmptyState
+				icon={EventsIcon}
+				title={m.common_load_failed({ resource: m.events_title() })}
+				description={extractApiErrorMessage(error)}
+				actionLabel={m.common_retry()}
+				onAction={onRetry}
+			/>
+		{:else}
+			<EmptyState icon={EventsIcon} title={m.no_events_yet()} description={m.events_appear_as_they_happen()} />
+		{/if}
 	{/snippet}
 </ArcaneTable>

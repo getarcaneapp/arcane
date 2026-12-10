@@ -425,10 +425,16 @@
 		void [currentEnvId, shellContainerId, showShell];
 		return false;
 	});
+	// Same for logs, so the search term and buffer survive tab switches.
+	let logsOpened = $derived.by(() => {
+		void [currentEnvId, shellContainerId];
+		return false;
+	});
 
 	function onTabChange(value: string) {
-		// Leaving also counts, which covers direct links to the Shell tab.
+		// Leaving also counts, which covers direct links to the Shell or Logs tab.
 		if (value === 'shell' || activeTab === 'shell') shellOpened = true;
+		if (value === 'logs' || activeTab === 'logs') logsOpened = true;
 		urlTab.select(value);
 	}
 
@@ -660,7 +666,7 @@
 	</Tabs.Content>
 
 	<Tabs.Content value="logs" class="h-full">
-		{#if activeTab === 'logs'}
+		{#if activeTab === 'logs' || logsOpened}
 			{#key `${currentEnvId}:${container?.id}`}
 				<ContainerLogsPanel
 					containerId={container?.id}

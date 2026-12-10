@@ -10,7 +10,7 @@
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
-	import { AlertIcon } from '#lib/icons/index.js';
+	import { AlertIcon, ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { ansiToHtml, nowInstantString } from '#lib/utils/formatting.js';
@@ -139,6 +139,9 @@
 		lastAppend = null;
 		logs = [];
 		trimmed = false;
+		// An emptied view fires no scroll event, so the pause would otherwise survive a refresh.
+		following = true;
+		lastScrollTop = 0;
 	}
 
 	function resetLogState() {
@@ -405,12 +408,36 @@
 		enabled: shouldVirtualize && !!logContainer
 	}));
 
+	// False while the user has scrolled up to read; back at the bottom resumes following.
+	// Writable derived: toggling the Autoscroll setting clears the pause.
+	let following = $derived.by(() => {
+		void autoScroll;
+		return true;
+	});
+	let lastScrollTop = 0;
+
+	function handleScroll(event: Event & { currentTarget: HTMLElement }) {
+		const el = event.currentTarget;
+		if (el.scrollHeight - el.scrollTop - el.clientHeight < 16) {
+			following = true;
+		} else if (el.scrollTop < lastScrollTop) {
+			// Only an upward move pauses: content growing under a still viewport is not the user leaving.
+			following = false;
+		}
+		lastScrollTop = el.scrollTop;
+	}
+
+	function jumpToBottom() {
+		following = true;
+		logContainer?.scrollTo({ top: logContainer.scrollHeight });
+	}
+
 	// Follow new output (and late row measurements) to the bottom while auto-scroll is on.
 	$effect(() => {
 		void displayLogs;
 		void rowVirtualizer.totalSize;
 		const container = logContainer;
-		if (!container || !untrack(() => autoScroll)) return;
+		if (!container || !following || !untrack(() => autoScroll)) return;
 		const frame = requestAnimationFrame(() => {
 			container.scrollTop = container.scrollHeight;
 		});
@@ -475,7 +502,7 @@
 	/>
 {/snippet}
 
-<div class={cn('min-w-0 text-foreground', fillParent && 'flex h-full min-h-0 flex-col', className)}>
+<div class={cn('relative min-w-0 text-foreground', fillParent && 'flex h-full min-h-0 flex-col', className)}>
 	{#if error && displayLogs.length > 0}
 		<div class="bg-destructive/10 px-3 py-2 text-xs text-destructive">
 			{error}
@@ -490,6 +517,7 @@
 
 	<div
 		bind:this={logContainer}
+		onscroll={handleScroll}
 		class={cn(
 			'overflow-x-hidden overflow-y-auto pb-1.5 font-code text-xs text-foreground',
 			fillParent ? 'min-h-0 flex-1' : 'h-(--log-height) min-h-(--log-min-height)'
@@ -544,4 +572,15 @@
 			</svelte:boundary>
 		{/if}
 	</div>
+
+	{#if !following && displayLogs.length > 0}
+		<ArcaneButton
+			action="base"
+			size="sm"
+			icon={ArrowDownIcon}
+			customLabel={m.jump_to_bottom()}
+			onclick={jumpToBottom}
+			class="absolute right-4 bottom-3 shadow-md"
+		/>
+	{/if}
 </div>

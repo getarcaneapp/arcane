@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -30,7 +32,7 @@
 	import type { Paginated } from '#lib/types/base.js';
 	import type { ImageBuildRecord, ImageBuildStatus } from '#lib/types/image.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, isInAppPath } from '#lib/utils/auth.js';
 	import { type EnvironmentRow, readableEnvironments } from '#lib/utils/environments.js';
 
 	import {
@@ -63,7 +65,9 @@
 	let selectedIds = $state<string[]>([]);
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
 	let selectedOptimistic = $state<BuildRow | null>(null);
-	let selectedId = $state<string | null>(null);
+	const currentUrl = $derived(new URL((page.shallow?.url ?? page.url).href));
+	const selectedId = $derived(currentUrl.searchParams.get('build'));
+	const selectedEnvironmentId = $derived(currentUrl.searchParams.get('env'));
 
 	const historyQuery = createQuery(() => {
 		const scope = environmentStore.shownKey;
@@ -76,15 +80,27 @@
 	const historyItems = $derived<Paginated<BuildRow>>(historyQuery.data ?? EMPTY_BUILD_HISTORY);
 
 	const detailQuery = createQuery(() => {
-		const requestedEnvironmentId = selectedOptimistic?.environmentId ?? 'none';
+		const requestedEnvironmentId = selectedEnvironmentId ?? 'none';
 		const buildId = selectedId;
 		return {
 			...imageBuildRecordQuery(requestedEnvironmentId, buildId),
-			enabled: !!buildId
+			enabled: !!buildId && !!selectedEnvironmentId
 		};
 	});
 
-	const selectedBuild = $derived<ImageBuildRecord | null>(detailQuery.data ?? selectedOptimistic);
+	const optimisticMatch = $derived(
+		selectedOptimistic && selectedOptimistic.id === selectedId && selectedOptimistic.environmentId === selectedEnvironmentId
+			? selectedOptimistic
+			: null
+	);
+
+	const selectedBuild = $derived<ImageBuildRecord | null>(
+		detailQuery.data ??
+			optimisticMatch ??
+			(selectedId && selectedEnvironmentId
+				? (historyItems.data.find((row) => row.id === selectedId && row.environmentId === selectedEnvironmentId) ?? null)
+				: null)
+	);
 
 	onMount(() => {
 		const cache = queryClient.getQueryCache();
@@ -116,7 +132,7 @@
 				selectedId &&
 				event.query ===
 					cache.find({
-						queryKey: queryKeys.images.buildRecord(selectedOptimistic?.environmentId ?? 'none', selectedId),
+						queryKey: queryKeys.images.buildRecord(selectedEnvironmentId ?? 'none', selectedId),
 						exact: true
 					})
 			) {
@@ -166,19 +182,34 @@
 		{ id: 'durationMs', label: m.duration(), defaultVisible: false }
 	];
 
+	function updateSelectionUrl(selection: { id: string; environmentId: string } | null) {
+		const url = new URL((page.shallow?.url ?? page.url).href);
+		if (selection) {
+			url.searchParams.set('build', selection.id);
+			url.searchParams.set('env', selection.environmentId);
+		} else {
+			url.searchParams.delete('build');
+			url.searchParams.delete('env');
+		}
+		const href = `${url.pathname}${url.search}${url.hash}`;
+		if (isInAppPath(href)) {
+			void goto(href, { replace: true, shallow: true, reset: false, state: page.state });
+		}
+	}
+
 	function openDetails(build: BuildRow) {
-		selectedId = build.id;
 		selectedOptimistic = build;
+		updateSelectionUrl(build);
 	}
 
 	function closeDetails() {
-		selectedId = null;
 		selectedOptimistic = null;
+		updateSelectionUrl(null);
 	}
 
 	function applySelectedBuild() {
-		if (!selectedBuild || !selectedOptimistic) return;
-		onApplyBuild(selectedBuild, selectedOptimistic.environmentId);
+		if (!selectedBuild || !selectedEnvironmentId) return;
+		onApplyBuild(selectedBuild, selectedEnvironmentId);
 	}
 
 	const buildIconVariant: Record<string, 'emerald' | 'red' | 'blue'> = {
@@ -313,11 +344,11 @@
 		</ArcaneTable>
 	</div>
 
-	{#if selectedBuild && selectedOptimistic}
+	{#if selectedBuild && selectedEnvironmentId}
 		<div class="border-t border-border/50 pt-4 lg:w-96 lg:shrink-0 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
 			<ImageBuildDetailPanel
 				build={selectedBuild}
-				environmentId={selectedOptimistic.environmentId}
+				environmentId={selectedEnvironmentId}
 				loading={detailQuery.isPending || detailQuery.isFetching}
 				onClose={closeDetails}
 				onRebuild={applySelectedBuild}

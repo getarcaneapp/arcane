@@ -13,7 +13,7 @@
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { cn } from '#lib/utils.js';
@@ -23,6 +23,7 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';
 
+	import ArcaneTableBulkActions from './arcane-table-bulk-actions.svelte';
 	import ArcaneTableCell from './arcane-table-cell.svelte';
 	import TableCheckbox from './arcane-table-checkbox.svelte';
 	import ArcaneTableDesktopView from './arcane-table-desktop-view.svelte';
@@ -79,6 +80,7 @@
 		persistKey,
 		customViewOptions,
 		customToolbarActions,
+		viewActions,
 		customTableView,
 		customSettings = $bindable<Record<string, unknown>>({}),
 		columnVisibility = $bindable<ColumnVisibilityState>({}),
@@ -119,6 +121,7 @@
 		persistKey?: string;
 		customViewOptions?: Snippet;
 		customToolbarActions?: Snippet;
+		viewActions?: Snippet;
 		customTableView?: Snippet<
 			[
 				{
@@ -153,7 +156,13 @@
 			.find((col) => col.id === ENVIRONMENT_FILTER)
 			?.filterOptions?.map((option) => ({ id: String(option.value), name: option.label }))
 	);
-	const columnFilters = $derived(fromFilterMap(requestOptions?.filters, environmentFilterScope));
+	const showEnvironmentColumn = $derived((environmentFilterScope ?? environmentStore.shown).length > 1);
+	const activeColumns = $derived(showEnvironmentColumn ? columns : columns.filter((col) => col.id !== ENVIRONMENT_FILTER));
+	const columnFilters = $derived(
+		fromFilterMap(requestOptions?.filters, environmentFilterScope).filter(
+			(filter) => showEnvironmentColumn || filter.id !== ENVIRONMENT_FILTER
+		)
+	);
 	const serverSort = $derived(requestOptions?.sort);
 	let clientSortOverride = $state.raw<{
 		serverSort: SearchPaginationSortRequest['sort'];
@@ -204,6 +213,7 @@
 		if (enablePersist && prefs) prefs.current = { ...prefs.current, viewMode: mode };
 	}
 	const selectedIdSet = $derived(new Set(selectedIds ?? []));
+	const hasBulkSelection = $derived(!selectionDisabled && selectedIdSet.size > 0 && bulkActions.length > 0);
 
 	function restoreScroll(node: HTMLElement, view: keyof typeof scrollPositions) {
 		const position = scrollPositions[view];
@@ -264,7 +274,7 @@
 
 	const clientSortAccessors = $derived.by(() => {
 		return new Map(
-			columns.flatMap((spec, i): [string, (row: TData) => unknown][] => {
+			activeColumns.flatMap((spec, i): [string, (row: TData) => unknown][] => {
 				if (!spec.clientSort) return [];
 				const accessorKey = spec.accessorKey;
 				return [
@@ -465,10 +475,10 @@
 		return hidden;
 	}
 
-	const defaultColumnVisibility = $derived(getInitialHiddenColumns(columns));
+	const defaultColumnVisibility = $derived(getInitialHiddenColumns(activeColumns));
 	const effectiveColumnVisibility = $derived({ ...defaultColumnVisibility, ...columnVisibility });
 
-	const columnsDef = $derived(buildColumns(columns, selectionDisabled));
+	const columnsDef = $derived(buildColumns(activeColumns, selectionDisabled));
 
 	const table = createTable({
 		features: arcaneTableFeatures,
@@ -907,6 +917,7 @@
 					{onToggleMobileField}
 					{customViewOptions}
 					{customToolbarActions}
+					{viewActions}
 					statusIndicator={hasTableIssues ? IssuesIndicatorSnippet : undefined}
 					{imageNameFilterOptions}
 					{wrapText}
@@ -920,9 +931,13 @@
 					onPageSizeChange={withoutPagination ? undefined : setPageSize}
 				/>
 			</div>
-		{:else if hasTableIssues}
-			<div class={cn('flex shrink-0 justify-end', unstyled && 'px-4 pt-2')}>
-				{@render IssuesIndicatorSnippet()}
+		{:else if hasTableIssues || hasBulkSelection}
+			<!-- Without the toolbar, a selection still needs its bulk actions. -->
+			<div class={cn('flex shrink-0 items-center justify-end gap-2', unstyled && 'px-4 pt-2')}>
+				<ArcaneTableBulkActions {selectedIds} {selectionDisabled} {bulkActions} />
+				{#if hasTableIssues}
+					{@render IssuesIndicatorSnippet()}
+				{/if}
 			</div>
 		{/if}
 

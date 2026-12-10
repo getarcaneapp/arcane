@@ -6,7 +6,7 @@ import (
 
 const (
 	// sampled_at is Unix seconds so history queries can bucket with integer division on both dialects.
-	v130SQLiteUp = `
+	v131SQLiteUp = `
 CREATE TABLE IF NOT EXISTS host_metric_samples (
     sampled_at INTEGER PRIMARY KEY,
     cpu_percent REAL NOT NULL DEFAULT 0,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS container_metric_samples (
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_project_id ON container_metric_samples(project_id, sampled_at);
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_sampled_at ON container_metric_samples(sampled_at);
 `
-	v130PostgresUp = `
+	v131PostgresUp = `
 CREATE TABLE IF NOT EXISTS host_metric_samples (
     sampled_at BIGINT PRIMARY KEY,
     cpu_percent DOUBLE PRECISION NOT NULL DEFAULT 0,
@@ -68,12 +68,12 @@ CREATE TABLE IF NOT EXISTS container_metric_samples (
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_project_id ON container_metric_samples(project_id, sampled_at);
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_sampled_at ON container_metric_samples(sampled_at);
 `
-	v130Down = `
+	v131Down = `
 DROP TABLE IF EXISTS container_metric_samples;
 DROP TABLE IF EXISTS host_metric_samples;
 `
 )
 
 func init() {
-	goose.AddMigrationContext(run(v130SQLiteUp, v130PostgresUp), run(v130Down, v130Down))
+	goose.AddMigrationContext(run(v131SQLiteUp, v131PostgresUp), run(v131Down, v131Down))
 }
