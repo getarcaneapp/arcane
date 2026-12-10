@@ -1405,7 +1405,9 @@ test.describe('System and volume restore', () => {
 				.click();
 			await customBackup.getByRole('button', { name: 'Create Backup' }).click();
 			await expect(customBackup).toBeHidden();
-			await expect(runningBackup).toBeVisible();
+			await page.getByRole('button', { name: 'Create', exact: true }).first().click();
+			await expect(backupItem).toBeDisabled();
+			await page.keyboard.press('Escape');
 			expect(mock.runRequests()).toContainEqual({
 				custom: {
 					destination: 'local',
