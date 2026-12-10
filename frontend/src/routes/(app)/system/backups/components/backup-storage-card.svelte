@@ -4,18 +4,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import {
-		AlertIcon,
-		ArrowDownIcon,
-		ArrowRightIcon,
-		BackupIcon,
-		ClockIcon,
-		CopyIcon,
-		EnvironmentsIcon,
-		InfoIcon,
-		LayersIcon,
-		type IconType
-	} from '#lib/icons/index.js';
+	import { AlertIcon, ArrowDownIcon, InfoIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { backupStorageStatsQuery } from '#lib/query/backups.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -52,13 +41,6 @@
 	const repositories = $derived(report?.byEnvironment.flatMap(({ data }) => data.repositories) ?? []);
 	const totals = $derived(backupStorageTotals(repositories));
 	const metrics = $derived(backupStorageMetrics(totals));
-	const percentages = $derived.by(() => {
-		if (metrics.totalBytes <= 0) return { stored: 0, compression: 0, deduplication: 0 };
-		const stored = Math.round((metrics.storedBytes / metrics.totalBytes) * 100);
-		const compression = Math.round((metrics.compressionBytes / metrics.totalBytes) * 100);
-		return { stored, compression, deduplication: Math.max(100 - stored - compression, 0) };
-	});
-
 	function latestBy<T>(items: T[], timestamp: (item: T) => string): T | undefined {
 		return items.reduce<T | undefined>((latest, item) => {
 			if (latest && (instantEpochMilliseconds(timestamp(item)) ?? 0) <= (instantEpochMilliseconds(timestamp(latest)) ?? 0)) {
@@ -75,22 +57,7 @@
 			(entry) => entry.createdAt
 		)
 	);
-	const legend = $derived([
-		{ label: m.stored(), value: metrics.storedBytes, percent: percentages.stored, swatch: 'bg-primary' },
-		{
-			label: m.saved_by_compression(),
-			value: metrics.compressionBytes,
-			percent: percentages.compression,
-			swatch: 'bg-saved-hatch'
-		},
-		{
-			label: m.saved_by_deduplication(),
-			value: metrics.deduplicationBytes,
-			percent: percentages.deduplication,
-			swatch: 'bg-deduplicated-hatch'
-		},
-		{ label: m.backed_up(), value: metrics.totalBytes, percent: undefined, swatch: 'border-[1.5px] border-muted-foreground' }
-	]);
+	const storedPercent = $derived(metrics.totalBytes > 0 ? Math.round((metrics.storedBytes / metrics.totalBytes) * 100) : 0);
 	let refreshing = $state(false);
 	let breakdownOpen = $state(false);
 
@@ -108,37 +75,38 @@
 	}
 </script>
 
-{#snippet tile(Icon: IconType, tone: string, label: string, value: string, detail: string)}
-	<div
-		class="flex min-w-0 flex-col gap-2 rounded-lg border border-border/45 bg-muted/20 p-2.5 @md:flex-row @md:items-start @md:gap-2.5 @md:p-3"
-	>
-		<span class={cn('flex size-7 shrink-0 items-center justify-center rounded-lg ring-1 ring-foreground/5 ring-inset', tone)}>
-			<Icon class="size-3.5" />
-		</span>
-		<div class="min-w-0">
-			<p class="truncate text-xs text-muted-foreground">{label}</p>
-			<p class="mt-0.5 truncate text-lg leading-tight font-semibold tabular-nums">{value}</p>
-			<p class="truncate text-xs text-muted-foreground">{detail}</p>
-		</div>
+{#snippet stat(label: string, value: string, detail: string, swatch?: string)}
+	<div class="min-w-0 @2xl:px-4 @2xl:first:pl-0">
+		<dt class="flex items-center gap-1.5 text-xs text-muted-foreground">
+			{#if swatch}
+				<span class={cn('size-2.5 shrink-0 rounded-full', swatch)}></span>
+			{/if}
+			<span class="truncate">{label}</span>
+		</dt>
+		<dd class="mt-0.5 truncate text-base font-semibold tabular-nums">{value}</dd>
+		<dd class="truncate text-xs text-muted-foreground">{detail}</dd>
 	</div>
 {/snippet}
 
 <section class="@container overflow-hidden rounded-xl border border-border/70 bg-card/10" data-testid="backup-storage-card">
 	<div class="p-4 @lg:px-5 @lg:pt-5">
 		<div class="flex items-center justify-between gap-3">
-			<h2 class="flex min-w-0 items-center gap-2 text-sm font-semibold">
-				<span
-					class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-foreground/5 ring-inset"
-				>
-					<BackupIcon class="size-3.5" />
-				</span>
-				<span class="truncate">{m.backup_storage()}</span>
-			</h2>
+			<h2 class="truncate text-sm font-semibold">{m.backup_storage()}</h2>
 			<div class="flex shrink-0 items-center gap-2">
 				{#if updatedAt}
 					<span class="hidden text-xs text-muted-foreground @lg:inline">
 						{m.updated_time({ time: formatRelativeTime(updatedAt) })}
 					</span>
+				{/if}
+				{#if report && (repositories.length > 0 || failures.length > 0)}
+					<button
+						type="button"
+						class="pressable rounded-sm text-xs-plus font-medium text-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						onclick={() => (breakdownOpen = true)}
+						data-testid="backup-storage-breakdown"
+					>
+						{m.view_breakdown()}
+					</button>
 				{/if}
 				<ArcaneButton
 					action="refresh"
@@ -155,11 +123,7 @@
 		{#if statsQuery.isPending}
 			<Skeleton class="mt-4 h-7 w-40" />
 			<Skeleton class="mt-3 h-3 w-full" />
-			<div class="mt-4 grid grid-cols-2 gap-2.5 @2xl:grid-cols-4">
-				{#each { length: 4 } as _, index (index)}
-					<Skeleton class="h-19" />
-				{/each}
-			</div>
+			<Skeleton class="mt-4 h-14 w-full" />
 		{:else if statsQuery.isError}
 			<div class="mt-4 flex items-start gap-2 text-sm text-muted-foreground">
 				<AlertIcon class="mt-0.5 size-4 shrink-0 text-warning" />
@@ -194,87 +158,48 @@
 				{/if}
 			</div>
 			<BackupStorageBar segments={metrics} />
-			<dl class="mt-2.5 grid gap-1.5 text-xs-plus @lg:flex @lg:flex-wrap @lg:gap-x-5">
-				{#each legend as item (item.label)}
-					<div class="flex items-center gap-2">
-						<span class={cn('size-2.5 shrink-0 rounded-full', item.swatch)}></span>
-						<dt class="min-w-0 flex-1 truncate text-muted-foreground @lg:flex-none">{item.label}</dt>
-						<dd class="font-semibold tabular-nums">{bytes.format(item.value)}</dd>
-						<dd class="w-9 text-right text-muted-foreground tabular-nums @lg:w-auto @lg:text-left">
-							{item.percent === undefined ? '' : `${item.percent}%`}
-						</dd>
-					</div>
-				{/each}
-			</dl>
-			<div class="mt-4 grid grid-cols-2 gap-2.5 @2xl:grid-cols-4 @2xl:gap-3">
-				{@render tile(
-					LayersIcon,
-					'bg-primary/10 text-primary',
+			<dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 @2xl:grid-cols-5 @2xl:gap-0 @2xl:divide-x @2xl:divide-border/60">
+				{@render stat(
+					m.stored(),
+					bytes.format(metrics.storedBytes) ?? '-',
+					m.percent_of_backed_up({ percent: storedPercent }),
+					'bg-primary'
+				)}
+				{@render stat(
+					m.compression(),
+					m.ratio_times({ ratio: metrics.compressionRatio.toFixed(2) }),
+					m.size_saved({ size: bytes.format(metrics.compressionBytes) ?? '-' }),
+					'bg-saved-hatch'
+				)}
+				{@render stat(
+					m.deduplication(),
+					m.ratio_times({ ratio: metrics.deduplicationRatio.toFixed(2) }),
+					m.size_saved({ size: bytes.format(metrics.deduplicationBytes) ?? '-' }),
+					'bg-deduplicated-hatch'
+				)}
+				{@render stat(
 					m.snapshots(),
 					totals.snapshotCount.toLocaleString(),
 					repositories.length === 1
 						? m.in_repository_count_one()
 						: m.in_repository_count({ count: repositories.length.toLocaleString() })
 				)}
-				{@render tile(
-					ArrowDownIcon,
-					'bg-success/10 text-success',
-					m.compression(),
-					m.ratio_times({ ratio: metrics.compressionRatio.toFixed(2) }),
-					m.size_saved({ size: bytes.format(metrics.compressionBytes) ?? '-' })
-				)}
-				{@render tile(
-					CopyIcon,
-					'bg-info/10 text-info',
-					m.deduplication(),
-					m.ratio_times({ ratio: metrics.deduplicationRatio.toFixed(2) }),
-					m.size_saved({ size: bytes.format(metrics.deduplicationBytes) ?? '-' })
-				)}
-				{@render tile(
-					ClockIcon,
-					'bg-warning/10 text-warning',
+				{@render stat(
 					m.last_backup(),
 					lastBackup ? formatRelativeTime(lastBackup.createdAt) : m.common_never(),
 					lastBackup ? `${backupManagementLabel(lastBackup.type)} · ${backupDestinationDisplay(lastBackup)}` : ''
 				)}
-			</div>
+			</dl>
 		{/if}
 	</div>
 
-	{#if report && (repositories.length > 0 || failures.length > 0)}
-		<div class="flex items-center justify-between gap-3 border-t border-border/55 bg-muted/20 px-4 py-2.5 text-xs-plus @lg:px-5">
-			{#if failures.length > 0}
-				<span class="flex min-w-0 items-center gap-1.5 text-warning">
-					<AlertIcon class="size-3.5 shrink-0" />
-					<span class="truncate">
-						{failures.length === 1
-							? m.environments_not_reporting_one()
-							: m.environments_not_reporting({ count: failures.length })}
-					</span>
-				</span>
-			{:else}
-				<span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-					<EnvironmentsIcon class="size-3.5 shrink-0" />
-					<span class="truncate">
-						{repositories.length === 1
-							? m.repository_count_one()
-							: m.repository_count({ count: repositories.length.toLocaleString() })}
-						{#if report.byEnvironment.length > 1}
-							<span class="hidden @md:inline">{m.across_environment_count({ count: report.byEnvironment.length })}</span>
-						{/if}
-					</span>
-				</span>
-			{/if}
-			<button
-				type="button"
-				class="pressable flex shrink-0 items-center gap-1 rounded-sm font-medium text-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-				onclick={() => (breakdownOpen = true)}
-				data-testid="backup-storage-breakdown"
-			>
-				{m.view_breakdown()}
-				<ArrowRightIcon class="size-3.5" />
-			</button>
-		</div>
+	{#if failures.length > 0}
+		<p class="flex items-center gap-1.5 px-4 pb-4 text-xs-plus text-warning @lg:px-5">
+			<AlertIcon class="size-3.5 shrink-0" />
+			<span class="truncate">
+				{failures.length === 1 ? m.environments_not_reporting_one() : m.environments_not_reporting({ count: failures.length })}
+			</span>
+		</p>
 	{/if}
 </section>
 
