@@ -25,6 +25,7 @@
 	import { TrashIcon, NotificationsIcon, TagIcon, EnvironmentsIcon, UserIcon, EventsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { permissionsManifestQuery } from '#lib/query/roles.js';
 	import { eventService } from '#lib/services/event-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
@@ -33,7 +34,7 @@
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { canReachShownAccessSurface, hasPermission } from '#lib/utils/auth.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -87,17 +88,27 @@
 	const linkedResourceTypes = new Set(['container', 'project', 'image', 'volume', 'network']);
 
 	function resourceHref(item: Event): string | null {
-		if (!item.resourceType || !item.resourceId || !item.environmentId || !linkedResourceTypes.has(item.resourceType)) return null;
-		return (
-			resourceTypes[item.resourceType]?.href(
-				{
-					type: item.resourceType,
-					id: item.resourceId,
-					name: item.resourceName ?? item.resourceId,
-					environmentId: item.environmentId
-				},
-				{ user: userStore.current, accessManifest: null }
-			) ?? null
+		const type = item.resourceType ? resourceTypes[item.resourceType] : undefined;
+		const user = userStore.current;
+		if (!type || !user || !item.resourceId || !item.environmentId || !linkedResourceTypes.has(item.resourceType ?? ''))
+			return null;
+		if (item.type.endsWith('.delete')) return null;
+		// Image events may store a repo@digest reference, which is not an image detail ID.
+		if (item.resourceType === 'image' && !item.resourceId.startsWith('sha256:')) return null;
+		const accessManifest = queryClient.getQueryData(permissionsManifestQuery().queryKey);
+		if (
+			accessManifest?.accessSurfaces?.length &&
+			!type.accessSurfaces.some((s) => canReachShownAccessSurface(accessManifest, s, user))
+		)
+			return null;
+		return type.href(
+			{
+				type: item.resourceType ?? '',
+				id: item.resourceId,
+				name: item.resourceName ?? item.resourceId,
+				environmentId: item.environmentId
+			},
+			{ user, accessManifest }
 		);
 	}
 
