@@ -149,16 +149,6 @@
 	let isOpen = $state(false);
 	let releaseNotesOpen = $state(false);
 	let releaseNotesTarget = $state<{ imageRef: string; version?: string; digest?: string } | null>(null);
-	const releaseNotesRef = $derived(imageRef || (repo && tag ? `${repo}:${tag}` : ''));
-	const canShowReleaseNotes = $derived(
-		!!effectiveUpdateInfo?.hasUpdate &&
-			effectiveUpdateInfo.updateType !== 'not_pulled' &&
-			effectiveUpdateInfo.updateType !== 'source' &&
-			!!releaseNotesRef &&
-			!!environmentId &&
-			hasPermission('image-updates:read', environmentId)
-	);
-
 	const isLocalImage = $derived(
 		effectiveUpdateInfo?.updateType !== 'source' && (!!isLocal || effectiveUpdateInfo?.updateType === 'local')
 	);
@@ -167,6 +157,17 @@
 	);
 	const hasError = $derived(!!effectiveUpdateInfo?.error && effectiveUpdateInfo.error.trim() !== '');
 	const isBlocked = $derived(!hasError && !!effectiveUpdateInfo?.hasUpdate && !!effectiveUpdateInfo.blocked);
+
+	const releaseNotesRef = $derived(imageRef || (repo && tag ? `${repo}:${tag}` : ''));
+	const canShowReleaseNotes = $derived(
+		!!effectiveUpdateInfo &&
+			!hasError &&
+			effectiveUpdateInfo.updateType !== 'not_pulled' &&
+			effectiveUpdateInfo.updateType !== 'source' &&
+			!!releaseNotesRef &&
+			!!environmentId &&
+			hasPermission('image-updates:read', environmentId)
+	);
 
 	const authLabel = $derived.by((): string | null => {
 		const mth = effectiveUpdateInfo?.authMethod;
@@ -224,10 +225,11 @@
 
 	function openReleaseNotes() {
 		isOpen = false;
+		const hasUpdate = !!effectiveUpdateInfo?.hasUpdate;
 		releaseNotesTarget = {
 			imageRef: releaseNotesRef,
-			version: effectiveUpdateInfo?.updateType === 'tag' ? effectiveUpdateInfo.latestVersion : undefined,
-			digest: effectiveUpdateInfo?.latestDigest
+			version: hasUpdate && effectiveUpdateInfo?.updateType === 'tag' ? effectiveUpdateInfo.latestVersion : undefined,
+			digest: hasUpdate ? effectiveUpdateInfo?.latestDigest : undefined
 		};
 		releaseNotesOpen = true;
 	}
@@ -592,5 +594,6 @@
 		imageRef={releaseNotesTarget.imageRef}
 		version={releaseNotesTarget.version}
 		digest={releaseNotesTarget.digest}
+		{currentDigest}
 	/>
 {/if}
