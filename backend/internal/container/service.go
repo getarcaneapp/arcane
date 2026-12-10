@@ -654,7 +654,7 @@ func (s *ContainerService) CommitContainer(ctx context.Context, containerID stri
 	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
 		Type:          event.EventTypeImageCommit,
 		ResourceType:  "image",
-		ResourceID:    containerID,
+		ResourceID:    result.ID,
 		ResourceName:  reference,
 		UserID:        user.ID,
 		Username:      user.Username,
