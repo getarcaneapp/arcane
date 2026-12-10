@@ -293,6 +293,26 @@ func TestNtfyNotificationMessagesVisualLayout(t *testing.T) {
 				"Status:",
 			},
 		},
+		{
+			name: "container event",
+			build: func() string {
+				return BuildContainerEventNotificationMessage(
+					MessageFormatNtfyMarkdown,
+					"Local Docker",
+					"jellyfin",
+					"Container Out of Memory",
+					"Killed after reaching its memory limit.",
+				)
+			},
+			contains: []string{
+				"🐳 **jellyfin**",
+				"⚠️ Killed after reaching its memory limit.",
+			},
+			notContains: []string{
+				"Container Out of Memory",
+				"Status:",
+			},
+		},
 	}
 
 	for _, tt := range tests {
