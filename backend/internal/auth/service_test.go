@@ -1284,9 +1284,14 @@ func TestGetSessionBootstrap(t *testing.T) {
 				{ID: "env-b", Name: "B", Enabled: true},
 			}).Error)
 			s := &AuthService{
-				userService:       userSvc,
-				environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}, environment.NewLocalHostStats()),
-				versionService:    newBootstrapTestVersionService(t, db),
+				userService: userSvc,
+				environmentLister: environment.NewLister(environment.ListerParams{
+					DB:             db,
+					Tunnels:        agent.NewTunnelRegistry(),
+					Config:         &config.Config{LocalDockerEnabled: true},
+					LocalHostStats: environment.NewLocalHostStats(),
+				}),
+				versionService: newBootstrapTestVersionService(t, db),
 			}
 
 			bootstrap, err := s.GetSessionBootstrap(t.Context(), "u-bootstrap", tt.ps)
@@ -1311,8 +1316,13 @@ func TestGetSessionBootstrap(t *testing.T) {
 				RoleService:          role.NewRoleService(db),
 				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
 			}),
-			environmentLister: environment.NewLister(db, agent.NewTunnelRegistry(), &config.Config{LocalDockerEnabled: true}, environment.NewLocalHostStats()),
-			versionService:    newBootstrapTestVersionService(t, db),
+			environmentLister: environment.NewLister(environment.ListerParams{
+				DB:             db,
+				Tunnels:        agent.NewTunnelRegistry(),
+				Config:         &config.Config{LocalDockerEnabled: true},
+				LocalHostStats: environment.NewLocalHostStats(),
+			}),
+			versionService: newBootstrapTestVersionService(t, db),
 		}
 
 		_, err := s.GetSessionBootstrap(t.Context(), "missing", nil)

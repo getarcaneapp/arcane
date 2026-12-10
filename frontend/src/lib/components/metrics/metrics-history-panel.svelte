@@ -19,8 +19,7 @@
 		type IconType
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { containerMetricsQuery, hostMetricsQuery, projectMetricsQuery } from '#lib/query/metrics.js';
-	import { APIError } from '#lib/services/api-service.js';
+	import { containerMetricsQuery, hostMetricsQuery, isAgentOutdatedError, projectMetricsQuery } from '#lib/query/metrics.js';
 	import type { HostMetricPoint, MetricsHistory, MetricsRange, ResourceMetricPoint } from '#lib/types/metrics.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { bytes, formatDate, formatDateTimeShort, formatTime, instantEpochMilliseconds } from '#lib/utils/formatting.js';
@@ -42,8 +41,6 @@
 		environmentId: string;
 		target: Target;
 	}
-
-	const UNSUPPORTED_AGENT_COMMAND = 'unsupported agent command';
 
 	let { environmentId, target }: Props = $props();
 
@@ -69,12 +66,7 @@
 	});
 
 	const activeQuery = $derived(target.kind === 'host' ? hostQuery : resourceQuery);
-	// Agents built before metrics history reject the route from their command allowlist with this exact error.
-	const agentOutdated = $derived(
-		activeQuery.error instanceof APIError &&
-			activeQuery.error.status === 403 &&
-			activeQuery.error.message === UNSUPPORTED_AGENT_COMMAND
-	);
+	const agentOutdated = $derived(isAgentOutdatedError(activeQuery.error));
 	const history = $derived<MetricsHistory<HostMetricPoint | ResourceMetricPoint> | undefined>(activeQuery.data);
 	const timestamps = $derived((history?.points ?? []).map((point) => instantEpochMilliseconds(point.timestamp) ?? 0));
 	const chartWindow = $derived({

@@ -23,7 +23,11 @@
 	let { percent, used, total, variant = 'memory', size = 44, tone, details = [] }: Props = $props();
 
 	const byteUsage = $derived(used !== undefined && (variant === 'memory' || variant === 'disk') ? used : undefined);
-	const resolvedPercent = $derived(byteUsage !== undefined ? (total ? usagePercent(byteUsage, total) : undefined) : percent);
+	const resolvedPercent = $derived.by(() => {
+		if (byteUsage === undefined) return percent;
+		if (!total) return undefined;
+		return usagePercent(byteUsage, total);
+	});
 	const resolvedTone = $derived(tone ?? getUsageTone(resolvedPercent ?? 0));
 	const usedText = $derived(byteUsage !== undefined ? (bytes.format(byteUsage, { decimalPlaces: 1 }) ?? '') : '');
 	const totalText = $derived(byteUsage !== undefined && total ? (bytes.format(total, { decimalPlaces: 1 }) ?? '') : '');

@@ -189,16 +189,18 @@ func (s *Service) applyCgroupLimits(ctx context.Context, cpuCount int, memUsed, 
 // readNetworkCounters sums physical interface counters from PID 1's network namespace,
 // which is the host's when HOST_PROC points at a bind-mounted host /proc.
 func readNetworkCounters(ctx context.Context) (uint64, uint64) {
-	counters, err := net.IOCountersByFileWithContext(ctx, true, filepath.Join(cmp.Or(os.Getenv("HOST_PROC"), "/proc"), "1", "net", "dev"))
+	netDir := filepath.Join(cmp.Or(os.Getenv("HOST_PROC"), "/proc"), "1", "net")
+	counters, err := net.IOCountersByFileWithContext(ctx, true, filepath.Join(netDir, "dev"))
 	if err != nil {
 		counters, err = net.IOCountersWithContext(ctx, true)
 	}
 	if err != nil {
 		return 0, 0
 	}
+	stacked := stackedInterfaces(netDir)
 	var rx, tx uint64
 	for _, counter := range counters {
-		if isVirtualInterface(counter.Name) {
+		if isVirtualInterface(counter.Name) || stacked[counter.Name] {
 			continue
 		}
 		rx += counter.BytesRecv

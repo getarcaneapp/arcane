@@ -116,7 +116,7 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 					value = firedPercent
 				}
 			}
-			alert := types.NotificationDispatchMetricsAlert{
+			alert := types.NotificationDispatchMetricsAlert{ //exhaustruct:enforce
 				Metric:          metric,
 				Target:          state.target,
 				Value:           value,

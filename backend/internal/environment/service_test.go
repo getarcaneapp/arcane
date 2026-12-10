@@ -1471,7 +1471,7 @@ func TestEnvironmentService_ListMethods_ExcludeHiddenEnvironments(t *testing.T) 
 		DB:              db,
 		RemoteTransport: NewRemoteTransport(db, nil, tunnels),
 		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		Lister:          NewLister(db, tunnels, &config.Config{LocalDockerEnabled: true}, NewLocalHostStats()),
+		Lister:          NewLister(ListerParams{DB: db, Tunnels: tunnels, Config: &config.Config{LocalDockerEnabled: true}, LocalHostStats: NewLocalHostStats()}),
 		Config:          &config.Config{},
 		Ctx:             t.Context(),
 		Scheduler:       &environmentTestScheduler{},
@@ -1915,7 +1915,8 @@ func TestListerApplyRuntimeState_MapsAgentHostAndTunnelStats(t *testing.T) {
 		tunnels.Unregister(envID)
 	})
 
-	env := NewLister(nil, tunnels, &config.Config{LocalDockerEnabled: true}, NewLocalHostStats()).ApplyRuntimeState(types.Environment{ID: envID, Status: string(EnvironmentStatusOffline)})
+	lister := NewLister(ListerParams{DB: nil, Tunnels: tunnels, Config: &config.Config{LocalDockerEnabled: true}, LocalHostStats: NewLocalHostStats()})
+	env := lister.ApplyRuntimeState(types.Environment{ID: envID, Status: string(EnvironmentStatusOffline)})
 
 	assert.Equal(t, &types.AgentHostInfo{
 		Hostname:      "edge-1",
@@ -1948,7 +1949,8 @@ func TestListerApplyRuntimeState_DisconnectedAgentKeepsTunnelHistory(t *testing.
 	require.NoError(t, tunnel.CloseWithReason("agent tunnel keepalive failed"))
 	require.True(t, tunnels.UnregisterCurrent(t.Context(), tunnel))
 
-	env := NewLister(nil, tunnels, &config.Config{LocalDockerEnabled: true}, NewLocalHostStats()).ApplyRuntimeState(types.Environment{ID: envID, Status: string(EnvironmentStatusOnline)})
+	lister := NewLister(ListerParams{DB: nil, Tunnels: tunnels, Config: &config.Config{LocalDockerEnabled: true}, LocalHostStats: NewLocalHostStats()})
+	env := lister.ApplyRuntimeState(types.Environment{ID: envID, Status: string(EnvironmentStatusOnline)})
 
 	assert.Nil(t, env.AgentHost)
 	require.NotNil(t, env.AgentTunnelStats)
@@ -1961,7 +1963,7 @@ func TestListerApplyRuntimeState_DisconnectedAgentKeepsTunnelHistory(t *testing.
 
 func TestListerApplyRuntimeState_OmitsTunnelStatsWithoutHistory(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
-	lister := NewLister(nil, tunnels, &config.Config{LocalDockerEnabled: true}, NewLocalHostStats())
+	lister := NewLister(ListerParams{DB: nil, Tunnels: tunnels, Config: &config.Config{LocalDockerEnabled: true}, LocalHostStats: NewLocalHostStats()})
 	env := lister.ApplyRuntimeState(types.Environment{ID: "env-runtime-never-connected", Status: string(EnvironmentStatusOffline)})
 
 	assert.Nil(t, env.AgentHost)

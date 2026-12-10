@@ -124,7 +124,7 @@
 				<th class={cn(headCell, 'text-right')}>{m.reclaimable()}</th>
 				<th class={cn(headCell, 'text-center')}>{m.cpu_usage()}</th>
 				<th class={cn(headCell, 'text-center')}>{m.memory_usage()}</th>
-				<th class={cn(headCell, 'text-center')}>{m.disk()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.dashboard_meter_disk()}</th>
 				<th class={headCell}></th>
 			</tr>
 		</thead>

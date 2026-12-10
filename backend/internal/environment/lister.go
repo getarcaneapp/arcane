@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/fx"
+
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/mapping"
@@ -28,6 +30,15 @@ type (
 		localHostStats *LocalHostStats
 	}
 
+	ListerParams struct {
+		fx.In
+
+		DB             *database.DB
+		Tunnels        *agent.TunnelRegistry
+		Config         *config.Config
+		LocalHostStats *LocalHostStats
+	}
+
 	// LocalHostStats holds this instance's latest host snapshot; the metrics sampler writes it and the
 	// lister reads it for the local environment, whose stats do not travel over a tunnel.
 	LocalHostStats struct {
@@ -40,12 +51,12 @@ type (
 	}
 )
 
-func NewLister(db *database.DB, tunnels *agent.TunnelRegistry, cfg *config.Config, localHostStats *LocalHostStats) *Lister {
+func NewLister(p ListerParams) *Lister {
 	return &Lister{
-		db:             db,
-		tunnels:        tunnels,
-		config:         cfg,
-		localHostStats: localHostStats,
+		db:             p.DB,
+		tunnels:        p.Tunnels,
+		config:         p.Config,
+		localHostStats: p.LocalHostStats,
 	}
 }
 
@@ -67,12 +78,10 @@ func (l *LocalHostStats) Load() *types.HostStatsSnapshot {
 	return entry.snapshot
 }
 
-// hideHostStats strips host usage, in place, from environments the caller cannot read system stats on.
-func hideHostStats(ps *authz.PermissionSet, envs []types.Environment) {
-	for i := range envs {
-		if !ps.Allows(authz.PermSystemRead, envs[i].ID) {
-			envs[i].HostStats = nil
-		}
+// hideHostStats strips host usage, in place, when the caller cannot read system stats on the environment.
+func hideHostStats(ps *authz.PermissionSet, env *types.Environment) {
+	if !ps.Allows(authz.PermSystemRead, env.ID) {
+		env.HostStats = nil
 	}
 }
 
@@ -83,9 +92,10 @@ func (l *Lister) ListAccessibleEnvironments(ctx context.Context, ps *authz.Permi
 	}
 	rows := make([]types.Environment, 0, len(envs))
 	for _, env := range envs {
-		rows = append(rows, l.ApplyRuntimeState(env))
+		row := l.ApplyRuntimeState(env)
+		hideHostStats(ps, &row)
+		rows = append(rows, row)
 	}
-	hideHostStats(ps, rows)
 	return types.Paginated[types.Environment]{
 		Success:    true,
 		Data:       rows,

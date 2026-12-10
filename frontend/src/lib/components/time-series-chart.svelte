@@ -75,7 +75,10 @@
 	});
 	const yTicks = $derived([0, yMax / 2, yMax]);
 	const xTickCount = $derived(Math.min(Math.max(Math.floor(plotWidth / X_TICK_SPACING) + 1, 2), 7));
-	const xTicks = $derived(Array.from({ length: xTickCount }, (_, i) => from + ((to - from) * i) / (xTickCount - 1)));
+	// Ticks are keyed by time, so an empty window gets one tick rather than repeats.
+	const xTicks = $derived(
+		to > from ? Array.from({ length: xTickCount }, (_, i) => from + ((to - from) * i) / (xTickCount - 1)) : [from]
+	);
 
 	const xFor = (ms: number) => PAD_LEFT + (to <= from ? plotWidth : ((ms - from) / (to - from)) * plotWidth);
 	const yFor = (value: number) => PAD_TOP + (1 - Math.min(value, yMax) / yMax) * (plotBottom - PAD_TOP);
@@ -83,7 +86,7 @@
 	// Each series splits into runs of consecutive non-null values; a missing value or a time gap starts a new run.
 	const paths = $derived(
 		series.map((s) => {
-			const runs: { x: number; y: number }[][] = [];
+			const runs: { ms: number; x: number; y: number }[][] = [];
 			let previous: number | undefined;
 			s.values.forEach((value, i) => {
 				const ms = timestamps[i];
@@ -91,20 +94,21 @@
 					previous = undefined;
 					return;
 				}
-				const point = { x: xFor(ms), y: yFor(value) };
+				const point = { ms, x: xFor(ms), y: yFor(value) };
 				const run = runs.at(-1);
 				if (run && previous !== undefined && ms - previous <= gapMs) run.push(point);
 				else runs.push([point]);
 				previous = ms;
 			});
+			// A run is keyed by the time it starts, which no other run in the series shares.
+			const lineRuns = runs.filter((run) => run.length > 1);
 			return {
 				...s,
-				lines: runs.filter((run) => run.length > 1).map((run) => `M${run.map((p) => `${p.x},${p.y}`).join('L')}`),
-				areas: runs
-					.filter((run) => run.length > 1)
-					.map(
-						(run) => `M${run[0]?.x},${plotBottom}L${run.map((p) => `${p.x},${p.y}`).join('L')}L${run.at(-1)?.x},${plotBottom}Z`
-					),
+				lines: lineRuns.map((run) => ({ key: run[0]?.ms ?? 0, d: `M${run.map((p) => `${p.x},${p.y}`).join('L')}` })),
+				areas: lineRuns.map((run) => ({
+					key: run[0]?.ms ?? 0,
+					d: `M${run[0]?.x},${plotBottom}L${run.map((p) => `${p.x},${p.y}`).join('L')}L${run.at(-1)?.x},${plotBottom}Z`
+				})),
 				dots: runs.filter((run) => run.length === 1).flat()
 			};
 		})
@@ -139,7 +143,7 @@
 <div class="relative h-(--chart-height) w-full" bind:clientWidth={width} style="--chart-height: {height}px;">
 	{#if width > 0}
 		<svg {width} {height} role="img" aria-label={label} class="overflow-visible">
-			{#each yTicks as tick, i (i)}
+			{#each yTicks as tick (tick)}
 				<line
 					x1={PAD_LEFT}
 					x2={PAD_LEFT + plotWidth}
@@ -154,7 +158,7 @@
 					{formatValue(tick)}
 				</text>
 			{/each}
-			{#each xTicks as tick, i (i)}
+			{#each xTicks as tick, i (tick)}
 				<text x={xFor(tick)} y={height - 4} text-anchor={xTickAnchor(i)} class="fill-muted-foreground text-3xs tabular-nums">
 					{formatAxisTime(tick)}
 				</text>
@@ -163,14 +167,21 @@
 			{#each paths as path (path.key)}
 				<g class={path.colorClass}>
 					{#if area}
-						{#each path.areas as d, i (i)}
-							<path {d} fill="currentColor" fill-opacity="0.12" />
+						{#each path.areas as fill (fill.key)}
+							<path d={fill.d} fill="currentColor" fill-opacity="0.12" />
 						{/each}
 					{/if}
-					{#each path.lines as d, i (i)}
-						<path {d} fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+					{#each path.lines as line (line.key)}
+						<path
+							d={line.d}
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.75"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						/>
 					{/each}
-					{#each path.dots as dot, i (i)}
+					{#each path.dots as dot (dot.ms)}
 						<circle cx={dot.x} cy={dot.y} r="2" fill="currentColor" />
 					{/each}
 				</g>
