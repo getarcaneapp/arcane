@@ -50,7 +50,7 @@ func TestContainerEventFilterClassify(t *testing.T) {
 		{
 			name: "crash long after an earlier kill notifies",
 			steps: []step{
-				{msg: containerEventMessage("a", mobyEvents.ActionKill, map[string]string{"signal": "1"})},
+				{msg: containerEventMessage("a", mobyEvents.ActionKill, map[string]string{"signal": "9"})},
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "2"}), after: time.Hour, wantEvent: true, wantType: died, wantExit: "2"},
 			},
 		},
@@ -59,6 +59,20 @@ func TestContainerEventFilterClassify(t *testing.T) {
 			steps: []step{
 				{msg: containerEventMessage("a", mobyEvents.ActionOOM, nil), wantEvent: true, wantType: notifications.NotificationEventContainerOOM},
 				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
+			},
+		},
+		{
+			name: "reload signal does not hide a crash",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionKill, map[string]string{"signal": "1"})},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "2"}), after: 10 * time.Second, wantEvent: true, wantType: died, wantExit: "2"},
+			},
+		},
+		{
+			name: "crash after unhealthy notifies",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionHealthStatusUnhealthy, nil), wantEvent: true, wantType: notifications.NotificationEventContainerUnhealthy},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), after: time.Minute, wantEvent: true, wantType: died, wantExit: "1"},
 			},
 		},
 		{

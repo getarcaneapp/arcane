@@ -20,8 +20,7 @@ type containerEventFilter struct {
 }
 
 const (
-	// One notification per container in this window, so a crash loop or an OOM kill's
-	// following die event does not repeat it.
+	// One notification per container and event type in this window, so a crash loop does not repeat it.
 	containerEventCooldown = 5 * time.Minute
 	// Docker emits kill before the die of a stop, restart or recreate, which are not failures.
 	containerStopWindow      = 5 * time.Minute
@@ -38,11 +37,22 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, now time.Time) (
 	result := types.NotificationDispatchContainerEvent{ContainerID: id, ContainerName: msg.Actor.Attributes["name"]}
 	switch msg.Action {
 	case mobyEvents.ActionKill:
-		f.killed[id] = now
+		// Reload signals do not stop the container, so no die follows them.
+		switch msg.Actor.Attributes["signal"] {
+		case "1", "10", "12":
+		default:
+			f.killed[id] = now
+		}
 		return result, false
 	case mobyEvents.ActionDestroy:
 		delete(f.killed, id)
-		delete(f.notified, id)
+		for _, eventType := range []notifications.NotificationEventType{
+			notifications.NotificationEventContainerOOM,
+			notifications.NotificationEventContainerDied,
+			notifications.NotificationEventContainerUnhealthy,
+		} {
+			delete(f.notified, id+string(eventType))
+		}
 		return result, false
 	case mobyEvents.ActionOOM:
 		result.EventType = string(notifications.NotificationEventContainerOOM)
@@ -55,16 +65,36 @@ func (f *containerEventFilter) classify(msg mobyEvents.Message, now time.Time) (
 		if exitCode == "" || exitCode == "0" || (killed && now.Sub(killedAt) < containerStopWindow) {
 			return result, false
 		}
+		// An OOM kill is followed by a die, which the OOM notification already covers.
+		if oomAt, ok := f.notified[id+string(notifications.NotificationEventContainerOOM)]; ok && now.Sub(oomAt) < containerEventCooldown {
+			return result, false
+		}
 		result.EventType = string(notifications.NotificationEventContainerDied)
 		result.ExitCode = exitCode
 	default:
 		return result, false
 	}
-	if last, ok := f.notified[id]; ok && now.Sub(last) < containerEventCooldown {
+	key := id + result.EventType
+	if last, ok := f.notified[key]; ok && now.Sub(last) < containerEventCooldown {
 		return result, false
 	}
-	f.notified[id] = now
+	f.prune(now)
+	f.notified[key] = now
 	return result, true
+}
+
+// prune drops entries of containers that were stopped or killed without being removed.
+func (f *containerEventFilter) prune(now time.Time) {
+	for key, at := range f.notified {
+		if now.Sub(at) >= containerEventCooldown {
+			delete(f.notified, key)
+		}
+	}
+	for id, at := range f.killed {
+		if now.Sub(at) >= containerStopWindow {
+			delete(f.killed, id)
+		}
+	}
 }
 
 // WatchContainerEvents sends notifications for container OOM kills, crashes and failing health checks.
@@ -84,9 +114,12 @@ func (s *NotificationService) WatchContainerEvents(ctx context.Context, eventBus
 			if !notify {
 				continue
 			}
-			if err := s.SendContainerEventNotification(ctx, containerEvent); err != nil && ctx.Err() == nil {
-				slog.WarnContext(ctx, "Failed to send container event notification", "container", containerEvent.ContainerName, "event", containerEvent.EventType, "error", err)
-			}
+			// Sending off the event loop keeps a slow provider from making the bus drop events.
+			go func() {
+				if err := s.SendContainerEventNotification(ctx, containerEvent); err != nil && ctx.Err() == nil {
+					slog.WarnContext(ctx, "Failed to send container event notification", "container", containerEvent.ContainerName, "event", containerEvent.EventType, "error", err)
+				}
+			}()
 		}
 	}
 }
