@@ -33,8 +33,9 @@
 	import type { Event } from '#lib/types/event.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { canReachAccessSurface } from '#lib/utils/access-policy.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { canReachShownAccessSurface, hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -98,7 +99,7 @@
 		const accessManifest = queryClient.getQueryData(permissionsManifestQuery().queryKey);
 		if (
 			accessManifest?.accessSurfaces?.length &&
-			!type.accessSurfaces.some((s) => canReachShownAccessSurface(accessManifest, s, user))
+			!type.accessSurfaces.some((s) => canReachAccessSurface(accessManifest, s, user, item.environmentId))
 		)
 			return null;
 		return type.href(
@@ -252,6 +253,7 @@
 			variant: eventSeverityIconVariant(item.severity)
 		})}
 		title={(item: Event) => item.title}
+		href={(item: Event) => resourceHref(item) ?? undefined}
 		subtitle={(item: Event) => ((mobileFieldVisibility['timestamp'] ?? true) ? formatRelativeTime(item.timestamp) : null)}
 		badges={[
 			(item: Event) =>
