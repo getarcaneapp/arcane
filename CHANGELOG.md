@@ -98,6 +98,7 @@
 - move group by options into own menu ([\#5301](https://github.com/getarcaneapp/arcane/pull/5301) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.2.1...v3.3.0
+
 ## v3.2.1
 
 ### Bug fixes
