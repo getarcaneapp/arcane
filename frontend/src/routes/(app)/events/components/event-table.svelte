@@ -27,6 +27,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { eventService } from '#lib/services/event-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Event } from '#lib/types/event.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
@@ -35,6 +36,8 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+
+	import { resourceTypes } from '../../quick-search-resources';
 
 	let {
 		events,
@@ -78,6 +81,24 @@
 				}
 			}
 		});
+	}
+
+	// Other event resource types store IDs that do not match a detail route.
+	const linkedResourceTypes = new Set(['container', 'project', 'image', 'volume', 'network']);
+
+	function resourceHref(item: Event): string | null {
+		if (!item.resourceType || !item.resourceId || !item.environmentId || !linkedResourceTypes.has(item.resourceType)) return null;
+		return (
+			resourceTypes[item.resourceType]?.href(
+				{
+					type: item.resourceType,
+					id: item.resourceId,
+					name: item.resourceName ?? item.resourceId,
+					environmentId: item.environmentId
+				},
+				{ user: userStore.current, accessManifest: null }
+			) ?? null
+		);
 	}
 
 	function environmentName(environmentId: string): string {
@@ -164,9 +185,16 @@
 {/snippet}
 
 {#snippet ResourceCell({ item }: { item: Event })}
+	{@const href = resourceHref(item)}
 	{#if item.resourceName || item.resourceType}
 		<div class="min-w-0">
-			<p class="truncate text-sm" title={item.resourceName}>{item.resourceName ?? '—'}</p>
+			{#if href}
+				<a class="block truncate text-sm font-medium hover:underline" title={item.resourceName} {href}
+					>{item.resourceName ?? item.resourceId}</a
+				>
+			{:else}
+				<p class="truncate text-sm" title={item.resourceName}>{item.resourceName ?? '—'}</p>
+			{/if}
 			{#if item.resourceType}
 				<p class="text-xs text-muted-foreground capitalize">{item.resourceType}</p>
 			{/if}
