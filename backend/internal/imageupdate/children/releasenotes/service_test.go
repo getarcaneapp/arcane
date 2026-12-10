@@ -432,6 +432,20 @@ func TestService_ReleaseNotesDiscoversRepoWithoutLabels(t *testing.T) {
 	assert.Equal(t, "https://github.com/nginx/nginx", notes.SourceURL)
 }
 
+func TestService_ReleaseNotesDiscoversRepoWithoutLabelsOrVersion(t *testing.T) {
+	svc, hits := newTestService(t, nil, noRemoteConfig, testGitHub{
+		status: http.StatusOK,
+		search: []string{"nginx/nginx"},
+	})
+
+	notes, err := svc.ReleaseNotes(t.Context(), Request{ImageRef: "docker.io/nginx:alpine"})
+	require.NoError(t, err)
+	assert.Equal(t, statusNotFound, notes.Status)
+	assert.Equal(t, "https://github.com/nginx/nginx", notes.SourceURL)
+	assert.Equal(t, "https://github.com/nginx/nginx/releases", notes.ReleaseURL)
+	assert.Equal(t, int32(1), hits.hits.Load())
+}
+
 func TestService_ReleaseNotesRejectsUnverifiedUpstream(t *testing.T) {
 	svc, _ := newTestService(t, map[string]string{registryInternal.OCIImageSourceLabel: "https://github.com/hotio/qbittorrent"}, noRemoteConfig, testGitHub{
 		status: http.StatusOK,
