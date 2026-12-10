@@ -594,5 +594,6 @@
 		imageRef={releaseNotesTarget.imageRef}
 		version={releaseNotesTarget.version}
 		digest={releaseNotesTarget.digest}
+		{currentDigest}
 	/>
 {/if}
