@@ -15,6 +15,7 @@
 	import { LayersIcon, InspectIcon, TrashIcon, StopIcon, PlayIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { invalidateSwarmStackLists } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SwarmStackSummary } from '#lib/types/swarm.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -68,7 +69,7 @@
 						setLoadingState: (v) => (isLoading = v),
 						onSuccess: async () => {
 							toast.success(m.common_delete_success({ resource: `${m.swarm_stack()} "${stack.name}"` }));
-							await queryClient.invalidateQueries({ queryKey: queryKeys.swarm.listPrefix(scope, 'stacks') });
+							await invalidateSwarmStackLists(queryClient, stack.environmentId);
 						}
 					});
 				}

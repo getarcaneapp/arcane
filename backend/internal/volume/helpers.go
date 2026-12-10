@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/containerd/errdefs"
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/samber/mo"
 
@@ -40,6 +42,8 @@ type (
 		listLimit  bool
 	}
 )
+
+const secretsVolumeMinAge = time.Hour
 
 func (s *VolumeService) requireVolumeHelperACFS(ctx context.Context, volumeName, containerID string) (bool, error) {
 	s.helperMu.Lock()
@@ -380,7 +384,7 @@ func (s *VolumeService) CleanupOrphanedVolumeHelpers(ctx context.Context) (int, 
 
 	removedCount := 0
 	for _, c := range containers {
-		if !volumes.IsHelperContainer(c) {
+		if !volumes.IsHelperContainer(c) || !volumes.IsOwned(c.Labels) {
 			continue
 		}
 
@@ -408,6 +412,7 @@ func (s *VolumeService) CleanupOrphanedVolumeHelpers(ctx context.Context) (int, 
 		return removedCount, fmt.Errorf("failed to list leftover Rustic secrets volumes: %w", err)
 	}
 	requiredLabels := volumes.Labels()
+	delete(requiredLabels, volumes.OwnerLabel)
 	for _, item := range leftover.Items {
 		// Docker's name filter matches anywhere in the name; require Arcane's helper labels too.
 		if !strings.HasPrefix(item.Name, rustic.SecretsVolumePrefix) {
@@ -423,6 +428,17 @@ func (s *VolumeService) CleanupOrphanedVolumeHelpers(ctx context.Context) (int, 
 		if !owned {
 			continue
 		}
+		if !volumes.IsOwned(item.Labels) {
+			helperIDs, abandoned := abandonedSecretsHelpers(item, containers, time.Now())
+			if !abandoned {
+				continue
+			}
+			removed := s.removeAbandonedHelpers(ctx, helperIDs)
+			removedCount += removed
+			if removed < len(helperIDs) {
+				continue
+			}
+		}
 		if _, volumeRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
 			return dockerClient.VolumeRemove(ctx, item.Name, mobyClient.VolumeRemoveOptions{})
 		}); volumeRemoveErr != nil {
@@ -433,6 +449,37 @@ func (s *VolumeService) CleanupOrphanedVolumeHelpers(ctx context.Context) (int, 
 	}
 
 	return removedCount, nil
+}
+
+func abandonedSecretsHelpers(item mobyVolume.Volume, containers []mobyContainer.Summary, now time.Time) ([]string, bool) {
+	createdAt, err := time.Parse(time.RFC3339, item.CreatedAt)
+	if err != nil || now.Sub(createdAt) < secretsVolumeMinAge {
+		return nil, false
+	}
+	var helperIDs []string
+	for _, c := range containers {
+		if !slices.ContainsFunc(c.Mounts, func(m mobyContainer.MountPoint) bool { return m.Name == item.Name }) {
+			continue
+		}
+		if !volumes.IsHelperContainer(c) || c.Labels[volumes.OwnerLabel] != item.Labels[volumes.OwnerLabel] ||
+			!slices.Contains([]mobyContainer.ContainerState{mobyContainer.StateCreated, mobyContainer.StateExited, mobyContainer.StateDead}, c.State) {
+			return nil, false
+		}
+		helperIDs = append(helperIDs, c.ID)
+	}
+	return helperIDs, true
+}
+
+func (s *VolumeService) removeAbandonedHelpers(ctx context.Context, containerIDs []string) int {
+	for i, containerID := range containerIDs {
+		if _, containerRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			return dockerClient.ContainerRemove(ctx, containerID, mobyClient.ContainerRemoveOptions{RemoveVolumes: true})
+		}); containerRemoveErr != nil {
+			slog.WarnContext(ctx, "volume service: failed to remove abandoned volume helper container", "containerId", containerID, "error", containerRemoveErr)
+			return i
+		}
+	}
+	return len(containerIDs)
 }
 
 func (s *VolumeService) execInContainer(ctx context.Context, containerID, execUser string, cmd []string) (string, string, error) {

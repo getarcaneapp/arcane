@@ -1,6 +1,9 @@
 <script lang="ts">
+	import { useQueryClient } from '@tanstack/svelte-query';
+
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import { ComposeEditorWrapper } from '#lib/components/compose/index.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
 	import type { Project, ProjectIncludeFile } from '#lib/types/project.js';
@@ -20,30 +23,36 @@
 		rootFilename?: string;
 	} = $props();
 
+	const queryClient = useQueryClient();
 	const gitOwnsFiles = $derived(!!project.gitOpsManagedBy && project.gitOpsSyncMode !== 'bidirectional');
 
 	const sourceContent = $derived(includeFile ? (includeFile.content ?? '') : (project.composeContent ?? ''));
 	// This component is keyed by compose source identity in the parent route, so capturing the initial source is intentional.
 	// svelte-ignore state_referenced_locally
+	let savedContent = $state(sourceContent);
+	// svelte-ignore state_referenced_locally
 	let composeContent = $state(sourceContent);
 
-	const isDirty = $derived(composeContent !== sourceContent);
+	const isDirty = $derived(composeContent !== savedContent);
 
 	let panelOpen = $state(true);
 
 	const fileTitle = $derived(includeFile ? includeFile.relativePath : rootFilename);
 
 	async function save() {
+		const contentToSave = composeContent;
 		if (includeFile) {
 			await projectWorkspaceService.updateWorkspace(
 				project.id,
 				{ fileChanges: [{ operation: 'update_file', relativePath: includeFile.relativePath, uploadIndex: 0 }] },
-				[new File([composeContent], includeFile.relativePath, { type: 'text/yaml' })],
+				[new File([contentToSave], includeFile.relativePath, { type: 'text/yaml' })],
 				environmentId
 			);
 		} else {
-			await projectService.updateProject(project.id, { composeContent }, environmentId);
+			await projectService.updateProject(project.id, { composeContent: contentToSave }, environmentId);
 		}
+		savedContent = contentToSave;
+		await queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(environmentId, project.id) });
 	}
 </script>
 

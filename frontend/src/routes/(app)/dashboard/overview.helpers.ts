@@ -319,28 +319,37 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 	const latest = new Map<string, EnvironmentEvent>();
 	const failures = new Map<string, number>();
 	const started = new Map<string, number>();
+	const deleted = new Map<string, number>();
 	for (const entry of events) {
 		const { event } = entry;
 		const at = parseInstant(event.timestamp);
 		if (!at || Temporal.Instant.compare(at, cutoff) < 0 || !event.resourceId) continue;
 		const key = `${entry.environmentId}:${event.resourceId}`;
+		const atMs = at.epochMilliseconds;
+		if (event.type === 'container.delete') {
+			deleted.set(key, Math.max(deleted.get(key) ?? 0, atMs));
+			continue;
+		}
 		if (event.type === 'container.start' || event.type === 'container.restart') {
-			started.set(key, Math.max(started.get(key) ?? 0, at.epochMilliseconds));
+			started.set(key, Math.max(started.get(key) ?? 0, atMs));
 			continue;
 		}
 		const failedExit = event.type === 'container.die' && String(event.metadata?.['exitCode'] ?? '0') !== '0';
 		if (failedExit) failures.set(key, (failures.get(key) ?? 0) + 1);
 		if (!failedExit && event.type !== 'container.oom') continue;
 		const existing = latest.get(key);
-		if (!existing || (parseInstant(existing.event.timestamp)?.epochMilliseconds ?? 0) < at.epochMilliseconds) {
+		if (!existing || (parseInstant(existing.event.timestamp)?.epochMilliseconds ?? 0) < atMs) {
 			latest.set(key, entry);
 		}
 	}
 	const quietSince = now.subtract({ minutes: CONTAINER_RECOVERY_QUIET_MINUTES }).epochMilliseconds;
 	const failing = [...latest.entries()]
 		.filter(([key, { event }]) => {
+			const failedAt = parseInstant(event.timestamp)?.epochMilliseconds ?? 0;
+			const deletedAt = deleted.get(key);
+			if (deletedAt !== undefined && deletedAt >= failedAt) return false;
 			const startedAt = started.get(key) ?? 0;
-			if (startedAt <= (parseInstant(event.timestamp)?.epochMilliseconds ?? 0)) return true;
+			if (startedAt <= failedAt) return true;
 			return (failures.get(key) ?? 0) > 1 && startedAt > quietSince;
 		})
 		.map(([key, entry]) => ({

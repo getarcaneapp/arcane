@@ -32,6 +32,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { useWorkspaceFolders } from '#lib/hooks/use-workspace-folders.svelte.js';
 	import {
@@ -433,7 +434,7 @@
 	);
 	let archiveRequiresStopped = $derived(!!project && !project.isArchived && projectRunning);
 
-	let autoScrollStackLogs = $state(true);
+	let autoScrollProjectLogs = $state(true);
 
 	type ProjectTab = 'services' | 'compose' | 'backup' | 'backups' | 'logs';
 	let selectedTab = $state<ProjectTab>('compose');
@@ -551,6 +552,7 @@
 		])
 	);
 	let hasChanges = $derived(nameHasChanges || dirtyFileKeys.size > 0 || projectWorkspaceChanges.length > 0);
+	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
 	let hasAnyErrors = $derived(
 		(composeHasChanges && (!composeValidationReady || composeHasErrors)) ||
@@ -801,7 +803,7 @@
 		// override defaults to collapsed to keep compose primary on load.
 		overrideOpen = cur.overrideOpen ?? false;
 		envOpen = cur.envOpen ?? defaultComposeUIPrefs.envOpen;
-		autoScrollStackLogs = cur.autoScroll ?? defaultComposeUIPrefs.autoScroll;
+		autoScrollProjectLogs = cur.autoScroll ?? defaultComposeUIPrefs.autoScroll;
 		selectedFilePreference = cur.selectedFile ?? defaultComposeUIPrefs.selectedFile ?? 'compose';
 		openTabsPreference = [selectedFilePreference];
 		if (cur.openTabs && cur.openTabs.length > 0) openTabsPreference = cur.openTabs;
@@ -972,7 +974,7 @@
 			composeOpen,
 			overrideOpen,
 			envOpen,
-			autoScroll: autoScrollStackLogs,
+			autoScroll: autoScrollProjectLogs,
 			layoutMode,
 			layoutPreference: projectEditorLayoutPreference(),
 			selectedFile,
@@ -2118,7 +2120,7 @@
 						{#snippet second()}
 							<div class="flex h-full min-h-0 flex-col overflow-hidden">
 								{#key project.id}
-									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollStackLogs} />
+									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollProjectLogs} />
 								{/key}
 							</div>
 						{/snippet}
@@ -2590,6 +2592,7 @@
 				extraActions={projectExtraActions}
 				hasUnsavedChanges={hasChanges}
 				onSaveChanges={handleSaveChanges}
+				onBeforeRemoveNavigate={() => leaveGuard.allowLeave()}
 			/>
 		{/snippet}
 

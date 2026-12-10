@@ -27,6 +27,7 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/kv"
@@ -149,13 +150,23 @@ type (
 		LocalSettings *settings.SettingsService
 	}
 
+	gitRepositoryServiceParams struct {
+		fx.In
+
+		DB               *database.DB
+		Config           *config.Config
+		EventService     *event.EventService
+		SettingsService  *settings.SettingsService
+		LocalEnvironment *environment.EnvironmentService
+	}
+
 	workflowRegistrar interface {
 		RegisterWorkflows(*flow.Engine) error
 	}
 )
 
 func provideBackupEngine(p backupEngineParams) *backup.Engine {
-	engine := backup.NewEngine(p.Admission, p.ImageService, func(ctx context.Context, requester types.BackupRequester) error {
+	engine := backup.NewEngine(p.Admission, p.ImageService, p.DB, func(ctx context.Context, requester types.BackupRequester) error {
 		if p.Config.AgentEnabled && requester.UserID == "agent" && requester.APIKeyID == "" {
 			return nil
 		}
@@ -217,6 +228,16 @@ func provideVolumeRepository(p volumeRepositoryParams) *backup.VolumeRepository 
 
 func provideBackupContainers(dockerService *dockerInternal.DockerClientService, containers *container.ContainerService) *backup.Containers {
 	return &backup.Containers{Docker: dockerService, Stop: containers.StopContainer, Start: containers.StartContainer}
+}
+
+func provideGitRepositoryService(p gitRepositoryServiceParams) *gitrepo.GitRepositoryService {
+	return gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+		DB:                    p.DB,
+		WorkDir:               p.Config.GitWorkDir,
+		EventService:          p.EventService,
+		SettingsService:       p.SettingsService,
+		CheckRemoteReferences: p.LocalEnvironment.CheckGitRepositoryReferences,
+	})
 }
 
 func provideProjectModule(p projectModuleParams) (*project.Module, error) {

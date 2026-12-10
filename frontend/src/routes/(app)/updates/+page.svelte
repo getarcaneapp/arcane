@@ -8,10 +8,11 @@
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { ContainersIcon, ProjectsIcon, UpdateIcon } from '#lib/icons/index.js';
-	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
+	import { ActivityIcon, ContainersIcon, ProjectsIcon } from '#lib/icons/index.js';
+	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
+	import { updaterOverviewQuery } from '#lib/query/images.js';
 	import { projectListQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
@@ -32,6 +33,7 @@
 
 	import ContainerUpdatesTable from './components/container-updates-table.svelte';
 	import ProjectUpdatesTable from './components/project-updates-table.svelte';
+	import UpdatesOverview from './components/updates-overview.svelte';
 
 	let { data } = $props();
 	const queryClient = useQueryClient();
@@ -102,14 +104,13 @@
 		}
 	}));
 
-	const isRefreshing = $derived(
-		(containersQuery.isFetching && !containersQuery.isPending) || (projectsQuery.isFetching && !projectsQuery.isPending)
-	);
 	const isChecking = $derived(checkUpdatesMutation.isPending);
 	const containerCount = $derived(containers?.pagination?.totalItems ?? 0);
 	const projectCount = $derived(projects?.pagination?.totalItems ?? 0);
 	const totalAffectedResources = $derived(containerCount + projectCount);
+	const canViewOverview = $derived(hasShownPermission('image-updates:list'));
 	const tabItems: TabItem[] = $derived([
+		...(canViewOverview ? [{ value: 'overview', label: m.common_overview(), icon: ActivityIcon }] : []),
 		{
 			value: 'containers',
 			label: m.standalone_containers(),
@@ -121,19 +122,45 @@
 			icon: ProjectsIcon
 		}
 	]);
-	type UpdateTab = 'containers' | 'projects';
+	type UpdateTab = 'overview' | 'containers' | 'projects';
 	const urlTab = useUrlTab<UpdateTab>({
 		validTabs: () => {
-			if (containerCount === 0 && projectCount > 0) return ['projects'];
-			if (projectCount === 0 && containerCount > 0) return ['containers'];
-			return ['containers', 'projects'];
+			const overviewTab: UpdateTab[] = canViewOverview ? ['overview'] : [];
+			if (containerCount === 0 && projectCount > 0) return [...overviewTab, 'projects'];
+			if (projectCount === 0 && containerCount > 0) return [...overviewTab, 'containers'];
+			return [...overviewTab, 'containers', 'projects'];
 		},
-		defaultTab: () => (containerCount > 0 || projectCount === 0 ? 'containers' : 'projects')
+		// Pending updates come first; with nothing pending the page lands on the overview.
+		defaultTab: () => {
+			if (containerCount > 0) return 'containers';
+			if (projectCount > 0) return 'projects';
+			return canViewOverview ? 'overview' : 'containers';
+		}
 	});
 	const effectiveTab = $derived(urlTab.value);
 
+	let overviewDays = $state(30);
+	const overviewQuery = createQuery(() => {
+		const queryScope = scope;
+		return {
+			...updaterOverviewQuery(queryScope, readableEnvironments('image-updates:list'), overviewDays),
+			placeholderData: (previous, query) => (query?.queryKey[1] === queryScope ? previous : undefined),
+			enabled: effectiveTab === 'overview'
+		};
+	});
+
+	const isRefreshing = $derived(
+		(containersQuery.isFetching && !containersQuery.isPending) ||
+			(projectsQuery.isFetching && !projectsQuery.isPending) ||
+			(overviewQuery.isFetching && !overviewQuery.isPending)
+	);
+
 	async function refresh() {
-		await Promise.all([containersQuery.refetch(), projectsQuery.refetch()]);
+		await Promise.all([
+			containersQuery.refetch(),
+			projectsQuery.refetch(),
+			...(effectiveTab === 'overview' ? [overviewQuery.refetch()] : [])
+		]);
 	}
 
 	// The run is synchronous server-side (bounded by the updater apply timeout),
@@ -188,27 +215,6 @@
 		});
 		return buttons;
 	});
-
-	const statCards: StatCardConfig[] = $derived([
-		{
-			title: m.common_total(),
-			value: totalAffectedResources,
-			icon: UpdateIcon,
-			iconColor: 'text-info'
-		},
-		{
-			title: m.standalone_containers(),
-			value: containerCount,
-			icon: ContainersIcon,
-			iconColor: 'text-success'
-		},
-		{
-			title: m.projects_title(),
-			value: projectCount,
-			icon: ProjectsIcon,
-			iconColor: 'text-warning'
-		}
-	]);
 </script>
 
 {#snippet loadingState()}
@@ -218,11 +224,34 @@
 	</div>
 {/snippet}
 
-<ResourcePageLayout title={m.updates()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.updates()} {actionButtons}>
 	{#snippet mainContent()}
 		<div class="space-y-6">
 			<Tabs.Root value={effectiveTab}>
 				<TabBar items={tabItems} onValueChange={handleTabChange} />
+
+				<Tabs.Content value="overview" class="mt-4">
+					{#if overviewQuery.data}
+						<UpdatesOverview
+							overview={overviewQuery.data}
+							days={overviewDays}
+							onDaysChange={(days) => (overviewDays = days)}
+							onRetry={async () => {
+								await overviewQuery.refetch();
+							}}
+						/>
+					{:else if overviewQuery.isError}
+						<EmptyState
+							icon={ActivityIcon}
+							title={m.common_load_failed({ resource: m.common_overview() })}
+							description={extractApiErrorMessage(overviewQuery.error)}
+							actionLabel={m.common_retry()}
+							onAction={() => overviewQuery.refetch()}
+						/>
+					{:else}
+						{@render loadingState()}
+					{/if}
+				</Tabs.Content>
 
 				<Tabs.Content value="containers" class="mt-4">
 					{#key `${scope}-containers`}

@@ -30,3 +30,26 @@ export interface UpdaterResult {
 	skipped: number;
 	failed: number;
 }
+
+export interface UpdatedResource {
+	name: string;
+	project?: string;
+	updates: number;
+	lastUpdatedAt: string;
+}
+
+export interface RecentUpdate {
+	name: string;
+	project?: string;
+	image?: string;
+	updatedAt: string;
+}
+
+export interface UpdaterOverview {
+	totals: { updated: number; failed: number; blocked: number; containers: number; projects: number };
+	trend: { date: string; updated: number; failed: number }[];
+	topContainers: UpdatedResource[];
+	topProjects: UpdatedResource[];
+	recent: RecentUpdate[];
+	projectsUnavailable?: boolean;
+}

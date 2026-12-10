@@ -80,7 +80,7 @@ func runResetMFACommand(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("failed to find user: %w", err)
 	}
 
-	passkeyService := passkey.NewPasskeyService(db, cfg)
+	passkeyService := passkey.NewPasskeyService(db, cfg, userService.InvalidateUser)
 	if resetMFAForUserErr := passkeyService.ResetMFAForUser(cmd.Context(), localUser.ID); resetMFAForUserErr != nil {
 		return fmt.Errorf("failed to reset passkey MFA: %w", resetMFAForUserErr)
 	}

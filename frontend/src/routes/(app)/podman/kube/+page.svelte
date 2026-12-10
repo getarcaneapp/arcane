@@ -16,6 +16,7 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
+	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowDownIcon, ArrowLeftIcon, CloseIcon, LayersIcon, TerminalIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanKubeGenerateSourcesQuery, podmanKubeNetworksQuery } from '#lib/query/podman.js';
@@ -38,6 +39,9 @@
 	const environmentId = $derived(destinationEnvironmentId(picked, 'podman-kube:create', podmanEnvs));
 
 	let yaml = $state('');
+	// YAML that was last generated or played, so leaving loses nothing new.
+	let settledYaml = $state('');
+	useUnsavedChangesGuard(() => yaml.trim() !== '' && yaml !== settledYaml);
 	let start = $state(true);
 	let replace = $state(false);
 	let generateOpen = $state(false);
@@ -91,11 +95,12 @@
 			return;
 		}
 		const targetId = environmentId;
+		const playYaml = yaml;
 		loading.play = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(
 				podmanService.kubePlay(
-					{ yaml, start, replace, networks: selection.networks.length > 0 ? selection.networks : undefined },
+					{ yaml: playYaml, start, replace, networks: selection.networks.length > 0 ? selection.networks : undefined },
 					targetId
 				)
 			),
@@ -105,6 +110,7 @@
 				if ((report.pods ?? []).some((pod) => (pod.containerErrors ?? []).length > 0)) {
 					toast.error(m.podman_kube_play_partial({ count: report.pods?.length ?? 0 }));
 				} else {
+					settledYaml = playYaml;
 					toast.success(m.podman_kube_play_success({ count: report.pods?.length ?? 0 }));
 				}
 				await invalidatePods(targetId);
@@ -156,11 +162,22 @@
 		});
 	}
 
-	async function handleGenerate() {
+	function handleGenerate() {
 		if (selection.generateNames.length === 0) {
 			toast.error(m.common_field_required({ field: m.podman_kube_generate_names() }));
 			return;
 		}
+		if (!yaml.trim()) {
+			return generate();
+		}
+		openConfirmDialog({
+			title: m.replace_yaml_title(),
+			message: m.replace_yaml_description(),
+			confirm: { label: m.replace(), destructive: true, action: generate }
+		});
+	}
+
+	async function generate() {
 		const targetId = environmentId;
 		loading.generate = true;
 		await handleApiResultWithCallbacks({
@@ -175,6 +192,7 @@
 			onSuccess: (response) => {
 				if (targetId !== environmentId) return;
 				yaml = response.yaml;
+				settledYaml = response.yaml;
 				generateOpen = false;
 			}
 		});

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"sync"
@@ -89,6 +90,7 @@ type (
 		closeOnce     sync.Once
 		leaseMu       sync.Mutex
 		leaseLapsed   bool
+		currentCA     bool
 	}
 
 	TunnelRegistry struct {
@@ -130,6 +132,7 @@ type (
 	streamIdentity struct {
 		environmentID string
 		securityMode  string
+		currentCA     bool
 	}
 
 	contextualServerStream struct {
@@ -201,6 +204,10 @@ type (
 
 	MTLS struct {
 		MTLSConfig
+
+		legacyCA atomic.Pointer[x509.Certificate]
+		// migrated holds environments that connected with a non-legacy certificate since startup.
+		migrated sync.Map
 	}
 
 	IssueClientOptions struct {

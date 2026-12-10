@@ -140,6 +140,25 @@ export const templateTypeFilters: FilterOption[] = [
 	}
 ];
 
+// Values match the backend container `status` filter.
+export const containerStatusFilters: FilterOption[] = [
+	{
+		value: 'running',
+		label: m.common_running(),
+		icon: PlayIcon
+	},
+	{
+		value: 'stopped',
+		label: m.common_stopped(),
+		icon: StopIcon
+	},
+	{
+		value: 'unhealthy',
+		label: m.health_status_unhealthy(),
+		icon: AlertIcon
+	}
+];
+
 export const projectStatusFilters: FilterOption[] = [
 	{
 		value: 'running',

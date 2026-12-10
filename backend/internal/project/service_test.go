@@ -49,6 +49,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/backup"
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -117,6 +118,10 @@ func (b testBuildBuilder) BuildImage(_ context.Context, _ string, _ buildtypes.B
 
 func (testBuildBuilder) BuildSettings() buildtypes.BuildSettings {
 	return buildtypes.BuildSettings{}
+}
+
+func (testBuildBuilder) RebuildFromSource(context.Context, string, build.SourceRebuildOptions) (bool, error) {
+	return false, nil
 }
 
 func loadTestConfig(t testing.TB) *config.Config {
@@ -1055,7 +1060,6 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 }
 
 func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
-	imageRef := "registry.example.com/team/app:1.2.3"
 	repository := "registry.example.com/team/app"
 	imageID := "sha256:team-app-redeploy"
 	imageDigest := digest.FromString("team-app-redeploy-digest").String()
@@ -1063,10 +1067,25 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 	tests := []struct {
 		options           *types.ProjectDeployOptions
 		name              string
+		imageTag          string
 		composePullPolicy string
 		defaultPullPolicy string
 		wantPullCount     int
 	}{
+		{
+			name:              "explicit missing still pulls the latest tag",
+			imageTag:          "latest",
+			defaultPullPolicy: "missing",
+			options:           &types.ProjectDeployOptions{PullPolicy: "missing"},
+			wantPullCount:     1,
+		},
+		{
+			name:              "explicit never skips the latest tag",
+			imageTag:          "latest",
+			defaultPullPolicy: "missing",
+			options:           &types.ProjectDeployOptions{PullPolicy: "never"},
+			wantPullCount:     0,
+		},
 		{
 			name:              "explicit missing skips pull when image exists locally",
 			defaultPullPolicy: "always",
@@ -1110,6 +1129,7 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := t.Context()
 			db := setupProjectTestDB(t)
+			imageRef := repository + ":" + cmp.Or(tt.imageTag, "1.2.3")
 
 			projectsDir := t.TempDir()
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", projectsDir)
@@ -9138,6 +9158,20 @@ func TestUpdateProjectServiceImagesRejectsManagedOrArchived(t *testing.T) {
 				IsArchived:      name == "archived",
 			}
 			require.NoError(t, db.Create(&proj).Error)
+			if name == "gitops" {
+				require.NoError(t, db.Create(&GitOpsSync{
+					ID:            "sync",
+					Name:          "deploy-sync",
+					EnvironmentID: "0",
+					RepositoryID:  "repo-1",
+					Branch:        "main",
+					ComposePath:   "compose.yaml",
+					TargetType:    "project",
+					ProjectName:   proj.Name,
+					ProjectID:     &proj.ID,
+					Mode:          types.GitOpsSyncModeDeploy,
+				}).Error)
+			}
 			service := NewProjectService(ProjectServiceParams{
 				DB:           db,
 				EventService: event.NewEventService(db, &config.Config{}, nil),
@@ -9631,6 +9665,122 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 				require.Equal(t, strings.Replace(source, "image: app:1.2.0", "image: "+tt.wantRef, 1), string(content))
 			} else {
 				require.Equal(t, source, string(content))
+			}
+		})
+	}
+}
+
+func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		mode        string
+		wantAllowed bool
+	}{
+		{name: "bidirectional allows tag updates and publishes file change", mode: types.GitOpsSyncModeBidirectional, wantAllowed: true},
+		{name: "deploy refuses tag updates", mode: types.GitOpsSyncModeDeploy, wantAllowed: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := setupProjectTestDB(t)
+			directory := t.TempDir()
+			require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}))
+			t.Setenv("ARCANE_PROJECTS_DIRECTORY", directory)
+			settingsService, err := newSettingsServiceForTest(t, ctx, db)
+			require.NoError(t, err)
+			require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", directory))
+			path := createComposeProjectDir(t, directory, "gitops-tag-"+tt.mode)
+			source := "services:\n  app:\n    image: app:1.2.0\n    labels:\n      com.getarcaneapp.arcane.updater.strategy: tag\n      com.getarcaneapp.arcane.updater.constraint: 1.x\n"
+			require.NoError(t, os.WriteFile(filepath.Join(path, "compose.yaml"), []byte(source), 0o600))
+			syncID := "sync-" + tt.mode
+			proj := &Project{
+				ID:              "proj-" + tt.mode,
+				Name:            "gitops-tag-" + tt.mode,
+				Path:            path,
+				Status:          ProjectStatusRunning,
+				GitOpsManagedBy: &syncID,
+			}
+			require.NoError(t, db.Create(proj).Error)
+			require.NoError(t, db.Create(&GitOpsSync{
+				ID:            syncID,
+				Name:          "gitops-" + tt.mode,
+				EnvironmentID: "0",
+				RepositoryID:  "repo-1",
+				Branch:        "main",
+				ComposePath:   "compose.yaml",
+				TargetType:    "project",
+				ProjectName:   proj.Name,
+				ProjectID:     &proj.ID,
+				Mode:          tt.mode,
+			}).Error)
+
+			deploymentError := errors.New("deployment reached")
+			originalComposeStop := composeStopProjectServices
+			originalComposeUp := composeUpProjectServices
+			t.Cleanup(func() {
+				composeStopProjectServices = originalComposeStop
+				composeUpProjectServices = originalComposeUp
+			})
+			composeStopProjectServices = func(context.Context, types.ComposeTarget) error {
+				return nil
+			}
+			composeUpProjectServices = func(context.Context, types.ComposeUpOptions) error {
+				return deploymentError
+			}
+			pullDocker := newSettingsDockerService(t, newTestDockerClient(t, newImagePullServerWithObserver(t, nil, nil)))
+			transport := &serviceTagTransport{tags: []string{"1.2.0", "1.3.0", "2.0.0"}}
+			registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
+				DB:              db,
+				KVService:       kv.NewKVService(db),
+				SettingsService: settingsService,
+				HTTPClient:      &http.Client{Transport: transport},
+			})
+			service := NewProjectService(ProjectServiceParams{
+				DB:              db,
+				SettingsService: settingsService,
+				EventService:    event.NewEventService(db, &config.Config{}, nil),
+				ImageService: image.NewImageService(image.ImageServiceParams{
+					DB:              db,
+					DockerService:   pullDocker,
+					RegistryService: newProjectTestRegistryService(db, pullDocker, settingsService),
+					ImageUpdateService: imageupdate.NewImageUpdateService(imageupdate.ImageUpdateServiceParams{
+						DB:              db,
+						EventService:    event.NewEventService(db, &config.Config{}, nil),
+						ActivityService: activity.NewActivityService(db, settingsService),
+						DockerService:   pullDocker,
+					}),
+					EventService:    event.NewEventService(db, &config.Config{}, nil),
+					SettingsService: settingsService,
+				}),
+				DockerService:            newUnreachableDockerService(t),
+				BuildService:             testBuildBuilder{},
+				ContainerRegistryService: registryService,
+				KVService:                kv.NewKVService(db),
+			})
+			var published []string
+			service.FilesChanged.Subscribe(func(projectID string) {
+				published = append(published, projectID)
+			})
+
+			err = service.UpdateProjectServices(ctx, proj.ID, ServiceUpdateOptions{
+				User:         types.SystemUser,
+				Services:     []string{"app"},
+				DiscoverTags: true,
+			})
+			content, readErr := os.ReadFile(filepath.Join(path, "compose.yaml"))
+			require.NoError(t, readErr)
+			if tt.wantAllowed {
+				require.ErrorIs(t, err, deploymentError)
+				require.Equal(t, strings.Replace(source, "image: app:1.2.0", "image: app:1.3.0", 1), string(content))
+				require.Equal(t, []string{proj.ID}, published)
+			} else {
+				require.ErrorContains(t, err, "source repository")
+				require.Equal(t, source, string(content))
+				require.Empty(t, published)
+				_, saveErr := service.SaveProjectServiceImages(ctx, proj.ID, map[string]updatertypes.ServiceImageChange{
+					"app": {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"},
+				})
+				require.ErrorContains(t, saveErr, "source repository")
+				require.Empty(t, published)
 			}
 		})
 	}

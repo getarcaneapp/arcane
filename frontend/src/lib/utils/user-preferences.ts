@@ -213,13 +213,12 @@ export function splitPaneSizeState(persistKey: string, fallback: number | null):
 }
 
 const LEGACY_SPLIT_KEYS = ['arcane.compose.split:tree', 'arcane.project.services-split'] as const;
+const MAX_TABLE_PREFERENCE_KEYS = 200;
+const MAX_TABLE_PREFERENCE_KEY_LENGTH = 128;
+const LEGACY_SWARM_STACK_TABLE_KEY = /^arcane-swarm-stack-(services|tasks)-table-/;
 
 function isLegacyTableKey(key: string): boolean {
-	return (
-		key === 'arcane-template-gallery' ||
-		/^arcane-[a-z0-9-]+-table$/.test(key) ||
-		/^arcane-swarm-stack-(services|tasks)-table-.+$/.test(key)
-	);
+	return key === 'arcane-template-gallery' || /^arcane-[a-z0-9-]+-table$/.test(key) || LEGACY_SWARM_STACK_TABLE_KEY.test(key);
 }
 
 function readLegacyJson(key: string): unknown {
@@ -376,16 +375,29 @@ export function migrateLegacyLocalStoragePreferences(user: User): void {
 	}
 	if (Object.keys(splitSizes).length > 0) patch.splitPaneSizes = splitSizes;
 
+	const existingTableCount = Object.keys(existing.tablePreferences ?? {}).filter(
+		(key) => !LEGACY_SWARM_STACK_TABLE_KEY.test(key)
+	).length;
+	let remainingTableSlots = Math.max(0, MAX_TABLE_PREFERENCE_KEYS - existingTableCount);
 	const tablePrefs: Record<string, TablePreferences> = {};
 	for (let i = 0; i < localStorage.length; i++) {
 		const key = localStorage.key(i);
 		if (!key || !isLegacyTableKey(key)) continue;
-		const raw = readLegacyJson(key);
 		keysToRemove.push(key);
-		if (raw && typeof raw === 'object' && !Array.isArray(raw) && existing.tablePreferences?.[key] === undefined) {
+		if (
+			LEGACY_SWARM_STACK_TABLE_KEY.test(key) ||
+			key.length > MAX_TABLE_PREFERENCE_KEY_LENGTH ||
+			remainingTableSlots <= 0 ||
+			existing.tablePreferences?.[key] !== undefined
+		) {
+			continue;
+		}
+		const raw = readLegacyJson(key);
+		if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
 			const cleaned = convertLegacyTablePreferences(raw as Record<string, unknown>);
 			if (Object.keys(cleaned).length > 0) {
 				tablePrefs[key] = cleaned;
+				remainingTableSlots--;
 			}
 		}
 	}

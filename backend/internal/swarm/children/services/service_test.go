@@ -2,12 +2,14 @@ package services
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/containerd/errdefs"
 	"github.com/libtnb/sqlite"
@@ -24,6 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
@@ -38,6 +41,77 @@ func newSwarmTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cli.Close() })
 	return cli
+}
+
+func TestService_UpdateService_DecodesDurationNanoSpec(t *testing.T) {
+	ctx := t.Context()
+	var updatedSpec mobySwarm.ServiceSpec
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.41/services/service-1/update":
+			if !assert.Equal(t, "12", r.URL.Query().Get("version")) {
+				return
+			}
+			if !assert.NoError(t, json.UnmarshalRead(r.Body, &updatedSpec, jsonx.DurationNano)) {
+				return
+			}
+			if !assert.NoError(t, json.MarshalWrite(w, map[string]any{"Warnings": []string{"updated"}})) {
+				return
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	dockerService := newSettingsDockerService(t, newSwarmTestDockerClient(t, server))
+	svc := NewService(ServiceParams{
+		DockerService: dockerService,
+		EnsureManager: func(context.Context) error { return nil },
+	})
+
+	resp, err := svc.UpdateService(ctx, "service-1", types.SwarmServiceUpdateRequest{
+		Version: 12,
+		Spec: jsontext.Value(`{
+			"Name": "the-service",
+			"TaskTemplate": {
+				"ContainerSpec": {
+					"Image": "nginx:1.27",
+					"StopGracePeriod": 10000000000
+				},
+				"RestartPolicy": {
+					"Condition": "any",
+					"Delay": 5000000000
+				}
+			},
+			"Mode": {
+				"Replicated": {
+					"Replicas": 2
+				}
+			},
+			"UpdateConfig": {
+				"Parallelism": 1,
+				"Delay": 10000000000,
+				"Monitor": 5000000000
+			}
+		}`),
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"updated"}, resp.Warnings)
+	require.Equal(t, "the-service", updatedSpec.Name)
+	require.NotNil(t, updatedSpec.TaskTemplate.ContainerSpec)
+	require.Equal(t, "nginx:1.27", updatedSpec.TaskTemplate.ContainerSpec.Image)
+	require.NotNil(t, updatedSpec.TaskTemplate.ContainerSpec.StopGracePeriod)
+	require.Equal(t, 10*time.Second, *updatedSpec.TaskTemplate.ContainerSpec.StopGracePeriod)
+	require.NotNil(t, updatedSpec.TaskTemplate.RestartPolicy)
+	require.NotNil(t, updatedSpec.TaskTemplate.RestartPolicy.Delay)
+	require.Equal(t, 5*time.Second, *updatedSpec.TaskTemplate.RestartPolicy.Delay)
+	require.NotNil(t, updatedSpec.UpdateConfig)
+	require.Equal(t, 10*time.Second, updatedSpec.UpdateConfig.Delay)
+	require.Equal(t, 5*time.Second, updatedSpec.UpdateConfig.Monitor)
 }
 
 func TestService_ScaleService_HandlesServiceModes(t *testing.T) {
@@ -112,7 +186,7 @@ func TestService_ScaleService_HandlesServiceModes(t *testing.T) {
 					if !assert.Equal(t, "7", r.URL.Query().Get("version")) {
 						return
 					}
-					if !assert.NoError(t, json.UnmarshalRead(r.Body, &updatedSpec)) {
+					if !assert.NoError(t, json.UnmarshalRead(r.Body, &updatedSpec, jsonx.DurationNano)) {
 						return
 					}
 					if !assert.NoError(t, json.MarshalWrite(w, map[string]any{"Warnings": []string{"updated"}})) {
@@ -125,7 +199,10 @@ func TestService_ScaleService_HandlesServiceModes(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			dockerService := newSettingsDockerService(t, newSwarmTestDockerClient(t, server))
-			svc := NewService(dockerService, func(context.Context) error { return nil }, nil)
+			svc := NewService(ServiceParams{
+				DockerService: dockerService,
+				EnsureManager: func(context.Context) error { return nil },
+			})
 
 			resp, err := svc.ScaleService(ctx, "service-1", replicas)
 			if tt.wantErr {

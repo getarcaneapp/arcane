@@ -443,7 +443,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		return out
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
 	checker := expanded("image-updates:check", "image-updates:apply")
 	assert.Equal(t, map[string][]string{
 		"r1": {"containers:list"},
@@ -1842,7 +1842,26 @@ func TestMigration00129_GitOpsRedeployPolicyUpDown(t *testing.T) {
 	assert.Zero(t, hasCol)
 }
 
-func TestMigration130_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
+func TestMigration00130_BackupRepositoryStatsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-backup-repository-stats.db")
+	rawDB.SetMaxOpenConns(1)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO backup_repository_stats (id, snapshot_count, stored_bytes, raw_bytes, logical_bytes) VALUES ('volumes:local', 3, 10, 25, 90)`)
+	require.NoError(t, err)
+	var stored, raw int64
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT stored_bytes, raw_bytes FROM backup_repository_stats WHERE id = 'volumes:local'`).Scan(&stored, &raw))
+	assert.Equal(t, int64(10), stored)
+	assert.Equal(t, int64(25), raw)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 129))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backup_repository_stats'`).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestMigration131_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-secret-sources.db")
 	schemaObjects := func() int {
@@ -1860,7 +1879,7 @@ func TestMigration130_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
 	})
 	require.Len(t, secretSourcePermissions, 6)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 129))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
 	priorJSON, err := json.Marshal(priorPermissions)
 	require.NoError(t, err)
 	almostPermissions := append(slices.Clone(priorPermissions[1:]), "unknown:one")
@@ -1897,7 +1916,7 @@ func TestMigration130_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
 		return admin, editor, adminKeyGrants, variablesKeyGrants
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
 	assert.Equal(t, 4, schemaObjects())
 	admin, editor, adminKeyGrants, variablesKeyGrants := state()
 	assert.ElementsMatch(t, authz.AllPermissions(), admin, "full admins keep global admin status")
@@ -1918,7 +1937,7 @@ func TestMigration130_AddsSecretSourcesAndGrantsFullAdmins(t *testing.T) {
 	_, err = rawDB.ExecContext(ctx, `INSERT INTO webhooks (id, name, token_hash, token_prefix, target_type, target_id) VALUES ('w1', 'refresh', 'h1', 'p1', 'secretsource', 's1')`)
 	require.NoError(t, err)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 129))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 130))
 	assert.Zero(t, schemaObjects())
 	admin, _, adminKeyGrants, _ = state()
 	assert.ElementsMatch(t, priorPermissions, admin)

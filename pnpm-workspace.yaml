@@ -34,22 +34,28 @@ overrides:
   uuid: '>=11.1.1'
   fast-uri: '>=3.1.5'
   ws: '>=8.20.1'
-  '@sveltejs/kit': ^3.4.1
+  '@sveltejs/kit': ^3.5.0
   '@sveltejs/adapter-static': ^4.0.1
   dompurify: '>=3.4.11'
   ts-deepmerge: '>=8.0.0'
   joi: '>=17.13.4'
   vite@*: 'catalog:'
-
 allowBuilds:
   '@tailwindcss/oxide': true
   esbuild: true
   sharp: true
 
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
-
-peerDependencyRules:
-  allowedVersions:
-    'formsnap@2.0.1>sveltekit-superforms': ^3.0.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.10.0
+minimumReleaseAgeExclude:
+  - '@voidzero-dev/vite-plus-core@8.4.2000'
+  - '@voidzero-dev/vite-plus-darwin-arm64@1.10.0'
+  - '@voidzero-dev/vite-plus-darwin-x64@1.10.0'
+  - '@voidzero-dev/vite-plus-linux-arm64-gnu@1.10.0'
+  - '@voidzero-dev/vite-plus-linux-arm64-musl@1.10.0'
+  - '@voidzero-dev/vite-plus-linux-x64-gnu@1.10.0'
+  - '@voidzero-dev/vite-plus-linux-x64-musl@1.10.0'
+  - '@voidzero-dev/vite-plus-win32-arm64-msvc@1.10.0'
+  - '@voidzero-dev/vite-plus-win32-x64-msvc@1.10.0'
+  - vite-plus@1.10.0

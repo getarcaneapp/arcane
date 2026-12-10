@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/types/v3"
 )
 
 type (
@@ -27,12 +26,6 @@ type (
 		UpdateAvailable bool             `json:"updateAvailable"`
 		UpdateApplied   bool             `json:"updateApplied"`
 	}
-
-	vulnerabilityGate struct {
-		policy  string
-		limits  types.VulnerabilitySeveritySummary
-		enabled bool
-	}
 )
 
 const (
@@ -45,11 +38,9 @@ const (
 	AutoUpdateStatusSkipped   AutoUpdateStatus = "skipped"
 	AutoUpdateStatusRestarted AutoUpdateStatus = "restarted"
 
-	vulnerabilityGateBlockedPrefix = "update blocked by vulnerability gate: "
 	// engineExcludedReason is the skip reason the updater engine reports for ExcludedContainers.
 	// It mirrors containerEligibility in kit.getarcane.app/updater; recheck it on kit upgrades.
-	engineExcludedReason              = "container excluded by settings"
-	vulnerabilityGateScanFailedPrefix = "vulnerability gate scan failed: "
+	engineExcludedReason = "container excluded by settings"
 )
 
 func (AutoUpdateRecord) TableName() string {

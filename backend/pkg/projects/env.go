@@ -128,12 +128,7 @@ func (l *EnvLoader) LoadEnvironment(ctx context.Context) (envMap, injectionVars 
 	envMap = allowedProcessEnv()
 	injectionVars = make(EnvMap)
 
-	if strings.TrimSpace(l.projectsDir) != "" {
-		globalEnvPath := filepath.Join(l.projectsDir, GlobalEnvFileName)
-		if loadAndMergeGlobalEnvErr := l.loadAndMergeGlobalEnv(ctx, globalEnvPath, envMap, injectionVars); loadAndMergeGlobalEnvErr != nil && !errors.Is(loadAndMergeGlobalEnvErr, os.ErrNotExist) {
-			slog.WarnContext(ctx, "Failed to load global env", "path", globalEnvPath, "error", loadAndMergeGlobalEnvErr)
-		}
-	}
+	mergeGlobalEnv(ctx, l.projectsDir, envMap, injectionVars)
 
 	// COMPOSE_DISABLE_ENV_FILE skips the project .env entirely, as `docker
 	// compose` does. It is read from the sources merged so far — in practice
@@ -186,13 +181,19 @@ func (l *EnvLoader) mergeComposeEnvFiles(ctx context.Context, envMap, injectionV
 	mergeComposeEnvFiles(ctx, l.workdir, envMap, parse, onMerged)
 }
 
-func (l *EnvLoader) loadAndMergeGlobalEnv(ctx context.Context, path string, envMap, injectionVars EnvMap) error {
+// mergeGlobalEnv adds the global variables of projectsDir to envMap, and to injectionVars except the arcane:noinject ones.
+func mergeGlobalEnv(ctx context.Context, projectsDir string, envMap, injectionVars EnvMap) {
+	if strings.TrimSpace(projectsDir) == "" {
+		return
+	}
+	path := filepath.Join(projectsDir, GlobalEnvFileName)
 	entry, err := loadCachedEnvFile(ctx, globalEnvFileCache, path, path, envMap)
 	if err != nil {
-		return err
+		slog.WarnContext(ctx, "Failed to load global env", "path", path, "error", err)
+		return
 	}
 	if !entry.exists {
-		return os.ErrNotExist
+		return
 	}
 
 	for k, v := range entry.values {
@@ -203,7 +204,6 @@ func (l *EnvLoader) loadAndMergeGlobalEnv(ctx context.Context, path string, envM
 	}
 
 	slog.DebugContext(ctx, "Merged global env into environment map", "totalEnvCount", len(envMap))
-	return nil
 }
 
 func (l *EnvLoader) loadAndMergeProjectEnv(ctx context.Context, path string, envMap, injectionVars EnvMap) error {
@@ -860,31 +860,58 @@ func resolveComposeFileSelection(ctx context.Context, workdir string, env EnvMap
 
 	files := make([]string, 0, len(entries))
 	for i, entry := range entries {
-		if filepath.IsAbs(entry) {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q must be relative to the project directory", entry))
+		var resolved string
+		var resErr error
+		if i == 0 {
+			resolved, resErr = resolveFirstComposeFilePath(absWorkdir, entry)
+		} else {
+			resolved, resErr = resolveComposeFilePath(absWorkdir, entry)
 		}
-
-		resolved, resErr := ResolvePathWithinDir(absWorkdir, entry)
 		if resErr != nil {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, resErr))
+			return nil, resErr
 		}
-
-		if i == 0 && filepath.Dir(resolved) != absWorkdir {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("the first COMPOSE_FILE entry %q must be in the project directory", entry))
-		}
-
-		info, statErr := acfs.Host{}.Stat(ctx, resolved, acfstypes.StatOptions{FollowFinal: true})
-		if statErr != nil {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, statErr))
-		}
-		if info.IsDirectory {
-			return nil, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q is a directory", entry))
+		if statErr := statComposeFileEntry(ctx, resolved, entry); statErr != nil {
+			return nil, statErr
 		}
 
 		files = append(files, resolved)
 	}
 
 	return files, nil
+}
+
+func resolveComposeFilePath(absWorkdir, entry string) (string, error) {
+	if filepath.IsAbs(entry) {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q must be relative to the project directory", entry))
+	}
+
+	resolved, err := ResolvePathWithinDir(absWorkdir, entry)
+	if err != nil {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, err))
+	}
+	return resolved, nil
+}
+
+func resolveFirstComposeFilePath(absWorkdir, entry string) (string, error) {
+	resolved, err := resolveComposeFilePath(absWorkdir, entry)
+	if err != nil {
+		return "", err
+	}
+	if resolved == absWorkdir || filepath.Dir(resolved) != absWorkdir {
+		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("the first COMPOSE_FILE entry %q must be in the project directory", entry))
+	}
+	return resolved, nil
+}
+
+func statComposeFileEntry(ctx context.Context, resolved, entry string) error {
+	info, err := acfs.Host{}.Stat(ctx, resolved, acfstypes.StatOptions{FollowFinal: true})
+	if err != nil {
+		return common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, err))
+	}
+	if info.IsDirectory {
+		return common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q is a directory", entry))
+	}
+	return nil
 }
 
 func mergeComposeEnvFiles(ctx context.Context, workdir string, envMap EnvMap, parse func(ctx context.Context, path string, contextEnv EnvMap) (EnvMap, error), onMerged func(values EnvMap)) {

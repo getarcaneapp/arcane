@@ -28,7 +28,8 @@
 		LayersIcon,
 		RedeployIcon,
 		TagIcon,
-		TrashIcon
+		TrashIcon,
+		UpdateIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -51,6 +52,7 @@
 	} from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
+	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import {
 		getSwarmServiceModeFromSpec,
 		getSwarmServiceModeLabel,
@@ -73,7 +75,7 @@
 	let scaleDialogOpen = $state(false);
 	let userScaleReplicas = $state<number | null>(null);
 	let userScaleReplicasServiceId = $state<string | null>(null);
-	const isLoading = $state({ update: false, rollback: false, remove: false, scale: false });
+	const isLoading = $state({ update: false, rollback: false, forceUpdate: false, remove: false, scale: false });
 
 	let editOpen = $state(false);
 
@@ -212,6 +214,16 @@
 					onclick: openEdit
 				},
 				{
+					id: 'force-update',
+					action: 'update',
+					group: 'deploy',
+					label: m.force_update(),
+					icon: UpdateIcon,
+					loading: isLoading.forceUpdate,
+					disabled: isLoading.forceUpdate,
+					onclick: handleForceUpdate
+				},
+				{
 					id: 'rollback',
 					action: 'redeploy',
 					group: 'deploy',
@@ -254,7 +266,16 @@
 	});
 	const selectedTab = $derived(urlTab.value);
 
+	// Once opened, logs stay mounted (hidden by Tabs.Content) so the search term and buffer survive tab switches.
+	const logsServiceId = $derived(service?.id);
+	let logsOpened = $derived.by(() => {
+		void [envId, logsServiceId];
+		return false;
+	});
+
 	function onTabChange(value: string) {
+		// Leaving also counts, which covers direct links to the Logs tab.
+		if (value === 'logs' || selectedTab === 'logs') logsOpened = true;
 		urlTab.select(value);
 	}
 
@@ -290,21 +311,40 @@
 		});
 	}
 
+	function handleForceUpdate() {
+		// Captured now: the dialog outlives navigation to another service.
+		const target = { id: service.id, envId, name: serviceName };
+		confirmAndRun({
+			title: m.force_update(),
+			message: m.force_update_service_confirm({ name: target.name }),
+			confirmLabel: m.force_update(),
+			setLoading: (v) => (isLoading.forceUpdate = v),
+			run: () => swarmService.forceUpdateService(target.id, target.envId),
+			failureMessage: m.force_update_failed({ name: target.name }),
+			onSuccess: async () => {
+				toast.success(m.force_update_started({ name: target.name }));
+				await refreshData();
+			}
+		});
+	}
+
 	function handleRollback() {
+		// Captured now: the dialog outlives navigation to another service.
+		const target = { id: service.id, envId, name: serviceName };
 		openConfirmDialog({
 			title: m.swarm_service_rollback_title(),
-			message: m.swarm_service_rollback_confirm({ name: serviceName }),
+			message: m.swarm_service_rollback_confirm({ name: target.name }),
 			confirm: {
 				label: m.swarm_service_rollback(),
 				destructive: false,
 				action: async () => {
 					isLoading.rollback = true;
 					await handleApiResultWithCallbacks({
-						result: await tryCatch(swarmService.rollbackService(service.id, envId)),
-						message: m.swarm_service_rollback_failed({ name: serviceName }),
+						result: await tryCatch(swarmService.rollbackService(target.id, target.envId)),
+						message: m.swarm_service_rollback_failed({ name: target.name }),
 						setLoadingState: (v) => (isLoading.rollback = v),
 						onSuccess: async () => {
-							toast.success(m.swarm_service_rollback_success({ name: serviceName }));
+							toast.success(m.swarm_service_rollback_success({ name: target.name }));
 							await refreshData();
 						}
 					});
@@ -314,6 +354,8 @@
 	}
 
 	function handleDelete() {
+		// Captured now: the dialog outlives navigation to another service.
+		const target = { id: service.id, envId, name: serviceName };
 		openConfirmDialog({
 			title: m.common_delete_title({ resource: m.swarm_service() }),
 			message: m.common_delete_confirm({ resource: m.swarm_service() }),
@@ -323,12 +365,12 @@
 				action: async () => {
 					isLoading.remove = true;
 					await handleApiResultWithCallbacks({
-						result: await tryCatch(swarmService.removeService(service.id, envId)),
-						message: m.common_delete_failed({ resource: `${m.swarm_service()} "${serviceName}"` }),
+						result: await tryCatch(swarmService.removeService(target.id, target.envId)),
+						message: m.common_delete_failed({ resource: `${m.swarm_service()} "${target.name}"` }),
 						setLoadingState: (v) => (isLoading.remove = v),
 						onSuccess: async () => {
-							toast.success(m.common_delete_success({ resource: `${m.swarm_service()} "${serviceName}"` }));
-							goto(resolve('/(app)/swarm/services'));
+							toast.success(m.common_delete_success({ resource: `${m.swarm_service()} "${target.name}"` }));
+							if (service?.id === target.id) goto(resolve('/(app)/swarm/services'));
 						}
 					});
 				}
@@ -385,8 +427,10 @@
 			</Tabs.Content>
 
 			<Tabs.Content value="logs" class="h-full">
-				{#if selectedTab === 'logs'}
-					<ServiceLogsPanel environmentId={envId} serviceId={service.id} />
+				{#if selectedTab === 'logs' || logsOpened}
+					{#key `${envId}:${service.id}`}
+						<ServiceLogsPanel environmentId={envId} serviceId={service.id} />
+					{/key}
 				{/if}
 			</Tabs.Content>
 

@@ -429,6 +429,7 @@ func (s *RoleService) CountUsersAssignedToRole(ctx context.Context, roleID strin
 func (s *RoleService) ListUserAssignments(ctx context.Context, userID string) ([]UserRoleAssignment, error) {
 	var out []UserRoleAssignment
 	if err := s.db.WithContext(ctx).
+		Preload("Role").
 		Where("user_id = ?", userID).
 		Order("source ASC, role_id ASC").
 		Find(&out).Error; err != nil {

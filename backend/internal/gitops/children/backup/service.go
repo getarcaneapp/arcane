@@ -146,6 +146,7 @@ const (
 	DefaultBackupHistoryLimit    = 20
 	BackupModeExecutable         = ":x"
 	BackupModeRegular            = ":-"
+	backupBranchCheckTimeout     = 30 * time.Second
 )
 
 func New(p Params) *Service {
@@ -249,7 +250,13 @@ func (s *Service) ApplyModeUpdates(ctx context.Context, current *projectpkg.GitO
 		if err := ensureBackupDestinationFree(s.db.WithContext(ctx), current.ID, repositoryID, branch, current.BackupDirectory); err != nil {
 			return err
 		}
-		updates["last_backup_snapshot"] = nil
+		contains, err := s.branchContainsLastSync(ctx, current, repositoryID, branch)
+		if err != nil {
+			return err
+		}
+		if !contains {
+			updates["last_backup_snapshot"] = nil
+		}
 		updates["backup_conflict"] = false
 		updates["backup_failure_reason"] = nil
 	}
@@ -271,6 +278,63 @@ func (s *Service) ApplyModeUpdates(ctx context.Context, current *projectpkg.GitO
 		updates["backup_on_save"] = req.BackupOnSave
 	}
 	return nil
+}
+
+// A new branch that already holds the last synced commit keeps the snapshot, so its newer commits pull instead of conflicting.
+func (s *Service) branchContainsLastSync(ctx context.Context, current *projectpkg.GitOpsSync, repositoryID, branch string) (bool, error) {
+	lastCommit := kit.FromPtr(current.LastSyncCommit)
+	if current.Mode != types.GitOpsSyncModeBidirectional || repositoryID != current.RepositoryID || lastCommit == "" || kit.FromPtr(current.LastBackupSnapshot) == "" {
+		return false, nil
+	}
+	if current.Repository == nil {
+		return false, common.Classify(common.ErrNotFound, errors.New("repository not found"))
+	}
+
+	checkCtx, cancel := context.WithTimeout(ctx, backupBranchCheckTimeout)
+	defer cancel()
+
+	authConfig, err := s.repoService.GetAuthConfig(checkCtx, current.Repository)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to load repository credentials for branch history check", "syncId", current.ID, "branch", branch, "error", err)
+		return false, fmt.Errorf("failed to load repository credentials to verify branch %q history: %w", branch, err)
+	}
+
+	remoteHead, exists, err := s.repoService.RemoteBranchHead(checkCtx, current.Repository.URL, branch, authConfig)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to inspect target branch before switching branch", "syncId", current.ID, "branch", branch, "error", err)
+		return false, classifyBranchCheckError(checkCtx, branch, err)
+	}
+	if !exists {
+		return false, nil
+	}
+	if remoteHead == lastCommit {
+		return true, nil
+	}
+
+	checkout, err := s.repoService.CheckoutForWrite(checkCtx, current.Repository.URL, branch, authConfig)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to clone target branch for history check", "syncId", current.ID, "branch", branch, "error", err)
+		return false, classifyBranchCheckError(checkCtx, branch, err)
+	}
+	defer s.repoService.Discard(checkCtx, checkout.RepoPath)
+
+	contains, err := checkout.Contains(checkCtx, lastCommit)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to check target branch history", "syncId", current.ID, "branch", branch, "error", err)
+		return false, classifyBranchCheckError(checkCtx, branch, err)
+	}
+	return contains, nil
+}
+
+func classifyBranchCheckError(ctx context.Context, branch string, err error) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return common.Classify(common.ErrTimeout, fmt.Errorf("timed out verifying history for branch %q: %w", branch, err))
+	case errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled):
+		return common.Classify(common.ErrTimeout, fmt.Errorf("canceled verifying history for branch %q: %w", branch, err))
+	default:
+		return common.Classify(common.ErrUnavailable, fmt.Errorf("failed to verify history for branch %q: %w", branch, err))
+	}
 }
 
 func (s *Service) loadBackupProject(ctx context.Context, localSync *projectpkg.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult) (*projectpkg.Project, error) {

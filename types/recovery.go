@@ -68,6 +68,13 @@ type (
 		ProjectsIncluded           bool                   `json:"projectsIncluded"`
 	}
 
+	RecoveryDatabaseSource struct {
+		DataDirectory string
+		DatabaseName  string
+		DatabaseURL   string
+		IsPostgres    bool
+	}
+
 	RecoverySafetyBackup struct {
 		CreatedAt       time.Time `json:"createdAt"`
 		ID              string    `json:"id"`
@@ -79,4 +86,5 @@ type (
 const (
 	RecoveryManifestFormatVersion         = 4
 	RecoveryManifestProjectsFormatVersion = 3
+	RecoveryPostgresDumpName              = ".arcane-postgres.dump"
 )

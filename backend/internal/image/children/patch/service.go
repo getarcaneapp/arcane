@@ -47,6 +47,8 @@ import (
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/registry"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/vuln"
 	"getarcane.dev/copacetic"
 	"getarcane.dev/types/v3"
@@ -207,7 +209,7 @@ func (s *Service) startPatch(
 	// patches one platform and keeps the plain patched tag. Report-mode patches are always single-platform.
 	copaImageRef := func() string {
 		if mode == types.PatchModeUpdateAll && !s.settingsService.GetSettingsConfig().ImagePatchAllPlatforms.IsTrue() {
-			return cmp.Or(platformPinnedRef(ctx, imageRef, v1.Platform{
+			return cmp.Or(s.platformPinnedRef(ctx, imageRef, v1.Platform{
 				OS:           imageInspect.Os,
 				Architecture: imageInspect.Architecture,
 				Variant:      imageInspect.Variant,
@@ -452,13 +454,47 @@ func (s *Service) verifyPatchedImage(ctx context.Context, record *ImagePatchReco
 // of every platform in the index. Returns "" when the reference is not a
 // multi-platform index or cannot be resolved, in which case the plain tag is
 // used and copa's own discovery decides.
-func platformPinnedRef(ctx context.Context, imageRef string, target v1.Platform) string {
+func (s *Service) platformPinnedRef(ctx context.Context, imageRef string, target v1.Platform) string {
 	ref, err := name.ParseReference(imageRef)
 	if err != nil {
 		return ""
 	}
-	desc, err := remote.Get(ref, remote.WithContext(ctx), remote.WithTransport(registryTransport), remote.WithAuthFromKeychain(authn.DefaultKeychain))
-	if err != nil || !desc.MediaType.IsIndex() {
+	var desc *remote.Descriptor
+	if info, infoErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
+	}); infoErr == nil {
+		endpoints := registry.ResolveEndpoints(info.Info.RegistryConfig, ref.Context().RegistryStr())
+		for i, mirror := range endpoints[:len(endpoints)-1] {
+			if ctx.Err() != nil {
+				break
+			}
+			mirrorRef, refErr := registry.WithReferenceRegistry(ref, mirror)
+			if refErr != nil {
+				continue
+			}
+			deadline, hasDeadline := ctx.Deadline()
+			budget := kit.Ternary(hasDeadline, time.Until(deadline), timeouts.DefaultRegistry)
+			mirrorCtx, cancel := context.WithTimeout(ctx, budget/time.Duration(len(endpoints)-i))
+			mirrorDesc, getErr := remote.Get(mirrorRef, remote.WithContext(mirrorCtx), remote.WithTransport(registryTransport))
+			cancel()
+			if getErr == nil {
+				desc = mirrorDesc
+				break
+			}
+		}
+		if desc == nil && endpoints[len(endpoints)-1].Insecure {
+			if insecureRef, refErr := registry.WithReferenceRegistry(ref, endpoints[len(endpoints)-1]); refErr == nil {
+				ref = insecureRef
+			}
+		}
+	}
+	if desc == nil {
+		desc, err = remote.Get(ref, remote.WithContext(ctx), remote.WithTransport(registryTransport), remote.WithAuthFromKeychain(authn.DefaultKeychain))
+		if err != nil {
+			return ""
+		}
+	}
+	if !desc.MediaType.IsIndex() {
 		return ""
 	}
 	idx, err := desc.ImageIndex()

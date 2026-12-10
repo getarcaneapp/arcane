@@ -372,6 +372,14 @@
 	}
 
 	const scopeKey = () => environmentStore.shownKey;
+	// A pick must not carry over to environments the list no longer shows.
+	watch(
+		scopeKey,
+		() => {
+			selectedVulnerabilityIds = [];
+		},
+		{ lazy: true }
+	);
 	watch(
 		() => vulnerabilityManagementEnabled,
 		(enabled, wasEnabled) => {
@@ -489,11 +497,9 @@
 							variant="warning-subtle"
 							icon={AlertIcon}
 							heading={m.containerd_image_store_required()}
-							description={patchEnvironments.length > 1
-								? m.image_patching_requires_containerd_environments_description({
-										environments: containerdStoreCheck.missingEnvironments.map((env) => env.name).join(', ')
-									})
-								: m.image_patching_requires_containerd_description()}
+							description={m.image_patching_requires_containerd_environments_description({
+								environments: containerdStoreCheck.missingEnvironments.map((env) => env.name).join(', ')
+							})}
 							class="mb-3"
 						/>
 					{/if}

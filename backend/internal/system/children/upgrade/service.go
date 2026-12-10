@@ -955,6 +955,22 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 				info.NewestVersion, triggerBody = newest, body // keep: versiontypes.Info is decoded by ProxyJSONRequest and has ~20 fields
 			}
 		}
+		if info.AlreadyOnNewest() {
+			*result = UpgradeJobResult{ //exhaustruct:enforce
+				EnvironmentID:   result.EnvironmentID,
+				EnvironmentName: result.EnvironmentName,
+				Status:          UpgradeResultStatusUpToDate,
+				FromVersion:     info.CurrentVersion,
+				FromDigest:      info.CurrentDigest,
+				ToVersion:       info.CurrentVersion,
+				Stage:           result.Stage,
+				StageStartedAt:  result.StageStartedAt,
+				Percent:         100,
+				Logs:            result.Logs,
+				Error:           result.Error,
+			}
+			return nil, nil
+		}
 		// The saved starting stage keeps a replay from sending the trigger again, so the trigger waits on it.
 		*result = UpgradeJobResult{ //exhaustruct:enforce
 			EnvironmentID:   result.EnvironmentID,
@@ -981,24 +997,6 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 		}
 		if triggerErr != nil {
 			settle(UpgradeResultStatusFailed, triggerErr.Error())
-			return nil, nil
-		}
-
-		// An agent already on the target finds nothing to swap in; confirming would only burn the poll window.
-		if info.AlreadyOnNewest() {
-			*result = UpgradeJobResult{ //exhaustruct:enforce
-				EnvironmentID:   result.EnvironmentID,
-				EnvironmentName: result.EnvironmentName,
-				Status:          UpgradeResultStatusUpToDate,
-				FromVersion:     result.FromVersion,
-				FromDigest:      result.FromDigest,
-				ToVersion:       info.CurrentVersion,
-				Stage:           result.Stage,
-				StageStartedAt:  result.StageStartedAt,
-				Percent:         100,
-				Logs:            result.Logs,
-				Error:           result.Error,
-			}
 			return nil, nil
 		}
 	}
@@ -1110,6 +1108,11 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 		s.finalizeUpgradeJob(ctx, job, "", "")
 	}
 	if allowed && manager >= 0 {
+		if info := s.versionService.GetAppVersionInfo(ctx); info.AlreadyOnNewest() {
+			slog.InfoContext(ctx, "Upgrade job: manager is already up to date; skipping self-upgrade", "jobId", job.ID, "version", info.CurrentVersion)
+			s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
+			return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Upgrade job finished; " + string(job.Status)}, nil
+		}
 		// Every agent task has finished, so an agent row still in progress belongs to a task that failed first.
 		results := make(UpgradeJobResults, 0, len(job.Results))
 		for _, row := range job.Results {
@@ -1172,8 +1175,6 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 }
 
 func (s *Service) triggerManagerUpgrade(ctx context.Context, job *UpgradeJob, manager int) {
-	// Only a manager already on the newest image makes a no-op upgrader run expected; checked after the fact it proves nothing.
-	wasAlreadyNewest := s.versionService.GetAppVersionInfo(ctx).AlreadyOnNewest()
 	_, events, _, unsubscribe := s.progress.subscribe()
 	defer unsubscribe()
 	sink := &progressSink{service: s, job: job, index: manager}
@@ -1191,7 +1192,7 @@ func (s *Service) triggerManagerUpgrade(ctx context.Context, job *UpgradeJob, ma
 		return
 	}
 	slog.InfoContext(ctx, "Upgrade job: agents done, manager self-upgrade triggered", "jobId", job.ID, "upgraderId", upgraderID)
-	s.watchManagerUpgrader(ctx, sink, events, upgraderID, wasAlreadyNewest)
+	s.watchManagerUpgrader(ctx, sink, events, upgraderID)
 }
 
 func (s *Service) watchManagerUpgrader(
@@ -1199,7 +1200,6 @@ func (s *Service) watchManagerUpgrader(
 	sink *progressSink,
 	events <-chan types.UpgradeProgressEvent,
 	upgraderID string,
-	wasAlreadyNewest bool,
 ) {
 	exit, exitCode := upgraderExitUnobserved, int64(0)
 	observed := make(chan struct{})
@@ -1226,17 +1226,16 @@ func (s *Service) watchManagerUpgrader(
 		return
 	}
 
-	info := s.versionService.GetAppVersionInfo(ctx)
-	switch {
-	case exit == upgraderExitUnobserved:
+	switch exit {
+	case upgraderExitUnobserved:
 		slog.WarnContext(ctx, "upgrade job: manager upgrade was never observed and no restart followed", "jobId", job.ID)
 		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be observed: the upgrader run was never seen to finish and the manager did not restart")
-	case exit == upgraderExitFailed:
+	case upgraderExitFailed:
 		s.markUpgradeJobFailed(ctx, job, fmt.Sprintf("manager upgrade failed: upgrader exited with code %d", exitCode))
-	case exit == upgraderExitCodeLost && (!wasAlreadyNewest || !info.AlreadyOnNewest()):
-		// Without an exit code a no-op is only credible when the check said so both before and after the run.
-		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be confirmed: the upgrader exited without a readable status and this manager was not a confirmed no-op upgrade")
+	case upgraderExitCodeLost:
+		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be confirmed: the upgrader exited without a readable status and the manager did not restart")
 	default:
+		info := s.versionService.GetAppVersionInfo(ctx)
 		slog.InfoContext(ctx, "Upgrade job: manager was already up to date; no restart needed", "jobId", job.ID, "version", info.CurrentVersion)
 		s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
 	}

@@ -1008,6 +1008,173 @@ func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {
 	}
 }
 
+func TestPrepareOidcLogin_SyncsProfileOnSubsequentLogin(t *testing.T) {
+	tests := []struct {
+		name            string
+		otherUserEmail  string
+		wantEmail       string
+		wantDisplayName string
+		userInfo        types.OidcUserInfo
+		mergeAccounts   bool
+	}{
+		{
+			name: "updates verified email and name",
+			userInfo: types.OidcUserInfo{
+				Subject:       "sub-sync",
+				Email:         "new@example.com",
+				EmailVerified: true,
+				Name:          "New Name",
+				Extra:         map[string]any{"email_verified": true},
+			},
+			wantEmail:       "new@example.com",
+			wantDisplayName: "New Name",
+		},
+		{
+			name: "updates display name from given and family name and preserves stored email on empty claim",
+			userInfo: types.OidcUserInfo{
+				Subject:    "sub-sync",
+				GivenName:  "Jane",
+				FamilyName: "Doe",
+			},
+			wantEmail:       "old@example.com",
+			wantDisplayName: "Jane Doe",
+		},
+		{
+			name: "empty claims never wipe stored email or display name",
+			userInfo: types.OidcUserInfo{
+				Subject: "sub-sync",
+				Email:   "   ",
+			},
+			wantEmail:       "old@example.com",
+			wantDisplayName: "Old Name",
+		},
+		{
+			name:           "conflicting email keeps old email and still updates display name",
+			otherUserEmail: "Taken@Example.com",
+			userInfo: types.OidcUserInfo{
+				Subject:       "sub-sync",
+				Email:         "taken@example.com",
+				EmailVerified: true,
+				Name:          "Updated Name",
+				Extra:         map[string]any{"email_verified": true},
+			},
+			wantEmail:       "old@example.com",
+			wantDisplayName: "Updated Name",
+		},
+		{
+			name: "syncs email when merge disabled and email_verified claim is omitted",
+			userInfo: types.OidcUserInfo{
+				Subject: "sub-sync",
+				Email:   "omitted@example.com",
+				Name:    "Omitted Claim",
+			},
+			wantEmail:       "omitted@example.com",
+			wantDisplayName: "Omitted Claim",
+		},
+		{
+			name: "skips email update when provider explicitly sets email_verified false",
+			userInfo: types.OidcUserInfo{
+				Subject:       "sub-sync",
+				Email:         "unverified@example.com",
+				EmailVerified: false,
+				Name:          "Explicit False",
+				Extra:         map[string]any{"email_verified": false},
+			},
+			wantEmail:       "old@example.com",
+			wantDisplayName: "Explicit False",
+		},
+		{
+			name:          "skips unverified email update when account merging is enabled",
+			mergeAccounts: true,
+			userInfo: types.OidcUserInfo{
+				Subject: "sub-sync",
+				Email:   "unverified-merge@example.com",
+				Name:    "Merge Unverified",
+			},
+			wantEmail:       "old@example.com",
+			wantDisplayName: "Merge Unverified",
+		},
+		{
+			name:          "updates verified email when account merging is enabled",
+			mergeAccounts: true,
+			userInfo: types.OidcUserInfo{
+				Subject:       "sub-sync",
+				Email:         "verified-merge@example.com",
+				EmailVerified: true,
+				Name:          "Merge Verified",
+				Extra:         map[string]any{"email_verified": true},
+			},
+			wantEmail:       "verified-merge@example.com",
+			wantDisplayName: "Merge Verified",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := setupAuthServiceTestDB(t)
+
+			settingsSvc, err := newSettingsServiceForAuthTest(t, ctx, db)
+			require.NoError(t, err)
+			require.NoError(t, settingsSvc.SetBoolSetting(ctx, "oidcMergeAccounts", tc.mergeAccounts))
+
+			userSvc := user.NewUserService(user.UserServiceParams{
+				DB:                   db,
+				RoleService:          role.NewRoleService(db),
+				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+			})
+			authSvc := newTestAuthService()
+			authSvc.userService = userSvc
+			authSvc.settingsService = settingsSvc
+			authSvc.db = db
+			authSvc.roleService = role.NewRoleService(db)
+
+			linked := &user.User{
+				ID:            "u-linked",
+				Username:      "alice",
+				Email:         new("old@example.com"),
+				DisplayName:   new("Old Name"),
+				OidcSubjectId: new("sub-sync"),
+			}
+			_, err = userSvc.CreateUser(ctx, linked)
+			require.NoError(t, err)
+
+			if tc.otherUserEmail != "" {
+				other := &user.User{
+					ID:       "u-other",
+					Username: "bob",
+					Email:    new(tc.otherUserEmail),
+				}
+				_, err = userSvc.CreateUser(ctx, other)
+				require.NoError(t, err)
+			}
+
+			got, isNew, err := authSvc.PrepareOidcLogin(ctx, tc.userInfo, &types.OidcTokenResponse{AccessToken: "at"})
+			require.NoError(t, err)
+			require.False(t, isNew)
+			require.Equal(t, linked.ID, got.ID)
+			require.NotNil(t, got.Email)
+			require.Equal(t, tc.wantEmail, *got.Email)
+			require.NotNil(t, got.DisplayName)
+			require.Equal(t, tc.wantDisplayName, *got.DisplayName)
+
+			fetched, err := userSvc.GetUserByID(ctx, linked.ID)
+			require.NoError(t, err)
+			require.NotNil(t, fetched.Email)
+			require.Equal(t, tc.wantEmail, *fetched.Email)
+			require.NotNil(t, fetched.DisplayName)
+			require.Equal(t, tc.wantDisplayName, *fetched.DisplayName)
+
+			if tc.otherUserEmail != "" {
+				otherFetched, otherErr := userSvc.GetUserByID(ctx, "u-other")
+				require.NoError(t, otherErr)
+				require.NotNil(t, otherFetched.Email)
+				require.Equal(t, tc.otherUserEmail, *otherFetched.Email)
+			}
+		})
+	}
+}
+
 func TestAuthenticateLocalPrimary_EmailFallback(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
 	userSvc := user.NewUserService(user.UserServiceParams{
@@ -1242,7 +1409,7 @@ func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
 			settings: map[string]string{"authLocalEnabled": "true", "ldapEnabled": "false"},
 			login:    "disabled",
 			password: "hunter22!",
-			wantErr:  ErrUserDisabled,
+			wantErr:  common.ErrUserDisabled,
 		},
 	}
 	for _, tc := range tests {
@@ -1286,7 +1453,7 @@ func TestCheckSessionActive(t *testing.T) {
 
 	require.NoError(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID))
 	require.NoError(t, db.Model(&user.User{}).Where("id = ?", "u-live").Update("disabled", true).Error)
-	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID), ErrUserDisabled)
+	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID), common.ErrUserDisabled)
 }
 
 func TestVerifyToken_RejectsDisabledUser(t *testing.T) {

@@ -38,7 +38,7 @@ func newPasskeyServiceTestDB(t *testing.T) *database.DB {
 
 func newPasskeyServiceForTest(t *testing.T, db *database.DB) *PasskeyService {
 	t.Helper()
-	return NewPasskeyService(db, &config.Config{AppUrl: "https://arcane.example.test"})
+	return NewPasskeyService(db, &config.Config{AppUrl: "https://arcane.example.test"}, func(string) {})
 }
 
 func createPasskeyTestUser(t *testing.T, db *database.DB, id string) *userdomain.User {
@@ -112,7 +112,7 @@ func TestPasskeyService_LoginAvailability(t *testing.T) {
 				case "deleted":
 					require.NoError(t, db.Delete(credential).Error)
 				case "unavailable":
-					service = NewPasskeyService(db, &config.Config{AppUrl: ":invalid"})
+					service = NewPasskeyService(db, &config.Config{AppUrl: ":invalid"}, func(string) {})
 				case "database error":
 					require.NoError(t, db.Migrator().DropTable(&Passkey{}))
 				}
@@ -338,4 +338,40 @@ func TestPasskeyService_ResetMFARevokesSessionsAndPreservesPasskeys(t *testing.T
 	second, err := sessionService.GetSessionByID(ctx, secondSession.ID)
 	require.NoError(t, err)
 	require.NotNil(t, second.RevokedAt)
+}
+
+func TestPasskeyService_MFAMutationsInvalidateUserCache(t *testing.T) {
+	db := newPasskeyServiceTestDB(t)
+	var invalidated []string
+	service := NewPasskeyService(db, &config.Config{AppUrl: "https://arcane.example.test"}, func(userID string) {
+		invalidated = append(invalidated, userID)
+	})
+	ctx := t.Context()
+	user := createPasskeyTestUser(t, db, "cache-mfa-user")
+	createPasskeyTestCredential(t, db, service, user.ID, "cache-mfa-passkey")
+	sessionService := session.NewSessionService(db)
+	currentSession, _, err := sessionService.CreateSession(ctx, user.ID, time.Now().Add(time.Hour), types.SessionMeta{})
+	require.NoError(t, err)
+	grant, err := service.CreatePasswordStepUpGrant(ctx, user.ID, currentSession.ID)
+	require.NoError(t, err)
+
+	_, err = service.EnableMFA(ctx, user.ID, currentSession.ID, grant.Token)
+	require.NoError(t, err)
+	require.Equal(t, []string{user.ID}, invalidated)
+
+	_, err = service.EnableMFA(ctx, user.ID, currentSession.ID, grant.Token)
+	require.ErrorIs(t, err, ErrPasskeyMFAAlreadyEnabled)
+	require.Equal(t, []string{user.ID}, invalidated)
+
+	require.NoError(t, service.DisableMFA(ctx, user.ID, currentSession.ID, grant.Token))
+	require.Equal(t, []string{user.ID, user.ID}, invalidated)
+
+	require.ErrorIs(t, service.DisableMFA(ctx, user.ID, currentSession.ID, grant.Token), ErrPasskeyMFANotEnabled)
+	require.Equal(t, []string{user.ID, user.ID}, invalidated)
+
+	require.NoError(t, service.ResetMFAForUser(ctx, user.ID))
+	require.Equal(t, []string{user.ID, user.ID, user.ID}, invalidated)
+
+	require.ErrorIs(t, service.ResetMFAForUser(ctx, "missing-user"), ErrPasskeyTransaction)
+	require.Equal(t, []string{user.ID, user.ID, user.ID}, invalidated)
 }

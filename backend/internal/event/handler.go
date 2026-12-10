@@ -23,17 +23,24 @@ type (
 	}
 
 	ListEventsInput struct {
-		Search       string `query:"search" doc:"Search query"`
-		Sort         string `query:"sort" doc:"Column to sort by"`
-		Order        string `query:"order" default:"asc" doc:"Sort direction"`
-		Severity     string `query:"severity" doc:"Filter by severity"`
-		Type         string `query:"type" doc:"Filter by event type (exact type or category prefix, comma-separated)"`
-		Start        int    `query:"start" default:"0" doc:"Start index"`
-		Limit        int    `query:"limit" default:"20" doc:"Limit"`
-		IncludeTotal bool   `query:"includeTotal" doc:"Return exact totalItems and totalPages; otherwise they are -1 and hasNextPage reports whether more rows exist"`
+		Search        string `query:"search" doc:"Search query"`
+		Sort          string `query:"sort" doc:"Column to sort by"`
+		Order         string `query:"order" default:"asc" doc:"Sort direction"`
+		Severity      string `query:"severity" doc:"Filter by severity"`
+		Type          string `query:"type" doc:"Filter by event type (exact type or category prefix, comma-separated)"`
+		EnvironmentID string `query:"environmentId" doc:"Filter by environment ID (comma-separated)"`
+		Start         int    `query:"start" default:"0" doc:"Start index"`
+		Limit         int    `query:"limit" default:"20" doc:"Limit"`
+		IncludeTotal  bool   `query:"includeTotal" doc:"Return exact totalItems and totalPages; otherwise they are -1 and hasNextPage reports whether more rows exist"`
 	}
 
-	GetEventStatsInput struct{}
+	GetEventStatsInput struct {
+		EnvironmentID string `query:"environmentId" doc:"Filter by environment ID (comma-separated)"`
+	}
+
+	DeleteEventsInput struct {
+		EnvironmentID string `query:"environmentId" doc:"Only delete events of these environment IDs (comma-separated); empty deletes every event"`
+	}
 
 	GetEventsByEnvironmentInput struct {
 		EnvironmentID string `path:"environmentId" doc:"Environment ID"`
@@ -75,6 +82,7 @@ func (h *EventHandler) ListEvents(ctx context.Context, input *ListEventsInput) (
 	if input.Type != "" {
 		params.Filters["type"] = input.Type
 	}
+	params.Filters["environmentId"] = input.EnvironmentID
 
 	events, paginationResp, err := h.eventService.ListEventsPaginated(ctx, params)
 	if err != nil {
@@ -90,8 +98,8 @@ func (h *EventHandler) ListEvents(ctx context.Context, input *ListEventsInput) (
 	}, nil
 }
 
-func (h *EventHandler) GetEventStats(ctx context.Context, _ *GetEventStatsInput) (*handlerutil.Out[types.EventSeverityCounts], error) {
-	counts, err := h.eventService.GetEventSeverityCounts(ctx)
+func (h *EventHandler) GetEventStats(ctx context.Context, input *GetEventStatsInput) (*handlerutil.Out[types.EventSeverityCounts], error) {
+	counts, err := h.eventService.GetEventSeverityCounts(ctx, input.EnvironmentID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to load event statistics: " + err.Error())
 	}
@@ -158,6 +166,14 @@ func (h *EventHandler) DeleteEvent(ctx context.Context, input *DeleteEventInput)
 	}
 
 	return handlerutil.MessageOutput("Event deleted successfully", ""), nil
+}
+
+func (h *EventHandler) DeleteEvents(ctx context.Context, input *DeleteEventsInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if err := h.eventService.DeleteEvents(ctx, input.EnvironmentID); err != nil {
+		return nil, huma.Error500InternalServerError("Failed to delete events: " + err.Error())
+	}
+
+	return handlerutil.MessageOutput("Events deleted successfully", ""), nil
 }
 
 func (h *EventHandler) WaitForEnvironmentChanges(ctx context.Context, input *WaitForEnvironmentChangesInput) (*handlerutil.Out[types.EnvironmentChanges], error) {

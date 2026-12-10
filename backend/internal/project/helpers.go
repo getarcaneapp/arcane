@@ -15,6 +15,7 @@ import (
 
 	buildtypes "kit.getarcane.app/builds/types"
 
+	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	projectsync "getarcane.dev/arcane/v3/internal/project/children/sync"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -25,6 +26,7 @@ type (
 	builder interface {
 		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
 		BuildSettings() buildtypes.BuildSettings
+		RebuildFromSource(ctx context.Context, imageRef string, options build.SourceRebuildOptions) (bool, error)
 	}
 
 	projectMetadataEnv struct {

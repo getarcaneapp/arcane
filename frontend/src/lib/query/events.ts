@@ -4,16 +4,17 @@ import { queryKeys } from '#lib/query/query-keys.js';
 import { eventService } from '#lib/services/event-service.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
-export function eventListQuery(requestOptions: SearchPaginationSortRequest) {
+// environmentIds is the global environment filter; empty means every environment.
+export function eventListQuery(requestOptions: SearchPaginationSortRequest, environmentIds: string[]) {
 	return queryOptions({
-		queryKey: queryKeys.events.listGlobal(requestOptions),
-		queryFn: () => eventService.getEvents(requestOptions)
+		queryKey: queryKeys.events.listGlobal(requestOptions, environmentIds),
+		queryFn: () => eventService.getEvents(requestOptions, environmentIds)
 	});
 }
 
-export function eventStatsQuery() {
+export function eventStatsQuery(environmentIds: string[]) {
 	return queryOptions({
-		queryKey: queryKeys.events.statsGlobal(),
-		queryFn: () => eventService.getEventStats()
+		queryKey: queryKeys.events.statsGlobal(environmentIds),
+		queryFn: () => eventService.getEventStats(environmentIds)
 	});
 }

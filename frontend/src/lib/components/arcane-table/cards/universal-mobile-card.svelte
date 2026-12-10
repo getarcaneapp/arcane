@@ -7,6 +7,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import type { IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { cn } from '#lib/utils.js';
 	import { rowKey } from '#lib/utils/environments.js';
 
@@ -97,6 +98,9 @@
 	);
 
 	const environmentId = $derived((item as { environmentId?: string }).environmentId);
+	const showEnvironmentContext = $derived(
+		!!environmentId && (environmentStore.shown.length > 1 || !environmentStore.shown.some((env) => env.id === environmentId))
+	);
 	const visibleFields = $derived(fields.filter((f) => f.show !== false));
 	const subtitleValue = $derived(subtitle?.(item));
 	const footerValue = $derived(footer?.getValue(item));
@@ -234,7 +238,7 @@
 		onclick={onclick ? () => onclick(item) : undefined}
 		class={hrefValue ? 'stretched-link-host' : undefined}
 		title={cardTitle}
-		context={environmentId ? cardContext : undefined}
+		context={showEnvironmentContext ? cardContext : undefined}
 		actions={rowActions || expander ? cardActions : undefined}
 		badges={resolvedBadges.length > 0 ? cardBadges : undefined}
 		fields={hasFields ? cardFields : undefined}

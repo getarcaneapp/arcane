@@ -488,6 +488,12 @@ func ensureEmailAvailable(tx *gorm.DB, userID string, email *string) error {
 	if kit.FromPtr(email) == "" {
 		return nil
 	}
+	// The email index is not unique, so serialize concurrent claims of the same address until commit.
+	if tx.Name() == "postgres" {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(LOWER(?)))", *email).Error; err != nil {
+			return fmt.Errorf("failed to lock email: %w", err)
+		}
+	}
 	var ids []string
 	if err := tx.Model(&User{}).
 		Where("LOWER(email) = LOWER(?) AND id <> ?", *email, userID).
@@ -618,14 +624,28 @@ func (s *UserService) AttachOidcSubjectTransactional(ctx context.Context, userID
 			return fmt.Errorf("failed to load user for OIDC merge: %w", err)
 		}
 
+		if u.Disabled {
+			return common.ErrUserDisabled
+		}
+
 		if current := kit.FromPtr(u.OidcSubjectId); current != "" && current != subject {
 			return common.Classify(common.ErrConflict, errors.New("user already linked to another OIDC subject"))
 		}
 
 		u.OidcSubjectId = new(subject)
 
+		previousEmail := u.Email
 		if updateFn != nil {
 			updateFn(&u)
+		}
+
+		if nextEmail := kit.FromPtr(u.Email); nextEmail != "" && !strings.EqualFold(kit.FromPtr(previousEmail), nextEmail) {
+			if emailErr := ensureEmailAvailable(tx, u.ID, u.Email); errors.Is(emailErr, ErrEmailTaken) {
+				slog.WarnContext(ctx, "Skipping OIDC email update because email is already used by another user", "userId", userID, "email", nextEmail)
+				u.Email = previousEmail
+			} else if emailErr != nil {
+				return emailErr
+			}
 		}
 
 		if err := normalization.Normalize(&u); err != nil {
@@ -895,8 +915,13 @@ func (s *UserService) toUserResponseDto(ctx context.Context, u User) types.User 
 	if rows, err := s.roleService.ListUserAssignments(ctx, u.ID); err == nil {
 		dto.RoleAssignments = make([]types.RoleAssignmentSummary, len(rows))
 		for i, r := range rows {
+			var roleName string
+			if r.Role != nil {
+				roleName = r.Role.Name
+			}
 			dto.RoleAssignments[i] = types.RoleAssignmentSummary{
 				RoleID:        r.RoleID,
+				RoleName:      roleName,
 				EnvironmentID: r.EnvironmentID,
 				ResourceType:  r.ResourceType,
 				ResourceID:    r.ResourceID,

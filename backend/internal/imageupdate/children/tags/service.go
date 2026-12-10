@@ -47,6 +47,7 @@ type (
 		Wanted             map[string]bool
 		SeedDigests        map[string]string
 		ClearDigestTracked func(context.Context, []string) error
+		TagPolicy          func(context.Context, string, map[string]string) updatertypes.Policy
 		Save               func(context.Context, mobyContainer.Summary, *types.ImageUpdateResponse) error
 		Listed             []mobyContainer.Summary
 		Credentials        []types.ContainerRegistryCredential
@@ -107,7 +108,7 @@ func (s *Service) Check(ctx context.Context, req CheckRequest) (map[string]*type
 		if !req.Wanted[refs.NormalizeImageUpdateRef(cnt.Image)] || imageref.IsUpdateCheckDisabled(cnt.Labels) {
 			continue
 		}
-		tagPolicy, policyErr := tagpolicy.Resolve(cnt.Image, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
+		tagPolicy, policyErr := tagpolicy.Resolve(cnt.Image, req.TagPolicy(ctx, cnt.Image, cnt.Labels))
 		if policyErr == nil && tagPolicy.Strategy == "digest" {
 			staleDigestContainerIDs = append(staleDigestContainerIDs, cnt.ID)
 			continue

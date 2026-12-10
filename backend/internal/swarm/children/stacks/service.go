@@ -40,6 +40,7 @@ type (
 		ensureManager    func(ctx context.Context) error
 		listTasks        func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
 		paginateServices func(ctx context.Context, services []mobySwarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
+		forceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		registryAuth     func(ctx context.Context, imageRef string) (string, error)
 		settingsService  *settings.SettingsService
 	}
@@ -49,6 +50,7 @@ type (
 		EnsureManager    func(ctx context.Context) error
 		ListTasks        func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
 		PaginateServices func(ctx context.Context, services []mobySwarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
+		ForceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		RegistryAuth     func(ctx context.Context, imageRef string) (string, error)
 		SettingsService  *settings.SettingsService
 	}
@@ -89,6 +91,7 @@ func NewService(p ServiceParams) *Service {
 		ensureManager:    p.EnsureManager,
 		listTasks:        p.ListTasks,
 		paginateServices: p.PaginateServices,
+		forceUpdate:      p.ForceUpdate,
 		registryAuth:     p.RegistryAuth,
 		settingsService:  p.SettingsService,
 	}
@@ -242,10 +245,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		slog.WarnContext(ctx, "failed to persist swarm stack source", "environmentId", cmp.Or(strings.TrimSpace(environmentID), "0"), "stackName", stackName, "error", upsertStackSourceErr)
 	}
 
-	workingDir := req.WorkingDir
-	if workingDir == "" || len(req.Files) > 0 {
-		workingDir = stackSourceDir
-	}
+	workingDir := cmp.Or(req.WorkingDir, stackSourceDir)
 
 	pm := projects.NewPathMapperForConfiguredDirectory(
 		ctx,
@@ -265,6 +265,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		ResolveImage:         req.ResolveImage,
 		WorkingDir:           workingDir,
 		PathMapper:           pm,
+		ProjectsDirectory:    s.projectsDirectory(ctx),
 	}); deployStackErr != nil {
 		return nil, classifySwarmStackError(deployStackErr)
 	}
@@ -392,6 +393,16 @@ func readStackEnvContent(ctx context.Context, stackSourceDir string) (string, er
 		return "", fmt.Errorf("failed to read swarm stack env source: %w", err)
 	}
 	return string(envBytes), nil
+}
+
+// projectsDirectory holds the global variables a stack loads, as projects do.
+func (s *Service) projectsDirectory(ctx context.Context) string {
+	dir, err := projects.GetProjectsDirectory(ctx, s.settingsService.GetStringSetting(ctx, "projectsDirectory"))
+	if err != nil {
+		slog.WarnContext(ctx, "failed to locate global variables for swarm stack", "error", err)
+		return ""
+	}
+	return dir
 }
 
 func (s *Service) UpdateStackSource(ctx context.Context, environmentID, stackName string, change StackSourceUpdate) (*types.SwarmStackSource, error) {
@@ -583,6 +594,28 @@ func (s *Service) DownStack(ctx context.Context, environmentID, stackName string
 	return s.removeStackRuntime(ctx, environmentID, stackName, true)
 }
 
+// ForceUpdateStack restarts every service of the stack on the newest image for its tag.
+func (s *Service) ForceUpdateStack(ctx context.Context, stackName string) error {
+	if err := s.ensureManager(ctx); err != nil {
+		return err
+	}
+
+	services, err := s.listStackServicesRaw(ctx, stackName)
+	if err != nil {
+		return err
+	}
+	if len(services) == 0 {
+		return common.Classify(common.ErrValidation, fmt.Errorf("swarm stack %s is not running", strings.TrimSpace(stackName)))
+	}
+
+	for _, service := range services {
+		if _, err = s.forceUpdate(ctx, service.ID); err != nil {
+			return fmt.Errorf("failed to force update swarm service %s: %w", service.Spec.Name, err)
+		}
+	}
+	return nil
+}
+
 func (s *Service) removeStackRuntime(ctx context.Context, environmentID, stackName string, requireServices bool) error {
 	if err := s.ensureManager(ctx); err != nil {
 		return err
@@ -702,12 +735,13 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 	)
 
 	result, err := libswarm.RenderStackConfig(ctx, libswarm.StackRenderOptions{
-		Name:            req.Name,
-		ComposeContent:  req.ComposeContent,
-		OverrideContent: req.OverrideContent,
-		EnvContent:      req.EnvContent,
-		WorkingDir:      stackSourceDir,
-		PathMapper:      pm,
+		Name:              req.Name,
+		ComposeContent:    req.ComposeContent,
+		OverrideContent:   req.OverrideContent,
+		EnvContent:        req.EnvContent,
+		WorkingDir:        stackSourceDir,
+		PathMapper:        pm,
+		ProjectsDirectory: s.projectsDirectory(ctx),
 	})
 	if err != nil {
 		return nil, classifySwarmStackError(err)

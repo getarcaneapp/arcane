@@ -7,7 +7,7 @@ import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { parseImageRef } from '#lib/utils/docker.js';
-import { fetchAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
+import { environmentRows, fetchAcrossEnvironments, sumAcrossEnvironments } from '#lib/utils/environments.js';
 
 export function imageListQuery(scope: string, environments: EnvironmentRef[], requestOptions: SearchPaginationSortRequest) {
 	return queryOptions({
@@ -29,6 +29,31 @@ export function imageUsageCountsQuery(scope: string, environments: EnvironmentRe
 				totalImages: 0,
 				totalImageSize: 0
 			})
+	});
+}
+
+export type MergedUpdaterOverview = Awaited<ReturnType<typeof fetchUpdaterOverview>>;
+
+async function fetchUpdaterOverview(environments: EnvironmentRef[], days: number) {
+	const overview = await sumAcrossEnvironments(environments, (id, config) => imageService.getUpdaterOverview(id, days, config), {
+		totals: { updated: 0, failed: 0, blocked: 0, containers: 0, projects: 0 },
+		trend: [],
+		topContainers: [],
+		topProjects: [],
+		recent: []
+	});
+	return {
+		...overview,
+		topContainers: environmentRows(overview.topContainers, environments),
+		topProjects: environmentRows(overview.topProjects, environments),
+		recent: environmentRows(overview.recent, environments)
+	};
+}
+
+export function updaterOverviewQuery(scope: string, environments: EnvironmentRef[], days: number) {
+	return queryOptions({
+		queryKey: queryKeys.images.updaterOverview(scope, days),
+		queryFn: () => fetchUpdaterOverview(environments, days)
 	});
 }
 
@@ -79,9 +104,16 @@ export function imageBuildRecordQuery(environmentId: string, buildId: string | n
 	});
 }
 
-export function imageReleaseNotesQuery(environmentId: string, imageRef: string, version?: string, digest?: string) {
+// currentDigest only keys the cache so running-version notes refetch after the image changes.
+export function imageReleaseNotesQuery(
+	environmentId: string,
+	imageRef: string,
+	version?: string,
+	digest?: string,
+	currentDigest?: string
+) {
 	return queryOptions({
-		queryKey: queryKeys.images.releaseNotes(environmentId, imageRef, version ?? '', digest ?? ''),
+		queryKey: queryKeys.images.releaseNotes(environmentId, imageRef, version ?? '', digest ?? '', currentDigest ?? ''),
 		queryFn: () => imageService.getImageReleaseNotes(environmentId, imageRef, { version, digest })
 	});
 }

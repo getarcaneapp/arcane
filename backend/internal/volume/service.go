@@ -49,6 +49,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -436,9 +437,8 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 	} else {
 		containerIDs := docker.FilterContainersUsingVolume(containers, name)
 		v.Containers = containerIDs
-		if len(containerIDs) > 0 {
-			v.InUse = true
-		}
+		// A cached RefCount can outlive the containers it counted, so the current containers decide.
+		v.InUse = len(containerIDs) > 0
 	}
 
 	return &v, nil
@@ -675,10 +675,14 @@ func (s *VolumeService) GetVolumeUsage(ctx context.Context, name string) (bool, 
 }
 
 // GetVolumeSizes returns disk usage data for all volumes.
-// This is a slow operation as it calls Docker's DiskUsage API.
+// It waits for Docker's DiskUsage API, which can take minutes, so the volume operation timeout does not apply.
 func (s *VolumeService) GetVolumeSizes(ctx context.Context) (map[string]VolumeSizeData, error) {
 	slog.DebugContext(ctx, "volume service: get volume sizes")
-	usageVolumes, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, s.dockerService.VolumeUsage.Get)
+	dockerClient, err := s.dockerService.GetClient(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
+	}
+	usageVolumes, err := s.dockerService.VolumeUsage.Get(ctx, dockerClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get volume usage data: %w", err)
 	}
@@ -992,9 +996,10 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		}
 		if containerIDs, ok := volumeContainerMap[v.Name]; ok {
 			volDto.Containers = containerIDs
-			if len(containerIDs) > 0 {
-				volDto.InUse = true
-			}
+		}
+		// A cached RefCount can outlive the containers it counted, so the current containers decide.
+		if containerResult.err == nil {
+			volDto.InUse = len(volDto.Containers) > 0
 		}
 		items = append(items, volDto)
 	}
@@ -1068,6 +1073,17 @@ func (s *VolumeService) AggregateVolumeCounts(ctx context.Context) (types.ApiRes
 }
 
 func (s *VolumeService) AggregateVolumeSizes(ctx context.Context) (types.ApiResponse[[]VolumeSizeInfo], error) {
+	if scope, ok := httpx.EnvironmentScopeFromContext(ctx); ok && scope.Timeout == 0 {
+		ctx = httpx.WithEnvironmentScope(ctx, &httpx.EnvironmentScope{ //exhaustruct:enforce
+			Handler: scope.Handler,
+			Request: scope.Request,
+			Resolve: scope.Resolve,
+			Path:    scope.Path,
+			IDs:     scope.IDs,
+			Body:    scope.Body,
+			Timeout: timeouts.DefaultDockerDiskUsage,
+		})
+	}
 	collection, err := httpx.CollectEnvironments[types.ApiResponse[[]VolumeSizeInfo]](ctx, nil)
 	if err != nil {
 		return types.ApiResponse[[]VolumeSizeInfo]{}, err

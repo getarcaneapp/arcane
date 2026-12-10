@@ -17,9 +17,11 @@ import (
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/spf13/cobra"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
@@ -113,7 +115,6 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 			return startErr
 		},
 	}
-	restart := func(err error) error { return errors.Join(err, arcane.start(ctx)) }
 	rustic := func(ctx context.Context, stage types.RecoveryRestoreStage) error {
 		trust, trustErr := rusticruntime.TrustMounts(ctx, dockerClient, "/app/data", inspect.Container.Mounts)
 		if trustErr != nil {
@@ -129,20 +130,27 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 		_, runErr := rusticruntime.Run(ctx, dockerClient, request.RecoveryKey, command, stage.Repository.Environment, mounts, mobyContainer.NetworkMode(request.NetworkMode))
 		return runErr
 	}
-	if restoreErr := restoreData(ctx, request, rustic, arcane); restoreErr != nil {
+	var manifest types.RecoveryManifest
+	if restoreErr := restoreData(ctx, request, rustic, arcane, func(ctx context.Context) error {
+		loaded, manifestErr := readRestoredManifest(ctx, "/app/data")
+		if manifestErr != nil {
+			return manifestErr
+		}
+		if config.DirectAgentRequested(func(name string) string {
+			return loaded.Environment[name]
+		}) && loaded.Environment["ARCANE_AGENT"] != "true" {
+			return fmt.Errorf("refusing to recover Arcane container: %w", config.ErrDirectAgentRemoved)
+		}
+		if pgErr := restorePostgresFromManifest(ctx, loaded, "/app/data"); pgErr != nil {
+			return pgErr
+		}
+		manifest = loaded
+		return nil
+	}); restoreErr != nil {
 		return restoreErr
 	}
 	if !request.ProjectsIncluded {
 		slog.WarnContext(ctx, "the restored system backup did not include the projects directory; the current projects directory was left untouched")
-	}
-	manifest, err := readRestoredManifest(ctx, "/app/data")
-	if err != nil {
-		return restart(err)
-	}
-	if config.DirectAgentRequested(func(name string) string {
-		return manifest.Environment[name]
-	}) && manifest.Environment["ARCANE_AGENT"] != "true" {
-		return restart(fmt.Errorf("refusing to recover Arcane container: %w", config.ErrDirectAgentRemoved))
 	}
 	// Projects were restored into the current directory, so the recovered
 	// configuration must keep pointing there rather than at the backup-time path.
@@ -185,16 +193,41 @@ func readRestoredManifest(ctx context.Context, directory string) (types.Recovery
 	return manifest, nil
 }
 
+func restorePostgresFromManifest(ctx context.Context, manifest types.RecoveryManifest, directory string) error {
+	databaseURL := manifest.Environment["ARCANE_DATABASE_URL"]
+	if !strings.HasPrefix(databaseURL, "postgres") {
+		return nil
+	}
+	dumpName, err := kit.NormalizeRelativePath(manifest.DatabasePath)
+	if err != nil {
+		return fmt.Errorf("invalid PostgreSQL dump path in recovery manifest: %w", err)
+	}
+	dumpPath := filepath.Join(directory, filepath.FromSlash(dumpName))
+	if restoreErr := database.RestorePostgres(ctx, databaseURL, dumpPath); restoreErr != nil {
+		return restoreErr
+	}
+	_ = acfs.Host{}.Remove(ctx, dumpPath)
+	return nil
+}
+
+func openRestoredDB(databaseURL string) (*gorm.DB, error) {
+	switch {
+	case strings.HasPrefix(databaseURL, "file:"):
+		dsn, err := database.ParseSQLiteConnectionString(databaseURL)
+		if err != nil {
+			return nil, err
+		}
+		return gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	case strings.HasPrefix(databaseURL, "postgres"):
+		return gorm.Open(postgres.Open(databaseURL), &gorm.Config{})
+	default:
+		return nil, errors.New("unsupported restored Arcane database provider")
+	}
+}
+
 func finalizeRestoredBackup(ctx context.Context, environment map[string]string, manifestBackupID, manifestActivityID string, request types.RecoveryRestoreRequest) error {
 	databaseURL := environment["ARCANE_DATABASE_URL"]
-	if !strings.HasPrefix(databaseURL, "file:") {
-		return errors.New("restored Arcane database is not SQLite")
-	}
-	dsn, err := database.ParseSQLiteConnectionString(databaseURL)
-	if err != nil {
-		return err
-	}
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	db, err := openRestoredDB(databaseURL)
 	if err != nil {
 		return err
 	}
@@ -366,6 +399,7 @@ func restoreData(
 	request types.RecoveryRestoreRequest,
 	rustic func(context.Context, types.RecoveryRestoreStage) error,
 	arcane arcaneContainer,
+	afterWrite func(context.Context) error,
 ) error {
 	steps := backup.RestoreSteps{
 		Subject:    "Arcane",
@@ -396,13 +430,17 @@ func restoreData(
 			}
 			rollback, err := readRestoredManifest(ctx, "/app/data")
 			if err == nil {
+				err = restorePostgresFromManifest(ctx, rollback, "/app/data")
+			}
+			if err == nil {
 				err = francis.ClearRestoredHosts(ctx, rollback.Environment["ARCANE_DATABASE_URL"])
 			}
 			if err != nil {
-				return fmt.Errorf("clear restored actor ownership: %w", err)
+				return fmt.Errorf("restore safety backup database state: %w", err)
 			}
 			return nil
 		},
+		Verify: afterWrite,
 	}
 	state := backup.RestoreState{
 		Redeploy: new(false),

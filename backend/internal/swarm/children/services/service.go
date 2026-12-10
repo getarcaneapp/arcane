@@ -1,15 +1,19 @@
 package services
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/containerd/errdefs"
+	"github.com/distribution/reference"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
@@ -17,6 +21,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -28,6 +33,14 @@ type (
 		docker        *dockerInternal.DockerClientService
 		ensureManager func(ctx context.Context) error
 		listTasks     func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
+		registryAuth  func(ctx context.Context, imageRef string) (string, error)
+	}
+
+	ServiceParams struct {
+		DockerService *dockerInternal.DockerClientService
+		EnsureManager func(ctx context.Context) error
+		ListTasks     func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
+		RegistryAuth  func(ctx context.Context, imageRef string) (string, error)
 	}
 )
 
@@ -60,12 +73,13 @@ var servicePagination = pagination.Config[types.SwarmServiceSummary]{
 	},
 }
 
-func NewService(
-	dockerService *dockerInternal.DockerClientService,
-	ensureManager func(ctx context.Context) error,
-	listTasks func(ctx context.Context, filters mobyClient.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error),
-) *Service {
-	return &Service{docker: dockerService, ensureManager: ensureManager, listTasks: listTasks}
+func NewService(p ServiceParams) *Service {
+	return &Service{
+		docker:        p.DockerService,
+		ensureManager: p.EnsureManager,
+		listTasks:     p.ListTasks,
+		registryAuth:  p.RegistryAuth,
+	}
 }
 
 func (s *Service) ListServicesPaginated(ctx context.Context, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error) {
@@ -263,10 +277,9 @@ func (s *Service) CreateService(ctx context.Context, req types.SwarmServiceCreat
 		return nil, err
 	}
 
-	var spec mobySwarm.ServiceSpec
-	// Docker encodes durations as integer nanoseconds.
-	if unmarshalErr := json.Unmarshal(req.Spec, &spec, jsonx.DurationNano); unmarshalErr != nil {
-		return nil, fmt.Errorf("failed to parse service spec: %w", unmarshalErr)
+	spec, err := decodeServiceSpec(req.Spec)
+	if err != nil {
+		return nil, err
 	}
 
 	optionsPayload := kit.FromPtr(req.Options)
@@ -295,6 +308,11 @@ func (s *Service) UpdateService(ctx context.Context, serviceID string, req types
 		return nil, err
 	}
 
+	spec, err := decodeServiceSpec(req.Spec)
+	if err != nil {
+		return nil, err
+	}
+
 	versionIndex := req.Version
 	if versionIndex == 0 {
 		serviceResult, serviceInspectErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
@@ -308,12 +326,12 @@ func (s *Service) UpdateService(ctx context.Context, serviceID string, req types
 
 	optionsPayload := kit.FromPtr(req.Options)
 
-	sanitizeServiceSpec(&req.Spec)
+	sanitizeServiceSpec(&spec)
 
 	resp, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
 		return dockerClient.ServiceUpdate(ctx, serviceID, mobyClient.ServiceUpdateOptions{
 			Version:             mobySwarm.Version{Index: versionIndex},
-			Spec:                req.Spec,
+			Spec:                spec,
 			EncodedRegistryAuth: optionsPayload.EncodedRegistryAuth,
 			RegistryAuthFrom:    optionsPayload.RegistryAuthFrom,
 			Rollback:            optionsPayload.Rollback,
@@ -406,6 +424,64 @@ func (s *Service) RollbackService(ctx context.Context, serviceID string) (*types
 	}
 
 	return &types.SwarmServiceUpdateResponse{Warnings: updateResult.Warnings}, nil
+}
+
+// ForceUpdateService restarts the service's tasks on the newest image for its tag.
+func (s *Service) ForceUpdateService(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error) {
+	if err := s.ensureManager(ctx); err != nil {
+		return nil, err
+	}
+
+	serviceResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceInspectResult, error) {
+		return dockerClient.ServiceInspect(ctx, serviceID, mobyClient.ServiceInspectOptions{})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to inspect swarm service: %w", err)
+	}
+	spec := serviceResult.Service.Spec
+	spec.TaskTemplate.ForceUpdate++
+
+	encodedRegistryAuth := ""
+	if containerSpec := spec.TaskTemplate.ContainerSpec; containerSpec != nil {
+		containerSpec.Image = tagOnlyImage(containerSpec.Image)
+		encodedRegistryAuth, err = s.registryAuth(ctx, containerSpec.Image)
+		if err != nil {
+			return nil, fmt.Errorf("failed to resolve registry credentials: %w", err)
+		}
+	}
+
+	updateResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceUpdateResult, error) {
+		return dockerClient.ServiceUpdate(ctx, serviceID, mobyClient.ServiceUpdateOptions{
+			Version:             serviceResult.Service.Version,
+			Spec:                spec,
+			EncodedRegistryAuth: encodedRegistryAuth,
+			QueryRegistry:       true,
+		})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to force update swarm service: %w", err)
+	}
+
+	return &types.SwarmServiceUpdateResponse{Warnings: updateResult.Warnings}, nil
+}
+
+// tagOnlyImage drops the pinned digest from a tagged reference, because the
+// Docker client only re-resolves a tag that has no digest. Digest-only
+// references stay pinned.
+func tagOnlyImage(image string) string {
+	named, err := reference.ParseNormalizedNamed(image)
+	if err != nil {
+		return image
+	}
+	tagged, ok := named.(reference.Tagged)
+	if !ok {
+		return image
+	}
+	withTag, err := reference.WithTag(reference.TrimNamed(named), tagged.Tag())
+	if err != nil {
+		return image
+	}
+	return reference.FamiliarString(withTag)
 }
 
 func (s *Service) ScaleService(ctx context.Context, serviceID string, replicas uint64) (*types.SwarmServiceUpdateResponse, error) {
@@ -502,6 +578,21 @@ func (s *Service) summarizeServices(ctx context.Context, services []mobySwarm.Se
 	}
 
 	return summaries, nil
+}
+
+func decodeServiceSpec(raw jsontext.Value) (mobySwarm.ServiceSpec, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return mobySwarm.ServiceSpec{}, common.Classify(common.ErrBadRequest, errors.New("service spec is required"))
+	}
+
+	var spec mobySwarm.ServiceSpec
+	// Docker encodes durations as integer nanoseconds.
+	if err := json.Unmarshal(trimmed, &spec, jsonx.DurationNano); err != nil {
+		return mobySwarm.ServiceSpec{}, common.Classify(common.ErrBadRequest, fmt.Errorf("failed to parse service spec: %w", err))
+	}
+
+	return spec, nil
 }
 
 func sanitizeServiceSpec(spec *mobySwarm.ServiceSpec) {

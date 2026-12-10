@@ -136,6 +136,7 @@ export interface ProjectUrl {
 export interface Project {
 	id: string;
 	name: string;
+	composeName?: string;
 	dirName?: string;
 	relativePath?: string;
 	projectsRoot?: string;
