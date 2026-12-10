@@ -50,7 +50,6 @@
 	import { volumeBackupListQuery, volumeBackupPoliciesQuery } from '#lib/query/volumes.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
 	import { volumeService } from '#lib/services/volume-service.js';
-	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import type { BackupRestoreSelection, S3Destination } from '#lib/types/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { BackupFileProvider } from '#lib/types/ui/backup.js';
@@ -624,20 +623,6 @@
 {/snippet}
 
 <div class="space-y-4">
-	{#each backupActivity.activeIds as activityId (activityId)}
-		<Alert.Root
-			><Alert.Description>
-				{m.backups_running()}
-				{#if canReadActivities}
-					<ArcaneButton
-						action="inspect"
-						customLabel={m.activity_view_activity()}
-						onclick={() => activityStore.openCenter(activityId, undefined, currentEnvId)}
-					/>
-				{/if}
-			</Alert.Description></Alert.Root
-		>
-	{/each}
 	<div class="flex items-center justify-between">
 		<h2 class="text-lg font-semibold">{m.volumes_backups_title()}</h2>
 	</div>
