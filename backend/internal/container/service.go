@@ -2122,7 +2122,8 @@ func (s *ContainerService) ListContainersPaginated(
 			}
 		}
 
-		samples, collectErr := s.stats.Collect(ctx, filtered, stats.ContainerResourceSampleTTL, true)
+		// Only CPU needs a previous sample; waiting for one costs two Docker collection cycles per container.
+		samples, collectErr := s.stats.Collect(ctx, filtered, stats.ContainerResourceSampleTTL, params.Sort == types.ContainerSortCPUUsage)
 		if collectErr != nil {
 			return ContainerListResult{}, collectErr
 		}

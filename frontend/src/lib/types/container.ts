@@ -202,7 +202,7 @@ export interface ContainerHostConfig {
 }
 
 export interface ContainerResourceSample {
-	cpuPercent: number;
+	cpuPercent?: number;
 	memoryUsageBytes: number;
 	memoryLimitBytes: number;
 	sampleTime: string;

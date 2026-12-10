@@ -55,6 +55,7 @@ type (
 		VolumeUsage     *docker.VolumeUsageCache
 		streamConnected *concurrency.Signal[struct{}]
 		inventory       atomic.Pointer[dockerInventory]
+		diskUsage       atomic.Pointer[diskUsageSnapshot]
 
 		engine        compat.EngineCompatibilityInfo
 		clientVersion string
@@ -74,12 +75,14 @@ type (
 	dockerInventory struct {
 		containers atomic.Pointer[[]mobyContainer.Summary]
 		images     atomic.Pointer[[]mobyImage.Summary]
-		diskUsage  atomic.Pointer[diskUsageSnapshot]
 	}
 
 	diskUsageSnapshot struct {
-		fetchedAt time.Time
-		usage     mobyClient.DiskUsageResult
+		err        error
+		inventory  *dockerInventory
+		startedAt  time.Time
+		finishedAt time.Time
+		usage      mobyClient.DiskUsageResult
 	}
 
 	// Timeout selects the timeouts setting that bounds a Call.
@@ -458,24 +461,34 @@ func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summa
 
 func (s *DockerClientService) GetDiskUsage(ctx context.Context) (mobyClient.DiskUsageResult, error) {
 	inventory := s.inventory.Load()
-	if inventory != nil {
-		if cached := inventory.diskUsage.Load(); cached != nil && time.Since(cached.fetchedAt) < dockerDiskUsageMaxAge {
-			return cached.usage, nil
-		}
+	requestedAt := time.Now()
+	unchanged := func(last *diskUsageSnapshot, current *dockerInventory) bool {
+		return last != nil && last.err == nil && current != nil && last.inventory == current && time.Since(last.finishedAt) < dockerDiskUsageMaxAge
+	}
+	if last := s.diskUsage.Load(); unchanged(last, inventory) {
+		return last.usage, nil
 	}
 	return s.ListCoalesced(ctx, &s.diskUsageFlight, fmt.Sprintf("%p", inventory), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.DiskUsageResult, error) {
 		s.diskUsageMu.Lock()
 		defer s.diskUsageMu.Unlock()
-		if err := ctx.Err(); err != nil {
-			return mobyClient.DiskUsageResult{}, err
+		last := s.diskUsage.Load()
+		if unchanged(last, s.inventory.Load()) {
+			return last.usage, nil
 		}
-		current := cmp.Or(s.inventory.Load(), &dockerInventory{})
-		if cached := current.diskUsage.Load(); cached != nil && time.Since(cached.fetchedAt) < dockerDiskUsageMaxAge {
-			return cached.usage, nil
+		if last != nil {
+			// A fetch that began after this request already saw every change the request could have, so the
+			// requests that queued behind one fetch share the next one instead of each running their own.
+			if last.startedAt.After(requestedAt) {
+				return last.usage, last.err
+			}
+			// Docker recomputes disk usage from scratch and keeps going after a cancelled request, so rest as
+			// long as the last fetch took: a busy host then spends at most half its time on it.
+			time.Sleep(time.Until(last.finishedAt.Add(last.finishedAt.Sub(last.startedAt))))
 		}
+		current := s.inventory.Load()
 		usageCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerDiskUsage)
 		defer cancel()
-		fetchedAt := time.Now()
+		startedAt := time.Now()
 		usage, err := FetchDiskUsage(usageCtx, dockerClient, mobyClient.DiskUsageOptions{
 			Containers: true,
 			Images:     true,
@@ -483,14 +496,15 @@ func (s *DockerClientService) GetDiskUsage(ctx context.Context) (mobyClient.Disk
 			BuildCache: true,
 			Verbose:    true,
 		})
-		if err != nil {
-			return mobyClient.DiskUsageResult{}, err
-		}
-		current.diskUsage.Store(&diskUsageSnapshot{
-			fetchedAt: fetchedAt,
-			usage:     usage,
+		// Stored against the inventory read before the fetch, so a change during it is never served from the cache.
+		s.diskUsage.Store(&diskUsageSnapshot{
+			inventory:  current,
+			startedAt:  startedAt,
+			finishedAt: time.Now(),
+			usage:      usage,
+			err:        err,
 		})
-		return usage, nil
+		return usage, err
 	})
 }
 
