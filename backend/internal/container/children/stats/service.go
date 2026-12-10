@@ -48,6 +48,8 @@ type (
 	cachedStats struct {
 		fetchedAt time.Time
 		stats     mobyContainer.StatsResponse
+		// baseline reports that stats carries a previous CPU sample, without which CPU usage cannot be computed.
+		baseline bool
 	}
 
 	ioBytes struct {
@@ -155,7 +157,7 @@ func (s *Service) Stream(ctx context.Context, containerID string, statsChan chan
 		if historySent && statsData.PreCPUStats.SystemUsage != 0 {
 			s.cache.Set(cache.Entry[string, cachedStats]{
 				Key:   dockerHost + "\x00" + containerID,
-				Value: cachedStats{stats: statsData, fetchedAt: time.Now()},
+				Value: cachedStats{stats: statsData, fetchedAt: time.Now(), baseline: true},
 			})
 		}
 		historySent = true
@@ -175,18 +177,23 @@ func (s *Service) Collect(ctx context.Context, items []types.ContainerSummary, m
 			ids = append(ids, items[i].ID)
 		}
 	}
-	raw, err := collect(ctx, s.batchTimeout, ids, func(ctx context.Context, id string) (mobyContainer.StatsResponse, error) {
+	raw, err := collect(ctx, s.batchTimeout, ids, func(ctx context.Context, id string) (cachedStats, error) {
 		return s.fetch(ctx, id, maxAge, waitForBaseline)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to collect container resource samples: %w", err)
 	}
 	samples := make(map[string]*types.ContainerResourceSample, len(raw))
-	for id, statsData := range raw {
+	for id, sample := range raw {
+		statsData := sample.stats
 		built := stats.BuildSample(statsData)
 		totals := ioTotals(statsData)
+		var cpuPercent *float64
+		if sample.baseline {
+			cpuPercent = new(float64(built.CPUTenths) / 10)
+		}
 		samples[id] = &types.ContainerResourceSample{
-			CPUPercent:       float64(built.CPUTenths) / 10,
+			CPUPercent:       cpuPercent,
 			MemoryUsageBytes: built.MemoryUsageBytes,
 			MemoryLimitBytes: statsData.MemoryStats.Limit,
 			SampleTime:       statsData.Read,
@@ -227,17 +234,18 @@ func collect[T any](ctx context.Context, timeout time.Duration, ids []string, fe
 	return results, g.Wait()
 }
 
-func (s *Service) fetch(ctx context.Context, containerID string, maxAge time.Duration, waitForBaseline bool) (mobyContainer.StatsResponse, error) {
+func (s *Service) fetch(ctx context.Context, containerID string, maxAge time.Duration, waitForBaseline bool) (cachedStats, error) {
 	dockerHost, hostErr := s.dockerHost()
 	if hostErr != nil {
-		return mobyContainer.StatsResponse{}, hostErr
+		return cachedStats{}, hostErr
 	}
 	key := dockerHost + "\x00" + containerID
-	if cached, ok, _ := s.cache.Get(key); ok && time.Since(cached.fetchedAt) < maxAge {
-		return cached.stats, nil
+	if cached, ok, _ := s.cache.Get(key); ok && time.Since(cached.fetchedAt) < maxAge && (cached.baseline || !waitForBaseline) {
+		return cached, nil
 	}
 
-	ch := s.flight.DoChan(key, func() (any, error) {
+	// Callers that need a baseline never share a flight that may skip it.
+	ch := s.flight.DoChan(fmt.Sprintf("%s\x00%t", key, waitForBaseline), func() (any, error) {
 		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.sampleTimeout)
 		defer cancel()
 
@@ -246,9 +254,10 @@ func (s *Service) fetch(ctx context.Context, containerID string, maxAge time.Dur
 			return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 		}
 		previous, hasPrevious, _ := s.cache.Get(key)
+		includePrevious := waitForBaseline && !hasPrevious
 		statsResponse, err := dockerClient.ContainerStats(flightCtx, containerID, mobyClient.ContainerStatsOptions{
 			Stream:                false,
-			IncludePreviousSample: waitForBaseline && !hasPrevious,
+			IncludePreviousSample: includePrevious,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to fetch container stats: %w", err)
@@ -266,27 +275,28 @@ func (s *Service) fetch(ctx context.Context, containerID string, maxAge time.Dur
 			statsData.PreCPUStats = previous.stats.CPUStats
 			statsData.PreRead = previous.stats.Read
 		}
+		sample := cachedStats{stats: statsData, fetchedAt: time.Now(), baseline: hasPrevious || includePrevious}
 		s.cache.Set(cache.Entry[string, cachedStats]{
 			Key:   key,
-			Value: cachedStats{stats: statsData, fetchedAt: time.Now()},
+			Value: sample,
 		})
-		return statsData, nil
+		return sample, nil
 	})
 
 	fetchCtx, cancel := context.WithTimeout(ctx, s.sampleTimeout)
 	defer cancel()
 	select {
 	case <-fetchCtx.Done():
-		return mobyContainer.StatsResponse{}, fetchCtx.Err()
+		return cachedStats{}, fetchCtx.Err()
 	case res := <-ch:
 		if res.Err != nil {
-			return mobyContainer.StatsResponse{}, res.Err
+			return cachedStats{}, res.Err
 		}
-		statsData, ok := res.Val.(mobyContainer.StatsResponse)
+		sample, ok := res.Val.(cachedStats)
 		if !ok {
-			return mobyContainer.StatsResponse{}, errors.New("resource sample flight returned unexpected type")
+			return cachedStats{}, errors.New("resource sample flight returned unexpected type")
 		}
-		return statsData, nil
+		return sample, nil
 	}
 }
 
@@ -337,12 +347,12 @@ func (s *Service) ObserveResources(meter metric.Meter, list func(context.Context
 			}
 		}
 		samples, err := collect(ctx, ContainerMetricsCollectTimeout, slices.Collect(maps.Keys(running)), func(ctx context.Context, id string) (resourceSample, error) {
-			statsData, fetchErr := s.fetch(ctx, id, ContainerResourceSampleTTL, true)
+			sample, fetchErr := s.fetch(ctx, id, ContainerResourceSampleTTL, true)
 			if fetchErr != nil {
 				return resourceSample{}, fetchErr
 			}
 			return resourceSample{
-				stats: statsData,
+				stats: sample.stats,
 				inspect: func() *mobyContainer.InspectResponse {
 					if cached, ok, _ := s.inspectCache.Get(id); ok {
 						return &cached
@@ -433,7 +443,7 @@ func ioTotals(statsData mobyContainer.StatsResponse) ioBytes {
 func ContainerResourceSampleSort(sort string, descending bool) pagination.SortOption[types.ContainerSummary] {
 	value := kit.Ternary(
 		sort == types.ContainerSortCPUUsage,
-		func(sample *types.ContainerResourceSample) float64 { return sample.CPUPercent },
+		func(sample *types.ContainerResourceSample) float64 { return kit.FromPtr(sample.CPUPercent) },
 		func(sample *types.ContainerResourceSample) float64 { return float64(sample.MemoryUsageBytes) },
 	)
 

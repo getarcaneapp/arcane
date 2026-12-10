@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,7 +21,6 @@ import (
 	mobyClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/concurrency"
@@ -503,6 +503,7 @@ func TestDockerClientService_ListContainersCachedUntilInvalidated(t *testing.T) 
 
 func TestDockerClientService_GetDiskUsageSharesOneFetchAcrossQueuedInventoryChanges(t *testing.T) {
 	var usageCalls atomic.Int32
+	releaseUsage := make(chan struct{})
 	daemonEvents := make(chan mobyEvents.Message)
 	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		switch path.Base(r.URL.Path) {
@@ -523,9 +524,14 @@ func TestDockerClientService_GetDiskUsageSharesOneFetchAcrossQueuedInventoryChan
 				}
 			}
 		case "df":
-			usageCalls.Add(1)
-			// Slow enough that every queued request has arrived before the rest after this fetch ends.
-			time.Sleep(200 * time.Millisecond)
+			// Only the two expected fetches are held, so an unexpected third fails the count instead of hanging.
+			if usageCalls.Add(1) <= 2 {
+				select {
+				case <-releaseUsage:
+				case <-r.Context().Done():
+					return
+				}
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{}`))
 		case "json":
@@ -547,29 +553,38 @@ func TestDockerClientService_GetDiskUsageSharesOneFetchAcrossQueuedInventoryChan
 	t.Cleanup(func() { _ = stop(context.WithoutCancel(t.Context())) })
 	require.Eventually(t, func() bool { return svc.inventory.Load() != nil }, time.Second, time.Millisecond)
 
-	var requests errgroup.Group
+	// An abandoned request returns at once but leaves its fetch queued, so each one is registered before the next step.
+	abandoned, cancel := context.WithCancel(t.Context())
+	cancel()
+	var flights []string
 	request := func() {
-		requests.Go(func() error {
-			_, err := svc.GetDiskUsage(t.Context())
-			return err
-		})
+		flights = append(flights, fmt.Sprintf("%p", svc.inventory.Load()))
+		_, err := svc.GetDiskUsage(abandoned)
+		require.ErrorIs(t, err, context.Canceled)
 	}
-	request()
-	require.Eventually(t, func() bool { return usageCalls.Load() == 1 }, time.Second, time.Millisecond)
 	// Each event replaces the inventory, as on a busy host, while a fetch is still running.
 	changeInventory := func(timeNano int64) {
 		previous := svc.inventory.Load()
 		daemonEvents <- mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: mobyEvents.ActionDie, TimeNano: timeNano}
 		require.Eventually(t, func() bool { return svc.inventory.Load() != previous }, time.Second, time.Millisecond)
 	}
+
+	request()
+	require.Eventually(t, func() bool { return usageCalls.Load() == 1 }, 10*time.Second, time.Millisecond)
 	for i := range 3 {
 		changeInventory(int64(i + 1))
 		request()
 	}
-	require.Eventually(t, func() bool { return usageCalls.Load() == 2 }, 2*time.Second, time.Millisecond)
+	releaseUsage <- struct{}{}
+	require.Eventually(t, func() bool { return usageCalls.Load() == 2 }, 30*time.Second, time.Millisecond)
 	changeInventory(4)
+	releaseUsage <- struct{}{}
 
-	require.NoError(t, requests.Wait())
+	// Joining each flight waits for it to finish; one that already finished runs the no-op instead.
+	for _, flight := range flights {
+		_, err, _ := svc.diskUsageFlight.Do(flight, func() (any, error) { return nil, nil })
+		require.NoError(t, err)
+	}
 	assert.Equal(t, int32(2), usageCalls.Load(), "requests queued behind a fetch share the next one")
 }
 
