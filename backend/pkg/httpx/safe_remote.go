@@ -58,9 +58,11 @@ var (
 	privateNetworkBlockedPrefixes = []netip.Prefix{
 		netip.MustParsePrefix("0.0.0.0/8"),
 		netip.MustParsePrefix("100.100.100.200/32"),
+		netip.MustParsePrefix("127.0.0.0/8"),
 		netip.MustParsePrefix("168.63.129.16/32"),
 		netip.MustParsePrefix("169.254.0.0/16"),
 		netip.MustParsePrefix("240.0.0.0/4"),
+		netip.MustParsePrefix("::1/128"),
 		netip.MustParsePrefix("fd00:ec2::254/128"),
 		netip.MustParsePrefix("fe80::/10"),
 	}
@@ -98,11 +100,6 @@ func ValidateSafeRemoteURL(ctx context.Context, rawURL string, lookupIP LookupIP
 	parsed, err := ValidateOutboundHTTPURL(rawURL)
 	if err != nil {
 		return nil, unsafeRemoteURLError(err)
-	}
-
-	host := strings.ToLower(parsed.Hostname())
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return nil, unsafeRemoteURLError(errors.New("missing or blocked hostname"))
 	}
 
 	if _, err = resolveAllowedIPs(ctx, parsed.Hostname(), lookupIP, publicOnlyPolicy); err != nil {
@@ -206,8 +203,10 @@ func guardedDialContext(
 }
 
 func resolveAllowedIPs(ctx context.Context, host string, lookupIP LookupIPFunc, policy addressPolicy) ([]net.IP, error) {
-	if slices.Contains(policy.blockedHosts, strings.TrimSuffix(strings.ToLower(host), ".")) {
-		return nil, common.Classify(common.ErrUnsafeRemoteURL, fmt.Errorf("blocked hostname %s", host))
+	normalizedHost := strings.TrimSuffix(strings.ToLower(host), ".")
+	if normalizedHost == "localhost" || strings.HasSuffix(normalizedHost, ".localhost") ||
+		slices.Contains(policy.blockedHosts, normalizedHost) {
+		return nil, unsafeRemoteURLError(fmt.Errorf("blocked hostname %s", host))
 	}
 
 	literal, _, _ := strings.Cut(host, "%")
@@ -244,8 +243,8 @@ func resolveAllowedIPs(ctx context.Context, host string, lookupIP LookupIPFunc, 
 }
 
 func (p addressPolicy) blocks(addr netip.Addr) bool {
-	return addr.IsMulticast() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
-		(!p.allowPrivate && (addr.IsLoopback() || addr.IsPrivate())) ||
+	return addr.IsLoopback() || addr.IsMulticast() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		(!p.allowPrivate && addr.IsPrivate()) ||
 		slices.ContainsFunc(p.blockedPrefixes, func(prefix netip.Prefix) bool {
 			return prefix.Contains(addr)
 		})

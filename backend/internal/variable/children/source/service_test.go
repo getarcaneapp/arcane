@@ -57,28 +57,80 @@ func TestSecretSource_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	t.Cleanup(server.Close)
 	service := NewService(ServiceParams{
 		DB:           dbWrap,
+		HTTPClient:   server.Client(),
 		DockerClient: unavailableDocker,
 	})
 
-	created, err := service.Create(ctx, types.SecretSourceInput{
-		Name:           "vault",
-		PresetID:       "generic-http-json",
-		Inputs:         map[string]string{"baseUrl": server.URL, "endpoint": "/secrets"},
-		Credentials:    map[string]string{"token": "secret-token"},
-		KeyPrefix:      "APP_",
-		EnvironmentIDs: []string{"1"},
-	}, map[string]bool{
-		"name":           true,
-		"presetId":       true,
-		"inputs":         true,
-		"credentials":    true,
-		"keyPrefix":      true,
-		"environmentIds": true,
+	sourcePerms := authz.NewPermissionSet()
+	sourcePerms.AddGlobal(authz.PermVariablesSourcesCreate)
+	sourcePerms.AddGlobal(authz.PermVariablesSourcesUpdate)
+	sourcePerms.AddGlobal(authz.PermVariablesSourcesRefresh)
+
+	created, err := service.Create(ctx, WriteRequest{
+		Permissions: sourcePerms,
+		Input: types.SecretSourceInput{
+			Name:           "vault",
+			PresetID:       "generic-http-json",
+			Inputs:         map[string]string{"baseUrl": server.URL, "endpoint": "/secrets"},
+			Credentials:    map[string]string{"token": "secret-token"},
+			KeyPrefix:      "APP_",
+			EnvironmentIDs: []string{"1"},
+		},
+		Submitted: map[string]bool{
+			"name":           true,
+			"presetId":       true,
+			"inputs":         true,
+			"credentials":    true,
+			"keyPrefix":      true,
+			"environmentIds": true,
+		},
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"token"}, created.CredentialKeys)
 	require.Equal(t, 1, created.LastKeyCount)
 	require.Equal(t, 2, created.LastSkippedKeyCount)
+
+	containerInput := types.SecretSourceInput{
+		Name:     "cli",
+		PresetID: "generic-container",
+		Inputs:   map[string]string{"image": "alpine:3", "command": "echo '{}'"},
+	}
+	containerSubmitted := map[string]bool{"name": true, "presetId": true, "inputs": true}
+	_, err = service.Create(ctx, WriteRequest{
+		Permissions: sourcePerms,
+		Input:       containerInput,
+		Submitted:   containerSubmitted,
+	})
+	require.ErrorIs(t, err, ErrContainerSourceDenied)
+
+	_, err = service.Update(ctx, created.ID, WriteRequest{
+		Permissions: sourcePerms,
+		Input:       containerInput,
+		Submitted:   containerSubmitted,
+	})
+	require.ErrorIs(t, err, ErrContainerSourceDenied)
+
+	_, err = service.Test(ctx, TestRequest{
+		Permissions: sourcePerms,
+		Input:       types.SecretSourceTestInput{ID: created.ID, SecretSourceInput: containerInput},
+		Submitted:   containerSubmitted,
+	})
+	require.ErrorIs(t, err, ErrContainerSourceDenied)
+
+	defaultService := NewService(ServiceParams{DB: dbWrap, DockerClient: unavailableDocker})
+	loopbackResult, err := defaultService.Test(ctx, TestRequest{
+		Permissions: sourcePerms,
+		Input: types.SecretSourceTestInput{
+			SecretSourceInput: types.SecretSourceInput{
+				PresetID: "generic-http-json",
+				Inputs:   map[string]string{"baseUrl": server.URL, "endpoint": "/secrets"},
+			},
+		},
+		Submitted: map[string]bool{"presetId": true, "inputs": true},
+	})
+	require.NoError(t, err)
+	require.False(t, loopbackResult.Success)
+	require.Contains(t, loopbackResult.Error, "Remote URL is not allowed")
 
 	perms := authz.NewPermissionSet()
 	perms.AddGlobal(authz.PermVariablesSourcesRefresh)

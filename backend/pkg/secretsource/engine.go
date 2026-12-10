@@ -20,6 +20,7 @@ type (
 	DockerClientFunc func(ctx context.Context) (*mobyClient.Client, error)
 
 	EngineConfig struct {
+		HTTPClient   *http.Client
 		DockerClient DockerClientFunc
 	}
 
@@ -52,11 +53,15 @@ const (
 )
 
 func NewEngine(cfg EngineConfig) *Engine {
-	return &Engine{
-		httpClient: httpx.NewPrivateNetworkHTTPClient(httpx.PrivateNetworkClientConfig{
+	httpClient := cfg.HTTPClient
+	if httpClient == nil {
+		httpClient = httpx.NewPrivateNetworkHTTPClient(httpx.PrivateNetworkClientConfig{
 			Timeout:               requestTimeout,
 			ResponseHeaderTimeout: requestTimeout,
-		}),
+		})
+	}
+	return &Engine{
+		httpClient:   httpClient,
 		dockerClient: cfg.DockerClient,
 		tokens: &cache.Cache[string, loginToken]{
 			TTL:             defaultTokenTTL,

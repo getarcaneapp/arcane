@@ -447,14 +447,14 @@ var permissionCatalog = []PermissionCatalogResource{
 				Key:         "sources-create",
 				Permission:  PermVariablesSourcesCreate,
 				Label:       "Create external secrets",
-				Description: "Add secret sources, which can make the manager call remote APIs and run containers",
+				Description: "Add secret sources (container sources also require containers:create on the local environment)",
 				Requires:    []string{PermVariablesSourcesRead},
 			},
 			{
 				Key:         "sources-update",
 				Permission:  PermVariablesSourcesUpdate,
 				Label:       "Update external secrets",
-				Description: "Change secret sources and their credentials",
+				Description: "Change secret sources and their credentials (container sources also require containers:create on the local environment)",
 				Requires:    []string{PermVariablesSourcesRead},
 			},
 			{

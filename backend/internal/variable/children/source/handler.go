@@ -70,7 +70,12 @@ func (h *SecretSourceHandler) CreateSecretSource(ctx context.Context, input *Cre
 	if err != nil {
 		return nil, huma.Error400BadRequest("invalid request body", err)
 	}
-	source, err := h.service.Create(ctx, input.Body, submitted)
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	source, err := h.service.Create(ctx, WriteRequest{
+		Permissions: permissions,
+		Submitted:   submitted,
+		Input:       input.Body,
+	})
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
@@ -85,7 +90,12 @@ func (h *SecretSourceHandler) UpdateSecretSource(ctx context.Context, input *Upd
 	if err != nil {
 		return nil, huma.Error400BadRequest("invalid request body", err)
 	}
-	source, err := h.service.Update(ctx, input.ID, input.Body, submitted)
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	source, err := h.service.Update(ctx, input.ID, WriteRequest{
+		Permissions: permissions,
+		Submitted:   submitted,
+		Input:       input.Body,
+	})
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -39,7 +40,14 @@ type (
 
 	ServiceParams struct {
 		DB           *database.DB
+		HTTPClient   *http.Client
 		DockerClient secretsource.DockerClientFunc
+	}
+
+	WriteRequest struct {
+		Permissions *authz.PermissionSet
+		Submitted   map[string]bool
+		Input       types.SecretSourceInput
 	}
 
 	TestRequest struct {
@@ -66,6 +74,7 @@ var (
 	ErrSecretSourceNameRequired = common.Classify(common.ErrValidation, &types.FieldError{Field: "name", Err: errors.New("name is required")})
 	ErrDefinitionChangeDenied   = common.Classify(common.ErrForbidden, fmt.Errorf("testing a saved secret source with changed settings requires %s", authz.PermVariablesSourcesUpdate))
 	ErrUnsavedTestDenied        = common.Classify(common.ErrForbidden, fmt.Errorf("testing an unsaved secret source requires %s", authz.PermVariablesSourcesCreate))
+	ErrContainerSourceDenied    = common.Classify(common.ErrForbidden, fmt.Errorf("container secret sources require %s on the local environment", authz.PermContainersCreate))
 	sourceScope                 = environment.ScopeTable[SecretSource]{
 		Table:       "secret_source_environments",
 		OwnerColumn: "secret_source_id",
@@ -74,8 +83,11 @@ var (
 
 func NewService(p ServiceParams) *Service {
 	return &Service{
-		db:      p.DB,
-		engine:  secretsource.NewEngine(secretsource.EngineConfig{DockerClient: p.DockerClient}),
+		db: p.DB,
+		engine: secretsource.NewEngine(secretsource.EngineConfig{
+			HTTPClient:   p.HTTPClient,
+			DockerClient: p.DockerClient,
+		}),
 		entries: &cache.Cache[string, []types.EnvVariable]{},
 	}
 }
@@ -116,18 +128,21 @@ func (s *Service) Get(ctx context.Context, id string) (types.SecretSource, error
 	return toDTO(record)
 }
 
-func (s *Service) Create(ctx context.Context, input types.SecretSourceInput, submitted map[string]bool) (types.SecretSource, error) {
-	name := strings.TrimSpace(input.Name)
+func (s *Service) Create(ctx context.Context, req WriteRequest) (types.SecretSource, error) {
+	name := strings.TrimSpace(req.Input.Name)
 	if name == "" {
 		return types.SecretSource{}, ErrSecretSourceNameRequired
 	}
-	config, err := s.mergeConfig(sourceConfig{}, input, submitted)
+	config, err := s.mergeConfig(sourceConfig{}, req.Input, req.Submitted)
 	if err != nil {
 		return types.SecretSource{}, err
 	}
+	if authErr := authorizeContainerKind(config.definition.Kind, req.Permissions); authErr != nil {
+		return types.SecretSource{}, authErr
+	}
 	envIDs, err := environment.NormalizeScope(ctx, s.db, environment.Scope{
-		AllEnvironments: input.AllEnvironments,
-		EnvironmentIDs:  input.EnvironmentIDs,
+		AllEnvironments: req.Input.AllEnvironments,
+		EnvironmentIDs:  req.Input.EnvironmentIDs,
 	})
 	if err != nil {
 		return types.SecretSource{}, err
@@ -147,8 +162,8 @@ func (s *Service) Create(ctx context.Context, input types.SecretSourceInput, sub
 		Path:                 config.path,
 		KeyPrefix:            config.keyPrefix,
 		AllEnvironments:      len(envIDs) == 0,
-		InjectIntoContainers: input.InjectIntoContainers,
-		Enabled:              !submitted["enabled"] || input.Enabled,
+		InjectIntoContainers: req.Input.InjectIntoContainers,
+		Enabled:              !req.Submitted["enabled"] || req.Input.Enabled,
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := tx.Omit("Environments").Create(&record).Error; createErr != nil {
@@ -171,7 +186,7 @@ func (s *Service) Create(ctx context.Context, input types.SecretSourceInput, sub
 	return s.refetch(ctx, record.ID, true)
 }
 
-func (s *Service) Update(ctx context.Context, id string, input types.SecretSourceInput, submitted map[string]bool) (types.SecretSource, error) {
+func (s *Service) Update(ctx context.Context, id string, req WriteRequest) (types.SecretSource, error) {
 	unlock, err := s.fetchLocks.LockContext(ctx, id)
 	if err != nil {
 		return types.SecretSource{}, err
@@ -186,20 +201,23 @@ func (s *Service) Update(ctx context.Context, id string, input types.SecretSourc
 	if err != nil {
 		return types.SecretSource{}, err
 	}
-	config, err := s.mergeConfig(base, input, submitted)
+	config, err := s.mergeConfig(base, req.Input, req.Submitted)
 	if err != nil {
 		return types.SecretSource{}, err
 	}
-	name := kit.Ternary(submitted["name"], strings.TrimSpace(input.Name), record.Name)
+	if authErr := authorizeContainerKind(config.definition.Kind, req.Permissions); authErr != nil {
+		return types.SecretSource{}, authErr
+	}
+	name := kit.Ternary(req.Submitted["name"], strings.TrimSpace(req.Input.Name), record.Name)
 	if name == "" {
 		return types.SecretSource{}, ErrSecretSourceNameRequired
 	}
 	envIDs, allEnvironments, err := environment.ResolveScope(ctx, s.db, environment.ScopeChange{
-		Submitted: submitted,
+		Submitted: req.Submitted,
 		Current:   record.Environments,
 		Desired: environment.Scope{
-			EnvironmentIDs:  input.EnvironmentIDs,
-			AllEnvironments: input.AllEnvironments,
+			EnvironmentIDs:  req.Input.EnvironmentIDs,
+			AllEnvironments: req.Input.AllEnvironments,
 		},
 		CurrentAll: record.AllEnvironments,
 	})
@@ -227,8 +245,8 @@ func (s *Service) Update(ctx context.Context, id string, input types.SecretSourc
 		LastKeyCount:         record.LastKeyCount,
 		LastSkippedKeyCount:  record.LastSkippedKeyCount,
 		AllEnvironments:      allEnvironments,
-		InjectIntoContainers: kit.Ternary(submitted["injectIntoContainers"], input.InjectIntoContainers, record.InjectIntoContainers),
-		Enabled:              kit.Ternary(submitted["enabled"], input.Enabled, record.Enabled),
+		InjectIntoContainers: kit.Ternary(req.Submitted["injectIntoContainers"], req.Input.InjectIntoContainers, record.InjectIntoContainers),
+		Enabled:              kit.Ternary(req.Submitted["enabled"], req.Input.Enabled, record.Enabled),
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&SecretSource{}).Where("id = ?", id).Select("*").Omit("Environments").Updates(&updated)
@@ -291,6 +309,11 @@ func (s *Service) Test(ctx context.Context, req TestRequest) (types.SecretSource
 	}
 	if id != "" && !sameFetch(base, config) && !req.Permissions.Allows(authz.PermVariablesSourcesUpdate, "") {
 		return types.SecretSourceTestResult{}, ErrDefinitionChangeDenied
+	}
+	if id == "" || !sameFetch(base, config) {
+		if authErr := authorizeContainerKind(config.definition.Kind, req.Permissions); authErr != nil {
+			return types.SecretSourceTestResult{}, authErr
+		}
 	}
 
 	entries, skipped, err := s.fetchConfig(ctx, id, config)
@@ -582,6 +605,13 @@ func encodeConfig(config sourceConfig) (string, string, error) {
 		return "", "", fmt.Errorf("failed to encrypt secret source credentials: %w", err)
 	}
 	return string(definition), encrypted, nil
+}
+
+func authorizeContainerKind(kind string, permissions *authz.PermissionSet) error {
+	if kind == secretsource.KindContainer && !permissions.Allows(authz.PermContainersCreate, "0") {
+		return ErrContainerSourceDenied
+	}
+	return nil
 }
 
 func sameDefinition(a, b types.SecretSourceDefinition) bool {
