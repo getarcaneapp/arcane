@@ -191,7 +191,8 @@ func mergeGlobalEnv(ctx context.Context, projectsDir string, envMap, injectionVa
 		return
 	}
 	path := filepath.Join(projectsDir, GlobalEnvFileName)
-	entry, err := loadCachedEnvFile(ctx, globalEnvFileCache, path, path, envMap)
+	key := path + "\x00" + strconv.FormatUint(kit.Fingerprint(envMap), 16)
+	entry, err := loadCachedEnvFile(ctx, globalEnvFileCache, key, path, envMap)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to load global env", "path", path, "error", err)
 		return
@@ -797,7 +798,8 @@ func ComposeFileEnvSelection(ctx context.Context, projectsDir, dir string) ([]st
 	mergeRuntimeGlobalEnv(envMap, nil)
 	if strings.TrimSpace(projectsDir) != "" {
 		globalEnvPath := filepath.Join(projectsDir, GlobalEnvFileName)
-		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, globalEnvPath+"\x00compose-file-selection", globalEnvPath, envMap)
+		key := strings.Join([]string{globalEnvPath, "compose-file-selection", strconv.FormatUint(kit.Fingerprint(envMap), 16)}, "\x00")
+		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, key, globalEnvPath, envMap)
 		if err != nil {
 			return nil, err
 		}
