@@ -1,6 +1,6 @@
 module getarcane.dev/arcane/v3
 
-go 1.27.4
+go 1.27.5
 
 replace (
 	getarcane.dev/cli/v3 => ../cli
