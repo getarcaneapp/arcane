@@ -64,16 +64,15 @@ func RegisterUploads(api huma.API, service *UploadService) {
 		BodyReadTimeout: 10 * time.Minute,
 	}, h.UploadChunk)
 
-	huma.Register(api, huma.Operation{
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "read-upload-chunk",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/uploads/{kind}/{uploadId}/chunks/{index}",
 		Summary:     "Read a chunk",
-		Description: "Download the bytes of one received chunk of an upload session",
+		Description: "Download the bytes of one received chunk of a project-archive upload session",
 		Tags:        []string{"Uploads"},
 		Security:    handlerutil.DefaultOperationSecurity(),
-		Metadata:    map[string]any{authz.MetaPermissionConditions: authz.UploadKindConditions},
-	}, h.ReadChunk)
+	}, authz.PermProjectsExport, h.ReadChunk)
 
 	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "download-upload-session",
