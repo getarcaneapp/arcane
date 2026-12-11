@@ -64,7 +64,7 @@ fetch:
   method: GET
   path: "/v1/{{ .inputs.mount }}/data/{{ .path }}"
   headers:
-    X-Vault-Token: "{{ or .login.token .credentials.token }}"
+    X-Vault-Token: '{{ if eq .inputs.authMethod "approle" }}{{ .login.token }}{{ else }}{{ .credentials.token }}{{ end }}'
     X-Vault-Namespace: "{{ .inputs.namespace }}"
 extract:
   - from: data.data

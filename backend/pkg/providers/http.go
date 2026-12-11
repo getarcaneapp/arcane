@@ -123,7 +123,7 @@ func (e *Engine) send(ctx context.Context, base *url.URL, name string, step type
 	}
 	ref, err := url.Parse(path)
 	if err != nil {
-		return httpResponse{}, fmt.Errorf("%s: invalid request path: %w", name, err)
+		return httpResponse{}, fmt.Errorf("%s: invalid request path: %w", name, unwrapURLError(err))
 	}
 	if ref.Scheme != "" || ref.Host != "" || ref.User != nil || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
 		return httpResponse{}, fmt.Errorf("%s: request path must be a relative path starting with a single /", name)
@@ -157,7 +157,7 @@ func (e *Engine) send(ctx context.Context, base *url.URL, name string, step type
 
 	req, err := http.NewRequestWithContext(ctx, cmp.Or(strings.ToUpper(step.Method), http.MethodGet), target.String(), body)
 	if err != nil {
-		return httpResponse{}, fmt.Errorf("%s: failed to build request: %w", name, err)
+		return httpResponse{}, fmt.Errorf("%s: failed to build request: %w", name, unwrapURLError(err))
 	}
 	req.Header.Set("Accept", "application/json")
 	if contentType != "" {
@@ -171,10 +171,7 @@ func (e *Engine) send(ctx context.Context, base *url.URL, name string, step type
 
 	resp, err := e.httpClient.Do(req)
 	if err != nil {
-		if urlErr, ok := errors.AsType[*url.Error](err); ok {
-			err = urlErr.Err
-		}
-		return httpResponse{}, fmt.Errorf("%s request to %s failed: %w", name, base.Host, err)
+		return httpResponse{}, fmt.Errorf("%s request to %s failed: %w", name, base.Host, unwrapURLError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -223,4 +220,11 @@ func requestBody(name string, step types.ProviderHTTPStep, data map[string]any) 
 	default:
 		return nil, "", nil
 	}
+}
+
+func unwrapURLError(err error) error {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		return urlErr.Err
+	}
+	return err
 }

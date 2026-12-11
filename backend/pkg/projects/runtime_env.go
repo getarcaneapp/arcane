@@ -3,6 +3,7 @@ package projects
 import (
 	"strings"
 	"sync"
+	"time"
 
 	"getarcane.dev/types/v3"
 )
@@ -10,6 +11,7 @@ import (
 type runtimeGlobalEnvState struct {
 	values       EnvMap
 	noInjectKeys map[string]bool
+	updatedAt    time.Time
 	mu           sync.RWMutex
 	generation   uint64
 }
@@ -35,6 +37,7 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable) {
 	runtimeGlobalEnv.mu.Lock()
 	runtimeGlobalEnv.values = values
 	runtimeGlobalEnv.noInjectKeys = noInjectKeys
+	runtimeGlobalEnv.updatedAt = time.Now()
 	runtimeGlobalEnv.generation++
 	runtimeGlobalEnv.mu.Unlock()
 }
@@ -51,8 +54,8 @@ func mergeRuntimeGlobalEnv(envMap, injectionVars EnvMap) {
 	}
 }
 
-func runtimeGlobalEnvGeneration() uint64 {
+func runtimeGlobalEnvStamp() (uint64, time.Time) {
 	runtimeGlobalEnv.mu.RLock()
 	defer runtimeGlobalEnv.mu.RUnlock()
-	return runtimeGlobalEnv.generation
+	return runtimeGlobalEnv.generation, runtimeGlobalEnv.updatedAt
 }

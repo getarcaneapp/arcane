@@ -57,7 +57,8 @@ func CloneComposeProject(project *composeTypes.Project) *composeTypes.Project {
 
 func (c *composeCache[T]) Get(ctx context.Context, projectID, fingerprint string) (T, bool) {
 	entry, found := c.entries.Peek(projectID)
-	if found && entry.fingerprint == fingerprint && entry.runtimeEnvGen == runtimeGlobalEnvGeneration() && validComposeCacheEntry(ctx, entry.stamps) {
+	runtimeGen, _ := runtimeGlobalEnvStamp()
+	if found && entry.fingerprint == fingerprint && entry.runtimeEnvGen == runtimeGen && validComposeCacheEntry(ctx, entry.stamps) {
 		if c.clone != nil {
 			return c.clone(entry.value), true
 		}
@@ -107,12 +108,16 @@ func (c *composeCache[T]) Set(ctx context.Context, projectID, fingerprint, proje
 		}
 		stamps[path] = composeCacheStamp{}
 	}
+	runtimeGen, runtimeUpdatedAt := runtimeGlobalEnvStamp()
+	if !runtimeUpdatedAt.IsZero() && !runtimeUpdatedAt.Before(loadedAt) {
+		return nil
+	}
 	if c.clone != nil {
 		value = c.clone(value)
 	}
 	c.entries.Set(cache.Entry[string, composeCacheEntry[T]]{
 		Key:   projectID,
-		Value: composeCacheEntry[T]{fingerprint: fingerprint, runtimeEnvGen: runtimeGlobalEnvGeneration(), stamps: stamps, value: value},
+		Value: composeCacheEntry[T]{fingerprint: fingerprint, runtimeEnvGen: runtimeGen, stamps: stamps, value: value},
 	})
 	return nil
 }
