@@ -403,7 +403,7 @@ func TestContainerServiceCommitContainerCallsDockerAPI(t *testing.T) {
 
 	var evt event.Event
 	require.NoError(t, db.WithContext(t.Context()).Where("type = ?", event.EventTypeImageCommit).First(&evt).Error)
-	require.Equal(t, "container-1", *evt.ResourceID)
+	require.Equal(t, "sha256:new-image", *evt.ResourceID)
 }
 
 func TestContainerServiceCommitContainerOmitsReferenceWhenRepositoryEmpty(t *testing.T) {
