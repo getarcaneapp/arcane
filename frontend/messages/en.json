@@ -5050,6 +5050,8 @@
   "clear_all_events_success": "Events cleared",
   "clear_all_events_failed": "Failed to clear events",
   "percent_of_backed_up": "{percent}% of backed up",
+  "rename_project": "Rename Project",
+  "rename_project_volumes_warning": "Renaming \"{oldName}\" to \"{newName}\" will copy its volume data to the new name and remove the original volumes. This can take a long time for large volumes and will continue in the background if you navigate away.",
   "providers": "Providers",
   "provider": "Provider",
   "create_provider": "Create Provider",

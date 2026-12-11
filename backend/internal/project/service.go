@@ -3890,11 +3890,18 @@ func (s *ProjectService) applyProjectUpdate(
 	volumeMigrationApplied := false
 	defer func() {
 		if err != nil && volumeMigrationApplied {
-			if rollbackErr := volumeMigration.Rollback(ctx); rollbackErr != nil {
+			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+			defer cancelRollback()
+			if rollbackErr := volumeMigration.Rollback(rollbackCtx); rollbackErr != nil {
 				err = errors.Join(err, fmt.Errorf("failed to rollback project volume rename: %w", rollbackErr))
 			}
 		}
 	}()
+
+	// Copy volumes before moving the project directory so the on-disk path and DB row stay consistent while large copies run.
+	if migrationErr := projects.ApplyRenameVolumeMigration(ctx, s.updates.Operations(), volumeMigration, renameJournal, &volumeMigrationApplied); migrationErr != nil {
+		return migrationErr
+	}
 
 	// A rename moves a stopped project's directory to its sanitized new name under the projects directory.
 	renamed := newName != "" && proj.Name != newName
@@ -3953,9 +3960,6 @@ func (s *ProjectService) applyProjectUpdate(
 		ComposeFileName:   kit.Ternary(gitSync.ComposePath == "", "", filepath.Base(gitSync.ComposePath)),
 	}); persistFilesErr != nil {
 		return persistFilesErr
-	}
-	if migrationErr := projects.ApplyRenameVolumeMigration(ctx, s.updates.Operations(), volumeMigration, renameJournal, &volumeMigrationApplied); migrationErr != nil {
-		return migrationErr
 	}
 	if saveErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", proj.ID).Updates(func() map[string]any {
 		columns := map[string]any{

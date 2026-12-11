@@ -80,6 +80,7 @@
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
+		composeMayRenameManagedVolumes,
 		composeTreeSplitProps,
 		extractComposeYamlName,
 		projectEditorLayoutPreference,
@@ -311,6 +312,11 @@
 	// effective name without writing to form state reactively.
 	const effectiveName = $derived(composeYamlName ?? inputs.name.value);
 	const nameHasChanges = $derived(!composeYamlName && inputs.name.value !== serverName);
+	const projectHasManagedVolumes = $derived(
+		[inputs.composeContent.value, inputs.overrideContent.value, ...Object.values(includeFilesState)].some(
+			composeMayRenameManagedVolumes
+		)
+	);
 
 	const gitOwnsFiles = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode !== 'bidirectional');
 	const gitSyncsBothWays = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode === 'bidirectional');
@@ -827,6 +833,21 @@
 
 	afterNavigate(initializeProjectPreferences);
 
+	function confirmProjectVolumeRename(oldName: string, newName: string): Promise<boolean> {
+		return new Promise((resolve) => {
+			openConfirmDialog({
+				title: m.rename_project(),
+				message: m.rename_project_volumes_warning({ oldName, newName }),
+				confirm: {
+					label: m.rename(),
+					button: 'edit',
+					action: () => resolve(true)
+				},
+				onCancel: () => resolve(false)
+			});
+		});
+	}
+
 	async function saveProjectConfiguration(projectUpdate: Partial<Pick<ProjectUpdate, ProjectWritable>>) {
 		const updatedProject = await projectService.updateProject(projectId, projectUpdate, envId);
 		rebaseEditorDraft(updatedProject, {
@@ -873,6 +894,15 @@
 			},
 			editedFields
 		);
+		if (projectUpdate.name !== undefined && projectHasManagedVolumes) {
+			const confirmed = await confirmProjectVolumeRename(serverName, projectUpdate.name);
+			if (!confirmed) {
+				if (!composeYamlName && inputs.name.value !== serverName) {
+					inputs.name.value = serverName;
+				}
+				return false;
+			}
+		}
 		const workspaceUpdate = buildWorkspaceMultipartUpdate(
 			projectWorkspaceChanges,
 			{ ...projectWorkspaceContents, ...includeFilesState },

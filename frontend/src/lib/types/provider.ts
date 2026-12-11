@@ -1,11 +1,18 @@
 import type { EnvironmentSyncStatus } from '#lib/types/env.js';
 
+export interface ProviderFieldOption {
+	value: string;
+	label: string;
+}
+
 export interface ProviderField {
 	key: string;
 	label: string;
 	description?: string;
 	placeholder?: string;
 	default?: string;
+	options?: ProviderFieldOption[];
+	when?: Record<string, string>;
 	required?: boolean;
 	multiline?: boolean;
 }
@@ -16,6 +23,7 @@ export interface ProviderHTTPStep {
 	json?: Record<string, unknown>;
 	form?: Record<string, string>;
 	capture?: Record<string, string>;
+	when?: Record<string, string>;
 	method: string;
 	path: string;
 }

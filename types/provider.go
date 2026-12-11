@@ -5,14 +5,21 @@ import (
 )
 
 type (
+	ProviderFieldOption struct {
+		Value string `json:"value" yaml:"value" doc:"Option value"`
+		Label string `json:"label" yaml:"label" doc:"Form label"`
+	}
+
 	ProviderField struct {
-		Key         string `json:"key" yaml:"key" doc:"Template key for the field"`
-		Label       string `json:"label" yaml:"label" doc:"Form label"`
-		Description string `json:"description,omitempty" yaml:"description" doc:"Help text shown under the field"`
-		Placeholder string `json:"placeholder,omitempty" yaml:"placeholder" doc:"Input placeholder"`
-		Default     string `json:"default,omitempty" yaml:"default" doc:"Value used when the field is left empty"`
-		Required    bool   `json:"required,omitempty" yaml:"required" doc:"Whether the field must have a value"`
-		Multiline   bool   `json:"multiline,omitempty" yaml:"multiline" doc:"Render the field as a textarea"`
+		When        map[string]string     `json:"when,omitempty" yaml:"when" doc:"Only show and require this field when these inputs match"`
+		Key         string                `json:"key" yaml:"key" doc:"Template key for the field"`
+		Label       string                `json:"label" yaml:"label" doc:"Form label"`
+		Description string                `json:"description,omitempty" yaml:"description" doc:"Help text shown under the field"`
+		Placeholder string                `json:"placeholder,omitempty" yaml:"placeholder" doc:"Input placeholder"`
+		Default     string                `json:"default,omitempty" yaml:"default" doc:"Value used when the field is left empty"`
+		Options     []ProviderFieldOption `json:"options,omitempty" yaml:"options" doc:"Allowed option values for a select input"`
+		Required    bool                  `json:"required,omitempty" yaml:"required" doc:"Whether the field must have a value"`
+		Multiline   bool                  `json:"multiline,omitempty" yaml:"multiline" doc:"Render the field as a textarea"`
 	}
 
 	ProviderHTTPStep struct {
@@ -21,6 +28,7 @@ type (
 		JSON    map[string]any    `json:"json,omitempty" yaml:"json" doc:"Templated JSON body"`
 		Form    map[string]string `json:"form,omitempty" yaml:"form" doc:"Templated form-encoded body"`
 		Capture map[string]string `json:"capture,omitempty" yaml:"capture" doc:"Login only: dotted response paths captured into .login; expiresIn is the token lifetime in seconds"`
+		When    map[string]string `json:"when,omitempty" yaml:"when" doc:"Only run this step when these inputs match"`
 		Method  string            `json:"method" yaml:"method" doc:"HTTP method"`
 		Path    string            `json:"path" yaml:"path" doc:"Templated path appended to inputs.baseUrl"`
 	}

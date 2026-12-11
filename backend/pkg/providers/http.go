@@ -67,7 +67,7 @@ func (e *Engine) fetchHTTP(ctx context.Context, fetch httpFetch) (jsontext.Value
 }
 
 func (e *Engine) login(ctx context.Context, base *url.URL, fetch httpFetch) (map[string]string, bool, error) {
-	if fetch.definition.Login == nil {
+	if fetch.definition.Login == nil || !matchesWhen(fetch.definition.Login.When, fetch.inputs) {
 		return map[string]string{}, false, nil
 	}
 	if token, ok, _ := e.tokens.Get(fetch.cacheKey); ok {

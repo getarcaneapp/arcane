@@ -179,15 +179,33 @@
 		return { allEnvironments: false, environmentIds: [...selectedEnvIds] };
 	}
 
+	function effectiveInputValue(definition: ProviderDefinition, key: string): string {
+		const raw = (inputValues[key] ?? '').trim();
+		if (raw !== '') return raw;
+		return definition.inputs.find((entry) => entry.key === key)?.default ?? '';
+	}
+
+	function fieldVisible(definition: ProviderDefinition, field: ProviderField): boolean {
+		if (!field.when) return true;
+		return Object.entries(field.when).every(([key, expected]) => effectiveInputValue(definition, key) === expected);
+	}
+
 	function buildInput(definition: ProviderDefinition): ProviderInput {
 		return {
 			name: name.trim(),
 			presetId: choice === CUSTOM ? '' : choice,
 			definition: choice === CUSTOM ? customYaml : '',
-			inputs: Object.fromEntries(definition.inputs.map((field) => [field.key, (inputValues[field.key] ?? '').trim()])),
+			inputs: Object.fromEntries(
+				definition.inputs
+					.filter((field) => fieldVisible(definition, field))
+					.map((field) => [field.key, effectiveInputValue(definition, field.key)])
+			),
 			credentials: Object.fromEntries(
 				definition.credentials
-					.filter((field) => (credentialValues[field.key] ?? '') !== '' || clearedCredentials[field.key])
+					.filter(
+						(field) =>
+							fieldVisible(definition, field) && ((credentialValues[field.key] ?? '') !== '' || clearedCredentials[field.key])
+					)
 					.map((field) => [field.key, clearedCredentials[field.key] ? '' : (credentialValues[field.key] ?? '')])
 			),
 			path: path.trim(),
@@ -211,11 +229,13 @@
 	function validateFields(definition: ProviderDefinition): boolean {
 		const errors: Record<string, string> = {};
 		for (const field of definition.inputs) {
+			if (!fieldVisible(definition, field)) continue;
 			if (field.required && !field.default && (inputValues[field.key] ?? '').trim() === '') {
 				errors[`input:${field.key}`] = m.common_field_required({ field: field.label });
 			}
 		}
 		for (const field of definition.credentials) {
+			if (!fieldVisible(definition, field)) continue;
 			const empty = (credentialValues[field.key] ?? '') === '';
 			if (field.required && !field.default && !credentialIsSet(field) && empty) {
 				errors[`credential:${field.key}`] = m.common_field_required({ field: field.label });
@@ -331,10 +351,10 @@
 
 		{#if activeDefinition && (activeDefinition.inputs.length > 0 || activeDefinition.credentials.length > 0)}
 			<div class="grid gap-4 border-t border-border/50 pt-5">
-				{#each activeDefinition.inputs as field (field.key)}
+				{#each activeDefinition.inputs.filter((field) => fieldVisible(activeDefinition, field)) as field (field.key)}
 					{@render definitionField(field, 'input')}
 				{/each}
-				{#each activeDefinition.credentials as field (field.key)}
+				{#each activeDefinition.credentials.filter((field) => fieldVisible(activeDefinition, field)) as field (field.key)}
 					{@render definitionField(field, 'credential')}
 				{/each}
 			</div>
@@ -425,48 +445,62 @@
 	{@const id = `provider-${kind}-${field.key}`}
 	{@const error = fieldErrors[`${kind}:${field.key}`]}
 	<div>
-		<Label for={id}>{field.label}</Label>
-		{#if kind === 'credential'}
-			<Input
+		{#if kind === 'input' && field.options && field.options.length > 0}
+			<SelectWithLabel
 				{id}
-				type="password"
-				mono
-				class="mt-2"
-				autocomplete="off"
-				placeholder={credentialIsSet(field) ? m.secret_value_placeholder() : (field.placeholder ?? field.default ?? '')}
-				disabled={clearedCredentials[field.key] ?? false}
-				bind:value={() => credentialValues[field.key] ?? '', (value) => (credentialValues[field.key] = value)}
-			/>
-			{#if credentialIsSaved(field) && !field.required}
-				<div class="mt-2">
-					<SwitchWithLabel
-						id={`${id}-clear`}
-						label={m.clear_saved_value()}
-						bind:checked={() => clearedCredentials[field.key] ?? false, (value) => (clearedCredentials[field.key] = value)}
-					/>
-				</div>
-			{/if}
-		{:else if field.multiline}
-			<Textarea
-				{id}
-				rows={4}
-				mono
-				class="mt-2"
-				placeholder={field.placeholder ?? field.default ?? ''}
-				bind:value={() => inputValues[field.key] ?? '', (value) => (inputValues[field.key] = value)}
+				label={field.label}
+				description={field.description}
+				value={inputValues[field.key] || field.default || field.options[0]?.value || ''}
+				options={field.options}
+				onValueChange={(value) => {
+					inputValues[field.key] = value;
+					resetTest();
+				}}
 			/>
 		{:else}
-			<Input
-				{id}
-				type="text"
-				mono
-				class="mt-2"
-				placeholder={field.placeholder ?? field.default ?? ''}
-				bind:value={() => inputValues[field.key] ?? '', (value) => (inputValues[field.key] = value)}
-			/>
-		{/if}
-		{#if field.description}
-			<p class="mt-1 text-xs text-muted-foreground">{field.description}</p>
+			<Label for={id}>{field.label}</Label>
+			{#if kind === 'credential'}
+				<Input
+					{id}
+					type="password"
+					mono
+					class="mt-2"
+					autocomplete="off"
+					placeholder={credentialIsSet(field) ? m.secret_value_placeholder() : (field.placeholder ?? field.default ?? '')}
+					disabled={clearedCredentials[field.key] ?? false}
+					bind:value={() => credentialValues[field.key] ?? '', (value) => (credentialValues[field.key] = value)}
+				/>
+				{#if credentialIsSaved(field) && !field.required}
+					<div class="mt-2">
+						<SwitchWithLabel
+							id={`${id}-clear`}
+							label={m.clear_saved_value()}
+							bind:checked={() => clearedCredentials[field.key] ?? false, (value) => (clearedCredentials[field.key] = value)}
+						/>
+					</div>
+				{/if}
+			{:else if field.multiline}
+				<Textarea
+					{id}
+					rows={4}
+					mono
+					class="mt-2"
+					placeholder={field.placeholder ?? field.default ?? ''}
+					bind:value={() => inputValues[field.key] ?? '', (value) => (inputValues[field.key] = value)}
+				/>
+			{:else}
+				<Input
+					{id}
+					type="text"
+					mono
+					class="mt-2"
+					placeholder={field.placeholder ?? field.default ?? ''}
+					bind:value={() => inputValues[field.key] ?? '', (value) => (inputValues[field.key] = value)}
+				/>
+			{/if}
+			{#if field.description}
+				<p class="mt-1 text-xs text-muted-foreground">{field.description}</p>
+			{/if}
 		{/if}
 		{#if error}
 			<p class="mt-1 text-sm text-destructive">{error}</p>

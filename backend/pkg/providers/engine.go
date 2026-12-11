@@ -74,11 +74,11 @@ func (e *Engine) Fetch(ctx context.Context, req Request) ([]types.EnvVariable, e
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 
-	inputs, err := resolveFields("input", req.Definition.Inputs, req.Inputs)
+	inputs, err := resolveFields("input", req.Definition.Inputs, req.Inputs, nil)
 	if err != nil {
 		return nil, err
 	}
-	credentials, err := resolveFields("credential", req.Definition.Credentials, req.Credentials)
+	credentials, err := resolveFields("credential", req.Definition.Credentials, req.Credentials, inputs)
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -63,12 +64,34 @@ func renderValue(name string, value any, data map[string]any) (any, error) {
 	}
 }
 
-func resolveFields(section string, fields []types.ProviderField, values map[string]string) (map[string]string, error) {
+func matchesWhen(when, inputs map[string]string) bool {
+	for key, expected := range when {
+		if inputs[key] != expected {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveFields(section string, fields []types.ProviderField, values, conditions map[string]string) (map[string]string, error) {
 	resolved := make(map[string]string, len(fields))
 	for _, field := range fields {
+		conds := conditions
+		if conds == nil {
+			conds = resolved
+		}
+		if !matchesWhen(field.When, conds) {
+			resolved[field.Key] = ""
+			continue
+		}
 		value := cmp.Or(values[field.Key], field.Default)
 		if field.Required && strings.TrimSpace(value) == "" {
 			return nil, fmt.Errorf("%s %q is required", section, cmp.Or(field.Label, field.Key))
+		}
+		if len(field.Options) > 0 && value != "" && !slices.ContainsFunc(field.Options, func(opt types.ProviderFieldOption) bool {
+			return opt.Value == value
+		}) {
+			return nil, fmt.Errorf("%s %q has invalid option %q", section, cmp.Or(field.Label, field.Key), value)
 		}
 		resolved[field.Key] = value
 	}
@@ -88,11 +111,11 @@ func ValidateValues(req Request) error {
 	if req.Definition.PathRequired && strings.TrimSpace(req.Path) == "" {
 		return &types.FieldError{Field: "path", Err: errors.New("path is required")}
 	}
-	inputs, err := resolveFields("input", req.Definition.Inputs, req.Inputs)
+	inputs, err := resolveFields("input", req.Definition.Inputs, req.Inputs, nil)
 	if err != nil {
 		return err
 	}
-	credentials, err := resolveFields("credential", req.Definition.Credentials, req.Credentials)
+	credentials, err := resolveFields("credential", req.Definition.Credentials, req.Credentials, inputs)
 	if err != nil {
 		return err
 	}
