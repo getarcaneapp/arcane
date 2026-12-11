@@ -128,8 +128,7 @@ func (c *composeCoordinator) UpdateServices(ctx context.Context, request types.C
 		// Locally built images have no registry to pull from (#5346).
 		pull = func(ctx context.Context, imageRef string, progress io.Writer) error {
 			pullErr := request.Images.Pull(ctx, imageRef, progress)
-			var registryErr *RegistryPullError
-			if !errors.As(pullErr, &registryErr) || ctx.Err() != nil {
+			if _, ok := errors.AsType[*RegistryPullError](pullErr); !ok || ctx.Err() != nil {
 				return pullErr
 			}
 			if exists, existsErr := request.Images.Exists(ctx, imageRef); existsErr != nil || !exists {
