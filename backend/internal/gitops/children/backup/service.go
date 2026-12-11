@@ -732,7 +732,7 @@ func (
 		request.Remove = append(request.Remove, legacyManifest)
 	}
 
-	if opts.BeforePush != nil {
+	if opts.BeforePush != nil && (analysis.state != BackupPreviewClean || len(request.Remove) > 0) {
 		if beforeErr := opts.BeforePush(ctx); beforeErr != nil {
 			return PerformResult{Result: result}, false, s.failBackup(ctx, localSync, result, actor, types.GitOpsBackupFailureSnapshot, "Failed to record pending redeploy", beforeErr, false)
 		}
