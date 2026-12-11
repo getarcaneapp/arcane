@@ -289,8 +289,8 @@ export const resourceTypes: Record<string, ResourceType> = {
 	variable: {
 		heading: () => m.variables_title(),
 		icon: VariableIcon,
-		href: () => resolve('/(app)/projects/variables'),
-		accessSurfaces: ['route.projects.variables']
+		href: () => resolve('/(app)/variables'),
+		accessSurfaces: ['route.variables']
 	},
 	agent: {
 		heading: () => m.environments_title(),

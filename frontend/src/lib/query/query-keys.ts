@@ -190,6 +190,11 @@ export const queryKeys = {
 		all: ['variables'] as const,
 		list: () => ['variables', 'list'] as const
 	},
+	providers: {
+		all: ['providers'] as const,
+		list: () => ['providers', 'list'] as const,
+		presets: () => ['providers', 'presets'] as const
+	},
 	notifications: {
 		settings: () => ['notification-settings'] as const,
 		apnsStatus: () => ['notification-settings', 'apns-status'] as const

@@ -103,6 +103,7 @@ var (
 	processEnvAllowlist = []string{"TZ", "LANG", "LANGUAGE", "LC_ALL"}
 
 	envKeyLineRegex = regexp.MustCompile(`^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_.-]*)(\s*=)(.*)$`)
+	EnvKeyPattern   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 func NewEnvLoader(projectsDir, workdir string, autoInjectEnv bool) *EnvLoader {
@@ -127,6 +128,8 @@ func (l *EnvLoader) LoadEnvironment(ctx context.Context) (envMap, injectionVars 
 	envMap = allowedProcessEnv()
 	injectionVars = make(EnvMap)
 
+	// mergeGlobalEnv adds the global variables of projectsDir and in-memory provider secrets to envMap,
+	// and to injectionVars except the arcane:noinject ones.
 	mergeGlobalEnv(ctx, l.projectsDir, envMap, injectionVars)
 
 	// COMPOSE_DISABLE_ENV_FILE skips the project .env entirely, as `docker
@@ -180,13 +183,16 @@ func (l *EnvLoader) mergeComposeEnvFiles(ctx context.Context, envMap, injectionV
 	mergeComposeEnvFiles(ctx, l.workdir, envMap, parse, onMerged)
 }
 
-// mergeGlobalEnv adds the global variables of projectsDir to envMap, and to injectionVars except the arcane:noinject ones.
+// mergeGlobalEnv adds the global variables of projectsDir and in-memory runtime variables to envMap,
+// and to injectionVars except the arcane:noinject ones.
 func mergeGlobalEnv(ctx context.Context, projectsDir string, envMap, injectionVars EnvMap) {
+	mergeRuntimeGlobalEnv(envMap, injectionVars)
 	if strings.TrimSpace(projectsDir) == "" {
 		return
 	}
 	path := filepath.Join(projectsDir, GlobalEnvFileName)
-	entry, err := loadCachedEnvFile(ctx, globalEnvFileCache, path, path, envMap)
+	key := path + "\x00" + strconv.FormatUint(kit.Fingerprint(envMap), 16)
+	entry, err := loadCachedEnvFile(ctx, globalEnvFileCache, key, path, envMap)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to load global env", "path", path, "error", err)
 		return
@@ -789,9 +795,11 @@ func ParseComposeEnvOptions(ctx context.Context, workdir string, env EnvMap) (Co
 
 func ComposeFileEnvSelection(ctx context.Context, projectsDir, dir string) ([]string, error) {
 	envMap := make(EnvMap)
+	mergeRuntimeGlobalEnv(envMap, nil)
 	if strings.TrimSpace(projectsDir) != "" {
 		globalEnvPath := filepath.Join(projectsDir, GlobalEnvFileName)
-		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, globalEnvPath+"\x00compose-file-selection", globalEnvPath, envMap)
+		key := strings.Join([]string{globalEnvPath, "compose-file-selection", strconv.FormatUint(kit.Fingerprint(envMap), 16)}, "\x00")
+		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, key, globalEnvPath, envMap)
 		if err != nil {
 			return nil, err
 		}

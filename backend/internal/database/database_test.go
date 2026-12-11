@@ -358,7 +358,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 	for i, permission := range authz.AllPermissions() {
 		if slices.Contains([]string{
 			authz.PermGitOpsBidirectional, authz.PermProjectsJobsRun, authz.PermProjectsExport, authz.PermProjectsBackup, authz.PermProjectsRestore,
-		}, permission) {
+		}, permission) || strings.HasPrefix(permission, "variables:providers:") {
 			continue
 		}
 		id := fmt.Sprintf("c%d", i)
@@ -443,7 +443,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		return out
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 124))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
 	checker := expanded("image-updates:check", "image-updates:apply")
 	assert.Equal(t, map[string][]string{
 		"r1": {"containers:list"},
@@ -1859,4 +1859,93 @@ func TestMigration00130_BackupRepositoryStatsUpDown(t *testing.T) {
 	var count int
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backup_repository_stats'`).Scan(&count))
 	assert.Zero(t, count)
+}
+
+func TestMigration131_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-providers.db")
+	schemaObjects := func() int {
+		var count int
+		require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master
+			WHERE (type = 'table' AND name IN ('providers', 'provider_environments'))
+				OR (type = 'index' AND name IN ('idx_providers_name', 'idx_provider_environments_env'))`).Scan(&count))
+		return count
+	}
+	providerPermissions := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
+		return !strings.HasPrefix(permission, "variables:providers:")
+	})
+	priorPermissions := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
+		return strings.HasPrefix(permission, "variables:providers:")
+	})
+	require.Len(t, providerPermissions, 6)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
+	priorJSON, err := json.Marshal(priorPermissions)
+	require.NoError(t, err)
+	almostPermissions := append(slices.Clone(priorPermissions[1:]), "unknown:one")
+	almostJSON, err := json.Marshal(almostPermissions)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO roles (id, name, permissions) VALUES
+		('admin', 'Custom admin', ?),
+		('almost', 'Almost admin', ?),
+		('editor', 'Editor-like', '["variables:list","variables:read","variables:create"]')`, string(priorJSON), string(almostJSON))
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO api_keys (id, name, key_hash, key_prefix) VALUES
+		('ka', 'Admin key', 'hash-ka', 'ka'),
+		('kn', 'Almost admin key', 'hash-kn', 'kn'),
+		('kv', 'Variables key', 'hash-kv', 'kv')`)
+	require.NoError(t, err)
+	for i, permission := range priorPermissions {
+		_, err = rawDB.ExecContext(ctx, `INSERT INTO api_key_permissions (id, api_key_id, permission) VALUES (?, 'ka', ?)`, fmt.Sprintf("ka%d", i), permission)
+		require.NoError(t, err)
+	}
+	for i, permission := range almostPermissions {
+		_, err = rawDB.ExecContext(ctx, `INSERT INTO api_key_permissions (id, api_key_id, permission) VALUES (?, 'kn', ?)`, fmt.Sprintf("kn%d", i), permission)
+		require.NoError(t, err)
+	}
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO api_key_permissions (id, api_key_id, permission) VALUES ('kv1', 'kv', 'variables:create')`)
+	require.NoError(t, err)
+	state := func() (admin, editor []string, adminKeyGrants, variablesKeyGrants int) {
+		for id, target := range map[string]*[]string{"admin": &admin, "editor": &editor} {
+			var raw string
+			require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT permissions FROM roles WHERE id = ?`, id).Scan(&raw))
+			require.NoError(t, json.Unmarshal([]byte(raw), target))
+		}
+		require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM api_key_permissions WHERE api_key_id = 'ka' AND permission LIKE 'variables:providers:%'`).Scan(&adminKeyGrants))
+		require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM api_key_permissions WHERE api_key_id = 'kv' AND permission LIKE 'variables:providers:%'`).Scan(&variablesKeyGrants))
+		return admin, editor, adminKeyGrants, variablesKeyGrants
+	}
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
+	assert.Equal(t, 4, schemaObjects())
+	admin, editor, adminKeyGrants, variablesKeyGrants := state()
+	assert.ElementsMatch(t, authz.AllPermissions(), admin, "full admins keep global admin status")
+	assert.NotContains(t, editor, "variables:providers:list")
+	assert.Equal(t, 6, adminKeyGrants)
+	assert.Zero(t, variablesKeyGrants)
+	var almostRole string
+	var almostKeyGrants int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT permissions FROM roles WHERE id = 'almost'`).Scan(&almostRole))
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM api_key_permissions WHERE api_key_id = 'kn' AND permission LIKE 'variables:providers:%'`).Scan(&almostKeyGrants))
+	assert.NotContains(t, almostRole, "variables:providers:", "a role missing one prior permission is not a full admin")
+	assert.Zero(t, almostKeyGrants, "an API key missing one prior permission is not a full admin")
+
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO providers (id, created_at, name, kind, definition) VALUES ('p1', CURRENT_TIMESTAMP, 'vault', 'http', '{}')`)
+	require.NoError(t, err)
+	var lastKeys string
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT last_keys FROM providers WHERE id = 'p1'`).Scan(&lastKeys))
+	assert.Equal(t, "[]", lastKeys)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO providers (id, created_at, name, kind, definition) VALUES ('p2', CURRENT_TIMESTAMP, 'vault', 'http', '{}')`)
+	require.Error(t, err, "provider names are unique")
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO webhooks (id, name, token_hash, token_prefix, target_type, target_id) VALUES ('w1', 'refresh', 'h1', 'p1', 'provider', 'p1')`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 130))
+	assert.Zero(t, schemaObjects())
+	admin, _, adminKeyGrants, _ = state()
+	assert.ElementsMatch(t, priorPermissions, admin)
+	assert.Zero(t, adminKeyGrants)
+	var webhooks int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM webhooks WHERE target_type = 'provider'`).Scan(&webhooks))
+	assert.Zero(t, webhooks)
 }
