@@ -313,7 +313,9 @@
 	const effectiveName = $derived(composeYamlName ?? inputs.name.value);
 	const nameHasChanges = $derived(!composeYamlName && inputs.name.value !== serverName);
 	const projectHasManagedVolumes = $derived(
-		composeMayRenameManagedVolumes(inputs.composeContent.value) || composeMayRenameManagedVolumes(inputs.overrideContent.value)
+		[inputs.composeContent.value, inputs.overrideContent.value, ...Object.values(includeFilesState)].some(
+			composeMayRenameManagedVolumes
+		)
 	);
 
 	const gitOwnsFiles = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode !== 'bidirectional');

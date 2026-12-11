@@ -78,7 +78,7 @@ func NewMigration(cfg MigrationConfig) types.VolumeMigration {
 		labels[projectVolumeRenameOwnerLabel] = owner
 		entries = append(entries, types.VolumeRenameEntry{ //exhaustruct:enforce
 			OldVolume: entry.OldVolume,
-			CreateOptions: mobyClient.VolumeCreateOptions{
+			CreateOptions: mobyClient.VolumeCreateOptions{ //exhaustruct:enforce
 				Name:              entry.CreateOptions.Name,
 				Driver:            entry.CreateOptions.Driver,
 				DriverOpts:        cloneStringMap(entry.CreateOptions.DriverOpts),
@@ -154,13 +154,16 @@ func (m *dockerProjectVolumeRenameMigration) Apply(ctx context.Context) error {
 		return err
 	}
 
-	rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
-	defer cancelRollback()
+	rollback := func() error {
+		rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+		defer cancelRollback()
+		return m.rollbackCreatedTargetsPreserving(rollbackCtx, dockerClient, nil)
+	}
 	for _, entry := range m.entries {
 		if _, volumeCreateErr := dockerClient.VolumeCreate(ctx, entry.CreateOptions); volumeCreateErr != nil {
 			return errors.Join(
 				fmt.Errorf("create target volume %s: %w", entry.NewName, volumeCreateErr),
-				m.rollbackCreatedTargetsPreserving(rollbackCtx, dockerClient, nil),
+				rollback(),
 			)
 		}
 		m.createdNew = append(m.createdNew, entry)
@@ -168,7 +171,7 @@ func (m *dockerProjectVolumeRenameMigration) Apply(ctx context.Context) error {
 		if copyProjectVolumeDataErr := copyProjectVolumeData(ctx, dockerClient, copyRuntime, entry.OldName, entry.NewName); copyProjectVolumeDataErr != nil {
 			return errors.Join(
 				fmt.Errorf("copy volume data from %s to %s: %w", entry.OldName, entry.NewName, copyProjectVolumeDataErr),
-				m.rollbackCreatedTargetsPreserving(rollbackCtx, dockerClient, nil),
+				rollback(),
 			)
 		}
 	}
