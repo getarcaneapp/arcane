@@ -25,6 +25,11 @@ type (
 		commands types.ComposeCommands
 	}
 
+	// RegistryPullError marks a failed registry pull, as opposed to a failed source rebuild or vulnerability check.
+	RegistryPullError struct {
+		Err error
+	}
+
 	deployImagePlan struct {
 		serviceImages   map[string]string
 		serviceUpdated  map[string]bool
@@ -34,6 +39,10 @@ type (
 		orderedServices []string
 	}
 )
+
+func (e *RegistryPullError) Error() string { return e.Err.Error() }
+
+func (e *RegistryPullError) Unwrap() error { return e.Err }
 
 func NewCoordinator(commands types.ComposeCommands) types.ComposeCoordinator {
 	if commands.Stop == nil {
@@ -114,7 +123,22 @@ func (c *composeCoordinator) UpdateServices(ctx context.Context, request types.C
 		}
 		return err
 	}
-	if pullServicesErr := c.PullServices(ctx, selected, request.Services, request.Images, request.Progress); pullServicesErr != nil {
+	pull := request.Images.Pull
+	if request.KeepLocalImages {
+		// Locally built images have no registry to pull from (#5346).
+		pull = func(ctx context.Context, imageRef string, progress io.Writer) error {
+			pullErr := request.Images.Pull(ctx, imageRef, progress)
+			if _, ok := errors.AsType[*RegistryPullError](pullErr); !ok || ctx.Err() != nil {
+				return pullErr
+			}
+			if exists, existsErr := request.Images.Exists(ctx, imageRef); existsErr != nil || !exists {
+				return pullErr
+			}
+			slog.WarnContext(ctx, "failed to pull service image; using local image", "image", imageRef, "error", pullErr)
+			return nil
+		}
+	}
+	if pullServicesErr := c.PullServices(ctx, selected, request.Services, types.ComposeImageOperations{Pull: pull}, request.Progress); pullServicesErr != nil {
 		if request.RestoreBeforeMutation != nil {
 			request.RestoreBeforeMutation(context.WithoutCancel(ctx))
 		}
