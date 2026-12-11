@@ -1,3 +1,22 @@
+## v3.3.1
+
+### Bug fixes
+
+- keep disk usage fresh and speed up container list paging ([\#5320](https://github.com/getarcaneapp/arcane/pull/5320) by @kmendell)
+- remove backup progress banners and simplify storage stats ([\#5321](https://github.com/getarcaneapp/arcane/pull/5321) by @kmendell)
+- show GitHub release notes link when no release is found ([\#5329](https://github.com/getarcaneapp/arcane/pull/5329) by @kmendell)
+- replace stale trivy containers that block slot names ([\#5328](https://github.com/getarcaneapp/arcane/pull/5328) by @kmendell)
+- copy project volumes before moving project directory ([\#5330](https://github.com/getarcaneapp/arcane/pull/5330) by @kmendell)
+- honor build directive when deploying projects ([\#5336](https://github.com/getarcaneapp/arcane/pull/5336) by @kmendell)
+- make page header padding and titles consistent ([\#5337](https://github.com/getarcaneapp/arcane/pull/5337) by @kmendell)
+
+### Other
+
+- use Mona Sans Display and Mona Sans Mono fonts ([\#5327](https://github.com/getarcaneapp/arcane/pull/5327) by @kmendell)
+- use Solar icon set across frontend icons ([\#5332](https://github.com/getarcaneapp/arcane/pull/5332) by @kmendell)
+- update Docker brand icon to simple-icons logo ([\#5335](https://github.com/getarcaneapp/arcane/pull/5335) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.3.0...v3.3.1
 ## v3.3.0
 
 ### New features
