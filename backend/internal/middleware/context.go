@@ -26,6 +26,8 @@ const (
 	ContextKeyApiKeyID               ContextKey = "apiKeyID"
 	ContextKeyUserID                 ContextKey = "userID"
 	ContextKeyCurrentSessionID       ContextKey = "currentSessionID"
+	ContextKeyCurrentSessionSource   ContextKey = "currentSessionSource"
+	ContextKeyIsServiceAccount       ContextKey = "isServiceAccount"
 	ContextKeyUserPermissions        ContextKey = "userPermissions"
 	ContextKeyRemoteAddr             ContextKey = "remoteAddr"
 	ContextKeyCurrentUser            ContextKey = "currentUser"
@@ -41,6 +43,16 @@ func GetUserIDFromContext(ctx context.Context) (string, bool) {
 func GetCurrentSessionIDFromContext(ctx context.Context) (string, bool) {
 	sessionID, ok := ctx.Value(ContextKeyCurrentSessionID).(string)
 	return sessionID, ok
+}
+
+func GetCurrentSessionSourceFromContext(ctx context.Context) (string, bool) {
+	source, ok := ctx.Value(ContextKeyCurrentSessionSource).(string)
+	return source, ok
+}
+
+func IsServiceAccountFromContext(ctx context.Context) bool {
+	isServiceAccount, _ := ctx.Value(ContextKeyIsServiceAccount).(bool)
+	return isServiceAccount
 }
 
 // Returns nil, false on unauthenticated paths.

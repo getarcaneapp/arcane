@@ -317,11 +317,11 @@ func TestPasskeyServiceResetMFAInvalidatesTokenCache(t *testing.T) {
 	}, 2*time.Second, 10*time.Millisecond)
 
 	// Warm the 60-second TokenCache before resetting MFA.
-	_, _, err = authService.VerifyToken(ctx, tokenPair.AccessToken)
+	_, _, _, err = authService.VerifyToken(ctx, tokenPair.AccessToken)
 	require.NoError(t, err)
 
 	require.NoError(t, passkeyService.ResetMFAForUser(ctx, createdUser.ID))
 
-	_, _, err = authService.VerifyToken(ctx, tokenPair.AccessToken)
+	_, _, _, err = authService.VerifyToken(ctx, tokenPair.AccessToken)
 	require.ErrorIs(t, err, common.ErrSessionRevoked)
 }

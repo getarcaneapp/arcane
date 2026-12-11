@@ -172,6 +172,24 @@ func RequireUser(ctx context.Context) (*types.Actor, error) {
 	return user, nil
 }
 
+func RequireInteractiveSession(ctx context.Context, forbiddenMessage string) (*types.Actor, string, error) {
+	actor, err := RequireUser(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	sessionID, hasSession := middleware.GetCurrentSessionIDFromContext(ctx)
+	if !hasSession || strings.TrimSpace(sessionID) == "" {
+		return nil, "", huma.Error403Forbidden(forbiddenMessage)
+	}
+	if source, hasSource := middleware.GetCurrentSessionSourceFromContext(ctx); hasSource && source == "federated" {
+		return nil, "", huma.Error403Forbidden(forbiddenMessage)
+	}
+	if middleware.IsServiceAccountFromContext(ctx) {
+		return nil, "", huma.Error403Forbidden(forbiddenMessage)
+	}
+	return actor, sessionID, nil
+}
+
 func APIError(err error) huma.StatusError {
 	apiErr := common.ToAPIError(err)
 	return &ProblemError{

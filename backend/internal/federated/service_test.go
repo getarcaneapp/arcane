@@ -276,9 +276,10 @@ func TestFederatedCredentialServiceExchangeToken(t *testing.T) {
 			require.Positive(t, resp.ExpiresIn)
 			require.NotEmpty(t, resp.AccessToken)
 
-			localUser, sessionID, err := authSvc.VerifyToken(ctx, resp.AccessToken)
+			localUser, sessionID, sessionSource, err := authSvc.VerifyToken(ctx, resp.AccessToken)
 			require.NoError(t, err)
 			require.Equal(t, "user-federated-service", localUser.ID)
+			require.Equal(t, session.UserSessionSourceFederated, sessionSource)
 
 			var userSession session.UserSession
 			require.NoError(t, db.WithContext(ctx).Where("id = ?", sessionID).First(&userSession).Error)
@@ -346,7 +347,7 @@ func TestFederatedCredentialServiceExchangeTokenRejectsExpiredCredential(t *test
 
 func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing.T) {
 	issuer := newFederatedTestIssuer(t)
-	service, authSvc, _ := setupFederatedCredentialService(t, issuer)
+	service, authSvc, db := setupFederatedCredentialService(t, issuer)
 	ctx := t.Context()
 
 	resp, err := service.ExchangeToken(ctx, types.TokenExchangeRequest{
@@ -358,15 +359,48 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
+	// Service accounts cannot mint a local password or log in even with a pre-existing hash.
+	err = authSvc.ChangePassword(ctx, auth.ChangePasswordRequest{
+		UserID:          "user-federated-service",
+		CurrentPassword: "x",
+		NewPassword:     "Sup3r-secret-password!",
+	})
+	require.ErrorIs(t, err, user.ErrServiceAccountPassword)
+
+	seededHash, err := service.userService.HashPassword(ctx, "Sup3r-secret-password!")
+	require.NoError(t, err)
+	require.NoError(t, db.WithContext(ctx).Model(&user.User{}).
+		Where("id = ?", "user-federated-service").
+		Update("password_hash", seededHash).Error)
+	service.userService.InvalidateUser("user-federated-service")
+
+	_, err = authSvc.AuthenticateLocalPrimary(ctx, "svc-federated-demo", "Sup3r-secret-password!")
+	require.ErrorIs(t, err, auth.ErrInvalidCredentials)
+
+	// Disabling must revoke all sessions for the identity user, even those without federated_credential_id.
+	extraSession := session.UserSession{
+		ID:               "sess-non-federated",
+		UserID:           "user-federated-service",
+		RefreshTokenHash: "non-federated-refresh-hash",
+		Source:           session.UserSessionSourceLocal,
+		LastUsedAt:       time.Now(),
+		ExpiresAt:        time.Now().Add(time.Hour),
+	}
+	require.NoError(t, db.WithContext(ctx).Create(&extraSession).Error)
+
 	_, err = service.Update(ctx, &authz.PermissionSet{Sudo: true}, "cred-github-actions", CredentialUpdate{
 		Request:   types.FederatedCredential{},
 		Submitted: map[string]bool{"enabled": true},
 	})
 	require.NoError(t, err)
 
-	_, _, err = authSvc.VerifyToken(ctx, resp.AccessToken)
+	_, _, _, err = authSvc.VerifyToken(ctx, resp.AccessToken)
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrSessionRevoked, "unexpected error: %v", err)
+
+	var reloaded session.UserSession
+	require.NoError(t, db.WithContext(ctx).First(&reloaded, "id = ?", extraSession.ID).Error)
+	require.NotNil(t, reloaded.RevokedAt)
 }
 
 func TestFederatedCredentialServiceRejectsReplayedSubjectToken(t *testing.T) {

@@ -70,13 +70,13 @@ func (h *ApiKeyHandler) ListApiKeys(ctx context.Context, input *ListApiKeysInput
 }
 
 func (h *ApiKeyHandler) CreateApiKey(ctx context.Context, input *CreateApiKeyInput) (*handlerutil.Out[types.ApiKeyCreatedDto], error) {
-	user, err := handlerutil.RequireUser(ctx)
+	currentUser, err := handlerutil.RequireUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	callerPerms, _ := middleware.PermissionsFromContext(ctx)
-	apiKey, err := h.apiKeyService.CreateApiKey(ctx, user.ID, callerPerms, input.Body)
+	apiKey, err := h.apiKeyService.CreateApiKey(ctx, currentUser.ID, callerPerms, input.Body)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
@@ -158,12 +158,12 @@ func (h *ApiKeyHandler) DeleteApiKey(ctx context.Context, input *DeleteApiKeyInp
 }
 
 func (h *ApiKeyHandler) ListMyApiKeys(ctx context.Context, input *struct{}) (*handlerutil.Out[[]types.ApiKey], error) {
-	user, err := handlerutil.RequireUser(ctx)
+	currentUser, err := handlerutil.RequireUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	keys, err := h.apiKeyService.ListApiKeysByUser(ctx, user.ID)
+	keys, err := h.apiKeyService.ListApiKeysByUser(ctx, currentUser.ID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list API keys: " + err.Error())
 	}
@@ -177,18 +177,12 @@ func (h *ApiKeyHandler) ListMyApiKeys(ctx context.Context, input *struct{}) (*ha
 }
 
 func (h *ApiKeyHandler) CreateMyApiKey(ctx context.Context, input *CreateMyApiKeyInput) (*handlerutil.Out[types.ApiKeyCreatedDto], error) {
-	// Defense in depth alongside the BearerAuth-only Security requirement:
-	// only session auth sets a session ID, so API-key and sudo callers stop here.
-	if _, ok := middleware.GetCurrentSessionIDFromContext(ctx); !ok {
-		return nil, huma.Error403Forbidden("personal API keys can only be managed from an interactive session")
-	}
-
-	user, err := handlerutil.RequireUser(ctx)
+	currentUser, _, err := handlerutil.RequireInteractiveSession(ctx, "personal API keys can only be managed from an interactive session")
 	if err != nil {
 		return nil, err
 	}
 
-	apiKey, err := h.apiKeyService.CreatePersonalApiKey(ctx, user.ID, input.Body)
+	apiKey, err := h.apiKeyService.CreatePersonalApiKey(ctx, currentUser.ID, input.Body)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
@@ -203,13 +197,7 @@ func (h *ApiKeyHandler) CreateMyApiKey(ctx context.Context, input *CreateMyApiKe
 }
 
 func (h *ApiKeyHandler) DeleteMyApiKey(ctx context.Context, input *DeleteApiKeyInput) (*handlerutil.Out[types.MessageResponse], error) {
-	// Defense in depth alongside the BearerAuth-only Security requirement:
-	// only session auth sets a session ID, so API-key and sudo callers stop here.
-	if _, ok := middleware.GetCurrentSessionIDFromContext(ctx); !ok {
-		return nil, huma.Error403Forbidden("personal API keys can only be managed from an interactive session")
-	}
-
-	user, err := handlerutil.RequireUser(ctx)
+	currentUser, _, err := handlerutil.RequireInteractiveSession(ctx, "personal API keys can only be managed from an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +206,7 @@ func (h *ApiKeyHandler) DeleteMyApiKey(ctx context.Context, input *DeleteApiKeyI
 	if err != nil {
 		return nil, huma.Error404NotFound("API key not found")
 	}
-	if kit.FromPtr(existing.UserID) != user.ID {
+	if kit.FromPtr(existing.UserID) != currentUser.ID {
 		return nil, huma.Error404NotFound("API key not found")
 	}
 

@@ -232,7 +232,7 @@ func TestVerifyToken_ValidClaims(t *testing.T) {
 	localSession, _ := createTestSession(t, db, "u123", exp)
 	token := makeAccessToken(t, s.signingKey, "access", "u123", "alice", []string{"user", "admin"}, "a@example.com", "Alice", exp, localSession.ID)
 
-	verifiedUser, _, err := s.VerifyToken(t.Context(), token)
+	verifiedUser, _, _, err := s.VerifyToken(t.Context(), token)
 
 	require.NoError(t, err,
 		"VerifyToken error: %v", err)
@@ -268,7 +268,7 @@ func TestVerifyToken_RejectsNonMLDSAAlg(t *testing.T) {
 	token, err := jwt.Sign(parsed, jwt.WithKey(jwa.HS512(), s.browserSigningKey))
 	require.NoError(t, err)
 
-	_, _, err = s.VerifyToken(t.Context(), string(token))
+	_, _, _, err = s.VerifyToken(t.Context(), string(token))
 
 	assert.ErrorIs(t, err, common.ErrInvalidToken,
 		"want common.ErrInvalidToken, got %v", err)
@@ -295,7 +295,7 @@ func TestVerifyToken_Expired(t *testing.T) {
 	exp := time.Now().Add(-1 * time.Minute)
 	token := makeAccessToken(t, s.signingKey, "access", "u1", "bob", []string{"user"}, "", "", exp)
 
-	_, _, err = s.VerifyToken(t.Context(), token)
+	_, _, _, err = s.VerifyToken(t.Context(), token)
 
 	assert.ErrorIs(t, err, common.ErrExpiredToken,
 		"want ErrExpiredToken, got %v", err)
@@ -306,7 +306,7 @@ func TestVerifyToken_InvalidSubject(t *testing.T) {
 	exp := time.Now().Add(5 * time.Minute)
 	token := makeAccessToken(t, s.signingKey, "refresh", "u1", "bob", []string{"user"}, "", "", exp)
 
-	_, _, err := s.VerifyToken(t.Context(), token)
+	_, _, _, err := s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrTokenValidation)
 }
 
@@ -317,7 +317,7 @@ func TestVerifyToken_InvalidSignature(t *testing.T) {
 
 	token := makeAccessToken(t, otherKey, "access", "u1", "bob", []string{"user"}, "", "", exp)
 
-	_, _, err := s.VerifyToken(t.Context(), token)
+	_, _, _, err := s.VerifyToken(t.Context(), token)
 
 	assert.ErrorIs(t, err, common.ErrInvalidToken,
 		"want common.ErrInvalidToken, got %v", err)
@@ -328,7 +328,7 @@ func TestVerifyToken_MissingUserID(t *testing.T) {
 	exp := time.Now().Add(5 * time.Minute)
 	token := makeAccessToken(t, s.signingKey, "access", "", "bob", []string{"user"}, "", "", exp)
 
-	_, _, err := s.VerifyToken(t.Context(), token)
+	_, _, _, err := s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrTokenValidation)
 }
 
@@ -370,7 +370,7 @@ func TestVerifyToken_VersionMismatch(t *testing.T) {
 	token := makeAccessToken(t, s.signingKey, "access", "u1", "bob", []string{"user"}, "", "", exp, "session-version-mismatch")
 	config.Version = "2.0.0"
 
-	_, _, err := s.VerifyToken(t.Context(), token)
+	_, _, _, err := s.VerifyToken(t.Context(), token)
 
 	assert.ErrorIs(t, err, common.ErrTokenVersionMismatch,
 		"want ErrTokenVersionMismatch, got %v", err)
@@ -520,9 +520,9 @@ func TestVerifyToken_RejectsRevokedSession(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.RevokeSession(t.Context(), localSession.ID))
 
-	_, _, err = s.VerifyToken(t.Context(), token)
+	_, _, _, err = s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrSessionRevoked)
-	_, _, err = s.VerifyBrowserToken(t.Context(), string(browserToken))
+	_, _, _, err = s.VerifyBrowserToken(t.Context(), string(browserToken))
 	require.ErrorIs(t, err, common.ErrSessionRevoked)
 }
 
@@ -546,7 +546,7 @@ func TestVerifyToken_RejectsMissingSessionID(t *testing.T) {
 
 	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, []string{"user"}, "", "", time.Now().Add(5*time.Minute))
 
-	_, _, err = s.VerifyToken(t.Context(), token)
+	_, _, _, err = s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrTokenValidation)
 }
 
@@ -573,7 +573,7 @@ func TestRevokeSessionThenVerifyTokenFails(t *testing.T) {
 	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, []string{"user"}, "", "", exp, localSession.ID)
 	require.NoError(t, s.RevokeSession(t.Context(), localSession.ID))
 
-	_, _, err = s.VerifyToken(t.Context(), token)
+	_, _, _, err = s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrSessionRevoked)
 }
 
@@ -599,11 +599,11 @@ func TestVerifyToken_RejectsRevokedCachedSession(t *testing.T) {
 	sessionRecord, _ := createTestSession(t, db, localUser.ID, exp)
 	token := makeAccessToken(t, s.signingKey, "access", localUser.ID, localUser.Username, []string{"user"}, "", "", exp, sessionRecord.ID)
 
-	_, _, err = s.VerifyToken(t.Context(), token)
+	_, _, _, err = s.VerifyToken(t.Context(), token)
 	require.NoError(t, err)
 	require.NoError(t, s.RevokeSession(t.Context(), sessionRecord.ID))
 
-	_, _, err = s.VerifyToken(t.Context(), token)
+	_, _, _, err = s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrSessionRevoked, "expected cached access token to be rejected after revocation, got %v", err)
 }
 
@@ -1472,7 +1472,7 @@ func TestVerifyToken_RejectsDisabledUser(t *testing.T) {
 	localSession, refreshJTI := createTestSession(t, db, "u-off", exp)
 	token := makeAccessToken(t, s.signingKey, "access", "u-off", "off", nil, "", "", exp, localSession.ID)
 
-	_, _, err := s.VerifyToken(t.Context(), token)
+	_, _, _, err := s.VerifyToken(t.Context(), token)
 	require.ErrorIs(t, err, common.ErrInvalidToken)
 
 	_, err = s.RefreshToken(t.Context(), makeRefreshToken(t, s.signingKey, refreshJTI, exp, "u-off", localSession.ID), types.SessionMeta{})

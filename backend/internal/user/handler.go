@@ -174,6 +174,9 @@ func (h *UserHandler) UpdateUser(ctx context.Context, input *UpdateUserInput) (*
 	}
 
 	if input.Body.Password != "" {
+		if current.IsServiceAccount {
+			return nil, handlerutil.APIError(ErrServiceAccountPassword)
+		}
 		if validatePasswordPolicyErr := h.settingsService.GetSettingsConfig().PasswordPolicy().Validate(input.Body.Password); validatePasswordPolicyErr != nil {
 			fieldErr := common.Classify(common.ErrValidation, &types.FieldError{Field: "password", Err: validatePasswordPolicyErr})
 			return nil, handlerutil.PasswordPolicyProblem(fieldErr)
@@ -220,7 +223,7 @@ func (h *UserHandler) UpdateUser(ctx context.Context, input *UpdateUserInput) (*
 
 	if input.Body.Password != "" {
 		if _, setPasswordErr := h.userService.SetPasswordAndRevokeSessionsExcept(ctx, updatedUser, input.Body.Password, "", callerPerms); setPasswordErr != nil {
-			if errors.Is(setPasswordErr, ErrLdapManaged) {
+			if errors.Is(setPasswordErr, ErrLdapManaged) || errors.Is(setPasswordErr, ErrServiceAccountPassword) {
 				return nil, handlerutil.APIError(setPasswordErr)
 			}
 			return nil, huma.Error500InternalServerError("Failed to update password")
