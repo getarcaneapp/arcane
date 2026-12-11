@@ -336,7 +336,12 @@ func (c *Client) checkoutNewBranch(ctx context.Context, url, branch string, auth
 		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
 		return nil, fmt.Errorf("failed to create branch %s: %w", branch, checkoutErr)
 	}
-	return &WriteCheckout{RepoPath: repoPath, Branch: branch, url: url, repo: repo}, nil
+	head, err := repo.Head()
+	if err != nil {
+		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), repoPath)
+		return nil, fmt.Errorf("failed to resolve checkout head: %w", err)
+	}
+	return &WriteCheckout{RepoPath: repoPath, Branch: branch, HeadCommit: head.Hash().String(), url: url, repo: repo}, nil
 }
 
 func (c *Client) CommitAndPush(ctx context.Context, checkout *WriteCheckout, req CommitRequest, auth AuthConfig) (string, bool, error) {
@@ -355,6 +360,12 @@ func (c *Client) CommitAndPush(ctx context.Context, checkout *WriteCheckout, req
 	hash, err := worktree.Commit(req.Message, &git.CommitOptions{Author: signature, Committer: signature, SignKey: req.SignKey})
 	if err != nil {
 		if errors.Is(err, git.ErrEmptyCommit) {
+			if !checkout.BranchExists && checkout.HeadCommit != "" {
+				if pushBranchErr := c.pushBranch(ctx, checkout, checkout.HeadCommit, auth); pushBranchErr != nil {
+					return "", false, pushBranchErr
+				}
+				checkout.BranchExists = true
+			}
 			return checkout.HeadCommit, false, nil
 		}
 		return "", false, fmt.Errorf("failed to commit: %w", err)
