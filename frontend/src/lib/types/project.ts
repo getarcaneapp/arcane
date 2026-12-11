@@ -188,6 +188,7 @@ export interface ProjectStatusCounts {
 export type ProjectDeployOptions = {
 	pullPolicy?: 'missing' | 'always' | 'never';
 	forceRecreate?: boolean;
+	build?: boolean;
 	removeOrphans?: boolean;
 	recreateVolumes?: boolean;
 };
