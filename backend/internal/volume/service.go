@@ -1160,7 +1160,9 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 	}
 
 	if renameVolumeMetadataErr := s.renameVolumeMetadata(ctx, oldName, newName); renameVolumeMetadataErr != nil {
-		rollbackErr := migration.Rollback(ctx)
+		rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+		defer cancelRollback()
+		rollbackErr := migration.Rollback(rollbackCtx)
 		combinedErr := errors.Join(fmt.Errorf("rename volume metadata: %w", renameVolumeMetadataErr), rollbackErr)
 		s.logVolumeRenameError(ctx, oldName, newName, user, "metadata", combinedErr)
 		return nil, combinedErr
@@ -1173,8 +1175,10 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 				// failed, so the rename itself succeeded.
 				slog.WarnContext(ctx, "volume renamed but source volume could not be removed", "oldVolume", oldName, "newVolume", newName, "error", commitErr.Error())
 			} else {
-				metadataErr := s.renameVolumeMetadata(ctx, newName, oldName)
-				rollbackErr := migration.Rollback(ctx)
+				rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+				defer cancelRollback()
+				metadataErr := s.renameVolumeMetadata(rollbackCtx, newName, oldName)
+				rollbackErr := migration.Rollback(rollbackCtx)
 				combinedErr := errors.Join(commitErr, metadataErr, rollbackErr)
 				s.logVolumeRenameError(ctx, oldName, newName, user, "commit", combinedErr)
 				return nil, combinedErr

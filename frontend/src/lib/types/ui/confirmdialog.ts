@@ -10,6 +10,7 @@ export interface ConfirmDialogOptions {
 		button?: Action;
 		action: (checkboxStates: Record<string, boolean>) => void | Promise<void>;
 	};
+	onCancel?: () => void;
 	checkboxes?: Array<{
 		id: string;
 		label: string;

@@ -35,6 +35,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -291,25 +292,27 @@ func (s *Service) RollbackFailedUpdate(
 	journalActive bool,
 	err error,
 ) error {
+	rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+	defer cancelRollback()
 	renameErr := func() error {
 		switch {
 		case currentPath == originalPath:
 			return nil
 		case filepath.Dir(originalPath) == filepath.Dir(currentPath):
-			return acfs.Root{Path: filepath.Dir(originalPath)}.Rename(context.WithoutCancel(ctx), "/"+filepath.Base(currentPath), "/"+filepath.Base(originalPath))
+			return acfs.Root{Path: filepath.Dir(originalPath)}.Rename(rollbackCtx, "/"+filepath.Base(currentPath), "/"+filepath.Base(originalPath))
 		}
-		return acfs.Host{}.Rename(context.WithoutCancel(ctx), currentPath, originalPath)
+		return acfs.Host{}.Rename(rollbackCtx, currentPath, originalPath)
 	}()
 	if renameErr != nil {
-		slog.WarnContext(ctx, "failed to rollback project directory rename", "from", currentPath, "to", originalPath, "error", renameErr)
+		slog.WarnContext(rollbackCtx, "failed to rollback project directory rename", "from", currentPath, "to", originalPath, "error", renameErr)
 	}
 	if backup != nil {
-		if restoreErr := projects.RestoreProjectDirectoryBackup(context.WithoutCancel(ctx), projectsDirectory, kit.Ternary(renameErr == nil, originalPath, currentPath), backup); restoreErr != nil {
+		if restoreErr := projects.RestoreProjectDirectoryBackup(rollbackCtx, projectsDirectory, kit.Ternary(renameErr == nil, originalPath, currentPath), backup); restoreErr != nil {
 			err = errors.Join(err, fmt.Errorf("failed to restore project files after update failure: %w", restoreErr))
 		}
 	}
 	if journalActive {
-		if recoverErr := s.RecoverProject(ctx, projectID); recoverErr != nil {
+		if recoverErr := s.RecoverProject(rollbackCtx, projectID); recoverErr != nil {
 			err = errors.Join(err, fmt.Errorf("project rename recovery failed: %w", recoverErr))
 		}
 	}
