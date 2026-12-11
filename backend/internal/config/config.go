@@ -374,5 +374,6 @@ func (c *Config) TimezoneName() string {
 
 // GetAppURL returns the effective application URL.
 func (c *Config) GetAppURL() string {
-	return cmp.Or(c.AppUrl, kit.Ternary(c.AgentEnabled, httpx.ManagerBaseURL(c.ManagerApiUrl), ""), "http://localhost:"+c.Port)
+	scheme := kit.Ternary(c.TLSEnabled, "https", "http")
+	return cmp.Or(c.AppUrl, kit.Ternary(c.AgentEnabled, httpx.ManagerBaseURL(c.ManagerApiUrl), ""), scheme+"://localhost:"+c.Port)
 }

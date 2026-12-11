@@ -1,6 +1,9 @@
 package config
 
 import (
+	"crypto/tls"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -585,4 +588,24 @@ func TestConfig_GetLocationSchedulesInZone(t *testing.T) {
 			assert.True(t, testCase.expected.Equal(schedule.Next(testCase.from)))
 		})
 	}
+}
+
+func TestConfig_GetAppURL(t *testing.T) {
+	assert.Equal(t, "http://localhost:3552", (&Config{Port: "3552"}).GetAppURL())
+	assert.Equal(t, "https://localhost:3552", (&Config{Port: "3552", TLSEnabled: true}).GetAppURL())
+	assert.Equal(t, "http://arcane.example.com", (&Config{Port: "3552", TLSEnabled: true, AppUrl: "http://arcane.example.com"}).GetAppURL())
+
+	checkOrigin := httpx.ValidateWebSocketOrigin((&Config{Port: "3552", TLSEnabled: true}).GetAppURL())
+
+	httpsReq := httptest.NewRequest(http.MethodGet, "/ws", http.NoBody)
+	httpsReq.Host = "localhost:3552"
+	httpsReq.TLS = &tls.ConnectionState{}
+	httpsReq.Header.Set("Origin", "https://localhost:3552")
+	assert.True(t, checkOrigin(httpsReq))
+
+	httpReq := httptest.NewRequest(http.MethodGet, "/ws", http.NoBody)
+	httpReq.Host = "localhost:3552"
+	httpReq.TLS = &tls.ConnectionState{}
+	httpReq.Header.Set("Origin", "http://localhost:3552")
+	assert.False(t, checkOrigin(httpReq))
 }
