@@ -4,5 +4,5 @@ package resources
 
 import "embed"
 
-//go:embed images aaguids.json secretsources
+//go:embed images aaguids.json providers
 var FS embed.FS

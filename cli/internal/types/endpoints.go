@@ -456,15 +456,17 @@ func Variable(id string) string { return pathf("/api/variables/%s", id) }
 
 func VariablesSync() string { return "/api/variables/sync" }
 
-func VariableSources() string { return "/api/variables/sources" }
+func VariableProviders() string { return "/api/variables/providers" }
 
-func VariableSource(id string) string { return pathf("/api/variables/sources/%s", id) }
+func VariableProvider(id string) string { return pathf("/api/variables/providers/%s", id) }
 
-func VariableSourceRefresh(id string) string { return pathf("/api/variables/sources/%s/refresh", id) }
+func VariableProviderRefresh(id string) string {
+	return pathf("/api/variables/providers/%s/refresh", id)
+}
 
-func VariableSourcesTest() string { return "/api/variables/sources/test" }
+func VariableProvidersTest() string { return "/api/variables/providers/test" }
 
-func VariableSourcePresets() string { return "/api/variables/source-presets" }
+func VariableProviderPresets() string { return "/api/variables/providers/presets" }
 
 func Backups() string { return "/api/backups" }
 

@@ -132,7 +132,7 @@ test.describe('Templates', () => {
 					'Get local environment for variable scope'
 				);
 
-				await page.goto('/projects/variables');
+				await page.goto('/variables');
 				const publicVariable = await createSingleVariable(page, publicKey, publicValue);
 				expect(publicVariable).toMatchObject({
 					key: publicKey,

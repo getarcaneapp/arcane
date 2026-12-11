@@ -9,7 +9,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/variable/children/source"
+	"getarcane.dev/arcane/v3/internal/variable/children/provider"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 )
@@ -81,7 +81,7 @@ func RegisterVariables(api huma.API, variableService *VariableService, proxyRemo
 		"Get variable sync status", "Get the last global-variable sync result per environment", "Variables",
 	), authz.PermVariablesRead, h.GetSyncStatus)
 
-	source.RegisterRoutes(api, source.NewHandler(cmp.Or(variableService, &VariableService{}).sources, variableService.SyncAllBackground))
+	provider.RegisterRoutes(api, provider.NewHandler(cmp.Or(variableService, &VariableService{}).providers, variableService.SyncAllBackground))
 }
 
 func RegisterMaterializedVariables(api huma.API, variableService *VariableService, proxyRemoteJSON handlerutil.RemoteJSONProxy) {

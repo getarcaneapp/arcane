@@ -26,6 +26,7 @@ func BuildValidationEnvironment(ctx context.Context, projectsDirectory, projectP
 		fullEnvMap["PWD"] = projectPath
 	}
 
+	mergeRuntimeGlobalEnv(fullEnvMap, nil)
 	globalEnvPath := filepath.Join(projectsDirectory, GlobalEnvFileName)
 	globalEnv, err := ParseValidationEnvFile(ctx, globalEnvPath, fullEnvMap)
 	if err != nil {

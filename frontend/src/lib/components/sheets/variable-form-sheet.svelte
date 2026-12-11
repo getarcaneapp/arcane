@@ -29,6 +29,7 @@
 		variableToEdit = $bindable(null),
 		environments,
 		existingVariables = [],
+		defaultSecret = false,
 		isLoading = false,
 		onSubmit
 	}: {
@@ -36,11 +37,13 @@
 		variableToEdit: GlobalVariable | null;
 		environments: Environment[];
 		existingVariables?: GlobalVariable[];
+		defaultSecret?: boolean;
 		isLoading?: boolean;
 		onSubmit: (payload: VariableFormPayload) => Promise<Error | null>;
 	} = $props();
 
 	const isEditMode = $derived(!!variableToEdit);
+	const isSecretForm = $derived(variableToEdit ? variableToEdit.isSecret : defaultSecret);
 
 	let entryMode = $state<'single' | 'bulk'>('single');
 	let scope = $state<'all' | 'specific'>(
@@ -52,7 +55,7 @@
 	let selectedEnvIds = $state<string[]>(untrack(() => [...(variableToEdit?.environmentIds ?? [])]));
 	let scopeError = $state<string | null>(null);
 	let bulkText = $state('');
-	let bulkSecret = $state(false);
+	let bulkSecret = $state(untrack(() => defaultSecret));
 	let bulkInject = $state(false);
 	let bulkError = $state<string | null>(null);
 
@@ -99,7 +102,7 @@
 		return {
 			key: variableToEdit?.key ?? '',
 			value,
-			isSecret: variableToEdit?.isSecret ?? false,
+			isSecret: variableToEdit?.isSecret ?? defaultSecret,
 			injectIntoContainers: variableToEdit?.injectIntoContainers ?? false
 		};
 	});
@@ -171,12 +174,25 @@
 		}
 		applyApiFieldError(inputs, await onSubmit({ mode: 'create', variable }));
 	}
+	const dialogTitle = $derived.by(() => {
+		if (isEditMode) {
+			return isSecretForm ? m.edit_secret() : m.edit_variable();
+		}
+		return isSecretForm ? m.create_secret() : m.create_variable();
+	});
+
+	const submitLabel = $derived.by(() => {
+		if (isEditMode) {
+			return m.common_save_changes();
+		}
+		return m.common_add_button({ resource: isSecretForm ? m.secret() : m.variable() });
+	});
 </script>
 
 <ResponsiveDialog.Root
 	bind:open
 	variant="sheet"
-	title={isEditMode ? m.edit_variable() : m.create_variable()}
+	title={dialogTitle}
 	description={isEditMode ? (variableToEdit?.key ?? '') : m.common_add_description()}
 	contentClass="sm:max-w-135"
 >
@@ -322,7 +338,7 @@
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.variable() })}
+			{submitLabel}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

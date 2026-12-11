@@ -25,21 +25,21 @@ type (
 )
 
 const (
-	WebhookTargetTypeContainer    = "container"
-	WebhookTargetTypeProject      = "project"
-	WebhookTargetTypeUpdater      = "updater"
-	WebhookTargetTypeGitOps       = "gitops"
-	WebhookTargetTypeSecretSource = "secretsource"
-	WebhookActionTypeUpdate       = "update"
-	WebhookActionTypeStart        = "start"
-	WebhookActionTypeStop         = "stop"
-	WebhookActionTypeRestart      = "restart"
-	WebhookActionTypeRedeploy     = "redeploy"
-	WebhookActionTypeUp           = "up"
-	WebhookActionTypeDown         = "down"
-	WebhookActionTypeRun          = "run"
-	WebhookActionTypeSync         = "sync"
-	WebhookActionTypeRefresh      = "refresh"
+	WebhookTargetTypeContainer = "container"
+	WebhookTargetTypeProject   = "project"
+	WebhookTargetTypeUpdater   = "updater"
+	WebhookTargetTypeGitOps    = "gitops"
+	WebhookTargetTypeProvider  = "provider"
+	WebhookActionTypeUpdate    = "update"
+	WebhookActionTypeStart     = "start"
+	WebhookActionTypeStop      = "stop"
+	WebhookActionTypeRestart   = "restart"
+	WebhookActionTypeRedeploy  = "redeploy"
+	WebhookActionTypeUp        = "up"
+	WebhookActionTypeDown      = "down"
+	WebhookActionTypeRun       = "run"
+	WebhookActionTypeSync      = "sync"
+	WebhookActionTypeRefresh   = "refresh"
 )
 
 func (Webhook) TableName() string {

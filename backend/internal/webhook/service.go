@@ -185,11 +185,11 @@ var (
 	ErrWebhookNotFound           = common.Classify(common.ErrNotFound, errors.New("webhook not found"))
 	ErrWebhookInvalid            = errors.New("invalid webhook token")
 	ErrWebhookDisabled           = errors.New("webhook is disabled")
-	ErrWebhookInvalidType        = common.Classify(common.ErrValidation, errors.New("invalid target type, must be 'container', 'project', 'updater', 'gitops', or 'secretsource'"))
+	ErrWebhookInvalidType        = common.Classify(common.ErrValidation, errors.New("invalid target type, must be 'container', 'project', 'updater', 'gitops', or 'provider'"))
 	ErrWebhookInvalidAction      = common.Classify(common.ErrValidation, errors.New("invalid action type for target type"))
 	ErrWebhookMissingName        = common.Classify(common.ErrValidation, errors.New("webhook name is required"))
-	ErrWebhookMissingTarget      = common.Classify(common.ErrValidation, errors.New("target ID is required for container, project, gitops, and secretsource webhook types"))
-	ErrWebhookSecretSourceLocal  = common.Classify(common.ErrValidation, errors.New("secret source webhooks run on the manager; create them on the local environment"))
+	ErrWebhookMissingTarget      = common.Classify(common.ErrValidation, errors.New("target ID is required for container, project, gitops, and provider webhook types"))
+	ErrWebhookProviderLocal      = common.Classify(common.ErrValidation, errors.New("provider webhooks run on the manager; create them on the local environment"))
 	ErrWebhookForbidden          = common.Classify(common.ErrForbidden, errors.New("you do not have permission to run this webhook action"))
 	remoteWebhookTargetListPaths = map[string]string{
 		WebhookTargetTypeProject: "/api/agents/" + types.LocalDockerEnvironmentID + "/projects/references",
@@ -217,8 +217,8 @@ var (
 		WebhookTargetTypeGitOps: {
 			WebhookActionTypeSync: {authz.PermGitOpsSync},
 		},
-		WebhookTargetTypeSecretSource: {
-			WebhookActionTypeRefresh: {authz.PermVariablesSourcesRefresh},
+		WebhookTargetTypeProvider: {
+			WebhookActionTypeRefresh: {authz.PermVariablesProvidersRefresh},
 		},
 	}
 
@@ -371,7 +371,7 @@ func defaultWebhookActionType(targetType string) (string, error) {
 		return WebhookActionTypeRun, nil
 	case WebhookTargetTypeGitOps:
 		return WebhookActionTypeSync, nil
-	case WebhookTargetTypeSecretSource:
+	case WebhookTargetTypeProvider:
 		return WebhookActionTypeRefresh, nil
 	default:
 		return "", ErrWebhookInvalidType
@@ -380,7 +380,7 @@ func defaultWebhookActionType(targetType string) (string, error) {
 
 func resolveWebhookActionType(targetType, actionType string) (string, error) {
 	switch targetType {
-	case WebhookTargetTypeContainer, WebhookTargetTypeProject, WebhookTargetTypeUpdater, WebhookTargetTypeGitOps, WebhookTargetTypeSecretSource:
+	case WebhookTargetTypeContainer, WebhookTargetTypeProject, WebhookTargetTypeUpdater, WebhookTargetTypeGitOps, WebhookTargetTypeProvider:
 	default:
 		return "", ErrWebhookInvalidType
 	}
@@ -413,7 +413,7 @@ func resolveWebhookActionType(targetType, actionType string) (string, error) {
 		if normalizedActionType == WebhookActionTypeSync {
 			return normalizedActionType, nil
 		}
-	case WebhookTargetTypeSecretSource:
+	case WebhookTargetTypeProvider:
 		if normalizedActionType == WebhookActionTypeRefresh {
 			return normalizedActionType, nil
 		}
@@ -507,12 +507,12 @@ func (s *WebhookService) CreateWebhook(
 	} else if strings.TrimSpace(targetID) == "" {
 		return nil, "", ErrWebhookMissingTarget
 	}
-	if targetType == WebhookTargetTypeSecretSource {
+	if targetType == WebhookTargetTypeProvider {
 		if environmentID != "" && environmentID != types.LocalDockerEnvironmentID {
-			return nil, "", ErrWebhookSecretSourceLocal
+			return nil, "", ErrWebhookProviderLocal
 		}
-		if _, sourceErr := s.variableService.GetSecretSource(ctx, targetID); sourceErr != nil {
-			return nil, "", sourceErr
+		if _, providerErr := s.variableService.GetProvider(ctx, targetID); providerErr != nil {
+			return nil, "", providerErr
 		}
 	}
 	if targetType == WebhookTargetTypeGitOps {
@@ -679,9 +679,9 @@ func (s *WebhookService) resolveWebhookTargetName(ctx context.Context, wh *Webho
 			return ""
 		}
 		return localSync.Name
-	case WebhookTargetTypeSecretSource:
-		secretSource, _ := s.variableService.GetSecretSource(ctx, wh.TargetID)
-		return secretSource.Name
+	case WebhookTargetTypeProvider:
+		item, _ := s.variableService.GetProvider(ctx, wh.TargetID)
+		return item.Name
 	default:
 		return ""
 	}
@@ -896,8 +896,8 @@ func (s *WebhookService) executeWebhookAction(ctx context.Context, wh *Webhook, 
 		return s.executeUpdaterWebhookAction(ctx, wh, actionType)
 	case WebhookTargetTypeGitOps:
 		return s.executeGitOpsWebhookAction(ctx, wh, actionType)
-	case WebhookTargetTypeSecretSource:
-		return s.executeSecretSourceWebhookAction(ctx, wh, actionType)
+	case WebhookTargetTypeProvider:
+		return s.executeProviderWebhookAction(ctx, wh, actionType)
 	default:
 		return nil, ErrWebhookInvalidType
 	}
@@ -1250,13 +1250,13 @@ func (s *WebhookService) executeGitOpsWebhookAction(ctx context.Context, wh *Web
 	return nil, nil
 }
 
-func (s *WebhookService) executeSecretSourceWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {
+func (s *WebhookService) executeProviderWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {
 	if actionType != WebhookActionTypeRefresh {
 		return nil, ErrWebhookInvalidAction
 	}
 
-	if err := s.variableService.RefreshSecretSource(ctx, wh.TargetID); err != nil {
-		return nil, s.wrapWebhookActionError(ctx, wh, "secretsource", actionType, err)
+	if err := s.variableService.RefreshProvider(ctx, wh.TargetID); err != nil {
+		return nil, s.wrapWebhookActionError(ctx, wh, "provider", actionType, err)
 	}
 
 	return nil, nil

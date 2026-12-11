@@ -10,7 +10,7 @@
 	import { containerService } from '#lib/services/container-service.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import { secretSourceService } from '#lib/services/secret-source-service.js';
+	import { providerService } from '#lib/services/provider-service.js';
 	import type { WebhookCreate } from '#lib/types/ui/webhook.js';
 	import type { WebhookActionType, WebhookTargetType } from '#lib/types/webhook.js';
 	import { destinationEnvironmentId } from '#lib/utils/environments.js';
@@ -30,7 +30,7 @@
 		{ value: 'project', label: m.project(), description: m.webhook_target_type_project_description() },
 		{ value: 'updater', label: m.updater(), description: m.webhook_target_type_updater_description() },
 		{ value: 'gitops', label: m.gitops(), description: m.webhook_target_type_gitops_description() },
-		{ value: 'secretsource', label: m.external_secret(), description: m.refresh_external_secret_target_description() }
+		{ value: 'provider', label: m.provider(), description: m.refresh_provider_target_description() }
 	]);
 
 	function getDefaultActionType(targetType: WebhookTargetType): WebhookActionType {
@@ -42,7 +42,7 @@
 				return 'run';
 			case 'gitops':
 				return 'sync';
-			case 'secretsource':
+			case 'provider':
 				return 'refresh';
 			default:
 				return 'update';
@@ -81,8 +81,8 @@
 				return [{ value: 'run', label: m.webhook_action_type_run(), description: m.webhook_action_type_run_description() }];
 			case 'gitops':
 				return [{ value: 'sync', label: m.resource_sync_cap(), description: m.webhook_action_type_sync_description() }];
-			case 'secretsource':
-				return [{ value: 'refresh', label: m.common_refresh(), description: m.refresh_external_secret_action_description() }];
+			case 'provider':
+				return [{ value: 'refresh', label: m.common_refresh(), description: m.refresh_provider_action_description() }];
 			default:
 				return [];
 		}
@@ -100,7 +100,7 @@
 	const targetLabel = $derived.by(() => {
 		if (selectedTargetType === 'container') return m.container();
 		if (selectedTargetType === 'project') return m.project();
-		if (selectedTargetType === 'secretsource') return m.external_secret();
+		if (selectedTargetType === 'provider') return m.provider();
 		return m.webhook_target_resource_label_gitops();
 	});
 
@@ -124,9 +124,9 @@
 			const res = await gitOpsSyncService.getSyncs(envId, request);
 			return res.data.map((s) => ({ value: s.id, label: s.name }));
 		}
-		if (type === 'secretsource' && envId === '0') {
-			const sources = await secretSourceService.list();
-			return sources.map((s) => ({ value: s.id, label: s.name }));
+		if (type === 'provider' && envId === '0') {
+			const providers = await providerService.list();
+			return providers.map((p) => ({ value: p.id, label: p.name }));
 		}
 		return [];
 	}

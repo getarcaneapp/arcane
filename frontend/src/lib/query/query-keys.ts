@@ -190,10 +190,10 @@ export const queryKeys = {
 		all: ['variables'] as const,
 		list: () => ['variables', 'list'] as const
 	},
-	secretSources: {
-		all: ['secret-sources'] as const,
-		list: () => ['secret-sources', 'list'] as const,
-		presets: () => ['secret-sources', 'presets'] as const
+	providers: {
+		all: ['providers'] as const,
+		list: () => ['providers', 'list'] as const,
+		presets: () => ['providers', 'presets'] as const
 	},
 	notifications: {
 		settings: () => ['notification-settings'] as const,

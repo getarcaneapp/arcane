@@ -112,12 +112,6 @@ export const navigationItems: NavigationSections = {
 					url: resolve('/(app)/projects/templates'),
 					icon: TemplateIcon,
 					accessSurfaceId: 'route.projects.templates'
-				},
-				{
-					title: m.variables_and_secrets(),
-					url: resolve('/(app)/projects/variables'),
-					icon: VariableIcon,
-					accessSurfaceId: 'route.projects.variables'
 				}
 			]
 		},
@@ -133,6 +127,20 @@ export const navigationItems: NavigationSections = {
 					url: resolve('/(app)/gitops/repositories'),
 					icon: GitBranchIcon,
 					accessSurfaceId: 'route.gitops.repositories'
+				}
+			]
+		},
+		{
+			title: m.variables_and_secrets(),
+			url: resolve('/(app)/variables'),
+			icon: VariableIcon,
+			accessSurfaceId: 'route.variables',
+			items: [
+				{
+					title: m.providers(),
+					url: resolve('/(app)/variables/providers'),
+					icon: ApiKeyIcon,
+					accessSurfaceId: 'route.variables.providers'
 				}
 			]
 		}

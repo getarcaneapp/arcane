@@ -57,8 +57,8 @@
 				return m.updater();
 			case 'gitops':
 				return m.gitops();
-			case 'secretsource':
-				return m.external_secret();
+			case 'provider':
+				return m.provider();
 			default:
 				return type;
 		}

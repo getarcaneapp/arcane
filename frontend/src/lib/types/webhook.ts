@@ -1,4 +1,4 @@
-export type WebhookTargetType = 'container' | 'project' | 'updater' | 'gitops' | 'secretsource';
+export type WebhookTargetType = 'container' | 'project' | 'updater' | 'gitops' | 'provider';
 export type WebhookActionType = 'update' | 'start' | 'stop' | 'restart' | 'redeploy' | 'up' | 'down' | 'run' | 'sync' | 'refresh';
 
 export type Webhook = {

@@ -34,7 +34,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/variable/children/source"
+	"getarcane.dev/arcane/v3/internal/variable/children/provider"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -47,7 +47,7 @@ type (
 		tunnels         *agent.TunnelRegistry
 		settingsService *settings.SettingsService
 		kvService       *kv.KVService
-		sources         *source.Service
+		providers       *provider.Service
 		syncStatus      map[string]types.EnvironmentSyncStatus
 
 		importLocks concurrency.KeyedMutex
@@ -100,7 +100,7 @@ func NewVariableService(p VariableServiceParams) *VariableService {
 		tunnels:         p.Tunnels,
 		settingsService: p.SettingsService,
 		kvService:       p.KVService,
-		sources: source.NewService(source.ServiceParams{
+		providers: provider.NewService(provider.ServiceParams{
 			DB:           p.DB,
 			DockerClient: p.DockerService.GetClient,
 		}),
@@ -271,9 +271,9 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 	if err != nil {
 		return nil, err
 	}
-	layers, err := s.sources.EffectiveLayers(ctx, envID)
+	layers, err := s.providers.EffectiveLayers(ctx, envID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve secret sources: %w", err)
+		return nil, fmt.Errorf("failed to resolve providers: %w", err)
 	}
 	global, scoped := explicitVariables(ctx, variables, envID)
 	return mergeVariableLayers(append(layers, global, scoped)...), nil
@@ -324,12 +324,12 @@ func mergeVariableLayers(layers ...[]types.EnvVariable) []types.EnvVariable {
 	return merged
 }
 
-func (s *VariableService) GetSecretSource(ctx context.Context, id string) (types.SecretSource, error) {
-	return s.sources.Get(ctx, id)
+func (s *VariableService) GetProvider(ctx context.Context, id string) (types.Provider, error) {
+	return s.providers.Get(ctx, id)
 }
 
-func (s *VariableService) RefreshSecretSource(ctx context.Context, id string) error {
-	if _, err := s.sources.Refresh(ctx, id); err != nil {
+func (s *VariableService) RefreshProvider(ctx context.Context, id string) error {
+	if _, err := s.providers.Refresh(ctx, id); err != nil {
 		return err
 	}
 	s.SyncAllBackground(ctx)
@@ -555,6 +555,24 @@ func (s *VariableService) ReadLocalEnvFile(ctx context.Context) ([]types.EnvVari
 }
 
 func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.EnvVariable) error {
+	diskVars := make([]types.EnvVariable, 0, len(vars))
+	memoryVars := make([]types.EnvVariable, 0)
+	for _, v := range vars {
+		key := strings.TrimSpace(v.Key)
+		if key == "" {
+			continue
+		}
+		if validateKeyErr := validateVariableKey(key); validateKeyErr != nil {
+			return validateKeyErr
+		}
+		if v.InMemory {
+			memoryVars = append(memoryVars, v)
+		} else {
+			diskVars = append(diskVars, v)
+		}
+	}
+	projects.SetRuntimeGlobalEnv(memoryVars)
+
 	envPath, err := s.localEnvFilePath(ctx)
 	if err != nil {
 		return err
@@ -569,22 +587,15 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.En
 	builder.WriteString("# Global Environment Variables\n")
 	builder.WriteString("# These variables are available to all projects\n")
 
-	for _, v := range vars {
+	for _, v := range diskVars {
 		if v.NoInject {
 			_, _ = fmt.Fprintf(&builder, "# %s %s\n", projects.GlobalEnvNoInjectDirective, strings.TrimSpace(v.Key))
 		}
 	}
 	builder.WriteString("\n")
 
-	for _, v := range vars {
-		if strings.TrimSpace(v.Key) == "" {
-			continue
-		}
-
+	for _, v := range diskVars {
 		key := strings.TrimSpace(v.Key)
-		if validateKeyErr := validateVariableKey(key); validateKeyErr != nil {
-			return validateKeyErr
-		}
 
 		// Preserve intentional whitespace inside the quoted value.
 		value := v.Value
@@ -601,7 +612,7 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.En
 
 	envRoot := acfs.Root{Path: projectsDirectory}
 	existing, readErr := envRoot.ReadFile(ctx, "/"+projects.GlobalEnvFileName)
-	if (readErr == nil && string(existing) == builder.String()) || (errors.Is(readErr, fs.ErrNotExist) && len(vars) == 0) {
+	if (readErr == nil && string(existing) == builder.String()) || (errors.Is(readErr, fs.ErrNotExist) && len(diskVars) == 0) {
 		return nil
 	}
 
@@ -617,7 +628,7 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.En
 		})
 	}
 	if errors.Is(writeErr, syscall.EROFS) {
-		slog.WarnContext(ctx, "Skipping global variables file because the projects directory is read-only", "path", envPath, "count", len(vars))
+		slog.WarnContext(ctx, "Skipping global variables file because the projects directory is read-only", "path", envPath, "count", len(diskVars))
 		return nil
 	}
 	if writeErr != nil {
@@ -626,7 +637,8 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.En
 
 	slog.DebugContext(ctx, "Synchronized global variables file",
 		"path", envPath,
-		"count", len(vars))
+		"count", len(diskVars),
+		"inMemoryCount", len(memoryVars))
 
 	return nil
 }

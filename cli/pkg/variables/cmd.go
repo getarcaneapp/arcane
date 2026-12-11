@@ -78,7 +78,7 @@ func Command() *cobra.Command {
 	command.AddCommand(newUpdateCmd())
 	command.AddCommand(newDeleteCmd())
 	command.AddCommand(newSyncCmd())
-	command.AddCommand(newSourcesCmd())
+	command.AddCommand(newProvidersCmd())
 	return command
 }
 

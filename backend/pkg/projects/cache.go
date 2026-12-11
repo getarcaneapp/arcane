@@ -25,9 +25,10 @@ type (
 	}
 
 	composeCacheEntry[T any] struct {
-		value       T
-		stamps      map[string]composeCacheStamp
-		fingerprint string
+		value         T
+		stamps        map[string]composeCacheStamp
+		fingerprint   string
+		runtimeEnvGen uint64
 	}
 
 	composeCacheStamp struct {
@@ -56,7 +57,7 @@ func CloneComposeProject(project *composeTypes.Project) *composeTypes.Project {
 
 func (c *composeCache[T]) Get(ctx context.Context, projectID, fingerprint string) (T, bool) {
 	entry, found := c.entries.Peek(projectID)
-	if found && entry.fingerprint == fingerprint && validComposeCacheEntry(ctx, entry.stamps) {
+	if found && entry.fingerprint == fingerprint && entry.runtimeEnvGen == runtimeGlobalEnvGeneration() && validComposeCacheEntry(ctx, entry.stamps) {
 		if c.clone != nil {
 			return c.clone(entry.value), true
 		}
@@ -111,7 +112,7 @@ func (c *composeCache[T]) Set(ctx context.Context, projectID, fingerprint, proje
 	}
 	c.entries.Set(cache.Entry[string, composeCacheEntry[T]]{
 		Key:   projectID,
-		Value: composeCacheEntry[T]{fingerprint: fingerprint, stamps: stamps, value: value},
+		Value: composeCacheEntry[T]{fingerprint: fingerprint, runtimeEnvGen: runtimeGlobalEnvGeneration(), stamps: stamps, value: value},
 	})
 	return nil
 }
