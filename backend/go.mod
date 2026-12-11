@@ -29,7 +29,7 @@ require (
 	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/distribution/reference v0.6.0
-	github.com/docker/cli v29.10.1+incompatible
+	github.com/docker/cli v29.10.2+incompatible
 	github.com/docker/compose/v5 v5.8.1
 	github.com/docker/go-units v0.5.0
 	github.com/go-git/go-billy/v5 v5.9.2
@@ -94,14 +94,14 @@ require (
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
 	gorm.io/plugin/opentelemetry v0.1.16
-	kit.getarcane.app v0.8.0
+	kit.getarcane.app v0.8.1
 	kit.getarcane.app/acfs v0.10.4
-	kit.getarcane.app/builds v0.6.2
-	kit.getarcane.app/docker v0.3.6
-	kit.getarcane.app/docker/convert v0.4.5
-	kit.getarcane.app/sys/cgroup v0.4.0
-	kit.getarcane.app/tripwire v0.2.3
-	kit.getarcane.app/updater v0.14.4
+	kit.getarcane.app/builds v0.6.3
+	kit.getarcane.app/docker v0.3.7
+	kit.getarcane.app/docker/convert v0.4.6
+	kit.getarcane.app/sys/cgroup v0.4.1
+	kit.getarcane.app/tripwire v0.2.4
+	kit.getarcane.app/updater v0.14.5
 	modernc.org/sqlite v1.64.0
 )
 
@@ -300,7 +300,7 @@ require (
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/exp v0.0.0-20261124000051-d6646c509b6d // indirect
-	golang.org/x/mod v0.43.0 // indirect
+	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
