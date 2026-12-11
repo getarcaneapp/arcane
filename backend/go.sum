@@ -803,8 +803,8 @@ k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab h1:pjQrNLaF//ytZtWwCAHtW+pqwSKjt
 k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab/go.mod h1:DdQ0BJxlQtuMlKDqdg7X5IMMQCXIk2b3d1/4M9OhUYo=
 kit.getarcane.app v0.8.1 h1:MSoCf62ErSbZk6aI7k1BLxKB+mhTFDJ4viD+zw36e/I=
 kit.getarcane.app v0.8.1/go.mod h1:LqdzW6wz07vmAMomWbJ0xBQtsZsOaK1w2PhKO6uTc7c=
-kit.getarcane.app/acfs v0.10.4 h1:XVU8K69pW/t+RmN/0K7cc8Cj6ZBUI4AYcMIFdMXu0ds=
-kit.getarcane.app/acfs v0.10.4/go.mod h1:/NbLl04Cy7zdrNrJoz/bGURm/WfYddgQQNDfw9n2PPY=
+kit.getarcane.app/acfs v0.10.5 h1:oDjasqv+b2cixzzTX+YovP2tAdfN8PegJp6jqBeHsRw=
+kit.getarcane.app/acfs v0.10.5/go.mod h1:EX1ieHyzBfCXMUCKweB7ezo3JyVpVxJ4peexcXBmbrY=
 kit.getarcane.app/builds v0.6.3 h1:1IXp0lFTpnOPglU21k6vUzqr1MpAsPubNTv8EXyUcmQ=
 kit.getarcane.app/builds v0.6.3/go.mod h1:MfHjmXhydUO6kwUw4xva3e+BZNmIC6cKPVQZXfSl2YE=
 kit.getarcane.app/docker v0.3.7 h1:RwH4RyKSKdiT/geZBiUqI8feaOPJ+0BcsRZqhj5lxsg=

@@ -95,7 +95,7 @@ require (
 	gorm.io/gorm v1.31.2
 	gorm.io/plugin/opentelemetry v0.1.16
 	kit.getarcane.app v0.8.1
-	kit.getarcane.app/acfs v0.10.4
+	kit.getarcane.app/acfs v0.10.5
 	kit.getarcane.app/builds v0.6.3
 	kit.getarcane.app/docker v0.3.7
 	kit.getarcane.app/docker/convert v0.4.6
