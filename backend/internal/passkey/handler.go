@@ -509,8 +509,14 @@ func requireInteractiveSession(ctx context.Context) (*types.Actor, string, error
 	if err != nil {
 		return nil, "", err
 	}
-	sessionID, ok := middleware.GetCurrentSessionIDFromContext(ctx)
-	if !ok || strings.TrimSpace(sessionID) == "" {
+	sessionID, hasSession := middleware.GetCurrentSessionIDFromContext(ctx)
+	if !hasSession || strings.TrimSpace(sessionID) == "" {
+		return nil, "", huma.Error403Forbidden("passkey management requires an interactive session")
+	}
+	if source, hasSource := middleware.GetCurrentSessionSourceFromContext(ctx); hasSource && source == session.UserSessionSourceFederated {
+		return nil, "", huma.Error403Forbidden("passkey management requires an interactive session")
+	}
+	if localUser, hasUser := user.CurrentUserFromContext(ctx); hasUser && localUser.IsServiceAccount {
 		return nil, "", huma.Error403Forbidden("passkey management requires an interactive session")
 	}
 	return userModel, sessionID, nil

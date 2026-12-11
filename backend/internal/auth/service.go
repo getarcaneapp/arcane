@@ -260,8 +260,9 @@ func (s *AuthService) AuthenticateLocalPrimary(ctx context.Context, username, pa
 		}
 	}
 
-	ldapID := kit.Ternary(ldapEnabled, kit.FromPtr(localUser).LdapID, nil)
-	localHash := kit.Ternary(localEnabled && ldapID == nil, kit.FromPtr(localUser).PasswordHash, "")
+	isServiceAccount := localUser != nil && localUser.IsServiceAccount
+	ldapID := kit.Ternary(ldapEnabled && !isServiceAccount, kit.FromPtr(localUser).LdapID, nil)
+	localHash := kit.Ternary(localEnabled && !isServiceAccount && ldapID == nil, kit.FromPtr(localUser).PasswordHash, "")
 	dummyHash, err := s.dummyPasswordHash(ctx)
 	if err != nil {
 		return nil, err
@@ -698,82 +699,93 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, met
 }
 
 func (s *AuthService) VerifyToken(ctx context.Context, accessToken string) (*user.User, string, error) {
+	localUser, sessionID, _, err := s.verifyTokenSession(ctx, accessToken)
+	return localUser, sessionID, err
+}
+
+func (s *AuthService) verifyTokenSession(ctx context.Context, accessToken string) (*user.User, string, string, error) {
 	tokenHash := kit.SHA256Hex(accessToken)
-	if localUser, sessionID, ok := s.tokens.lookup(tokenHash); ok {
-		return localUser, sessionID, nil
+	if localUser, sessionID, sessionSource, ok := s.tokens.lookup(tokenHash); ok {
+		return localUser, sessionID, sessionSource, nil
 	}
 	signingKey, err := s.loadSigningKey(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	claims, err := parseAccessToken(ctx, accessToken, signingKey.PublicKey())
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	return s.verifyTokenClaims(ctx, tokenHash, claims)
 }
 
 func (s *AuthService) VerifyBrowserToken(ctx context.Context, browserToken string) (*user.User, string, error) {
+	localUser, sessionID, _, err := s.verifyBrowserTokenSession(ctx, browserToken)
+	return localUser, sessionID, err
+}
+
+func (s *AuthService) verifyBrowserTokenSession(ctx context.Context, browserToken string) (*user.User, string, string, error) {
 	tokenHash := "browser:" + kit.SHA256Hex(browserToken)
-	if localUser, sessionID, ok := s.tokens.lookup(tokenHash); ok {
-		return localUser, sessionID, nil
+	if localUser, sessionID, sessionSource, ok := s.tokens.lookup(tokenHash); ok {
+		return localUser, sessionID, sessionSource, nil
 	}
 	algorithm, ok := signedTokenAlgorithm(browserToken)
 	if !ok {
-		return nil, "", common.ErrInvalidToken
+		return nil, "", "", common.ErrInvalidToken
 	}
 	switch algorithm {
 	case jwa.HS512().String():
 		key, err := s.loadBrowserSigningKey(ctx)
 		if err != nil {
-			return nil, "", err
+			return nil, "", "", err
 		}
 		claims, err := parseBrowserToken(ctx, browserToken, key)
 		if err != nil {
-			return nil, "", err
+			return nil, "", "", err
 		}
 		return s.verifyTokenClaims(ctx, tokenHash, claims)
 	case jwa.MLDSA87().String():
-		return s.VerifyToken(ctx, browserToken)
+		return s.verifyTokenSession(ctx, browserToken)
 	default:
-		return nil, "", common.ErrInvalidToken
+		return nil, "", "", common.ErrInvalidToken
 	}
 }
 
-func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, claims *accessTokenClaims) (*user.User, string, error) {
+func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, claims *accessTokenClaims) (*user.User, string, string, error) {
 	gen := s.tokens.gen.Load()
 	if claims.AppVersion != "" && claims.AppVersion != config.Version {
 		slog.InfoContext(ctx, "Token version mismatch detected", "tokenVersion", claims.AppVersion, "currentVersion", config.Version, "user", claims.Username)
-		return nil, "", common.ErrTokenVersionMismatch
+		return nil, "", "", common.ErrTokenVersionMismatch
 	}
 
 	dbUser, err := s.userService.GetUserByID(ctx, claims.UserID)
 	if err != nil {
-		return nil, "", kit.Ternary[error](errors.Is(err, common.ErrUserNotFound), common.ErrInvalidToken, err)
+		return nil, "", "", kit.Ternary[error](errors.Is(err, common.ErrUserNotFound), common.ErrInvalidToken, err)
 	}
 	if dbUser.Disabled {
-		return nil, "", common.ErrInvalidToken
+		return nil, "", "", common.ErrInvalidToken
 	}
 
 	userSession, err := s.sessionService.GetSessionByID(ctx, claims.SessionID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if userSession.UserID != dbUser.ID {
-		return nil, "", common.ErrInvalidToken
+		return nil, "", "", common.ErrInvalidToken
 	}
 	if validateActiveErr := session.ValidateActive(userSession); validateActiveErr != nil {
-		return nil, "", validateActiveErr
+		return nil, "", "", validateActiveErr
 	}
 
 	s.tokens.store(gen, tokenHash, verifiedTokenEntry{
 		User:             *dbUser,
 		SessionID:        userSession.ID,
+		SessionSource:    userSession.Source,
 		TokenExpiresAt:   claims.ExpiresAt,
 		SessionExpiresAt: userSession.ExpiresAt,
 	})
 
-	return dbUser, userSession.ID, nil
+	return dbUser, userSession.ID, userSession.Source, nil
 }
 
 // CheckSessionActive fails once the session is revoked or expired, or its user is disabled or deleted.
@@ -805,6 +817,9 @@ func (s *AuthService) ChangePassword(ctx context.Context, req ChangePasswordRequ
 		return err
 	}
 
+	if localUser.IsServiceAccount {
+		return user.ErrServiceAccountPassword
+	}
 	if localUser.PasswordHash == "" && kit.FromPtr(localUser.OidcSubjectId) != "" {
 		return common.Classify(common.ErrForbidden, errors.New("local passwords cannot be set for accounts managed by an identity provider"))
 	}

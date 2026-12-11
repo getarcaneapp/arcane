@@ -273,7 +273,7 @@ func (s *FederatedCredentialService) Update(ctx context.Context, callerPerms *au
 		if revokeActiveSessions {
 			now := time.Now()
 			if revokeCredentialSessionsErr := tx.Model(&session.UserSession{}).
-				Where("federated_credential_id = ? AND revoked_at IS NULL", updated.ID).
+				Where("(user_id = ? OR federated_credential_id = ?) AND revoked_at IS NULL", updated.IdentityUserID, updated.ID).
 				Updates(map[string]any{"revoked_at": now, "updated_at": now}).Error; revokeCredentialSessionsErr != nil {
 				return fmt.Errorf("failed to revoke federated credential sessions: %w", revokeCredentialSessionsErr)
 			}

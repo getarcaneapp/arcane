@@ -14,6 +14,7 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/role"
@@ -437,6 +438,16 @@ func TestCreatePersonalApiKeyHasNoGrantsAndCannotGainAny(t *testing.T) {
 		Submitted: map[string]bool{"permissions": true},
 	})
 	require.ErrorIs(t, err, ErrApiKeyPersonalNoGrants)
+
+	// Service accounts cannot mint personal API keys.
+	serviceAccount := &user.User{
+		BaseModel:        database.BaseModel{ID: "svc-personal-key"},
+		Username:         "svc_federated_test",
+		IsServiceAccount: true,
+	}
+	require.NoError(t, db.WithContext(ctx).Create(serviceAccount).Error)
+	_, err = service.CreatePersonalApiKey(ctx, serviceAccount.ID, types.ApiKey{Name: "persistent"})
+	require.ErrorIs(t, err, common.ErrForbidden)
 }
 
 func TestReconcileDefaultAdminAPIKeyNoOpWhenUnchanged(t *testing.T) {

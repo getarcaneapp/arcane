@@ -664,12 +664,12 @@ func parseSecurityRequirements(api huma.API, ctx operationProvider) securityRequ
 	return reqs
 }
 
-func tryBearerAuth(ctx huma.Context, authService *AuthService) (*userdomain.User, string, error) {
+func tryBearerAuth(ctx huma.Context, authService *AuthService) (*userdomain.User, string, string, error) {
 	token, fromCookie := extractBearerToken(ctx)
 	if token == "" {
-		return nil, "", nil
+		return nil, "", "", nil
 	}
-	return kit.Ternary(fromCookie, authService.VerifyBrowserToken, authService.VerifyToken)(ctx.Context(), token)
+	return kit.Ternary(fromCookie, authService.verifyBrowserTokenSession, authService.verifyTokenSession)(ctx.Context(), token)
 }
 
 func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessTokenResolver, token string) (*userdomain.User, *environment.Environment, bool) {
@@ -732,10 +732,12 @@ func NewHumaMiddleware(p HumaMiddlewareParams) func(
 		if !reqs.isRequired {
 			// Public routes (e.g. logout) still learn who the caller is when a
 			// valid bearer token is present, but never fail the request.
-			if authenticatedUser, sessionID, err := tryBearerAuth(ctx, p.AuthService); err == nil && authenticatedUser != nil &&
+			if authenticatedUser, sessionID, sessionSource, err := tryBearerAuth(ctx, p.AuthService); err == nil && authenticatedUser != nil &&
 				p.AuthService.RequirePasswordChanged(authenticatedUser, kit.FromPtr(ctx.Operation()).OperationID) == nil {
 				newCtx := setUserInContext(ctx.Context(), authenticatedUser, resolveUserPermissions(ctx.Context(), p.PermResolver, authenticatedUser))
-				ctx = huma.WithContext(ctx, context.WithValue(newCtx, middleware.ContextKeyCurrentSessionID, sessionID))
+				newCtx = context.WithValue(newCtx, middleware.ContextKeyCurrentSessionID, sessionID)
+				newCtx = context.WithValue(newCtx, middleware.ContextKeyCurrentSessionSource, sessionSource)
+				ctx = huma.WithContext(ctx, newCtx)
 			}
 			next(ctx)
 			return
@@ -840,7 +842,7 @@ func handleApiKeyAuth(
 }
 
 func handleBearerAuth(api huma.API, ctx huma.Context, authService *AuthService, permResolver PermissionResolver) (huma.Context, bool) {
-	authenticatedUser, sessionID, err := tryBearerAuth(ctx, authService)
+	authenticatedUser, sessionID, sessionSource, err := tryBearerAuth(ctx, authService)
 	if err == nil && authenticatedUser != nil {
 		if gateErr := authService.RequirePasswordChanged(authenticatedUser, kit.FromPtr(ctx.Operation()).OperationID); gateErr != nil {
 			_ = huma.WriteErr(api, ctx, http.StatusForbidden, gateErr.Error())
@@ -849,6 +851,7 @@ func handleBearerAuth(api huma.API, ctx huma.Context, authService *AuthService, 
 		ps := resolveUserPermissions(ctx.Context(), permResolver, authenticatedUser)
 		newCtx := setUserInContext(ctx.Context(), authenticatedUser, ps)
 		newCtx = context.WithValue(newCtx, middleware.ContextKeyCurrentSessionID, sessionID)
+		newCtx = context.WithValue(newCtx, middleware.ContextKeyCurrentSessionSource, sessionSource)
 		return huma.WithContext(ctx, newCtx), true
 	}
 	if errors.Is(err, common.ErrTokenVersionMismatch) {
@@ -1012,8 +1015,8 @@ func (m *AuthMiddleware) managerAuth(ctx context.Context, c *echo.Context, next 
 		})
 	}
 
-	verify := kit.Ternary(hasBearer, m.authService.VerifyToken, m.authService.VerifyBrowserToken)
-	authenticatedUser, sessionID, err := verify(ctx, token)
+	verify := kit.Ternary(hasBearer, m.authService.verifyTokenSession, m.authService.verifyBrowserTokenSession)
+	authenticatedUser, sessionID, sessionSource, err := verify(ctx, token)
 	if err != nil {
 		if errors.Is(err, common.ErrTokenVersionMismatch) {
 			return c.JSON(http.StatusUnauthorized, common.APIError{
@@ -1050,6 +1053,7 @@ func (m *AuthMiddleware) managerAuth(ctx context.Context, c *echo.Context, next 
 	c.Set(string(middleware.ContextKeyUserID), authenticatedUser.ID)
 	c.Set(string(middleware.ContextKeyCurrentUser), authenticatedUser)
 	c.Set(string(middleware.ContextKeyCurrentSessionID), sessionID)
+	c.Set(string(middleware.ContextKeyCurrentSessionSource), sessionSource)
 	c.Set(string(middleware.ContextKeyUserPermissions), ps)
 	return m.authorizeAndContinue(c, next, ps)
 }

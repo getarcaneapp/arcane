@@ -389,6 +389,13 @@ func (s *ApiKeyService) CreatePersonalApiKey(ctx context.Context, userID string,
 	if err := normalization.Normalize(&req); err != nil {
 		return nil, err
 	}
+	localUser, err := s.userService.GetUserByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if localUser.IsServiceAccount {
+		return nil, common.Classify(common.ErrForbidden, errors.New("service accounts cannot create personal API keys"))
+	}
 	rawKey, err := s.generateApiKey()
 	if err != nil {
 		return nil, err
