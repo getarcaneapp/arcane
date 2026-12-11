@@ -669,7 +669,7 @@ func tryBearerAuth(ctx huma.Context, authService *AuthService) (*userdomain.User
 	if token == "" {
 		return nil, "", "", nil
 	}
-	return kit.Ternary(fromCookie, authService.verifyBrowserTokenSession, authService.verifyTokenSession)(ctx.Context(), token)
+	return kit.Ternary(fromCookie, authService.VerifyBrowserToken, authService.VerifyToken)(ctx.Context(), token)
 }
 
 func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessTokenResolver, token string) (*userdomain.User, *environment.Environment, bool) {
@@ -902,6 +902,7 @@ func setUserInContext(ctx context.Context, authenticatedUser *userdomain.User, p
 	ctx = context.WithValue(ctx, middleware.ContextKeyUserID, authenticatedUser.ID)
 	ctx = context.WithValue(ctx, types.CurrentUserContextKey{}, authenticatedUser)
 	ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, ps)
+	ctx = context.WithValue(ctx, middleware.ContextKeyIsServiceAccount, authenticatedUser.IsServiceAccount)
 	return ctx
 }
 
@@ -1015,7 +1016,7 @@ func (m *AuthMiddleware) managerAuth(ctx context.Context, c *echo.Context, next 
 		})
 	}
 
-	verify := kit.Ternary(hasBearer, m.authService.verifyTokenSession, m.authService.verifyBrowserTokenSession)
+	verify := kit.Ternary(hasBearer, m.authService.VerifyToken, m.authService.VerifyBrowserToken)
 	authenticatedUser, sessionID, sessionSource, err := verify(ctx, token)
 	if err != nil {
 		if errors.Is(err, common.ErrTokenVersionMismatch) {

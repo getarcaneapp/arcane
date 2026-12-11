@@ -308,6 +308,9 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *user.User, m
 	if localUser.Disabled {
 		return nil, common.ErrUserDisabled
 	}
+	if localUser.IsServiceAccount {
+		return nil, ErrInvalidCredentials
+	}
 	source = cmp.Or(strings.TrimSpace(source), session.UserSessionSourceLocal)
 	mfaMethod = strings.TrimSpace(mfaMethod)
 	if localUser.PasskeyMFAEnabled && source != session.UserSessionSourcePasskey && mfaMethod != session.PasskeyMFAMethod && mfaMethod != session.RecoveryCodeMFAMethod {
@@ -686,7 +689,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, met
 	if err != nil {
 		return nil, err
 	}
-	if localUser.Disabled {
+	if localUser.Disabled || localUser.IsServiceAccount {
 		return nil, common.ErrInvalidToken
 	}
 
@@ -698,12 +701,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, met
 	return s.buildTokenPair(ctx, localUser, rotatedSession, refreshJTI)
 }
 
-func (s *AuthService) VerifyToken(ctx context.Context, accessToken string) (*user.User, string, error) {
-	localUser, sessionID, _, err := s.verifyTokenSession(ctx, accessToken)
-	return localUser, sessionID, err
-}
-
-func (s *AuthService) verifyTokenSession(ctx context.Context, accessToken string) (*user.User, string, string, error) {
+func (s *AuthService) VerifyToken(ctx context.Context, accessToken string) (*user.User, string, string, error) {
 	tokenHash := kit.SHA256Hex(accessToken)
 	if localUser, sessionID, sessionSource, ok := s.tokens.lookup(tokenHash); ok {
 		return localUser, sessionID, sessionSource, nil
@@ -719,12 +717,7 @@ func (s *AuthService) verifyTokenSession(ctx context.Context, accessToken string
 	return s.verifyTokenClaims(ctx, tokenHash, claims)
 }
 
-func (s *AuthService) VerifyBrowserToken(ctx context.Context, browserToken string) (*user.User, string, error) {
-	localUser, sessionID, _, err := s.verifyBrowserTokenSession(ctx, browserToken)
-	return localUser, sessionID, err
-}
-
-func (s *AuthService) verifyBrowserTokenSession(ctx context.Context, browserToken string) (*user.User, string, string, error) {
+func (s *AuthService) VerifyBrowserToken(ctx context.Context, browserToken string) (*user.User, string, string, error) {
 	tokenHash := "browser:" + kit.SHA256Hex(browserToken)
 	if localUser, sessionID, sessionSource, ok := s.tokens.lookup(tokenHash); ok {
 		return localUser, sessionID, sessionSource, nil
@@ -745,7 +738,7 @@ func (s *AuthService) verifyBrowserTokenSession(ctx context.Context, browserToke
 		}
 		return s.verifyTokenClaims(ctx, tokenHash, claims)
 	case jwa.MLDSA87().String():
-		return s.verifyTokenSession(ctx, browserToken)
+		return s.VerifyToken(ctx, browserToken)
 	default:
 		return nil, "", "", common.ErrInvalidToken
 	}

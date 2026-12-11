@@ -951,6 +951,9 @@ func (s *ApiKeyService) ValidateApiKeyWithID(ctx context.Context, rawKey string)
 	if localUser.Disabled {
 		return nil, nil, ErrApiKeyInvalid
 	}
+	if apiKey.Kind == ApiKeyKindPersonal && localUser.IsServiceAccount {
+		return nil, nil, ErrApiKeyInvalid
+	}
 
 	return localUser, apiKey, nil
 }

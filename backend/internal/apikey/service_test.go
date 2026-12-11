@@ -439,15 +439,22 @@ func TestCreatePersonalApiKeyHasNoGrantsAndCannotGainAny(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrApiKeyPersonalNoGrants)
 
-	// Service accounts cannot mint personal API keys.
+	// Service accounts cannot mint or use personal API keys.
 	serviceAccount := &user.User{
-		BaseModel:        database.BaseModel{ID: "svc-personal-key"},
+		ID:               "svc-personal-key",
 		Username:         "svc_federated_test",
 		IsServiceAccount: true,
 	}
 	require.NoError(t, db.WithContext(ctx).Create(serviceAccount).Error)
 	_, err = service.CreatePersonalApiKey(ctx, serviceAccount.ID, types.ApiKey{Name: "persistent"})
 	require.ErrorIs(t, err, common.ErrForbidden)
+
+	rawLegacyKey, err := service.generateApiKey()
+	require.NoError(t, err)
+	legacyKey, err := service.createAPIKeyWithRawKey(ctx, db.DB, &serviceAccount.ID, rawLegacyKey, types.ApiKey{Name: "pre-existing"}, nil, nil, ApiKeyKindPersonal)
+	require.NoError(t, err)
+	_, _, err = service.ValidateApiKeyWithID(ctx, legacyKey.Key)
+	require.ErrorIs(t, err, ErrApiKeyInvalid)
 }
 
 func TestReconcileDefaultAdminAPIKeyNoOpWhenUnchanged(t *testing.T) {

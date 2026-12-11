@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -12,8 +11,6 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
 )
@@ -180,11 +177,7 @@ func (h *ApiKeyHandler) ListMyApiKeys(ctx context.Context, input *struct{}) (*ha
 }
 
 func (h *ApiKeyHandler) CreateMyApiKey(ctx context.Context, input *CreateMyApiKeyInput) (*handlerutil.Out[types.ApiKeyCreatedDto], error) {
-	if !isInteractiveSession(ctx) {
-		return nil, huma.Error403Forbidden("personal API keys can only be managed from an interactive session")
-	}
-
-	currentUser, err := handlerutil.RequireUser(ctx)
+	currentUser, _, err := handlerutil.RequireInteractiveSession(ctx, "personal API keys can only be managed from an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -204,11 +197,7 @@ func (h *ApiKeyHandler) CreateMyApiKey(ctx context.Context, input *CreateMyApiKe
 }
 
 func (h *ApiKeyHandler) DeleteMyApiKey(ctx context.Context, input *DeleteApiKeyInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if !isInteractiveSession(ctx) {
-		return nil, huma.Error403Forbidden("personal API keys can only be managed from an interactive session")
-	}
-
-	currentUser, err := handlerutil.RequireUser(ctx)
+	currentUser, _, err := handlerutil.RequireInteractiveSession(ctx, "personal API keys can only be managed from an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -232,18 +221,4 @@ func (h *ApiKeyHandler) DeleteMyApiKey(ctx context.Context, input *DeleteApiKeyI
 	}
 
 	return handlerutil.MessageOutput("API key deleted successfully", ""), nil
-}
-
-func isInteractiveSession(ctx context.Context) bool {
-	sessionID, hasSession := middleware.GetCurrentSessionIDFromContext(ctx)
-	if !hasSession || strings.TrimSpace(sessionID) == "" {
-		return false
-	}
-	if source, hasSource := middleware.GetCurrentSessionSourceFromContext(ctx); hasSource && source == session.UserSessionSourceFederated {
-		return false
-	}
-	if localUser, hasUser := user.CurrentUserFromContext(ctx); hasUser && localUser.IsServiceAccount {
-		return false
-	}
-	return true
 }

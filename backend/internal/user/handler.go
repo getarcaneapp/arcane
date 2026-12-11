@@ -174,6 +174,9 @@ func (h *UserHandler) UpdateUser(ctx context.Context, input *UpdateUserInput) (*
 	}
 
 	if input.Body.Password != "" {
+		if current.IsServiceAccount {
+			return nil, handlerutil.APIError(ErrServiceAccountPassword)
+		}
 		if validatePasswordPolicyErr := h.settingsService.GetSettingsConfig().PasswordPolicy().Validate(input.Body.Password); validatePasswordPolicyErr != nil {
 			fieldErr := common.Classify(common.ErrValidation, &types.FieldError{Field: "password", Err: validatePasswordPolicyErr})
 			return nil, handlerutil.PasswordPolicyProblem(fieldErr)

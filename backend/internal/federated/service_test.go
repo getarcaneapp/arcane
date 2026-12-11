@@ -276,9 +276,10 @@ func TestFederatedCredentialServiceExchangeToken(t *testing.T) {
 			require.Positive(t, resp.ExpiresIn)
 			require.NotEmpty(t, resp.AccessToken)
 
-			localUser, sessionID, err := authSvc.VerifyToken(ctx, resp.AccessToken)
+			localUser, sessionID, sessionSource, err := authSvc.VerifyToken(ctx, resp.AccessToken)
 			require.NoError(t, err)
 			require.Equal(t, "user-federated-service", localUser.ID)
+			require.Equal(t, session.UserSessionSourceFederated, sessionSource)
 
 			var userSession session.UserSession
 			require.NoError(t, db.WithContext(ctx).Where("id = ?", sessionID).First(&userSession).Error)
@@ -358,7 +359,7 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	// Service accounts cannot mint a local password or log in with one.
+	// Service accounts cannot mint a local password or log in even with a pre-existing hash.
 	err = authSvc.ChangePassword(ctx, auth.ChangePasswordRequest{
 		UserID:          "user-federated-service",
 		CurrentPassword: "x",
@@ -366,12 +367,19 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	})
 	require.ErrorIs(t, err, user.ErrServiceAccountPassword)
 
+	seededHash, err := service.userService.HashPassword(ctx, "Sup3r-secret-password!")
+	require.NoError(t, err)
+	require.NoError(t, db.WithContext(ctx).Model(&user.User{}).
+		Where("id = ?", "user-federated-service").
+		Update("password_hash", seededHash).Error)
+	service.userService.InvalidateUser("user-federated-service")
+
 	_, err = authSvc.AuthenticateLocalPrimary(ctx, "svc-federated-demo", "Sup3r-secret-password!")
 	require.ErrorIs(t, err, auth.ErrInvalidCredentials)
 
 	// Disabling must revoke all sessions for the identity user, even those without federated_credential_id.
 	extraSession := session.UserSession{
-		BaseModel:        database.BaseModel{ID: "sess-non-federated"},
+		ID:               "sess-non-federated",
 		UserID:           "user-federated-service",
 		RefreshTokenHash: "non-federated-refresh-hash",
 		Source:           session.UserSessionSourceLocal,
@@ -386,7 +394,7 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	})
 	require.NoError(t, err)
 
-	_, _, err = authSvc.VerifyToken(ctx, resp.AccessToken)
+	_, _, _, err = authSvc.VerifyToken(ctx, resp.AccessToken)
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrSessionRevoked, "unexpected error: %v", err)
 
