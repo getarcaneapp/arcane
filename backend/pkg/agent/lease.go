@@ -172,9 +172,22 @@ func (c *TunnelClient) leaseBody() io.Reader {
 	body, err := json.Marshal(snapshot)
 	if len(body) > maxLeaseBodyBytes {
 		// Keep totals on the lease; the history endpoint still serves every disk.
-		summary := *snapshot
-		summary.Disks = nil
-		body, err = json.Marshal(summary)
+		body, err = json.Marshal(types.HostStatsSnapshot{ //exhaustruct:enforce
+			SampledAt:               snapshot.SampledAt,
+			NetworkRxBytesPerSecond: snapshot.NetworkRxBytesPerSecond,
+			NetworkTxBytesPerSecond: snapshot.NetworkTxBytesPerSecond,
+			Disks:                   nil,
+			CPUPercent:              snapshot.CPUPercent,
+			MemoryPercent:           snapshot.MemoryPercent,
+			DiskPercent:             snapshot.DiskPercent,
+			LoadAverage1:            snapshot.LoadAverage1,
+			LoadAverage5:            snapshot.LoadAverage5,
+			LoadAverage15:           snapshot.LoadAverage15,
+			MemoryUsedBytes:         snapshot.MemoryUsedBytes,
+			MemoryTotalBytes:        snapshot.MemoryTotalBytes,
+			DiskUsedBytes:           snapshot.DiskUsedBytes,
+			DiskTotalBytes:          snapshot.DiskTotalBytes,
+		})
 	}
 	if err != nil || len(body) > maxLeaseBodyBytes {
 		return http.NoBody

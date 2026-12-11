@@ -68,7 +68,9 @@ type (
 const (
 	firstCPUWindow        = 500 * time.Millisecond
 	containerSampleMaxAge = 5 * time.Second
-	insertBatchSize       = 200
+	// Eight waves of 16 workers at up to three seconds each fit the 30s Docker batch timeout.
+	containerSampleBatchSize = 128
+	insertBatchSize          = 200
 )
 
 func NewMetricsService(p MetricsServiceParams) *MetricsService {
@@ -142,10 +144,7 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	if !history {
 		return nil
 	}
-	// Containers stop short of the interval so a hung Docker daemon leaves time to save the host reading.
-	containerCtx, cancelContainers := context.WithDeadline(ctx, now.Add(interval-interval/4))
-	containers, err := s.sampleContainers(containerCtx, now)
-	cancelContainers()
+	containers, err := s.sampleContainers(ctx, now, interval)
 	if err != nil {
 		// Keep the host reading when Docker is unavailable.
 		slog.WarnContext(ctx, "Failed to sample container metrics", "error", err)
@@ -209,8 +208,11 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 	}, stats.Disks, nil
 }
 
-func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([]ContainerMetricSample, error) {
-	summaries, err := s.dockerService.ListContainers(ctx, false)
+func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, interval time.Duration) ([]ContainerMetricSample, error) {
+	// Reserve the last quarter for project lookups and persisting completed samples.
+	collectCtx, cancel := context.WithDeadline(ctx, now.Add(interval-interval/4))
+	defer cancel()
+	summaries, err := s.dockerService.ListContainers(collectCtx, false)
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
 	}
@@ -223,15 +225,16 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([
 		}
 	}
 	samples := make(map[string]*types.ContainerResourceSample, len(ids))
-	for batch := range slices.Chunk(ids, container.ResourceSampleLimit) {
-		batchSamples, sampleErr := s.containerService.SampleResources(ctx, batch, container.ResourceSampleOptions{
+	for batch := range slices.Chunk(ids, containerSampleBatchSize) {
+		batchSamples, sampleErr := s.containerService.SampleResources(collectCtx, batch, container.ResourceSampleOptions{
 			MaxAge:          containerSampleMaxAge,
 			WaitForBaseline: true,
 		})
-		if sampleErr != nil {
-			return nil, fmt.Errorf("sample container resources: %w", sampleErr)
-		}
 		maps.Copy(samples, batchSamples)
+		if sampleErr != nil {
+			err = fmt.Errorf("sample container resources: %w", sampleErr)
+			break
+		}
 	}
 
 	current := make(map[string]containerCounters, len(samples))
@@ -281,7 +284,7 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([
 	}
 	// Dropping stopped containers keeps a restart from diffing against stale counters.
 	s.containers = current
-	return rows, nil
+	return rows, err
 }
 
 // Prune deletes samples older than the retention window, an hour of samples per statement so other writers are not blocked.

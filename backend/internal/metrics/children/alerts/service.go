@@ -44,9 +44,14 @@ type (
 		Disk   float64
 	}
 
+	pendingAlert struct {
+		progress notification.DeliveryProgress
+		alert    types.NotificationDispatchMetricsAlert
+	}
+
 	metricState struct {
 		breachedSince time.Time
-		pending       *types.NotificationDispatchMetricsAlert
+		pending       *pendingAlert
 		// target is the disk that fired, so its recovery names the same disk.
 		target  string
 		firing  bool
@@ -121,7 +126,7 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 					value = firedPercent
 				}
 			}
-			state.pending = &types.NotificationDispatchMetricsAlert{ //exhaustruct:enforce
+			alert := types.NotificationDispatchMetricsAlert{ //exhaustruct:enforce
 				Metric:          metric,
 				Target:          state.target,
 				Value:           value,
@@ -129,7 +134,8 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 				DurationMinutes: int(cfg.duration.Minutes()),
 				Resolved:        next == transitionResolved,
 			}
-			go s.recordEvent(context.WithoutCancel(ctx), *state.pending)
+			state.pending = &pendingAlert{alert: alert}
+			go s.recordEvent(context.WithoutCancel(ctx), alert)
 		}
 		// Retry on the next reading, but never overlap sends for one metric.
 		if state.pending != nil && !state.sending {
@@ -170,18 +176,18 @@ func (s *Service) recordEvent(ctx context.Context, alert types.NotificationDispa
 	}
 }
 
-func (s *Service) deliver(ctx context.Context, state *metricState, alert *types.NotificationDispatchMetricsAlert) {
+func (s *Service) deliver(ctx context.Context, state *metricState, pending *pendingAlert) {
 	ctx, cancel := context.WithTimeout(ctx, deliverTimeout)
 	defer cancel()
-	err := s.notificationService.SendMetricsAlertNotification(ctx, *alert)
+	err := s.notificationService.SendMetricsAlertNotification(ctx, pending.alert, &pending.progress)
 	if err != nil {
-		slog.WarnContext(ctx, "Failed to send metrics alert notification", "metric", alert.Metric, "error", err)
+		slog.WarnContext(ctx, "Failed to send metrics alert notification", "metric", pending.alert.Metric, "error", err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state.sending = false
 	// A new transition may have superseded this one while delivery was in flight.
-	if err == nil && state.pending == alert {
+	if err == nil && state.pending == pending {
 		state.pending = nil
 	}
 }
