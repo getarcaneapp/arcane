@@ -129,4 +129,4 @@ export { default as ShieldAlertIcon } from 'virtual:icons/solar/shield-warning-b
 export { default as ShieldXIcon } from 'virtual:icons/solar/shield-cross-bold';
 
 export { default as GithubIcon } from 'virtual:icons/garden/github-stroke-16';
-export { default as DockerBrandIcon } from 'virtual:icons/cib/docker';
+export { default as DockerBrandIcon } from 'virtual:icons/simple-icons/docker';
