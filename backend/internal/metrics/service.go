@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -102,15 +103,25 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	s.sampleMu.Lock()
 	defer s.sampleMu.Unlock()
 
+	history := s.Enabled(ctx)
+	checkAlerts := s.settingsService.GetBoolSetting(ctx, "metricsAlertsEnabled")
+	if !history {
+		clear(s.containers)
+	}
+	if !checkAlerts {
+		s.alerts.Reset()
+		if !history {
+			s.host = nil
+			return nil
+		}
+	}
 	interval := s.SampleInterval(ctx)
 	ctx, cancel := context.WithTimeout(ctx, interval)
 	defer cancel()
-	started := time.Now()
-	defer func() {
-		slog.DebugContext(ctx, "Recorded metrics sample", "duration", time.Since(started).String())
-	}()
-
 	now := time.Now()
+	defer func() {
+		slog.DebugContext(ctx, "Sampled metrics", "duration", time.Since(now).String())
+	}()
 	host, disks, err := s.sampleHost(ctx, now)
 	if err != nil {
 		return err
@@ -118,16 +129,21 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	// Published and evaluated before the write so the agents list and alerts stay current even if the database is busy.
 	snapshot := hostSnapshot(host, disks)
 	s.localHostStats.Store(snapshot, staleSnapshotIntervals*interval)
-	s.alerts.Evaluate(ctx, alerts.Reading{
-		At:     now,
-		MaxGap: staleSnapshotIntervals * interval,
-		Disks:  disks,
-		CPU:    snapshot.CPUPercent,
-		Memory: snapshot.MemoryPercent,
-		Disk:   snapshot.DiskPercent,
-	})
+	if checkAlerts {
+		s.alerts.Evaluate(ctx, alerts.Reading{
+			At:     now,
+			MaxGap: staleSnapshotIntervals * interval,
+			Disks:  disks,
+			CPU:    snapshot.CPUPercent,
+			Memory: snapshot.MemoryPercent,
+			Disk:   snapshot.DiskPercent,
+		})
+	}
+	if !history {
+		return nil
+	}
 	// Containers stop short of the interval so a hung Docker daemon leaves time to save the host reading.
-	containerCtx, cancelContainers := context.WithDeadline(ctx, started.Add(interval-interval/4))
+	containerCtx, cancelContainers := context.WithDeadline(ctx, now.Add(interval-interval/4))
 	containers, err := s.sampleContainers(containerCtx, now)
 	cancelContainers()
 	if err != nil {
@@ -178,6 +194,7 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 
 	//exhaustruct:enforce
 	return HostMetricSample{
+		BaseModel:   database.BaseModel{ID: "", CreatedAt: now, UpdatedAt: nil},
 		NetRxRate:   rate(previous.rx, stats.NetworkRxBytes, elapsed),
 		NetTxRate:   rate(previous.tx, stats.NetworkTxBytes, elapsed),
 		SampledAt:   now.Unix(),
@@ -207,7 +224,10 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([
 	}
 	samples := make(map[string]*types.ContainerResourceSample, len(ids))
 	for batch := range slices.Chunk(ids, container.ResourceSampleLimit) {
-		batchSamples, sampleErr := s.containerService.SampleResources(ctx, batch, containerSampleMaxAge)
+		batchSamples, sampleErr := s.containerService.SampleResources(ctx, batch, container.ResourceSampleOptions{
+			MaxAge:          containerSampleMaxAge,
+			WaitForBaseline: true,
+		})
 		if sampleErr != nil {
 			return nil, fmt.Errorf("sample container resources: %w", sampleErr)
 		}
@@ -223,12 +243,13 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([
 			continue
 		}
 		previous, seen := s.containers[id]
-		elapsed := now.Sub(previous.at)
+		measuredAt := cmp.Or(sample.SampleTime, now)
+		elapsed := measuredAt.Sub(previous.at)
 		if !seen {
 			elapsed = 0
 		}
 		current[id] = containerCounters{
-			at:         now,
+			at:         measuredAt,
 			rx:         sample.NetworkRxBytes,
 			tx:         sample.NetworkTxBytes,
 			blockRead:  sample.BlockReadBytes,
@@ -244,6 +265,7 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([
 		}
 		//exhaustruct:enforce
 		rows = append(rows, ContainerMetricSample{
+			BaseModel:      database.BaseModel{ID: "", CreatedAt: now, UpdatedAt: nil},
 			ProjectID:      projectID,
 			NetRxRate:      rate(previous.rx, sample.NetworkRxBytes, elapsed),
 			NetTxRate:      rate(previous.tx, sample.NetworkTxBytes, elapsed),

@@ -27,7 +27,7 @@ func (w *MetricsSamplerWatcher) Name() string { return MetricsSamplerName }
 
 func (w *MetricsSamplerWatcher) Start(ctx context.Context) error {
 	changed := make(chan struct{}, 1)
-	unsubscribe := w.settingsService.SubscribeSettingsChanges([]string{"metricsEnabled", "metricsSampleInterval"}, func([]types.SettingUpdate) {
+	unsubscribe := w.settingsService.SubscribeSettingsChanges([]string{"metricsSampleInterval"}, func([]types.SettingUpdate) {
 		select {
 		case changed <- struct{}{}:
 		default:
@@ -60,9 +60,6 @@ func (w *MetricsSamplerWatcher) RunNow(ctx context.Context) error {
 }
 
 func (w *MetricsSamplerWatcher) sample(ctx context.Context) {
-	if !w.metricsService.Enabled(ctx) {
-		return
-	}
 	if err := w.metricsService.Sample(ctx); err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "Failed to record metrics sample", "error", err)
 	}

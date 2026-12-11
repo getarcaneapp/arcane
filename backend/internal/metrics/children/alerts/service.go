@@ -46,15 +46,16 @@ type (
 
 	metricState struct {
 		breachedSince time.Time
+		pending       *types.NotificationDispatchMetricsAlert
 		// target is the disk that fired, so its recovery names the same disk.
-		target string
-		firing bool
+		target  string
+		firing  bool
+		sending bool
 	}
 
 	config struct {
 		thresholds map[types.MetricsAlertMetric]float64
 		duration   time.Duration
-		enabled    bool
 	}
 )
 
@@ -73,16 +74,20 @@ func NewService(p ServiceParams) *Service {
 	}
 }
 
+// Reset discards pending thresholds and deliveries when alerts are disabled.
+func (s *Service) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.states)
+	s.lastReading = time.Time{}
+}
+
 // Evaluate checks a reading against the thresholds and delivers any alert or recovery in the background.
 func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 	cfg := s.config(ctx)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !cfg.enabled {
-		clear(s.states)
-		return
-	}
 	// Time nobody sampled is not sustained usage, so a gap restarts the clock on pending alerts.
 	if reading.At.Sub(s.lastReading) > reading.MaxGap {
 		for _, state := range s.states {
@@ -116,7 +121,7 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 					value = firedPercent
 				}
 			}
-			alert := types.NotificationDispatchMetricsAlert{ //exhaustruct:enforce
+			state.pending = &types.NotificationDispatchMetricsAlert{ //exhaustruct:enforce
 				Metric:          metric,
 				Target:          state.target,
 				Value:           value,
@@ -124,15 +129,18 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 				DurationMinutes: int(cfg.duration.Minutes()),
 				Resolved:        next == transitionResolved,
 			}
-			// Delivery reaches out to providers, so it must not hold up sampling.
-			go s.deliver(context.WithoutCancel(ctx), alert)
+			go s.recordEvent(context.WithoutCancel(ctx), *state.pending)
+		}
+		// Retry on the next reading, but never overlap sends for one metric.
+		if state.pending != nil && !state.sending {
+			state.sending = true
+			go s.deliver(context.WithoutCancel(ctx), state, state.pending)
 		}
 	}
 }
 
 func (s *Service) config(ctx context.Context) config {
 	return config{
-		enabled: s.settingsService.GetBoolSetting(ctx, "metricsAlertsEnabled"),
 		thresholds: map[types.MetricsAlertMetric]float64{
 			types.MetricsAlertMetricCPU:    float64(s.settingsService.GetIntSetting(ctx, "metricsAlertCpuPercent")),
 			types.MetricsAlertMetricMemory: float64(s.settingsService.GetIntSetting(ctx, "metricsAlertMemoryPercent")),
@@ -142,7 +150,7 @@ func (s *Service) config(ctx context.Context) config {
 	}
 }
 
-func (s *Service) deliver(ctx context.Context, alert types.NotificationDispatchMetricsAlert) {
+func (s *Service) recordEvent(ctx context.Context, alert types.NotificationDispatchMetricsAlert) {
 	ctx, cancel := context.WithTimeout(ctx, deliverTimeout)
 	defer cancel()
 
@@ -160,7 +168,20 @@ func (s *Service) deliver(ctx context.Context, alert types.NotificationDispatchM
 	}); err != nil {
 		slog.WarnContext(ctx, "Failed to record metrics alert event", "metric", alert.Metric, "error", err)
 	}
-	if err := s.notificationService.SendMetricsAlertNotification(ctx, alert); err != nil {
+}
+
+func (s *Service) deliver(ctx context.Context, state *metricState, alert *types.NotificationDispatchMetricsAlert) {
+	ctx, cancel := context.WithTimeout(ctx, deliverTimeout)
+	defer cancel()
+	err := s.notificationService.SendMetricsAlertNotification(ctx, *alert)
+	if err != nil {
 		slog.WarnContext(ctx, "Failed to send metrics alert notification", "metric", alert.Metric, "error", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state.sending = false
+	// A new transition may have superseded this one while delivery was in flight.
+	if err == nil && state.pending == alert {
+		state.pending = nil
 	}
 }

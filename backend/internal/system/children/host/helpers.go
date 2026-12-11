@@ -17,8 +17,6 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-const maxDisks = 16
-
 var (
 	virtualInterfacePrefixes = []string{"lo", "veth", "docker", "br-", "virbr", "cni", "flannel", "cali", "podman", "vxlan", "tun", "tap"}
 	// Read-only images and boot partitions are full by design and say nothing about free space.
@@ -129,9 +127,6 @@ func collectDisks(ctx context.Context, mainPath string, main *disk.UsageStat, pa
 	// Index of the partition holding the main path, by filesystem identity and by size.
 	identical, sameSized := 0, 0
 	for _, partition := range partitions {
-		if len(disks) >= maxDisks {
-			break
-		}
 		if seen[partition.Device] {
 			continue
 		}

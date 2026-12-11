@@ -1871,7 +1871,17 @@ func TestMigration00131_MetricSamplesUpDown(t *testing.T) {
 	var count int
 	require.NoError(t, rawDB.QueryRowContext(ctx, countTables).Scan(&count))
 	assert.Equal(t, 2, count)
-	_, err := rawDB.ExecContext(ctx, `INSERT INTO container_metric_samples (container_id, sampled_at, project_id, cpu_percent) VALUES ('c1', 1700000000, 'app', 12.5)`)
+	const insertHost = `INSERT INTO host_metric_samples (id, sampled_at) VALUES (?, 1700000000)`
+	const insertContainer = `INSERT INTO container_metric_samples (id, container_id, sampled_at, project_id, cpu_percent) VALUES (?, ?, 1700000000, 'app', 12.5)`
+	_, err := rawDB.ExecContext(ctx, insertHost, "h1")
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, insertHost, "h2")
+	require.ErrorContains(t, err, "UNIQUE constraint failed")
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s1", "c1")
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s2", "c1")
+	require.ErrorContains(t, err, "UNIQUE constraint failed")
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s3", "c2")
 	require.NoError(t, err)
 
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 130))

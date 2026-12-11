@@ -8,7 +8,10 @@ const (
 	// sampled_at is Unix seconds so history queries can bucket with integer division on both dialects.
 	v131SQLiteUp = `
 CREATE TABLE IF NOT EXISTS host_metric_samples (
-    sampled_at INTEGER PRIMARY KEY,
+    id TEXT NOT NULL PRIMARY KEY,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME,
+    sampled_at INTEGER NOT NULL UNIQUE,
     cpu_percent REAL NOT NULL DEFAULT 0,
     memory_used INTEGER NOT NULL DEFAULT 0,
     memory_total INTEGER NOT NULL DEFAULT 0,
@@ -21,6 +24,9 @@ CREATE TABLE IF NOT EXISTS host_metric_samples (
     net_tx_rate REAL
 );
 CREATE TABLE IF NOT EXISTS container_metric_samples (
+    id TEXT NOT NULL PRIMARY KEY,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME,
     container_id TEXT NOT NULL,
     sampled_at INTEGER NOT NULL,
     container_name TEXT NOT NULL DEFAULT '',
@@ -31,15 +37,18 @@ CREATE TABLE IF NOT EXISTS container_metric_samples (
     net_rx_rate REAL,
     net_tx_rate REAL,
     block_read_rate REAL,
-    block_write_rate REAL,
-    PRIMARY KEY (container_id, sampled_at)
+    block_write_rate REAL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_container_metric_samples_container_time ON container_metric_samples(container_id, sampled_at);
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_project_id ON container_metric_samples(project_id, sampled_at);
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_sampled_at ON container_metric_samples(sampled_at);
 `
 	v131PostgresUp = `
 CREATE TABLE IF NOT EXISTS host_metric_samples (
-    sampled_at BIGINT PRIMARY KEY,
+    id TEXT NOT NULL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ,
+    sampled_at BIGINT NOT NULL UNIQUE,
     cpu_percent DOUBLE PRECISION NOT NULL DEFAULT 0,
     memory_used BIGINT NOT NULL DEFAULT 0,
     memory_total BIGINT NOT NULL DEFAULT 0,
@@ -52,6 +61,9 @@ CREATE TABLE IF NOT EXISTS host_metric_samples (
     net_tx_rate DOUBLE PRECISION
 );
 CREATE TABLE IF NOT EXISTS container_metric_samples (
+    id TEXT NOT NULL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ,
     container_id TEXT NOT NULL,
     sampled_at BIGINT NOT NULL,
     container_name TEXT NOT NULL DEFAULT '',
@@ -62,9 +74,9 @@ CREATE TABLE IF NOT EXISTS container_metric_samples (
     net_rx_rate DOUBLE PRECISION,
     net_tx_rate DOUBLE PRECISION,
     block_read_rate DOUBLE PRECISION,
-    block_write_rate DOUBLE PRECISION,
-    PRIMARY KEY (container_id, sampled_at)
+    block_write_rate DOUBLE PRECISION
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_container_metric_samples_container_time ON container_metric_samples(container_id, sampled_at);
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_project_id ON container_metric_samples(project_id, sampled_at);
 CREATE INDEX IF NOT EXISTS idx_container_metric_samples_sampled_at ON container_metric_samples(sampled_at);
 `

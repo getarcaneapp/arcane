@@ -67,6 +67,11 @@ import (
 )
 
 type (
+	ResourceSampleOptions struct {
+		MaxAge          time.Duration
+		WaitForBaseline bool
+	}
+
 	ContainerService struct {
 		db              *database.DB
 		dockerService   *dockerInternal.DockerClientService
@@ -1989,7 +1994,7 @@ func (s *ContainerService) StreamStats(ctx context.Context, containerID string, 
 	return s.stats.Stream(ctx, containerID, statsChan)
 }
 
-func (s *ContainerService) SampleResources(ctx context.Context, ids []string, maxAge time.Duration) (map[string]*types.ContainerResourceSample, error) {
+func (s *ContainerService) SampleResources(ctx context.Context, ids []string, opts ResourceSampleOptions) (map[string]*types.ContainerResourceSample, error) {
 	requested := make(map[string]struct{}, min(len(ids), ResourceSampleLimit))
 	for _, id := range ids[:min(len(ids), ResourceSampleLimit)] {
 		if strings.TrimSpace(id) != "" {
@@ -2010,7 +2015,7 @@ func (s *ContainerService) SampleResources(ctx context.Context, ids []string, ma
 			matched = append(matched, types.ContainerSummary{ID: dc.ID, State: string(dc.State)})
 		}
 	}
-	return s.stats.Collect(ctx, matched, maxAge, false)
+	return s.stats.Collect(ctx, matched, opts.MaxAge, opts.WaitForBaseline)
 }
 
 func (s *ContainerService) CheckContainerAccess(ctx context.Context, envID, perm, containerID string) error {

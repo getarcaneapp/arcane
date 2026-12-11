@@ -1722,7 +1722,7 @@ func TestSampleResourcesFiltersRequestedIDs(t *testing.T) {
 			}
 			svc := newResourceSortService(t, fixture)
 
-			samples, err := svc.SampleResources(t.Context(), tt.request, stats.ContainerResourceSampleTTL)
+			samples, err := svc.SampleResources(t.Context(), tt.request, ResourceSampleOptions{MaxAge: stats.ContainerResourceSampleTTL})
 			require.NoError(t, err)
 			require.ElementsMatch(t, tt.want, slices.Collect(maps.Keys(samples)))
 			for _, id := range tt.stopped {

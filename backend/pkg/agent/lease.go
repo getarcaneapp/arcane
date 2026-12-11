@@ -170,7 +170,13 @@ func (c *TunnelClient) leaseBody() io.Reader {
 		return http.NoBody
 	}
 	body, err := json.Marshal(snapshot)
-	if err != nil {
+	if len(body) > maxLeaseBodyBytes {
+		// Keep totals on the lease; the history endpoint still serves every disk.
+		summary := *snapshot
+		summary.Disks = nil
+		body, err = json.Marshal(summary)
+	}
+	if err != nil || len(body) > maxLeaseBodyBytes {
 		return http.NoBody
 	}
 	return bytes.NewReader(body)
