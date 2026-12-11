@@ -71,7 +71,7 @@ export function composeMayRenameManagedVolumes(content: string): boolean {
 			if (external === true || (typeof external === 'object' && external !== null)) return false;
 			if (typeof external === 'string' && external.trim().toLowerCase() === 'true') return false;
 			const name = volume['name'];
-			return typeof name !== 'string' || name.includes('${');
+			return typeof name !== 'string' || !name.trim() || /(?:^|[^$])(?:\$\$)*\$(?:[A-Za-z_][A-Za-z0-9_]*|\{)/.test(name);
 		});
 	} catch {
 		return false;
