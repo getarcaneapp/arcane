@@ -3561,7 +3561,6 @@
   "system_backups_recovery_key_save_failed": "복구 키를 구성하지 못했습니다.",
   "system_backups_enabled_description": "구성된 cron 일정에 따라 암호화된 Arcane 복구 백업을 실행합니다.",
   "backups_started": "백업이 시작되었습니다",
-  "backups_running": "백업 중입니다",
   "system_backups_created": "Arcane 시스템 백업이 성공적으로 생성되었습니다.",
   "system_backups_create_failed": "Arcane 시스템 백업 생성에 실패했습니다.",
   "system_backups_policy_saved": "시스템 백업 일정이 저장되었습니다.",
@@ -4816,7 +4815,6 @@
   "restore_as_new_project_description": "이 백업의 파일과 선택한 볼륨 데이터를 새 볼륨으로 복원해 새 프로젝트를 만듭니다. 현재 프로젝트는 그대로 유지됩니다.",
   "start_after_restore": "복원 후 시작",
   "restore_started": "복원이 시작되었습니다",
-  "restore_in_progress": "복원 진행 중",
   "failed_to_restore_backup": "백업을 복원하지 못했습니다.",
   "project_restored_from_backup": "백업에서 프로젝트 {name}을(를) 복원했습니다.",
   "project_managed": "프로젝트 관리형",
@@ -4999,9 +4997,6 @@
   "in_repository_count_one": "1개의 저장소에",
   "compression": "압축",
   "view_breakdown": "내역 보기",
-  "repository_count": "{count} 저장소",
-  "repository_count_one": "1개의 저장소",
-  "across_environment_count": "{count} 환경 전반에 걸쳐",
   "environments_not_reporting": "{count} 보고되지 않은 환경",
   "environments_not_reporting_one": "1. 보고되지 않은 환경",
   "updated_time": "업데이트됨 {time}",
@@ -5053,5 +5048,8 @@
   "clear_all_events": "모든 이벤트 지우기",
   "clear_all_events_confirm": "표시된 환경의 모든 ‘ {count} ’ 이벤트를 삭제하시겠습니까? 검색 및 테이블 필터는 무시됩니다. 이 작업은 되돌릴 수 없습니다.",
   "clear_all_events_success": "이벤트 삭제됨",
-  "clear_all_events_failed": "이벤트 지우기에 실패했습니다"
+  "clear_all_events_failed": "이벤트 지우기에 실패했습니다",
+  "percent_of_backed_up": "{percent}백업된 비율 (%)",
+  "rename_project": "프로젝트 이름 변경",
+  "rename_project_volumes_warning": "“{oldName}”의 이름을 “{newName}”로 변경하면 해당 볼륨 데이터가 새 이름으로 복사되고 원래 볼륨은 삭제됩니다. 볼륨 크기가 큰 경우 이 작업에 시간이 오래 걸릴 수 있으며, 다른 화면으로 이동하더라도 백그라운드에서 계속 진행됩니다."
 }

@@ -3561,7 +3561,6 @@
   "system_backups_recovery_key_save_failed": "Échec de la configuration de la clé de récupération.",
   "system_backups_enabled_description": "Exécutez une sauvegarde de récupération Arcane chiffrée selon la planification cron configurée.",
   "backups_started": "Sauvegarde démarrée",
-  "backups_running": "Sauvegarde en cours",
   "system_backups_created": "La sauvegarde système d'Arcane a été créée avec succès.",
   "system_backups_create_failed": "Échec de la création de la sauvegarde système d'Arcane.",
   "system_backups_policy_saved": "La planification de sauvegarde système a été enregistrée.",
@@ -4816,7 +4815,6 @@
   "restore_as_new_project_description": "Créez un projet à partir des fichiers de cette sauvegarde et des données des volumes sélectionnés, restaurées dans de nouveaux volumes. Ce projet reste inchangé.",
   "start_after_restore": "Démarrer après la restauration",
   "restore_started": "Restauration lancée",
-  "restore_in_progress": "Restauration en cours",
   "failed_to_restore_backup": "Échec de la restauration de la sauvegarde",
   "project_restored_from_backup": "Projet {name} restauré depuis la sauvegarde",
   "project_managed": "Géré par le projet",
@@ -4999,9 +4997,6 @@
   "in_repository_count_one": "dans 1 dépôt",
   "compression": "Compression",
   "view_breakdown": "Afficher le détail",
-  "repository_count": "{count} référentiels",
-  "repository_count_one": "1 dépôt",
-  "across_environment_count": "dans tous les environnements {count}",
   "environments_not_reporting": "{count} environnements qui ne transmettent pas de données",
   "environments_not_reporting_one": "1 environnement n'a pas transmis de données",
   "updated_time": "Mise à jour {time}",
@@ -5053,5 +5048,8 @@
   "clear_all_events": "Effacer tous les événements",
   "clear_all_events_confirm": "Supprimer tous les événements « {count} » des environnements affichés ? Les filtres de recherche et de tableau sont ignorés. Cette action ne peut pas être annulée.",
   "clear_all_events_success": "Événements effacés",
-  "clear_all_events_failed": "Échec de la suppression des événements"
+  "clear_all_events_failed": "Échec de la suppression des événements",
+  "percent_of_backed_up": "{percent}% sauvegardé",
+  "rename_project": "Renommer le projet",
+  "rename_project_volumes_warning": "Le fait de renommer «{oldName}» en «{newName}» copiera les données de ce volume vers le nouveau nom et supprimera les volumes d'origine. Cette opération peut prendre beaucoup de temps pour les volumes volumineux et se poursuivra en arrière-plan si vous quittez cette page."
 }

@@ -3561,7 +3561,6 @@
   "system_backups_recovery_key_save_failed": "A helyreállítási kulcs konfigurálása nem sikerült.",
   "system_backups_enabled_description": "Futtasson egy titkosított Arcane helyreállítási biztonsági másolatot a beállított cron-ütemterv szerint.",
   "backups_started": "A biztonsági mentés elindult",
-  "backups_running": "A biztonsági mentés folyamatban van",
   "system_backups_created": "Az Arcane rendszer biztonsági mentése sikeresen elkészült.",
   "system_backups_create_failed": "Az Arcane rendszerbiztonsági mentésének létrehozása nem sikerült.",
   "system_backups_policy_saved": "A rendszermentés ütemezése elmentve.",
@@ -4816,7 +4815,6 @@
   "restore_as_new_project_description": "Create a project from this backup's files and the data of the selected volumes, restored into new volumes. This project is left as it is.",
   "start_after_restore": "Start after restore",
   "restore_started": "Restore started",
-  "restore_in_progress": "Restore in progress",
   "failed_to_restore_backup": "Failed to restore the backup",
   "project_restored_from_backup": "Project {name} restored from the backup",
   "project_managed": "Project-managed",
@@ -4999,9 +4997,6 @@
   "in_repository_count_one": "1 tárolóban",
   "compression": "Tömörítés",
   "view_breakdown": "Részletek megtekintése",
-  "repository_count": "{count} tárhelyek",
-  "repository_count_one": "1 adattár",
-  "across_environment_count": "{count} -környezetekben",
   "environments_not_reporting": "{count} azok a környezetek, amelyek nem jelentenek be",
   "environments_not_reporting_one": "1 olyan környezet, amely nem nyújt be jelentést",
   "updated_time": "Frissítve {time}",
@@ -5053,5 +5048,8 @@
   "clear_all_events": "Minden esemény törlése",
   "clear_all_events_confirm": "Törölje az összes, a megjelenített környezetekhez tartozó „ {count} ” eseményt? A keresési és táblázati szűrőket a rendszer figyelmen kívül hagyja. Ez a művelet visszafordíthatatlan.",
   "clear_all_events_success": "Az események törölve",
-  "clear_all_events_failed": "Az események törlése nem sikerült"
+  "clear_all_events_failed": "Az események törlése nem sikerült",
+  "percent_of_backed_up": "{percent}A biztonsági másolatot készített adatok aránya (%)",
+  "rename_project": "Projekt átnevezése",
+  "rename_project_volumes_warning": "Ha a „{oldName}” nevét „{newName}”-ra változtatja, a kötet adatai átmásolódnak az új név alá, és az eredeti kötetek eltávolításra kerülnek. Ez nagy méretű kötetek esetén hosszú időt vehet igénybe, és a művelet a háttérben tovább folytatódik, ha más oldalra lép."
 }
