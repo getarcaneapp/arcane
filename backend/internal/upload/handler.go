@@ -99,6 +99,20 @@ func (h *UploadHandler) requireSessionPermission(ctx context.Context, kind, envi
 	return requireUploadPermission(ctx, kind, environmentID, session.Target)
 }
 
+func (h *UploadHandler) requireDownloadPermission(ctx context.Context, kind, environmentID, uploadID string) error {
+	if kind != types.UploadKindProjectArchive {
+		return huma.Error403Forbidden("permission denied: " + kind + " uploads cannot be downloaded")
+	}
+	session, err := h.uploadService.GetSession(ctx, kind, uploadID)
+	if err != nil {
+		if httpErr := SessionHTTPError(err); httpErr != nil {
+			return httpErr
+		}
+		return huma.Error500InternalServerError(err.Error())
+	}
+	return middleware.RequireResourcePermissions(ctx, environmentID, authz.ResourceTypeProject, session.Target, []string{authz.PermProjectsExport})
+}
+
 func sessionResponse(session *types.UploadSession) *handlerutil.Out[types.UploadSession] {
 	return &handlerutil.Out[types.UploadSession]{
 		Body: types.ApiResponse[types.UploadSession]{
@@ -137,7 +151,7 @@ func (h *UploadHandler) UploadChunk(ctx context.Context, input *UploadChunkInput
 }
 
 func (h *UploadHandler) ReadChunk(ctx context.Context, input *ReadChunkInput) (*ReadChunkOutput, error) {
-	if err := h.requireSessionPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID); err != nil {
+	if err := h.requireDownloadPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID); err != nil {
 		return nil, err
 	}
 	data, err := h.uploadService.ReadChunk(ctx, input.Kind, input.UploadID, input.Index)
@@ -168,18 +182,8 @@ func (h *UploadHandler) GetSession(ctx context.Context, input *GetUploadSessionI
 }
 
 func (h *UploadHandler) DownloadSession(ctx context.Context, input *GetUploadSessionInput) (*huma.StreamResponse, error) {
-	if input.Kind != types.UploadKindProjectArchive {
-		return nil, huma.Error403Forbidden("permission denied: " + input.Kind + " uploads cannot be downloaded")
-	}
-	source, err := h.uploadService.GetSession(ctx, input.Kind, input.UploadID)
-	if err != nil {
-		if httpErr := SessionHTTPError(err); httpErr != nil {
-			return nil, httpErr
-		}
-		return nil, huma.Error500InternalServerError(err.Error())
-	}
-	if permErr := middleware.RequireResourcePermissions(ctx, input.EnvironmentID, authz.ResourceTypeProject, source.Target, []string{authz.PermProjectsExport}); permErr != nil {
-		return nil, permErr
+	if err := h.requireDownloadPermission(ctx, input.Kind, input.EnvironmentID, input.UploadID); err != nil {
+		return nil, err
 	}
 	reader, session, err := h.uploadService.DownloadSession(ctx, input.Kind, input.UploadID)
 	if err != nil {

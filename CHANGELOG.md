@@ -17,6 +17,7 @@
 - update Docker brand icon to simple-icons logo ([\#5335](https://github.com/getarcaneapp/arcane/pull/5335) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.3.0...v3.3.1
+
 ## v3.3.0
 
 ### New features
