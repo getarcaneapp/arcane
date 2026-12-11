@@ -34,8 +34,11 @@ var (
 			federated.NewFederatedCredentialService,
 			group.NewGroupService,
 			appimages.NewApplicationImagesService,
-			func(db *database.DB, cfg *config.Config, users *user.UserService) *passkey.PasskeyService {
-				return passkey.NewPasskeyService(db, cfg, users.InvalidateUser)
+			func(db *database.DB, cfg *config.Config, users *user.UserService, tokens *auth.TokenCache) *passkey.PasskeyService {
+				return passkey.NewPasskeyService(db, cfg, func(userID string) {
+					users.InvalidateUser(userID)
+					tokens.InvalidateUser(userID)
+				})
 			},
 			enrollment.NewEnrollmentService,
 			oidc.NewOidcService,
