@@ -17,12 +17,15 @@ import (
 	"go.uber.org/fx/fxtest"
 	"gorm.io/gorm"
 
+	"kit.getarcane.app/sys/crypto"
+
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/appimages"
 	"getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/build"
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -63,6 +66,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/webhook"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	arcaneoidc "getarcane.dev/arcane/v3/pkg/oidc"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -235,4 +239,89 @@ func TestDockerEventLifecycle(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPasskeyServiceResetMFAInvalidatesTokenCache(t *testing.T) {
+	ctx := t.Context()
+	crypto.InitEncryption(crypto.Config{EncryptionKey: "test-encryption-key-for-testing-32bytes-min", Environment: "test"})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	require.NoError(t, db.AutoMigrate(
+		&user.User{},
+		&role.Role{},
+		&role.UserRoleAssignment{},
+		&session.UserSession{},
+		&settings.SettingVariable{},
+		&event.Event{},
+		&passkey.Passkey{},
+		&passkey.PasskeyRecoveryCode{},
+		&passkey.PasskeyCeremony{},
+		&passkey.AuthTransaction{},
+	))
+
+	databaseDB := &database.DB{DB: db}
+	cfg := &config.Config{
+		AppUrl:           "https://arcane.example.test",
+		JWTRefreshExpiry: time.Hour,
+	}
+	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     databaseDB,
+		Config: cfg,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
+
+	roleService := role.NewRoleService(databaseDB)
+	t.Cleanup(roleService.Stop)
+
+	userService := user.NewUserService(user.UserServiceParams{
+		DB:                   databaseDB,
+		RoleService:          roleService,
+		SettingsService:      settingsService,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	t.Cleanup(userService.Stop)
+
+	tokens := auth.NewTokenCache()
+	t.Cleanup(tokens.Stop)
+
+	authService := auth.NewAuthService(auth.AuthServiceParams{
+		DB:              databaseDB,
+		UserService:     userService,
+		SettingsService: settingsService,
+		EventService:    event.NewEventService(databaseDB, cfg, nil),
+		SessionService:  session.NewSessionService(databaseDB),
+		RoleService:     roleService,
+		TokenCache:      tokens,
+		Config:          cfg,
+	})
+	passkeyService := providePasskeyService(databaseDB, cfg, userService, tokens)
+
+	localUser := &user.User{
+		Username:          "mfa-reset-cache-user",
+		PasskeyMFAEnabled: true,
+	}
+	createdUser, err := userService.CreateUser(ctx, localUser)
+	require.NoError(t, err)
+
+	tokenPair, err := authService.CompleteLogin(ctx, createdUser, types.SessionMeta{}, session.UserSessionSourcePasskey, session.PasskeyMFAMethod)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		var count int64
+		return db.Model(&event.Event{}).Count(&count).Error == nil && count == 1
+	}, 2*time.Second, 10*time.Millisecond)
+
+	// Warm the 60-second TokenCache before resetting MFA.
+	_, _, err = authService.VerifyToken(ctx, tokenPair.AccessToken)
+	require.NoError(t, err)
+
+	require.NoError(t, passkeyService.ResetMFAForUser(ctx, createdUser.ID))
+
+	_, _, err = authService.VerifyToken(ctx, tokenPair.AccessToken)
+	require.ErrorIs(t, err, common.ErrSessionRevoked)
 }
