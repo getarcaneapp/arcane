@@ -769,8 +769,9 @@ func (s *ContainerService) RedeployContainer(ctx context.Context, containerID st
 			)
 
 			if updateProjectServicesErr := s.projectService.UpdateProjectServices(ctx, proj.ID, project.ServiceUpdateOptions{
-				User:     user,
-				Services: []string{serviceName},
+				User:            user,
+				Services:        []string{serviceName},
+				KeepLocalImages: true,
 			}); updateProjectServicesErr != nil {
 				s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
 					Type:          event.EventTypeContainerError,

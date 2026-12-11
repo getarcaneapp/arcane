@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"io"
 	"testing"
 
@@ -147,4 +148,39 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 	assert.True(t, forceRecreate)
 	assert.Equal(t, []string{"dormant"}, created)
 	assert.Equal(t, []string{"stop", "up", "create"}, calls, "stopped dependents are recreated after the providers")
+}
+
+func TestCoordinatorUpdateServicesKeepsLocalImageWhenPullFails(t *testing.T) {
+	t.Parallel()
+
+	local := true
+	upped := false
+	coordinator := NewCoordinator(types.ComposeCommands{
+		Stop: func(context.Context, types.ComposeTarget) error { return nil },
+		Up: func(context.Context, types.ComposeUpOptions) error {
+			upped = true
+			return nil
+		},
+	})
+	update := func(keepLocalImages bool) error {
+		return coordinator.UpdateServices(t.Context(), types.ComposeServiceUpdate{
+			Project:         &composeTypes.Project{Name: "stack", Services: composeTypes.Services{"app": {Name: "app", Image: "local-app:latest"}}},
+			Services:        []string{"app"},
+			KeepLocalImages: keepLocalImages,
+			Images: types.ComposeImageOperations{
+				Pull:   func(context.Context, string, io.Writer) error { return errors.New("pull access denied") },
+				Exists: func(context.Context, string) (bool, error) { return local, nil },
+			},
+		})
+	}
+
+	require.ErrorContains(t, update(false), "pull access denied")
+	assert.False(t, upped)
+
+	require.NoError(t, update(true))
+	assert.True(t, upped)
+
+	local, upped = false, false
+	require.ErrorContains(t, update(true), "pull access denied", "a missing image still fails before the service is stopped")
+	assert.False(t, upped)
 }
