@@ -1988,6 +1988,16 @@ func TestGitOpsDeploy_ComposeOverrideAndEnv(t *testing.T) {
 			wantOverride: "services:\n  app:\n    environment:\n      FROM: selected\n",
 		},
 		{
+			name: "directory sync honors the selected docker-compose override",
+			files: map[string]string{
+				"docker-compose.yml":          baseCompose,
+				"compose.override.yml":        "services:\n  app:\n    image: nginx:latest\n",
+				"docker-compose.override.yml": "services:\n  app:\n    image: nginx:alpine\n",
+			},
+			request:      types.GitOpsSync{ComposePath: "docker-compose.yml", ComposeOverridePath: "docker-compose.override.yml", SyncDirectory: true},
+			wantOverride: "services:\n  app:\n    image: nginx:alpine\n",
+		},
+		{
 			name: "sync env is merged over the repository env",
 			files: map[string]string{
 				"apps/demo/compose.yaml": baseCompose,
@@ -2011,6 +2021,7 @@ func TestGitOpsDeploy_ComposeOverrideAndEnv(t *testing.T) {
 					Branch:              "main",
 					ComposePath:         tt.request.ComposePath,
 					ComposeOverridePath: tt.request.ComposeOverridePath,
+					SyncDirectory:       tt.request.SyncDirectory,
 					EnvContent:          tt.request.EnvContent,
 					ProjectID:           &env.project.ID,
 				},
@@ -2094,11 +2105,6 @@ func TestGitOpsDeploy_ComposeOverrideAndEnvValidation(t *testing.T) {
 			name:    "override path equal to the compose path",
 			field:   "composeOverridePath",
 			request: types.GitOpsSync{ComposeOverridePath: "apps/demo/compose.yaml"},
-		},
-		{
-			name:    "custom override with project directory sync",
-			field:   "composeOverridePath",
-			request: types.GitOpsSync{ComposeOverridePath: "overrides/prod.yml", SyncDirectory: true},
 		},
 		{
 			name:    "malformed env content",

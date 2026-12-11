@@ -173,7 +173,7 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 
 	var syncFiles []projects.SyncFile
 	if sync.SyncDirectory {
-		if syncFiles, err = s.walkAndParseSyncDirectory(stageCtx, sync, source.repoPath); err != nil {
+		if syncFiles, err = s.walkAndParseSyncDirectory(stageCtx, sync, source); err != nil {
 			return result, s.failSync(ctx, result, sync, actor, "Failed to walk directory", err)
 		}
 	}
@@ -1002,12 +1002,12 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSyn
 	return &project, nil
 }
 
-func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpkg.GitOpsSync, repoPath string) ([]projects.SyncFile, error) {
+func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpkg.GitOpsSync, source *preparedSyncSource) ([]projects.SyncFile, error) {
 	slog.InfoContext(ctx, "Starting directory walk", "syncId", sync.ID, "composePath", sync.ComposePath)
 
 	maxFiles, maxTotalSize, maxBinarySize := s.limits(ctx, sync)
 
-	walkResult, err := s.repoService.WalkDirectory(ctx, repoPath, sync.ComposePath, maxFiles, maxTotalSize, maxBinarySize)
+	walkResult, err := s.repoService.WalkDirectory(ctx, source.repoPath, sync.ComposePath, maxFiles, maxTotalSize, maxBinarySize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to walk directory: %w", err)
 	}
@@ -1023,13 +1023,20 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 	composeFileName := filepath.Base(sync.ComposePath)
 	composeFound := false
 
-	syncFiles := make([]projects.SyncFile, len(walkResult.Files))
-	for i, f := range walkResult.Files {
-		syncFiles[i] = projects.SyncFile{
+	selectedOverride := sync.TargetType != "swarm_stack" && strings.TrimSpace(sync.ComposeOverridePath) != ""
+	totalSize := walkResult.TotalSize
+	syncFiles := make([]projects.SyncFile, 0, len(walkResult.Files))
+	for _, f := range walkResult.Files {
+		// Only the selected override should participate in Compose auto-discovery.
+		if selectedOverride && slices.Contains(projects.ComposeOverrideFileCandidates, f.RelativePath) {
+			totalSize -= f.Size
+			continue
+		}
+		syncFiles = append(syncFiles, projects.SyncFile{
 			RelativePath: f.RelativePath,
 			Content:      f.Content,
 			Executable:   f.Executable,
-		}
+		})
 		if f.RelativePath == composeFileName {
 			composeFound = true
 		}
@@ -1039,6 +1046,16 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 		return nil, fmt.Errorf("compose file %s not found in walked directory", composeFileName)
 	}
 
+	if selectedOverride {
+		content := kit.FromPtr(source.overrideContent)
+		if maxFiles > 0 && len(syncFiles) >= maxFiles {
+			return nil, fmt.Errorf("file count limit exceeded (max %d files)", maxFiles)
+		}
+		if maxTotalSize > 0 && totalSize+int64(len(content)) > maxTotalSize {
+			return nil, fmt.Errorf("total size limit exceeded (max %d bytes)", maxTotalSize)
+		}
+		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: source.overrideFileName, Content: []byte(content)})
+	}
 	return syncFiles, nil
 }
 
