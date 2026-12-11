@@ -149,6 +149,12 @@ const (
 	NotificationEventVulnerabilityFound NotificationEventType = "vulnerability_found"
 	NotificationEventPruneReport        NotificationEventType = "prune_report"
 	NotificationEventAutoHeal           NotificationEventType = "auto_heal"
+	NotificationEventContainerStart     NotificationEventType = "container_start"
+	NotificationEventContainerStop      NotificationEventType = "container_stop"
+	NotificationEventContainerCrash     NotificationEventType = "container_crash"
+	NotificationEventContainerOOM       NotificationEventType = "container_oom"
+	NotificationEventContainerUnhealthy NotificationEventType = "container_unhealthy"
+	NotificationEventContainerHealthy   NotificationEventType = "container_healthy"
 	EmailTLSModeNone                    EmailTLSMode          = "none"
 	EmailTLSModeStartTLS                EmailTLSMode          = "starttls"
 	EmailTLSModeSSL                     EmailTLSMode          = "ssl"
@@ -180,10 +186,43 @@ var (
 		NotificationEventVulnerabilityFound,
 		NotificationEventPruneReport,
 		NotificationEventAutoHeal,
+		NotificationEventContainerStart,
+		NotificationEventContainerStop,
+		NotificationEventContainerCrash,
+		NotificationEventContainerOOM,
+		NotificationEventContainerUnhealthy,
+		NotificationEventContainerHealthy,
+	}
+
+	defaultEnabledNotificationEvents = map[NotificationEventType]struct{}{
+		NotificationEventImageUpdate:        {},
+		NotificationEventContainerUpdate:    {},
+		NotificationEventVulnerabilityFound: {},
+		NotificationEventPruneReport:        {},
+		NotificationEventAutoHeal:           {},
+	}
+
+	containerNotificationEvents = map[NotificationEventType]struct{}{
+		NotificationEventContainerStart:     {},
+		NotificationEventContainerStop:      {},
+		NotificationEventContainerCrash:     {},
+		NotificationEventContainerOOM:       {},
+		NotificationEventContainerUnhealthy: {},
+		NotificationEventContainerHealthy:   {},
 	}
 )
 
 func IsValidNotificationProvider(provider NotificationProvider) bool {
 	_, ok := validNotificationProviders[provider]
+	return ok
+}
+
+func IsDefaultEnabledNotificationEvent(eventType NotificationEventType) bool {
+	_, ok := defaultEnabledNotificationEvents[eventType]
+	return ok
+}
+
+func IsContainerNotificationEvent(eventType NotificationEventType) bool {
+	_, ok := containerNotificationEvents[eventType]
 	return ok
 }

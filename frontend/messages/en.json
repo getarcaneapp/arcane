@@ -5051,5 +5051,17 @@
   "clear_all_events_failed": "Failed to clear events",
   "percent_of_backed_up": "{percent}% of backed up",
   "rename_project": "Rename Project",
-  "rename_project_volumes_warning": "Renaming \"{oldName}\" to \"{newName}\" will copy its volume data to the new name and remove the original volumes. This can take a long time for large volumes and will continue in the background if you navigate away."
+  "rename_project_volumes_warning": "Renaming \"{oldName}\" to \"{newName}\" will copy its volume data to the new name and remove the original volumes. This can take a long time for large volumes and will continue in the background if you navigate away.",
+  "container_started": "Container Started",
+  "container_started_description": "Notify when a container starts outside an Arcane action",
+  "container_stopped": "Container Stopped",
+  "container_stopped_description": "Notify when a container stops outside an Arcane action",
+  "container_crashed": "Container Crashed",
+  "container_crashed_description": "Notify when a container exits unexpectedly with a non-zero exit code",
+  "container_oom_killed": "Container OOM Killed",
+  "container_oom_killed_description": "Notify when a container is killed due to out-of-memory (OOM)",
+  "container_unhealthy": "Container Unhealthy",
+  "container_unhealthy_description": "Notify when a container health check transitions to unhealthy",
+  "container_healthy": "Container Healthy",
+  "container_healthy_description": "Notify when a container health check transitions to healthy"
 }

@@ -52,7 +52,13 @@
 		eventContainerUpdate: z.boolean(),
 		eventVulnerabilityFound: z.boolean(),
 		eventPruneReport: z.boolean(),
-		eventAutoHeal: z.boolean()
+		eventAutoHeal: z.boolean(),
+		eventContainerStart: z.boolean(),
+		eventContainerStop: z.boolean(),
+		eventContainerCrash: z.boolean(),
+		eventContainerOom: z.boolean(),
+		eventContainerUnhealthy: z.boolean(),
+		eventContainerHealthy: z.boolean()
 	};
 
 	function addCustomFieldIssue(ctx: z.RefinementCtx, path: string, message: string) {
@@ -1089,6 +1095,12 @@
 		bind:eventVulnerabilityFound={values.eventVulnerabilityFound}
 		bind:eventPruneReport={values.eventPruneReport}
 		bind:eventAutoHeal={values.eventAutoHeal}
+		bind:eventContainerStart={values.eventContainerStart}
+		bind:eventContainerStop={values.eventContainerStop}
+		bind:eventContainerCrash={values.eventContainerCrash}
+		bind:eventContainerOom={values.eventContainerOom}
+		bind:eventContainerUnhealthy={values.eventContainerUnhealthy}
+		bind:eventContainerHealthy={values.eventContainerHealthy}
 		{disabled}
 	/>
 

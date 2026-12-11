@@ -10,8 +10,10 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	mobyEvents "github.com/moby/moby/api/types/events"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -23,6 +25,7 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
+	"kit.getarcane.app/docker/streams/bus"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/apns"
@@ -87,13 +90,21 @@ type (
 )
 
 const (
-	notificationDispatchConcurrency      = 4
-	notificationTestTypeSimple           = "simple"
-	notificationTestTypeImageUpdate      = "image-update"
-	notificationTestTypeBatchImageUpdate = "batch-image-update"
-	notificationTestTypeVulnerability    = "vulnerability-found"
-	notificationTestTypePruneReport      = "prune-report"
-	notificationTestTypeAutoHeal         = "auto-heal"
+	notificationDispatchConcurrency       = 4
+	containerEventChanBuffer              = 128
+	containerEventDispatchTimeout         = 30 * time.Second
+	notificationTestTypeSimple            = "simple"
+	notificationTestTypeImageUpdate       = "image-update"
+	notificationTestTypeBatchImageUpdate  = "batch-image-update"
+	notificationTestTypeVulnerability     = "vulnerability-found"
+	notificationTestTypePruneReport       = "prune-report"
+	notificationTestTypeAutoHeal          = "auto-heal"
+	notificationTestTypeContainerStart    = "container-start"
+	notificationTestTypeContainerStop     = "container-stop"
+	notificationTestTypeContainerCrash    = "container-crash"
+	notificationTestTypeContainerOOM      = "container-oom"
+	notificationTestTypeContainerUnhealth = "container-unhealthy"
+	notificationTestTypeContainerHealthy  = "container-healthy"
 )
 
 var (
@@ -120,12 +131,18 @@ var (
 	}
 
 	notificationTestEventTypes = map[string]notifications.NotificationEventType{
-		notificationTestTypeSimple:           "",
-		notificationTestTypeImageUpdate:      notifications.NotificationEventImageUpdate,
-		notificationTestTypeBatchImageUpdate: notifications.NotificationEventImageUpdate,
-		notificationTestTypeVulnerability:    notifications.NotificationEventVulnerabilityFound,
-		notificationTestTypePruneReport:      notifications.NotificationEventPruneReport,
-		notificationTestTypeAutoHeal:         notifications.NotificationEventAutoHeal,
+		notificationTestTypeSimple:            "",
+		notificationTestTypeImageUpdate:       notifications.NotificationEventImageUpdate,
+		notificationTestTypeBatchImageUpdate:  notifications.NotificationEventImageUpdate,
+		notificationTestTypeVulnerability:     notifications.NotificationEventVulnerabilityFound,
+		notificationTestTypePruneReport:       notifications.NotificationEventPruneReport,
+		notificationTestTypeAutoHeal:          notifications.NotificationEventAutoHeal,
+		notificationTestTypeContainerStart:    notifications.NotificationEventContainerStart,
+		notificationTestTypeContainerStop:     notifications.NotificationEventContainerStop,
+		notificationTestTypeContainerCrash:    notifications.NotificationEventContainerCrash,
+		notificationTestTypeContainerOOM:      notifications.NotificationEventContainerOOM,
+		notificationTestTypeContainerUnhealth: notifications.NotificationEventContainerUnhealthy,
+		notificationTestTypeContainerHealthy:  notifications.NotificationEventContainerHealthy,
 	}
 
 	ErrUnauthorizedNotificationDispatch = errors.New("unauthorized notification dispatch")
@@ -311,6 +328,15 @@ func (s *NotificationService) deliverForTarget(ctx context.Context, target Notif
 		}
 		logManagerDispatchNotification(ctx, target, payload.Kind)
 		return s.sendAutoHealNotificationForTarget(ctx, target, payload.AutoHeal.ContainerName, payload.AutoHeal.ContainerID)
+	case types.NotificationDispatchKindContainerEvent:
+		if payload.ContainerEvent == nil {
+			return 0, common.Classify(common.ErrValidation, errors.New("container event payload is required"))
+		}
+		if !notifications.IsContainerNotificationEvent(notifications.NotificationEventType(payload.ContainerEvent.EventType)) {
+			return 0, common.Classify(common.ErrValidation, fmt.Errorf("unsupported container event type: %s", payload.ContainerEvent.EventType))
+		}
+		logManagerDispatchNotification(ctx, target, payload.Kind)
+		return s.sendContainerEventNotificationForTarget(ctx, target, *payload.ContainerEvent)
 	default:
 		return 0, fmt.Errorf("%s: %w", payload.Kind, ErrUnsupportedDispatchKind)
 	}
@@ -498,14 +524,17 @@ func (s *NotificationService) DeleteSettings(ctx context.Context, provider notif
 	return nil
 }
 
-// isEventEnabled defaults to enabled when the config has no entry for eventType.
+// isEventEnabled falls back to the event type's default when the config has no explicit entry.
 func (s *NotificationService) isEventEnabled(localConfig database.JSON, eventType notifications.NotificationEventType) bool {
 	events, ok := localConfig["events"].(map[string]any)
 	if !ok {
-		return true
+		return notifications.IsDefaultEnabledNotificationEvent(eventType)
 	}
 	enabled, ok := events[string(eventType)].(bool)
-	return !ok || enabled
+	if !ok {
+		return notifications.IsDefaultEnabledNotificationEvent(eventType)
+	}
+	return enabled
 }
 
 func (s *NotificationService) send(
@@ -945,6 +974,106 @@ func (s *NotificationService) sendAutoHealNotificationForTarget(ctx context.Cont
 	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventAutoHeal, containerName, metadata, content)
 }
 
+func (s *NotificationService) SendContainerEventNotification(ctx context.Context, evt types.NotificationDispatchContainerEvent) error {
+	eventType := notifications.NotificationEventType(evt.EventType)
+	if !notifications.IsContainerNotificationEvent(eventType) {
+		return fmt.Errorf("unsupported container event type: %s", evt.EventType)
+	}
+
+	if s.config.AgentEnabled {
+		_, err := s.dispatchNotificationToManager(ctx, types.NotificationDispatchRequest{
+			Kind:           types.NotificationDispatchKindContainerEvent,
+			ContainerEvent: &evt,
+		})
+		return err
+	}
+
+	target, err := s.ResolveNotificationTarget(ctx, "")
+	if err != nil {
+		return err
+	}
+
+	_, err = s.sendContainerEventNotificationForTarget(ctx, target, evt)
+	return err
+}
+
+func (s *NotificationService) sendContainerEventNotificationForTarget(ctx context.Context, target NotificationTarget, evt types.NotificationDispatchContainerEvent) (int, error) {
+	eventType := notifications.NotificationEventType(evt.EventType)
+	metadata := database.JSON{
+		"containerID":   evt.ContainerID,
+		"containerName": evt.ContainerName,
+		"eventType":     string(eventType),
+	}
+	if evt.Image != "" {
+		metadata["image"] = evt.Image
+	}
+	if evt.ExitCode != "" {
+		metadata["exitCode"] = evt.ExitCode
+	}
+	if evt.Signal != "" {
+		metadata["signal"] = evt.Signal
+	}
+	if evt.ComposeProject != "" {
+		metadata["composeProject"] = evt.ComposeProject
+	}
+
+	content := s.templates.ContainerEvent(target.EnvironmentName, notifications.ContainerEventNotification{
+		EventType:      eventType,
+		ContainerID:    evt.ContainerID,
+		ContainerName:  evt.ContainerName,
+		Image:          evt.Image,
+		ExitCode:       evt.ExitCode,
+		Signal:         evt.Signal,
+		ComposeProject: evt.ComposeProject,
+	})
+	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, eventType)
+	return s.notifyEnabledProviders(ctx, target, eventType, evt.ContainerName, metadata, content)
+}
+
+func (s *NotificationService) WatchDockerEvents(ctx context.Context, eventBus *bus.DockerEventBus) error {
+	eventCh, unsubscribe := eventBus.Subscribe(mobyEvents.ContainerEventType, bus.SubscribeOptions{Buffer: new(containerEventChanBuffer)})
+	defer unsubscribe()
+
+	sem := make(chan struct{}, notificationDispatchConcurrency)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case msg, ok := <-eventCh:
+			if !ok {
+				return nil
+			}
+			evt, matched := mapDockerContainerEvent(msg)
+			if !matched {
+				continue
+			}
+			eventType := notifications.NotificationEventType(evt.EventType)
+			if shouldSuppressContainerEvent(eventType) &&
+				s.eventSvc.ShouldSuppressDaemonEvent(string(mobyEvents.ContainerEventType), evt.ContainerID, evt.ContainerName, evt.ComposeProject) {
+				continue
+			}
+
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return nil
+			}
+			wg.Go(func() {
+				defer func() { <-sem }()
+				defer concurrency.RecoverToError(nil, "container event notification", "eventType", evt.EventType, "container", evt.ContainerName)
+				sendCtx, cancel := context.WithTimeout(ctx, containerEventDispatchTimeout)
+				defer cancel()
+				if err := s.SendContainerEventNotification(sendCtx, evt); err != nil && ctx.Err() == nil {
+					slog.WarnContext(sendCtx, "Failed to send container event notification", "eventType", evt.EventType, "container", evt.ContainerName, "error", err)
+				}
+			})
+		}
+	}
+}
+
 func (s *NotificationService) TestNotification(ctx context.Context, provider notifications.NotificationProvider, testType string) (string, error) {
 	setting, err := s.GetSettingsByProvider(ctx, provider)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -990,6 +1119,15 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 		})
 	case testType == notificationTestTypeAutoHeal:
 		content = s.templates.AutoHeal(target.EnvironmentName, "test-container")
+	case notifications.IsContainerNotificationEvent(eventType):
+		content = s.templates.ContainerEvent(target.EnvironmentName, notifications.ContainerEventNotification{
+			EventType:      eventType,
+			ContainerID:    "a1b2c3d4e5f6",
+			ContainerName:  "test-container",
+			Image:          "nginx:latest",
+			ExitCode:       kit.Ternary(eventType == notifications.NotificationEventContainerCrash, "1", ""),
+			ComposeProject: "demo",
+		})
 	case testType == notificationTestTypePruneReport:
 		content = s.templates.PruneReport(target.EnvironmentName, &types.PruneAllResult{
 			Success:                  true,

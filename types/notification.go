@@ -57,6 +57,16 @@ type (
 		ContainerID   string `json:"containerId"`
 	}
 
+	NotificationDispatchContainerEvent struct {
+		EventType      string `json:"eventType"`
+		ContainerID    string `json:"containerId"`
+		ContainerName  string `json:"containerName"`
+		Image          string `json:"image,omitempty"`
+		ExitCode       string `json:"exitCode,omitempty"`
+		Signal         string `json:"signal,omitempty"`
+		ComposeProject string `json:"composeProject,omitempty"`
+	}
+
 	NotificationDispatchRequest struct {
 		ImageUpdate          *NotificationDispatchImageUpdate          `json:"imageUpdate,omitempty"`
 		BatchImageUpdate     *NotificationDispatchBatchImageUpdate     `json:"batchImageUpdate,omitempty"`
@@ -65,6 +75,7 @@ type (
 		VulnerabilityFound   *NotificationDispatchVulnerabilityFound   `json:"vulnerabilityFound,omitempty"`
 		PruneReport          *NotificationDispatchPruneReport          `json:"pruneReport,omitempty"`
 		AutoHeal             *NotificationDispatchAutoHeal             `json:"autoHeal,omitempty"`
+		ContainerEvent       *NotificationDispatchContainerEvent       `json:"containerEvent,omitempty"`
 		Kind                 NotificationDispatchKind                  `json:"kind"`
 	}
 
@@ -93,4 +104,5 @@ const (
 	NotificationDispatchKindVulnerabilityFound   NotificationDispatchKind = "vulnerability_found"
 	NotificationDispatchKindPruneReport          NotificationDispatchKind = "prune_report"
 	NotificationDispatchKindAutoHeal             NotificationDispatchKind = "auto_heal"
+	NotificationDispatchKindContainerEvent       NotificationDispatchKind = "container_event"
 )

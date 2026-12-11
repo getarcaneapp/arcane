@@ -24,6 +24,22 @@ type (
 		OldDigest     string
 		NewDigest     string
 	}
+
+	ContainerEventNotification struct {
+		EventType      NotificationEventType
+		ContainerID    string
+		ContainerName  string
+		Image          string
+		ExitCode       string
+		Signal         string
+		ComposeProject string
+	}
+
+	ContainerEventSummary struct {
+		Title     string
+		NtfyTitle string
+		Status    string
+	}
 )
 
 const (
@@ -373,6 +389,95 @@ func BuildPruneReportNotificationMessage(format MessageFormat, environmentName s
 			fmt.Fprintf(&message, "- %s\n", pruneErr)
 		}
 	}
+	return message.String()
+}
+
+func ContainerEventDetails(eventType NotificationEventType) ContainerEventSummary {
+	switch eventType {
+	case NotificationEventContainerStart:
+		return ContainerEventSummary{
+			Title:     "Container Started",
+			NtfyTitle: "▶️ Container Started",
+			Status:    "Container started.",
+		}
+	case NotificationEventContainerStop:
+		return ContainerEventSummary{
+			Title:     "Container Stopped",
+			NtfyTitle: "⏹️ Container Stopped",
+			Status:    "Container stopped.",
+		}
+	case NotificationEventContainerCrash:
+		return ContainerEventSummary{
+			Title:     "Container Crashed",
+			NtfyTitle: "💥 Container Crashed",
+			Status:    "Container exited unexpectedly.",
+		}
+	case NotificationEventContainerOOM:
+		return ContainerEventSummary{
+			Title:     "Container OOM Killed",
+			NtfyTitle: "🚨 Container OOM Killed",
+			Status:    "Container was killed due to out-of-memory (OOM).",
+		}
+	case NotificationEventContainerUnhealthy:
+		return ContainerEventSummary{
+			Title:     "Container Unhealthy",
+			NtfyTitle: "⚠️ Container Unhealthy",
+			Status:    "Container health check reported unhealthy.",
+		}
+	case NotificationEventContainerHealthy:
+		return ContainerEventSummary{
+			Title:     "Container Healthy",
+			NtfyTitle: "💚 Container Healthy",
+			Status:    "Container health check reported healthy.",
+		}
+	default:
+		return ContainerEventSummary{
+			Title:     "Container Event",
+			NtfyTitle: "🐳 Container Event",
+			Status:    "Container event observed.",
+		}
+	}
+}
+
+func BuildContainerEventNotificationMessage(format MessageFormat, environmentName string, evt ContainerEventNotification) string {
+	summary := ContainerEventDetails(evt.EventType)
+	var message strings.Builder
+
+	if format == MessageFormatNtfyMarkdown {
+		fmt.Fprintf(&message, "🖥️ %s\n\n", environmentName)
+		fmt.Fprintf(&message, "🐳 **%s**\n", evt.ContainerName)
+		if evt.Image != "" {
+			fmt.Fprintf(&message, "📦 %s\n", formatNotificationCode(MessageFormatMarkdown, evt.Image))
+		}
+		if evt.ComposeProject != "" {
+			fmt.Fprintf(&message, "🧱 Project: %s\n", evt.ComposeProject)
+		}
+		if evt.ExitCode != "" {
+			fmt.Fprintf(&message, "🔢 Exit code: %s\n", formatNotificationCode(MessageFormatMarkdown, evt.ExitCode))
+		}
+		if evt.Signal != "" {
+			fmt.Fprintf(&message, "⚡ Signal: %s\n", formatNotificationCode(MessageFormatMarkdown, evt.Signal))
+		}
+		fmt.Fprintf(&message, "ℹ️ %s\n", summary.Status)
+		return message.String()
+	}
+
+	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, summary.Title))
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Container:"), evt.ContainerName)
+	if evt.Image != "" {
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Image:"), formatNotificationCode(format, evt.Image))
+	}
+	if evt.ComposeProject != "" {
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Project:"), evt.ComposeProject)
+	}
+	if evt.ExitCode != "" {
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Exit Code:"), formatNotificationCode(format, evt.ExitCode))
+	}
+	if evt.Signal != "" {
+		fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Signal:"), formatNotificationCode(format, evt.Signal))
+	}
+	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), summary.Status)
 	return message.String()
 }
 

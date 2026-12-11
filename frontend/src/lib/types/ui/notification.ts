@@ -34,6 +34,12 @@ export interface BaseProviderFormValues {
 	eventVulnerabilityFound: boolean;
 	eventPruneReport: boolean;
 	eventAutoHeal: boolean;
+	eventContainerStart: boolean;
+	eventContainerStop: boolean;
+	eventContainerCrash: boolean;
+	eventContainerOom: boolean;
+	eventContainerUnhealthy: boolean;
+	eventContainerHealthy: boolean;
 }
 
 export interface DiscordFormValues extends BaseProviderFormValues {
@@ -165,7 +171,20 @@ export type ProviderFormValuesMap = {
 
 type ProviderConfig = Record<string, unknown>;
 type ProviderEvents = Partial<
-	Record<'image_update' | 'container_update' | 'vulnerability_found' | 'prune_report' | 'auto_heal', boolean>
+	Record<
+		| 'image_update'
+		| 'container_update'
+		| 'vulnerability_found'
+		| 'prune_report'
+		| 'auto_heal'
+		| 'container_start'
+		| 'container_stop'
+		| 'container_crash'
+		| 'container_oom'
+		| 'container_unhealthy'
+		| 'container_healthy',
+		boolean
+	>
 >;
 
 function getConfig(settings?: NotificationSettings): ProviderConfig {
@@ -208,14 +227,30 @@ function eventFlagsToFormValues(
 	events: ProviderEvents
 ): Pick<
 	BaseProviderFormValues,
-	'eventImageUpdate' | 'eventContainerUpdate' | 'eventVulnerabilityFound' | 'eventPruneReport' | 'eventAutoHeal'
+	| 'eventImageUpdate'
+	| 'eventContainerUpdate'
+	| 'eventVulnerabilityFound'
+	| 'eventPruneReport'
+	| 'eventAutoHeal'
+	| 'eventContainerStart'
+	| 'eventContainerStop'
+	| 'eventContainerCrash'
+	| 'eventContainerOom'
+	| 'eventContainerUnhealthy'
+	| 'eventContainerHealthy'
 > {
 	return {
 		eventImageUpdate: events['image_update'] ?? true,
 		eventContainerUpdate: events['container_update'] ?? true,
 		eventVulnerabilityFound: events['vulnerability_found'] ?? true,
 		eventPruneReport: events['prune_report'] ?? true,
-		eventAutoHeal: events['auto_heal'] ?? true
+		eventAutoHeal: events['auto_heal'] ?? true,
+		eventContainerStart: events['container_start'] ?? false,
+		eventContainerStop: events['container_stop'] ?? false,
+		eventContainerCrash: events['container_crash'] ?? false,
+		eventContainerOom: events['container_oom'] ?? false,
+		eventContainerUnhealthy: events['container_unhealthy'] ?? false,
+		eventContainerHealthy: events['container_healthy'] ?? false
 	};
 }
 
@@ -225,7 +260,13 @@ function formValuesToEventFlags(values: BaseProviderFormValues): ProviderEvents 
 		container_update: values.eventContainerUpdate,
 		vulnerability_found: values.eventVulnerabilityFound,
 		prune_report: values.eventPruneReport,
-		auto_heal: values.eventAutoHeal
+		auto_heal: values.eventAutoHeal,
+		container_start: values.eventContainerStart,
+		container_stop: values.eventContainerStop,
+		container_crash: values.eventContainerCrash,
+		container_oom: values.eventContainerOom,
+		container_unhealthy: values.eventContainerUnhealthy,
+		container_healthy: values.eventContainerHealthy
 	};
 }
 

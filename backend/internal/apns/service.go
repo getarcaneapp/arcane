@@ -515,6 +515,43 @@ func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentNam
 		if containerID, _ := metadata["containerID"].(string); containerID != "" {
 			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
 		}
+	case notifications.NotificationEventContainerStart:
+		title, body = "Container started", fmt.Sprintf("%s started in %s", subject, environmentName)
+		if containerID, _ := metadata["containerID"].(string); containerID != "" {
+			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
+		}
+	case notifications.NotificationEventContainerStop:
+		title, body = "Container stopped", fmt.Sprintf("%s stopped in %s", subject, environmentName)
+		if containerID, _ := metadata["containerID"].(string); containerID != "" {
+			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
+		}
+	case notifications.NotificationEventContainerCrash:
+		title, severity = "Container crashed", "error"
+		if exitCode, _ := metadata["exitCode"].(string); exitCode != "" {
+			body = fmt.Sprintf("%s exited with code %s in %s", subject, exitCode, environmentName)
+		} else {
+			body = fmt.Sprintf("%s exited unexpectedly in %s", subject, environmentName)
+		}
+		if containerID, _ := metadata["containerID"].(string); containerID != "" {
+			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
+		}
+	case notifications.NotificationEventContainerOOM:
+		title, severity = "Container OOM killed", "error"
+		body = fmt.Sprintf("%s was killed due to out-of-memory in %s", subject, environmentName)
+		if containerID, _ := metadata["containerID"].(string); containerID != "" {
+			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
+		}
+	case notifications.NotificationEventContainerUnhealthy:
+		title, severity = "Container unhealthy", "warning"
+		body = fmt.Sprintf("%s became unhealthy in %s", subject, environmentName)
+		if containerID, _ := metadata["containerID"].(string); containerID != "" {
+			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
+		}
+	case notifications.NotificationEventContainerHealthy:
+		title, body = "Container healthy", fmt.Sprintf("%s became healthy in %s", subject, environmentName)
+		if containerID, _ := metadata["containerID"].(string); containerID != "" {
+			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
+		}
 	}
 	envelope := types.ApnsEnvelope{
 		Version:         1,

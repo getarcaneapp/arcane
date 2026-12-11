@@ -10,6 +10,12 @@
 		eventVulnerabilityFound: boolean;
 		eventPruneReport: boolean;
 		eventAutoHeal: boolean;
+		eventContainerStart: boolean;
+		eventContainerStop: boolean;
+		eventContainerCrash: boolean;
+		eventContainerOom: boolean;
+		eventContainerUnhealthy: boolean;
+		eventContainerHealthy: boolean;
 		disabled?: boolean;
 	}
 
@@ -20,6 +26,12 @@
 		eventVulnerabilityFound = $bindable(),
 		eventPruneReport = $bindable(),
 		eventAutoHeal = $bindable(),
+		eventContainerStart = $bindable(),
+		eventContainerStop = $bindable(),
+		eventContainerCrash = $bindable(),
+		eventContainerOom = $bindable(),
+		eventContainerUnhealthy = $bindable(),
+		eventContainerHealthy = $bindable(),
 		disabled = false
 	}: Props = $props();
 </script>
@@ -83,5 +95,85 @@
 >
 	{#snippet children({ describedBy })}
 		<Switch id="{providerId}-event-auto-heal" bind:checked={eventAutoHeal} {disabled} aria-describedby={describedBy} />
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-container-crash"
+	label={m.container_crashed()}
+	description={m.container_crashed_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch
+			id="{providerId}-event-container-crash"
+			bind:checked={eventContainerCrash}
+			{disabled}
+			aria-describedby={describedBy}
+		/>
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-container-oom"
+	label={m.container_oom_killed()}
+	description={m.container_oom_killed_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch id="{providerId}-event-container-oom" bind:checked={eventContainerOom} {disabled} aria-describedby={describedBy} />
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-container-unhealthy"
+	label={m.container_unhealthy()}
+	description={m.container_unhealthy_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch
+			id="{providerId}-event-container-unhealthy"
+			bind:checked={eventContainerUnhealthy}
+			{disabled}
+			aria-describedby={describedBy}
+		/>
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-container-healthy"
+	label={m.container_healthy()}
+	description={m.container_healthy_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch
+			id="{providerId}-event-container-healthy"
+			bind:checked={eventContainerHealthy}
+			{disabled}
+			aria-describedby={describedBy}
+		/>
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-container-start"
+	label={m.container_started()}
+	description={m.container_started_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch
+			id="{providerId}-event-container-start"
+			bind:checked={eventContainerStart}
+			{disabled}
+			aria-describedby={describedBy}
+		/>
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-container-stop"
+	label={m.container_stopped()}
+	description={m.container_stopped_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch id="{providerId}-event-container-stop" bind:checked={eventContainerStop} {disabled} aria-describedby={describedBy} />
 	{/snippet}
 </SettingsRow>

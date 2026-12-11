@@ -297,6 +297,54 @@ func (s *Service) AutoHeal(environmentName, containerName string) notifications.
 	}
 }
 
+func (s *Service) ContainerEvent(environmentName string, evt notifications.ContainerEventNotification) notifications.Content {
+	summary := notifications.ContainerEventDetails(evt.EventType)
+	defaultTitle := notifications.BuildEmailSubject(environmentName, summary.Title)
+	return notifications.Content{
+		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
+			return notifications.BuildContainerEventNotificationMessage(format, environmentName, evt)
+		}),
+		Title:        defaultTitle,
+		NtfyTitle:    summary.NtfyTitle,
+		DefaultTitle: defaultTitle,
+		RenderEmail: func() (string, string, error) {
+			rows := []emailRow{
+				{Label: "Environment", Value: environmentName},
+				{Label: "Container", Value: evt.ContainerName},
+			}
+			if evt.Image != "" {
+				rows = append(rows, emailRow{Label: "Image", Value: evt.Image})
+			}
+			if evt.ComposeProject != "" {
+				rows = append(rows, emailRow{Label: "Project", Value: evt.ComposeProject})
+			}
+			if evt.ExitCode != "" {
+				rows = append(rows, emailRow{Label: "Exit Code", Value: evt.ExitCode})
+			}
+			if evt.Signal != "" {
+				rows = append(rows, emailRow{Label: "Signal", Value: evt.Signal})
+			}
+			rows = append(rows, emailRow{Label: "Time", Value: time.Now().Format(time.RFC1123)})
+			htmlBody, err := renderEmail(emailData{
+				Title:  summary.Title,
+				Intro:  summary.Status,
+				Rows:   rows,
+				AppURL: s.appURL(),
+			})
+			if err != nil {
+				return "", "", fmt.Errorf("failed to render email: %w", err)
+			}
+			subject := notifications.BuildEmailSubject(
+				environmentName,
+				fmt.Sprintf("%s: %s", summary.Title, notifications.SanitizeForEmail(evt.ContainerName)),
+			)
+			return subject, htmlBody, nil
+		},
+		RequireNtfyTopic:     true,
+		ValidatePushoverUser: true,
+	}
+}
+
 func (s *Service) TestEmail(environmentName string) notifications.Content {
 	return notifications.Content{
 		RenderEmail: func() (string, string, error) {
