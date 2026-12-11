@@ -783,7 +783,9 @@ test.describe('New Compose Project Page', () => {
 				forceRecreate: true,
 				removeOrphans: false,
 				// Destructive, so it stays off unless explicitly toggled for this deploy.
-				recreateVolumes: false
+				recreateVolumes: false,
+				// The project has no build directive.
+				build: false
 			});
 		} finally {
 			await patchUserPreferences(page, {
