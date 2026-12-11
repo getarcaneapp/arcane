@@ -144,9 +144,6 @@ test.describe('Templates', () => {
 
 				const secretVariable = await createSingleVariable(page, secretKey, secretValue, true);
 				expect(secretVariable).toMatchObject({ key: secretKey, value: '', isSecret: true });
-				const secretRow = variableRow(page, secretKey);
-				await expect(secretRow).toContainText('••••••••');
-				await expect(secretRow).not.toContainText(secretValue);
 
 				const bulkDialog = await openVariableSheet(page);
 				await bulkDialog.getByRole('button', { name: 'Paste .env', exact: true }).click();
@@ -186,6 +183,11 @@ test.describe('Templates', () => {
 				await editDialog.getByRole('button', { name: 'Save Changes', exact: true }).click();
 				expect((await editResponsePromise).ok()).toBe(true);
 				await expect(editableRow).toContainText('first-edited');
+
+				await page.getByRole('tab', { name: 'Secrets', exact: true }).click();
+				const secretRow = variableRow(page, secretKey);
+				await expect(secretRow).toContainText('Manual');
+				await expect(secretRow).not.toContainText(secretValue);
 
 				const secretMenu = await openRowActionsMenu(page, secretRow);
 				await secretMenu.getByRole('menuitem', { name: 'Delete', exact: true }).click();
