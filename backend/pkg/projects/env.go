@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -830,12 +831,41 @@ func ComposeFileEntriesFromEnv(env EnvMap) []string {
 		return nil
 	}
 
-	separator := defaultComposePathSeparator
-	if custom := strings.TrimSpace(env[consts.ComposePathSeparator]); custom != "" {
-		separator = custom
-	}
-
+	separator := cmp.Or(strings.TrimSpace(env[consts.ComposePathSeparator]), defaultComposePathSeparator)
 	return kit.TrimNonEmpty(strings.Split(raw, separator))
+}
+
+// SelectSyncOverride keeps explicit COMPOSE_FILE layers and excludes competing auto-discovered files.
+func SelectSyncOverride(content *string, base, override string) (*string, []string, error) {
+	env, err := ParseProjectEnvContent(kit.FromPtr(content), nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := ComposeFileEntriesFromEnv(env)
+	listed := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		listed[filepath.Clean(entry)] = true
+	}
+	// The selected file is added separately, even when it lives outside the walked directory.
+	excluded := slices.DeleteFunc(slices.Clone(ComposeOverrideFileCandidates), func(name string) bool {
+		return name != override && listed[name]
+	})
+	if len(entries) == 0 {
+		if slices.Contains(ComposeFileCandidates, base) {
+			return content, excluded, nil
+		}
+		entries = []string{base}
+	}
+	if listed[override] {
+		return content, excluded, nil
+	}
+	separator := cmp.Or(strings.TrimSpace(env[consts.ComposePathSeparator]), defaultComposePathSeparator)
+	selection := formatEnvMap(EnvMap{consts.ComposeFilePath: strings.Join(append(entries, override), separator)})
+	merged, err := BuildEffectiveEnvContent(kit.FromPtr(content), selection, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &merged, excluded, nil
 }
 
 func ComposeEnvFileEntriesFromEnv(env EnvMap) []string {

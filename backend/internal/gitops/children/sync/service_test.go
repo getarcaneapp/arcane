@@ -567,7 +567,7 @@ func TestGitOpsSyncService_DirectorySync_RealWalkWithNestedConfig(t *testing.T) 
 	}
 	require.NoError(t, db.Create(sync).Error)
 
-	syncFiles, err := svc.walkAndParseSyncDirectory(ctx, sync, repoPath)
+	syncFiles, err := svc.walkAndParseSyncDirectory(ctx, sync, &preparedSyncSource{repoPath: repoPath})
 	require.NoError(t, err)
 	var composeContent string
 	for _, f := range syncFiles {
@@ -645,7 +645,7 @@ func TestGitOpsSyncService_DirectorySync_OverwritesExistingDirectoryAtFilePath(t
 	}
 	require.NoError(t, db.Create(sync).Error)
 
-	syncFiles, err := svc.walkAndParseSyncDirectory(ctx, sync, repoPath)
+	syncFiles, err := svc.walkAndParseSyncDirectory(ctx, sync, &preparedSyncSource{repoPath: repoPath})
 	require.NoError(t, err)
 
 	updatedProject, syncedFiles, created, changed, err := svc.syncProjectDirectory(ctx, sync, syncFiles, nil, types.Actor{})
