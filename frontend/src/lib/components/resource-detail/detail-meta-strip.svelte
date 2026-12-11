@@ -6,6 +6,7 @@
 		label?: string;
 		value: string;
 		mono?: boolean;
+		href?: string;
 	}
 </script>
 
@@ -32,7 +33,15 @@
 			{#if item.label}
 				<span class="text-xs font-medium text-muted-foreground">{item.label}</span>
 			{/if}
-			<span class={cn(item.mono && 'font-mono break-all select-all')}>{item.value}</span>
+			{#if item.href}
+				<a
+					href={item.href}
+					class={cn('hover:text-foreground hover:underline', item.mono && 'font-mono break-all')}
+					title={item.value}>{item.value}</a
+				>
+			{:else}
+				<span class={cn(item.mono && 'font-mono break-all select-all')}>{item.value}</span>
+			{/if}
 		</div>
 	{/each}
 	{@render children?.()}
