@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -556,4 +557,22 @@ func TestSendGenericWithTitle_PayloadTemplateWithInlineTemplateID(t *testing.T) 
 
 	require.NoError(t, SendGenericWithTitle(t.Context(), config, "", "hello", nil))
 	assert.JSONEq(t, `{"text": "hello"}`, string(gotBody))
+}
+
+func TestSendGenericWithTitle_LimitsDirectResponseBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(strings.Repeat("x", maxGenericResponseBytes*2) + "OK"))
+	}))
+	defer server.Close()
+
+	config := GenericConfig{
+		WebhookURL:          server.URL,
+		SuccessBodyContains: "OK",
+	}
+
+	err := SendGenericWithTitle(t.Context(), config, "", "hello", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "did not contain expected success indicator")
+	assert.LessOrEqual(t, len(err.Error()), maxGenericResponseBytes+128)
 }
