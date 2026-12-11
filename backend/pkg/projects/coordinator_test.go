@@ -153,34 +153,47 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 func TestCoordinatorUpdateServicesKeepsLocalImageWhenPullFails(t *testing.T) {
 	t.Parallel()
 
+	var pullErr error = &RegistryPullError{Err: errors.New("pull access denied")}
 	local := true
-	upped := false
+	stopped, upped := false, false
 	coordinator := NewCoordinator(types.ComposeCommands{
-		Stop: func(context.Context, types.ComposeTarget) error { return nil },
+		Stop: func(context.Context, types.ComposeTarget) error {
+			stopped = true
+			return nil
+		},
 		Up: func(context.Context, types.ComposeUpOptions) error {
 			upped = true
 			return nil
 		},
 	})
 	update := func(keepLocalImages bool) error {
+		stopped, upped = false, false
 		return coordinator.UpdateServices(t.Context(), types.ComposeServiceUpdate{
 			Project:         &composeTypes.Project{Name: "stack", Services: composeTypes.Services{"app": {Name: "app", Image: "local-app:latest"}}},
 			Services:        []string{"app"},
 			KeepLocalImages: keepLocalImages,
 			Images: types.ComposeImageOperations{
-				Pull:   func(context.Context, string, io.Writer) error { return errors.New("pull access denied") },
+				Pull:   func(context.Context, string, io.Writer) error { return pullErr },
 				Exists: func(context.Context, string) (bool, error) { return local, nil },
 			},
 		})
 	}
 
-	require.ErrorContains(t, update(false), "pull access denied")
-	assert.False(t, upped)
-
 	require.NoError(t, update(true))
+	assert.True(t, stopped)
 	assert.True(t, upped)
 
-	local, upped = false, false
-	require.ErrorContains(t, update(true), "pull access denied", "a missing image still fails before the service is stopped")
+	require.ErrorContains(t, update(false), "pull access denied")
+	assert.False(t, stopped)
+	assert.False(t, upped)
+
+	local = false
+	require.ErrorContains(t, update(true), "pull access denied", "a missing image still fails")
+	assert.False(t, stopped)
+	assert.False(t, upped)
+
+	local, pullErr = true, errors.New("vulnerability check refused the image")
+	require.ErrorContains(t, update(true), "vulnerability check refused", "only registry pull failures fall back")
+	assert.False(t, stopped)
 	assert.False(t, upped)
 }
