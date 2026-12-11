@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-git/go-git/v5"
+	gogit "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"gorm.io/gorm"
@@ -34,6 +34,7 @@ import (
 	projectpkg "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/swarm"
+	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -490,7 +491,7 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectpkg.GitOps
 		slog.WarnContext(ctx, "Failed to get commit hash", "error", err)
 	}
 	if pinned != "" && pinned != source.commitHash {
-		repo, openErr := git.PlainOpen(repoPath)
+		repo, openErr := gogit.PlainOpen(repoPath)
 		if openErr != nil {
 			return source, s.failSync(ctx, result, sync, actor, "Failed to open repository", openErr)
 		}
@@ -498,7 +499,7 @@ func (s *Service) prepareSyncSource(ctx context.Context, sync *projectpkg.GitOps
 		if treeErr != nil {
 			return source, s.failSync(ctx, result, sync, actor, "Failed to open repository worktree", treeErr)
 		}
-		if checkoutErr := tree.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(pinned)}); checkoutErr != nil {
+		if checkoutErr := tree.Checkout(&gogit.CheckoutOptions{Hash: plumbing.NewHash(pinned)}); checkoutErr != nil {
 			return source, s.failSync(ctx, result, sync, actor, "Failed to check out revision "+pinned, checkoutErr)
 		}
 		source.commitHash = pinned
@@ -785,13 +786,6 @@ func (s *Service) syncProjectDirectory(
 			slog.WarnContext(ctx, "dropping reserved Arcane env file from git payload; will be re-derived from override merge", "path", file.RelativePath)
 		}
 	}
-	if sync.EnvContent != nil {
-		merged, mergeErr := projects.BuildEffectiveEnvContent(kit.FromPtr(stage.gitEnvContent), *sync.EnvContent, nil)
-		if mergeErr != nil {
-			return nil, nil, false, false, fmt.Errorf("failed to merge sync environment variables: %w", mergeErr)
-		}
-		stage.gitEnvContent = &merged
-	}
 
 	if stage.project, err = s.DirectoryProject(ctx, sync); err != nil {
 		return nil, nil, false, false, err
@@ -1007,7 +1001,23 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 
 	maxFiles, maxTotalSize, maxBinarySize := s.limits(ctx, sync)
 
-	walkResult, err := s.repoService.WalkDirectory(ctx, source.repoPath, sync.ComposePath, maxFiles, maxTotalSize, maxBinarySize)
+	composeFileName := filepath.Base(sync.ComposePath)
+	selectedOverride := sync.TargetType != "swarm_stack" && strings.TrimSpace(sync.ComposeOverridePath) != ""
+	envContent := source.envContent
+	var excluded []string
+	if selectedOverride {
+		var selectionErr error
+		envContent, excluded, selectionErr = projects.SelectSyncOverride(envContent, composeFileName, source.overrideFileName)
+		if selectionErr != nil {
+			return nil, fmt.Errorf("select compose override: %w", selectionErr)
+		}
+	}
+	walkResult, err := s.repoService.WalkDirectory(ctx, source.repoPath, sync.ComposePath, git.DirectoryWalkOptions{
+		Exclude:       excluded,
+		MaxFiles:      maxFiles,
+		MaxTotalSize:  maxTotalSize,
+		MaxBinarySize: maxBinarySize,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to walk directory: %w", err)
 	}
@@ -1020,16 +1030,11 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 
 	// WalkDirectory roots the walk at filepath.Dir(sync.ComposePath), so the
 	// compose file is always emitted at the top level as filepath.Base(sync.ComposePath).
-	composeFileName := filepath.Base(sync.ComposePath)
 	composeFound := false
-
-	selectedOverride := sync.TargetType != "swarm_stack" && strings.TrimSpace(sync.ComposeOverridePath) != ""
-	totalSize := walkResult.TotalSize
+	usePreparedEnv := sync.TargetType != "swarm_stack" && envContent != nil && (selectedOverride || sync.EnvContent != nil)
 	syncFiles := make([]projects.SyncFile, 0, len(walkResult.Files))
 	for _, f := range walkResult.Files {
-		// Only the selected override should participate in Compose auto-discovery.
-		if selectedOverride && slices.Contains(projects.ComposeOverrideFileCandidates, f.RelativePath) {
-			totalSize -= f.Size
+		if usePreparedEnv && f.RelativePath == projects.EffectiveEnvFileName {
 			continue
 		}
 		syncFiles = append(syncFiles, projects.SyncFile{
@@ -1048,13 +1053,16 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 
 	if selectedOverride {
 		content := kit.FromPtr(source.overrideContent)
-		if maxFiles > 0 && len(syncFiles) >= maxFiles {
+		if maxFiles > 0 && walkResult.TotalFiles >= maxFiles {
 			return nil, fmt.Errorf("file count limit exceeded (max %d files)", maxFiles)
 		}
-		if maxTotalSize > 0 && totalSize+int64(len(content)) > maxTotalSize {
+		if maxTotalSize > 0 && walkResult.TotalSize+int64(len(content)) > maxTotalSize {
 			return nil, fmt.Errorf("total size limit exceeded (max %d bytes)", maxTotalSize)
 		}
 		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: source.overrideFileName, Content: []byte(content)})
+	}
+	if usePreparedEnv {
+		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: projects.EffectiveEnvFileName, Content: []byte(*envContent)})
 	}
 	return syncFiles, nil
 }

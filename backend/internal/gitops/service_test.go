@@ -1990,12 +1990,19 @@ func TestGitOpsDeploy_ComposeOverrideAndEnv(t *testing.T) {
 		{
 			name: "directory sync honors the selected docker-compose override",
 			files: map[string]string{
-				"docker-compose.yml":          baseCompose,
-				"compose.override.yml":        "services:\n  app:\n    image: nginx:latest\n",
+				"mystack.yaml":                baseCompose,
+				".env":                        "COMPOSE_FILE=mystack.yaml:compose.override.yml\n",
+				"compose.override.yml":        "services:\n  app:\n    environment:\n      FROM: listed\n",
+				"compose.override.yaml":       "services:\n  app:\n    image: nginx:latest\n",
 				"docker-compose.override.yml": "services:\n  app:\n    image: nginx:alpine\n",
 			},
-			request:      types.GitOpsSync{ComposePath: "docker-compose.yml", ComposeOverridePath: "docker-compose.override.yml", SyncDirectory: true},
-			wantOverride: "services:\n  app:\n    image: nginx:alpine\n",
+			request: types.GitOpsSync{
+				ComposePath:         "mystack.yaml",
+				ComposeOverridePath: "docker-compose.override.yml",
+				SyncDirectory:       true,
+				MaxSyncFiles:        4,
+				MaxSyncTotalSize:    200,
+			},
 		},
 		{
 			name: "sync env is merged over the repository env",
@@ -2022,14 +2029,26 @@ func TestGitOpsDeploy_ComposeOverrideAndEnv(t *testing.T) {
 					ComposePath:         tt.request.ComposePath,
 					ComposeOverridePath: tt.request.ComposeOverridePath,
 					SyncDirectory:       tt.request.SyncDirectory,
+					MaxSyncFiles:        tt.request.MaxSyncFiles,
+					MaxSyncTotalSize:    tt.request.MaxSyncTotalSize,
 					EnvContent:          tt.request.EnvContent,
 					ProjectID:           &env.project.ID,
 				},
-				Actor: types.Actor{ID: "user-1", Username: "tester"},
+				Submitted: map[string]bool{"maxSyncFiles": tt.request.MaxSyncFiles > 0, "maxSyncTotalSize": tt.request.MaxSyncTotalSize > 0},
+				Actor:     types.Actor{ID: "user-1", Username: "tester"},
 			})
 			require.NoError(t, err)
 			require.Equal(t, "success", kit.FromPtr(created.LastSyncStatus), kit.FromPtr(created.LastSyncError))
 
+			if tt.request.SyncDirectory {
+				base, detectErr := projects.DetectComposeFile(t.Context(), "", env.projectPath)
+				require.NoError(t, detectErr)
+				loaded, loadErr := projects.LoadComposeProject(t.Context(), projects.LoadOptions{ComposeFile: base, ProjectName: env.project.Name})
+				require.NoError(t, loadErr)
+				assert.Equal(t, "nginx:alpine", loaded.Services["app"].Image)
+				assert.Equal(t, "listed", kit.FromPtr(loaded.Services["app"].Environment["FROM"]))
+				return
+			}
 			overridePath := projects.DetectComposeOverrideFile(t.Context(), env.projectPath)
 			if tt.wantOverride == "" {
 				assert.Empty(t, overridePath)
