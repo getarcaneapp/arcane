@@ -786,6 +786,13 @@ func (s *Service) syncProjectDirectory(
 			slog.WarnContext(ctx, "dropping reserved Arcane env file from git payload; will be re-derived from override merge", "path", file.RelativePath)
 		}
 	}
+	if sync.EnvContent != nil && strings.TrimSpace(sync.ComposeOverridePath) == "" {
+		merged, mergeErr := projects.BuildEffectiveEnvContent(kit.FromPtr(stage.gitEnvContent), *sync.EnvContent, nil)
+		if mergeErr != nil {
+			return nil, nil, false, false, fmt.Errorf("failed to merge sync environment variables: %w", mergeErr)
+		}
+		stage.gitEnvContent = &merged
+	}
 
 	if stage.project, err = s.DirectoryProject(ctx, sync); err != nil {
 		return nil, nil, false, false, err
@@ -1031,7 +1038,7 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 	// WalkDirectory roots the walk at filepath.Dir(sync.ComposePath), so the
 	// compose file is always emitted at the top level as filepath.Base(sync.ComposePath).
 	composeFound := false
-	usePreparedEnv := sync.TargetType != "swarm_stack" && envContent != nil && (selectedOverride || sync.EnvContent != nil)
+	usePreparedEnv := selectedOverride && envContent != nil
 	syncFiles := make([]projects.SyncFile, 0, len(walkResult.Files))
 	for _, f := range walkResult.Files {
 		if usePreparedEnv && f.RelativePath == projects.EffectiveEnvFileName {
