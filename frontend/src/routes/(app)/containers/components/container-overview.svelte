@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 
 	import { HardenedImageBadge } from '#lib/components/badges/index.js';
@@ -91,7 +92,11 @@
 	const networkCount = $derived(container.networkSettings?.networks ? Object.keys(container.networkSettings.networks).length : 0);
 
 	const metaItems = $derived.by(() => {
-		const items: DetailMetaItem[] = [{ icon: VolumesIcon, value: container.image || m.common_na(), mono: true }];
+		const imageLabel = container.image || m.common_na();
+		const imageHref = container.imageId
+			? resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(environmentId)}`, { imageId: container.imageId })
+			: undefined;
+		const items: DetailMetaItem[] = [{ icon: VolumesIcon, value: imageLabel, mono: true, href: imageHref }];
 		if (container.state?.running) {
 			items.push({ icon: PlayIcon, label: m.common_uptime(), value: formatElapsedTime(startedInstant) || m.common_na() });
 		} else {

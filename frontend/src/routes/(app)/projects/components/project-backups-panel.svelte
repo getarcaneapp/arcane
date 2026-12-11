@@ -50,7 +50,6 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { activityService } from '#lib/services/activity-service.js';
 	import { projectService } from '#lib/services/project-service.js';
-	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import type { S3Destination, SystemBackupDestination } from '#lib/types/backup.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type {
@@ -548,34 +547,6 @@
 {/snippet}
 
 <div class="min-w-0 space-y-4" data-testid="project-backups-panel">
-	{#each restoreActivity.activeIds as activityId (activityId)}
-		<Alert.Root>
-			<Alert.Description>
-				{m.restore_in_progress()}
-				{#if canReadActivities}
-					<ArcaneButton
-						action="inspect"
-						customLabel={m.activity_view_activity()}
-						onclick={() => activityStore.openCenter(activityId, undefined, environmentId)}
-					/>
-				{/if}
-			</Alert.Description>
-		</Alert.Root>
-	{/each}
-	{#each backupActivity.activeIds as activityId (activityId)}
-		<Alert.Root>
-			<Alert.Description>
-				{m.backups_running()}
-				{#if canReadActivities}
-					<ArcaneButton
-						action="inspect"
-						customLabel={m.activity_view_activity()}
-						onclick={() => activityStore.openCenter(activityId, undefined, environmentId)}
-					/>
-				{/if}
-			</Alert.Description>
-		</Alert.Root>
-	{/each}
 	<div class="flex flex-col gap-3 sm:flex-row sm:items-start">
 		<Alert.Root size="sm" class="min-w-0 flex-1">
 			<InfoIcon class="size-4" />

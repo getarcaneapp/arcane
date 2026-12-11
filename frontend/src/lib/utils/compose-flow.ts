@@ -54,6 +54,30 @@ export const composeTreeSplitProps = {
 
 export type ProjectEditorLayoutMode = Exclude<ProjectEditorLayout, 'auto'>;
 
+export function composeMayRenameManagedVolumes(content: string): boolean {
+	if (!content.trim()) return false;
+	try {
+		const doc = parseDocument(content);
+		if (doc.errors.length > 0) return false;
+		const parsed: unknown = doc.toJS();
+		if (!parsed || typeof parsed !== 'object') return false;
+		const volumes = (parsed as Record<string, unknown>)['volumes'];
+		if (!volumes || typeof volumes !== 'object' || Array.isArray(volumes)) return false;
+
+		return Object.values(volumes).some((value) => {
+			if (!value || typeof value !== 'object' || Array.isArray(value)) return true;
+			const volume = value as Record<string, unknown>;
+			const external = volume['external'];
+			if (external === true || (typeof external === 'object' && external !== null)) return false;
+			if (typeof external === 'string' && external.trim().toLowerCase() === 'true') return false;
+			const name = volume['name'];
+			return typeof name !== 'string' || !name.trim() || /(?:^|[^$])(?:\$\$)*\$(?:[A-Za-z_][A-Za-z0-9_]*|\{)/.test(name);
+		});
+	} catch {
+		return false;
+	}
+}
+
 export function projectEditorLayoutPreference(): ProjectEditorLayout {
 	const value = userStore.current?.preferences?.defaultProjectEditorLayout;
 	return value === 'classic' || value === 'tree' ? value : 'auto';

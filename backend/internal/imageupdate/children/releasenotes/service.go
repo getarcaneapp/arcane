@@ -66,6 +66,7 @@ type (
 		labeledRepo string
 		imagePath   string
 		version     string
+		hasSource   bool
 	}
 
 	githubRepoSearch struct {
@@ -179,6 +180,7 @@ func (s *Service) ReleaseNotes(ctx context.Context, req Request) (*types.ImageRe
 		labeledRepo: kit.Ternary(isGitHub, repo, ""),
 		imagePath:   reference.Path(named),
 		version:     version,
+		hasSource:   source != "",
 	})
 	if lookupErr != nil {
 		slog.WarnContext(ctx, "Failed to fetch GitHub release notes", "imageRef", imageRef, "repo", cmp.Or(releaseRepo, repo), "error", lookupErr)
@@ -195,21 +197,29 @@ func (s *Service) ReleaseNotes(ctx context.Context, req Request) (*types.ImageRe
 			PublishedAt: release.PublishedAt,
 		}, nil
 	}
-	if !isGitHub {
+	if !isGitHub && link != "" {
 		return &types.ImageReleaseNotes{
 			ImageRef:   imageRef,
 			Version:    version,
-			Status:     kit.Ternary(link != "", statusLink, statusNoSource),
+			Status:     statusLink,
 			SourceURL:  link,
 			ReleaseURL: link,
 		}, nil
 	}
+	targetRepo := cmp.Or(repo, releaseRepo)
+	if targetRepo != "" {
+		return &types.ImageReleaseNotes{
+			ImageRef:   imageRef,
+			Version:    version,
+			Status:     kit.Ternary(lookupErr != nil, statusUnavailable, statusNotFound),
+			SourceURL:  githubURLBase + targetRepo,
+			ReleaseURL: githubURLBase + targetRepo + "/releases",
+		}, nil
+	}
 	return &types.ImageReleaseNotes{
-		ImageRef:   imageRef,
-		Version:    version,
-		Status:     kit.Ternary(lookupErr != nil, statusUnavailable, statusNotFound),
-		SourceURL:  githubURLBase + repo,
-		ReleaseURL: githubURLBase + repo + "/releases",
+		ImageRef: imageRef,
+		Version:  version,
+		Status:   kit.Ternary(lookupErr != nil, statusUnavailable, statusNoSource),
 	}, nil
 }
 
@@ -232,11 +242,11 @@ func (s *Service) ReleaseLink(ctx context.Context, imageRef string) string {
 }
 
 func (s *Service) findRelease(ctx context.Context, req findRequest) (githubRelease, string, error) {
-	if req.version == "" {
+	if req.version == "" && req.hasSource {
 		return githubRelease{}, "", nil
 	}
 	imageName := path.Base(req.imagePath)
-	if req.labeledRepo != "" {
+	if req.version != "" && req.labeledRepo != "" {
 		release, err := s.repoRelease(ctx, req.labeledRepo, req.version, imageName)
 		if err != nil || release.TagName != "" {
 			return release, req.labeledRepo, err
@@ -247,14 +257,19 @@ func (s *Service) findRelease(ctx context.Context, req findRequest) (githubRelea
 	if err != nil {
 		return githubRelease{}, "", err
 	}
-	for _, repo := range candidates {
-		if strings.EqualFold(repo, req.labeledRepo) {
-			continue
+	if req.version != "" {
+		for _, repo := range candidates {
+			if strings.EqualFold(repo, req.labeledRepo) {
+				continue
+			}
+			release, releaseErr := s.repoRelease(ctx, repo, req.version, imageName)
+			if releaseErr != nil || release.TagName != "" {
+				return release, repo, releaseErr
+			}
 		}
-		release, releaseErr := s.repoRelease(ctx, repo, req.version, imageName)
-		if releaseErr != nil || release.TagName != "" {
-			return release, repo, releaseErr
-		}
+	}
+	if req.labeledRepo == "" && len(candidates) > 0 {
+		return githubRelease{}, candidates[0], nil
 	}
 	return githubRelease{}, "", nil
 }

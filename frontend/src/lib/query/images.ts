@@ -104,9 +104,16 @@ export function imageBuildRecordQuery(environmentId: string, buildId: string | n
 	});
 }
 
-export function imageReleaseNotesQuery(environmentId: string, imageRef: string, version?: string, digest?: string) {
+// currentDigest only keys the cache so running-version notes refetch after the image changes.
+export function imageReleaseNotesQuery(
+	environmentId: string,
+	imageRef: string,
+	version?: string,
+	digest?: string,
+	currentDigest?: string
+) {
 	return queryOptions({
-		queryKey: queryKeys.images.releaseNotes(environmentId, imageRef, version ?? '', digest ?? ''),
+		queryKey: queryKeys.images.releaseNotes(environmentId, imageRef, version ?? '', digest ?? '', currentDigest ?? ''),
 		queryFn: () => imageService.getImageReleaseNotes(environmentId, imageRef, { version, digest })
 	});
 }

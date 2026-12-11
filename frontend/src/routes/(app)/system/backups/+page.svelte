@@ -48,7 +48,6 @@
 	import { projectService } from '#lib/services/project-service.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
-	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore, isLocalDockerDisabled, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type {
@@ -1102,19 +1101,6 @@
 				</Alert.Root>
 			{/if}
 			{@render recoveryKeySummary()}
-
-			{#each [...backupActivity.activeIds, ...projectActivity.activeIds] as activityId (activityId)}
-				<Alert.Root
-					><Alert.Description>
-						{m.backups_running()}
-						<ArcaneButton
-							action="inspect"
-							customLabel={m.activity_view_activity()}
-							onclick={() => activityStore.openCenter(activityId)}
-						/>
-					</Alert.Description></Alert.Root
-				>
-			{/each}
 
 			{#if hasPermission('system-backups:read', GLOBAL_SCOPE)}
 				<BackupStorageCard environments={environmentStore.enabled} />

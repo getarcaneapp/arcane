@@ -79,7 +79,7 @@
 		return `${m.containers_stats_cpu_limit()}: ${limit} ${unit}`;
 	});
 
-	const cpuSeries = $derived(history.map((entry) => entry.cpuPercent));
+	const cpuSeries = $derived(history.map((entry) => entry.cpuPercent ?? 0));
 	const memorySeries = $derived(history.map((entry) => entry.memoryUsageBytes));
 	const rxSeries = $derived(rates(history, 'networkRxBytes'));
 	const txSeries = $derived(rates(history, 'networkTxBytes'));

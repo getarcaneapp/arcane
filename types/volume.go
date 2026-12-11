@@ -151,6 +151,7 @@ type (
 		Key           string
 		OldName       string
 		NewName       string
+		Owner         string
 	}
 
 	VolumeMigration interface {
@@ -173,6 +174,7 @@ type (
 		OldName string            `json:"oldName"`
 		NewName string            `json:"newName"`
 		Driver  string            `json:"driver,omitempty"`
+		Owner   string            `json:"owner,omitempty"`
 	}
 
 	ProjectVolumeRenameConflictError struct {

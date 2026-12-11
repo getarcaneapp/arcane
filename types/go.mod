@@ -1,13 +1,13 @@
 module getarcane.dev/types/v3
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/compose-spec/compose-go/v2 v2.17.0
 	github.com/docker/go-units v0.5.0
-	github.com/moby/moby/api v1.57.0
-	github.com/moby/moby/client v0.6.3
-	kit.getarcane.app/builds v0.6.2
+	github.com/moby/moby/api v1.57.1
+	github.com/moby/moby/client v0.6.4
+	kit.getarcane.app/builds v0.6.3
 )
 
 require (

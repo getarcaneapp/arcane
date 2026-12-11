@@ -252,7 +252,7 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time) ([
 			ContainerID:    id,
 			ContainerName:  docker.ContainerNameFromNames(running[id].Names),
 			SampledAt:      now.Unix(),
-			CPUPercent:     sample.CPUPercent,
+			CPUPercent:     kit.FromPtr(sample.CPUPercent),
 			MemoryUsed:     sample.MemoryUsageBytes,
 			MemoryLimit:    sample.MemoryLimitBytes,
 		})

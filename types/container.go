@@ -248,10 +248,11 @@ type (
 	}
 
 	ContainerResourceSample struct {
-		SampleTime       time.Time `json:"sampleTime"`
-		CPUPercent       float64   `json:"cpuPercent"`
-		MemoryUsageBytes uint64    `json:"memoryUsageBytes"`
-		MemoryLimitBytes uint64    `json:"memoryLimitBytes"`
+		SampleTime time.Time `json:"sampleTime"`
+		// CPUPercent is nil until two samples exist to measure CPU use between.
+		CPUPercent       *float64 `json:"cpuPercent,omitempty"`
+		MemoryUsageBytes uint64   `json:"memoryUsageBytes"`
+		MemoryLimitBytes uint64   `json:"memoryLimitBytes"`
 
 		BlockReadBytes  uint64 `json:"blockReadBytes"`
 		BlockWriteBytes uint64 `json:"blockWriteBytes"`

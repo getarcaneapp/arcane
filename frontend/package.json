@@ -1,7 +1,7 @@
 {
 	"name": "arcane-frontend",
 	"private": true,
-	"version": "3.3.0",
+	"version": "3.3.1",
 	"type": "module",
 	"imports": {
 		"#lib/*": "./src/lib/*"
@@ -44,12 +44,12 @@
 		"@opentelemetry/sdk-metrics": "^3.1.2",
 		"@opentelemetry/sdk-trace": "^3.1.2",
 		"@opentelemetry/semantic-conventions": "^1.45.0",
-		"@simplewebauthn/browser": "^14.0.0",
+		"@simplewebauthn/browser": "^14.2.0",
 		"@sveltejs/kit": "^3.5.0",
 		"@tanstack/svelte-query": "^6.4.10",
 		"@tanstack/svelte-table": "^9.3.2",
 		"@tanstack/table-core": "9.3.1",
-		"@tanstack/virtual-core": "^3.19.17",
+		"@tanstack/virtual-core": "^3.19.18",
 		"@uiw/codemirror-themes": "^4.25.14",
 		"@xterm/addon-fit": "^0.11.0",
 		"@xterm/xterm": "^6.0.0",
@@ -78,7 +78,7 @@
 	},
 	"devDependencies": {
 		"@iconify/json": "^2.2.567",
-		"@inlang/paraglide-js": "3.5.0",
+		"@inlang/paraglide-js": "3.5.1",
 		"@shadcn/lint": "^0.2.5",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
@@ -88,7 +88,7 @@
 		"@typescript-eslint/parser": "^8.75.0",
 		"@typescript/native": "npm:typescript@7.1.1-rc",
 		"eslint": "^10.16.0",
-		"fallow": "^3.55.0",
+		"fallow": "^3.56.0",
 		"isomorphic-dompurify": "^4.10.0",
 		"paneforge": "^1.0.2",
 		"shadcn-svelte": "^1.8.2",

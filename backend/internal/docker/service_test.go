@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -498,6 +499,93 @@ func TestDockerClientService_ListContainersCachedUntilInvalidated(t *testing.T) 
 	_, err = svc.ListContainers(t.Context(), false)
 	require.NoError(t, err)
 	assert.Equal(t, int32(4), listCalls.Load(), "an Arcane write drops the cached list before its event arrives")
+}
+
+func TestDockerClientService_GetDiskUsageSharesOneFetchAcrossQueuedInventoryChanges(t *testing.T) {
+	var usageCalls atomic.Int32
+	releaseUsage := make(chan struct{})
+	daemonEvents := make(chan mobyEvents.Message)
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch path.Base(r.URL.Path) {
+		case "_ping":
+			w.Header().Set("Api-Version", "1.41")
+			w.WriteHeader(http.StatusOK)
+		case "events":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			assert.NoError(t, http.NewResponseController(w).Flush())
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case message := <-daemonEvents:
+					assert.NoError(t, json.MarshalWrite(w, message))
+					assert.NoError(t, http.NewResponseController(w).Flush())
+				}
+			}
+		case "df":
+			// Only the two expected fetches are held, so an unexpected third fails the count instead of hanging.
+			if usageCalls.Add(1) <= 2 {
+				select {
+				case <-releaseUsage:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		case "json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	svc := newDockerClientServiceForTest(t, server.URL)
+	t.Cleanup(svc.Close)
+	stop := concurrency.Supervise(t.Context(), concurrency.SuperviseConfig{
+		Run: func(ctx context.Context) error {
+			svc.WatchEvents(ctx)
+			return nil
+		},
+		Name: "Docker event watcher",
+	}).Stop
+	t.Cleanup(func() { _ = stop(context.WithoutCancel(t.Context())) })
+	require.Eventually(t, func() bool { return svc.inventory.Load() != nil }, time.Second, time.Millisecond)
+
+	// An abandoned request returns at once but leaves its fetch queued, so each one is registered before the next step.
+	abandoned, cancel := context.WithCancel(t.Context())
+	cancel()
+	var flights []string
+	request := func() {
+		flights = append(flights, fmt.Sprintf("%p", svc.inventory.Load()))
+		_, err := svc.GetDiskUsage(abandoned)
+		require.ErrorIs(t, err, context.Canceled)
+	}
+	// Each event replaces the inventory, as on a busy host, while a fetch is still running.
+	changeInventory := func(timeNano int64) {
+		previous := svc.inventory.Load()
+		daemonEvents <- mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: mobyEvents.ActionDie, TimeNano: timeNano}
+		require.Eventually(t, func() bool { return svc.inventory.Load() != previous }, time.Second, time.Millisecond)
+	}
+
+	request()
+	require.Eventually(t, func() bool { return usageCalls.Load() == 1 }, 10*time.Second, time.Millisecond)
+	for i := range 3 {
+		changeInventory(int64(i + 1))
+		request()
+	}
+	releaseUsage <- struct{}{}
+	require.Eventually(t, func() bool { return usageCalls.Load() == 2 }, 30*time.Second, time.Millisecond)
+	changeInventory(4)
+	releaseUsage <- struct{}{}
+
+	// Joining each flight waits for it to finish; one that already finished runs the no-op instead.
+	for _, flight := range flights {
+		_, err, _ := svc.diskUsageFlight.Do(flight, func() (any, error) { return nil, nil })
+		require.NoError(t, err)
+	}
+	assert.Equal(t, int32(2), usageCalls.Load(), "requests queued behind a fetch share the next one")
 }
 
 func TestFetchDiskUsage_RetriesWithoutDeadStatusForPodman(t *testing.T) {

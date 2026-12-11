@@ -403,7 +403,7 @@ func TestContainerServiceCommitContainerCallsDockerAPI(t *testing.T) {
 
 	var evt event.Event
 	require.NoError(t, db.WithContext(t.Context()).Where("type = ?", event.EventTypeImageCommit).First(&evt).Error)
-	require.Equal(t, "container-1", *evt.ResourceID)
+	require.Equal(t, "sha256:new-image", *evt.ResourceID)
 }
 
 func TestContainerServiceCommitContainerOmitsReferenceWhenRepositoryEmpty(t *testing.T) {
@@ -1542,8 +1542,8 @@ func TestResourceSortOrdersByCPUPercent(t *testing.T) {
 
 	result := listResourceSorted(t, svc, resourceSortParams(types.ContainerSortCPUUsage, "desc", 0, 20))
 	require.Equal(t, []string{"busy", "idle"}, summaryIDs(result.Items))
-	require.InDelta(t, 90, result.Items[0].ResourceSample.CPUPercent, 0.2)
-	require.InDelta(t, 5, result.Items[1].ResourceSample.CPUPercent, 0.2)
+	require.InDelta(t, 90, *result.Items[0].ResourceSample.CPUPercent, 0.2)
+	require.InDelta(t, 5, *result.Items[1].ResourceSample.CPUPercent, 0.2)
 }
 
 func TestResourceSortAppliesSearchAndFiltersBeforeCollectingStats(t *testing.T) {
