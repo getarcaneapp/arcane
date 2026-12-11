@@ -44,7 +44,7 @@ func Run(ctx context.Context, dockerClient *mobyClient.Client, password string, 
 		"RUSTIC_LOG_LEVEL=error",
 		"RUSTIC_CACHE_DIR=/cache",
 	}
-	secrets := map[string][]byte{secretsDir + "/password": []byte(password)}
+	secrets := map[string][]byte{"password": []byte(password)}
 	var credentials strings.Builder
 	for _, entry := range environment {
 		switch name, value, _ := strings.Cut(entry, "="); name {
@@ -57,12 +57,12 @@ func Run(ctx context.Context, dockerClient *mobyClient.Client, password string, 
 	// Config.Cmd is as readable as Config.Env, so a replacement password moves to a file too.
 	command = slices.Clone(command)
 	if i := slices.Index(command, "--new-password"); i >= 0 && i+1 < len(command) {
-		secrets[secretsDir+"/new-password"] = []byte(command[i+1])
+		secrets["new-password"] = []byte(command[i+1])
 		command[i], command[i+1] = "--new-password-file", "/"+secretsDir+"/new-password"
 	}
 	if credentials.Len() > 0 {
 		env = append(env, "AWS_SHARED_CREDENTIALS_FILE=/"+secretsDir+"/credentials")
-		secrets[secretsDir+"/credentials"] = []byte("[default]\n" + credentials.String())
+		secrets["credentials"] = []byte("[default]\n" + credentials.String())
 	}
 	remove := func(containerID string) {
 		// Keep caller locks and stopped consumers protected until removal is confirmed.
@@ -103,7 +103,8 @@ func Run(ctx context.Context, dockerClient *mobyClient.Client, password string, 
 		return "", fmt.Errorf("failed to create Rustic secrets holder: %w", err)
 	}
 	defer remove(holder.ID)
-	if copyErr := docker.CopyToContainer(ctx, dockerClient, holder.ID, "/", secrets); copyErr != nil {
+	// Podman resolves the volume from the copy destination, not the paths inside the archive.
+	if copyErr := docker.CopyToContainer(ctx, dockerClient, holder.ID, "/"+secretsDir, secrets); copyErr != nil {
 		return "", fmt.Errorf("failed to provide Rustic secrets: %w", copyErr)
 	}
 	allMounts := append([]mobyMount.Mount{}, mounts...)
