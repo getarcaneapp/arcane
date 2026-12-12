@@ -379,6 +379,7 @@ func (s *Service) refetch(ctx context.Context, id string, invalidate bool) (type
 		s.engine.ForgetProvider(id)
 		s.entries.Delete(id)
 		if record.Enabled {
+			// The save succeeded; fetch records provider failures in last_error for the returned item.
 			_, _ = s.fetch(ctx, record)
 		}
 		return s.Get(ctx, id)

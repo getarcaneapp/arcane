@@ -1029,19 +1029,24 @@ func (s *EnvironmentService) RunHealthChecksNow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	parent, hasParent := jobcontext.Run(ctx)
 	for _, id := range ids {
-		if _, submitErr := s.jobs.Scheduler().Submit(ctx, types.SchedulerRequest{
-			JobID:            s.jobs.JobName(id),
-			EnvironmentID:    LocalEnvironmentID,
-			Trigger:          kit.Ternary(hasParent, parent.Trigger, "internal"),
-			RequestedBy:      parent.RequestedBy,
-			RequestedWithKey: parent.RequestedWithKey,
-		}); submitErr != nil {
+		if submitErr := s.submitHealthCheck(ctx, id); submitErr != nil {
 			return submitErr
 		}
 	}
 	return nil
+}
+
+func (s *EnvironmentService) submitHealthCheck(ctx context.Context, id string) error {
+	parent, hasParent := jobcontext.Run(ctx)
+	_, err := s.jobs.Scheduler().Submit(ctx, types.SchedulerRequest{
+		JobID:            s.jobs.JobName(id),
+		EnvironmentID:    LocalEnvironmentID,
+		Trigger:          kit.Ternary(hasParent, parent.Trigger, "internal"),
+		RequestedBy:      parent.RequestedBy,
+		RequestedWithKey: parent.RequestedWithKey,
+	})
+	return err
 }
 
 func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (types.SchedulerOutcome, error) {
@@ -1196,6 +1201,8 @@ func (s *EnvironmentService) UpdateEnvironmentConnectionState(ctx context.Contex
 		"updated_at": &now,
 	}
 	if status == EnvironmentStatusOnline {
+		// A new tunnel can replace a restarted agent between health checks.
+		s.variableSyncer.ForgetSyncState(id)
 		updates["last_seen"] = &now
 		// Remember the transport so the UI can show it after the tunnel drops.
 		if state, ok := s.tunnels.RuntimeState(id).Get(); ok && state.Transport != "" {
@@ -1211,6 +1218,11 @@ func (s *EnvironmentService) UpdateEnvironmentConnectionState(ctx context.Contex
 		return fmt.Errorf("failed to update environment connection state: %w", err)
 	}
 
+	if status == EnvironmentStatusOnline {
+		if err := s.submitHealthCheck(ctx, id); err != nil {
+			slog.WarnContext(ctx, "Agent variable sync deferred to next health check", "environmentId", id, "error", err)
+		}
+	}
 	s.NotifyRuntimeStateChanged()
 
 	return nil

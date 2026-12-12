@@ -571,7 +571,6 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.En
 			diskVars = append(diskVars, v)
 		}
 	}
-	projects.SetRuntimeGlobalEnv(memoryVars)
 
 	envPath, err := s.localEnvFilePath(ctx)
 	if err != nil {
@@ -609,6 +608,7 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.En
 
 	s.envFileMu.Lock()
 	defer s.envFileMu.Unlock()
+	projects.SetRuntimeGlobalEnv(memoryVars)
 
 	envRoot := acfs.Root{Path: projectsDirectory}
 	existing, readErr := envRoot.ReadFile(ctx, "/"+projects.GlobalEnvFileName)

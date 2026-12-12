@@ -74,13 +74,16 @@ func matchesWhen(when, inputs map[string]string) bool {
 }
 
 func resolveFields(section string, fields []types.ProviderField, values, conditions map[string]string) (map[string]string, error) {
+	if conditions == nil {
+		// Evaluate input conditions against all supplied values and defaults, regardless of order.
+		conditions = make(map[string]string, len(fields))
+		for _, field := range fields {
+			conditions[field.Key] = cmp.Or(values[field.Key], field.Default)
+		}
+	}
 	resolved := make(map[string]string, len(fields))
 	for _, field := range fields {
-		conds := conditions
-		if conds == nil {
-			conds = resolved
-		}
-		if !matchesWhen(field.When, conds) {
+		if !matchesWhen(field.When, conditions) {
 			resolved[field.Key] = ""
 			continue
 		}

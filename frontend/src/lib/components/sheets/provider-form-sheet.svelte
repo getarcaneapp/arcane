@@ -230,7 +230,7 @@
 		const errors: Record<string, string> = {};
 		for (const field of definition.inputs) {
 			if (!fieldVisible(definition, field)) continue;
-			if (field.required && !field.default && (inputValues[field.key] ?? '').trim() === '') {
+			if (field.required && effectiveInputValue(definition, field.key) === '') {
 				errors[`input:${field.key}`] = m.common_field_required({ field: field.label });
 			}
 		}
@@ -450,7 +450,7 @@
 				{id}
 				label={field.label}
 				description={field.description}
-				value={inputValues[field.key] || field.default || field.options[0]?.value || ''}
+				value={inputValues[field.key]?.trim() || field.default || ''}
 				options={field.options}
 				onValueChange={(value) => {
 					inputValues[field.key] = value;
