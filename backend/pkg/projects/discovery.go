@@ -325,14 +325,7 @@ func ResolveDirectoryIdentity(path string) (string, error) {
 // ComposeEnvRequiresDirectorySync reports whether the sync's env references files a single-file sync never saves.
 func ComposeEnvRequiresDirectorySync(ctx context.Context, check DirectorySyncCheck) bool {
 	envMap := make(EnvMap)
-	if check.GlobalEnvDirectory != "" {
-		globalEnvPath := filepath.Join(check.GlobalEnvDirectory, GlobalEnvFileName)
-		globalEnv, err := loadCachedEnvFile(ctx, globalEnvFileCache, globalEnvPath+"\x00compose-file-selection", globalEnvPath, envMap)
-		if err != nil {
-			slog.WarnContext(ctx, "Failed to load global env", "path", globalEnvPath, "error", err)
-		}
-		maps.Copy(envMap, globalEnv.values)
-	}
+	mergeGlobalEnv(ctx, check.GlobalEnvDirectory, envMap, nil)
 	if check.EnvContent != nil {
 		parsed, err := ParseProjectEnvContent(*check.EnvContent, envMap)
 		if err != nil {

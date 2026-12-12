@@ -38,6 +38,10 @@ type (
 )
 
 func (e *Engine) fetchHTTP(ctx context.Context, fetch httpFetch) (jsontext.Value, error) {
+	// Saved definitions are loaded from JSON without re-parsing the YAML.
+	if len(fetch.definition.Fetch.When) > 0 {
+		return nil, errFetchWhen
+	}
 	base, err := httpx.ValidateOutboundHTTPURL(fetch.inputs[BaseURLInput])
 	if err != nil {
 		return nil, fmt.Errorf("invalid %s: %w", BaseURLInput, err)

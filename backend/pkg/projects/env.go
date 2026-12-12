@@ -204,7 +204,7 @@ func mergeGlobalEnv(ctx context.Context, projectsDir string, envMap, injectionVa
 
 	for k, v := range entry.values {
 		envMap[k] = v
-		if !entry.noInjectKeys[k] {
+		if injectionVars != nil && !entry.noInjectKeys[k] {
 			injectionVars[k] = v
 		}
 	}

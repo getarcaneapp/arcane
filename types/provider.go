@@ -28,7 +28,7 @@ type (
 		JSON    map[string]any    `json:"json,omitempty" yaml:"json" doc:"Templated JSON body"`
 		Form    map[string]string `json:"form,omitempty" yaml:"form" doc:"Templated form-encoded body"`
 		Capture map[string]string `json:"capture,omitempty" yaml:"capture" doc:"Login only: dotted response paths captured into .login; expiresIn is the token lifetime in seconds"`
-		When    map[string]string `json:"when,omitempty" yaml:"when" doc:"Only run this step when these inputs match"`
+		When    map[string]string `json:"when,omitempty" yaml:"when" doc:"Login only: run the step when these inputs match"`
 		Method  string            `json:"method" yaml:"method" doc:"HTTP method"`
 		Path    string            `json:"path" yaml:"path" doc:"Templated path appended to inputs.baseUrl"`
 	}

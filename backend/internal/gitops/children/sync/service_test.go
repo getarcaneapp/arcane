@@ -1118,10 +1118,11 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 	envContent := "COMPOSE_FILE=compose.yaml:docker-compose.override.yml\n"
 
 	tests := []struct {
-		name             string
-		selectedOverride string
-		globalEnv        string
-		wantImage        string
+		name               string
+		selectedOverride   string
+		globalEnv          string
+		runtimeComposeFile string
+		wantImage          string
 	}{
 		{
 			name:             "non-default override replaces repo copy",
@@ -1136,6 +1137,10 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 		{
 			name:      "global COMPOSE_ENV_FILES entry missing from the saved source is rejected",
 			globalEnv: "COMPOSE_ENV_FILES=stack.env\n",
+		},
+		{
+			name:               "provider COMPOSE_FILE entry missing from the saved source is rejected",
+			runtimeComposeFile: "compose.yaml:extra.yaml",
 		},
 	}
 
@@ -1209,16 +1214,22 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			}
 			require.NoError(t, db.Create(sync).Error)
 
+			syncedEnv := &envContent
+			if test.runtimeComposeFile != "" {
+				syncedEnv = nil
+				projects.SetRuntimeGlobalEnv([]types.EnvVariable{{Key: "COMPOSE_FILE", Value: test.runtimeComposeFile, InMemory: true}})
+				t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil) })
+			}
 			source := &preparedSyncSource{
 				repoPath:         repoPath,
 				composeContent:   baseCompose,
 				overrideContent:  new(test.selectedOverride),
 				overrideFileName: "docker-compose.override.yml",
-				envContent:       new(envContent),
+				envContent:       syncedEnv,
 			}
 
 			_, _, _, err = svc.syncTarget(ctx, ctx, sync, types.Actor{}, &types.GitOpsSyncResult{}, source, nil)
-			if test.globalEnv != "" {
+			if test.globalEnv != "" || test.runtimeComposeFile != "" {
 				require.ErrorContains(t, err, "Sync entire directory")
 				require.Empty(t, deployedImages)
 				return

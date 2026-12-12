@@ -191,15 +191,16 @@
 	}
 
 	function buildInput(definition: ProviderDefinition): ProviderInput {
+		const inputs: Record<string, string> = {};
+		for (const field of definition.inputs) {
+			const value = inputValues[field.key]?.trim();
+			if (value && fieldVisible(definition, field)) inputs[field.key] = value;
+		}
 		return {
 			name: name.trim(),
 			presetId: choice === CUSTOM ? '' : choice,
 			definition: choice === CUSTOM ? customYaml : '',
-			inputs: Object.fromEntries(
-				definition.inputs
-					.filter((field) => fieldVisible(definition, field))
-					.map((field) => [field.key, effectiveInputValue(definition, field.key)])
-			),
+			inputs,
 			credentials: Object.fromEntries(
 				definition.credentials
 					.filter(

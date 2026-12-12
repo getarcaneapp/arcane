@@ -25,7 +25,10 @@ const (
 	maxDefinitionBytes = 256 << 10
 )
 
-var allowedMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut}
+var (
+	allowedMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut}
+	errFetchWhen   = errors.New("fetch.when is not supported; use when on login or individual fields")
+)
 
 func ParseDefinition(source []byte) (types.ProviderDefinition, error) {
 	if len(source) > maxDefinitionBytes {
@@ -183,6 +186,8 @@ func validateHTTPDefinition(definition types.ProviderDefinition) []error {
 	}
 	if definition.Fetch == nil {
 		problems = append(problems, errors.New("http definitions need a fetch step"))
+	} else if len(definition.Fetch.When) > 0 {
+		problems = append(problems, errFetchWhen)
 	}
 	if definition.Image != "" || len(definition.Env) > 0 || len(definition.Args) > 0 || definition.Format != "" {
 		problems = append(problems, errors.New("image, env, args, and format are only valid for the container kind"))
