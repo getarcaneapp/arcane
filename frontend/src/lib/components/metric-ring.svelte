@@ -7,7 +7,7 @@
 		memory: 'text-metric-memory',
 		disk: 'text-metric-disk',
 		backup: 'text-metric-backup',
-		temperature: 'text-info'
+		temperature: 'text-success'
 	};
 
 	const toneClass: Record<Exclude<MetricRingTone, 'default'>, string> = {

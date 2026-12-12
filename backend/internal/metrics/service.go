@@ -133,12 +133,13 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	s.localHostStats.Store(snapshot, staleSnapshotIntervals*interval)
 	if checkAlerts {
 		s.alerts.Evaluate(ctx, alerts.Reading{
-			At:     now,
-			MaxGap: staleSnapshotIntervals * interval,
-			Disks:  disks,
-			CPU:    snapshot.CPUPercent,
-			Memory: snapshot.MemoryPercent,
-			Disk:   snapshot.DiskPercent,
+			At:             now,
+			MaxGap:         staleSnapshotIntervals * interval,
+			Disks:          disks,
+			CPUTemperature: snapshot.CPUTemperature,
+			CPU:            snapshot.CPUPercent,
+			Memory:         snapshot.MemoryPercent,
+			Disk:           snapshot.DiskPercent,
 		})
 	}
 	if !history {

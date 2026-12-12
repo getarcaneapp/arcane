@@ -63,7 +63,7 @@ func alertTitle(alert types.NotificationDispatchMetricsAlert) string {
 }
 
 func alertDescription(alert types.NotificationDispatchMetricsAlert) string {
-	return fmt.Sprintf("%s is at %.1f%%. %s", notifications.MetricsAlertLabel(alert), alert.Value, notifications.MetricsAlertStatus(alert))
+	return fmt.Sprintf("%s is at %.1f%s. %s", notifications.MetricsAlertLabel(alert), alert.Value, notifications.MetricsAlertUnit(alert), notifications.MetricsAlertStatus(alert))
 }
 
 func alertMetadata(alert types.NotificationDispatchMetricsAlert) database.JSON {

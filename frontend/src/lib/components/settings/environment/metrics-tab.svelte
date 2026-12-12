@@ -16,6 +16,7 @@
 		| 'metricsAlertCpuPercent'
 		| 'metricsAlertMemoryPercent'
 		| 'metricsAlertDiskPercent'
+		| 'metricsAlertCpuTemperature'
 		| 'metricsAlertDurationMinutes';
 </script>
 
@@ -94,6 +95,14 @@
 				m.metrics_alert_disk_percent_description(),
 				0,
 				100
+			)}
+			{@render numberRow(
+				'metricsAlertCpuTemperature',
+				'metrics-alert-cpu-temperature',
+				m.metrics_alert_cpu_temperature(),
+				m.metrics_alert_cpu_temperature_description(),
+				0,
+				150
 			)}
 			{@render numberRow(
 				'metricsAlertDurationMinutes',

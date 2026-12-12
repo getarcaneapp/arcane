@@ -90,9 +90,10 @@ type (
 )
 
 const (
-	MetricsAlertMetricCPU    MetricsAlertMetric = "cpu"
-	MetricsAlertMetricMemory MetricsAlertMetric = "memory"
-	MetricsAlertMetricDisk   MetricsAlertMetric = "disk"
+	MetricsAlertMetricCPU            MetricsAlertMetric = "cpu"
+	MetricsAlertMetricMemory         MetricsAlertMetric = "memory"
+	MetricsAlertMetricDisk           MetricsAlertMetric = "disk"
+	MetricsAlertMetricCPUTemperature MetricsAlertMetric = "cpu_temperature"
 
 	MetricsRange1Hour  MetricsRange = "1h"
 	MetricsRange6Hours MetricsRange = "6h"

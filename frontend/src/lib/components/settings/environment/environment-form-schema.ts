@@ -113,6 +113,7 @@ export const environmentSettingsSchema = z.object({
 	metricsAlertCpuPercent: z.coerce.number().int().min(0).max(100),
 	metricsAlertMemoryPercent: z.coerce.number().int().min(0).max(100),
 	metricsAlertDiskPercent: z.coerce.number().int().min(0).max(100),
+	metricsAlertCpuTemperature: z.coerce.number().int().min(0).max(150),
 	metricsAlertDurationMinutes: z.coerce.number().int().min(1).max(1440),
 	buildProvider: z.enum(['local', 'depot']),
 	buildsDirectory: z.string(),

@@ -38,10 +38,11 @@ type (
 		At    time.Time
 		Disks []types.HostDiskUsage
 		// MaxGap is the longest pause between readings that still counts as continuous sampling.
-		MaxGap time.Duration
-		CPU    float64
-		Memory float64
-		Disk   float64
+		MaxGap         time.Duration
+		CPUTemperature *float64
+		CPU            float64
+		Memory         float64
+		Disk           float64
 	}
 
 	pendingAlert struct {
@@ -107,6 +108,9 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 		types.MetricsAlertMetricMemory: reading.Memory,
 		types.MetricsAlertMetricDisk:   kit.Ternary(fullestDisk == "", reading.Disk, diskPercent[fullestDisk]),
 	}
+	if reading.CPUTemperature != nil {
+		values[types.MetricsAlertMetricCPUTemperature] = *reading.CPUTemperature
+	}
 	for metric, value := range values {
 		threshold := cfg.thresholds[metric]
 		if threshold <= 0 {
@@ -148,9 +152,10 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 func (s *Service) config(ctx context.Context) config {
 	return config{
 		thresholds: map[types.MetricsAlertMetric]float64{
-			types.MetricsAlertMetricCPU:    float64(s.settingsService.GetIntSetting(ctx, "metricsAlertCpuPercent")),
-			types.MetricsAlertMetricMemory: float64(s.settingsService.GetIntSetting(ctx, "metricsAlertMemoryPercent")),
-			types.MetricsAlertMetricDisk:   float64(s.settingsService.GetIntSetting(ctx, "metricsAlertDiskPercent")),
+			types.MetricsAlertMetricCPU:            float64(s.settingsService.GetIntSetting(ctx, "metricsAlertCpuPercent")),
+			types.MetricsAlertMetricMemory:         float64(s.settingsService.GetIntSetting(ctx, "metricsAlertMemoryPercent")),
+			types.MetricsAlertMetricDisk:           float64(s.settingsService.GetIntSetting(ctx, "metricsAlertDiskPercent")),
+			types.MetricsAlertMetricCPUTemperature: float64(s.settingsService.GetIntSetting(ctx, "metricsAlertCpuTemperature")),
 		},
 		duration: time.Duration(max(s.settingsService.GetIntSetting(ctx, "metricsAlertDurationMinutes"), 1)) * time.Minute,
 	}
