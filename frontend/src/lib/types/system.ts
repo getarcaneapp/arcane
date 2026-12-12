@@ -235,11 +235,26 @@ export interface GPUStats {
 	memoryTotal: number;
 }
 
+export interface TemperatureSensor {
+	key: string;
+	temperature: number;
+}
+
+export interface HostTemperatures {
+	cpuTemperature?: number;
+	memoryTemperature?: number;
+	diskTemperature?: number;
+	sensors?: TemperatureSensor[];
+}
+
 export interface SystemStats {
 	architecture: string;
 	platform: string;
 	hostname?: string;
 	gpus?: GPUStats[];
+	cpuTemperature?: number;
+	memoryTemperature?: number;
+	diskTemperature?: number;
 	cpuUsage: number;
 	memoryUsage: number;
 	memoryTotal: number;

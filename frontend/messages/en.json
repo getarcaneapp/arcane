@@ -5096,5 +5096,9 @@
   "events_action_threshold_resolved": "Recovered",
   "usage_of_total": "{used} of {total}",
   "metrics_settings_description": "Configure resource history, sampling, and alerts for each agent.",
-  "metrics_environment_override": "Change ARCANE_METRICS_ENABLED on this agent to update metrics history."
+  "metrics_environment_override": "Change ARCANE_METRICS_ENABLED on this agent to update metrics history.",
+  "temperature": "Temperature",
+  "cpu_temperature": "CPU Temperature",
+  "memory_temperature": "Memory Temperature",
+  "disk_temperature": "Disk Temperature"
 }

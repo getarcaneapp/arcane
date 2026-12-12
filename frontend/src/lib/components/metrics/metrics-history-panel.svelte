@@ -14,6 +14,7 @@
 		DownloadIcon,
 		MemoryStickIcon,
 		StatsIcon,
+		ThermometerIcon,
 		UpdateIcon,
 		UploadIcon,
 		VolumesIcon,
@@ -86,6 +87,7 @@
 	const formatRate = (value: number) => m.bytes_per_second({ value: bytes.format(value, { decimalPlaces: 1 }) ?? '' });
 	const formatBytes = (value: number) => bytes.format(value, { decimalPlaces: 1 }) ?? '';
 	const formatLoad = (value: number) => value.toFixed(2);
+	const formatTemp = (value: number) => `${value.toFixed(1)}°C`;
 
 	function formatAxisTime(ms: number) {
 		const instant = Temporal.Instant.fromEpochMilliseconds(ms);
@@ -98,6 +100,47 @@
 	}
 
 	function hostCharts(points: HostMetricPoint[]): Chart[] {
+		const hasTemperature = points.some(
+			(p) => p.cpuTemperature !== undefined || p.memoryTemperature !== undefined || p.diskTemperature !== undefined
+		);
+		const temperatureSeries: TimeSeries[] = [];
+		if (points.some((p) => p.cpuTemperature !== undefined)) {
+			temperatureSeries.push({
+				key: 'cpu_temp',
+				label: m.cpu_temperature(),
+				colorClass: 'text-metric-cpu',
+				values: points.map((p) => p.cpuTemperature ?? null)
+			});
+		}
+		if (points.some((p) => p.memoryTemperature !== undefined)) {
+			temperatureSeries.push({
+				key: 'memory_temp',
+				label: m.memory_temperature(),
+				colorClass: 'text-metric-memory',
+				values: points.map((p) => p.memoryTemperature ?? null)
+			});
+		}
+		if (points.some((p) => p.diskTemperature !== undefined)) {
+			temperatureSeries.push({
+				key: 'disk_temp',
+				label: m.disk_temperature(),
+				colorClass: 'text-metric-disk',
+				values: points.map((p) => p.diskTemperature ?? null)
+			});
+		}
+		const temperatureChart: Chart[] = hasTemperature
+			? [
+					{
+						key: 'temperature',
+						title: m.temperature(),
+						icon: ThermometerIcon,
+						formatValue: formatTemp,
+						area: false,
+						series: temperatureSeries
+					}
+				]
+			: [];
+
 		return [
 			{
 				key: 'load',
@@ -144,6 +187,7 @@
 					}
 				]
 			},
+			...temperatureChart,
 			...networkCharts(points)
 		];
 	}

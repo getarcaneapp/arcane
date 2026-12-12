@@ -4,6 +4,9 @@ export interface HostMetricPoint {
 	timestamp: string;
 	networkRxBytesPerSecond: number | null;
 	networkTxBytesPerSecond: number | null;
+	cpuTemperature?: number;
+	memoryTemperature?: number;
+	diskTemperature?: number;
 	cpuPercent: number;
 	memoryPercent: number;
 	diskPercent: number;
@@ -41,6 +44,9 @@ export interface HostStatsSnapshot {
 	sampledAt: string;
 	networkRxBytesPerSecond?: number;
 	networkTxBytesPerSecond?: number;
+	cpuTemperature?: number;
+	memoryTemperature?: number;
+	diskTemperature?: number;
 	cpuPercent: number;
 	memoryPercent: number;
 	diskPercent: number;

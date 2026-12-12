@@ -66,6 +66,15 @@ func (h *SystemHandler) GetDockerInfo(ctx context.Context, input *types.Environm
 	return &GetDockerInfoOutput{Body: info}, nil
 }
 
+func (h *SystemHandler) GetHostTemperatures(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[types.HostTemperatures], error) {
+	return &handlerutil.Out[types.HostTemperatures]{
+		Body: types.ApiResponse[types.HostTemperatures]{
+			Success: true,
+			Data:    h.systemService.HostTemperatures(ctx),
+		},
+	}, nil
+}
+
 func (h *SystemHandler) RunContainersAction(ctx context.Context, input *ContainersActionInput) (*handlerutil.Out[types.ContainerActionResult], error) {
 	action := map[string]containersAction{
 		"startall": {

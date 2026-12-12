@@ -121,6 +121,7 @@ export { default as ConnectionIcon } from 'virtual:icons/solar/plug-circle-bold'
 export { default as CpuIcon } from 'virtual:icons/solar/cpu-bold-duotone';
 export { default as MemoryStickIcon } from 'virtual:icons/fluent/memory-16-regular';
 export { default as GpuIcon } from 'virtual:icons/gravity-ui/gpu';
+export { default as ThermometerIcon } from 'virtual:icons/lucide/thermometer';
 export { default as StatsIcon } from 'virtual:icons/solar/chart-2-bold';
 
 export { default as LockIcon } from 'virtual:icons/solar/lock-keyhole-minimalistic-bold';

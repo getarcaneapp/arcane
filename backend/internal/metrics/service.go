@@ -193,18 +193,21 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 
 	//exhaustruct:enforce
 	return HostMetricSample{
-		BaseModel:   database.BaseModel{ID: "", CreatedAt: now, UpdatedAt: nil},
-		NetRxRate:   rate(previous.rx, stats.NetworkRxBytes, elapsed),
-		NetTxRate:   rate(previous.tx, stats.NetworkTxBytes, elapsed),
-		SampledAt:   now.Unix(),
-		CPUPercent:  stats.CPUUsage,
-		Load1:       stats.LoadAverage1,
-		Load5:       stats.LoadAverage5,
-		Load15:      stats.LoadAverage15,
-		MemoryUsed:  stats.MemoryUsage,
-		MemoryTotal: stats.MemoryTotal,
-		DiskUsed:    stats.DiskUsage,
-		DiskTotal:   stats.DiskTotal,
+		BaseModel:         database.BaseModel{ID: "", CreatedAt: now, UpdatedAt: nil},
+		NetRxRate:         rate(previous.rx, stats.NetworkRxBytes, elapsed),
+		NetTxRate:         rate(previous.tx, stats.NetworkTxBytes, elapsed),
+		CPUTemperature:    stats.CPUTemperature,
+		MemoryTemperature: stats.MemoryTemperature,
+		DiskTemperature:   stats.DiskTemperature,
+		SampledAt:         now.Unix(),
+		CPUPercent:        stats.CPUUsage,
+		Load1:             stats.LoadAverage1,
+		Load5:             stats.LoadAverage5,
+		Load15:            stats.LoadAverage15,
+		MemoryUsed:        stats.MemoryUsage,
+		MemoryTotal:       stats.MemoryTotal,
+		DiskUsed:          stats.DiskUsage,
+		DiskTotal:         stats.DiskTotal,
 	}, stats.Disks, nil
 }
 

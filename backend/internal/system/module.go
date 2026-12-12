@@ -73,6 +73,16 @@ func RegisterSystem(api huma.API, h *SystemHandler) {
 		Security:    handlerutil.DefaultOperationSecurity(),
 	}, authz.PermSystemRead, h.GetDockerInfo)
 
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "get-host-temperatures",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/system/temperatures",
+		Summary:     "Get host temperatures",
+		Description: "Get host CPU, memory, and disk thermal sensor readings in Celsius",
+		Tags:        []string{"System"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermSystemRead, h.GetHostTemperatures)
+
 	middleware.RegisterWithActionPermissions(api, huma.Operation{
 		OperationID: "system-containers-action",
 		Method:      http.MethodPost,

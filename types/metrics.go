@@ -12,6 +12,9 @@ type (
 		Timestamp               time.Time `json:"timestamp"`
 		NetworkRxBytesPerSecond *float64  `json:"networkRxBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
 		NetworkTxBytesPerSecond *float64  `json:"networkTxBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
+		CPUTemperature          *float64  `json:"cpuTemperature,omitempty"`
+		MemoryTemperature       *float64  `json:"memoryTemperature,omitempty"`
+		DiskTemperature         *float64  `json:"diskTemperature,omitempty"`
 		CPUPercent              float64   `json:"cpuPercent"`
 		MemoryPercent           float64   `json:"memoryPercent"`
 		DiskPercent             float64   `json:"diskPercent"`
@@ -58,6 +61,9 @@ type (
 		SampledAt               time.Time `json:"sampledAt"`
 		NetworkRxBytesPerSecond *float64  `json:"networkRxBytesPerSecond,omitempty"`
 		NetworkTxBytesPerSecond *float64  `json:"networkTxBytesPerSecond,omitempty"`
+		CPUTemperature          *float64  `json:"cpuTemperature,omitempty"`
+		MemoryTemperature       *float64  `json:"memoryTemperature,omitempty"`
+		DiskTemperature         *float64  `json:"diskTemperature,omitempty"`
 		// Disks breaks the disk totals down per filesystem; older agents omit it.
 		Disks         []HostDiskUsage `json:"disks,omitzero"`
 		CPUPercent    float64         `json:"cpuPercent"`

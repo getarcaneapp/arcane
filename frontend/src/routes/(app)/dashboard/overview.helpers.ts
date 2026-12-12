@@ -106,6 +106,19 @@ export function getCpuMetric(stats: SystemStats | null): number | null {
 	return stats?.cpuUsage ?? null;
 }
 
+export function getTemperatureMetric(stats: SystemStats | null): number | null {
+	return stats?.cpuTemperature ?? null;
+}
+
+export function getTemperatureDetails(stats: SystemStats | null): string | undefined {
+	if (!stats) return undefined;
+	const lines: string[] = [];
+	if (stats.cpuTemperature !== undefined) lines.push(`${m.cpu_temperature()}: ${stats.cpuTemperature.toFixed(1)}°C`);
+	if (stats.memoryTemperature !== undefined) lines.push(`${m.memory_temperature()}: ${stats.memoryTemperature.toFixed(1)}°C`);
+	if (stats.diskTemperature !== undefined) lines.push(`${m.disk_temperature()}: ${stats.diskTemperature.toFixed(1)}°C`);
+	return lines.length > 0 ? lines.join('\n') : undefined;
+}
+
 export function getMemoryMetric(stats: SystemStats | null): number | null {
 	return stats?.memoryUsage === undefined || !stats.memoryTotal ? null : (stats.memoryUsage / stats.memoryTotal) * 100;
 }

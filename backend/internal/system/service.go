@@ -247,6 +247,11 @@ func (s *SystemService) HostStats(ctx context.Context, cpuUsage float64) types.S
 	return s.host.Collect(ctx, cpuUsage)
 }
 
+// HostTemperatures reads host CPU, memory, and disk thermal sensors.
+func (s *SystemService) HostTemperatures(ctx context.Context) types.HostTemperatures {
+	return s.host.Temperatures(ctx)
+}
+
 func (s *SystemService) StartAllContainers(ctx context.Context, environmentID string) (*types.ContainerActionResult, error) {
 	return s.performBatchContainerAction(ctx, environmentID, startMatchingContainersOptions{
 		ActivityType:   types.ActivityTypeContainerStart,

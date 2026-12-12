@@ -27,7 +27,12 @@
 	import { resolve } from '$app/paths';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import type { MetricRingVariant } from '#lib/components/metric-ring.svelte';
+	import MetricRing, {
+		formatTemperature,
+		getTemperatureTone,
+		temperaturePercent,
+		type MetricRingVariant
+	} from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import UsageRing from '#lib/components/usage-ring.svelte';
@@ -38,7 +43,7 @@
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
-	import { getCpuMetric, getDiskMetric, getMemoryMetric } from '../overview.helpers';
+	import { getCpuMetric, getDiskMetric, getMemoryMetric, getTemperatureDetails, getTemperatureMetric } from '../overview.helpers';
 
 	let {
 		rows,
@@ -86,6 +91,23 @@
 	{/if}
 {/snippet}
 
+{#snippet temperatureMetric(value: number | null, status: DashboardLiveStatsStatus, details?: string)}
+	{#if status === 'loading'}
+		<div class="mx-auto size-11 animate-pulse rounded-full bg-muted"></div>
+	{:else if status === 'denied'}
+		<span class="text-xs text-muted-foreground" title={m.common_access_denied()}>—</span>
+	{:else if value === null || Number.isNaN(value)}
+		<span class="text-xs text-muted-foreground" title={status === 'unavailable' ? m.stats_unavailable() : undefined}>—</span>
+	{:else}
+		{@const title = status === 'stale' ? m.stats_stale() : details}
+		<span class={cn('flex justify-center', status === 'stale' && 'opacity-60')}>
+			<MetricRing percent={temperaturePercent(value)} variant="temperature" tone={getTemperatureTone(value)} size={44} stroke={3} {title}>
+				<span class="text-xs font-medium text-foreground tabular-nums">{formatTemperature(value)}</span>
+			</MetricRing>
+		</span>
+	{/if}
+{/snippet}
+
 {#snippet metric(
 	value: number | null,
 	variant: MetricRingVariant,
@@ -122,6 +144,7 @@
 				<th class={cn(headCell, 'text-right')}>{m.updates()}</th>
 				{#if showVulnerabilities}<th class={cn(headCell, 'text-right')}>{m.risk()}</th>{/if}
 				<th class={cn(headCell, 'text-right')}>{m.reclaimable()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.temperature()}</th>
 				<th class={cn(headCell, 'text-center')}>{m.cpu_usage()}</th>
 				<th class={cn(headCell, 'text-center')}>{m.memory_usage()}</th>
 				<th class={cn(headCell, 'text-center')}>{m.dashboard_meter_disk()}</th>
@@ -167,7 +190,7 @@
 						</span>
 					</td>
 					{#if !row.online}
-						<td class={bodyCell} colspan={7 + Number(showVulnerabilities) + Number(showPods)}>
+						<td class={bodyCell} colspan={8 + Number(showVulnerabilities) + Number(showPods)}>
 							<span class="text-sm text-muted-foreground">
 								{row.environment.lastSeen
 									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen) })
@@ -175,9 +198,9 @@
 							</span>
 						</td>
 					{:else if row.loading}
-						<td class={bodyCell} colspan={7 + Number(showVulnerabilities) + Number(showPods)}
-							><Skeleton class="h-4 w-full max-w-md" /></td
-						>
+						<td class={bodyCell} colspan={8 + Number(showVulnerabilities) + Number(showPods)}>
+							<Skeleton class="h-4 w-full max-w-md" />
+						</td>
 					{:else}
 						<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.running}/{row.total}</span></td>
 						<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.images}</span></td>
@@ -206,6 +229,9 @@
 							{:else}
 								<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
 							{/if}
+						</td>
+						<td class={cn(bodyCell, 'text-center')}>
+							{@render temperatureMetric(getTemperatureMetric(stats), statsStatus, getTemperatureDetails(stats))}
 						</td>
 						<td class={cn(bodyCell, 'text-center')}>{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</td>
 						<td class={cn(bodyCell, 'text-center')}
