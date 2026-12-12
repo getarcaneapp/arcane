@@ -11,7 +11,7 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import UpdateCenterDialog from '#lib/components/dialogs/update-center-dialog.svelte';
-	import { formatRingPercent, usagePercent } from '#lib/components/metric-ring.svelte';
+	import { formatRingPercent, formatTemperature, usagePercent } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
@@ -23,6 +23,7 @@
 		StatsIcon,
 		EyeOffIcon,
 		TestIcon,
+		ThermometerIcon,
 		ConnectionIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -437,6 +438,14 @@
 				icon: StatsIcon,
 				iconVariant: 'gray' as const,
 				show: (mobileFieldVisibility['apiUrl'] ?? true) && !!item.apiUrl
+			},
+			{
+				label: m.temperature(),
+				getValue: (item: Environment) =>
+					item.hostStats?.cpuTemperature !== undefined ? formatTemperature(item.hostStats.cpuTemperature) : '—',
+				icon: ThermometerIcon,
+				iconVariant: 'emerald' as const,
+				show: (mobileFieldVisibility['hostStats'] ?? true) && item.hostStats?.cpuTemperature !== undefined
 			},
 			{
 				label: m.host_usage(),
