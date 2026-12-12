@@ -571,7 +571,8 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 
 	content := notifications.Content{Text: notifications.TextByFormat(func(notifications.MessageFormat) string { return "loop-test" })}
 	target := NotificationTarget{EnvironmentID: "0", EnvironmentName: "Local Docker"}
-	delivered, err := svc.notifyEnabledProviders(ctx, target, notifications.NotificationEventPruneReport, "loop-test", database.JSON{"eventType": "prune_report"}, content)
+	var progress DeliveryProgress
+	delivered, err := svc.notifyEnabledProviders(ctx, target, notifications.NotificationEventPruneReport, "loop-test", database.JSON{"eventType": "prune_report"}, content, &progress)
 
 	// Disabled and event-disabled rows are never dispatched.
 	require.EqualValues(t, 1, webhookCalls.Load())
@@ -588,6 +589,12 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	require.Equal(t, event.EventSeverityError, events[1].Severity)
 	require.Equal(t, "Notification failed via telegram", events[1].Title)
 	require.Contains(t, events[1].Description, "telegram bot token not configured")
+
+	// A retry must reach the failed Telegram provider without repeating the successful webhook.
+	delivered, err = svc.notifyEnabledProviders(ctx, target, notifications.NotificationEventPruneReport, "loop-test", database.JSON{"eventType": "prune_report"}, content, &progress)
+	require.ErrorContains(t, err, "telegram bot token not configured")
+	require.Zero(t, delivered)
+	require.EqualValues(t, 1, webhookCalls.Load())
 
 	// Completed attempts persist even when cancellation ends the caller's wait.
 	sqlDB, err := db.DB.DB()
@@ -607,7 +614,7 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	returned := make(chan struct{})
 	go func() {
 		defer close(returned)
-		_, _ = svc.notifyEnabledProviders(canceledCtx, target, notifications.NotificationEventPruneReport, "canceled-loop-test", nil, content)
+		_, _ = svc.notifyEnabledProviders(canceledCtx, target, notifications.NotificationEventPruneReport, "canceled-loop-test", nil, content, nil)
 	}()
 	select {
 	case <-returned:

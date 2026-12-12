@@ -1,7 +1,7 @@
 {
 	"name": "arcane-frontend",
 	"private": true,
-	"version": "3.3.0",
+	"version": "3.3.1",
 	"type": "module",
 	"imports": {
 		"#lib/*": "./src/lib/*"
@@ -78,7 +78,7 @@
 	},
 	"devDependencies": {
 		"@iconify/json": "^2.2.567",
-		"@inlang/paraglide-js": "3.5.0",
+		"@inlang/paraglide-js": "3.5.1",
 		"@shadcn/lint": "^0.2.5",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",

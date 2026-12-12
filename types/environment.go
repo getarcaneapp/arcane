@@ -68,6 +68,9 @@ type (
 
 		AgentHost *AgentHostInfo `json:"agentHost,omitempty" readOnly:"true"`
 
+		// HostStats is the latest host sample; nil when metrics are off or the agent predates them.
+		HostStats *HostStatsSnapshot `json:"hostStats,omitempty" readOnly:"true"`
+
 		// Set only on the local environment; false means the manager never connects to its own Docker.
 		LocalDockerEnabled *bool `json:"localDockerEnabled,omitempty" readOnly:"true"`
 

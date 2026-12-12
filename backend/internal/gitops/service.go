@@ -830,8 +830,6 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 			ComposePath:         kit.Ternary(change.Submitted["composePath"], change.Request.ComposePath, syncRecord.ComposePath),
 			ComposeOverridePath: kit.Ternary(change.Submitted["composeOverridePath"], change.Request.ComposeOverridePath, syncRecord.ComposeOverridePath),
 			EnvContent:          kit.Ternary(change.Submitted["envContent"], change.Request.EnvContent, syncRecord.EnvContent),
-			TargetType:          kit.Ternary(change.Submitted["targetType"], change.Request.TargetType, syncRecord.TargetType),
-			SyncDirectory:       kit.Ternary(change.Submitted["syncDirectory"], change.Request.SyncDirectory, syncRecord.SyncDirectory),
 		}); sourceErr != nil {
 			return nil, sourceErr
 		}

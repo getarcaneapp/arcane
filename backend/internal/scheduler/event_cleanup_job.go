@@ -13,6 +13,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/image"
+	"getarcane.dev/arcane/v3/internal/metrics"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/updater"
@@ -25,6 +26,7 @@ type (
 		activityService *activity.ActivityService
 		buildService    *build.BuildService
 		imageService    *image.ImageService
+		metricsService  *metrics.MetricsService
 		settingsService *settings.SettingsService
 		updaterService  *updater.UpdaterService
 	}
@@ -36,6 +38,7 @@ type (
 		ActivityService *activity.ActivityService
 		BuildService    *build.BuildService
 		ImageService    *image.ImageService
+		MetricsService  *metrics.MetricsService
 		SettingsService *settings.SettingsService
 		UpdaterService  *updater.UpdaterService
 	}
@@ -51,6 +54,7 @@ func NewEventCleanupJob(p EventCleanupJobParams) *EventCleanupJob {
 		activityService: p.ActivityService,
 		buildService:    p.BuildService,
 		imageService:    p.ImageService,
+		metricsService:  p.MetricsService,
 		settingsService: p.SettingsService,
 		updaterService:  p.UpdaterService,
 	}
@@ -115,6 +119,16 @@ func (j *EventCleanupJob) Run(ctx context.Context) (types.SchedulerOutcome, erro
 			"jobName", EventCleanupJobName,
 			"retentionDays", retentionDays,
 			"deleted", deletedPatches)
+	}
+
+	metricsRetentionDays := j.settingsService.GetIntSetting(ctx, "metricsRetentionDays")
+	if deletedSamples, err := j.metricsService.Prune(ctx, metricsRetentionDays); err != nil {
+		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("prune metrics history: %w", err))
+	} else {
+		slog.InfoContext(ctx, "Metrics history cleanup completed successfully",
+			"jobName", EventCleanupJobName,
+			"retentionDays", metricsRetentionDays,
+			"deleted", deletedSamples)
 	}
 
 	if cleanupErr != nil {

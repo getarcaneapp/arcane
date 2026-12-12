@@ -5,12 +5,13 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { FilterOption } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
+	import type { FilterOption, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import UpdateCenterDialog from '#lib/components/dialogs/update-center-dialog.svelte';
+	import { formatRingPercent, usagePercent } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
@@ -30,17 +31,19 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Environment } from '#lib/types/environment.js';
+	import type { HostDiskUsage } from '#lib/types/metrics.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getEnvironmentStatusVariant, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
-	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
+	import { bytes, capitalizeFirstLetter } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import EasyJoinDialog from '../../swarm/cluster/components/easy-join-dialog.svelte';
 	import EnvironmentUpgradeMenuItem from './environment-upgrade-menu-item.svelte';
+	import EnvironmentUsageCell from './environment-usage-cell.svelte';
 	import EnvironmentVersionCell from './environment-version-cell.svelte';
 
 	let {
@@ -187,9 +190,15 @@
 			id: 'name',
 			title: m.common_name(),
 			sortable: true,
+			// Takes the spare width, so the other columns keep their content width and the table never overflows.
+			width: 'max',
 			accessorFn: (row) => row.name,
 			cell: EnvironmentCell
 		},
+		// Usage sits next to the name so it stays visible when narrow screens scroll the table.
+		{ id: 'cpu', title: m.cpu_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: CPUCell },
+		{ id: 'memory', title: m.memory_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: MemoryCell },
+		{ id: 'disk', title: m.dashboard_meter_disk(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: DiskCell },
 		{
 			accessorKey: 'status',
 			title: m.common_status(),
@@ -214,7 +223,9 @@
 			title: m.common_version(),
 			accessorFn: (row) => row,
 			cell: VersionCell
-		}
+		},
+		{ id: 'load', title: m.load_average(), accessorFn: (row) => row, cell: LoadCell, hidden: true },
+		{ id: 'network', title: m.resource_network_cap(), accessorFn: (row) => row, cell: NetworkCell, hidden: true }
 	] satisfies ColumnSpec<Environment>[];
 
 	const mobileFields = [
@@ -222,8 +233,30 @@
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'type', label: m.common_type(), defaultVisible: true },
 		{ id: 'enabled', label: m.common_enabled(), defaultVisible: true },
-		{ id: 'apiUrl', label: m.environments_api_url(), defaultVisible: true }
+		{ id: 'apiUrl', label: m.environments_api_url(), defaultVisible: true },
+		{ id: 'hostStats', label: m.host_usage(), defaultVisible: true }
 	];
+
+	function formatPercent(value: number | undefined): string {
+		return value === undefined ? '—' : `${value.toFixed(1)}%`;
+	}
+
+	function formatRate(value: number | undefined): string {
+		return value === undefined ? '—' : m.bytes_per_second({ value: bytes.format(value, { decimalPlaces: 1 }) ?? '' });
+	}
+
+	// A single disk already reads as the total, so only a combined total lists its disks.
+	function diskDetails(disks: HostDiskUsage[] | undefined): string[] | undefined {
+		if (!disks || disks.length < 2) return undefined;
+		return disks.map((disk) => {
+			const amounts = m.usage_of_total({
+				used: bytes.format(disk.usedBytes, { decimalPlaces: 1 }) ?? '',
+				total: bytes.format(disk.totalBytes, { decimalPlaces: 1 }) ?? ''
+			});
+			const percent = usagePercent(disk.usedBytes, disk.totalBytes);
+			return `${disk.mountpoint}: ${amounts} (${formatRingPercent(percent)})`;
+		});
+	}
 
 	const bulkActions = $derived.by<BulkAction[]>(() => [
 		{
@@ -267,7 +300,10 @@
 			>
 				{item.name}
 			</button>
-			<span class="font-mono text-xs leading-tight text-muted-foreground">{item.apiUrl}</span>
+			<!-- Long manager URLs truncate so they do not widen every row. -->
+			<span class="max-w-64 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}
+				>{item.apiUrl}</span
+			>
 		</div>
 	</div>
 {/snippet}
@@ -285,6 +321,64 @@
 
 {#snippet VersionCell({ item }: { item: Environment })}
 	<EnvironmentVersionCell environment={item} isOnline={isEnvironmentOnline(item)} />
+{/snippet}
+
+{#snippet CPUCell({ item, view }: { item: Environment; view: TableViewMode })}
+	<EnvironmentUsageCell percent={item.hostStats?.cpuPercent} variant="cpu" title={m.cpu_usage()} {view} />
+{/snippet}
+
+{#snippet MemoryCell({ item, view }: { item: Environment; view: TableViewMode })}
+	<EnvironmentUsageCell
+		percent={item.hostStats?.memoryPercent}
+		variant="memory"
+		title={m.memory_usage()}
+		{view}
+		usedBytes={item.hostStats?.memoryUsedBytes}
+		totalBytes={item.hostStats?.memoryTotalBytes}
+	/>
+{/snippet}
+
+{#snippet DiskCell({ item, view }: { item: Environment; view: TableViewMode })}
+	<EnvironmentUsageCell
+		percent={item.hostStats?.diskPercent}
+		variant="disk"
+		title={m.dashboard_meter_disk()}
+		{view}
+		usedBytes={item.hostStats?.diskUsedBytes}
+		totalBytes={item.hostStats?.diskTotalBytes}
+		details={diskDetails(item.hostStats?.disks)}
+	/>
+{/snippet}
+
+{#snippet NoHostStats()}
+	<span class="text-sm text-muted-foreground" title={m.host_stats_unavailable()}>—</span>
+	<span class="sr-only">{m.host_stats_unavailable()}</span>
+{/snippet}
+
+{#snippet LoadCell({ item }: { item: Environment })}
+	{#if item.hostStats}
+		<span class="text-sm whitespace-nowrap tabular-nums">
+			<span class="text-muted-foreground">{m.load_average_1m()}</span>
+			{item.hostStats.loadAverage1.toFixed(2)}
+			<span class="ml-1.5 text-muted-foreground">{m.load_average_5m()}</span>
+			{item.hostStats.loadAverage5.toFixed(2)}
+			<span class="ml-1.5 text-muted-foreground">{m.load_average_15m()}</span>
+			{item.hostStats.loadAverage15.toFixed(2)}
+		</span>
+	{:else}
+		{@render NoHostStats()}
+	{/if}
+{/snippet}
+
+{#snippet NetworkCell({ item }: { item: Environment })}
+	{#if item.hostStats}
+		<span class="flex flex-col text-xs whitespace-nowrap tabular-nums">
+			<span><span class="text-muted-foreground">↓</span> {formatRate(item.hostStats.networkRxBytesPerSecond)}</span>
+			<span><span class="text-muted-foreground">↑</span> {formatRate(item.hostStats.networkTxBytesPerSecond)}</span>
+		</span>
+	{:else}
+		{@render NoHostStats()}
+	{/if}
 {/snippet}
 
 {#snippet EnabledCell({ value }: { value: unknown })}
@@ -325,6 +419,18 @@
 				icon: StatsIcon,
 				iconVariant: 'gray' as const,
 				show: (mobileFieldVisibility['apiUrl'] ?? true) && !!item.apiUrl
+			},
+			{
+				label: m.host_usage(),
+				getValue: (item: Environment) =>
+					m.host_usage_summary({
+						cpu: formatPercent(item.hostStats?.cpuPercent),
+						memory: formatPercent(item.hostStats?.memoryPercent),
+						disk: formatPercent(item.hostStats?.diskPercent)
+					}),
+				icon: StatsIcon,
+				iconVariant: 'gray' as const,
+				show: (mobileFieldVisibility['hostStats'] ?? true) && !!item.hostStats
 			}
 		]}
 		rowActions={RowActions}

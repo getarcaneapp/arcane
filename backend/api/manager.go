@@ -42,7 +42,6 @@ type ManagerHandlerDeps struct {
 	Environment  *environment.Module
 	Enrollment   *enrollment.Module
 	Auth         *auth.Module
-	AuthTokens   *auth.TokenCache
 	Passkey      *passkey.PasskeyService
 	Oidc         *oidc.OidcService
 	Template     *template.Module
@@ -80,7 +79,7 @@ const scalarDocsHTML = `<!doctype html>
 
 func registerManagerRoutes(api huma.API, p SetupParams) {
 	p.ManagerDeps.Auth.RegisterRoutes(api)
-	passkey.RegisterPasskeys(api, p.ManagerDeps.Passkey, p.Deps.AuthService, p.ManagerDeps.AuthTokens, p.ManagerDeps.User.Service())
+	passkey.RegisterPasskeys(api, p.ManagerDeps.Passkey, p.Deps.AuthService, p.ManagerDeps.User.Service())
 	p.ManagerDeps.ApiKey.RegisterRoutes(api)
 	federated.RegisterFederatedCredentials(api, p.ManagerDeps.Federated)
 	p.ManagerDeps.Role.RegisterRoutes(api)

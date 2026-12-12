@@ -3561,7 +3561,6 @@
   "system_backups_recovery_key_save_failed": "Nie udało się skonfigurować klucza odzyskiwania.",
   "system_backups_enabled_description": "Uruchom zaszyfrowaną kopię zapasową Arcane do odzyskiwania danych zgodnie ze skonfigurowanym harmonogramem crona.",
   "backups_started": "Rozpoczęto tworzenie kopii zapasowej",
-  "backups_running": "Trwa tworzenie kopii zapasowej",
   "system_backups_created": "Kopia zapasowa systemu Arcane została pomyślnie utworzona.",
   "system_backups_create_failed": "Nie udało się utworzyć kopii zapasowej systemu Arcane.",
   "system_backups_policy_saved": "Harmonogram tworzenia kopii zapasowych systemu został zapisany.",
@@ -4816,7 +4815,6 @@
   "restore_as_new_project_description": "Create a project from this backup's files and the data of the selected volumes, restored into new volumes. This project is left as it is.",
   "start_after_restore": "Start after restore",
   "restore_started": "Restore started",
-  "restore_in_progress": "Restore in progress",
   "failed_to_restore_backup": "Failed to restore the backup",
   "project_restored_from_backup": "Project {name} restored from the backup",
   "project_managed": "Project-managed",
@@ -4999,9 +4997,6 @@
   "in_repository_count_one": "w 1 repozytorium",
   "compression": "Kompresja",
   "view_breakdown": "Zobacz zestawienie",
-  "repository_count": "{count} repozytoria",
-  "repository_count_one": "1 repozytorium",
-  "across_environment_count": "w różnych środowiskach {count}",
   "environments_not_reporting": "{count} środowiska, które nie przekazują danych",
   "environments_not_reporting_one": "1 środowisko, które nie przekazuje danych",
   "updated_time": "Zaktualizowano {time}",
@@ -5053,5 +5048,8 @@
   "clear_all_events": "Wyczyść wszystkie wydarzenia",
   "clear_all_events_confirm": "Czy chcesz usunąć wszystkie zdarzenia typu „ {count} ” z wyświetlonych środowisk? Filtry wyszukiwania i filtry w tabeli zostaną zignorowane. Tego działania nie można cofnąć.",
   "clear_all_events_success": "Wydarzenia usunięte",
-  "clear_all_events_failed": "Nie udało się wyczyścić zdarzeń"
+  "clear_all_events_failed": "Nie udało się wyczyścić zdarzeń",
+  "percent_of_backed_up": "{percent}% danych objętych kopią zapasową",
+  "rename_project": "Zmień nazwę projektu",
+  "rename_project_volumes_warning": "Zmiana nazwy „{oldName}” na „{newName}” spowoduje skopiowanie danych z tego woluminu do nowego woluminu o tej nazwie oraz usunięcie oryginalnych woluminów. W przypadku dużych woluminów operacja ta może potrwać długo i będzie kontynuowana w tle, nawet jeśli użytkownik przejdzie do innej strony."
 }

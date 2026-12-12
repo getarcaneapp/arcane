@@ -10,6 +10,7 @@
 		eventVulnerabilityFound: boolean;
 		eventPruneReport: boolean;
 		eventAutoHeal: boolean;
+		eventMetricsAlert: boolean;
 		disabled?: boolean;
 	}
 
@@ -20,6 +21,7 @@
 		eventVulnerabilityFound = $bindable(),
 		eventPruneReport = $bindable(),
 		eventAutoHeal = $bindable(),
+		eventMetricsAlert = $bindable(),
 		disabled = false
 	}: Props = $props();
 </script>
@@ -83,5 +85,15 @@
 >
 	{#snippet children({ describedBy })}
 		<Switch id="{providerId}-event-auto-heal" bind:checked={eventAutoHeal} {disabled} aria-describedby={describedBy} />
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-metrics-alert"
+	label={m.notifications_event_metrics_alert_label()}
+	description={m.notifications_event_metrics_alert_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch id="{providerId}-event-metrics-alert" bind:checked={eventMetricsAlert} {disabled} aria-describedby={describedBy} />
 	{/snippet}
 </SettingsRow>

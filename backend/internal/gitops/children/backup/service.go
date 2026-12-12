@@ -656,15 +656,17 @@ func (
 	}
 	switch analysis.state {
 	case BackupPreviewClean:
-		if recordBackupSuccessErr := s.recordBackupSuccess(ctx, localSync, snapshot, backupRecord{
-			startedAt: startedAt,
-			commit:    checkout.HeadCommit,
-		}); recordBackupSuccessErr != nil {
-			return PerformResult{Result: result}, false, s.failBackup(ctx, localSync, result, actor, types.GitOpsBackupFailureSnapshot, "Failed to record backup", recordBackupSuccessErr, false)
+		if checkout.BranchExists {
+			if recordBackupSuccessErr := s.recordBackupSuccess(ctx, localSync, snapshot, backupRecord{
+				startedAt: startedAt,
+				commit:    checkout.HeadCommit,
+			}); recordBackupSuccessErr != nil {
+				return PerformResult{Result: result}, false, s.failBackup(ctx, localSync, result, actor, types.GitOpsBackupFailureSnapshot, "Failed to record backup", recordBackupSuccessErr, false)
+			}
+			result.Success = true
+			result.Message = "Repository already contains the current files for project " + project.Name
+			return PerformResult{Result: result, Commit: checkout.HeadCommit}, false, nil
 		}
-		result.Success = true
-		result.Message = "Repository already contains the current files for project " + project.Name
-		return PerformResult{Result: result, Commit: checkout.HeadCommit}, false, nil
 	case BackupPreviewConflict:
 		return PerformResult{Result: result}, false, s.failBackup(
 			ctx,
@@ -730,7 +732,7 @@ func (
 		request.Remove = append(request.Remove, legacyManifest)
 	}
 
-	if opts.BeforePush != nil {
+	if opts.BeforePush != nil && (analysis.state != BackupPreviewClean || len(request.Remove) > 0) {
 		if beforeErr := opts.BeforePush(ctx); beforeErr != nil {
 			return PerformResult{Result: result}, false, s.failBackup(ctx, localSync, result, actor, types.GitOpsBackupFailureSnapshot, "Failed to record pending redeploy", beforeErr, false)
 		}

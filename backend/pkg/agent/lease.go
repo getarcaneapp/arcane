@@ -1,9 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -12,6 +15,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -31,6 +35,7 @@ const (
 
 	leaseDuration     = 4 * DefaultHeartbeatInterval
 	leaseProbeTimeout = 3 * time.Second
+	maxLeaseBodyBytes = 16 << 10
 )
 
 var ErrAgentNotResponding = errors.New("agent is not responding")
@@ -90,7 +95,9 @@ func (r *TunnelRegistry) Acquire(ctx context.Context, envID string, opts Acquire
 }
 
 func (s *TunnelServer) muxLeaseHandler(ctx context.Context, tunnel *AgentTunnel) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Older agents renew with an empty body; an empty or unreadable snapshot clears the last one.
+		tunnel.hostStats.Store(decodeLeaseHostStats(r.Body))
 		tunnel.leaseMu.Lock()
 		defer tunnel.leaseMu.Unlock()
 		s.registry.GrantLeases([]string{tunnel.EnvironmentID})
@@ -137,10 +144,11 @@ func (c *TunnelClient) renewLease(ctx context.Context, events *http.Client) erro
 	}
 	renewCtx, cancelRenew := context.WithTimeout(ctx, DefaultHeartbeatInterval)
 	defer cancelRenew()
-	req, err := http.NewRequestWithContext(renewCtx, http.MethodPost, muxManagerBaseURL+muxLeasePath, http.NoBody)
+	req, err := http.NewRequestWithContext(renewCtx, http.MethodPost, muxManagerBaseURL+muxLeasePath, c.leaseBody())
 	if err != nil {
 		return fmt.Errorf("create lease renewal request: %w", err)
 	}
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := events.Do(req)
 	if err != nil {
 		return fmt.Errorf("send lease renewal: %w", err)
@@ -150,4 +158,51 @@ func (c *TunnelClient) renewLease(ctx context.Context, events *http.Client) erro
 		return fmt.Errorf("manager rejected lease renewal with status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// leaseBody carries the latest host snapshot so the manager can show it without polling the agent.
+func (c *TunnelClient) leaseBody() io.Reader {
+	if c.hostStats == nil {
+		return http.NoBody
+	}
+	snapshot := c.hostStats()
+	if snapshot == nil {
+		return http.NoBody
+	}
+	body, err := json.Marshal(snapshot)
+	if len(body) > maxLeaseBodyBytes {
+		// Keep totals on the lease; the history endpoint still serves every disk.
+		body, err = json.Marshal(types.HostStatsSnapshot{ //exhaustruct:enforce
+			SampledAt:               snapshot.SampledAt,
+			NetworkRxBytesPerSecond: snapshot.NetworkRxBytesPerSecond,
+			NetworkTxBytesPerSecond: snapshot.NetworkTxBytesPerSecond,
+			Disks:                   nil,
+			CPUPercent:              snapshot.CPUPercent,
+			MemoryPercent:           snapshot.MemoryPercent,
+			DiskPercent:             snapshot.DiskPercent,
+			LoadAverage1:            snapshot.LoadAverage1,
+			LoadAverage5:            snapshot.LoadAverage5,
+			LoadAverage15:           snapshot.LoadAverage15,
+			MemoryUsedBytes:         snapshot.MemoryUsedBytes,
+			MemoryTotalBytes:        snapshot.MemoryTotalBytes,
+			DiskUsedBytes:           snapshot.DiskUsedBytes,
+			DiskTotalBytes:          snapshot.DiskTotalBytes,
+		})
+	}
+	if err != nil || len(body) > maxLeaseBodyBytes {
+		return http.NoBody
+	}
+	return bytes.NewReader(body)
+}
+
+func decodeLeaseHostStats(body io.Reader) *types.HostStatsSnapshot {
+	raw, err := io.ReadAll(io.LimitReader(body, maxLeaseBodyBytes+1))
+	if err != nil || len(raw) == 0 || len(raw) > maxLeaseBodyBytes {
+		return nil
+	}
+	var snapshot types.HostStatsSnapshot
+	if json.Unmarshal(raw, &snapshot) != nil || snapshot.SampledAt.IsZero() {
+		return nil
+	}
+	return &snapshot
 }

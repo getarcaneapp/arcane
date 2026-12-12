@@ -219,6 +219,9 @@ test.describe('Settings', () => {
 			await expect(
 				page.getByRole('switch', { name: 'Vulnerability management', exact: true })
 			).toBeVisible();
+			await expect(
+				page.getByRole('switch', { name: 'Metrics History', exact: true })
+			).toBeEnabled();
 		});
 
 		test('should show job run history on the History tab', async ({ page }) => {

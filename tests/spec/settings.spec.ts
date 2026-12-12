@@ -189,6 +189,7 @@ test.describe('Environment settings pages', () => {
 		for (const [slug, name] of [
 			['timeouts', 'Timeouts'],
 			['activity', 'Activity'],
+			['metrics', 'Metrics'],
 			['builds', 'Builds'],
 			['automations', 'Automations']
 		]) {

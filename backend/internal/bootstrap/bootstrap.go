@@ -248,7 +248,15 @@ func applicationOptions(
 		fx.Invoke(
 			startJobScheduler,
 			registerJobs,
-			func(lc fx.Lifecycle, router *echo.Echo, dockerService *dockerInternal.DockerClientService, settingsService *settings.SettingsService, systemService *system.SystemService, _ *http.Server) {
+			func(
+				lc fx.Lifecycle,
+				router *echo.Echo,
+				dockerService *dockerInternal.DockerClientService,
+				settingsService *settings.SettingsService,
+				systemService *system.SystemService,
+				localHostStats *environment.LocalHostStats,
+				_ *http.Server,
+			) {
 				if !cfg.AgentEnabled {
 					return
 				}
@@ -262,6 +270,7 @@ func applicationOptions(
 								return settingsService.GetSettingsConfig().AgentTunnelStreamWindowMb.AsInt()
 							},
 							ReadinessProbe: systemService.PingDocker,
+							HostStats:      localHostStats.Load,
 						}).Start(appCtx)
 						if err != nil {
 							return fmt.Errorf("failed to start agent tunnel client: %w", err)

@@ -254,9 +254,12 @@ func (h *EnvironmentHandler) RunStreamProducer(ctx context.Context, ps *authz.Pe
 		}
 	}, func(all []types.Environment) bool {
 		// all is shared across subscribers, so filter a copy.
-		envs := all
+		envs := slices.Clone(all)
 		if accessibleEnvIDs != nil {
-			envs = slices.DeleteFunc(slices.Clone(all), func(env types.Environment) bool { return !slices.Contains(accessibleEnvIDs, env.ID) })
+			envs = slices.DeleteFunc(envs, func(env types.Environment) bool { return !slices.Contains(accessibleEnvIDs, env.ID) })
+		}
+		for i := range envs {
+			hideHostStats(ps, &envs[i])
 		}
 		fingerprint := kit.Fingerprint(envs)
 		// Re-send unchanged state on a floor so relative UI timestamps keep advancing.
@@ -395,10 +398,14 @@ func (h *EnvironmentHandler) CreateEnvironment(ctx context.Context, input *Creat
 		return nil, huma.Error500InternalServerError("Failed to map environment")
 	}
 
+	// The response carries live host usage, which only callers with system:read may see.
+	out = h.environmentService.ApplyRuntimeState(out)
+	ps, _ := middleware.PermissionsFromContext(ctx)
+	hideHostStats(ps, &out)
 	return &handlerutil.Out[types.Environment]{
 		Body: types.ApiResponse[types.Environment]{
 			Success: true,
-			Data:    h.environmentService.ApplyRuntimeState(out),
+			Data:    out,
 		},
 	}, nil
 }
@@ -414,6 +421,8 @@ func (h *EnvironmentHandler) GetEnvironment(ctx context.Context, input *GetEnvir
 		return nil, huma.Error500InternalServerError("Failed to map environment")
 	}
 	out = h.environmentService.ApplyRuntimeState(out)
+	ps, _ := middleware.PermissionsFromContext(ctx)
+	hideHostStats(ps, &out)
 	if env.ID != LocalEnvironmentID {
 		out.AgentMTLSCertificate = func() *types.AgentMTLSCertificate { // keep: optional field on a 22-field mapped DTO
 			cert, certErr := h.mtls.ClientCertificate(ctx, env.ID)
@@ -483,10 +492,14 @@ func (h *EnvironmentHandler) UpdateEnvironment(ctx context.Context, input *Updat
 	if mapErr != nil {
 		return nil, huma.Error500InternalServerError("Failed to map environment")
 	}
+	// The response carries live host usage, which only callers with system:read may see.
+	out = h.environmentService.ApplyRuntimeState(out)
+	ps, _ := middleware.PermissionsFromContext(ctx)
+	hideHostStats(ps, &out)
 	return &handlerutil.Out[types.Environment]{
 		Body: types.ApiResponse[types.Environment]{
 			Success: true,
-			Data:    h.environmentService.ApplyRuntimeState(out),
+			Data:    out,
 		},
 	}, nil
 }

@@ -400,7 +400,7 @@ html.reduce-effects *::after {
 	--text-sm-plus: 0.9375rem;
 	--text-form-control: 16px;
 	--spacing-touch-target: 44px;
-	--spacing-stat-ring: 38px;
+	--spacing-stat-ring: 44px;
 	--spacing-table-update: 8rem;
 	--spacing-table-security: 10rem;
 	--container-settings-description: 65ch;

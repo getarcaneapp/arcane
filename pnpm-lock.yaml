@@ -476,7 +476,7 @@ snapshots:
 					"specifier": "^2.2.567",
 					"version": "2.2.567",
 				},
-				"@inlang/paraglide-js": "3.5.0",
+				"@inlang/paraglide-js": "3.5.1",
 				"@shadcn/lint": {
 					"specifier": "^0.2.5",
 					"version": "0.2.5",
@@ -1456,8 +1456,8 @@ snapshots:
 			},
 		},
 
-		"@inlang/paraglide-js@3.5.0": {
-			"integrity": "sha512-/Fu9qVrlUWBnN8l0IRqXJ+rlay8/KsL5sDkLTiM0rMhKW+HgFPaumDZUNwiC3UrHN6KoGoALFa3wlRYr99Wt1g==",
+		"@inlang/paraglide-js@3.5.1": {
+			"integrity": "sha512-zm5ybmb7LFY1K/6LwP4ePJ0BX0zrNH7+xqT4pv+Qsw1KE/IrMKoqLXl8K9YN3qQunD+wRXM+08nAWDjHfQ7ozw==",
 			"hasBin": true,
 			"peerDependencies": {
 				"eslint": {

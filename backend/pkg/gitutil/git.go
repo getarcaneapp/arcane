@@ -69,6 +69,13 @@ type (
 		Executable   bool
 	}
 
+	DirectoryWalkOptions struct {
+		Exclude       []string
+		MaxFiles      int
+		MaxTotalSize  int64
+		MaxBinarySize int64
+	}
+
 	DirectoryWalkResult struct {
 		Files           []SyncFileInfo
 		TotalFiles      int
@@ -845,9 +852,7 @@ func (c *Client) ReadFile(ctx context.Context, repoPath, filePath string) (strin
 	return string(content), nil
 }
 
-func (c *Client) WalkDirectory(ctx context.Context, repoPath, composePath string,
-	maxFiles int, maxTotalSize, maxBinarySize int64,
-) (*DirectoryWalkResult, error) {
+func (c *Client) WalkDirectory(ctx context.Context, repoPath, composePath string, opts DirectoryWalkOptions) (*DirectoryWalkResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -880,11 +885,14 @@ func (c *Client) WalkDirectory(ctx context.Context, repoPath, composePath string
 			}
 
 			relativePath := strings.TrimPrefix(entry.Path, "/")
-			if maxFiles > 0 && result.TotalFiles >= maxFiles {
-				return fmt.Errorf("file count limit exceeded (max %d files)", maxFiles)
+			if slices.Contains(opts.Exclude, relativePath) {
+				return nil
+			}
+			if opts.MaxFiles > 0 && result.TotalFiles >= opts.MaxFiles {
+				return fmt.Errorf("file count limit exceeded (max %d files)", opts.MaxFiles)
 			}
 
-			if maxBinarySize > 0 && entry.Size > maxBinarySize {
+			if opts.MaxBinarySize > 0 && entry.Size > opts.MaxBinarySize {
 				reader, _, openErr := acfs.Root{Path: syncDir}.OpenRead(ctx, entry.Path, binarySniffBytes)
 				if openErr != nil {
 					return fmt.Errorf("failed to inspect file %s: %w", relativePath, openErr)
@@ -911,12 +919,12 @@ func (c *Client) WalkDirectory(ctx context.Context, repoPath, composePath string
 
 			fileSize := int64(len(content))
 			isBinary := !workspace.IsTextContent(content)
-			if isBinary && maxBinarySize > 0 && fileSize > maxBinarySize {
+			if isBinary && opts.MaxBinarySize > 0 && fileSize > opts.MaxBinarySize {
 				result.SkippedBinaries++
 				return nil
 			}
-			if maxTotalSize > 0 && result.TotalSize+fileSize > maxTotalSize {
-				return fmt.Errorf("total size limit exceeded (max %d bytes)", maxTotalSize)
+			if opts.MaxTotalSize > 0 && result.TotalSize+fileSize > opts.MaxTotalSize {
+				return fmt.Errorf("total size limit exceeded (max %d bytes)", opts.MaxTotalSize)
 			}
 
 			result.Files = append(result.Files, SyncFileInfo{

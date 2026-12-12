@@ -500,7 +500,7 @@ func TestWalkDirectory_BasicWalk(t *testing.T) {
 	writeFile(t, tmpDir, "file2.txt", []byte("another file"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -524,7 +524,7 @@ func TestWalkDirectory_PreservesExecutableBit(t *testing.T) {
 	}
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -558,7 +558,7 @@ func TestWalkDirectory_MaxFilesLimit(t *testing.T) {
 	writeFile(t, tmpDir, "d.txt", []byte("d"))
 
 	client := NewClient("")
-	_, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 3, 0, 0)
+	_, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxFiles: 3})
 
 	require.Error(t, err,
 		"expected error for file count limit, got nil")
@@ -576,7 +576,7 @@ func TestWalkDirectory_MaxFilesUnlimited(t *testing.T) {
 	writeFile(t, tmpDir, "d.txt", []byte("d"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -592,7 +592,7 @@ func TestWalkDirectory_MaxTotalSizeLimit(t *testing.T) {
 	writeFile(t, tmpDir, "big2.txt", []byte(strings.Repeat("y", 40)))
 
 	client := NewClient("")
-	_, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 50, 0)
+	_, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxTotalSize: 50})
 
 	require.Error(t, err,
 		"expected error for total size limit, got nil")
@@ -608,7 +608,7 @@ func TestWalkDirectory_MaxTotalSizeUnlimited(t *testing.T) {
 	writeFile(t, tmpDir, "big2.txt", []byte(strings.Repeat("y", 500)))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -625,7 +625,7 @@ func TestWalkDirectory_MaxBinarySizeSkips(t *testing.T) {
 	writeFile(t, tmpDir, "data.bin", binaryContent)
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 5)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxBinarySize: 5})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -641,7 +641,7 @@ func TestWalkDirectory_MaxBinarySizeUnlimited(t *testing.T) {
 	writeFile(t, tmpDir, "data.bin", binaryContent)
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -659,7 +659,7 @@ func TestWalkDirectory_LargeTextFileNotSkippedByBinaryLimit(t *testing.T) {
 	writeFile(t, tmpDir, "notes.txt", []byte(strings.Repeat("plain text\n", 32)))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", 0, 0, 16)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "compose.yaml", DirectoryWalkOptions{MaxBinarySize: 16})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -677,7 +677,7 @@ func TestWalkDirectory_ComposeInSubdirectory(t *testing.T) {
 	writeFile(t, tmpDir, "subdir/dynamic_config.yml", []byte("http:\n  routers: {}\n"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -707,7 +707,7 @@ func TestWalkDirectory_NestedSiblingFile(t *testing.T) {
 	writeFile(t, tmpDir, "subdir/config/dynamic_config.yml", []byte("tls:\n  certificates: []\n"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "subdir/docker-compose.yml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)
@@ -737,7 +737,7 @@ func TestWalkDirectory_SpecialCharsInPath(t *testing.T) {
 	writeFile(t, tmpDir, "traefik (nl10)/config/dynamic_config.yml", []byte("http:\n  middlewares: {}\n"))
 
 	client := NewClient("")
-	result, err := client.WalkDirectory(t.Context(), tmpDir, "traefik (nl10)/docker-compose.yml", 0, 0, 0)
+	result, err := client.WalkDirectory(t.Context(), tmpDir, "traefik (nl10)/docker-compose.yml", DirectoryWalkOptions{})
 
 	require.NoError(t, err,
 		"unexpected error: %v", err)

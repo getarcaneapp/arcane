@@ -10,5 +10,10 @@ export const featureDefinitions = [
 		id: 'swarm',
 		settingKey: 'featureSwarmEnabled',
 		defaultEnabled: false
+	},
+	{
+		id: 'metricsHistory',
+		settingKey: 'metricsEnabled',
+		defaultEnabled: true
 	}
 ] as const satisfies readonly FeatureDefinition[];

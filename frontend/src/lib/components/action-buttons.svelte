@@ -438,7 +438,7 @@
 					target.id,
 					'up',
 					watch ? (frame: unknown) => operationWatchStore.onLine(frame) : () => {},
-					options ?? deployOptionsStore.takeRequestOptions(),
+					options ?? { ...deployOptionsStore.takeRequestOptions(), build: projectHasBuildDirective },
 					target.environmentId
 				)
 			);

@@ -37,8 +37,6 @@ func validateDeploySource(sync project.GitOpsSync) error {
 		return invalid("composeOverridePath", "Override file must be a .yml or .yaml file.")
 	case cleanedOverride == path.Clean(filepath.ToSlash(sync.ComposePath)):
 		return invalid("composeOverridePath", "Override file must differ from the compose file.")
-	case sync.TargetType != "swarm_stack" && sync.SyncDirectory:
-		return invalid("composeOverridePath", "Project directory syncs only merge compose.override.yaml beside the compose file; rename it or list it in COMPOSE_FILE.")
 	}
 	if _, err := projects.ParseProjectEnvContent(kit.FromPtr(sync.EnvContent), nil); err != nil {
 		return invalid("envContent", err.Error())

@@ -3561,7 +3561,6 @@
   "system_backups_recovery_key_save_failed": "Det gick inte att konfigurera återställningsnyckeln.",
   "system_backups_enabled_description": "Kör en krypterad Arcane-återställningssäkerhetskopia enligt det konfigurerade cron-schemat.",
   "backups_started": "Säkerhetskopieringen har startat",
-  "backups_running": "Säkerhetskopiering pågår",
   "system_backups_created": "Säkerhetskopian av Arcane-systemet har skapats.",
   "system_backups_create_failed": "Det gick inte att skapa en säkerhetskopia av Arcane-systemet.",
   "system_backups_policy_saved": "Schemat för systemsäkerhetskopiering har sparats.",
@@ -4816,7 +4815,6 @@
   "restore_as_new_project_description": "Create a project from this backup's files and the data of the selected volumes, restored into new volumes. This project is left as it is.",
   "start_after_restore": "Start after restore",
   "restore_started": "Restore started",
-  "restore_in_progress": "Restore in progress",
   "failed_to_restore_backup": "Failed to restore the backup",
   "project_restored_from_backup": "Project {name} restored from the backup",
   "project_managed": "Project-managed",
@@ -4999,9 +4997,6 @@
   "in_repository_count_one": "i 1 arkiv",
   "compression": "Komprimering",
   "view_breakdown": "Visa fördelning",
-  "repository_count": "{count} arkiv",
-  "repository_count_one": "1 arkiv",
-  "across_environment_count": "i olika {count} -miljöer",
   "environments_not_reporting": "{count} miljöer som inte rapporterar",
   "environments_not_reporting_one": "1 miljö som inte rapporterar in",
   "updated_time": "Uppdaterad {time}",
@@ -5053,5 +5048,8 @@
   "clear_all_events": "Rensa alla händelser",
   "clear_all_events_confirm": "Vill du ta bort alla händelser av typen ” {count} ” i de visade miljöerna? Sök- och tabellfilter ignoreras. Detta går inte att ångra.",
   "clear_all_events_success": "Händelserna har raderats",
-  "clear_all_events_failed": "Det gick inte att rensa händelserna"
+  "clear_all_events_failed": "Det gick inte att rensa händelserna",
+  "percent_of_backed_up": "{percent}Procentandel som har säkerhetskopierats",
+  "rename_project": "Byt namn på projektet",
+  "rename_project_volumes_warning": "Om du byter namn på ”{oldName}” till ”{newName}” kommer volymdata att kopieras till det nya namnet och de ursprungliga volymerna att tas bort. Detta kan ta lång tid för stora volymer och fortsätter att köras i bakgrunden även om du byter sida."
 }

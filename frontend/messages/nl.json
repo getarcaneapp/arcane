@@ -3561,7 +3561,6 @@
   "system_backups_recovery_key_save_failed": "De herstelsleutel kon niet worden geconfigureerd.",
   "system_backups_enabled_description": "Voer een versleutelde Arcane-herstelback-up uit volgens het geconfigureerde cron-schema.",
   "backups_started": "Back-up gestart",
-  "backups_running": "Back-up wordt uitgevoerd",
   "system_backups_created": "De back-up van het Arcane-systeem is succesvol gemaakt.",
   "system_backups_create_failed": "Het maken van een Arcane-systeemback-up is mislukt.",
   "system_backups_policy_saved": "Het back-upschema voor het systeem is opgeslagen.",
@@ -4816,7 +4815,6 @@
   "restore_as_new_project_description": "Create a project from this backup's files and the data of the selected volumes, restored into new volumes. This project is left as it is.",
   "start_after_restore": "Start after restore",
   "restore_started": "Restore gestart",
-  "restore_in_progress": "Restore in progress",
   "failed_to_restore_backup": "Failed to restore the backup",
   "project_restored_from_backup": "Project {name} restored from the backup",
   "project_managed": "Project-managed",
@@ -4999,9 +4997,6 @@
   "in_repository_count_one": "in 1 repository",
   "compression": "Compressie",
   "view_breakdown": "Bekijk de uitsplitsing",
-  "repository_count": "{count} repositories",
-  "repository_count_one": "1 opslagplaats",
-  "across_environment_count": "in verschillende {count} -omgevingen",
   "environments_not_reporting": "{count} omgevingen die geen gegevens rapporteren",
   "environments_not_reporting_one": "1 omgeving die geen gegevens rapporteert",
   "updated_time": "Bijgewerkt {time}",
@@ -5053,5 +5048,8 @@
   "clear_all_events": "Alle evenementen wissen",
   "clear_all_events_confirm": "Alle {count} gebeurtenis(sen) van de weergegeven omgevingen verwijderen? Zoek- en tabelfilters worden genegeerd. Deze handeling kan niet ongedaan worden gemaakt.",
   "clear_all_events_success": "Evenementen gewist",
-  "clear_all_events_failed": "Het wissen van gebeurtenissen is mislukt"
+  "clear_all_events_failed": "Het wissen van gebeurtenissen is mislukt",
+  "percent_of_backed_up": "{percent}% waarvan een back-up is gemaakt",
+  "rename_project": "Project hernoemen",
+  "rename_project_volumes_warning": "Als je \"{oldName}\" hernoemt naar \"{newName}\", worden de gegevens van het volume naar de nieuwe naam gekopieerd en worden de oorspronkelijke volumes verwijderd. Bij grote volumes kan dit lang duren en het proces loopt op de achtergrond door, ook als je naar een ander scherm gaat."
 }

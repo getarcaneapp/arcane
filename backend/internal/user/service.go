@@ -100,16 +100,17 @@ const (
 )
 
 var (
-	ErrCannotRemoveLastAdmin = errors.New("cannot remove the last admin user")
-	ErrUsernameRequired      = errors.New("username is required")
-	ErrUsernameTaken         = errors.New("username already in use")
-	ErrEmailTaken            = common.Classify(common.ErrConflict, errors.New("email already in use"))
-	ErrEmailChangeBlocked    = common.Classify(common.ErrForbidden, errors.New("email cannot be changed while OIDC account merging is enabled"))
-	ErrInsufficientPrivilege = errors.New("insufficient privilege to modify this user")
-	ErrLdapManaged           = common.Classify(common.ErrForbidden, errors.New("this account is managed by LDAP; change it in the directory"))
-	ErrLdapUserNotDisabled   = common.Classify(common.ErrForbidden, errors.New("LDAP users must be disabled before they can be deleted"))
-	ErrBackdropTooLarge      = common.Classify(common.ErrValidation, fmt.Errorf("background image must be %d MB or smaller", BackdropMaxBytes>>20))
-	ErrBackdropUnsupported   = common.Classify(common.ErrValidation, errors.New("unsupported image format: only PNG, JPEG and WebP are accepted"))
+	ErrCannotRemoveLastAdmin  = errors.New("cannot remove the last admin user")
+	ErrUsernameRequired       = errors.New("username is required")
+	ErrUsernameTaken          = errors.New("username already in use")
+	ErrEmailTaken             = common.Classify(common.ErrConflict, errors.New("email already in use"))
+	ErrEmailChangeBlocked     = common.Classify(common.ErrForbidden, errors.New("email cannot be changed while OIDC account merging is enabled"))
+	ErrInsufficientPrivilege  = errors.New("insufficient privilege to modify this user")
+	ErrLdapManaged            = common.Classify(common.ErrForbidden, errors.New("this account is managed by LDAP; change it in the directory"))
+	ErrServiceAccountPassword = common.Classify(common.ErrForbidden, errors.New("service accounts cannot have local passwords"))
+	ErrLdapUserNotDisabled    = common.Classify(common.ErrForbidden, errors.New("LDAP users must be disabled before they can be deleted"))
+	ErrBackdropTooLarge       = common.Classify(common.ErrValidation, fmt.Errorf("background image must be %d MB or smaller", BackdropMaxBytes>>20))
+	ErrBackdropUnsupported    = common.Classify(common.ErrValidation, errors.New("unsupported image format: only PNG, JPEG and WebP are accepted"))
 )
 
 func DefaultArgon2Params() *Argon2Params {
@@ -591,6 +592,9 @@ func (s *UserService) SetPasswordAndRevokeSessionsExcept(ctx context.Context, lo
 				return common.ErrUserNotFound
 			}
 			return fmt.Errorf("failed to load user for password reset: %w", loadPasswordResetUserErr)
+		}
+		if updatedUser.IsServiceAccount {
+			return ErrServiceAccountPassword
 		}
 		if updatedUser.LdapID != nil && s.settingsService.GetBoolSetting(ctx, "ldapEnabled") {
 			return ErrLdapManaged

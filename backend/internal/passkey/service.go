@@ -579,6 +579,9 @@ func (s *PasskeyService) FinishPasskeyLogin(ctx context.Context, ceremonyID stri
 	if resolved.model.Disabled {
 		return nil, common.ErrUserDisabled
 	}
+	if resolved.model.IsServiceAccount {
+		return nil, ErrPasskeyResponse
+	}
 
 	if updateCredentialAfterAssertionErr := s.updateCredentialAfterAssertion(ctx, resolved, credential); updateCredentialAfterAssertionErr != nil {
 		return nil, updateCredentialAfterAssertionErr
@@ -642,7 +645,14 @@ func (s *PasskeyService) ExchangeMobilePasskeyLogin(ctx context.Context, transac
 	if err != nil {
 		return nil, err
 	}
-	return s.loadUserModel(ctx, transaction.UserID)
+	localUser, err := s.loadUserModel(ctx, transaction.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if localUser.IsServiceAccount {
+		return nil, ErrPasskeyResponse
+	}
+	return localUser, nil
 }
 
 func (s *PasskeyService) FinishMFA(ctx context.Context, transactionID string, payload []byte) (*AuthenticationCompletion, error) {

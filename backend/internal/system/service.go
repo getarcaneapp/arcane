@@ -47,6 +47,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/settings"
 	systembackup "getarcane.dev/arcane/v3/internal/system/children/backup"
+	"getarcane.dev/arcane/v3/internal/system/children/host"
 	"getarcane.dev/arcane/v3/internal/system/children/prune"
 	"getarcane.dev/arcane/v3/internal/system/children/upgrade"
 	"getarcane.dev/arcane/v3/internal/version"
@@ -71,6 +72,7 @@ type (
 		prune   *prune.Service
 		upgrade *upgrade.Service
 		backup  *systembackup.Service
+		host    *host.Service
 	}
 
 	SystemServiceParams struct {
@@ -163,6 +165,11 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 			KeepUpgrader:          p.Config.UpgradeKeepContainer,
 		}),
 	}
+	s.host = host.NewService(host.ServiceParams{
+		Ctx:              p.Ctx,
+		SettingsService:  p.SettingsService,
+		DockerHostMemory: s.GetDockerHostMemory,
+	})
 	s.backup = systembackup.NewService(systembackup.Dependencies{
 		Store:                 s.backupStore(),
 		DB:                    p.DB,
@@ -233,6 +240,11 @@ func (s *SystemService) RunUpgradeStreamProducer(ctx context.Context, events cha
 
 func (s *SystemService) PruneUpgradeLogs(ctx context.Context, dataDir string, now time.Time) (int, error) {
 	return s.upgrade.PruneUpgradeLogs(ctx, dataDir, now)
+}
+
+// HostStats samples host resources; cpuUsage comes from the caller, which owns the CPU sampling window.
+func (s *SystemService) HostStats(ctx context.Context, cpuUsage float64) types.SystemStats {
+	return s.host.Collect(ctx, cpuUsage)
 }
 
 func (s *SystemService) StartAllContainers(ctx context.Context, environmentID string) (*types.ContainerActionResult, error) {

@@ -1,3 +1,5 @@
+import type { HostStatsSnapshot } from './metrics.js';
+
 export type EnvironmentStatus = 'online' | 'offline' | 'error' | 'pending';
 
 export type AgentMTLSCertificate = {
@@ -52,6 +54,8 @@ export type Environment = {
 	lastSeen?: string;
 	agentMTLSCertificate?: AgentMTLSCertificate;
 	agentHost?: AgentHostInfo;
+	/** Latest host sample; absent when metrics are off or the agent predates them. */
+	hostStats?: HostStatsSnapshot;
 	agentTunnelStats?: AgentTunnelStats;
 	localDockerEnabled?: boolean;
 };

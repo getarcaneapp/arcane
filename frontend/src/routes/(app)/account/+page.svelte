@@ -191,8 +191,8 @@
 </script>
 
 <div class="space-y-6 pb-5 md:space-y-8 md:pb-5">
-	<header class="pt-3 md:pt-5">
-		<h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{m.common_account()}</h1>
+	<header>
+		<h1 class="text-2xl font-semibold tracking-tight">{m.common_account()}</h1>
 		<p class="mt-1 text-sm text-muted-foreground">{m.account_subtitle()}</p>
 	</header>
 

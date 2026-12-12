@@ -5,29 +5,18 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"runtime"
 	"sync"
 	"time"
 
 	"github.com/labstack/echo/v5"
 	"github.com/shirou/gopsutil/v4/cpu"
-	"github.com/shirou/gopsutil/v4/disk"
-	"github.com/shirou/gopsutil/v4/host"
-	"github.com/shirou/gopsutil/v4/mem"
-
-	kit "kit.getarcane.app"
-	"kit.getarcane.app/sys/cgroup"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	wshub "getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
-const (
-	cgroupCacheTTL = 30 * time.Second
-
-	systemStatsSamplerDefaultInterval = 2 * time.Second
-)
+const systemStatsSamplerDefaultInterval = 2 * time.Second
 
 func (h *WebSocketHandler) acquireSystemStatsSampler(ctx context.Context, interval time.Duration) bool {
 	h.systemStatsSampler.lifecycleMu.Lock()
@@ -177,89 +166,7 @@ func (h *WebSocketHandler) runSystemStatsSampler(ctx context.Context, wake <-cha
 
 func (h *WebSocketHandler) collectSystemStats(ctx context.Context) types.SystemStats {
 	cpuUsage, _ := h.cpuCache.Load()
-
-	h.systemStaticInfo.once.Do(func() {
-		cpuCount, err := cpu.Counts(true)
-		if err != nil {
-			cpuCount = runtime.NumCPU()
-		}
-		hostInfo, _ := host.Info()
-		h.systemStaticInfo.cpuCount = cpuCount
-		h.systemStaticInfo.hostname = kit.FromPtr(hostInfo).Hostname
-	})
-
-	var memUsed, memTotal uint64
-	if memInfo, _ := mem.VirtualMemory(); memInfo != nil {
-		// gopsutil counts ZFS ARC as used memory; treat the reclaimable portion as cache, matching btop/htop.
-		memUsed = memInfo.Used - min(memInfo.Used, cgroup.ZFSARCReclaimable())
-		memTotal = memInfo.Total
-	}
-	cpuCount, memUsed, memTotal := h.applyCgroupLimits(ctx, h.systemStaticInfo.cpuCount, memUsed, memTotal)
-
-	diskUsagePath, found, err := h.diskUsagePathCache.GetOrLoad(struct{}{}, func(struct{}) (string, bool, error) {
-		return cmp.Or(h.settingsService.GetSettingsConfig().DiskUsagePath.Value, "/"), true, nil
-	})
-	diskUsagePath = kit.Ternary(err != nil || !found, "/", diskUsagePath)
-	diskInfo, err := disk.Usage(diskUsagePath)
-	if (err != nil || diskInfo == nil || diskInfo.Total == 0) && diskUsagePath != "/" {
-		diskInfo, _ = disk.Usage("/")
-	}
-
-	var gpuStats []types.GPUStats
-	if monitor := h.gpuMonitor.Load(); monitor != nil && monitor.Enabled() {
-		if stats, statsErr := monitor.Stats(ctx); statsErr == nil {
-			gpuStats = stats
-		}
-	}
-
-	return types.SystemStats{
-		CPUUsage:     cpuUsage,
-		MemoryUsage:  memUsed,
-		MemoryTotal:  memTotal,
-		DiskUsage:    kit.FromPtr(diskInfo).Used,
-		DiskTotal:    kit.FromPtr(diskInfo).Total,
-		CPUCount:     cpuCount,
-		Architecture: runtime.GOARCH,
-		Platform:     runtime.GOOS,
-		Hostname:     h.systemStaticInfo.hostname,
-		GPUCount:     len(gpuStats),
-		GPUs:         gpuStats,
-	}
-}
-
-func (h *WebSocketHandler) applyCgroupLimits(ctx context.Context, cpuCount int, memUsed, memTotal uint64) (int, uint64, uint64) {
-	if cgroup.IsDockerContainer() {
-		if used, total, ok := h.systemService.GetDockerHostMemory(ctx); ok {
-			return cpuCount, used, total
-		}
-		return cpuCount, memUsed, memTotal
-	}
-	cpuCount = applyCPUAffinityLimit(cpuCount)
-	cgroupLimits := h.cgroupCache.Get()
-	if cgroupLimits == nil {
-		return cpuCount, memUsed, memTotal
-	}
-
-	if limit := cgroupLimits.MemoryLimit; limit > 0 {
-		limitUint := uint64(limit)
-		if memTotal == 0 || limitUint < memTotal {
-			memTotal = limitUint
-			if cgroupLimits.MemoryUsage > 0 {
-				memUsed = uint64(cgroupLimits.MemoryUsage)
-			}
-		}
-	}
-	if cgroupLimits.CPUCount > 0 && (cpuCount == 0 || cgroupLimits.CPUCount < cpuCount) {
-		cpuCount = cgroupLimits.CPUCount
-	}
-	return cpuCount, memUsed, memTotal
-}
-
-func applyCPUAffinityLimit(cpuCount int) int {
-	if n := runtime.NumCPU(); n > 0 && (cpuCount == 0 || n < cpuCount) {
-		return n
-	}
-	return cpuCount
+	return h.systemService.HostStats(ctx, cpuUsage)
 }
 
 func readHostCPUUsage(interval time.Duration) (float64, bool) {

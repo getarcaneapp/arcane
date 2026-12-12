@@ -137,13 +137,14 @@ func createAuthValidator(deps api.HandlerDeps, mgrDeps api.ManagerHandlerDeps) m
 		if err != nil || token == "" {
 			return nil, nil, false
 		}
-		u, sessionID, err := verify(ctx, token)
+		u, sessionID, sessionSource, err := verify(ctx, token)
 		if err != nil || u == nil || deps.AuthService.RequirePasswordChanged(u, "") != nil {
 			return nil, nil, false
 		}
 		// Lets the proxy re-check the session while a WebSocket stays open.
 		c.Set(string(middleware.ContextKeyUserID), u.ID)
 		c.Set(string(middleware.ContextKeyCurrentSessionID), sessionID)
+		c.Set(string(middleware.ContextKeyCurrentSessionSource), sessionSource)
 		return resolveUser(ctx, u.Actor()), u.Actor(), true
 	}
 }

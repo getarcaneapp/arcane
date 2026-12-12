@@ -1,7 +1,7 @@
-export type FeatureID = 'vulnerabilityManagement' | 'swarm';
+export type FeatureID = 'vulnerabilityManagement' | 'swarm' | 'metricsHistory';
 
 export type FeatureDefinition = {
 	id: FeatureID;
-	settingKey: 'featureVulnerabilityManagementEnabled' | 'featureSwarmEnabled';
+	settingKey: 'featureVulnerabilityManagementEnabled' | 'featureSwarmEnabled' | 'metricsEnabled';
 	defaultEnabled: boolean;
 };

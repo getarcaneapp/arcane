@@ -23,7 +23,6 @@ type (
 	PasskeyHandler struct {
 		passkeyService *PasskeyService
 		authService    *auth.AuthService
-		tokens         *auth.TokenCache
 		userService    *user.UserService
 	}
 
@@ -296,11 +295,10 @@ func (h *PasskeyHandler) UseRecoveryCode(ctx context.Context, input *PasskeyReco
 }
 
 func (h *PasskeyHandler) ListMyPasskeys(ctx context.Context, _ *struct{}) (*handlerutil.Out[[]PasskeySummary], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, _, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
-	_ = sessionID
 	rows, err := h.passkeyService.ListPasskeys(ctx, userModel.ID)
 	if err != nil {
 		return nil, passkeyHTTPError(err)
@@ -309,7 +307,7 @@ func (h *PasskeyHandler) ListMyPasskeys(ctx context.Context, _ *struct{}) (*hand
 }
 
 func (h *PasskeyHandler) GetCapabilities(ctx context.Context, _ *struct{}) (*handlerutil.Out[PasskeyCapabilities], error) {
-	userModel, _, err := requireInteractiveSession(ctx)
+	userModel, _, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +319,7 @@ func (h *PasskeyHandler) GetCapabilities(ctx context.Context, _ *struct{}) (*han
 }
 
 func (h *PasskeyHandler) BeginRegistration(ctx context.Context, input *BeginPasskeyRegistrationInput) (*handlerutil.Out[passkeyBeginResponse], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +331,7 @@ func (h *PasskeyHandler) BeginRegistration(ctx context.Context, input *BeginPass
 }
 
 func (h *PasskeyHandler) FinishRegistration(ctx context.Context, input *FinishPasskeyRegistrationInput) (*handlerutil.Out[PasskeySummary], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +353,7 @@ func (h *PasskeyHandler) FinishRegistration(ctx context.Context, input *FinishPa
 }
 
 func (h *PasskeyHandler) RenamePasskey(ctx context.Context, input *RenamePasskeyInput) (*handlerutil.Out[PasskeySummary], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +371,7 @@ func (h *PasskeyHandler) RenamePasskey(ctx context.Context, input *RenamePasskey
 }
 
 func (h *PasskeyHandler) DeletePasskey(ctx context.Context, input *DeletePasskeyInput) (*handlerutil.Out[types.MessageResponse], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -390,7 +388,7 @@ func (h *PasskeyHandler) DeletePasskey(ctx context.Context, input *DeletePasskey
 }
 
 func (h *PasskeyHandler) BeginStepUp(ctx context.Context, _ *BeginStepUpInput) (*handlerutil.Out[passkeyBeginResponse], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +400,7 @@ func (h *PasskeyHandler) BeginStepUp(ctx context.Context, _ *BeginStepUpInput) (
 }
 
 func (h *PasskeyHandler) FinishStepUp(ctx context.Context, input *FinishStepUpInput) (*handlerutil.Out[StepUpGrant], error) {
-	_, sessionID, err := requireInteractiveSession(ctx)
+	_, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +416,7 @@ func (h *PasskeyHandler) FinishStepUp(ctx context.Context, input *FinishStepUpIn
 }
 
 func (h *PasskeyHandler) PasswordStepUp(ctx context.Context, input *PasswordStepUpInput) (*handlerutil.Out[StepUpGrant], error) {
-	actor, sessionID, err := requireInteractiveSession(ctx)
+	actor, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +438,7 @@ func (h *PasskeyHandler) PasswordStepUp(ctx context.Context, input *PasswordStep
 }
 
 func (h *PasskeyHandler) GetMFAStatus(ctx context.Context, _ *struct{}) (*handlerutil.Out[MFAStatus], error) {
-	userModel, _, err := requireInteractiveSession(ctx)
+	userModel, _, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -452,7 +450,7 @@ func (h *PasskeyHandler) GetMFAStatus(ctx context.Context, _ *struct{}) (*handle
 }
 
 func (h *PasskeyHandler) EnableMFA(ctx context.Context, input *MFASettingsInput) (*handlerutil.Out[RecoveryCodesResponse], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -464,19 +462,18 @@ func (h *PasskeyHandler) EnableMFA(ctx context.Context, input *MFASettingsInput)
 }
 
 func (h *PasskeyHandler) DisableMFA(ctx context.Context, input *MFASettingsInput) (*handlerutil.Out[types.MessageResponse], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
 	if disableMFAErr := h.passkeyService.DisableMFA(ctx, userModel.ID, sessionID, input.StepUpToken); disableMFAErr != nil {
 		return nil, passkeyHTTPError(disableMFAErr)
 	}
-	h.tokens.InvalidateUser(userModel.ID)
 	return handlerutil.MessageOutput("Passkey MFA disabled", ""), nil
 }
 
 func (h *PasskeyHandler) RegenerateRecoveryCodes(ctx context.Context, input *MFARecoveryActionInput) (*handlerutil.Out[RecoveryCodesResponse], error) {
-	userModel, sessionID, err := requireInteractiveSession(ctx)
+	userModel, sessionID, err := handlerutil.RequireInteractiveSession(ctx, "passkey management requires an interactive session")
 	if err != nil {
 		return nil, err
 	}
@@ -504,18 +501,6 @@ func (h *PasskeyHandler) authenticationResponse(ctx context.Context, userModel *
 		ExpiresAt:    &expiresAt,
 		User:         &userDTO,
 	}, nil
-}
-
-func requireInteractiveSession(ctx context.Context) (*types.Actor, string, error) {
-	userModel, err := handlerutil.RequireUser(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	sessionID, ok := middleware.GetCurrentSessionIDFromContext(ctx)
-	if !ok || strings.TrimSpace(sessionID) == "" {
-		return nil, "", huma.Error403Forbidden("passkey management requires an interactive session")
-	}
-	return userModel, sessionID, nil
 }
 
 func passkeyBeginResponseFromChallenge(challenge *PasskeyChallenge) passkeyBeginResponse {

@@ -3561,7 +3561,6 @@
   "system_backups_recovery_key_save_failed": "Не удалось настроить ключ восстановления.",
   "system_backups_enabled_description": "Создание зашифрованной резервной копии Arcane по расписанию (cron).",
   "backups_started": "Запускаю резервное копирование",
-  "backups_running": "Выполняю резервное копирование",
   "system_backups_created": "Резервная копия системы Arcane создана успешно.",
   "system_backups_create_failed": "Не удалось создать резервную копию системы Arcane.",
   "system_backups_policy_saved": "Расписание резервного копирования системы сохранено.",
@@ -4816,7 +4815,6 @@
   "restore_as_new_project_description": "Создать проект из файлов этой резервной копии и данных выбранных томов, восстановленных в новые тома. Исходный проект останется без изменений.",
   "start_after_restore": "Запустить после восстановления",
   "restore_started": "Восстановление запущено",
-  "restore_in_progress": "Выполняется восстановление",
   "failed_to_restore_backup": "Не удалось восстановить резервную копию",
   "project_restored_from_backup": "Проект {name} восстановлен из резервной копии",
   "project_managed": "Управляется проектом",
@@ -4999,9 +4997,6 @@
   "in_repository_count_one": "в 1 репозитории",
   "compression": "Сжатие",
   "view_breakdown": "Просмотреть разбивку",
-  "repository_count": "{count} репозитории",
-  "repository_count_one": "1 репозиторий",
-  "across_environment_count": "в различных средах {count}",
   "environments_not_reporting": "{count} среды, не предоставляющие отчетность",
   "environments_not_reporting_one": "1 среда, не предоставляющая отчетность",
   "updated_time": "Обновлено {time}",
@@ -5053,5 +5048,8 @@
   "clear_all_events": "Очистить все события",
   "clear_all_events_confirm": "Удалить все события « {count} » из отображаемых сред? Фильтры поиска и таблицы игнорируются. Это действие нельзя отменить.",
   "clear_all_events_success": "События удалены",
-  "clear_all_events_failed": "Не удалось очистить события"
+  "clear_all_events_failed": "Не удалось очистить события",
+  "percent_of_backed_up": "{percent}% данных, для которых созданы резервные копии",
+  "rename_project": "Переименовать проект",
+  "rename_project_volumes_warning": "При переименовании «{oldName}» в «{newName}» данные томов будут скопированы под новым именем, а исходные тома будут удалены. При работе с большими томами этот процесс может занять много времени и будет продолжаться в фоновом режиме, даже если вы перейдете на другую страницу."
 }

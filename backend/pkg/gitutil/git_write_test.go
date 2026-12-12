@@ -120,6 +120,36 @@ func TestCheckoutForWrite_CreatesMissingBranchFromDefault(t *testing.T) {
 	assert.FileExists(t, filepath.Join(repoPath, "backups", "app", "compose.yaml"))
 }
 
+func TestWriteCommitAndPush_PushesNewBranchWhenFilesMatchDefault(t *testing.T) {
+	ctx := t.Context()
+	url := newBareRepoURL(t)
+	gitClient := NewClient(t.TempDir())
+
+	seedHead := pushCommit(t, url, "master", "seed", map[string]string{"backups/app/compose.yaml": "services: {}\n"})
+
+	checkout, err := gitClient.CheckoutForWrite(ctx, url, "backup-copy", noAuth())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(checkout.RepoPath) })
+	require.False(t, checkout.BranchExists)
+	require.Equal(t, seedHead, checkout.HeadCommit)
+
+	head, committed, err := gitClient.CommitAndPush(ctx, checkout, CommitRequest{
+		Files:       []CommitFile{{Path: "backups/app/compose.yaml", Content: []byte("services: {}\n")}},
+		Message:     "backup with identical files",
+		AuthorName:  "Arcane",
+		AuthorEmail: "arcane@localhost",
+	}, noAuth())
+	require.NoError(t, err)
+	assert.False(t, committed)
+	assert.Equal(t, seedHead, head)
+	assert.True(t, checkout.BranchExists)
+
+	remoteHead, exists, err := gitClient.RemoteBranchHead(ctx, url, "backup-copy", noAuth())
+	require.NoError(t, err)
+	require.True(t, exists)
+	assert.Equal(t, seedHead, remoteHead)
+}
+
 func TestWriteCommitAndPush_RejectsWhenRemoteAdvanced(t *testing.T) {
 	ctx := t.Context()
 	url := newBareRepoURL(t)

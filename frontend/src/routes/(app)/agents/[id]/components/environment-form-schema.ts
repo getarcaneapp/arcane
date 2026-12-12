@@ -7,6 +7,7 @@ export const environmentUpdateSchema = z.object({
 
 export const environmentFormSchema = environmentUpdateSchema.extend({
 	featureVulnerabilityManagementEnabled: z.boolean(),
+	metricsEnabled: z.boolean(),
 	featureSwarmEnabled: z.boolean()
 });
 

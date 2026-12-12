@@ -34,9 +34,7 @@ var (
 			federated.NewFederatedCredentialService,
 			group.NewGroupService,
 			appimages.NewApplicationImagesService,
-			func(db *database.DB, cfg *config.Config, users *user.UserService) *passkey.PasskeyService {
-				return passkey.NewPasskeyService(db, cfg, users.InvalidateUser)
-			},
+			providePasskeyService,
 			enrollment.NewEnrollmentService,
 			oidc.NewOidcService,
 			provideJWKSetManager,
@@ -69,6 +67,13 @@ var (
 		),
 	)
 )
+
+func providePasskeyService(db *database.DB, cfg *config.Config, users *user.UserService, tokens *auth.TokenCache) *passkey.PasskeyService {
+	return passkey.NewPasskeyService(db, cfg, func(userID string) {
+		users.InvalidateUser(userID)
+		tokens.InvalidateUser(userID)
+	})
+}
 
 func provideJWKSetManager(ctx context.Context, lc fx.Lifecycle) *pkgoidc.KeySetManager {
 	manager := pkgoidc.NewKeySetManager(ctx)

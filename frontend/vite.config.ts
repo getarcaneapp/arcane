@@ -84,6 +84,12 @@ export default defineConfig(({ command }) => ({
 							priority: 1
 						},
 						{
+							// Context and state primitives stay in one chunk: split per entry, they can import each other in a cycle and break SSR.
+							name: 'ui-core',
+							test: /[\\/]node_modules[\\/](?:runed|svelte-toolbelt)[\\/]/,
+							priority: 2
+						},
+						{
 							name: 'ui',
 							test: /[\\/]node_modules[\\/](?:bits-ui|tailwind-variants|tailwind-merge|svelte-sonner|runed|svelte-toolbelt|@floating-ui|tabbable|mode-watcher|clsx)[\\/]/,
 							priority: 1,

@@ -117,13 +117,16 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 			}); handled || err != nil {
 				return err
 			}
-			return s.imageService.Pull(ctx, image.PullRequest{
+			if pullErr := s.imageService.Pull(ctx, image.PullRequest{
 				Ref:         cmp.Or(pinnedImages[refs.NormalizeImageUpdateRef(ref)], ref),
 				Tag:         ref,
 				Progress:    progress,
 				User:        *cmp.Or(user, &types.SystemUser),
 				Credentials: credentials,
-			})
+			}); pullErr != nil {
+				return &projects.RegistryPullError{Err: pullErr}
+			}
+			return nil
 		},
 		Build: func(ctx context.Context, request buildtypes.BuildRequest, progress io.Writer, service string) error {
 			_, err := s.buildService.BuildImage(ctx, types.LocalDockerEnvironmentID, request, progress, service, user)

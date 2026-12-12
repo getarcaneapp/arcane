@@ -183,6 +183,8 @@ type (
 		User         types.Actor
 		Services     []string
 		DiscoverTags bool
+		// KeepLocalImages continues with the local image when a pull fails.
+		KeepLocalImages bool
 	}
 
 	ProjectTagUpdate struct {
@@ -1381,7 +1383,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		Project: compProj, DockerHost: dockerHost, Services: options.Services, Dependents: dependents, StoppedDependents: stoppedDependents,
 		Images: s.deployment.ImageOperations(&options.User, nil, options.PinnedImages), Progress: progressWriter,
 		AuthConfigs: authConfigs, WaitTimeout: timeouts.GetDuration(s.settingsService.GetSettingsConfig().DeployWaitTimeout.AsInt(), timeouts.DefaultDeployWait),
-		RestoreBeforeMutation: restoreStatus,
+		RestoreBeforeMutation: restoreStatus, KeepLocalImages: options.KeepLocalImages,
 		Recover: func(ctx context.Context) {
 			s.restoreRuntimeProjectStatus(ctx, projectID)
 		},

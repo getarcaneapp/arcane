@@ -1861,7 +1861,35 @@ func TestMigration00130_BackupRepositoryStatsUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
-func TestMigration131_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
+func TestMigration00131_MetricSamplesUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-metric-samples-migration.db")
+	rawDB.SetMaxOpenConns(1)
+	const countTables = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('host_metric_samples', 'container_metric_samples')`
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, countTables).Scan(&count))
+	assert.Equal(t, 2, count)
+	const insertHost = `INSERT INTO host_metric_samples (id, sampled_at) VALUES (?, 1700000000)`
+	const insertContainer = `INSERT INTO container_metric_samples (id, container_id, sampled_at, project_id, cpu_percent) VALUES (?, ?, 1700000000, 'app', 12.5)`
+	_, err := rawDB.ExecContext(ctx, insertHost, "h1")
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, insertHost, "h2")
+	require.ErrorContains(t, err, "UNIQUE constraint failed")
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s1", "c1")
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s2", "c1")
+	require.ErrorContains(t, err, "UNIQUE constraint failed")
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s3", "c2")
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 130))
+	require.NoError(t, rawDB.QueryRowContext(ctx, countTables).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestMigration132_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-providers.db")
 	schemaObjects := func() int {
@@ -1879,7 +1907,7 @@ func TestMigration131_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	})
 	require.Len(t, providerPermissions, 6)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 130))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
 	priorJSON, err := json.Marshal(priorPermissions)
 	require.NoError(t, err)
 	almostPermissions := append(slices.Clone(priorPermissions[1:]), "unknown:one")
@@ -1916,7 +1944,7 @@ func TestMigration131_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 		return admin, editor, adminKeyGrants, variablesKeyGrants
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 132))
 	assert.Equal(t, 4, schemaObjects())
 	admin, editor, adminKeyGrants, variablesKeyGrants := state()
 	assert.ElementsMatch(t, authz.AllPermissions(), admin, "full admins keep global admin status")
@@ -1940,7 +1968,7 @@ func TestMigration131_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	_, err = rawDB.ExecContext(ctx, `INSERT INTO webhooks (id, name, token_hash, token_prefix, target_type, target_id) VALUES ('w1', 'refresh', 'h1', 'p1', 'provider', 'p1')`)
 	require.NoError(t, err)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 130))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 131))
 	assert.Zero(t, schemaObjects())
 	admin, _, adminKeyGrants, _ = state()
 	assert.ElementsMatch(t, priorPermissions, admin)

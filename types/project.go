@@ -580,6 +580,8 @@ type (
 		Dependents        []string
 		StoppedDependents []string
 		WaitTimeout       time.Duration
+		// KeepLocalImages continues with the local image when a pull fails.
+		KeepLocalImages bool
 	}
 
 	ComposeTarget struct {
