@@ -216,7 +216,7 @@ func (r *TunnelRegistry) RuntimeState(envID string) mo.Option[*TunnelRuntimeStat
 	if session := tunnel.mux.session.Load(); session != nil {
 		openStreams = session.NumStreams()
 	}
-	return mo.Some(&TunnelRuntimeState{
+	return mo.Some(&TunnelRuntimeState{ //exhaustruct:enforce
 		RoundTripTime: kit.Ternary(rtt > 0, &rtt, nil),
 		RTTMin:        kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMin.Load())), nil),
 		RTTAvg:        kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttSum.Load()/max(rttCount, 1))), nil),
