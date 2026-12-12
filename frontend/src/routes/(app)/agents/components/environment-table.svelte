@@ -196,6 +196,7 @@
 			cell: EnvironmentCell
 		},
 		// Usage sits next to the name so it stays visible when narrow screens scroll the table.
+		{ id: 'temperature', title: m.temperature(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: TemperatureCell },
 		{ id: 'cpu', title: m.cpu_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: CPUCell },
 		{ id: 'memory', title: m.memory_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: MemoryCell },
 		{ id: 'disk', title: m.dashboard_meter_disk(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: DiskCell },
@@ -321,6 +322,25 @@
 
 {#snippet VersionCell({ item }: { item: Environment })}
 	<EnvironmentVersionCell environment={item} isOnline={isEnvironmentOnline(item)} />
+{/snippet}
+
+{#snippet TemperatureCell({ item, view }: { item: Environment; view: TableViewMode })}
+	{@const tempDetails = [
+		item.hostStats?.cpuTemperature !== undefined ? `${m.cpu_temperature()}: ${item.hostStats.cpuTemperature.toFixed(1)}°C` : null,
+		item.hostStats?.memoryTemperature !== undefined
+			? `${m.memory_temperature()}: ${item.hostStats.memoryTemperature.toFixed(1)}°C`
+			: null,
+		item.hostStats?.diskTemperature !== undefined
+			? `${m.disk_temperature()}: ${item.hostStats.diskTemperature.toFixed(1)}°C`
+			: null
+	].filter((line): line is string => line !== null)}
+	<EnvironmentUsageCell
+		percent={item.hostStats?.cpuTemperature}
+		variant="temperature"
+		title={m.temperature()}
+		{view}
+		details={tempDetails}
+	/>
 {/snippet}
 
 {#snippet CPUCell({ item, view }: { item: Environment; view: TableViewMode })}
