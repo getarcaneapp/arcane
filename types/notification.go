@@ -67,6 +67,13 @@ type (
 		Resolved        bool               `json:"resolved"`
 	}
 
+	NotificationDispatchContainerEvent struct {
+		EventType     string `json:"eventType"`
+		ContainerName string `json:"containerName"`
+		ContainerID   string `json:"containerId"`
+		ExitCode      string `json:"exitCode,omitempty"`
+	}
+
 	NotificationDispatchRequest struct {
 		ImageUpdate          *NotificationDispatchImageUpdate          `json:"imageUpdate,omitempty"`
 		BatchImageUpdate     *NotificationDispatchBatchImageUpdate     `json:"batchImageUpdate,omitempty"`
@@ -76,6 +83,7 @@ type (
 		PruneReport          *NotificationDispatchPruneReport          `json:"pruneReport,omitempty"`
 		AutoHeal             *NotificationDispatchAutoHeal             `json:"autoHeal,omitempty"`
 		MetricsAlert         *NotificationDispatchMetricsAlert         `json:"metricsAlert,omitempty"`
+		ContainerEvent       *NotificationDispatchContainerEvent       `json:"containerEvent,omitempty"`
 		Kind                 NotificationDispatchKind                  `json:"kind"`
 	}
 
@@ -105,4 +113,5 @@ const (
 	NotificationDispatchKindPruneReport          NotificationDispatchKind = "prune_report"
 	NotificationDispatchKindAutoHeal             NotificationDispatchKind = "auto_heal"
 	NotificationDispatchKindMetricsAlert         NotificationDispatchKind = "metrics_alert"
+	NotificationDispatchKindContainerEvent       NotificationDispatchKind = "container_event"
 )

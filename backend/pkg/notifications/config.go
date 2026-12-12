@@ -150,6 +150,9 @@ const (
 	NotificationEventPruneReport        NotificationEventType = "prune_report"
 	NotificationEventAutoHeal           NotificationEventType = "auto_heal"
 	NotificationEventMetricsAlert       NotificationEventType = "metrics_alert"
+	NotificationEventContainerOOM       NotificationEventType = "container_oom"
+	NotificationEventContainerDied      NotificationEventType = "container_died"
+	NotificationEventContainerUnhealthy NotificationEventType = "container_unhealthy"
 	EmailTLSModeNone                    EmailTLSMode          = "none"
 	EmailTLSModeStartTLS                EmailTLSMode          = "starttls"
 	EmailTLSModeSSL                     EmailTLSMode          = "ssl"
@@ -182,6 +185,9 @@ var (
 		NotificationEventPruneReport,
 		NotificationEventAutoHeal,
 		NotificationEventMetricsAlert,
+		NotificationEventContainerOOM,
+		NotificationEventContainerDied,
+		NotificationEventContainerUnhealthy,
 	}
 )
 

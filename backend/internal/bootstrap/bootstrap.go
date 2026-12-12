@@ -36,6 +36,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
@@ -344,6 +345,29 @@ func applicationOptions(
 						stop = concurrency.Supervise(appCtx, concurrency.SuperviseConfig{
 							Run:  projectService.WatchStatuses,
 							Name: "project status watcher",
+						}).Stop
+						return nil
+					},
+					OnStop: func(stopCtx context.Context) error {
+						if stop == nil {
+							return nil
+						}
+						return stop(stopCtx)
+					},
+				})
+			},
+			func(lc fx.Lifecycle, notificationService *notification.NotificationService, dockerService *dockerInternal.DockerClientService) {
+				if !dockerService.LocalDockerEnabled() {
+					return
+				}
+				var stop func(context.Context) error
+				lc.Append(fx.Hook{
+					OnStart: func(context.Context) error {
+						stop = concurrency.Supervise(appCtx, concurrency.SuperviseConfig{
+							Run: func(ctx context.Context) error {
+								return notificationService.WatchContainerEvents(ctx, dockerService.EventBus())
+							},
+							Name: "container event notifier",
 						}).Stop
 						return nil
 					},
