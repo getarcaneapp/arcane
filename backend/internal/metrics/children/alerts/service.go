@@ -110,6 +110,8 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 	}
 	if reading.CPUTemperature != nil {
 		values[types.MetricsAlertMetricCPUTemperature] = *reading.CPUTemperature
+	} else if cfg.thresholds[types.MetricsAlertMetricCPUTemperature] <= 0 {
+		delete(s.states, types.MetricsAlertMetricCPUTemperature)
 	} else if state := s.states[types.MetricsAlertMetricCPUTemperature]; state != nil {
 		// Missing temperature readings must reset the sustained breach window so gaps do not cause false alerts.
 		state.breachedSince = time.Time{}
