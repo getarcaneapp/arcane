@@ -15,6 +15,7 @@ type (
 		AccessToken           *string    `json:"-" gorm:"column:access_token"`
 		ApiKeyID              *string    `json:"-" gorm:"column:api_key_id"`
 		ParentEnvironmentID   *string    `json:"-" gorm:"column:parent_environment_id"`
+		SwarmManagerNodeID    *string    `json:"-" gorm:"column:swarm_manager_node_id"`
 		SwarmNodeID           *string    `json:"-" gorm:"column:swarm_node_id"`
 		EnrollmentRequestHash *string    `json:"-" gorm:"column:enrollment_request_hash"`
 

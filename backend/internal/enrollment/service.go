@@ -139,17 +139,21 @@ func (s *EnrollmentService) Enroll(ctx context.Context, p EnrollParams) (enrolle
 		}, nil
 	}
 
-	if p.Request.SwarmNodeID != "" && p.Request.SwarmClusterID != "" {
-		parent, findErr := s.swarmService.FindClusterManagerEnvironment(ctx, p.Request.SwarmClusterID)
+	if p.Request.SwarmNodeID != "" && (p.Request.SwarmClusterID != "" || len(p.Request.SwarmManagerIDs) > 0) {
+		parent, findErr := s.swarmService.FindClusterManagerEnvironment(ctx, p.Request.SwarmClusterID, p.Request.SwarmManagerIDs)
 		if findErr != nil {
 			return nil, findErr
 		}
-		if parentEnvironmentID, ok := parent.Get(); ok {
+		if parent != nil {
 			return s.swarmService.EnrollNodeAgent(ctx, swarm.EnrollNodeAgentParams{
-				ParentEnvironmentID:   parentEnvironmentID,
+				ParentEnvironmentID:   parent.EnvironmentID,
+				SwarmManagerNodeID:    kit.Ternary(len(p.Request.SwarmManagerIDs) > 0, new(parent.NodeID), nil),
 				NodeID:                p.Request.SwarmNodeID,
 				EnrollmentRequestHash: stamp,
 			})
+		}
+		if len(p.Request.SwarmManagerIDs) > 0 {
+			return nil, swarm.ErrClusterManagerUnreachable
 		}
 	}
 	return s.environmentService.EnrollAgentEnvironment(ctx, environment.EnrollAgentEnvironmentParams{

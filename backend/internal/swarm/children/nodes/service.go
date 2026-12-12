@@ -54,6 +54,7 @@ type (
 
 	EnrollNodeAgentParams struct {
 		EnrollmentRequestHash *string
+		SwarmManagerNodeID    *string
 		ParentEnvironmentID   string
 		NodeID                string
 	}
@@ -311,6 +312,7 @@ func (s *Service) enrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) 
 		UserID:                types.SystemUser.ID,
 		Username:              types.SystemUser.Username,
 		EnrollmentRequestHash: p.EnrollmentRequestHash,
+		SwarmManagerNodeID:    p.SwarmManagerNodeID,
 	})
 	if err != nil {
 		return nil, err

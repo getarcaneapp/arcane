@@ -374,6 +374,39 @@ func applicationOptions(
 	)
 }
 
+func describeAgentHost(ctx context.Context, dockerClient *mobyClient.Client) (types.AgentEnrollRequest, error) {
+	result, err := dockerClient.Info(ctx, mobyClient.InfoOptions{})
+	if err != nil {
+		return types.AgentEnrollRequest{}, fmt.Errorf("failed to read Docker info: %w", err)
+	}
+	info := result.Info.Swarm
+	if info.LocalNodeState != mobySwarm.LocalNodeStateActive || info.NodeID == "" {
+		return types.AgentEnrollRequest{Hostname: result.Info.Name}, nil
+	}
+
+	// Workers see manager node IDs, not the cluster ID. Standalone agents need not wait for a manager.
+	var managerIDs []string
+	if !info.ControlAvailable && selfcontainer.RunningInContainer() {
+		self, inspectErr := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
+		if inspectErr == nil && kit.FromPtr(self.Config).Labels["com.docker.swarm.service.id"] != "" {
+			for _, manager := range info.RemoteManagers {
+				if manager.NodeID != "" {
+					managerIDs = append(managerIDs, manager.NodeID)
+				}
+			}
+			if len(managerIDs) == 0 {
+				return types.AgentEnrollRequest{}, errors.New("waiting for Docker to report Swarm managers")
+			}
+		}
+	}
+	return types.AgentEnrollRequest{
+		Hostname:        result.Info.Name,
+		SwarmNodeID:     info.NodeID,
+		SwarmClusterID:  kit.FromPtr(info.Cluster).ID,
+		SwarmManagerIDs: managerIDs,
+	}, nil
+}
+
 func initializeStartupState(p initializeStartupStateParams) error {
 	p.Activity.Changes.Subscribe(func(environmentID string) {
 		p.Event.PublishChange(environmentID, "activity")
@@ -419,17 +452,7 @@ func initializeStartupState(p initializeStartupStateParams) error {
 			slog.WarnContext(p.AppCtx, "ARCANE_AGENT_MODE is ignored", "guidance", config.ErrDirectAgentRemoved.Error())
 		}
 		describeHost := func(ctx context.Context) (types.AgentEnrollRequest, error) {
-			result, err := p.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
-				return dockerClient.Info(ctx, mobyClient.InfoOptions{})
-			})
-			if err != nil {
-				return types.AgentEnrollRequest{}, fmt.Errorf("failed to read Docker info: %w", err)
-			}
-			return types.AgentEnrollRequest{
-				Hostname:       result.Info.Name,
-				SwarmNodeID:    kit.Ternary(result.Info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateActive, result.Info.Swarm.NodeID, ""),
-				SwarmClusterID: kit.Ternary(result.Info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateActive, kit.FromPtr(result.Info.Swarm.Cluster).ID, ""),
-			}, nil
+			return p.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, describeAgentHost)
 		}
 		agentToken, err := startup.EnrollAgent(p.AppCtx, startup.EnrollAgentOptions{
 			Config:       buildAgentRuntimeConfig(p.Config, p.Config.AgentToken, agent.AgentHostInfo{}),

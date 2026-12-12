@@ -188,10 +188,11 @@ func requestAgentEnrollment(ctx context.Context, attempt agentEnrollmentAttempt)
 		return "", fmt.Errorf("failed to describe the agent host: %w", err)
 	}
 	body, err := json.Marshal(types.AgentEnrollRequest{
-		Hostname:       enrollRequest.Hostname,
-		SwarmNodeID:    enrollRequest.SwarmNodeID,
-		SwarmClusterID: enrollRequest.SwarmClusterID,
-		RequestID:      attempt.requestID,
+		Hostname:        enrollRequest.Hostname,
+		SwarmNodeID:     enrollRequest.SwarmNodeID,
+		SwarmClusterID:  enrollRequest.SwarmClusterID,
+		SwarmManagerIDs: enrollRequest.SwarmManagerIDs,
+		RequestID:       attempt.requestID,
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to encode enrollment request: %w", err)

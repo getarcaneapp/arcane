@@ -528,24 +528,27 @@ func TestEnrollmentService_EnrollSwarmNodeOfKnownCluster(t *testing.T) {
 		Enabled:     true,
 		AccessToken: new("manager-token"),
 	}).Error)
+	created := h.createToken(t, nil)
+	request := types.AgentEnrollRequest{
+		Hostname:        "worker-1",
+		SwarmNodeID:     "workernode1",
+		SwarmManagerIDs: []string{"manager1", "manager2"},
+	}
+	_, err := h.service.Enroll(ctx, EnrollParams{EnrollmentToken: created.Token, Request: request})
+	require.ErrorIs(t, err, common.ErrUnavailable)
+	assert.Zero(t, h.useCount(t, created.ID), "waiting for the manager must not consume a use")
+
 	startEnrollmentTestAgent(t, h.tunnels, "enroll-manager", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/agents/0/swarm/status":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"enabled":true,"clusterId":"cluster1"}}`))
+			_, _ = w.Write([]byte(`{"success":true,"data":{"enabled":true,"clusterId":"cluster1","managerNodeId":"manager2"}}`))
 		case "/api/agents/0/swarm/nodes/workernode1":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":"workernode1","hostname":"worker-1","role":"worker","agent":{"state":"none"}}}`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
-	created := h.createToken(t, nil)
-
-	request := types.AgentEnrollRequest{
-		Hostname:       "worker-1",
-		SwarmNodeID:    "workernode1",
-		SwarmClusterID: "cluster1",
-	}
 	enrolled, err := h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: created.Token,
 		Request:         request,
@@ -555,6 +558,7 @@ func TestEnrollmentService_EnrollSwarmNodeOfKnownCluster(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "enroll-manager", kit.FromPtr(env.ParentEnvironmentID))
 	assert.Equal(t, "workernode1", kit.FromPtr(env.SwarmNodeID))
+	assert.Equal(t, "manager2", kit.FromPtr(env.SwarmManagerNodeID))
 	assert.Equal(t, enrolled.Token, kit.FromPtr(env.AccessToken))
 
 	restarted, err := h.service.Enroll(ctx, EnrollParams{

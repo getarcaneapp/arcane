@@ -42,9 +42,9 @@ func newEnrollmentTestStore(t *testing.T) memoryTokenStore {
 
 func describeSwarmHost(context.Context) (types.AgentEnrollRequest, error) {
 	return types.AgentEnrollRequest{
-		Hostname:       "host-1",
-		SwarmNodeID:    "node1",
-		SwarmClusterID: "cluster1",
+		Hostname:        "host-1",
+		SwarmNodeID:     "node1",
+		SwarmManagerIDs: []string{"manager1"},
 	}, nil
 }
 
@@ -64,10 +64,10 @@ func TestEnrollAgent_RetriesUntilEnrolledAndStoresEncryptedToken(t *testing.T) {
 			!assert.NoError(t, json.UnmarshalRead(r.Body, &request)) ||
 			!assert.NotEmpty(t, request.RequestID) ||
 			!assert.Equal(t, types.AgentEnrollRequest{
-				Hostname:       "host-1",
-				SwarmNodeID:    "node1",
-				SwarmClusterID: "cluster1",
-				RequestID:      request.RequestID,
+				Hostname:        "host-1",
+				SwarmNodeID:     "node1",
+				SwarmManagerIDs: []string{"manager1"},
+				RequestID:       request.RequestID,
 			}, request) {
 			http.Error(w, "unexpected enrollment request", http.StatusBadRequest)
 			return
