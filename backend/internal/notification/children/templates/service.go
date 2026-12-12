@@ -309,21 +309,22 @@ func (s *Service) MetricsAlert(environmentName string, alert types.NotificationD
 		NtfyTitle:    kit.Ternary(alert.Resolved, "✅ ", "⚠️ ") + heading,
 		DefaultTitle: defaultTitle,
 		RenderEmail: func() (string, string, error) {
+			unit := notifications.MetricsAlertUnit(alert)
 			htmlBody, err := renderEmail(emailData{
 				Title: heading,
 				Intro: notifications.MetricsAlertStatus(alert),
 				Rows: []emailRow{
 					{Label: "Environment", Value: environmentName},
 					{Label: "Metric", Value: label},
-					{Label: "Value", Value: fmt.Sprintf("%.1f%%", alert.Value)},
-					{Label: "Threshold", Value: fmt.Sprintf("%.0f%%", alert.Threshold)},
+					{Label: "Value", Value: fmt.Sprintf("%.1f%s", alert.Value, unit)},
+					{Label: "Threshold", Value: fmt.Sprintf("%.0f%s", alert.Threshold, unit)},
 				},
 				AppURL: s.appURL(),
 			})
 			if err != nil {
 				return "", "", fmt.Errorf("failed to render email: %w", err)
 			}
-			subject := notifications.BuildEmailSubject(environmentName, fmt.Sprintf("%s: %s %.1f%%", heading, label, alert.Value))
+			subject := notifications.BuildEmailSubject(environmentName, fmt.Sprintf("%s: %s %.1f%s", heading, label, alert.Value, unit))
 			return subject, htmlBody, nil
 		},
 	}

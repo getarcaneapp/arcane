@@ -324,22 +324,20 @@
 {/snippet}
 
 {#snippet TemperatureCell({ item, view }: { item: Environment; view: TableViewMode })}
+	{@const primaryTemp =
+		item.hostStats?.cpuTemperature ?? item.hostStats?.diskTemperature ?? item.hostStats?.memoryTemperature}
 	{@const tempDetails = [
-		item.hostStats?.cpuTemperature !== undefined ? `${m.cpu_temperature()}: ${item.hostStats.cpuTemperature.toFixed(1)}°C` : null,
+		item.hostStats?.cpuTemperature !== undefined
+			? `${m.cpu_temperature()}: ${m.temperature_celsius({ value: item.hostStats.cpuTemperature.toFixed(1) })}`
+			: null,
 		item.hostStats?.memoryTemperature !== undefined
-			? `${m.memory_temperature()}: ${item.hostStats.memoryTemperature.toFixed(1)}°C`
+			? `${m.memory_temperature()}: ${m.temperature_celsius({ value: item.hostStats.memoryTemperature.toFixed(1) })}`
 			: null,
 		item.hostStats?.diskTemperature !== undefined
-			? `${m.disk_temperature()}: ${item.hostStats.diskTemperature.toFixed(1)}°C`
+			? `${m.disk_temperature()}: ${m.temperature_celsius({ value: item.hostStats.diskTemperature.toFixed(1) })}`
 			: null
 	].filter((line): line is string => line !== null)}
-	<EnvironmentUsageCell
-		percent={item.hostStats?.cpuTemperature}
-		variant="temperature"
-		title={m.temperature()}
-		{view}
-		details={tempDetails}
-	/>
+	<EnvironmentUsageCell percent={primaryTemp} variant="temperature" title={m.temperature()} {view} details={tempDetails} />
 {/snippet}
 
 {#snippet CPUCell({ item, view }: { item: Environment; view: TableViewMode })}
@@ -441,11 +439,17 @@
 			},
 			{
 				label: m.temperature(),
-				getValue: (item: Environment) =>
-					item.hostStats?.cpuTemperature !== undefined ? formatTemperature(item.hostStats.cpuTemperature) : '—',
+				getValue: (item: Environment) => {
+					const temp =
+						item.hostStats?.cpuTemperature ?? item.hostStats?.diskTemperature ?? item.hostStats?.memoryTemperature;
+					return temp !== undefined ? formatTemperature(temp) : '—';
+				},
 				icon: ThermometerIcon,
 				iconVariant: 'emerald' as const,
-				show: (mobileFieldVisibility['hostStats'] ?? true) && item.hostStats?.cpuTemperature !== undefined
+				show:
+					(mobileFieldVisibility['hostStats'] ?? true) &&
+					(item.hostStats?.cpuTemperature ?? item.hostStats?.diskTemperature ?? item.hostStats?.memoryTemperature) !==
+						undefined
 			},
 			{
 				label: m.host_usage(),

@@ -5099,9 +5099,10 @@
   "metrics_environment_override": "Change ARCANE_METRICS_ENABLED on this agent to update metrics history.",
   "dedicated_listener_port": "Listener :{port}",
   "temperature": "Temperature",
+  "temperature_celsius": "{value}°C",
   "cpu_temperature": "CPU Temperature",
   "memory_temperature": "Memory Temperature",
   "disk_temperature": "Disk Temperature",
-  "metrics_alert_cpu_temperature": "CPU Temperature Threshold (°C)",
-  "metrics_alert_cpu_temperature_description": "Alert when host CPU temperature stays at or above this value in Celsius. Set 0 to turn off."
+  "cpu_temperature_threshold": "CPU Temperature Threshold (°C)",
+  "cpu_temperature_threshold_description": "Alert when host CPU temperature stays at or above this value in Celsius. Set 0 to turn off."
 }

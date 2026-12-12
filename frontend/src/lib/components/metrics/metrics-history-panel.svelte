@@ -87,7 +87,7 @@
 	const formatRate = (value: number) => m.bytes_per_second({ value: bytes.format(value, { decimalPlaces: 1 }) ?? '' });
 	const formatBytes = (value: number) => bytes.format(value, { decimalPlaces: 1 }) ?? '';
 	const formatLoad = (value: number) => value.toFixed(2);
-	const formatTemp = (value: number) => `${value.toFixed(1)}°C`;
+	const formatTemp = (value: number) => m.temperature_celsius({ value: value.toFixed(1) });
 
 	function formatAxisTime(ms: number) {
 		const instant = Temporal.Instant.fromEpochMilliseconds(ms);

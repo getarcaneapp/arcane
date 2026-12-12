@@ -26,6 +26,7 @@
 		getGpuMetricLabel,
 		getMemoryMetric,
 		getRoleBadge,
+		getTemperatureLabel,
 		getTemperatureMetric,
 		shouldLoadEnvironment
 	} from '../overview.helpers';
@@ -224,7 +225,7 @@
 										variant="temperature"
 										icon={ThermometerIcon}
 										value={formatTemperature(temperatureMetric)}
-										label={m.cpu_temperature()}
+										label={getTemperatureLabel(systemStats)}
 										meterValue={temperaturePercent(temperatureMetric)}
 										tone={getTemperatureTone(temperatureMetric)}
 									/>

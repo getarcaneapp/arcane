@@ -1,4 +1,6 @@
 <script module lang="ts">
+	import { m } from '#lib/paraglide/messages.js';
+
 	export type MetricRingVariant = 'cpu' | 'memory' | 'disk' | 'backup' | 'temperature';
 	export type MetricRingTone = 'default' | 'warning' | 'destructive';
 
@@ -36,7 +38,7 @@
 	}
 
 	export function formatTemperature(celsius: number): string {
-		return `${Math.round(celsius)}°C`;
+		return m.temperature_celsius({ value: Math.round(celsius) });
 	}
 
 	export function usagePercent(used: number, total: number): number {

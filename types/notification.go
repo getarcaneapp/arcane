@@ -59,7 +59,7 @@ type (
 
 	// NotificationDispatchMetricsAlert reports a host metric crossing its threshold, or recovering below it.
 	NotificationDispatchMetricsAlert struct {
-		Metric          MetricsAlertMetric `json:"metric" enum:"cpu,memory,disk"`
+		Metric          MetricsAlertMetric `json:"metric" enum:"cpu,memory,disk,cpu_temperature"`
 		Target          string             `json:"target,omitempty" doc:"Mountpoint of the disk that crossed the threshold"`
 		Value           float64            `json:"value"`
 		Threshold       float64            `json:"threshold"`

@@ -63,7 +63,11 @@ func readHostTemperatures(ctx context.Context) types.HostTemperatures {
 		lower := strings.ToLower(key)
 		if priority := cpuSensorPriority(lower); priority > 0 {
 			if priority < cpuBest.priority || cpuBest.priority == 0 {
-				cpuBest = cpuSensorMatch{priority: priority, sum: r.Temperature, count: 1}
+				cpuBest = cpuSensorMatch{
+					priority: priority,
+					sum:      r.Temperature,
+					count:    1,
+				}
 			} else if priority == cpuBest.priority {
 				cpuBest.sum += r.Temperature
 				cpuBest.count++
