@@ -15,6 +15,7 @@
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import { LabelsList } from '#lib/components/labels/index.js';
+	import MetricsHistoryPanel from '#lib/components/metrics/metrics-history-panel.svelte';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -400,7 +401,7 @@
 		ready: () => !projectPending,
 		tabs: () => [
 			{ value: 'overview', label: m.common_overview(), icon: ContainersIcon },
-			{ value: 'stats', label: m.containers_nav_metrics(), icon: StatsIcon, visible: showStats },
+			{ value: 'stats', label: m.containers_nav_metrics(), icon: StatsIcon },
 			{ value: 'processes', label: m.containers_processes_title(), icon: LayoutListIcon },
 			{ value: 'logs', label: m.common_logs(), icon: FileTextIcon, visible: canViewLogs },
 			{ value: 'shell', label: m.common_shell(), icon: TerminalIcon, visible: showShell },
@@ -636,23 +637,27 @@
 		/>
 	</Tabs.Content>
 
-	{#if showStats}
-		<Tabs.Content value="stats" class="h-full">
-			{#if activeTab === 'stats'}
-				<ContainerStats
-					{container}
-					{stats}
-					{cpuUsagePercent}
-					{cpuLimit}
-					{memoryUsageFormatted}
-					{memoryLimitFormatted}
-					{memoryUsagePercent}
-					loading={!hasInitialStatsLoaded}
-					streamError={statsError}
-				/>
-			{/if}
-		</Tabs.Content>
-	{/if}
+	<!-- History outlives the container's run, so the tab stays available while it is stopped. -->
+	<Tabs.Content value="stats" class="h-full">
+		{#if activeTab === 'stats'}
+			<div class="space-y-8">
+				{#if showStats}
+					<ContainerStats
+						{container}
+						{stats}
+						{cpuUsagePercent}
+						{cpuLimit}
+						{memoryUsageFormatted}
+						{memoryLimitFormatted}
+						{memoryUsagePercent}
+						loading={!hasInitialStatsLoaded}
+						streamError={statsError}
+					/>
+				{/if}
+				<MetricsHistoryPanel environmentId={currentEnvId} target={{ kind: 'container', containerId: container.id }} />
+			</div>
+		{/if}
+	</Tabs.Content>
 
 	<Tabs.Content value="processes" class="h-full">
 		{#if activeTab === 'processes'}

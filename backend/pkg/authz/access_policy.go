@@ -39,6 +39,7 @@ var (
 			"settings.category.timeouts",
 			"settings.category.tunnel",
 			"settings.category.activity",
+			"settings.category.metrics",
 			"settings.category.build",
 			"settings.category.jobschedule",
 		}, 120),
@@ -142,6 +143,7 @@ var (
 		settingsCategorySurface("timeouts", "/settings/timeouts", "Timeouts", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		settingsCategorySurface("tunnel", "/settings/tunnel", "Agent Tunnel", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		settingsCategorySurface("activity", "/settings/activity", "Activity", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
+		settingsCategorySurface("metrics", "/settings/metrics", "Metrics", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		settingsCategorySurface("build", "/settings/builds", "Builds", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		{
 			ID:          "settings.category.jobschedule",

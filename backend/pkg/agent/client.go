@@ -59,6 +59,7 @@ func NewTunnelClient(cfg TunnelClientConfig) *TunnelClient {
 		handler:                cfg.Handler,
 		streamWindowMiB:        cfg.StreamWindowMiB,
 		readinessProbe:         cfg.ReadinessProbe,
+		hostStats:              cfg.HostStats,
 		reconnectInterval:      reconnectInterval,
 		registrationTimeout:    DefaultGRPCRegistrationTimeout,
 		websocketPreferenceTTL: DefaultWebSocketPreferenceTTL,

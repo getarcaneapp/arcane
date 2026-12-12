@@ -29,6 +29,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/job"
+	"getarcane.dev/arcane/v3/internal/metrics"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/network"
 	"getarcane.dev/arcane/v3/internal/podman"
@@ -87,6 +88,7 @@ type (
 		Variable           *variable.Module
 		Upload             *upload.Module
 		Health             *health.Module
+		Metrics            *metrics.Module
 	}
 
 	SetupParams struct {
@@ -183,6 +185,7 @@ func SetupAPI(p SetupParams) *authz.OperationRecorder {
 	p.Deps.Volume.RegisterRoutes(api, p.AppContext)
 	p.Deps.Container.RegisterRoutes(api, p.AppContext)
 	port.RegisterPorts(api, p.Deps.Port)
+	p.Deps.Metrics.RegisterRoutes(api)
 	network.RegisterNetworks(api, p.Deps.Network, p.Deps.Docker, p.Deps.Activity.Service(), p.AppContext)
 	p.Deps.Swarm.RegisterRoutes(api)
 	p.Deps.Podman.RegisterRoutes(api)

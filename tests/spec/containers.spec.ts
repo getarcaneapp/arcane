@@ -1477,7 +1477,7 @@ test.describe('Resource sorting', () => {
 			.getByRole('row')
 			.filter({ has: page.getByRole('link', { name: 'big-bytes' }) });
 		await expect(bigBytesRow.getByText('10%', { exact: true })).toBeVisible();
-		await expect(bigBytesRow.getByTitle('3 GB (75%)', { exact: true })).toBeVisible();
+		await expect(bigBytesRow.getByTitle('3 GB of 4 GB (75%)', { exact: true })).toBeVisible();
 
 		const brokenRow = page
 			.getByRole('row')

@@ -1860,3 +1860,31 @@ func TestMigration00130_BackupRepositoryStatsUpDown(t *testing.T) {
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backup_repository_stats'`).Scan(&count))
 	assert.Zero(t, count)
 }
+
+func TestMigration00131_MetricSamplesUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-metric-samples-migration.db")
+	rawDB.SetMaxOpenConns(1)
+	const countTables = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('host_metric_samples', 'container_metric_samples')`
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, countTables).Scan(&count))
+	assert.Equal(t, 2, count)
+	const insertHost = `INSERT INTO host_metric_samples (id, sampled_at) VALUES (?, 1700000000)`
+	const insertContainer = `INSERT INTO container_metric_samples (id, container_id, sampled_at, project_id, cpu_percent) VALUES (?, ?, 1700000000, 'app', 12.5)`
+	_, err := rawDB.ExecContext(ctx, insertHost, "h1")
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, insertHost, "h2")
+	require.ErrorContains(t, err, "UNIQUE constraint failed")
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s1", "c1")
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s2", "c1")
+	require.ErrorContains(t, err, "UNIQUE constraint failed")
+	_, err = rawDB.ExecContext(ctx, insertContainer, "s3", "c2")
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 130))
+	require.NoError(t, rawDB.QueryRowContext(ctx, countTables).Scan(&count))
+	assert.Zero(t, count)
+}

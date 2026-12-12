@@ -18,10 +18,8 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
-	"kit.getarcane.app/sys/cgroup"
 
 	"getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -35,7 +33,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/logging"
-	systemlib "getarcane.dev/arcane/v3/pkg/system"
 	wshub "getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
@@ -56,24 +53,16 @@ type (
 		logStreams         map[string]*wsLogStream
 		cpuCache           concurrency.Snapshot[float64]
 		containersStatsHub *agg.Hub[containersStatsResult]
-		cgroupCache        *cgroup.Cache
-		gpuMonitor         atomic.Pointer[systemlib.GPUMonitor]
 
-		diskUsagePathCache   *cache.Cache[struct{}, string]
 		projectLogStreamer   func(ctx context.Context, projectID string, logsChan chan<- string, opts types.LogStreamOptions) error
 		containerLogStreamer func(ctx context.Context, containerID string, logsChan chan<- string, opts types.LogStreamOptions) error
 		systemStatsCollector func(ctx context.Context) types.SystemStats
 		cpuUsageReader       func(interval time.Duration) (float64, bool)
-		systemStatsSampler   systemStatsSampler
 		conns                sync.Map
 		containerStatsHubs   sync.Map
-		systemStaticInfo     struct {
-			hostname string
-			cpuCount int
-			once     sync.Once
-		}
-		activeConnectionsMu sync.Mutex
-		logStreamsMu        sync.Mutex
+		systemStatsSampler   systemStatsSampler
+		activeConnectionsMu  sync.Mutex
+		logStreamsMu         sync.Mutex
 	}
 	systemStatsSampler struct {
 		latest            concurrency.Snapshot[types.SystemStats]
@@ -121,21 +110,9 @@ func NewWebSocketHandler(p HandlerParams) {
 		logStreams:         make(map[string]*wsLogStream),
 		systemStatsSampler: systemStatsSampler{intervals: make(map[time.Duration]int)},
 		containersStatsHub: &agg.Hub[containersStatsResult]{},
-		cgroupCache:        cgroup.NewCache(cgroup.CacheConfig{TTL: cgroupCacheTTL}),
-		diskUsagePathCache: &cache.Cache[struct{}, string]{
-			Capacity: 1,
-			TTL:      5 * time.Minute,
-		},
-		cpuUsageReader: readHostCPUUsage,
-		checkWSOrigin:  httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
+		cpuUsageReader:     readHostCPUUsage,
+		checkWSOrigin:      httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
 	}
-	newGPUMonitor := func() *systemlib.GPUMonitor {
-		return systemlib.NewGPUMonitor(p.SettingsService.GetBoolSetting(ctx, "gpuMonitoringEnabled"), p.SettingsService.GetStringSetting(ctx, "gpuType"))
-	}
-	handler.gpuMonitor.Store(newGPUMonitor())
-	context.AfterFunc(ctx, p.SettingsService.SubscribeSettingsChanges([]string{"gpuMonitoringEnabled", "gpuType"}, func([]types.SettingUpdate) {
-		handler.gpuMonitor.Store(newGPUMonitor())
-	}))
 	// Send the close frames before cancelling hubs, whose teardown closes connections without a handshake.
 	context.AfterFunc(p.AppCtx, func() {
 		var wg sync.WaitGroup

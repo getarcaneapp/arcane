@@ -27,10 +27,10 @@
 	import { resolve } from '$app/paths';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import MemoryRing from '#lib/components/memory-ring.svelte';
-	import MetricRing, { type MetricRingVariant } from '#lib/components/metric-ring.svelte';
+	import type { MetricRingVariant } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { UpdateIcon, VerifiedCheckIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
@@ -38,7 +38,6 @@
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
-	import { getUsageTone } from '../../containers/container-table.helpers';
 	import { getCpuMetric, getDiskMetric, getMemoryMetric } from '../overview.helpers';
 
 	let {
@@ -91,27 +90,21 @@
 	value: number | null,
 	variant: MetricRingVariant,
 	status: DashboardLiveStatsStatus,
-	memoryUsed?: number,
-	memoryTotal?: number
+	usedBytes?: number,
+	totalBytes?: number
 )}
 	{#if status === 'loading'}
-		<div class="ml-auto size-11 animate-pulse rounded-full bg-muted"></div>
+		<div class="mx-auto size-11 animate-pulse rounded-full bg-muted"></div>
 	{:else if status === 'denied'}
 		<span class="text-xs text-muted-foreground" title={m.common_access_denied()}>—</span>
 	{:else if value === null || Number.isNaN(value)}
 		<span class="text-xs text-muted-foreground" title={status === 'unavailable' ? m.stats_unavailable() : undefined}>—</span>
 	{:else}
 		<span
-			class={cn('flex justify-end', status === 'stale' && 'opacity-60')}
+			class={cn('flex justify-center', status === 'stale' && 'opacity-60')}
 			title={status === 'stale' ? m.stats_stale() : undefined}
 		>
-			{#if memoryUsed !== undefined}
-				<MemoryRing used={memoryUsed} total={memoryTotal} tone={getUsageTone(value)} size={44} />
-			{:else}
-				<MetricRing percent={value} {variant} tone={getUsageTone(value)} size={44} stroke={3}>
-					<span class="text-xs font-medium text-foreground tabular-nums">{Math.round(value)}%</span>
-				</MetricRing>
-			{/if}
+			<UsageRing percent={value} used={usedBytes} total={totalBytes} {variant} />
 		</span>
 	{/if}
 {/snippet}
@@ -129,9 +122,9 @@
 				<th class={cn(headCell, 'text-right')}>{m.updates()}</th>
 				{#if showVulnerabilities}<th class={cn(headCell, 'text-right')}>{m.risk()}</th>{/if}
 				<th class={cn(headCell, 'text-right')}>{m.reclaimable()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.cpu_usage()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.memory_usage()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.disk()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.cpu_usage()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.memory_usage()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.dashboard_meter_disk()}</th>
 				<th class={headCell}></th>
 			</tr>
 		</thead>
@@ -214,11 +207,13 @@
 								<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
 							{/if}
 						</td>
-						<td class={cn(bodyCell, 'text-right')}>{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</td>
-						<td class={cn(bodyCell, 'text-right')}
+						<td class={cn(bodyCell, 'text-center')}>{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</td>
+						<td class={cn(bodyCell, 'text-center')}
 							>{@render metric(getMemoryMetric(stats), 'memory', statsStatus, stats?.memoryUsage, stats?.memoryTotal)}</td
 						>
-						<td class={cn(bodyCell, 'text-right')}>{@render metric(getDiskMetric(stats), 'disk', statsStatus)}</td>
+						<td class={cn(bodyCell, 'text-center')}
+							>{@render metric(getDiskMetric(stats), 'disk', statsStatus, stats?.diskUsage, stats?.diskTotal)}</td
+						>
 					{/if}
 					<td class={cn(bodyCell, 'text-right')}>
 						<div class="flex items-center justify-end gap-1">

@@ -57,6 +57,16 @@ type (
 		ContainerID   string `json:"containerId"`
 	}
 
+	// NotificationDispatchMetricsAlert reports a host metric crossing its threshold, or recovering below it.
+	NotificationDispatchMetricsAlert struct {
+		Metric          MetricsAlertMetric `json:"metric" enum:"cpu,memory,disk"`
+		Target          string             `json:"target,omitempty" doc:"Mountpoint of the disk that crossed the threshold"`
+		Value           float64            `json:"value"`
+		Threshold       float64            `json:"threshold"`
+		DurationMinutes int                `json:"durationMinutes"`
+		Resolved        bool               `json:"resolved"`
+	}
+
 	NotificationDispatchRequest struct {
 		ImageUpdate          *NotificationDispatchImageUpdate          `json:"imageUpdate,omitempty"`
 		BatchImageUpdate     *NotificationDispatchBatchImageUpdate     `json:"batchImageUpdate,omitempty"`
@@ -65,6 +75,7 @@ type (
 		VulnerabilityFound   *NotificationDispatchVulnerabilityFound   `json:"vulnerabilityFound,omitempty"`
 		PruneReport          *NotificationDispatchPruneReport          `json:"pruneReport,omitempty"`
 		AutoHeal             *NotificationDispatchAutoHeal             `json:"autoHeal,omitempty"`
+		MetricsAlert         *NotificationDispatchMetricsAlert         `json:"metricsAlert,omitempty"`
 		Kind                 NotificationDispatchKind                  `json:"kind"`
 	}
 
@@ -93,4 +104,5 @@ const (
 	NotificationDispatchKindVulnerabilityFound   NotificationDispatchKind = "vulnerability_found"
 	NotificationDispatchKindPruneReport          NotificationDispatchKind = "prune_report"
 	NotificationDispatchKindAutoHeal             NotificationDispatchKind = "auto_heal"
+	NotificationDispatchKindMetricsAlert         NotificationDispatchKind = "metrics_alert"
 )

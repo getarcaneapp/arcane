@@ -180,9 +180,6 @@ func (s *Service) Collect(ctx context.Context, items []types.ContainerSummary, m
 	raw, err := collect(ctx, s.batchTimeout, ids, func(ctx context.Context, id string) (cachedStats, error) {
 		return s.fetch(ctx, id, maxAge, waitForBaseline)
 	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to collect container resource samples: %w", err)
-	}
 	samples := make(map[string]*types.ContainerResourceSample, len(raw))
 	for id, sample := range raw {
 		statsData := sample.stats
@@ -203,6 +200,9 @@ func (s *Service) Collect(ctx context.Context, items []types.ContainerSummary, m
 			NetworkTxBytes:   totals.tx,
 			PIDs:             statsData.PidsStats.Current,
 		}
+	}
+	if err != nil {
+		return samples, fmt.Errorf("failed to collect container resource samples: %w", err)
 	}
 	return samples, nil
 }

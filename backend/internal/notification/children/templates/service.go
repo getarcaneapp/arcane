@@ -297,6 +297,38 @@ func (s *Service) AutoHeal(environmentName, containerName string) notifications.
 	}
 }
 
+func (s *Service) MetricsAlert(environmentName string, alert types.NotificationDispatchMetricsAlert) notifications.Content {
+	label := notifications.MetricsAlertLabel(alert)
+	heading := kit.Ternary(alert.Resolved, "Metrics Recovered", "Metrics Alert")
+	defaultTitle := notifications.BuildEmailSubject(environmentName, heading)
+	return notifications.Content{
+		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
+			return notifications.BuildMetricsAlertNotificationMessage(format, environmentName, alert)
+		}),
+		Title:        defaultTitle,
+		NtfyTitle:    kit.Ternary(alert.Resolved, "✅ ", "⚠️ ") + heading,
+		DefaultTitle: defaultTitle,
+		RenderEmail: func() (string, string, error) {
+			htmlBody, err := renderEmail(emailData{
+				Title: heading,
+				Intro: notifications.MetricsAlertStatus(alert),
+				Rows: []emailRow{
+					{Label: "Environment", Value: environmentName},
+					{Label: "Metric", Value: label},
+					{Label: "Value", Value: fmt.Sprintf("%.1f%%", alert.Value)},
+					{Label: "Threshold", Value: fmt.Sprintf("%.0f%%", alert.Threshold)},
+				},
+				AppURL: s.appURL(),
+			})
+			if err != nil {
+				return "", "", fmt.Errorf("failed to render email: %w", err)
+			}
+			subject := notifications.BuildEmailSubject(environmentName, fmt.Sprintf("%s: %s %.1f%%", heading, label, alert.Value))
+			return subject, htmlBody, nil
+		},
+	}
+}
+
 func (s *Service) TestEmail(environmentName string) notifications.Content {
 	return notifications.Content{
 		RenderEmail: func() (string, string, error) {

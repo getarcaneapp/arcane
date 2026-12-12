@@ -83,7 +83,7 @@ func (h *WebSocketHandler) ContainersStats(c *echo.Context) error {
 		h.containersStatsHub.Subscribe(subCtx, strings.Join(want, ","),
 			func(runCtx context.Context, publish func(containersStatsResult)) {
 				for {
-					samples, err := h.containerService.SampleResources(runCtx, want, containersStatsInterval/4)
+					samples, err := h.containerService.SampleResources(runCtx, want, container.ResourceSampleOptions{MaxAge: containersStatsInterval / 4})
 					if runCtx.Err() != nil {
 						return
 					}

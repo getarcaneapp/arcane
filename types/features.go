@@ -26,11 +26,16 @@ const (
 	FeatureSwarm FeatureID = "swarm"
 
 	FeatureSwarmSettingKey = "featureSwarmEnabled"
+
+	FeatureMetricsHistory FeatureID = "metricsHistory"
+
+	FeatureMetricsHistorySettingKey = "metricsEnabled"
 )
 
 var featureRegistry = [...]FeatureDefinition{
 	{ID: FeatureVulnerabilityManagement, SettingKey: FeatureVulnerabilityManagementSettingKey, DefaultEnabled: true},
 	{ID: FeatureSwarm, SettingKey: FeatureSwarmSettingKey, DefaultEnabled: false},
+	{ID: FeatureMetricsHistory, SettingKey: FeatureMetricsHistorySettingKey, DefaultEnabled: true},
 }
 
 func AllFeatures() []FeatureDefinition {
