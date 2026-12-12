@@ -62,11 +62,27 @@ func NewHTTPServer(lc fx.Lifecycle, p HTTPServerParams) (*http.Server, error) {
 		return nil, err
 	}
 
-	// Managers serve the gRPC agent tunnel on the shared listener.
+	// Both listeners share the same tunnel sessions and gRPC lifecycle.
 	//nolint:contextcheck // Stream interceptors receive request-scoped context from grpc.ServerStream.
 	grpcServer := grpc.NewServer(p.TunnelServer.GRPCServerOptions()...)
 	tunnelpb.RegisterTunnelServiceServer(grpcServer, p.TunnelServer)
-	slog.InfoContext(p.AppCtx, "Using shared HTTP/gRPC listener for agent tunnel", "addr", listenAddr)
+	lc.Append(fx.Hook{OnStop: func(ctx context.Context) error {
+		stopped := make(chan struct{})
+		go func() {
+			grpcServer.GracefulStop()
+			close(stopped)
+		}()
+		select {
+		case <-stopped:
+		case <-time.After(2 * time.Second):
+			grpcServer.Stop()
+			<-stopped
+		case <-ctx.Done():
+			grpcServer.Stop()
+			return ctx.Err()
+		}
+		return nil
+	}})
 	tunnelHandler := agent.GRPCTunnelHandler(agent.GRPCTunnelHandlerConfig{
 		GRPC:      grpcServer,
 		Next:      p.Router,
@@ -101,94 +117,107 @@ func NewHTTPServer(lc fx.Lifecycle, p HTTPServerParams) (*http.Server, error) {
 	}
 
 	http2Window := p.SettingsService.GetSettingsConfig().HTTP2ReceiveWindowMb.AsInt() << 20
-	// Request contexts deliberately do not inherit the app lifecycle marker.
-	baseCtx, cancelBase := context.WithCancel(context.Background()) //nolint:forbidigo // HTTP requests need a root without the application lifecycle marker.
-	srv := &http.Server{
-		Addr:              listenAddr,
-		Handler:           httpHandler,
-		Protocols:         &protocols,
-		TLSConfig:         tlsConfig,
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		BaseContext:       func(net.Listener) context.Context { return baseCtx },
-		// Long-lived stream handlers tune dead-peer detection per connection; see handlerutil.SetDeadPeerTimeout.
-		ConnContext: httpx.WithConn,
-		HTTP2: &http.HTTP2Config{
-			MaxReceiveBufferPerStream:     http2Window,
-			MaxReceiveBufferPerConnection: 2 * http2Window,
-			SendPingTimeout:               30 * time.Second,
-			PingTimeout:                   10 * time.Second,
-		},
+	registerServer := func(addr string, handler http.Handler) *http.Server {
+		// Request contexts deliberately do not inherit the app lifecycle marker.
+		baseCtx, cancelBase := context.WithCancel(context.Background()) //nolint:forbidigo // HTTP requests need a root without the application lifecycle marker.
+		srv := &http.Server{
+			Addr:              addr,
+			Handler:           handler,
+			Protocols:         &protocols,
+			TLSConfig:         tlsConfig.Clone(),
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			BaseContext: func(listener net.Listener) context.Context {
+				if addr != p.Config.AgentListen {
+					return baseCtx
+				}
+				_, port, _ := net.SplitHostPort(listener.Addr().String())
+				return context.WithValue(baseCtx, agent.DedicatedListenerPortKey{}, port)
+			},
+			// Long-lived stream handlers tune dead-peer detection per connection; see handlerutil.SetDeadPeerTimeout.
+			ConnContext: httpx.WithConn,
+			HTTP2: &http.HTTP2Config{
+				MaxReceiveBufferPerStream:     http2Window,
+				MaxReceiveBufferPerConnection: 2 * http2Window,
+				SendPingTimeout:               30 * time.Second,
+				PingTimeout:                   10 * time.Second,
+			},
+		}
+
+		lc.Append(fx.Hook{
+			OnStart: func(ctx context.Context) error {
+				listener, listenErr := new(net.ListenConfig).Listen(ctx, "tcp", addr)
+				if listenErr != nil {
+					cancelBase()
+					return listenErr
+				}
+				srv.Addr = listener.Addr().String()
+				if len(trustedProxyRanges) > 0 && proxyPolicyErr == nil {
+					listener = &proxyproto.Listener{
+						Listener:   listener,
+						ConnPolicy: proxyPolicy,
+					}
+				}
+
+				slog.InfoContext(ctx, "Starting HTTP server", "addr", srv.Addr, "agentOnly", addr == p.Config.AgentListen, "tlsEnabled", useTLS)
+				go func() {
+					defer func() { _ = listener.Close() }()
+					var serveErr error
+					if useTLS {
+						serveErr = srv.ServeTLS(listener, "", "")
+					} else {
+						serveErr = srv.Serve(listener)
+					}
+					if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+						slog.ErrorContext(p.AppCtx, "HTTP server exited with error", "error", serveErr)
+					}
+				}()
+				return nil
+			},
+			OnStop: func(ctx context.Context) error {
+				shutdownDone := make(chan error, 1)
+				go func() { shutdownDone <- srv.Shutdown(ctx) }()
+				drainTimer := time.NewTimer(3 * time.Second)
+				var shutdownErr error
+				select {
+				case shutdownErr = <-shutdownDone:
+					drainTimer.Stop()
+					cancelBase()
+				case <-drainTimer.C:
+					cancelBase()
+					shutdownErr = <-shutdownDone
+				}
+				if shutdownErr != nil {
+					slog.ErrorContext(ctx, "Server forced to shutdown", "error", shutdownErr)
+				} else {
+					slog.InfoContext(ctx, "Server stopped gracefully")
+				}
+				return shutdownErr
+			},
+		})
+
+		return srv
 	}
 
-	lc.Append(fx.Hook{
-		OnStart: func(ctx context.Context) error {
-			listener, listenErr := new(net.ListenConfig).Listen(ctx, "tcp", listenAddr)
-			if listenErr != nil {
-				cancelBase()
-				return listenErr
-			}
-			srv.Addr = listener.Addr().String()
-			if len(trustedProxyRanges) > 0 && proxyPolicyErr == nil {
-				listener = &proxyproto.Listener{
-					Listener:   listener,
-					ConnPolicy: proxyPolicy,
-				}
-			}
+	main := registerServer(listenAddr, httpHandler)
+	if p.Config.AgentListen != "" {
+		registerServer(p.Config.AgentListen, agentOnlyHandler(httpHandler))
+	}
+	return main, nil
+}
 
-			slog.InfoContext(ctx, "Starting HTTP server", "addr", listenAddr, "listen", p.Config.Listen, "port", p.Config.Port, "tlsEnabled", useTLS)
-			go func() {
-				defer func() { _ = listener.Close() }()
-				var serveErr error
-				if useTLS {
-					serveErr = srv.ServeTLS(listener, "", "")
-				} else {
-					serveErr = srv.Serve(listener)
-				}
-				if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-					slog.ErrorContext(p.AppCtx, "HTTP server exited with error", "error", serveErr)
-				}
-			}()
-			return nil
-		},
-		OnStop: func(ctx context.Context) error {
-			shutdownDone := make(chan error, 1)
-			go func() { shutdownDone <- srv.Shutdown(ctx) }()
-			drainTimer := time.NewTimer(3 * time.Second)
-			var shutdownErr error
-			select {
-			case shutdownErr = <-shutdownDone:
-				drainTimer.Stop()
-				cancelBase()
-			case <-drainTimer.C:
-				cancelBase()
-				shutdownErr = <-shutdownDone
-			}
-			if shutdownErr != nil {
-				slog.ErrorContext(ctx, "Server forced to shutdown", "error", shutdownErr)
-			}
-
-			grpcStopped := make(chan struct{})
-			go func() {
-				grpcServer.GracefulStop()
-				close(grpcStopped)
-			}()
-			grpcTimer := time.NewTimer(2 * time.Second)
-			select {
-			case <-grpcStopped:
-				grpcTimer.Stop()
-			case <-grpcTimer.C:
-				grpcServer.Stop()
-				<-grpcStopped
-			}
-			if shutdownErr == nil {
-				slog.InfoContext(ctx, "Server stopped gracefully")
-			}
-			return shutdownErr
-		},
+// Gate both gRPC and HTTP before dispatch, including the frontend fallback.
+func agentOnlyHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.EscapedPath() {
+		case "POST /api/agents/enroll", "POST /api/agents/pair", "POST /api/tunnel/mtls/enroll",
+			"GET /api/tunnel/connect", "POST /api/tunnel/connect", "POST " + tunnelpb.TunnelService_Connect_FullMethodName,
+			"POST /api/events":
+			next.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
 	})
-
-	return srv, nil
 }
 
 func newAgentHealthServer(lc fx.Lifecycle, p HTTPServerParams) *http.Server {

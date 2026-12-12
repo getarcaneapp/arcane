@@ -37,6 +37,8 @@ import (
 )
 
 type (
+	DedicatedListenerPortKey struct{}
+
 	EnvironmentResolver func(ctx context.Context, token string) (environmentID string, err error)
 
 	StatusUpdateCallback func(ctx context.Context, environmentID string, state ConnectionState)
@@ -293,15 +295,17 @@ func agentToken(values func(key string) []string) (string, string) {
 }
 
 func (s *TunnelServer) manageConnectedTunnel(ctx context.Context, registerMsg *TunnelMessage, cfg AgentTunnelConfig) {
+	listenerPort, _ := ctx.Value(DedicatedListenerPortKey{}).(string)
 	tunnel := NewAgentTunnel(AgentTunnelConfig{
-		Conn:          cfg.Conn,
-		Host:          registerMsg.Host,
-		EnvironmentID: cfg.EnvironmentID,
-		AgentInstance: strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(registerMsg.AgentInstance), "\n", ""), "\r", ""),
-		SecurityMode:  cfg.SecurityMode,
-		currentCA:     cfg.currentCA,
-		RemoteAddr:    cfg.RemoteAddr,
-		Capabilities:  registerMsg.Capabilities,
+		DedicatedListenerPort: listenerPort,
+		Conn:                  cfg.Conn,
+		Host:                  registerMsg.Host,
+		EnvironmentID:         cfg.EnvironmentID,
+		AgentInstance:         strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(registerMsg.AgentInstance), "\n", ""), "\r", ""),
+		SecurityMode:          cfg.SecurityMode,
+		currentCA:             cfg.currentCA,
+		RemoteAddr:            cfg.RemoteAddr,
+		Capabilities:          registerMsg.Capabilities,
 	})
 
 	// The span covers the connection lifetime; ctx stays unparented so per-message work doesn't nest under it.

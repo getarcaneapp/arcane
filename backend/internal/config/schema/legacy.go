@@ -36,6 +36,9 @@ var (
 func RenamedEnv() map[string]string {
 	renamed := map[string]string{}
 	for _, name := range slices.Concat(config.EnvNames(), settings.EnvNames(), []string{"ARCANE_AUTO_LOGIN_USERNAME", "ARCANE_AUTO_LOGIN_PASSWORD"}) {
+		if name == "ARCANE_AGENT_LISTEN" || name == "ARCANE_AGENT_URL" {
+			continue // Manager-only settings introduced after the v3 rename.
+		}
 		if legacy, ok := strings.CutPrefix(name, "ARCANE_"); ok && !slices.Contains(alreadyPrefixedEnv, name) {
 			renamed[legacy] = name
 		}
