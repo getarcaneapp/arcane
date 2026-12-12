@@ -35,14 +35,14 @@ type (
 	// Reading is one host sample, as percentages. The fullest of Disks alerts on its own, since a full
 	// data disk would otherwise hide behind a roomy total; Disk is the total, used when Disks is empty.
 	Reading struct {
-		At    time.Time
-		Disks []types.HostDiskUsage
-		// MaxGap is the longest pause between readings that still counts as continuous sampling.
-		MaxGap         time.Duration
 		CPUTemperature *float64
-		CPU            float64
-		Memory         float64
-		Disk           float64
+		At             time.Time
+		Disks          []types.HostDiskUsage
+		// MaxGap is the longest pause between readings that still counts as continuous sampling.
+		MaxGap time.Duration
+		CPU    float64
+		Memory float64
+		Disk   float64
 	}
 
 	pendingAlert struct {
