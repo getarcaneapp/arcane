@@ -45,6 +45,7 @@ var loggerSkipPatterns = []string{
 	"GET /api/agents/*/ws/containers/*/logs",
 	"GET /api/agents/*/ws/containers/*/stats",
 	"GET /api/agents/*/ws/containers/*/terminal",
+	"GET /api/agents/*/ws/containers/*/attach",
 	"GET /api/agents/*/ws/projects/*/logs",
 	"GET /api/agents/*/ws/system/stats",
 	"GET /api/stream",

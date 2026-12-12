@@ -183,6 +183,9 @@ export interface ContainerHealthcheck {
 }
 
 export interface ContainerConfig {
+	tty?: boolean;
+	openStdin?: boolean;
+	stdinOnce?: boolean;
 	env?: string[];
 	cmd?: string[];
 	entrypoint?: string[];

@@ -5097,5 +5097,15 @@
   "usage_of_total": "{used} of {total}",
   "metrics_settings_description": "Configure resource history, sampling, and alerts for each agent.",
   "metrics_environment_override": "Change ARCANE_METRICS_ENABLED on this agent to update metrics history.",
-  "dedicated_listener_port": "Listener :{port}"
+  "dedicated_listener_port": "Listener :{port}",
+  "attach_to_main_process": "Attach to main process",
+  "attach": "Attach",
+  "attached": "Attached",
+  "detach": "Detach",
+  "shared_console_warning": "Input goes directly to the main process (PID 1). Other attached users share this console. Use Detach instead of Ctrl+C to disconnect.",
+  "stdin_closed_description": "Read-only. Recreate the container with stdin open (-i) to send input.",
+  "stdin_once_warning": "This container closes stdin after the first client disconnects. Detaching may stop the process.",
+  "keep_stdin_open": "Keep stdin open (-i)",
+  "allocate_a_pseudo_tty": "Allocate a pseudo-TTY (-t)",
+  "send": "Send"
 }
