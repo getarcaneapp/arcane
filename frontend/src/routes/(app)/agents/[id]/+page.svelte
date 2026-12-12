@@ -245,6 +245,7 @@
 	const currentSettings = $derived({
 		featureVulnerabilityManagementEnabled: Boolean(settings?.values.featureVulnerabilityManagementEnabled),
 		featureSwarmEnabled: Boolean(settings?.values.featureSwarmEnabled),
+		metricsEnabled: Boolean(settings?.values.metricsEnabled),
 		name: loadedEnvironment.name,
 		enabled: loadedEnvironment.enabled
 	} as EnvironmentFormValues);
@@ -292,6 +293,8 @@
 
 	function featureOverrideMessage(id: FeatureID): string {
 		switch (id) {
+			case 'metricsHistory':
+				return m.metrics_environment_override();
 			case 'swarm':
 				return m.features_swarm_environment_override();
 			case 'vulnerabilityManagement':
@@ -609,6 +612,24 @@
 								bind:checked={formInputs.featureVulnerabilityManagementEnabled.value}
 								disabled={featureSwitchDisabled('vulnerabilityManagement')}
 								aria-invalid={!!formInputs.featureVulnerabilityManagementEnabled.error}
+								aria-describedby={describedBy}
+								aria-errormessage={errorId}
+							/>
+						{/snippet}
+					</SettingsRow>
+					<SettingsRow
+						for="metrics-enabled"
+						label={m.metrics_history()}
+						description={m.metrics_history_description()}
+						error={formInputs.metricsEnabled.error}
+						layout="switch"
+					>
+						{#snippet children({ describedBy, errorId })}
+							<Switch
+								id="metrics-enabled"
+								bind:checked={formInputs.metricsEnabled.value}
+								disabled={featureSwitchDisabled('metricsHistory')}
+								aria-invalid={!!formInputs.metricsEnabled.error}
 								aria-describedby={describedBy}
 								aria-errormessage={errorId}
 							/>

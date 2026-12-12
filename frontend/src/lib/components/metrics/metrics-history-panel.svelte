@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 
-	import HostDisks from '#lib/components/metrics/host-disks.svelte';
+	import { getUsageTone, usagePercent } from '#lib/components/metric-ring.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { EmptyState, LoadingState } from '#lib/components/states/index.js';
 	import TimeSeriesChart, { type TimeSeries } from '#lib/components/time-series-chart.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Progress } from '#lib/components/ui/progress/index.js';
 	import {
 		ActivityIcon,
 		AlertIcon,
@@ -240,12 +241,8 @@
 	});
 </script>
 
-<section class="space-y-4">
-	<div class="flex flex-wrap items-center justify-between gap-3">
-		<h3 class="flex items-center gap-2 text-sm font-medium">
-			<StatsIcon class="size-4 text-muted-foreground" />
-			{m.resource_history()}
-		</h3>
+<section class="space-y-6">
+	<div class="flex justify-end">
 		<SegmentToggle
 			label={m.metrics_history_range()}
 			options={rangeOptions}
@@ -276,13 +273,13 @@
 				<Alert.Description>{m.metrics_history_disabled_description()}</Alert.Description>
 			</Alert.Root>
 		{/if}
-		<div class="grid gap-4 lg:grid-cols-2">
+		<div class="grid gap-6 lg:grid-cols-2 lg:gap-x-8">
 			{#each charts as chart (chart.key)}
-				<div class="min-w-0 rounded-lg border border-border/60 bg-card p-4">
-					<h4 class="mb-3 flex items-center gap-2 text-sm font-medium">
+				<div class="min-w-0">
+					<h3 class="mb-3 flex items-center gap-2 text-sm font-medium">
 						<chart.icon class="size-4 text-muted-foreground" />
 						{chart.title}
-					</h4>
+					</h3>
 					<TimeSeriesChart
 						{timestamps}
 						series={chart.series}
@@ -297,11 +294,31 @@
 						bytes={chart.bytes}
 						area={chart.area}
 					/>
+					{#if chart.key === 'disk' && disks.length}
+						<ul class="mt-3 space-y-3 text-xs text-muted-foreground">
+							{#each disks as disk (disk.mountpoint)}
+								{@const percent = usagePercent(disk.usedBytes, disk.totalBytes)}
+								<li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
+									<span class="font-mono break-all" title={[disk.device, disk.fstype].filter(Boolean).join(' · ')}
+										>{disk.mountpoint}</span
+									>
+									<span class="tabular-nums">
+										{m.usage_of_total({ used: formatBytes(disk.usedBytes), total: formatBytes(disk.totalBytes) })}
+										<span class="ml-2 text-foreground">{formatPercent(percent)}</span>
+									</span>
+									<Progress
+										aria-label={disk.mountpoint}
+										value={Math.min(100, percent)}
+										max={100}
+										class="h-1.5 w-full"
+										tone={getUsageTone(percent)}
+									/>
+								</li>
+							{/each}
+						</ul>
+					{/if}
 				</div>
 			{/each}
 		</div>
-		{#if disks.length > 0}
-			<HostDisks {disks} />
-		{/if}
 	{/if}
 </section>

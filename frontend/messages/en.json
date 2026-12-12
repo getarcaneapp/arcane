@@ -5052,7 +5052,6 @@
   "percent_of_backed_up": "{percent}% of backed up",
   "rename_project": "Rename Project",
   "rename_project_volumes_warning": "Renaming \"{oldName}\" to \"{newName}\" will copy its volume data to the new name and remove the original volumes. This can take a long time for large volumes and will continue in the background if you navigate away.",
-  "resource_history": "Resource History",
   "metrics_history_range": "Resource history range",
   "range_1h": "1h",
   "range_6h": "6h",
@@ -5068,9 +5067,9 @@
   "metrics_history_empty": "No samples yet",
   "metrics_history_empty_description": "Arcane has not recorded any samples in this range. New samples appear after the next sampling interval.",
   "metrics_history_disabled": "Metrics history is off",
-  "metrics_history_disabled_description": "Metrics history is turned off for this environment. Turn it on in Activity settings to start recording.",
+  "metrics_history_disabled_description": "Metrics history is turned off for this environment. Turn it on in Metrics settings to start recording.",
   "metrics_history": "Metrics History",
-  "metrics_history_description": "Record host, container, and project resource usage for the history charts.",
+  "metrics_history_description": "Record host, container, and project usage. Turning this off keeps existing history and leaves alerts running if enabled.",
   "metrics_sample_interval": "Sample Interval",
   "metrics_sample_interval_description": "Seconds between samples. Shorter intervals give finer charts but use more storage.",
   "metrics_retention": "Metrics Retention",
@@ -5096,6 +5095,6 @@
   "events_action_threshold_exceeded": "Threshold exceeded",
   "events_action_threshold_resolved": "Recovered",
   "usage_of_total": "{used} of {total}",
-  "disks": "Disks",
-  "host_disks_hint": "Arcane lists the disks it can see. When it runs in a container, mount another disk into it to monitor it, for example /mnt/data:/mnt/data:ro."
+  "metrics_settings_description": "Configure resource history, sampling, and alerts for each agent.",
+  "metrics_environment_override": "Change ARCANE_METRICS_ENABLED on this agent to update metrics history."
 }

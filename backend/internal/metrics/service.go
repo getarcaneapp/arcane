@@ -92,7 +92,7 @@ func NewMetricsService(p MetricsServiceParams) *MetricsService {
 }
 
 func (s *MetricsService) Enabled(ctx context.Context) bool {
-	return s.settingsService.GetBoolSetting(ctx, "metricsEnabled")
+	return s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory)
 }
 
 func (s *MetricsService) SampleInterval(ctx context.Context) time.Duration {

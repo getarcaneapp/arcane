@@ -19,6 +19,7 @@
 		CodeIcon,
 		GlobeIcon,
 		ActivityIcon,
+		StatsIcon,
 		AgentIcon,
 		BackupIcon,
 		VolumesIcon,
@@ -85,6 +86,7 @@
 		code: CodeIcon,
 		globe: GlobeIcon,
 		activity: ActivityIcon,
+		metrics: StatsIcon,
 		remoteenvironment: AgentIcon,
 		backup: BackupIcon,
 		volumes: VolumesIcon,
@@ -115,6 +117,10 @@
 		activity: {
 			title: m.activity,
 			description: m.activity_settings_description
+		},
+		metrics: {
+			title: m.containers_nav_metrics,
+			description: m.metrics_settings_description
 		},
 		authentication: {
 			title: m.authentication,

@@ -29,6 +29,7 @@ import {
 	UpdateIcon,
 	VariableIcon,
 	ActivityIcon,
+	StatsIcon,
 	BackupIcon,
 	FileTextIcon,
 	DockerBrandIcon,
@@ -266,6 +267,12 @@ export const navigationItems: NavigationSections = {
 					url: resolve('/(app)/settings/activity'),
 					icon: ActivityIcon,
 					accessSurfaceId: 'settings.category.activity'
+				},
+				{
+					title: m.containers_nav_metrics(),
+					url: resolve('/(app)/settings/metrics'),
+					icon: StatsIcon,
+					accessSurfaceId: 'settings.category.metrics'
 				},
 				{
 					title: m.builds(),
