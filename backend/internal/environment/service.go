@@ -1239,7 +1239,8 @@ func agentTunnelStats(runtimeState *agent.TunnelRuntimeState, history mo.Option[
 	if runtimeState == nil && !hasHistory {
 		return nil
 	}
-	return &types.AgentTunnelStats{
+	return &types.AgentTunnelStats{ //exhaustruct:enforce
+		DedicatedListenerPort: kit.FromPtr(runtimeState).DedicatedListenerPort,
 		RoundTripMinMs: kit.Ternary(kit.FromPtr(runtimeState).RTTMin != nil,
 			new(float64(kit.FromPtr(kit.FromPtr(runtimeState).RTTMin).Microseconds())/1000), nil),
 		RoundTripAvgMs: kit.Ternary(kit.FromPtr(runtimeState).RTTAvg != nil,

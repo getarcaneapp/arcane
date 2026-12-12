@@ -127,7 +127,13 @@ func NewHTTPServer(lc fx.Lifecycle, p HTTPServerParams) (*http.Server, error) {
 			TLSConfig:         tlsConfig.Clone(),
 			ReadHeaderTimeout: 5 * time.Second,
 			IdleTimeout:       120 * time.Second,
-			BaseContext:       func(net.Listener) context.Context { return baseCtx },
+			BaseContext: func(listener net.Listener) context.Context {
+				if addr != p.Config.AgentListen {
+					return baseCtx
+				}
+				_, port, _ := net.SplitHostPort(listener.Addr().String())
+				return context.WithValue(baseCtx, agent.DedicatedListenerPortKey{}, port)
+			},
 			// Long-lived stream handlers tune dead-peer detection per connection; see handlerutil.SetDeadPeerTimeout.
 			ConnContext: httpx.WithConn,
 			HTTP2: &http.HTTP2Config{

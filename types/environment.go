@@ -36,15 +36,16 @@ type (
 	}
 
 	AgentTunnelStats struct {
-		RoundTripMinMs       *float64   `json:"roundTripMinMs,omitempty"`
-		RoundTripAvgMs       *float64   `json:"roundTripAvgMs,omitempty"`
-		RoundTripMaxMs       *float64   `json:"roundTripMaxMs,omitempty"`
-		LastDisconnectAt     *time.Time `json:"lastDisconnectAt,omitempty"`
-		LastDisconnectReason string     `json:"lastDisconnectReason,omitempty"`
-		BytesIn              int64      `json:"bytesIn"`
-		BytesOut             int64      `json:"bytesOut"`
-		StreamsOpened        int64      `json:"streamsOpened"`
-		Sessions             int        `json:"sessions"`
+		DedicatedListenerPort string     `json:"dedicatedListenerPort,omitempty"`
+		RoundTripMinMs        *float64   `json:"roundTripMinMs,omitempty"`
+		RoundTripAvgMs        *float64   `json:"roundTripAvgMs,omitempty"`
+		RoundTripMaxMs        *float64   `json:"roundTripMaxMs,omitempty"`
+		LastDisconnectAt      *time.Time `json:"lastDisconnectAt,omitempty"`
+		LastDisconnectReason  string     `json:"lastDisconnectReason,omitempty"`
+		BytesIn               int64      `json:"bytesIn"`
+		BytesOut              int64      `json:"bytesOut"`
+		StreamsOpened         int64      `json:"streamsOpened"`
+		Sessions              int        `json:"sessions"`
 	}
 
 	Environment struct {
