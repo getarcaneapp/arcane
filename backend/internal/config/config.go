@@ -37,6 +37,8 @@ type (
 		ActorPort         string         `env:"ARCANE_ACTOR_PORT" default:"3551"`
 		Port              string         `env:"ARCANE_PORT" default:"3552"`
 		Listen            string         `env:"ARCANE_LISTEN" default:""`
+		AgentListen       string         `env:"ARCANE_AGENT_LISTEN" default:""`
+		AgentURL          string         `env:"ARCANE_AGENT_URL" default:""`
 		TLSCertFile       string         `env:"ARCANE_TLS_CERT_FILE" default:""`
 		TLSKeyFile        string         `env:"ARCANE_TLS_KEY_FILE" default:""`
 		Environment       AppEnvironment `env:"ARCANE_ENVIRONMENT" default:"production"`
@@ -107,6 +109,8 @@ func Load() (*Config, error) {
 	}
 	applyOptions(cfg)
 	cfg.Listen = strings.TrimSpace(cfg.Listen)
+	cfg.AgentListen = strings.TrimSpace(cfg.AgentListen)
+	cfg.AgentURL = strings.TrimSpace(cfg.AgentURL)
 	if _, err := strconv.Atoi(cfg.Listen); err == nil {
 		return nil, fmt.Errorf("ARCANE_LISTEN=%q is a port, not an address: set ARCANE_PORT=%s or ARCANE_LISTEN=:%s", cfg.Listen, cfg.Listen, cfg.Listen)
 	}
@@ -328,6 +332,22 @@ func (c *Config) ListenAddr() string {
 func (c *Config) Validate() error {
 	if DirectAgentRequested(os.Getenv) && !c.AgentEnabled {
 		return ErrDirectAgentRemoved
+	}
+	if c.AgentListen != "" {
+		_, port, err := net.SplitHostPort(c.AgentListen)
+		n, portErr := strconv.ParseUint(port, 10, 16)
+		if err != nil || portErr != nil || n == 0 {
+			return errors.New("ARCANE_AGENT_LISTEN requires a host:port address with a port between 1 and 65535")
+		}
+	}
+	if c.AgentURL != "" {
+		u, err := httpx.ValidateOutboundHTTPURL(c.AgentURL)
+		if err != nil {
+			return fmt.Errorf("invalid ARCANE_AGENT_URL: %w", err)
+		}
+		if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return errors.New("ARCANE_AGENT_URL must not contain a query or fragment")
+		}
 	}
 	if c.AgentEnabled && (c.ManagerApiUrl == "" || c.AgentToken == "") {
 		return errors.New("ARCANE_AGENT=true requires ARCANE_AGENT_TOKEN, and ARCANE_MANAGER_API_URL when the token does not carry the manager URL")

@@ -1681,7 +1681,7 @@ func (s *EnvironmentService) CreateEnrollmentToken(ctx context.Context, p Create
 	created, err := s.enrollment.Create(ctx, enrollment.CreateParams{
 		MaxUses:    p.Request.MaxUses,
 		Name:       p.Request.Name,
-		ManagerURL: s.config.AppUrl,
+		ManagerURL: cmp.Or(s.config.AgentURL, s.config.AppUrl),
 	})
 	if err != nil {
 		return nil, err
@@ -1762,7 +1762,7 @@ func (s *EnvironmentService) MintDeploymentSnippets(ctx context.Context, envID s
 		EnvironmentID: &env.ID,
 		MaxUses:       new(1),
 		Name:          env.Name,
-		ManagerURL:    s.config.AppUrl,
+		ManagerURL:    cmp.Or(s.config.AgentURL, s.config.AppUrl),
 	})
 	if err != nil {
 		return nil, err
@@ -1770,7 +1770,7 @@ func (s *EnvironmentService) MintDeploymentSnippets(ctx context.Context, envID s
 
 	generated, err := s.GenerateAgentDeploymentSnippets(ctx, AgentDeploymentSnippetsParams{
 		EnvironmentID: env.ID,
-		ManagerURL:    agentMTLS.AppURL,
+		ManagerURL:    cmp.Or(s.config.AgentURL, agentMTLS.AppURL),
 		Token:         created.Token,
 		MTLS:          agentMTLS,
 	})
