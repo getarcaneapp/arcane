@@ -2079,12 +2079,22 @@ func TestEnvironmentService_CreateEnrollmentToken(t *testing.T) {
 	assert.Equal(t, 3, kit.FromPtr(plain.MaxUses))
 	assert.Equal(t, "https://manager.example.com", types.EnrollmentTokenManagerURL(plain.Token))
 
-	unlimited, err := svc.CreateEnrollmentToken(t.Context(), CreateEnrollmentTokenParams{
+	dedicatedSvc := NewEnvironmentService(EnvironmentServiceParams{
+		Tunnels: tunnels,
+		DB:      db,
+		Config: &config.Config{
+			AppUrl:   "https://manager.example.com/",
+			AgentURL: "https://agents.example.com:3553/",
+		},
+		EventService: event.NewEventService(db, &config.Config{}, nil),
+	})
+	unlimited, err := dedicatedSvc.CreateEnrollmentToken(t.Context(), CreateEnrollmentTokenParams{
 		Request: types.CreateEnrollmentTokenRequest{Name: "Secure"},
 		Actor:   actor,
 	})
 	require.NoError(t, err)
 	assert.Nil(t, unlimited.MaxUses)
+	assert.Equal(t, "https://agents.example.com:3553", types.EnrollmentTokenManagerURL(unlimited.Token))
 
 	revealed, err := svc.RevealEnrollmentToken(t.Context(), RevealEnrollmentTokenParams{
 		ID:    plain.ID,
