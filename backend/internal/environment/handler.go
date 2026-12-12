@@ -865,7 +865,7 @@ func (h *EnvironmentHandler) loadEnvironmentMTLSFiles(ctx context.Context, envir
 	}
 	snippets, err := h.environmentService.GenerateAgentDeploymentSnippets(ctx, AgentDeploymentSnippetsParams{
 		EnvironmentID: env.ID,
-		ManagerURL:    h.cfg.GetAppURL(),
+		ManagerURL:    cmp.Or(h.cfg.AgentURL, h.cfg.GetAppURL()),
 		MTLS:          h.mtls,
 	})
 	if err != nil {

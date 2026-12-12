@@ -5097,6 +5097,7 @@
   "usage_of_total": "{used} of {total}",
   "metrics_settings_description": "Configure resource history, sampling, and alerts for each agent.",
   "metrics_environment_override": "Change ARCANE_METRICS_ENABLED on this agent to update metrics history.",
+  "dedicated_listener_port": "Listener :{port}",
   "temperature": "Temperature",
   "cpu_temperature": "CPU Temperature",
   "memory_temperature": "Memory Temperature",

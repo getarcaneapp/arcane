@@ -3,7 +3,15 @@
 
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { ArrowDownIcon, EnvironmentsIcon, type IconType, LockIcon, AgentIcon, ShieldCheckIcon } from '#lib/icons/index.js';
+	import {
+		ArrowDownIcon,
+		EnvironmentsIcon,
+		type IconType,
+		LockIcon,
+		AgentIcon,
+		NetworksIcon,
+		ShieldCheckIcon
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Environment, EnvironmentStatus } from '#lib/types/environment.js';
 	import { cn } from '#lib/utils.js';
@@ -68,6 +76,7 @@
 		environment.agentSecurityMode === 'mtls' ? m.environments_agent_mtls_label() : m.environments_agent_security_token()
 	);
 	let tunnelStats = $derived(environment.agentTunnelStats);
+	let listenerPort = $derived(environment.connected && tunnelStats?.dedicatedListenerPort);
 
 	let roundTripRange = $derived.by(() => {
 		const min = tunnelStats?.roundTripMinMs;
@@ -117,12 +126,12 @@
 	</div>
 {/snippet}
 
-{#snippet endpoint(Icon: IconType, name: string)}
-	<div class="flex min-w-0 shrink-0 flex-col items-center gap-1.5">
+{#snippet endpoint(Icon: IconType, name: string, wrap = false)}
+	<div class={cn('flex min-w-9 flex-col items-center gap-1.5 text-center', !wrap && 'max-w-32')}>
 		<div class="flex size-9 items-center justify-center rounded-md border border-border">
 			<Icon class="size-4" />
 		</div>
-		<span class="max-w-32 truncate text-xs text-muted-foreground">{name}</span>
+		<span class={cn('max-w-full text-xs text-muted-foreground', wrap ? 'wrap-anywhere' : 'truncate')} title={name}>{name}</span>
 	</div>
 {/snippet}
 
@@ -172,22 +181,15 @@
 		{/if}
 	</div>
 
-	<div class="flow-agent flex items-start gap-3">
+	<div class={cn('flex items-start gap-1 sm:gap-3', listenerPort && 'flow-dedicated')}>
 		{@render endpoint(EnvironmentsIcon, window.location.host)}
-		<div class={cn('flow-track flow-track-manager mt-4 min-w-6 flex-1', live && 'flow-track-live')}></div>
-		<div class="flex shrink-0 flex-col items-center gap-1.5">
-			<div class="flex size-9 items-center justify-center rounded-md border border-border">
-				{#if environment.agentSecurityMode === 'mtls'}
-					<ShieldCheckIcon class="size-4" />
-				{:else}
-					<LockIcon class="size-4" />
-				{/if}
-			</div>
-			<span class="text-xs whitespace-nowrap text-muted-foreground">
-				{pathCaption || securityLabel}
-			</span>
-		</div>
-		<div class={cn('flow-track flow-track-agent mt-4 min-w-6 flex-1', live && 'flow-track-live')}></div>
+		<div class={cn('flow-track flow-track-manager mt-4 min-w-4 flex-1', live && 'flow-track-live')}></div>
+		{#if listenerPort}
+			{@render endpoint(NetworksIcon, m.dedicated_listener_port({ port: listenerPort }), true)}
+			<div class={cn('flow-track flow-track-listener mt-4 min-w-4 flex-1', live && 'flow-track-live')}></div>
+		{/if}
+		{@render endpoint(environment.agentSecurityMode === 'mtls' ? ShieldCheckIcon : LockIcon, pathCaption || securityLabel, true)}
+		<div class={cn('flow-track flow-track-agent mt-4 min-w-4 flex-1', live && 'flow-track-live')}></div>
 		{@render endpoint(AgentIcon, environment.name)}
 	</div>
 
@@ -255,7 +257,8 @@
 		border-radius: 9999px;
 		background: var(--border);
 	}
-	.flow-track-live.flow-track-manager {
+	.flow-track-live.flow-track-manager,
+	.flow-track-live.flow-track-listener {
 		--packet: var(--success);
 		background: color-mix(in srgb, var(--success) 35%, transparent);
 	}
@@ -276,13 +279,24 @@
 		opacity: 0;
 		transform: translate(-50%, -50%);
 	}
-	.flow-agent .flow-track-live.flow-track-agent::after {
-		animation: agent-leg 2.4s ease-in-out infinite;
+	/* Packets travel from the agent to the manager, one segment at a time. */
+	@media (prefers-reduced-motion: no-preference) {
+		.flow-track-live::after {
+			animation: agent-leg 2.4s ease-in-out infinite;
+		}
+		.flow-track-manager::after {
+			animation-delay: 1.2s;
+		}
+		.flow-dedicated .flow-track-live::after {
+			animation-name: dedicated-leg;
+		}
+		.flow-track-listener::after {
+			animation-delay: 0.8s;
+		}
+		.flow-dedicated .flow-track-manager::after {
+			animation-delay: 1.6s;
+		}
 	}
-	.flow-agent .flow-track-live.flow-track-manager::after {
-		animation: manager-leg 2.4s ease-in-out infinite;
-	}
-	/* Agent: the agent leg runs first (right → left), then the manager leg. */
 	@keyframes agent-leg {
 		0% {
 			left: 100%;
@@ -298,25 +312,19 @@
 			opacity: 0;
 		}
 	}
-	@keyframes manager-leg {
-		0%,
-		50% {
+	@keyframes dedicated-leg {
+		0% {
 			left: 100%;
 			opacity: 0;
 		}
-		55%,
-		92% {
+		5%,
+		25% {
 			opacity: 1;
 		}
-		97%,
+		30%,
 		100% {
 			left: 0;
 			opacity: 0;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.flow-track-live::after {
-			animation: none;
 		}
 	}
 </style>

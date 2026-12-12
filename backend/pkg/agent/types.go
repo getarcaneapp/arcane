@@ -71,12 +71,13 @@ type (
 	commandRouteIndex map[commandRouteKey]*commandRouteNode
 
 	AgentTunnel struct {
-		ConnectedAt    time.Time
-		LastHeartbeat  time.Time
-		Conn           TunnelConnection
-		HTTPClient     *http.Client
-		deadlineClient *http.Client
-		done           chan struct{}
+		DedicatedListenerPort string
+		ConnectedAt           time.Time
+		LastHeartbeat         time.Time
+		Conn                  TunnelConnection
+		HTTPClient            *http.Client
+		deadlineClient        *http.Client
+		done                  chan struct{}
 
 		mux  *muxSession
 		Host *AgentHostInfo
@@ -241,25 +242,26 @@ type (
 	}
 
 	TunnelRuntimeState struct {
-		RoundTripTime *time.Duration
-		RTTMin        *time.Duration
-		RTTAvg        *time.Duration
-		RTTMax        *time.Duration
-		ConnectedAt   *time.Time
-		LastHeartbeat *time.Time
-		Host          *AgentHostInfo
-		HostStats     *types.HostStatsSnapshot
-		Transport     string
-		SessionID     string
-		AgentInstance string
-		SecurityMode  string
-		State         string
-		RemoteAddr    string
-		Capabilities  []string
-		OpenStreams   int
-		BytesIn       int64
-		BytesOut      int64
-		StreamsOpened int64
+		DedicatedListenerPort string
+		RoundTripTime         *time.Duration
+		RTTMin                *time.Duration
+		RTTAvg                *time.Duration
+		RTTMax                *time.Duration
+		ConnectedAt           *time.Time
+		LastHeartbeat         *time.Time
+		Host                  *AgentHostInfo
+		HostStats             *types.HostStatsSnapshot
+		Transport             string
+		SessionID             string
+		AgentInstance         string
+		SecurityMode          string
+		State                 string
+		RemoteAddr            string
+		Capabilities          []string
+		OpenStreams           int
+		BytesIn               int64
+		BytesOut              int64
+		StreamsOpened         int64
 	}
 
 	TunnelMessage struct {
