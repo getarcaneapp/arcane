@@ -241,15 +241,16 @@ func (s *SwarmService) IsEnabled(ctx context.Context) (bool, error) {
 
 func (s *SwarmService) GetStatus(ctx context.Context) (types.SwarmRuntimeStatus, error) {
 	enabled, err := s.IsEnabled(ctx)
-	if err != nil || !enabled {
+	if err != nil {
 		return types.SwarmRuntimeStatus{Enabled: enabled}, err
 	}
 	info, err := s.getDockerInfo(ctx)
 	if err != nil {
-		slog.DebugContext(ctx, "Skipping swarm cluster ID", "error", err)
+		slog.DebugContext(ctx, "Using stored swarm state", "error", err)
+		return types.SwarmRuntimeStatus{Enabled: enabled}, nil
 	}
 	return types.SwarmRuntimeStatus{
-		Enabled:       true,
+		Enabled:       info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateActive && strings.TrimSpace(info.Swarm.NodeID) != "",
 		ClusterID:     kit.FromPtr(info.Swarm.Cluster).ID,
 		ManagerNodeID: kit.Ternary(info.Swarm.ControlAvailable, info.Swarm.NodeID, ""),
 	}, nil
