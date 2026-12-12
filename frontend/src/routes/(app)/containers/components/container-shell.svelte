@@ -140,8 +140,7 @@
 							tty={!attachMode || !!config.tty}
 							readOnly={attachMode && !config.openStdin}
 							height="calc(100vh - 320px)"
-							onConnected={() => (isConnected = true)}
-							onDisconnected={() => (isConnected = false)}
+							bind:connected={isConnected}
 						/>
 					{/key}
 				{/await}

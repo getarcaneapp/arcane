@@ -6,6 +6,8 @@
 	import '@xterm/xterm/css/xterm.css';
 	import { untrack } from 'svelte';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -13,17 +15,17 @@
 		height = '100%',
 		tty = true,
 		readOnly = false,
-		onConnected,
-		onDisconnected
+		connected = $bindable(false)
 	}: {
 		websocketUrl: string;
 		height?: string;
 		tty?: boolean;
 		readOnly?: boolean;
-		onConnected?: () => void;
-		onDisconnected?: () => void;
+		connected?: boolean;
 	} = $props();
 
+	const encoder = new TextEncoder();
+	let line = $state('');
 	let container: HTMLDivElement | null = null;
 	let terminal: Terminal | null = null;
 	let fitAddon: FitAddon | null = null;
@@ -89,8 +91,8 @@
 		}
 
 		terminal = new Terminal({
-			cursorBlink: !readOnly,
-			disableStdin: readOnly,
+			cursorBlink: tty && !readOnly,
+			disableStdin: !tty || readOnly,
 			convertEol: !tty,
 			cursorStyle: 'underline',
 			fontSize: 14,
@@ -109,13 +111,11 @@
 			}
 		});
 
-		const encoder = new TextEncoder();
-		terminal.onData((data) => {
-			if (!readOnly && ws?.readyState === WebSocket.OPEN) {
-				// A pipe has no TTY line discipline to translate Enter to LF.
-				ws.send(encoder.encode(tty ? data : data.replace(/\r\n?/g, '\n')));
-			}
-		});
+		if (tty && !readOnly) {
+			terminal.onData((data) => {
+				if (ws?.readyState === WebSocket.OPEN) ws.send(encoder.encode(data));
+			});
+		}
 
 		terminal.onResize(sendSize);
 
@@ -123,6 +123,13 @@
 			handleResize();
 		});
 		resizeObserver.observe(node);
+	}
+
+	function sendLine(event: SubmitEvent) {
+		event.preventDefault();
+		if (ws?.readyState !== WebSocket.OPEN) return;
+		ws.send(encoder.encode(`${line}\n`));
+		line = '';
 	}
 
 	function connectWebSocket(url: string) {
@@ -143,7 +150,7 @@
 		ws.onopen = () => {
 			openedAt = Date.now();
 			sendSize();
-			onConnected?.();
+			connected = true;
 		};
 
 		ws.onmessage = (event) => {
@@ -173,7 +180,7 @@
 				});
 				const detail = event.reason ? `${event.code}: ${event.reason}` : `${event.code}`;
 				terminal.writeln(`\r\n\x1b[33m${m.terminal_connection_closed()} (${detail})\x1b[0m`);
-				onDisconnected?.();
+				connected = false;
 			}
 		};
 	}
@@ -234,6 +241,22 @@
 <svelte:window onresize={handleResize} />
 
 <div {@attach attachTerminal} class="terminal-container h-(--terminal-height) w-full" style="--terminal-height: {height}"></div>
+
+{#if !tty && !readOnly}
+	<form class="flex items-center gap-2 border-t p-2" onsubmit={sendLine}>
+		<Input
+			type="text"
+			bind:value={line}
+			aria-label={m.common_command()}
+			placeholder={m.common_command()}
+			disabled={!connected}
+			autocomplete="off"
+			autocapitalize="off"
+			spellcheck={false}
+		/>
+		<ArcaneButton action="base" type="submit" customLabel={m.send()} disabled={!connected} />
+	</form>
+{/if}
 
 <style>
 	:global(.terminal-container .xterm) {

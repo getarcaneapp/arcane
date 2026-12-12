@@ -5106,5 +5106,6 @@
   "stdin_closed_description": "Read-only. Recreate the container with stdin open (-i) to send input.",
   "stdin_once_warning": "This container closes stdin after the first client disconnects. Detaching may stop the process.",
   "keep_stdin_open": "Keep stdin open (-i)",
-  "allocate_a_pseudo_tty": "Allocate a pseudo-TTY (-t)"
+  "allocate_a_pseudo_tty": "Allocate a pseudo-TTY (-t)",
+  "send": "Send"
 }

@@ -52,6 +52,7 @@ func (h *WebSocketHandler) ContainerTerminal(c *echo.Context) error {
 	ctx, cancel := context.WithCancelCause(c.Request().Context())
 	defer cancel(nil)
 	started := time.Now()
+	go wshub.KeepAlive(ctx, func() { cancel(errors.New("websocket ping failed")) }, conn)
 	session, err := h.openTerminal(ctx, c, containerID)
 	if err != nil {
 		wctx, stop := context.WithTimeout(ctx, 10*time.Second)
@@ -70,7 +71,6 @@ func (h *WebSocketHandler) ContainerTerminal(c *echo.Context) error {
 	defer cleanup()
 	stopCleanup := context.AfterFunc(ctx, cleanup)
 	defer stopCleanup()
-	go wshub.KeepAlive(ctx, func() { cancel(errors.New("websocket ping failed")) }, conn)
 	go h.pipeTerminalInput(ctx, cancel, conn, session)
 	cause := session.CopyOutput(terminalWriter{ctx: ctx, conn: conn})
 	if ctxCause := context.Cause(ctx); ctxCause != nil {
