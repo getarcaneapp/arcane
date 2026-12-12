@@ -11,11 +11,15 @@
 	let {
 		websocketUrl,
 		height = '100%',
+		tty = true,
+		readOnly = false,
 		onConnected,
 		onDisconnected
 	}: {
 		websocketUrl: string;
 		height?: string;
+		tty?: boolean;
+		readOnly?: boolean;
 		onConnected?: () => void;
 		onDisconnected?: () => void;
 	} = $props();
@@ -85,7 +89,9 @@
 		}
 
 		terminal = new Terminal({
-			cursorBlink: true,
+			cursorBlink: !readOnly,
+			disableStdin: readOnly,
+			convertEol: !tty,
 			cursorStyle: 'underline',
 			fontSize: 14,
 			fontFamily:
@@ -103,9 +109,11 @@
 			}
 		});
 
+		const encoder = new TextEncoder();
 		terminal.onData((data) => {
-			if (ws && ws.readyState === WebSocket.OPEN) {
-				ws.send(data);
+			if (!readOnly && ws?.readyState === WebSocket.OPEN) {
+				// A pipe has no TTY line discipline to translate Enter to LF.
+				ws.send(encoder.encode(tty ? data : data.replace(/\r\n?/g, '\n')));
 			}
 		});
 
@@ -141,9 +149,7 @@
 		ws.onmessage = (event) => {
 			if (!terminal) return;
 			if (event.data instanceof ArrayBuffer) {
-				const uint8Array = new Uint8Array(event.data);
-				const text = new TextDecoder().decode(uint8Array);
-				terminal.write(text);
+				terminal.write(new Uint8Array(event.data));
 			} else {
 				terminal.write(event.data);
 			}
@@ -173,7 +179,7 @@
 	}
 
 	function sendSize() {
-		if (terminal && ws && ws.readyState === WebSocket.OPEN) {
+		if (tty && terminal && ws && ws.readyState === WebSocket.OPEN) {
 			ws.send(JSON.stringify({ type: 'resize', cols: terminal.cols, rows: terminal.rows }));
 		}
 	}

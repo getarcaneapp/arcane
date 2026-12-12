@@ -249,6 +249,16 @@
 							disabled={submitting}
 							bind:input={inputs.user}
 						/>
+						{#if mode === 'create'}
+							<div class="flex items-center gap-2">
+								<Checkbox id="open-stdin" bind:checked={inputs.openStdin.value} disabled={submitting} />
+								<Label for="open-stdin" weight="normal">{m.keep_stdin_open()}</Label>
+							</div>
+							<div class="flex items-center gap-2">
+								<Checkbox id="tty" bind:checked={inputs.tty.value} disabled={submitting} />
+								<Label for="tty" weight="normal">{m.allocate_a_pseudo_tty()}</Label>
+							</div>
+						{/if}
 					</div>
 				</div>
 			</Tabs.Content>

@@ -774,10 +774,16 @@ func TestContainerServiceResizeExec(t *testing.T) {
 		DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
 	})
 
-	require.NoError(t, svc.ResizeExec(t.Context(), "exec-1", 120, 40))
+	client, err := svc.dockerService.GetClient(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, svc.ResizeTerminal(t.Context(), &TerminalSession{ExecID: "exec-1", tty: true, dockerClient: client}, 120, 40))
 	require.Equal(t, "POST /exec/exec-1/resize", gotPath)
 	require.Equal(t, "40", gotHeight)
 	require.Equal(t, "120", gotWidth)
+	require.NoError(t, svc.ResizeTerminal(t.Context(), &TerminalSession{containerID: "c1", tty: true, dockerClient: client}, 80, 24))
+	require.Equal(t, "POST /containers/c1/resize", gotPath)
+	require.Equal(t, "24", gotHeight)
+	require.Equal(t, "80", gotWidth)
 }
 
 func TestRecreateContainerDaemonCorrelation(t *testing.T) {

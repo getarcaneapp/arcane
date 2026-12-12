@@ -314,6 +314,11 @@ function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionI
 	];
 }
 
+function eventMetadataText(value: unknown, fallback = ''): string {
+	if (typeof value === 'string' || typeof value === 'number') return String(value);
+	return fallback;
+}
+
 function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant): AttentionItem[] {
 	const cutoff = now.subtract({ hours: CONTAINER_EVENT_WINDOW_HOURS });
 	const latest = new Map<string, EnvironmentEvent>();
@@ -334,7 +339,7 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 			started.set(key, Math.max(started.get(key) ?? 0, atMs));
 			continue;
 		}
-		const failedExit = event.type === 'container.die' && String(event.metadata?.['exitCode'] ?? '0') !== '0';
+		const failedExit = event.type === 'container.die' && eventMetadataText(event.metadata?.['exitCode'], '0') !== '0';
 		if (failedExit) failures.set(key, (failures.get(key) ?? 0) + 1);
 		if (!failedExit && event.type !== 'container.oom') continue;
 		const existing = latest.get(key);
@@ -355,7 +360,7 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 		.map(([key, entry]) => ({
 			key,
 			entry,
-			name: entry.event.resourceName || String(entry.event.metadata?.['name'] ?? entry.event.resourceId)
+			name: entry.event.resourceName || eventMetadataText(entry.event.metadata?.['name'], entry.event.resourceId)
 		}));
 	const nameCounts = new Map<string, number>();
 	for (const { entry, name } of failing) {
@@ -365,7 +370,7 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 		const sharedName = (nameCounts.get(`${environmentId}:${displayName}`) ?? 0) > 1;
 		const name = sharedName ? m.name_with_short_id({ name: displayName, id: (event.resourceId ?? '').slice(0, 8) }) : displayName;
 		const oom = event.type === 'container.oom';
-		let title = m.name_exited_with_code({ name, code: String(event.metadata?.['exitCode'] ?? '') });
+		let title = m.name_exited_with_code({ name, code: eventMetadataText(event.metadata?.['exitCode']) });
 		if (oom) {
 			title = m.name_ran_out_of_memory({ name });
 		}
