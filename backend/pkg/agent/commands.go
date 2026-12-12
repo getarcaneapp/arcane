@@ -319,6 +319,7 @@ var (
 		{PathPattern: "/api/agents/{id}/ws/containers/{containerId}/logs", CommandName: "container.logs.stream", Stream: true},
 		{PathPattern: "/api/agents/{id}/ws/containers/{containerId}/stats", CommandName: "container.stats.stream", Stream: true},
 		{PathPattern: "/api/agents/{id}/ws/containers/{containerId}/terminal", CommandName: "container.exec.stream", Stream: true},
+		{PathPattern: "/api/agents/{id}/ws/containers/{containerId}/attach", CommandName: "container.attach.stream", Stream: true},
 		{PathPattern: "/api/agents/{id}/ws/swarm/services/{serviceId}/logs", CommandName: "swarm.service.logs.stream", Stream: true},
 		{PathPattern: "/api/agents/{id}/ws/system/stats", CommandName: "system.stats.stream", Stream: true},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/system/temperatures", CommandName: "system.temperatures.get"},

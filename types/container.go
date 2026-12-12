@@ -235,6 +235,9 @@ type (
 		Env         []string              `json:"env,omitempty"`
 		Cmd         []string              `json:"cmd,omitempty"`
 		Entrypoint  []string              `json:"entrypoint,omitempty"`
+		Tty         bool                  `json:"tty"`
+		OpenStdin   bool                  `json:"openStdin"`
+		StdinOnce   bool                  `json:"stdinOnce"`
 	}
 
 	ContainerHostConfig struct {
@@ -625,6 +628,9 @@ func mapInspectConfig(config *mobyContainer.Config) (ContainerConfig, map[string
 	}
 
 	cfg := ContainerConfig{
+		Tty:        config.Tty,
+		OpenStdin:  config.OpenStdin,
+		StdinOnce:  config.StdinOnce,
 		Env:        append([]string{}, config.Env...),
 		Cmd:        append([]string{}, config.Cmd...),
 		Entrypoint: append([]string{}, config.Entrypoint...),
