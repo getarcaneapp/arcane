@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -53,15 +54,11 @@ const (
 )
 
 func NewEngine(cfg EngineConfig) *Engine {
-	httpClient := cfg.HTTPClient
-	if httpClient == nil {
-		httpClient = httpx.NewPrivateNetworkHTTPClient(httpx.PrivateNetworkClientConfig{
+	return &Engine{
+		httpClient: cmp.Or(cfg.HTTPClient, httpx.NewPrivateNetworkHTTPClient(httpx.PrivateNetworkClientConfig{
 			Timeout:               requestTimeout,
 			ResponseHeaderTimeout: requestTimeout,
-		})
-	}
-	return &Engine{
-		httpClient:   httpClient,
+		})),
 		dockerClient: cfg.DockerClient,
 		tokens: &cache.Cache[string, loginToken]{
 			TTL:             defaultTokenTTL,
