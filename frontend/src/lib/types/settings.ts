@@ -117,6 +117,11 @@ export type Settings = {
 	imagePatchTimeoutSec: number;
 	imagePatchAllPlatforms: boolean;
 	imageAutoPatchEnabled: boolean;
+	imageAutoPatchRefresh: boolean;
+	imageAutoPatchDeploy: boolean;
+	imageAutoPatchApproval: boolean;
+	imageAutoPatchProjects: string;
+	imageAutoPatchSources: string;
 	imageAutoPatchInterval: string;
 	vulnerabilityUpdateGateEnabled?: boolean;
 	vulnerabilityUpdateGateMaxCritical?: number;

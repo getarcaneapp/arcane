@@ -46,6 +46,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
+	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/notification"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
@@ -55,6 +56,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/updater/children/execution"
+	"getarcane.dev/arcane/v3/internal/updater/children/patch"
 	"getarcane.dev/arcane/v3/internal/updater/children/recovery"
 	"getarcane.dev/arcane/v3/internal/vulnerability"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
@@ -72,6 +74,7 @@ type (
 	UpdaterService struct {
 		admission       *runs.Admission
 		engine          *updater.Service
+		patches         *patch.Service
 		execution       *execution.Service
 		recovery        *recovery.Service
 		autoUpdate      *flow.Workflow
@@ -116,6 +119,7 @@ type (
 	updateAdmissionKey             struct{}
 	updateProgressKey              struct{}
 	approvedImagesKey              struct{}
+	patchTargetsKey                struct{}
 	scopedPendingKey               struct{}
 	ignoreSettingsExclusionsKey    struct{}
 	updateProgress                 struct {
@@ -141,6 +145,7 @@ type (
 		fx.In
 
 		DB                   *database.DB
+		KV                   *kv.KVService
 		SettingsService      *settings.SettingsService
 		DockerService        *dockerInternal.DockerClientService
 		ProjectService       *projectInternal.ProjectService
@@ -190,7 +195,13 @@ var (
 
 func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 	service := &UpdaterService{
-		admission:       p.Admission,
+		admission: p.Admission,
+		patches: patch.New(patch.ServiceParams{
+			KV:              p.KV,
+			SettingsService: p.SettingsService,
+			DockerService:   p.DockerService,
+			ImageService:    p.ImageService,
+		}),
 		registryLimiter: registry.NewRegistryRateLimiter(),
 		deps: updaterDependencies{
 			DB:                     p.DB,
@@ -1043,8 +1054,27 @@ func (s *UpdaterService) AggregateApplyPending(ctx context.Context) (types.ApiRe
 	})
 }
 
-func (s *UpdaterService) RestartContainersUsingOldIDs(ctx context.Context, oldIDToNewRef, oldRefToNewRef map[string]string) ([]types.UpdaterResourceResult, error) {
-	results, err := s.engine.RestartContainersUsingOldImages(ctx, updater.RestartTargets{ByOldID: oldIDToNewRef, ByOldRef: oldRefToNewRef})
+// DeployPatches hands verified local tags to the same restart planner as registry updates.
+func (s *UpdaterService) DeployPatches(ctx context.Context, patches []types.PatchRecord) ([]types.UpdaterResourceResult, error) {
+	return s.patches.Run(ctx, patch.Request{Patches: patches}, s.restartPatches)
+}
+
+func (s *UpdaterService) restartPatches(ctx context.Context, plan patch.Plan) ([]types.UpdaterResourceResult, error) {
+	runCtx, release, err := s.acquireUpdate(ctx, slices.Collect(maps.Keys(plan.Containers)), true)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	approved := runCtx.Value(approvedImagesKey{}).(*approvedImages)
+	for ref, id := range plan.Pins {
+		if checkErr := s.deps.ImagePuller.RequireLocalImage(runCtx, ref, id); checkErr != nil {
+			return nil, checkErr
+		}
+		approved.refs[refs.NormalizeImageUpdateRef(ref)] = id
+	}
+	runCtx = context.WithValue(runCtx, patchTargetsKey{}, plan.Containers)
+	// Only selected IDs are eligible. A clean patch can change the tag without changing the image ID.
+	results, err := s.engine.RestartContainersUsingOldImages(runCtx, updater.RestartTargets{ByOldRef: plan.Targets, Force: true})
 	return resultFromModule(&updater.Result{Items: results}).Items, err
 }
 
@@ -1489,7 +1519,8 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 // container excluded when it is recreated with a new ID while the engine runs.
 func (s *UpdaterService) ExcludedContainers(ctx context.Context) ([]string, error) {
 	policy := s.deps.Settings.AutoUpdatePolicy(ctx)
-	if !policy.Include {
+	selected, scoped := ctx.Value(patchTargetsKey{}).(map[string]string)
+	if !policy.Include && !scoped {
 		return slices.Sorted(maps.Keys(policy.Listed)), nil
 	}
 	listResult, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
@@ -1500,7 +1531,7 @@ func (s *UpdaterService) ExcludedContainers(ctx context.Context) ([]string, erro
 	}
 	var excluded []string
 	for _, summary := range listResult.Items {
-		if !policy.Allows(summary.Labels, summary.Names) {
+		if (scoped && selected[summary.ID] == "") || !policy.Allows(summary.Labels, summary.Names) {
 			excluded = append(excluded, summary.ID)
 			for _, name := range summary.Names {
 				excluded = append(excluded, strings.TrimPrefix(name, "/"))
@@ -1531,7 +1562,9 @@ func (s *UpdaterService) ProjectByComposeName(ctx context.Context, composeName s
 }
 
 func (s *UpdaterService) UpdateServices(ctx context.Context, projectID string, services []string) error {
+	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
 	return s.deps.Projects.UpdateProjectServices(ctx, projectID, projectInternal.ServiceUpdateOptions{
+		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
 		User:         s.deps.SystemUser,
 		Services:     services,
@@ -1539,6 +1572,9 @@ func (s *UpdaterService) UpdateServices(ctx context.Context, projectID string, s
 }
 
 func (s *UpdaterService) TriggerSelfUpdate(ctx context.Context, target updater.SelfUpdateTarget) error {
+	if refs.IsImageIDLikeReference(approvedImageRefs(ctx)[refs.NormalizeImageUpdateRef(target.NewImageRef)]) {
+		return errors.New("cannot redeploy Arcane from a local patch; use the system upgrade flow")
+	}
 	// The frozen digest is only what gets pulled; the recreated container keeps
 	// the selected tag so later runs do not treat it as an immutable reference.
 	pullImageRef, pullErr := func() (string, error) {
@@ -2277,7 +2313,9 @@ func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updatertypes.T
 
 func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) error {
 	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Updating Compose image references", "Persisting image updates", 50)
+	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
 	return s.deps.Projects.UpdateProjectServiceImages(ctx, projectID, changes, projectInternal.ServiceUpdateOptions{
+		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
 		User:         s.deps.SystemUser,
 	})

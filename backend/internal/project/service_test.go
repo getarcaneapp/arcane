@@ -1725,6 +1725,8 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 			RepoTags:    []string{imageRef},
 			RepoDigests: []string{repository + "@" + imageDigest},
 		},
+		projects.BuildLocalImageTag("project-update-force", "compose-update-force", "sidecar"): {ID: "sha256:previous-image"},
+		"busybox:latest": {ID: "sha256:pending-patch"},
 	}, func(fullRef, _ string) {
 		assert.Equal(t, imageRef, fullRef, "namespace dependents must not be pulled")
 	})
@@ -1755,8 +1757,8 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 				"compose.yaml",
 			),
 			[]byte(
-				"services:\n  app:\n    image: "+imageRef+"\n    labels:\n      com.getarcaneapp.arcane.updater.strategy: digest\n  sidecar:\n    image: "+
-					"busybox:latest\n    network_mode: service:app\n  dormant:\n    image: busybox:latest\n    network_mode: "+
+				"services:\n  app:\n    image: "+imageRef+"\n    labels:\n      com.getarcaneapp.arcane.updater.strategy: digest\n  sidecar:\n    build: ."+
+					"\n    network_mode: service:app\n  dormant:\n    image: busybox:latest\n    network_mode: "+
 					"service:app\n  never:\n    image: busybox:latest\n    pid: service:app\n  gated:\n    image: "+
 					"busybox:latest\n    network_mode: service:app\n    profiles: [extra]\n  unrelated:\n    image: "+
 					"busybox:latest\n",
@@ -1767,10 +1769,11 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 
 	composeContainer := func(service string, state mobyContainer.ContainerState) mobyContainer.Summary {
 		return mobyContainer.Summary{
-			ID:     service + "-container",
-			Names:  []string{"/compose-update-force-" + service + "-1"},
-			State:  state,
-			Labels: map[string]string{api.ProjectLabel: "compose-update-force", api.ServiceLabel: service, api.ConfigHashLabel: service + "-hash"},
+			ID:      service + "-container",
+			ImageID: "sha256:previous-image",
+			Names:   []string{"/compose-update-force-" + service + "-1"},
+			State:   state,
+			Labels:  map[string]string{api.ProjectLabel: "compose-update-force", api.ServiceLabel: service, api.ConfigHashLabel: service + "-hash"},
 		}
 	}
 	runtimeServer := newProjectRuntimeDockerServer(t, []mobyContainer.Summary{
@@ -1824,6 +1827,16 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 		KVService:                kv.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
+	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
+		User:         types.SystemUser,
+		Services:     []string{"app"},
+		PatchTargets: map[string]string{"app-container": "compose-update-force/app"},
+		PinnedImages: map[string]string{imageRef: imageID},
+	})
+	require.ErrorContains(t, err, "cannot recreate compose-update-force/dormant without an unapproved image change")
+	assert.Empty(t, stopped)
+	assert.False(t, upCalled)
+
 	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
 		User:         types.SystemUser,
 		Services:     []string{"app"},

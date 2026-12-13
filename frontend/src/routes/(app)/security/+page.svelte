@@ -17,6 +17,7 @@
 		AlertIcon,
 		ImagesIcon,
 		InspectIcon,
+		LayersIcon,
 		SearchIcon,
 		ShieldAlertIcon,
 		ShieldCheckIcon
@@ -53,6 +54,7 @@
 		type MergedRiskOverview
 	} from '#lib/utils/vulnerability.js';
 
+	import PatchDeployments from './components/patch-deployments.svelte';
 	import SecurityOverview from './components/security-overview.svelte';
 	import SecurityPatchTable from './components/security-patch-table.svelte';
 	import SecurityVulnerabilityTable from './components/security-vulnerability-table.svelte';
@@ -111,16 +113,20 @@
 	}
 	const isLoading = $state({ refreshing: false, scanningAll: false });
 	let scanProgress = $state({ current: 0, total: 0 });
+	const deploymentEnvironments = $derived(
+		vulnerabilityEnvironments().filter((env) => hasPermission('image-updates:read', env.id))
+	);
+	const securityTabItems = $derived<TabItem[]>([
+		{ value: 'overview', label: m.common_overview(), icon: ActivityIcon },
+		{ value: 'vulnerabilities', label: m.vuln_title(), icon: ShieldAlertIcon },
+		{ value: 'patches', label: m.patches(), icon: ShieldCheckIcon },
+		...(deploymentEnvironments.length ? [{ value: 'deployments', label: m.deployments(), icon: LayersIcon }] : [])
+	]);
 	const urlTab = useUrlTab({
-		validTabs: () => ['overview', 'vulnerabilities', 'patches'],
+		validTabs: () => securityTabItems.map((tab) => tab.value),
 		defaultTab: () => 'overview',
 		aliases: () => ({ ignored: 'vulnerabilities' })
 	});
-	const securityTabItems: TabItem[] = [
-		{ value: 'overview', label: m.common_overview(), icon: ActivityIcon },
-		{ value: 'vulnerabilities', label: m.vuln_title(), icon: ShieldAlertIcon },
-		{ value: 'patches', label: m.patches(), icon: ShieldCheckIcon }
-	];
 	const activeTab = $derived(urlTab.value);
 	let destroyed = false;
 
@@ -199,6 +205,11 @@
 		selectedVulnerabilityIds = [];
 		await featureStore.refresh(environmentStore.shown.map((env) => env.id));
 		if (destroyed || !vulnerabilityManagementEnabled || requestedScope !== scopeKey()) return;
+		if (activeTab === 'deployments') {
+			await Promise.all(
+				deploymentEnvironments.map(({ id }) => queryClient.invalidateQueries({ queryKey: queryKeys.images.patchDeployments(id) }))
+			);
+		}
 		const overviewRefresh = refreshOverview();
 		await parallelRefresh(
 			{
@@ -516,6 +527,11 @@
 						bind:requestOptions={patchRequestOptions}
 						onRetry={() => patchTargetsQuery.refetch()}
 					/>
+				</Tabs.Content>
+				<Tabs.Content value="deployments" class="mt-4">
+					{#key scope}
+						<PatchDeployments environments={deploymentEnvironments} />
+					{/key}
 				</Tabs.Content>
 			</Tabs.Root>
 		{/if}

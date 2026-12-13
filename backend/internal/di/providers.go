@@ -160,6 +160,15 @@ type (
 		LocalEnvironment *environment.EnvironmentService
 	}
 
+	autoPatchJobParams struct {
+		fx.In
+		Engine   *flow.Engine
+		Images   *image.ImageService
+		Updater  *updater.UpdaterService
+		Settings *settings.SettingsService
+		Docker   *dockerInternal.DockerClientService
+	}
+
 	workflowRegistrar interface {
 		RegisterWorkflows(*flow.Engine) error
 	}
@@ -394,6 +403,13 @@ func provideWithWorkflows[P any, S workflowRegistrar](ctor func(P) S) func(P, *f
 		}
 		return service, nil
 	}
+}
+
+func provideAutoPatchJob(p autoPatchJobParams) (*flow.Job, error) {
+	if err := p.Images.RegisterWorkflows(p.Engine, p.Updater.DeployPatches); err != nil {
+		return nil, err
+	}
+	return scheduler.NewAutoPatchJob(p.Engine, p.Images, p.Settings, p.Docker), nil
 }
 
 func provideUpdaterService(p updater.UpdaterServiceParams, engine *flow.Engine) (*updater.UpdaterService, error) {

@@ -6,11 +6,7 @@
 	import MixedValuesPopover from '#lib/components/settings/mixed-values-popover.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ScrollArea from '#lib/components/ui/scroll-area/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { ClockIcon, EditIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -23,22 +19,22 @@
 	import type { JobScheduleConfig } from '#lib/types/jobschedule.js';
 	import type { FormInput } from '#lib/types/ui/form.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import {
-		AUTO_UPDATE_LABEL,
-		UPDATE_CHECK_LABEL,
-		UPDATE_DELAY_LABEL,
-		parseExcludedContainerSet
-	} from '#lib/utils/container-auto-update.js';
+	import { AUTO_UPDATE_LABEL, UPDATE_CHECK_LABEL, UPDATE_DELAY_LABEL } from '#lib/utils/container-auto-update.js';
 	import { AUTO_HEAL_LABEL, isContainerLabelDisabled, isContainerLabelEnabled } from '#lib/utils/container-labels.js';
 	import { actAcrossEnvironments, listScopes } from '#lib/utils/environments.js';
 
+	import AutomationScope from './automation-scope.svelte';
 	import type { AutomationsTabProps } from './tab-props';
 
 	type ScheduleKey = keyof Pick<
 		JobScheduleConfig,
-		'pollingInterval' | 'autoUpdateInterval' | 'scheduledPruneInterval' | 'vulnerabilityScanInterval' | 'autoHealInterval'
+		| 'pollingInterval'
+		| 'autoUpdateInterval'
+		| 'scheduledPruneInterval'
+		| 'vulnerabilityScanInterval'
+		| 'imageAutoPatchInterval'
+		| 'autoHealInterval'
 	>;
 
 	type ContainerListKey = 'autoUpdateExcludedContainers' | 'autoHealExcludedContainers';
@@ -48,14 +44,6 @@
 
 	type LabelState = {
 		hint: string;
-		selected: boolean;
-	};
-
-	type ContainerItem = {
-		value: string;
-		label: string;
-		disabled?: boolean;
-		hint?: string;
 		selected: boolean;
 	};
 
@@ -85,20 +73,39 @@
 	const canEditSchedules = $derived(environments.every((environment) => hasPermission('jobs:update', environment.id)));
 	const containerEnvironments = $derived(environments.filter((environment) => hasPermission('containers:list', environment.id)));
 
+	// Keep independently locked or mixed settings editable through their own controls.
+	const combineDeployment = $derived(
+		!!formInputs.imageAutoPatchApproval &&
+			!!formInputs.imageAutoPatchDeploy &&
+			!lock('imageAutoPatchDeploy')?.locked &&
+			!lock('imageAutoPatchApproval')?.locked &&
+			!mixed('imageAutoPatchDeploy') &&
+			!mixed('imageAutoPatchApproval')
+	);
+	const deploymentMode = $derived.by(() => {
+		if (!formInputs.imageAutoPatchDeploy?.value) return 'build';
+		return formInputs.imageAutoPatchApproval?.value ? 'approval' : 'automatic';
+	});
+	const deploymentOptions = [
+		{ value: 'build', label: m.patch_only(), description: m.patch_only_description() },
+		{ value: 'approval', label: m.require_approval(), description: m.require_patch_approval_description() },
+		{ value: 'automatic', label: m.deploy_automatically(), description: m.deploy_patched_images_description() }
+	];
+	let updateOpen = $state(false);
+	let healOpen = $state(false);
 	const containersQuery = createQuery(() => ({
 		...containerListQuery(containerEnvironments.map((environment) => environment.id).join(','), containerEnvironments, {
 			pagination: { page: 1, limit: -1 }
 		}),
-		enabled: containerEnvironments.length > 0 && (!!formInputs.autoUpdate.value || !!formInputs.autoHealEnabled.value)
+		enabled: containerEnvironments.length > 0 && (updateOpen || healOpen)
 	}));
+
 	const containers = $derived([
 		...new Map((containersQuery.data?.data ?? []).map((container) => [containerName(container), container])).values()
 	]);
 	// Rows merge same-named containers from several environments, so a label only decides a row when all of them carry it.
 	const containersByName = $derived(Map.groupBy(containersQuery.data?.data ?? [], containerName));
 
-	let updateSearchTerm = $state('');
-	let autoHealSearchTerm = $state('');
 	let scheduleTarget = $state<{ key: ScheduleKey; name: string; value?: string } | null>(null);
 	let scheduleOpen = $state(false);
 
@@ -141,8 +148,6 @@
 			.filter(Boolean)
 			.join(' ') || undefined
 	);
-	const autoUpdateListed = $derived(parseExcludedContainerSet(formInputs.autoUpdateExcludedContainers.value));
-	const autoHealListed = $derived(parseExcludedContainerSet(formInputs.autoHealExcludedContainers.value));
 
 	function containerName(container: ContainerSummary): string {
 		return container.names[0] || container.id.substring(0, 12);
@@ -165,23 +170,6 @@
 		if (autoHealIncludeMode && allNamed(container, (labels) => isContainerLabelEnabled(labels, AUTO_HEAL_LABEL)))
 			return { hint: m.included_by_label(), selected: true };
 		return undefined;
-	}
-
-	// A label that decides the outcome locks the entry, unless the container is still listed and needs removing.
-	function containerItem(
-		container: ContainerSummary,
-		listed: ReadonlySet<string>,
-		labelState: LabelState | undefined,
-		listLocked: boolean
-	): ContainerItem {
-		const name = containerName(container);
-		return {
-			value: name,
-			label: name,
-			disabled: listLocked || (!!labelState && !listed.has(name)),
-			hint: labelState?.hint,
-			selected: listed.has(name) || !!labelState?.selected
-		};
 	}
 
 	function modeBlocked(listKey: ContainerListKey): boolean {
@@ -227,10 +215,6 @@
 		}
 		clearedLists = { ...clearedLists, [listKey]: listInput.value.trim() ? { list: listInput.value, mode: previous } : undefined };
 		listInput.value = '';
-	}
-
-	function toggleListed(key: ContainerListKey, current: ReadonlySet<string>, name: string) {
-		formInputs[key].value = (current.has(name) ? [...current].filter((entry) => entry !== name) : [...current, name]).join(',');
 	}
 
 	function scheduleValues(key: ScheduleKey): string[] {
@@ -305,52 +289,6 @@
 			{/if}
 		</button>
 	{/if}
-{/snippet}
-
-{#snippet containerExclusionList(config: {
-	term: string;
-	idPrefix: string;
-	item: (container: ContainerSummary) => ContainerItem;
-	onToggle: (name: string) => void;
-})}
-	<div class="h-64 w-full overflow-hidden rounded-md border">
-		<ScrollArea.Root class="h-full">
-			<div class="space-y-2 p-2">
-				{#if containersQuery.isLoading}
-					<div class="flex items-center justify-center p-4">
-						<Spinner class="size-4" />
-					</div>
-				{:else if containersQuery.isError}
-					<div class="space-y-1 p-2 text-sm text-destructive">
-						<p>{m.jobs_containers_load_error()}</p>
-						<p class="text-xs opacity-80">{extractApiErrorMessage(containersQuery.error)}</p>
-					</div>
-				{:else}
-					{@const items = containers
-						.map(config.item)
-						.filter((item) => item.label.toLowerCase().includes(config.term.toLowerCase()))}
-					{#each items as container (container.value)}
-						<div class="flex items-center space-x-2">
-							<Checkbox
-								id="{config.idPrefix}{container.value}"
-								checked={container.selected}
-								disabled={container.disabled}
-								onCheckedChange={() => config.onToggle(container.value)}
-							/>
-							<Label for="{config.idPrefix}{container.value}" weight="normal" variant={container.disabled ? 'muted' : 'default'}>
-								{container.label}
-								{#if container.hint}
-									<span class="ml-1 text-xs opacity-70">{container.hint}</span>
-								{/if}
-							</Label>
-						</div>
-					{:else}
-						<p class="py-4 text-center text-sm text-muted-foreground">{m.common_no_results_found()}</p>
-					{/each}
-				{/if}
-			</div>
-		</ScrollArea.Root>
-	</div>
 {/snippet}
 
 {#snippet pollingOptions()}
@@ -428,31 +366,27 @@
 		{/snippet}
 	</SettingsRow>
 	<SettingsRow
-		for="auto-update-container-search"
 		label={autoUpdateIncludeMode ? m.included_containers() : m.excluded_containers()}
 		description={autoUpdateIncludeMode ? m.choose_containers_to_update() : m.auto_update_exclude_description()}
 		helpText={autoUpdateListHelp}
-		layout="wide"
 		class="p-0"
 		lock={lock('autoUpdateExcludedContainers')}
 		mixed={autoUpdateListLocked ? undefined : mixed('autoUpdateExcludedContainers')}
 	>
 		{#snippet children({ describedBy })}
-			<div class="space-y-2">
-				<Input
-					id="auto-update-container-search"
-					type="search"
-					placeholder={m.jobs_search_containers()}
-					bind:value={updateSearchTerm}
-					aria-describedby={describedBy}
-				/>
-				{@render containerExclusionList({
-					term: updateSearchTerm,
-					idPrefix: 'container-',
-					item: (container) => containerItem(container, autoUpdateListed, autoUpdateLabelState(container), autoUpdateListLocked),
-					onToggle: (name) => toggleListed('autoUpdateExcludedContainers', autoUpdateListed, name)
-				})}
-			</div>
+			<AutomationScope
+				kind="containers"
+				title={autoUpdateIncludeMode ? m.included_containers() : m.excluded_containers()}
+				{environments}
+				{describedBy}
+				bind:open={updateOpen}
+				bind:value={formInputs.autoUpdateExcludedContainers.value}
+				mixed={!!mixed('autoUpdateExcludedContainers')}
+				disabled={autoUpdateListLocked}
+				loading={containersQuery.isLoading}
+				error={containersQuery.error}
+				containers={containers.map((item) => ({ name: containerName(item), labelState: autoUpdateLabelState(item) }))}
+			/>
 		{/snippet}
 	</SettingsRow>
 {/snippet}
@@ -531,33 +465,138 @@
 		{/snippet}
 	</SettingsRow>
 	<SettingsRow
-		for="auto-heal-container-search"
 		label={autoHealIncludeMode ? m.included_containers() : m.excluded_containers()}
 		description={autoHealIncludeMode ? m.choose_containers_to_heal() : m.auto_heal_exclude_description()}
 		helpText={autoHealListHelp}
-		layout="wide"
 		class="p-0"
 		lock={lock('autoHealExcludedContainers')}
 		mixed={autoHealListLocked ? undefined : mixed('autoHealExcludedContainers')}
 	>
 		{#snippet children({ describedBy })}
-			<div class="space-y-2">
-				<Input
-					id="auto-heal-container-search"
-					type="search"
-					placeholder={m.jobs_search_containers()}
-					bind:value={autoHealSearchTerm}
-					aria-describedby={describedBy}
-				/>
-				{@render containerExclusionList({
-					term: autoHealSearchTerm,
-					idPrefix: 'auto-heal-container-',
-					item: (container) => containerItem(container, autoHealListed, autoHealLabelState(container), autoHealListLocked),
-					onToggle: (name) => toggleListed('autoHealExcludedContainers', autoHealListed, name)
-				})}
-			</div>
+			<AutomationScope
+				kind="containers"
+				title={autoHealIncludeMode ? m.included_containers() : m.excluded_containers()}
+				{environments}
+				{describedBy}
+				bind:open={healOpen}
+				bind:value={formInputs.autoHealExcludedContainers.value}
+				mixed={!!mixed('autoHealExcludedContainers')}
+				disabled={autoHealListLocked}
+				loading={containersQuery.isLoading}
+				error={containersQuery.error}
+				containers={containers.map((item) => ({ name: containerName(item), labelState: autoHealLabelState(item) }))}
+			/>
 		{/snippet}
 	</SettingsRow>
+{/snippet}
+
+{#snippet patchOptions()}
+	{#each [{ key: 'imageAutoPatchRefresh', label: m.refresh_upstream_images(), description: m.refresh_upstream_images_description() }, { key: 'imageAutoPatchDeploy', label: m.deploy_patched_images(), description: m.deploy_patched_images_description() }] as const as option (option.key)}
+		{#if formInputs[option.key] && !(combineDeployment && option.key === 'imageAutoPatchDeploy')}
+			<SettingsRow
+				for={option.key}
+				label={option.label}
+				description={option.description}
+				layout="switch"
+				class="p-0"
+				lock={lock(option.key)}
+				mixed={mixed(option.key)}
+			>
+				{#snippet children({ describedBy })}
+					<Switch
+						id={option.key}
+						bind:checked={formInputs[option.key].value}
+						data-mixed={!!mixed(option.key) || undefined}
+						aria-describedby={describedBy}
+					/>
+				{/snippet}
+			</SettingsRow>
+		{/if}
+	{/each}
+	{#if combineDeployment}
+		<SettingsRow
+			for="patch-deployment-mode"
+			label={m.after_verification()}
+			description={deploymentOptions.find(({ value }) => value === deploymentMode)?.description}
+			class="p-0"
+		>
+			{#snippet children({ describedBy })}
+				<SelectWithLabel
+					id="patch-deployment-mode"
+					hideLabel
+					label={m.after_verification()}
+					aria-describedby={describedBy}
+					options={deploymentOptions.map(({ value, label }) => ({ value, label }))}
+					value={deploymentMode}
+					onValueChange={(mode) => {
+						formInputs.imageAutoPatchDeploy.value = mode !== 'build';
+						if (mode !== 'build') formInputs.imageAutoPatchApproval.value = mode === 'approval';
+					}}
+				/>
+			{/snippet}
+		</SettingsRow>
+	{:else if formInputs.imageAutoPatchDeploy?.value && formInputs.imageAutoPatchApproval}
+		<SettingsRow
+			for="imageAutoPatchApproval"
+			label={m.require_patch_approval()}
+			description={m.require_patch_approval_description()}
+			class="p-0"
+			layout="switch"
+			lock={lock('imageAutoPatchApproval')}
+			mixed={mixed('imageAutoPatchApproval')}
+		>
+			{#snippet children({ describedBy })}
+				<Switch
+					id="imageAutoPatchApproval"
+					bind:checked={formInputs.imageAutoPatchApproval.value}
+					data-mixed={!!mixed('imageAutoPatchApproval') || undefined}
+					aria-describedby={describedBy}
+				/>
+			{/snippet}
+		</SettingsRow>
+	{/if}
+	{#if formInputs.imageAutoPatchDeploy?.value && formInputs.imageAutoPatchProjects}
+		<SettingsRow
+			label={m.project_patch_policies()}
+			description={m.project_patch_policies_description()}
+			class="p-0"
+			lock={lock('imageAutoPatchProjects')}
+		>
+			{#snippet children({ describedBy })}
+				{#if environments.length > 1}
+					<p class="text-sm text-muted-foreground">{m.patch_policy_single_environment()}</p>
+				{:else}
+					<AutomationScope
+						kind="projects"
+						title={m.project_patch_policies()}
+						{environments}
+						{describedBy}
+						bind:value={formInputs.imageAutoPatchProjects.value}
+					/>
+				{/if}
+			{/snippet}
+		</SettingsRow>
+	{/if}
+	{#if formInputs.imageAutoPatchSources && (formInputs.imageAutoPatchRefresh?.value || formInputs.imageAutoPatchDeploy?.value)}
+		<SettingsRow
+			label={m.patch_automation_sources()}
+			description={m.patch_automation_sources_description()}
+			class="p-0"
+			lock={lock('imageAutoPatchSources')}
+			mixed={mixed('imageAutoPatchSources')}
+		>
+			{#snippet children({ describedBy })}
+				<AutomationScope
+					kind="images"
+					title={m.patch_automation_sources()}
+					{environments}
+					{describedBy}
+					bind:value={formInputs.imageAutoPatchSources.value}
+					mixed={!!mixed('imageAutoPatchSources')}
+				/>
+			{/snippet}
+		</SettingsRow>
+	{/if}
 {/snippet}
 
 <div class="space-y-8">
@@ -654,7 +693,7 @@
 	</SettingsSection>
 
 	{#if vulnerabilityManagementEnabled}
-		<SettingsSection title={m.security()}>
+		<SettingsSection id="image-patching" title={m.security()}>
 			<SettingsRow
 				for="vulnerability-scan-enabled"
 				label={m.activity_type_vulnerability_scan()}
@@ -675,6 +714,29 @@
 					{@render scheduleControl('vulnerabilityScanInterval', m.activity_type_vulnerability_scan())}
 				{/snippet}
 			</SettingsRow>
+			{#if formInputs.imageAutoPatchEnabled}
+				<SettingsRow
+					for="image-auto-patch-enabled"
+					label={m.security_image_auto_patch_enabled_label()}
+					description={m.security_image_auto_patch_enabled_description()}
+					layout="switch"
+					lock={lock('imageAutoPatchEnabled')}
+					mixed={mixed('imageAutoPatchEnabled')}
+					expanded={formInputs.imageAutoPatchEnabled.value ? patchOptions : undefined}
+				>
+					{#snippet children({ describedBy })}
+						<Switch
+							id="image-auto-patch-enabled"
+							bind:checked={formInputs.imageAutoPatchEnabled.value}
+							data-mixed={!!mixed('imageAutoPatchEnabled') || undefined}
+							aria-describedby={describedBy}
+						/>
+					{/snippet}
+					{#snippet labelExtra()}
+						{@render scheduleControl('imageAutoPatchInterval', m.security_image_auto_patch_enabled_label())}
+					{/snippet}
+				</SettingsRow>
+			{/if}
 		</SettingsSection>
 	{/if}
 

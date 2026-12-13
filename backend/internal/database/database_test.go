@@ -1917,6 +1917,20 @@ func TestMigration00131_MetricSamplesUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
+func TestMigration00136_PatchedImageIDUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-patch.db")
+	rawDB.SetMaxOpenConns(1)
+	const column = `SELECT COUNT(*) FROM pragma_table_info('image_patches') WHERE name = 'patched_image_id'`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 136))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 135))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration135_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-providers.db")

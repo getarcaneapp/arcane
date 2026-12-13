@@ -15,7 +15,7 @@ import type {
 	ImageSearchResult,
 	ImageTagRequest
 } from '#lib/types/image.js';
-import type { PatchOptions, PatchRecord, PatchTarget } from '#lib/types/imagepatch.js';
+import type { PatchDecision, PatchDeployment, PatchOptions, PatchRecord, PatchTarget } from '#lib/types/imagepatch.js';
 import type { ImageUpdateResponse } from '#lib/types/imageupdate.js';
 import type { OperationStreamFrame } from '#lib/types/stream.js';
 import type { PruneImagesOptions } from '#lib/types/system.js';
@@ -204,6 +204,17 @@ class ImageService extends BaseAPIService {
 
 	async pruneImages(options: PruneImagesOptions, environmentId: string, config?: APIRequestConfig): Promise<ImagePruneReport> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/images/prune`, options, config));
+	}
+
+	async listPatchDeployments(environmentId: string): Promise<PatchDeployment[]> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/updater/patches`));
+	}
+
+	async decidePatchDeployment(environmentId: string, deploymentId: string, action: PatchDecision): Promise<void> {
+		await this.api.post(`/agents/${environmentId}/updater/patches/${encodeURIComponent(deploymentId)}`, undefined, {
+			params: { action },
+			timeout: 300_000
+		});
 	}
 
 	async patchImage(imageId: string, options: PatchOptions | undefined, environmentId: string): Promise<PatchRecord> {

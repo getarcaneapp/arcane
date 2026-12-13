@@ -38,6 +38,7 @@ import (
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
+	"kit.getarcane.app/updater/refs"
 	updatertypes "kit.getarcane.app/updater/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -180,6 +181,7 @@ type (
 	}
 
 	ServiceUpdateOptions struct {
+		PatchTargets map[string]string // Approved container ID to project/service; nil for normal updates.
 		PinnedImages map[string]string
 		User         types.Actor
 		Services     []string
@@ -1321,7 +1323,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 			return tagsSaved, changesErr
 		}
 		if len(changes) > 0 {
-			saved, saveErr := s.saveProjectServiceImages(ctx, projectID, changes)
+			saved, saveErr := s.saveProjectServiceImages(ctx, projectID, changes, options)
 			if saveErr != nil {
 				return tagsSaved, saveErr
 			}
@@ -1345,7 +1347,17 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 			return tagsSaved, fmt.Errorf("failed to load compose project with dependents: %w", err)
 		}
 	}
+	if options.PatchTargets != nil {
+		if scopeErr := s.checkPatchScope(ctx, projectID, compProj, options, slices.Concat(dependents, stoppedDependents)); scopeErr != nil {
+			return tagsSaved, scopeErr
+		}
+	}
 	for name, svc := range compProj.Services {
+		if options.PatchTargets != nil && !slices.Contains(options.Services, name) {
+			// Compose must not pull a different image when recreating a dependent.
+			svc.PullPolicy = composeTypes.PullPolicyNever
+			compProj.Services[name] = svc
+		}
 		prepared, imageName, generated := projects.PrepareDeployServiceConfig(projectID, compProj.Name, name, svc)
 		if !generated {
 			continue
@@ -4244,13 +4256,14 @@ func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, project
 	defer s.publishTagSave(projectID, &tagsSaved)
 	defer unlock()
 
-	services, err := s.saveProjectServiceImages(ctx, projectID, changes)
+	services, err := s.saveProjectServiceImages(ctx, projectID, changes, options)
 	if err != nil {
 		return err
 	}
 	tagsSaved = true
 	// The desired source stays on failure so a partially recreated update remains retryable.
 	_, err = s.updateProjectServices(ctx, projectID, ServiceUpdateOptions{
+		PatchTargets: options.PatchTargets,
 		PinnedImages: options.PinnedImages,
 		User:         options.User,
 		Services:     services,
@@ -4266,12 +4279,12 @@ func (s *ProjectService) SaveProjectServiceImages(ctx context.Context, projectID
 	tagsSaved := false
 	defer s.publishTagSave(projectID, &tagsSaved)
 	defer unlock()
-	services, err := s.saveProjectServiceImages(ctx, projectID, changes)
+	services, err := s.saveProjectServiceImages(ctx, projectID, changes, ServiceUpdateOptions{})
 	tagsSaved = err == nil
 	return services, err
 }
 
-func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) ([]string, error) {
+func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange, options ServiceUpdateOptions) ([]string, error) {
 	if len(changes) == 0 {
 		return nil, errors.New("service image changes are required")
 	}
@@ -4287,16 +4300,69 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		return nil, errors.New("tag updates cannot edit a GitOps-managed project; update image tags in the source repository")
 	}
 	// Selecting the changed services keeps profile-gated ones active.
-	effective, err := s.loadComposeProjectForProject(ctx, proj, nil, slices.Collect(maps.Keys(changes))...)
+	selected := slices.Collect(maps.Keys(changes))
+	effective, err := s.loadComposeProjectForProject(ctx, proj, nil, selected...)
 	if err != nil {
 		return nil, fmt.Errorf("load project for tag update: %w", err)
 	}
-	services, err := s.updates.ApplyImageChanges(ctx, proj.Path, effective, changes)
+	if options.PatchTargets != nil {
+		// Check before writing tags as well as after reloading the edited project.
+		running, stopped := s.deployment.NamespaceDependents(ctx, effective, selected)
+		if scopeErr := s.checkPatchScope(ctx, projectID, effective, ServiceUpdateOptions{
+			Services:     selected,
+			PatchTargets: options.PatchTargets,
+		}, slices.Concat(running, stopped)); scopeErr != nil {
+			return nil, scopeErr
+		}
+	}
+	services, err := s.updates.ApplyImageChanges(ctx, proj.Path, effective, changes, options.PinnedImages)
 	if err != nil {
 		return nil, err
 	}
 	s.invalidateProjectCaches(projectID)
 	return services, nil
+}
+
+// Compose expands a restart to include namespace dependents and their dependencies.
+func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, model *composeTypes.Project, options ServiceUpdateOptions, dependents []string) error {
+	scope, err := projects.SelectServices(model, slices.Concat(options.Services, dependents))
+	if err != nil {
+		return err
+	}
+	containers, err := s.dockerService.ListContainers(ctx, true)
+	if err != nil {
+		return fmt.Errorf("check patch deployment scope: %w", err)
+	}
+	seen := make(map[string]bool)
+	selected := projects.NormalizeBuildSelections(options.Services)
+	for _, container := range listing.IndexComposeContainers(containers).ProjectContainers(types.ProjectRecord{Name: model.Name}) {
+		name := docker.ComposeServiceLabel(container.Labels)
+		service, included := scope.Services[name]
+		if !included {
+			continue
+		}
+		seen[name] = true
+		workload := model.Name + "/" + name
+		if projects.ServiceSelected(selected, name) {
+			if options.PatchTargets[container.ID] != workload {
+				return fmt.Errorf("container %s was not approved for patching %s", container.ID, workload)
+			}
+			if options.PinnedImages != nil && !refs.IsImageIDLikeReference(options.PinnedImages[refs.NormalizeImageUpdateRef(service.Image)]) {
+				return fmt.Errorf("image for %s no longer matches the approved patch", workload)
+			}
+			continue
+		}
+		_, imageName, _ := projects.PrepareDeployServiceConfig(projectID, model.Name, name, service)
+		if imageErr := s.imageService.RequireLocalImage(ctx, imageName, container.ImageID); imageErr != nil {
+			return fmt.Errorf("cannot recreate %s without an unapproved image change: %w", workload, imageErr)
+		}
+	}
+	for name := range scope.Services {
+		if !seen[name] {
+			return fmt.Errorf("cannot verify the current image of %s/%s for patch deployment", model.Name, name)
+		}
+	}
+	return nil
 }
 
 func (s *ProjectService) resolveServiceImageEnv(ctx context.Context, projectPath string, effective *composeTypes.Project, values map[string]string) (*composeTypes.Project, string, error) {

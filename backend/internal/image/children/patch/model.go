@@ -18,6 +18,7 @@ type (
 		OriginalImageID string `json:"originalImageId" gorm:"column:original_image_id;index:idx_image_patches_env_image"`
 		OriginalRef     string `json:"originalRef" gorm:"column:original_ref"`
 		OriginalDigest  string `json:"originalDigest,omitempty" gorm:"column:original_digest"`
+		PatchedImageID  string `json:"patchedImageId,omitempty" gorm:"column:patched_image_id"`
 		PatchedRef      string `json:"patchedRef" gorm:"column:patched_ref;index:idx_image_patches_env_patched_ref"`
 		Mode            string `json:"mode" gorm:"column:mode"`
 		Status          string `json:"status" gorm:"column:status;index:idx_image_patches_env_patched_ref" sortable:"true"`
@@ -29,13 +30,14 @@ func (r *ImagePatchRecord) TableName() string {
 }
 
 func (r *ImagePatchRecord) ToDto() types.PatchRecord {
-	return types.PatchRecord{
+	return types.PatchRecord{ //exhaustruct:enforce
 		ID:              r.ID,
 		EnvironmentID:   r.EnvironmentID,
 		OriginalImageID: r.OriginalImageID,
 		OriginalRef:     r.OriginalRef,
 		OriginalDigest:  r.OriginalDigest,
 		PatchedRef:      r.PatchedRef,
+		PatchedImageID:  r.PatchedImageID,
 		Mode:            types.PatchMode(r.Mode),
 		Status:          types.PatchStatus(r.Status),
 		PackagesUpdated: r.PackagesUpdated,

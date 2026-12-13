@@ -60,7 +60,9 @@ import (
 
 type (
 	patchSlot struct {
-		Skipped bool `json:"skipped,omitempty"`
+		Deployment *types.PatchRecord `json:"deployment,omitempty"`
+		Skipped    bool               `json:"skipped,omitempty"`
+		Unchanged  bool               `json:"unchanged,omitempty"`
 	}
 
 	ImageService struct {
@@ -151,11 +153,11 @@ func NewImageService(p ImageServiceParams) *ImageService {
 	}
 }
 
-func (s *ImageService) RegisterWorkflows(engine *flow.Engine) error {
+func (s *ImageService) RegisterWorkflows(engine *flow.Engine, deploy func(context.Context, []types.PatchRecord) ([]types.UpdaterResourceResult, error)) error {
 	patchWorkflow, err := engine.Define(flow.Definition{
 		Name:        "auto-patch",
-		Version:     1,
-		Fingerprint: "e399c9c07ea15a7d6a39f086529110040a4d2cc95daf72c1464363c7f5bb5efc",
+		Version:     2,
+		Fingerprint: "72560ded8587939ebf94e2a2360a10bfc507d23c2356c3ba69619693cd6f6343",
 		// Copacetic runs one BuildKit patch at a time and mirrors a process-wide logger.
 		Concurrency: 1,
 		Timeout:     12 * time.Hour,
@@ -168,8 +170,8 @@ func (s *ImageService) RegisterWorkflows(engine *flow.Engine) error {
 		},
 		Labels: map[string]string{
 			"discover": "Finding patchable images",
-			"patch":    "Patching images",
-			"finalize": "Finishing image patch",
+			"patch":    "Refreshing and patching images",
+			"deploy":   "Deploying verified patches",
 		},
 		Steps: []workflow.StepSpec{
 			workflow.Step("discover", engine.Handler(func(ctx context.Context, _ flow.Task) (any, error) {
@@ -193,15 +195,14 @@ func (s *ImageService) RegisterWorkflows(engine *flow.Engine) error {
 				if !s.settingsService.IsFeatureEnabled(ctx, types.FeatureVulnerabilityManagement) {
 					return patchSlot{Skipped: true}, nil
 				}
-				// The record ID is stable per task, so a redelivery resumes its own patch.
-				return nil, s.patch.PatchTarget(ctx, types.LocalDockerEnvironmentID, target, fmt.Sprintf("%s-%d", t.ActivityID(), t.Index()))
+				return s.patchScheduledImage(ctx, target, fmt.Sprintf("%s-%d", t.ActivityID(), t.Index()))
 			}),
 				workflow.WithItemsFrom("discover"),
 				workflow.WithMaxParallel(1),
 				workflow.WithFailurePolicy(workflow.TolerateFailures),
 				workflow.WithMaxAttempts(2),
 				workflow.WithRetryBackoff(30*time.Second, 2*time.Minute)),
-			workflow.Step("finalize", engine.Handler(func(ctx context.Context, t flow.Task) (any, error) {
+			workflow.Step("deploy", engine.Handler(func(ctx context.Context, t flow.Task) (any, error) {
 				var targets []patch.Target
 				if err := t.DecodeOutput("discover", &targets); err != nil {
 					return nil, err
@@ -211,7 +212,8 @@ func (s *ImageService) RegisterWorkflows(engine *flow.Engine) error {
 					return nil, err
 				}
 				var failed []types.TargetOutcome
-				patched, skipped := 0, 0
+				var deployments []types.PatchRecord
+				patched, skipped, unchanged, deployed := 0, 0, 0, 0
 				for index, slot := range slots {
 					switch {
 					case slot.Err != "":
@@ -223,19 +225,44 @@ func (s *ImageService) RegisterWorkflows(engine *flow.Engine) error {
 						})
 					case slot.Value.Skipped:
 						skipped++
+					case slot.Value.Unchanged:
+						unchanged++
 					default:
 						patched++
 					}
+					if slot.Err == "" && slot.Value.Deployment != nil {
+						deployments = append(deployments, *slot.Value.Deployment)
+					}
 				}
+				if len(deployments) > 0 && s.settingsService.GetBoolSetting(ctx, "imageAutoPatchDeploy") && s.settingsService.IsFeatureEnabled(ctx, types.FeatureVulnerabilityManagement) {
+					results, deployErr := deploy(ctx, deployments)
+					if deployErr != nil {
+						return nil, fmt.Errorf("deploy verified patches: %w", deployErr)
+					}
+					for _, item := range results {
+						switch item.Status {
+						case types.UpdaterStatusUpdated, types.UpdaterStatusRestarted:
+							deployed++
+						case types.UpdaterStatusFailed, types.UpdaterStatusBlocked:
+							failed = append(failed, types.TargetOutcome{
+								ResourceType: item.ResourceType,
+								ID:           item.ResourceID,
+								Status:       types.RunStatusFailed,
+								Message:      item.Error,
+							})
+						}
+					}
+				}
+				summary := fmt.Sprintf("Image patch completed: %d patched, %d unchanged, %d redeployed, %d failed", patched, unchanged, deployed, len(failed))
 				status, message := func() (types.RunStatus, string) {
 					switch {
 					case skipped > 0 || (len(targets) == 0 && !s.settingsService.IsFeatureEnabled(ctx, types.FeatureVulnerabilityManagement)):
 						return kit.Ternary(patched > 0, types.RunStatusPartial, types.RunStatusSkipped),
 							fmt.Sprintf("Remaining patches stopped because feature %s was disabled", types.FeatureVulnerabilityManagement)
 					case len(failed) > 0:
-						return types.RunStatusPartial, fmt.Sprintf("Image patch completed: %d patched, %d failed", patched, len(failed))
+						return types.RunStatusPartial, summary
 					default:
-						return types.RunStatusSucceeded, fmt.Sprintf("Image patch completed: %d patched, %d failed", patched, len(failed))
+						return types.RunStatusSucceeded, summary
 					}
 				}()
 				return types.SchedulerOutcome{
@@ -814,10 +841,29 @@ func (r *uploadLimitReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *ImageService) ImageExistsLocally(ctx context.Context, imageName string) (bool, error) {
-	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+func (s *ImageService) RequireLocalImage(ctx context.Context, ref, expectedID string) error {
+	id, err := s.LocalImageID(ctx, ref)
+	if err != nil {
+		return fmt.Errorf("inspect local image %s: %w", ref, err)
+	}
+	if expectedID == "" || id != expectedID {
+		return common.Classify(common.ErrConflict, fmt.Errorf("local image %s no longer matches the verified patch", ref))
+	}
+	return nil
+}
+
+func (s *ImageService) LocalImageID(ctx context.Context, imageName string) (string, error) {
+	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageName)
 	})
+	if err != nil {
+		return "", err
+	}
+	return inspect.ID, nil
+}
+
+func (s *ImageService) ImageExistsLocally(ctx context.Context, imageName string) (bool, error) {
+	_, err := s.LocalImageID(ctx, imageName)
 	if err == nil {
 		return true, nil
 	}

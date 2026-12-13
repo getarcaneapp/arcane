@@ -9,6 +9,7 @@
 	import { CodeIcon, SearchIcon, ShieldCheckIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 
 	let securitySubTab = $state('trivy');
 
@@ -64,13 +65,12 @@
 		'imagePatchSuffix',
 		'imagePatchTimeoutSec',
 		'imagePatchAllPlatforms',
-		'imageAutoPatchEnabled',
 		'lifecycleEnabled',
 		'lifecycleDefaultRunnerImage',
 		'lifecycleMaxTimeoutSec'
 	]}
 >
-	{#snippet content({ formInputs, mixed, environmentId, settings }, scope)}
+	{#snippet content({ formInputs, mixed, settings }, scope)}
 		{@const trivyEnvironmentId = scope.entries.find(({ environment }) =>
 			featureStore.isEnabled('vulnerabilityManagement', environment.id)
 		)?.environment.id}
@@ -95,7 +95,13 @@
 				</Tabs.Content>
 			{/if}
 			<Tabs.Content value="patching">
-				<ImagePatchSettings {formInputs} {mixed} environmentId={trivyEnvironmentId ?? environmentId} />
+				<ImagePatchSettings
+					{formInputs}
+					{mixed}
+					scheduleEnvironmentId={trivyEnvironmentId && hasPermission('jobs:read', trivyEnvironmentId)
+						? trivyEnvironmentId
+						: undefined}
+				/>
 			</Tabs.Content>
 			<Tabs.Content value="lifecycle">
 				<LifecycleSecuritySettings {formInputs} {mixed} />

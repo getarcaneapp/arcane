@@ -31,6 +31,26 @@ import (
 	"getarcane.dev/types/v3"
 )
 
+func TestPlanTargetsPreservesRecordedTagAndLimitsDeployment(t *testing.T) {
+	scans := []Target{{ImageName: "nginx:latest", ImageID: "new"}, {ImageName: "redis:7", ImageID: "other"}}
+	history := []ImagePatchRecord{
+		{OriginalRef: "nginx:latest", OriginalImageID: "old", PatchedRef: "nginx:hardened"},
+		{OriginalRef: "nginx:latest", OriginalImageID: "older", PatchedRef: "nginx:removed"},
+	}
+	local := map[string]string{
+		"docker.io/library/nginx:hardened": "patched",
+		"docker.io/library/nginx:latest":   "new",
+		"docker.io/library/redis:7":        "other",
+	}
+	planned := planTargets(scans, history, local, "docker.io/library/nginx:latest", true, true)
+	require.Equal(t, []Target{
+		{ImageName: "nginx:latest", ImageID: "new", Previous: new(history[0].ToDto()), Refresh: true, Deploy: true},
+		{ImageName: "redis:7", ImageID: "other"},
+	}, planned)
+	require.Len(t, planTargets(nil, history, local, "", true, false), 1)
+	require.Empty(t, planTargets(nil, history, local, "", false, true))
+}
+
 func TestResolvePatchedRef(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -98,6 +118,13 @@ func TestListPatchTargets_ExcludesUntaggedImages(t *testing.T) {
 		{
 			ID:           "sha256:ccc",
 			ImageName:    "<none>:<none>",
+			Status:       vulnerability.ScanStatusCompleted,
+			ScanTime:     time.Now(),
+			FixableCount: new(3),
+		},
+		{
+			ID:           "sha256:ddd",
+			ImageName:    "registry.example.com:5000/team/nginx:arcane-rollback-ddd",
 			Status:       vulnerability.ScanStatusCompleted,
 			ScanTime:     time.Now(),
 			FixableCount: new(3),
@@ -172,7 +199,7 @@ func TestQueuedReportPatchStopsWhenFeatureDisabled(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = svc.runPatch(t.Context(), record, types.PatchOptions{ScanID: "test-image"}, nil, "", "")
+		_ = svc.runPatch(t.Context(), record, patchRequest{PatchOptions: types.PatchOptions{ScanID: "test-image"}}, nil, "", "")
 	}()
 	require.NoError(t, settingsSvc.SetBoolSetting(t.Context(), types.FeatureVulnerabilityManagementSettingKey, false))
 	// The active patch owns its slot until it finishes normally.

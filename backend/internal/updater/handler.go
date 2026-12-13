@@ -11,6 +11,7 @@ import (
 	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/updater/children/patch"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -21,6 +22,12 @@ type (
 	UpdaterHandler struct {
 		updaterService *UpdaterService
 		appCtx         context.Context
+	}
+
+	PatchDeploymentInput struct {
+		types.EnvironmentInput
+		DeploymentID string `path:"deploymentId"`
+		Action       string `query:"action" required:"true" enum:"approve,reject,rollback"`
 	}
 
 	RunUpdaterInput struct {
@@ -77,6 +84,22 @@ func (h *UpdaterHandler) RunUpdater(ctx context.Context, input *RunUpdaterInput)
 			Data:    out,
 		},
 	}, nil
+}
+
+func (h *UpdaterHandler) ListPatchDeployments(ctx context.Context, _ *types.EnvironmentInput) (*handlerutil.Out[[]types.PatchDeployment], error) {
+	rows, err := h.updaterService.patches.List(ctx)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return &handlerutil.Out[[]types.PatchDeployment]{Body: types.ApiResponse[[]types.PatchDeployment]{Success: true, Data: rows}}, nil
+}
+
+func (h *UpdaterHandler) DecidePatchDeployment(ctx context.Context, input *PatchDeploymentInput) (*handlerutil.Out[types.MessageResponse], error) {
+	_, err := h.updaterService.patches.Run(ctx, patch.Request{ID: input.DeploymentID, Action: input.Action}, h.updaterService.restartPatches)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.MessageOutput("Patch deployment updated", ""), nil
 }
 
 func (h *UpdaterHandler) GetUpdaterStatus(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[types.UpdaterStatus], error) {

@@ -38,6 +38,19 @@ type (
 		LocalOnly    bool   `json:"localOnly,omitempty"`
 	}
 
+	PatchDeployment struct {
+		ID              string `json:"id"`
+		PatchID         string `json:"patchId"`
+		Workload        string `json:"workload"`
+		SourceRef       string `json:"sourceRef"`
+		PreviousRef     string `json:"previousRef"`
+		PreviousImageID string `json:"previousImageId"`
+		RollbackRef     string `json:"rollbackRef,omitempty"`
+		PatchedRef      string `json:"patchedRef"`
+		PatchedImageID  string `json:"patchedImageId"`
+		Status          string `json:"status"`
+	}
+
 	PatchRecord struct {
 		CreatedAt       time.Time   `json:"createdAt"`
 		PackagesUpdated *int        `json:"packagesUpdated,omitempty"`
@@ -51,6 +64,7 @@ type (
 		OriginalRef     string      `json:"originalRef"`
 		OriginalDigest  string      `json:"originalDigest,omitempty"`
 		PatchedRef      string      `json:"patchedRef"`
+		PatchedImageID  string      `json:"patchedImageId,omitempty"`
 		Mode            PatchMode   `json:"mode"`
 		Status          PatchStatus `json:"status"`
 	}
