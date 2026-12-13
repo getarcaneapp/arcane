@@ -551,6 +551,13 @@ func TestCreateWebhook_RequiresTargetActionPermission(t *testing.T) {
 	_, _, err := svc.CreateWebhook(ctx, "down", WebhookTargetTypeProject, WebhookActionTypeDown, "p1", "env-1", types.Actor{}, webhookOnly)
 	require.ErrorIs(t, err, ErrWebhookForbidden)
 
+	local := authz.NewPermissionSet()
+	local.AddEnv("0", authz.PermWebhooksCreate, authz.PermVariablesProvidersRefresh)
+	_, _, err = svc.CreateWebhook(ctx, "refresh", WebhookTargetTypeProvider, WebhookActionTypeRefresh, "p1", "0", types.Actor{}, local)
+	require.ErrorIs(t, err, ErrWebhookForbidden)
+	local.AddGlobal(authz.PermVariablesProvidersRefresh)
+	require.NoError(t, authorizeWebhookAction(local, WebhookTargetTypeProvider, WebhookActionTypeRefresh, "0"))
+
 	otherEnv := authz.NewPermissionSet()
 	otherEnv.AddEnv("env-2", authz.PermProjectsDown)
 	_, _, err = svc.CreateWebhook(ctx, "down", WebhookTargetTypeProject, WebhookActionTypeDown, "p1", "env-1", types.Actor{}, otherEnv)

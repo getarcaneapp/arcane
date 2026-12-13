@@ -55,14 +55,20 @@ type (
 	}
 )
 
-func MessageOutput(message, activityID string) *Out[types.MessageResponse] {
-	return &Out[types.MessageResponse]{Body: types.ApiResponse[types.MessageResponse]{
-		Success: true,
-		Data: types.MessageResponse{
-			Message:    message,
-			ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+func OK[T any](data T) *Out[T] {
+	return &Out[T]{
+		Body: types.ApiResponse[T]{
+			Success: true,
+			Data:    data,
 		},
-	}}
+	}
+}
+
+func MessageOutput(message, activityID string) *Out[types.MessageResponse] {
+	return OK(types.MessageResponse{
+		Message:    message,
+		ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+	})
 }
 
 func NewActivityAppContext(ctx context.Context) ActivityAppContext {

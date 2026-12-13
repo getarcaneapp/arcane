@@ -386,7 +386,7 @@ var permissionCatalog = []PermissionCatalogResource{
 	{
 		Key:         "variables",
 		Label:       "Variables",
-		Description: "Global variables shared with projects",
+		Description: "Global variables shared with projects and the external secrets that feed them",
 		Scope:       PermissionScopeGlobal,
 		Actions: []PermissionCatalogAction{
 			{
@@ -429,6 +429,47 @@ var permissionCatalog = []PermissionCatalogResource{
 				Label:       "Sync",
 				Description: "Sync global variables to environments",
 				Requires:    []string{PermVariablesRead},
+			},
+			{
+				Key:         "providers-list",
+				Permission:  PermVariablesProvidersList,
+				Label:       "List providers",
+				Description: "List providers and presets",
+			},
+			{
+				Key:         "providers-read",
+				Permission:  PermVariablesProvidersRead,
+				Label:       "Read providers",
+				Description: "View a provider and its fetch status",
+				Requires:    []string{PermVariablesProvidersList},
+			},
+			{
+				Key:         "providers-create",
+				Permission:  PermVariablesProvidersCreate,
+				Label:       "Create providers",
+				Description: "Add providers (container providers also require containers:create on the local environment)",
+				Requires:    []string{PermVariablesProvidersRead},
+			},
+			{
+				Key:         "providers-update",
+				Permission:  PermVariablesProvidersUpdate,
+				Label:       "Update providers",
+				Description: "Change providers and their credentials (container providers also require containers:create on the local environment)",
+				Requires:    []string{PermVariablesProvidersRead},
+			},
+			{
+				Key:         "providers-delete",
+				Permission:  PermVariablesProvidersDelete,
+				Label:       "Delete providers",
+				Description: "Remove providers",
+				Requires:    []string{PermVariablesProvidersRead},
+			},
+			{
+				Key:         "providers-refresh",
+				Permission:  PermVariablesProvidersRefresh,
+				Label:       "Refresh providers",
+				Description: "Test and refresh providers",
+				Requires:    []string{PermVariablesProvidersRead},
 			},
 		},
 	},

@@ -48,7 +48,9 @@ import (
 )
 
 type (
-	environmentTestVariableSyncer struct{}
+	environmentTestVariableSyncer struct {
+		forgotten []string
+	}
 
 	environmentTestScheduler struct {
 		submitted []types.SchedulerRequest
@@ -915,21 +917,28 @@ func TestEnvironmentService_UpdateEnvironmentConnectionState(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
 	ctx := t.Context()
 	db := setupEnvironmentServiceTestDB(t)
+	syncer := &environmentTestVariableSyncer{}
+	jobs := &environmentTestScheduler{}
 	svc := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:         tunnels,
-		VariableSyncer:  &environmentTestVariableSyncer{},
+		VariableSyncer:  syncer,
 		DB:              db,
 		RemoteTransport: NewRemoteTransport(db, nil, tunnels),
 		EventService:    event.NewEventService(db, &config.Config{}, nil),
 		Config:          &config.Config{},
 		Ctx:             t.Context(),
-		Scheduler:       &environmentTestScheduler{},
+		Scheduler:       jobs,
 	})
 
 	createTestEnvironmentWithState(t, db, "agent-runtime", "agent://runtime", string(EnvironmentStatusOffline), nil)
 
-	err := svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", EnvironmentStatusOnline)
-	require.NoError(t, err)
+	// A reconnect need not have an intervening offline callback.
+	for range 2 {
+		require.NoError(t, svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", EnvironmentStatusOnline))
+	}
+	require.Equal(t, []string{"agent-runtime", "agent-runtime"}, syncer.forgotten)
+	require.Len(t, jobs.submitted, 2)
+	require.Equal(t, svc.jobs.JobName("agent-runtime"), jobs.submitted[1].JobID)
 
 	var env Environment
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-runtime").First(&env).Error)
@@ -938,7 +947,7 @@ func TestEnvironmentService_UpdateEnvironmentConnectionState(t *testing.T) {
 
 	lastSeen := env.LastSeen
 
-	err = svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", EnvironmentStatusOffline)
+	err := svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", EnvironmentStatusOffline)
 	require.NoError(t, err)
 
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-runtime").First(&env).Error)
@@ -2169,4 +2178,6 @@ func (*environmentTestVariableSyncer) SyncEnvironment(context.Context, string) e
 	return nil
 }
 
-func (*environmentTestVariableSyncer) ForgetSyncState(string) {}
+func (s *environmentTestVariableSyncer) ForgetSyncState(id string) {
+	s.forgotten = append(s.forgotten, id)
+}

@@ -134,7 +134,7 @@ func NewRootCommand() *cobra.Command {
 		configClient.Command(), completion.NewCommand(root), doctor.Command(), generateCmd, version.Command(), auth.Command(),
 		containers.Command(), imagesCmd, volumes.Command(), networks.Command(), projects.Command(), agents.Command(),
 		registries.Command(), repos.Command(), templates.Command(), settings.Command(), jobs.Command(), system.Command(),
-		updater.Command(), selfupdate.Command(), admin.Command(), gitops.Command(), variables.Command(), activities.Command(),
+		updater.Command(), selfupdate.Command(), admin.Command(), gitops.Command(), variables.Command(), variables.SecretsCommand(), activities.Command(),
 		webhooks.Command(), podman.Command(),
 	)
 	instrumentCommandTree(root)

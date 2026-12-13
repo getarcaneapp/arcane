@@ -46,13 +46,7 @@ func (h *VariableHandler) ListVariables(ctx context.Context, _ *ListGlobalVariab
 	if err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
-
-	return &handlerutil.Out[[]types.GlobalVariable]{
-		Body: types.ApiResponse[[]types.GlobalVariable]{
-			Success: true,
-			Data:    variables,
-		},
-	}, nil
+	return handlerutil.OK(variables), nil
 }
 
 func (h *VariableHandler) CreateVariable(ctx context.Context, input *CreateGlobalVariableInput) (*handlerutil.Out[types.GlobalVariableMutationResponse], error) {
@@ -60,16 +54,10 @@ func (h *VariableHandler) CreateVariable(ctx context.Context, input *CreateGloba
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-
-	return &handlerutil.Out[types.GlobalVariableMutationResponse]{
-		Body: types.ApiResponse[types.GlobalVariableMutationResponse]{
-			Success: true,
-			Data: types.GlobalVariableMutationResponse{
-				Variable:    variable,
-				SyncResults: h.variableService.SyncAllBackground(ctx),
-			},
-		},
-	}, nil
+	return handlerutil.OK(types.GlobalVariableMutationResponse{
+		Variable:    variable,
+		SyncResults: h.variableService.SyncAllBackground(ctx),
+	}), nil
 }
 
 func (h *VariableHandler) UpdateVariable(ctx context.Context, input *UpdateGlobalVariableInput) (*handlerutil.Out[types.GlobalVariableMutationResponse], error) {
@@ -82,49 +70,27 @@ func (h *VariableHandler) UpdateVariable(ctx context.Context, input *UpdateGloba
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-
-	return &handlerutil.Out[types.GlobalVariableMutationResponse]{
-		Body: types.ApiResponse[types.GlobalVariableMutationResponse]{
-			Success: true,
-			Data: types.GlobalVariableMutationResponse{
-				Variable:    variable,
-				SyncResults: h.variableService.SyncAllBackground(ctx),
-			},
-		},
-	}, nil
+	return handlerutil.OK(types.GlobalVariableMutationResponse{
+		Variable:    variable,
+		SyncResults: h.variableService.SyncAllBackground(ctx),
+	}), nil
 }
 
 func (h *VariableHandler) DeleteVariable(ctx context.Context, input *DeleteGlobalVariableInput) (*handlerutil.Out[types.GlobalVariableMutationResponse], error) {
 	if err := h.variableService.DeleteVariable(ctx, input.ID); err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-
-	return &handlerutil.Out[types.GlobalVariableMutationResponse]{
-		Body: types.ApiResponse[types.GlobalVariableMutationResponse]{
-			Success: true,
-			Data: types.GlobalVariableMutationResponse{
-				SyncResults: h.variableService.SyncAllBackground(ctx),
-			},
-		},
-	}, nil
+	return handlerutil.OK(types.GlobalVariableMutationResponse{
+		SyncResults: h.variableService.SyncAllBackground(ctx),
+	}), nil
 }
 
 func (h *VariableHandler) SyncVariables(ctx context.Context, _ *SyncGlobalVariablesInput) (*handlerutil.Out[[]types.EnvironmentSyncStatus], error) {
-	return &handlerutil.Out[[]types.EnvironmentSyncStatus]{
-		Body: types.ApiResponse[[]types.EnvironmentSyncStatus]{
-			Success: true,
-			Data:    h.variableService.SyncAll(ctx),
-		},
-	}, nil
+	return handlerutil.OK(h.variableService.SyncAll(ctx)), nil
 }
 
 func (h *VariableHandler) GetSyncStatus(_ context.Context, _ *GetGlobalVariableSyncStatusInput) (*handlerutil.Out[[]types.EnvironmentSyncStatus], error) {
-	return &handlerutil.Out[[]types.EnvironmentSyncStatus]{
-		Body: types.ApiResponse[[]types.EnvironmentSyncStatus]{
-			Success: true,
-			Data:    h.variableService.SyncStatuses(),
-		},
-	}, nil
+	return handlerutil.OK(h.variableService.SyncStatuses()), nil
 }
 
 func (h *VariableHandler) GetMaterializedVariables(ctx context.Context, input *types.EnvironmentInput) (*handlerutil.Out[[]types.EnvVariable], error) {
@@ -140,13 +106,7 @@ func (h *VariableHandler) GetMaterializedVariables(ctx context.Context, input *t
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to retrieve global variables: " + err.Error())
 	}
-
-	return &handlerutil.Out[[]types.EnvVariable]{
-		Body: types.ApiResponse[[]types.EnvVariable]{
-			Success: true,
-			Data:    vars,
-		},
-	}, nil
+	return handlerutil.OK(vars), nil
 }
 
 func (h *VariableHandler) UpdateMaterializedVariables(ctx context.Context, input *UpdateGlobalVariablesInput) (*handlerutil.Out[types.MessageResponse], error) {

@@ -29,6 +29,7 @@ const (
 	WebhookTargetTypeProject   = "project"
 	WebhookTargetTypeUpdater   = "updater"
 	WebhookTargetTypeGitOps    = "gitops"
+	WebhookTargetTypeProvider  = "provider"
 	WebhookActionTypeUpdate    = "update"
 	WebhookActionTypeStart     = "start"
 	WebhookActionTypeStop      = "stop"
@@ -38,6 +39,7 @@ const (
 	WebhookActionTypeDown      = "down"
 	WebhookActionTypeRun       = "run"
 	WebhookActionTypeSync      = "sync"
+	WebhookActionTypeRefresh   = "refresh"
 )
 
 func (Webhook) TableName() string {
