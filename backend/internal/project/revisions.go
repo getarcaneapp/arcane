@@ -35,6 +35,15 @@ func (s *ProjectService) ListProjectRevisions(ctx context.Context, projectID str
 	return revisions, page, nil
 }
 
+func (proj *Project) restoreSelectionCompatible(ctx context.Context, snapshot types.ComposeSnapshot, selection []string) bool {
+	if snapshot.MultiFile || len(selection) > 1 {
+		return false
+	}
+	// Explicit COMPOSE_FILE selections disable automatic overrides.
+	return len(selection) == 0 || (selection[0] == filepath.Join(proj.Path, snapshot.ComposeFileName) &&
+		snapshot.OverrideFileName == nil && projects.DetectComposeOverrideFile(ctx, proj.Path) == "")
+}
+
 func (s *ProjectService) GetProjectRevision(ctx context.Context, projectID, revisionID string) (types.ProjectRevisionDetail, error) {
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
@@ -63,10 +72,8 @@ func (s *ProjectService) GetProjectRevision(ctx context.Context, projectID, revi
 	file, fileErr := s.ResolveProjectComposeFile(ctx, proj)
 	dir, dirErr := s.GetProjectsDirectory(ctx)
 	selection, selectionErr := projects.ComposeFileEnvSelection(ctx, dir, proj.Path)
-	// An explicit COMPOSE_FILE selection disables automatic overrides.
-	compatible := len(selection) == 0 || (len(selection) == 1 && snapshot.OverrideFileName == nil && projects.DetectComposeOverrideFile(ctx, proj.Path) == "")
-	supported := !proj.IsArchived && managed == nil && !snapshot.MultiFile && compatible &&
-		fileErr == nil && dirErr == nil && selectionErr == nil &&
+	supported := !proj.IsArchived && managed == nil && fileErr == nil && dirErr == nil && selectionErr == nil &&
+		proj.restoreSelectionCompatible(ctx, snapshot, selection) &&
 		file == filepath.Join(proj.Path, snapshot.ComposeFileName)
 	return types.ProjectRevisionDetail{ //exhaustruct:enforce
 		ProjectRevision: types.ProjectRevision{ //exhaustruct:enforce

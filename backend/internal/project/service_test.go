@@ -3873,6 +3873,16 @@ func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.
 	require.NoError(t, svc.settingsService.UpdateSetting(ctx, "composeHistoryLimit", "0"))
 	details, err = svc.GetProjectDetails(ctx, project.ID, types.ProjectDetailsOptions{IncludeComposeContent: true})
 	require.NoError(t, err)
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{
+		RestoreRevisionID:   undo.ID,
+		ExpectedComposeHash: details.ComposeHash,
+		OverrideContent:     undo.OverrideContent,
+		EnvContent:          new("COMPOSE_FILE=compose.yaml\n"),
+	}, types.SystemUser)
+	require.ErrorIs(t, err, common.ErrConflict)
+	require.NoFileExists(t, filepath.Join(projectPath, ".env"))
+	require.NoFileExists(t, filepath.Join(projectPath, "compose.override.yaml"))
+
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{RestoreRevisionID: undo.ID, ExpectedComposeHash: details.ComposeHash, OverrideContent: undo.OverrideContent}, types.SystemUser)
 	require.NoError(t, err)
 	require.Equal(t, override, projects.ReadComposeOverrideContent(ctx, projectPath))

@@ -227,27 +227,29 @@
 	</SettingsSection>
 
 	<SettingsSection title={m.projects_title()}>
-		<SettingsRow
-			for="composeHistoryLimit"
-			label={m.compose_history_limit()}
-			description={m.compose_history_limit_description()}
-			error={formInputs.composeHistoryLimit.error}
-			mixed={mixed('composeHistoryLimit')}
-		>
-			{#snippet children({ describedBy, errorId })}
-				<Input
-					id="composeHistoryLimit"
-					type="number"
-					min={0}
-					max={100}
-					placeholder={mixed('composeHistoryLimit') ? m.mixed() : '10'}
-					bind:value={formInputs.composeHistoryLimit.value}
-					aria-invalid={!!formInputs.composeHistoryLimit.error}
-					aria-describedby={describedBy}
-					aria-errormessage={errorId}
-				/>
-			{/snippet}
-		</SettingsRow>
+		{#if formInputs.composeHistoryLimit}
+			<SettingsRow
+				for="composeHistoryLimit"
+				label={m.compose_history_limit()}
+				description={m.compose_history_limit_description()}
+				error={formInputs.composeHistoryLimit.error}
+				mixed={mixed('composeHistoryLimit')}
+			>
+				{#snippet children({ describedBy, errorId })}
+					<Input
+						id="composeHistoryLimit"
+						type="number"
+						min={0}
+						max={100}
+						placeholder={mixed('composeHistoryLimit') ? m.mixed() : '10'}
+						bind:value={formInputs.composeHistoryLimit.value}
+						aria-invalid={!!formInputs.composeHistoryLimit.error}
+						aria-describedby={describedBy}
+						aria-errormessage={errorId}
+					/>
+				{/snippet}
+			</SettingsRow>
+		{/if}
 
 		<SettingsRow
 			for="auto-inject-env"

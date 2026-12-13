@@ -2515,8 +2515,12 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 	}
 	var hash string
 	if opts.IncludeComposeContent && composeFile != "" {
-		overridePath := projects.DetectComposeOverrideFile(ctx, proj.Path)
-		hash = composeHash(composeSnapshot(composeFile, composeContent, kit.Ternary(overridePath != "", filepath.Base(overridePath), ""), overrideContent, len(composeSelection) > 1))
+		files := snapshotFiles{
+			file:         composeFile,
+			overridePath: projects.DetectComposeOverrideFile(ctx, proj.Path),
+			multiFile:    len(composeSelection) > 1,
+		}
+		hash = composeHash(files.snapshot(composeContent, overrideContent))
 	}
 	overrideFileName, overrideContent := func() (string, string) {
 		if !opts.IncludeComposeContent {
@@ -3879,8 +3883,14 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 	var pending *pendingRevision
 	beforeWrite := func() error {
 		var captureErr error
-		source := kit.Ternary(edit.RestoreRevisionID != "", "restore", "manual")
-		pending, captureErr = s.captureRevision(ctx, proj, projectsDirectory, edit, user.Username, source, restoreOverrideName)
+		pending, captureErr = s.captureRevision(ctx, revisionRequest{
+			project:             proj,
+			directory:           projectsDirectory,
+			edit:                edit,
+			actor:               user.Username,
+			source:              kit.Ternary(edit.RestoreRevisionID != "", "restore", "manual"),
+			restoreOverrideName: restoreOverrideName,
+		})
 		return captureErr
 	}
 	files := projectsync.ProjectFilesUpdate{
@@ -4361,8 +4371,13 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		}
 		actor, _ := handlerutil.CurrentUserFromContext(ctx)
 		var captureErr error
-		username := cmp.Or(kit.FromPtr(actor).Username, options.User.Username)
-		pending, captureErr = s.captureRevision(ctx, proj, dir, types.ProjectEdit{ComposeContent: new(string(content))}, username, "image_update", "")
+		pending, captureErr = s.captureRevision(ctx, revisionRequest{
+			project:   proj,
+			directory: dir,
+			edit:      types.ProjectEdit{ComposeContent: new(string(content))},
+			actor:     cmp.Or(kit.FromPtr(actor).Username, options.User.Username),
+			source:    "image_update",
+		})
 		return captureErr
 	})
 	s.finishRevision(ctx, pending, kit.Ternary(err != nil, proj.Path, ""))
