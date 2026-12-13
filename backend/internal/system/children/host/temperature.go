@@ -5,20 +5,13 @@ import (
 	"context"
 	"math"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/shirou/gopsutil/v4/common"
 	"github.com/shirou/gopsutil/v4/sensors"
 
 	"getarcane.dev/types/v3"
-)
-
-type (
-	cpuSensorMatch struct {
-		priority int
-		sum      float64
-		count    int
-	}
 )
 
 const (
@@ -42,13 +35,19 @@ func (s *Service) Temperatures(ctx context.Context) types.HostTemperatures {
 		return types.HostTemperatures{}
 	}
 
-	var cpuBest cpuSensorMatch
-	var memSum, diskSum float64
-	var memCount, diskCount int
+	const (
+		cpu = iota
+		memory
+		disk
+		groupCount
+	)
+	var bestPriority int
+	var sums [groupCount]float64
+	var counts [groupCount]int
 	sensorList := make([]types.TemperatureSensor, 0, len(readings))
 
 	for _, r := range readings {
-		if !isValidTemperature(r.Temperature) {
+		if math.IsNaN(r.Temperature) || r.Temperature <= minValidTemperatureCelsius || r.Temperature > maxValidTemperatureCelsius {
 			continue
 		}
 		key := cmp.Or(strings.TrimSpace(r.SensorKey), "unknown")
@@ -58,41 +57,43 @@ func (s *Service) Temperatures(ctx context.Context) types.HostTemperatures {
 		})
 
 		lower := strings.ToLower(key)
-		if priority := cpuSensorPriority(lower); priority > 0 {
-			if priority < cpuBest.priority || cpuBest.priority == 0 {
-				cpuBest = cpuSensorMatch{
-					priority: priority,
-					sum:      r.Temperature,
-					count:    1,
-				}
-			} else if priority == cpuBest.priority {
-				cpuBest.sum += r.Temperature
-				cpuBest.count++
+		matches := func(keyword string) bool { return strings.Contains(lower, keyword) }
+		var group int
+		switch priority := cpuSensorPriority(lower); {
+		case priority > 0:
+			if bestPriority != 0 && priority > bestPriority {
+				continue
 			}
+			if priority != bestPriority {
+				bestPriority = priority
+				sums[cpu], counts[cpu] = 0, 0
+			}
+			group = cpu
+		case slices.ContainsFunc(memorySensorKeywords, matches):
+			group = memory
+		case slices.ContainsFunc(diskSensorKeywords, matches):
+			group = disk
+		default:
 			continue
 		}
-		if matchesAnyKeyword(lower, memorySensorKeywords) {
-			memSum += r.Temperature
-			memCount++
-			continue
-		}
-		if matchesAnyKeyword(lower, diskSensorKeywords) {
-			diskSum += r.Temperature
-			diskCount++
+		sums[group] += r.Temperature
+		counts[group]++
+	}
+
+	var averages [groupCount]*float64
+	for group, count := range counts {
+		if count > 0 {
+			averages[group] = new(math.Round(sums[group]/float64(count)*10) / 10)
 		}
 	}
 
 	//exhaustruct:enforce
 	return types.HostTemperatures{
-		CPUTemperature:    averageOrNil(cpuBest.sum, cpuBest.count),
-		MemoryTemperature: averageOrNil(memSum, memCount),
-		DiskTemperature:   averageOrNil(diskSum, diskCount),
+		CPUTemperature:    averages[cpu],
+		MemoryTemperature: averages[memory],
+		DiskTemperature:   averages[disk],
 		Sensors:           sensorList,
 	}
-}
-
-func isValidTemperature(v float64) bool {
-	return !math.IsNaN(v) && !math.IsInf(v, 0) && v > minValidTemperatureCelsius && v <= maxValidTemperatureCelsius
 }
 
 // cpuSensorPriority ranks known CPU thermal sensors (lower is higher priority; 0 means not a CPU sensor).
@@ -111,20 +112,4 @@ func cpuSensorPriority(key string) int {
 	default:
 		return 0
 	}
-}
-
-func matchesAnyKeyword(key string, keywords []string) bool {
-	for _, kw := range keywords {
-		if strings.Contains(key, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-func averageOrNil(sum float64, count int) *float64 {
-	if count <= 0 {
-		return nil
-	}
-	return new(math.Round((sum/float64(count))*10) / 10)
 }
