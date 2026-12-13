@@ -34,7 +34,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/updater"
 	"getarcane.dev/arcane/v3/internal/variable"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
@@ -73,7 +73,7 @@ type (
 		db                 *database.DB
 		containerService   *container.ContainerService
 		updaterService     *updater.UpdaterService
-		projectService     *project.ProjectService
+		projectService     *projectInternal.ProjectService
 		gitOpsSyncService  *gitops.GitOpsSyncService
 		eventService       *event.EventService
 		activityService    activitylib.Service
@@ -91,7 +91,7 @@ type (
 		DB                 *database.DB
 		ContainerService   *container.ContainerService
 		UpdaterService     *updater.UpdaterService
-		ProjectService     *project.ProjectService
+		ProjectService     *projectInternal.ProjectService
 		GitOpsSyncService  *gitops.GitOpsSyncService
 		EventService       *event.EventService
 		ActivityService    activitylib.Service
@@ -456,7 +456,7 @@ func (s *WebhookService) gitOpsSyncMode(ctx context.Context, environmentID, sync
 		}
 		return out.Data.Mode, nil
 	}
-	var localSync project.GitOpsSync
+	var localSync projectInternal.GitOpsSync
 	err := s.db.WithContext(ctx).
 		Select("mode").
 		Where("id = ? AND environment_id = ?", syncID, cmp.Or(environmentID, types.LocalDockerEnvironmentID)).
@@ -660,7 +660,7 @@ func (s *WebhookService) resolveWebhookTargetName(ctx context.Context, wh *Webho
 		name, err := s.containerService.GetContainerNameByReference(ctx, wh.TargetID)
 		return kit.Ternary(err != nil, "", name)
 	case WebhookTargetTypeProject:
-		var localProject project.Project
+		var localProject projectInternal.Project
 		if err := s.db.WithContext(ctx).
 			Select("name").
 			Where("id = ?", wh.TargetID).
@@ -671,7 +671,7 @@ func (s *WebhookService) resolveWebhookTargetName(ctx context.Context, wh *Webho
 	case WebhookTargetTypeUpdater:
 		return "Environment updater"
 	case WebhookTargetTypeGitOps:
-		var localSync project.GitOpsSync
+		var localSync projectInternal.GitOpsSync
 		if err := s.db.WithContext(ctx).
 			Select("name").
 			Where("id = ? AND environment_id = ?", wh.TargetID, wh.EnvironmentID).

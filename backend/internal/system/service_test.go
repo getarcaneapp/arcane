@@ -24,7 +24,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -317,7 +317,7 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 			Repository:    backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
 		}),
 		SettingsService:  settingsService,
-		ProjectService:   project.NewProjectService(project.ProjectServiceParams{SettingsService: settingsService}),
+		ProjectService:   projectInternal.NewProjectService(projectInternal.ProjectServiceParams{SettingsService: settingsService}),
 		BackupEngine:     engine,
 		BackupRepository: backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, Engine: engine, BackupVolumeName: "arcane-backups"}),
 		S3Destinations:   s3Destinations,

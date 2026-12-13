@@ -24,7 +24,7 @@
 	},
 	"tasks.statusbar.default.hide": true,
 	"tasks.statusbar.limit": 8,
-	"js/ts.tsdk.path": "node_modules/@typescript/native-preview",
+	"js/ts.tsdk.path": "frontend/node_modules/tsrs/tsdk",
 	"yaml.schemas": {
 		"https://json.schemastore.org/github-workflow.json": ".github/workflows/*"
 	},

@@ -5,36 +5,15 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import Icons from 'unplugin-icons/vite';
 import { defineConfig, searchForWorkspaceRoot, lazyPlugins } from 'vite-plus';
+import { z } from 'zod';
 
-const devBackendURL = process.env['DEV_BACKEND_URL'] || 'http://localhost:3552';
-const parsedDevBackendURL = new URL(devBackendURL);
-
-function parseBooleanEnv(value: string | undefined): boolean | undefined {
-	if (value == null || value === '') {
-		return undefined;
-	}
-
-	switch (value.trim().toLowerCase()) {
-		case '1':
-		case 'true':
-		case 'yes':
-		case 'on':
-			return true;
-		case '0':
-		case 'false':
-		case 'no':
-		case 'off':
-			return false;
-		default:
-			return undefined;
-	}
-}
-
-const explicitInsecureTLS = parseBooleanEnv(process.env['DEV_BACKEND_INSECURE_TLS']);
-const useInsecureLocalTLS =
-	explicitInsecureTLS ??
-	(parsedDevBackendURL.protocol === 'https:' &&
-		(parsedDevBackendURL.hostname === 'localhost' || parsedDevBackendURL.hostname === '127.0.0.1'));
+const backend = process.env['DEV_BACKEND_URL'] || 'http://localhost:3552';
+const { protocol, hostname } = new URL(backend);
+const localHTTPS = protocol === 'https:' && ['localhost', '127.0.0.1'].includes(hostname);
+const insecureTLS = z
+	.stringbool({ truthy: ['1', 'true', 'yes', 'on'], falsy: ['0', 'false', 'no', 'off'] })
+	.catch(localHTTPS)
+	.parse(process.env['DEV_BACKEND_INSECURE_TLS']?.trim());
 
 export default defineConfig(({ command }) => ({
 	plugins: lazyPlugins(() => [
@@ -70,12 +49,12 @@ export default defineConfig(({ command }) => ({
 					groups: [
 						{
 							name: 'payload',
-							test: (id: string) => id.includes('@sveltejs/kit/src/runtime/client/payload.js'),
+							test: '@sveltejs/kit/src/runtime/client/payload.js',
 							priority: 2
 						},
 						{
 							name: 'preload',
-							test: (id: string) => id.includes('vite/preload-helper'),
+							test: 'vite/preload-helper',
 							priority: 2
 						},
 						{
@@ -98,31 +77,31 @@ export default defineConfig(({ command }) => ({
 						},
 						{
 							name: 'messages',
-							test: (id: string) => id.includes('virtual:paraglide/'),
+							test: 'virtual:paraglide/',
 							priority: 1,
 							entriesAware: true,
 							entriesAwareMergeThreshold: 50000
 						},
 						{
 							name: 'icons',
-							test: (id: string) => id.includes('~icons/'),
+							test: '~icons/',
 							priority: 1,
 							entriesAware: true,
 							entriesAwareMergeThreshold: 50000
 						},
 						{
 							name: 'root',
-							test: (id: string) => id.includes('/src/routes/+layout.')
+							test: '/src/routes/+layout.'
 						},
 						{
 							name: 'auth',
-							test: (id: string) => id.includes('/src/routes/(auth)/'),
+							test: '/src/routes/(auth)/',
 							entriesAware: true,
 							entriesAwareMergeThreshold: 20000
 						},
 						{
 							name: 'app',
-							test: (id: string) => id.includes('/src/routes/(app)/+layout.')
+							test: '/src/routes/(app)/+layout.'
 						},
 						{
 							name: 'common',
@@ -143,10 +122,10 @@ export default defineConfig(({ command }) => ({
 		host: process.env['HOST'],
 		proxy: {
 			'/api': {
-				target: devBackendURL,
+				target: backend,
 				changeOrigin: true,
 				ws: true,
-				secure: !useInsecureLocalTLS
+				secure: !insecureTLS
 			}
 		}
 	}

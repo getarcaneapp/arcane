@@ -137,6 +137,8 @@ linters:
           alias: kit
         - pkg: getarcane.dev/arcane/v3/internal/docker
           alias: dockerInternal
+        - pkg: getarcane.dev/arcane/v3/internal/project
+          alias: projectInternal
         - pkg: getarcane.dev/arcane/v3/internal/registry
           alias: registryInternal
         - pkg: charm.land/log/v2

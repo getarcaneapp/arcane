@@ -26,7 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/diagnostics"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/internal/system"
@@ -42,7 +42,7 @@ type (
 		// ctx ends after open connections were closed with StatusGoingAway on app shutdown.
 		ctx                context.Context
 		authService        *auth.AuthService
-		projectService     *project.ProjectService
+		projectService     *projectInternal.ProjectService
 		containerService   *container.ContainerService
 		swarmService       *swarm.SwarmService
 		systemService      *system.SystemService
@@ -78,7 +78,7 @@ type (
 	HandlerParams struct {
 		AppCtx             context.Context
 		Group              *echo.Group
-		ProjectService     *project.ProjectService
+		ProjectService     *projectInternal.ProjectService
 		ContainerService   *container.ContainerService
 		SwarmService       *swarm.SwarmService
 		SystemService      *system.SystemService
