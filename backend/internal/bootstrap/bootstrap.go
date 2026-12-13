@@ -388,7 +388,10 @@ func describeAgentHost(ctx context.Context, dockerClient *mobyClient.Client) (ty
 	var managerIDs []string
 	if !info.ControlAvailable && selfcontainer.RunningInContainer() {
 		self, inspectErr := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
-		if inspectErr == nil && kit.FromPtr(self.Config).Labels["com.docker.swarm.service.id"] != "" {
+		if inspectErr != nil {
+			return types.AgentEnrollRequest{}, fmt.Errorf("inspect agent container on Swarm worker: %w", inspectErr)
+		}
+		if kit.FromPtr(self.Config).Labels["com.docker.swarm.service.id"] != "" {
 			for _, manager := range info.RemoteManagers {
 				if manager.NodeID != "" {
 					managerIDs = append(managerIDs, manager.NodeID)

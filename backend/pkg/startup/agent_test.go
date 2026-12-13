@@ -164,6 +164,39 @@ func TestEnrollAgent_ReusesStoredRequestIDAcrossRetriesAndRestarts(t *testing.T)
 	assert.Equal(t, []string{storedID, storedID, storedID}, requestIDs, "every attempt and restart resends the stored request ID")
 }
 
+func TestEnrollAgent_RejoinedWorkerWaitsForManagersWithStoredKey(t *testing.T) {
+	store := newEnrollmentTestStore(t)
+	encrypted, err := crypto.Encrypt("old-node-key")
+	require.NoError(t, err)
+	require.NoError(t, store.Set(t.Context(), enrolledAgentTokenKey, encrypted))
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			http.Error(w, "manager not ready", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"environmentId":"new-node","token":"new-node-key"}}`))
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	attempts := 0
+	token, err := EnrollAgent(ctx, EnrollAgentOptions{
+		Config: &agent.Config{MTLS: agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL}), AgentToken: "arc_etkn_workers"},
+		Store:  store,
+		DescribeHost: func(ctx context.Context) (types.AgentEnrollRequest, error) {
+			attempts++
+			if attempts == 1 {
+				return types.AgentEnrollRequest{}, errors.New("waiting for Swarm managers")
+			}
+			return describeSwarmHost(ctx)
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "new-node-key", token)
+	assert.Equal(t, 3, attempts)
+}
+
 func TestEnrollAgent_SendsStoredTokenAndKeepsItWhenEnrollmentFails(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -193,8 +226,10 @@ func TestEnrollAgent_SendsStoredTokenAndKeepsItWhenEnrollmentFails(t *testing.T)
 					MTLS:       agent.NewMTLS(agent.MTLSConfig{ManagerURL: server.URL}),
 					AgentToken: "arc_etkn_revoked-secret",
 				},
-				Store:        kvService,
-				DescribeHost: describeSwarmHost,
+				Store: kvService,
+				DescribeHost: func(context.Context) (types.AgentEnrollRequest, error) {
+					return types.AgentEnrollRequest{Hostname: "standalone"}, nil
+				},
 			})
 			require.NoError(t, err)
 			assert.Equal(t, "stored-token", token)

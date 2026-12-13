@@ -126,6 +126,13 @@ type (
 		Username              string
 	}
 
+	AgentKeyParams struct {
+		EnrollmentRequestHash *string
+		PairedSwarmManagerID  *string
+		UserID                string
+		Username              string
+	}
+
 	EnrollAgentEnvironmentParams struct {
 		EnrollmentRequestHash *string
 		Hostname              string
@@ -451,6 +458,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *Environ
 		ApiKeyID:              env.ApiKeyID,
 		ParentEnvironmentID:   env.ParentEnvironmentID,
 		SwarmNodeID:           env.SwarmNodeID,
+		PairedSwarmManagerID:  nil,
 		SwarmManagerNodeID:    env.SwarmManagerNodeID,
 		EnrollmentRequestHash: env.EnrollmentRequestHash,
 	}
@@ -677,22 +685,24 @@ func (s *EnvironmentService) createEnvironmentEvent(
 	}
 }
 
-func (s *EnvironmentService) RegenerateEnvironmentApiKey(ctx context.Context, env *Environment, userID, username string) (string, error) {
+func (s *EnvironmentService) RegenerateEnvironmentApiKey(ctx context.Context, env *Environment, p AgentKeyParams) (string, error) {
 	return s.swarm.RotateApiKey(ctx, env.ID, env.ApiKeyID,
 		func(linkCtx context.Context, apiKeyID, apiKey string) error {
-			return s.linkEnvironmentApiKey(linkCtx, env.ID, apiKeyID, apiKey, userID, username, env.Name)
+			return s.linkEnvironmentApiKey(linkCtx, env.ID, apiKeyID, apiKey, env.Name, p)
 		})
 }
 
-func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, newApiKeyID, apiKey, userID, username, envName string) error {
+func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, newApiKeyID, apiKey, envName string, p AgentKeyParams) error {
 	// Persisted, cached, and returned keys must stay byte-identical: token lookup is direct equality.
 	apiKey = strings.TrimSpace(apiKey)
 
 	result := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", envID).Updates(map[string]any{
-		"api_key_id":   newApiKeyID,
-		"access_token": apiKey,
-		"status":       string(EnvironmentStatusPending),
-		"last_seen":    nil,
+		"paired_swarm_manager_id": p.PairedSwarmManagerID,
+		"enrollment_request_hash": p.EnrollmentRequestHash,
+		"api_key_id":              newApiKeyID,
+		"access_token":            apiKey,
+		"status":                  string(EnvironmentStatusPending),
+		"last_seen":               nil,
 	})
 	if result.Error != nil {
 		return fmt.Errorf("failed to update environment with new API key: %w", result.Error)
@@ -727,14 +737,15 @@ func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, n
 			ParentEnvironmentID:   envRecord.ParentEnvironmentID,
 			SwarmNodeID:           envRecord.SwarmNodeID,
 			SwarmManagerNodeID:    envRecord.SwarmManagerNodeID,
-			EnrollmentRequestHash: envRecord.EnrollmentRequestHash,
+			PairedSwarmManagerID:  p.PairedSwarmManagerID,
+			EnrollmentRequestHash: p.EnrollmentRequestHash,
 		}
 	}
 	s.remoteEnvs.mu.Unlock()
 	s.tunnels.Unregister(envID)
 
 	s.createEnvironmentEvent(ctx, envID, envName, event.EventTypeEnvironmentApiKeyRegenerated,
-		"API Key Regenerated", "Environment API key was regenerated and status set to pending", event.EventSeverityInfo, new(userID), new(username))
+		"API Key Regenerated", "Environment API key was regenerated and status set to pending", event.EventSeverityInfo, new(p.UserID), new(p.Username))
 
 	return nil
 }
@@ -1069,7 +1080,7 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 		return types.SchedulerOutcome{Status: types.RunStatusRetrying, Message: "Environment is offline"}, errors.New("environment is offline")
 	}
 
-	if retireErr := s.retireDepartedSwarmAgents(ctx, envID); retireErr != nil {
+	if retireErr := s.retireDepartedSwarmAgents(ctx, localEnvironment); retireErr != nil {
 		slog.WarnContext(ctx, "Failed to reconcile departed swarm agents", "environmentId", envID, "error", retireErr)
 	}
 	if envID == LocalEnvironmentID {
@@ -1479,11 +1490,18 @@ func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context
 	}, nil
 }
 
-func (s *EnvironmentService) retireDepartedSwarmAgents(ctx context.Context, parentID string) error {
+func (s *EnvironmentService) retireDepartedSwarmAgents(ctx context.Context, parent *Environment) error {
+	parentID := parent.ID
+	if parentID != LocalEnvironmentID && kit.FromPtr(parent.PairedSwarmManagerID) == "" {
+		return nil
+	}
 	var candidates []Environment
 	query := s.db.WithContext(ctx).Model(&Environment{}).
 		Where("parent_environment_id = ? AND swarm_manager_node_id IS NOT NULL AND swarm_node_id IS NOT NULL", parentID).
 		Where("enabled = ? AND hidden = ? AND status = ?", true, false, EnvironmentStatusOffline)
+	if parentID != LocalEnvironmentID {
+		query = query.Where("swarm_manager_node_id = ?", parent.PairedSwarmManagerID)
+	}
 	if err := query.Session(&gorm.Session{}).Find(&candidates).Error; err != nil || len(candidates) == 0 {
 		return err
 	}
@@ -1702,8 +1720,10 @@ func (s *EnvironmentService) EnrollAgentEnvironment(ctx context.Context, p Enrol
 		return nil, fmt.Errorf("failed to create enrolled agent environment: %w", err)
 	}
 
-	apiKey, err := s.swarm.RotateApiKey(ctx, env.ID, nil, func(ctx context.Context, apiKeyID, apiKey string) error {
-		return s.linkEnvironmentApiKey(ctx, env.ID, apiKeyID, apiKey, types.SystemUser.ID, types.SystemUser.Username, env.Name)
+	apiKey, err := s.RegenerateEnvironmentApiKey(ctx, env, AgentKeyParams{
+		EnrollmentRequestHash: p.EnrollmentRequestHash,
+		UserID:                types.SystemUser.ID,
+		Username:              types.SystemUser.Username,
 	})
 	if err != nil {
 		if deleteErr := s.DeleteEnvironment(ctx, env.ID, new(types.SystemUser.ID), new(types.SystemUser.Username)); deleteErr != nil {
@@ -1730,9 +1750,9 @@ func (s *EnvironmentService) FindEnrollmentRequestEnvironment(ctx context.Contex
 	return mo.Some(env), nil
 }
 
-func (s *EnvironmentService) SetEnrollmentRequestHash(ctx context.Context, envID string, requestHash *string) error {
-	if err := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", envID).Update("enrollment_request_hash", requestHash).Error; err != nil {
-		return fmt.Errorf("failed to record the enrollment request of an environment: %w", err)
+func (s *EnvironmentService) ClearEnrollmentRequestHash(ctx context.Context, envID string) error {
+	if err := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", envID).Update("enrollment_request_hash", nil).Error; err != nil {
+		return fmt.Errorf("failed to clear the enrollment request of an environment: %w", err)
 	}
 	s.invalidateEnvironmentCache(envID)
 	return nil

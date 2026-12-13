@@ -35,10 +35,10 @@ type (
 	}
 
 	agentEnrollmentAttempt struct {
-		config       *agent.Config
-		describeHost func(context.Context) (types.AgentEnrollRequest, error)
-		storedToken  string
-		requestID    string
+		config      *agent.Config
+		storedToken string
+		requestID   string
+		host        types.AgentEnrollRequest
 	}
 
 	enrollmentRejectedError struct {
@@ -64,14 +64,27 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 	requestID := loadEnrollmentRequestID(ctx, opts.Store)
 
 	token, err := backoff.Retry(ctx, func() (string, error) {
+		host, describeErr := opts.DescribeHost(ctx)
+		if describeErr != nil {
+			return "", fmt.Errorf("failed to describe the agent host: %w", describeErr)
+		}
 		token, err := requestAgentEnrollment(ctx, agentEnrollmentAttempt{
-			config:       opts.Config,
-			storedToken:  stored,
-			requestID:    requestID,
-			describeHost: opts.DescribeHost,
+			config:      opts.Config,
+			storedToken: stored,
+			requestID:   requestID,
+			host:        host,
 		})
-		if rejected, ok := errors.AsType[*enrollmentRejectedError](err); ok &&
-			rejected.status < http.StatusInternalServerError && rejected.status != http.StatusRequestTimeout && rejected.status != http.StatusTooManyRequests {
+		if err == nil {
+			return token, nil
+		}
+		rejected, ok := errors.AsType[*enrollmentRejectedError](err)
+		permanent := ok && rejected.status < http.StatusInternalServerError && rejected.status != http.StatusRequestTimeout && rejected.status != http.StatusTooManyRequests
+		// A rejoined worker can still have its retired node's key on disk.
+		if stored != "" && (len(host.SwarmManagerIDs) == 0 || permanent) {
+			slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", err)
+			return stored, nil
+		}
+		if permanent {
 			return "", backoff.Permanent(err)
 		}
 		return token, err
@@ -83,14 +96,12 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 			MaxInterval:         5 * time.Minute,
 		}),
 		backoff.WithMaxElapsedTime(0),
-		backoff.WithMaxTries(kit.Ternary[uint](stored != "", 1, 0)),
 		backoff.WithNotify(func(err error, next time.Duration) {
 			slog.WarnContext(ctx, "Agent enrollment failed; retrying", "error", err, "retryIn", next.String())
 		}),
 	)
-	if err != nil && stored != "" {
-		slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", err)
-		return stored, nil
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 	if err != nil {
 		return "", fmt.Errorf("agent enrollment with %s was refused (%w); set ARCANE_AGENT_TOKEN to a valid enrollment token from the manager", opts.Config.MTLS.ManagerURL, err)
@@ -183,15 +194,11 @@ func loadEnrollmentRequestID(ctx context.Context, store AgentTokenStore) string 
 }
 
 func requestAgentEnrollment(ctx context.Context, attempt agentEnrollmentAttempt) (string, error) {
-	enrollRequest, err := attempt.describeHost(ctx)
-	if err != nil {
-		return "", fmt.Errorf("failed to describe the agent host: %w", err)
-	}
 	body, err := json.Marshal(types.AgentEnrollRequest{
-		Hostname:        enrollRequest.Hostname,
-		SwarmNodeID:     enrollRequest.SwarmNodeID,
-		SwarmClusterID:  enrollRequest.SwarmClusterID,
-		SwarmManagerIDs: enrollRequest.SwarmManagerIDs,
+		Hostname:        attempt.host.Hostname,
+		SwarmNodeID:     attempt.host.SwarmNodeID,
+		SwarmClusterID:  attempt.host.SwarmClusterID,
+		SwarmManagerIDs: attempt.host.SwarmManagerIDs,
 		RequestID:       attempt.requestID,
 	})
 	if err != nil {

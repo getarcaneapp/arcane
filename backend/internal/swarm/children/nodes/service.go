@@ -317,7 +317,11 @@ func (s *Service) enrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) 
 	if err != nil {
 		return nil, err
 	}
-	token, err := s.environmentService.RegenerateEnvironmentApiKey(ctx, env, types.SystemUser.ID, types.SystemUser.Username)
+	token, err := s.environmentService.RegenerateEnvironmentApiKey(ctx, env, environment.AgentKeyParams{
+		EnrollmentRequestHash: p.EnrollmentRequestHash,
+		UserID:                types.SystemUser.ID,
+		Username:              types.SystemUser.Username,
+	})
 	if err != nil {
 		if deleteErr := s.environmentService.DeleteEnvironment(ctx, env.ID, new(types.SystemUser.ID), new(types.SystemUser.Username)); deleteErr != nil {
 			slog.ErrorContext(ctx, "Failed to remove swarm node agent environment without an API key", "environmentId", env.ID, "error", deleteErr)

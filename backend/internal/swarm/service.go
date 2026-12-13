@@ -165,10 +165,10 @@ func (s *SwarmService) EnrollNodeAgent(ctx context.Context, p EnrollNodeAgentPar
 
 func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, clusterID string, managerIDs []string) (*ClusterManager, error) {
 	matches := func(status types.SwarmRuntimeStatus) bool {
-		if clusterID != "" {
-			return status.ClusterID == clusterID
+		if len(managerIDs) > 0 {
+			return status.ManagerNodeID != "" && slices.Contains(managerIDs, status.ManagerNodeID) && (clusterID == "" || status.ClusterID == clusterID)
 		}
-		return status.ManagerNodeID != "" && slices.Contains(managerIDs, status.ManagerNodeID)
+		return clusterID != "" && status.ClusterID == clusterID
 	}
 	local, err := s.GetStatus(ctx)
 	if err != nil {
@@ -183,6 +183,9 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 		return nil, err
 	}
 	remotes = slices.DeleteFunc(remotes, func(env environment.Environment) bool {
+		if len(managerIDs) > 0 && !slices.Contains(managerIDs, kit.FromPtr(env.PairedSwarmManagerID)) {
+			return true
+		}
 		return !s.tunnels.Active(env.ID).IsPresent()
 	})
 	statuses := make([]types.SwarmRuntimeStatus, len(remotes))
@@ -197,7 +200,7 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 			probeErr := s.environmentService.ProxyJSONRequest(probeCtx, env.ID, http.MethodGet, "/api/agents/0/swarm/status", nil, &remote)
 			statusErr, rejected := errors.AsType[*agent.StatusError](probeErr)
 			probeErrs[index] = kit.Ternary(rejected && statusErr.StatusCode < http.StatusInternalServerError, nil, probeErr)
-			if probeErr == nil && remote.Success {
+			if probeErr == nil && remote.Success && (len(managerIDs) == 0 || remote.Data.ManagerNodeID == kit.FromPtr(env.PairedSwarmManagerID)) {
 				statuses[index] = remote.Data
 			}
 			return nil
@@ -207,6 +210,9 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 		return nil, waitErr
 	}
 	if index := slices.IndexFunc(statuses, matches); index >= 0 {
+		if len(managerIDs) > 0 {
+			return &ClusterManager{EnvironmentID: remotes[index].ID, NodeID: statuses[index].ManagerNodeID}, nil
+		}
 		parentID := kit.FromPtr(remotes[index].ParentEnvironmentID)
 		return &ClusterManager{
 			EnvironmentID: kit.Ternary(parentID == types.LocalDockerEnvironmentID || s.tunnels.Active(parentID).IsPresent(), parentID, remotes[index].ID),
