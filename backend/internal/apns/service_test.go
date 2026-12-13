@@ -41,14 +41,25 @@ func TestLegacySigningKeyRotation(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"channelId":"new"}`))
+		if _, writeErr := w.Write([]byte(`{"channelId":"new"}`)); writeErr != nil {
+			t.Errorf("write channel registration response: %v", writeErr)
+		}
 	}))
 	t.Cleanup(relay.Close)
 	cfg := &config.Config{ApnsRelayUrl: relay.URL}
-	store, err := settings.NewSettingsService(settings.SettingsServiceParams{Ctx: ctx, DB: &database.DB{DB: db}, Config: cfg})
+	store, err := settings.NewSettingsService(settings.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     &database.DB{DB: db},
+		Config: cfg,
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Stop(context.WithoutCancel(ctx))) })
-	svc := &ApnsService{db: &database.DB{DB: db}, settings: store, config: cfg, httpClient: relay.Client()}
+	svc := &ApnsService{
+		db:         &database.DB{DB: db},
+		settings:   store,
+		config:     cfg,
+		httpClient: relay.Client(),
+	}
 	legacy, err := crypto.Encrypt("ed25519:" + base64.StdEncoding.EncodeToString(seed))
 	require.NoError(t, err)
 	require.NoError(t, store.UpdateSetting(ctx, "apnsEnabled", "true"))
