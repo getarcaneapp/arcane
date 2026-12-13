@@ -12,6 +12,7 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import UpdateCenterDialog from '#lib/components/dialogs/update-center-dialog.svelte';
+	import { formatTemperature } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
@@ -23,6 +24,7 @@
 		StatsIcon,
 		EyeOffIcon,
 		TestIcon,
+		ThermometerIcon,
 		ConnectionIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -41,7 +43,13 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { DashboardLiveStats } from '../../dashboard/live-stats.svelte';
-	import { getCpuMetric, getDiskMetric, getMemoryMetric } from '../../dashboard/overview.helpers';
+	import {
+		getCpuMetric,
+		getDiskMetric,
+		getMemoryMetric,
+		getTemperatureDetails,
+		getTemperatureMetric
+	} from '../../dashboard/overview.helpers';
 	import EasyJoinDialog from '../../swarm/cluster/components/easy-join-dialog.svelte';
 	import EnvironmentUpgradeMenuItem from './environment-upgrade-menu-item.svelte';
 	import EnvironmentUsageCell from './environment-usage-cell.svelte';
@@ -203,6 +211,14 @@
 			cell: EnvironmentCell
 		},
 		// Usage sits next to the name so it stays visible when narrow screens scroll the table.
+		{
+			id: 'temperature',
+			title: m.temperature(),
+			accessorFn: (row) => row,
+			align: 'center',
+			card: 'meter',
+			cell: TemperatureCell
+		},
 		{ id: 'cpu', title: m.cpu_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: CPUCell },
 		{ id: 'memory', title: m.memory_usage(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: MemoryCell },
 		{ id: 'disk', title: m.dashboard_meter_disk(), accessorFn: (row) => row, align: 'center', card: 'meter', cell: DiskCell },
@@ -315,6 +331,18 @@
 
 {#snippet VersionCell({ item }: { item: Environment })}
 	<EnvironmentVersionCell environment={item} isOnline={isEnvironmentOnline(item)} />
+{/snippet}
+
+{#snippet TemperatureCell({ item, view }: { item: Environment; view: TableViewMode })}
+	{@const stats = liveStats.get(item.id)?.stats ?? null}
+	<EnvironmentUsageCell
+		percent={getTemperatureMetric(stats)}
+		status={liveStats.status(item)}
+		variant="temperature"
+		title={m.temperature()}
+		{view}
+		details={getTemperatureDetails(stats)?.split('\n')}
+	/>
 {/snippet}
 
 {#snippet CPUCell({ item, view }: { item: Environment; view: TableViewMode })}
@@ -430,6 +458,16 @@
 				icon: StatsIcon,
 				iconVariant: 'gray' as const,
 				show: (mobileFieldVisibility['apiUrl'] ?? true) && !!item.apiUrl
+			},
+			{
+				label: m.temperature(),
+				getValue: (item: Environment) => {
+					const temp = getTemperatureMetric(liveStats.get(item.id)?.stats ?? null);
+					return temp !== null ? formatTemperature(temp) : '—';
+				},
+				icon: ThermometerIcon,
+				iconVariant: 'emerald' as const,
+				show: (mobileFieldVisibility['hostStats'] ?? true) && getTemperatureMetric(liveStats.get(item.id)?.stats ?? null) !== null
 			},
 			{
 				// A dropped stream keeps its last readings, so the label says they stopped updating.

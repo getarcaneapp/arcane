@@ -35,6 +35,7 @@ export type Settings = {
 	metricsAlertCpuPercent: number;
 	metricsAlertMemoryPercent: number;
 	metricsAlertDiskPercent: number;
+	metricsAlertCpuTemperature: number;
 	metricsAlertDurationMinutes: number;
 	defaultDeployPullPolicy: 'missing' | 'always' | 'never';
 	scheduledPruneEnabled?: boolean;

@@ -275,13 +275,28 @@ type (
 		MemoryTotal float64 `json:"memoryTotal"`
 	}
 
+	TemperatureSensor struct {
+		Key         string  `json:"key"`
+		Temperature float64 `json:"temperature"`
+	}
+
+	HostTemperatures struct {
+		CPUTemperature    *float64            `json:"cpuTemperature,omitempty"`
+		MemoryTemperature *float64            `json:"memoryTemperature,omitempty"`
+		DiskTemperature   *float64            `json:"diskTemperature,omitempty"`
+		Sensors           []TemperatureSensor `json:"sensors,omitempty"`
+	}
+
 	SystemStats struct {
 		// SampledAt is when the counters were read, so clients can turn them into rates; older agents omit it.
-		SampledAt    time.Time  `json:"sampledAt,omitzero"`
-		Architecture string     `json:"architecture"`
-		Platform     string     `json:"platform"`
-		Hostname     string     `json:"hostname,omitempty"`
-		GPUs         []GPUStats `json:"gpus,omitempty"`
+		SampledAt         time.Time  `json:"sampledAt,omitzero"`
+		CPUTemperature    *float64   `json:"cpuTemperature,omitempty"`
+		MemoryTemperature *float64   `json:"memoryTemperature,omitempty"`
+		DiskTemperature   *float64   `json:"diskTemperature,omitempty"`
+		Architecture      string     `json:"architecture"`
+		Platform          string     `json:"platform"`
+		Hostname          string     `json:"hostname,omitempty"`
+		GPUs              []GPUStats `json:"gpus,omitempty"`
 		// DiskUsage and DiskTotal add up every disk in Disks.
 		Disks       []HostDiskUsage `json:"disks,omitempty"`
 		CPUUsage    float64         `json:"cpuUsage"`

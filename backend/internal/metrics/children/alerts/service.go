@@ -35,8 +35,9 @@ type (
 	// Reading is one host sample, as percentages. The fullest of Disks alerts on its own, since a full
 	// data disk would otherwise hide behind a roomy total; Disk is the total, used when Disks is empty.
 	Reading struct {
-		At    time.Time
-		Disks []types.HostDiskUsage
+		CPUTemperature *float64
+		At             time.Time
+		Disks          []types.HostDiskUsage
 		// MaxGap is the longest pause between readings that still counts as continuous sampling.
 		MaxGap time.Duration
 		CPU    float64
@@ -107,6 +108,14 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 		types.MetricsAlertMetricMemory: reading.Memory,
 		types.MetricsAlertMetricDisk:   kit.Ternary(fullestDisk == "", reading.Disk, diskPercent[fullestDisk]),
 	}
+	if reading.CPUTemperature != nil {
+		values[types.MetricsAlertMetricCPUTemperature] = *reading.CPUTemperature
+	} else if cfg.thresholds[types.MetricsAlertMetricCPUTemperature] <= 0 {
+		delete(s.states, types.MetricsAlertMetricCPUTemperature)
+	} else if state := s.states[types.MetricsAlertMetricCPUTemperature]; state != nil {
+		// Missing temperature readings must reset the sustained breach window so gaps do not cause false alerts.
+		state.breachedSince = time.Time{}
+	}
 	for metric, value := range values {
 		threshold := cfg.thresholds[metric]
 		if threshold <= 0 {
@@ -148,9 +157,10 @@ func (s *Service) Evaluate(ctx context.Context, reading Reading) {
 func (s *Service) config(ctx context.Context) config {
 	return config{
 		thresholds: map[types.MetricsAlertMetric]float64{
-			types.MetricsAlertMetricCPU:    float64(s.settingsService.GetIntSetting(ctx, "metricsAlertCpuPercent")),
-			types.MetricsAlertMetricMemory: float64(s.settingsService.GetIntSetting(ctx, "metricsAlertMemoryPercent")),
-			types.MetricsAlertMetricDisk:   float64(s.settingsService.GetIntSetting(ctx, "metricsAlertDiskPercent")),
+			types.MetricsAlertMetricCPU:            float64(s.settingsService.GetIntSetting(ctx, "metricsAlertCpuPercent")),
+			types.MetricsAlertMetricMemory:         float64(s.settingsService.GetIntSetting(ctx, "metricsAlertMemoryPercent")),
+			types.MetricsAlertMetricDisk:           float64(s.settingsService.GetIntSetting(ctx, "metricsAlertDiskPercent")),
+			types.MetricsAlertMetricCPUTemperature: float64(s.settingsService.GetIntSetting(ctx, "metricsAlertCpuTemperature")),
 		},
 		duration: time.Duration(max(s.settingsService.GetIntSetting(ctx, "metricsAlertDurationMinutes"), 1)) * time.Minute,
 	}

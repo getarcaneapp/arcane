@@ -1,12 +1,15 @@
 <script module lang="ts">
-	export type MetricRingVariant = 'cpu' | 'memory' | 'disk' | 'backup';
+	import { m } from '#lib/paraglide/messages.js';
+
+	export type MetricRingVariant = 'cpu' | 'memory' | 'disk' | 'backup' | 'temperature';
 	export type MetricRingTone = 'default' | 'warning' | 'destructive';
 
 	const variantClass: Record<MetricRingVariant, string> = {
 		cpu: 'text-metric-cpu',
 		memory: 'text-metric-memory',
 		disk: 'text-metric-disk',
-		backup: 'text-metric-backup'
+		backup: 'text-metric-backup',
+		temperature: 'text-success'
 	};
 
 	const toneClass: Record<Exclude<MetricRingTone, 'default'>, string> = {
@@ -22,6 +25,20 @@
 		if (percent > 80) return 'destructive';
 		if (percent > 60) return 'warning';
 		return 'default';
+	}
+
+	export function getTemperatureTone(celsius: number): MetricRingTone {
+		if (celsius >= 80) return 'destructive';
+		if (celsius >= 65) return 'warning';
+		return 'default';
+	}
+
+	export function temperaturePercent(celsius: number): number {
+		return Math.max(0, Math.min(100, celsius));
+	}
+
+	export function formatTemperature(celsius: number): string {
+		return m.temperature_celsius({ value: Math.round(celsius) });
 	}
 
 	export function usagePercent(used: number, total: number): number {

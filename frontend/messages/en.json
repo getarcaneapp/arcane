@@ -5108,5 +5108,12 @@
   "keep_stdin_open": "Keep stdin open (-i)",
   "allocate_a_pseudo_tty": "Allocate a pseudo-TTY (-t)",
   "send": "Send",
-  "always_redeploy_description": "Redeploy even if the project is stopped. Manual and webhook syncs also redeploy when files are unchanged. Scheduled syncs wait for changes."
+  "always_redeploy_description": "Redeploy even if the project is stopped. Manual and webhook syncs also redeploy when files are unchanged. Scheduled syncs wait for changes.",
+  "temperature": "Temperature",
+  "temperature_celsius": "{value}°C",
+  "cpu_temperature": "CPU Temperature",
+  "memory_temperature": "Memory Temperature",
+  "disk_temperature": "Disk Temperature",
+  "cpu_temperature_threshold": "CPU Temperature Threshold (°C)",
+  "cpu_temperature_threshold_description": "Alert when host CPU temperature stays at or above this value in Celsius. Set 0 to turn off."
 }

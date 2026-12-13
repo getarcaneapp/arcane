@@ -15,6 +15,7 @@
 		'metricsAlertCpuPercent',
 		'metricsAlertMemoryPercent',
 		'metricsAlertDiskPercent',
+		'metricsAlertCpuTemperature',
 		'metricsAlertDurationMinutes'
 	]}
 >

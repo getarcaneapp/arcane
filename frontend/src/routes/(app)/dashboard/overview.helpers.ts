@@ -106,6 +106,30 @@ export function getCpuMetric(stats: SystemStats | null): number | null {
 	return stats?.cpuUsage ?? null;
 }
 
+export function getTemperatureMetric(stats: SystemStats | null): number | null {
+	return stats?.cpuTemperature ?? stats?.diskTemperature ?? stats?.memoryTemperature ?? null;
+}
+
+export function getTemperatureLabel(stats: SystemStats | null): string {
+	if (!stats) return m.cpu_temperature();
+	if (stats.cpuTemperature !== undefined) return m.cpu_temperature();
+	if (stats.diskTemperature !== undefined) return m.disk_temperature();
+	if (stats.memoryTemperature !== undefined) return m.memory_temperature();
+	return m.cpu_temperature();
+}
+
+export function getTemperatureDetails(stats: SystemStats | null): string | undefined {
+	if (!stats) return undefined;
+	const lines: string[] = [];
+	if (stats.cpuTemperature !== undefined)
+		lines.push(`${m.cpu_temperature()}: ${m.temperature_celsius({ value: stats.cpuTemperature.toFixed(1) })}`);
+	if (stats.memoryTemperature !== undefined)
+		lines.push(`${m.memory_temperature()}: ${m.temperature_celsius({ value: stats.memoryTemperature.toFixed(1) })}`);
+	if (stats.diskTemperature !== undefined)
+		lines.push(`${m.disk_temperature()}: ${m.temperature_celsius({ value: stats.diskTemperature.toFixed(1) })}`);
+	return lines.length > 0 ? lines.join('\n') : undefined;
+}
+
 export function getMemoryMetric(stats: SystemStats | null): number | null {
 	return stats?.memoryUsage === undefined || !stats.memoryTotal ? null : (stats.memoryUsage / stats.memoryTotal) * 100;
 }

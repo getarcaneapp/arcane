@@ -16,6 +16,7 @@
 		| 'metricsAlertCpuPercent'
 		| 'metricsAlertMemoryPercent'
 		| 'metricsAlertDiskPercent'
+		| 'metricsAlertCpuTemperature'
 		| 'metricsAlertDurationMinutes';
 </script>
 
@@ -95,6 +96,16 @@
 				0,
 				100
 			)}
+			{#if formInputs.metricsAlertCpuTemperature}
+				{@render numberRow(
+					'metricsAlertCpuTemperature',
+					'metrics-alert-cpu-temperature',
+					m.cpu_temperature_threshold(),
+					m.cpu_temperature_threshold_description(),
+					0,
+					150
+				)}
+			{/if}
 			{@render numberRow(
 				'metricsAlertDurationMinutes',
 				'metrics-alert-duration-minutes',

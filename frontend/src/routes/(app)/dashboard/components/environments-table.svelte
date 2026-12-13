@@ -37,7 +37,7 @@
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
 	import EnvironmentUsageCell from '../../agents/components/environment-usage-cell.svelte';
-	import { getCpuMetric, getDiskMetric, getMemoryMetric } from '../overview.helpers';
+	import { getCpuMetric, getDiskMetric, getMemoryMetric, getTemperatureDetails, getTemperatureMetric } from '../overview.helpers';
 
 	let {
 		rows,
@@ -98,6 +98,7 @@
 				<th class={cn(headCell, 'text-right')}>{m.updates()}</th>
 				{#if showVulnerabilities}<th class={cn(headCell, 'text-right')}>{m.risk()}</th>{/if}
 				<th class={cn(headCell, 'text-right')}>{m.reclaimable()}</th>
+				<th class={cn(headCell, 'text-center')}>{m.temperature()}</th>
 				<th class={cn(headCell, 'text-center')}>{m.cpu_usage()}</th>
 				<th class={cn(headCell, 'text-center')}>{m.memory_usage()}</th>
 				<th class={cn(headCell, 'text-center')}>{m.dashboard_meter_disk()}</th>
@@ -143,7 +144,7 @@
 						</span>
 					</td>
 					{#if !row.online}
-						<td class={bodyCell} colspan={7 + Number(showVulnerabilities) + Number(showPods)}>
+						<td class={bodyCell} colspan={8 + Number(showVulnerabilities) + Number(showPods)}>
 							<span class="text-sm text-muted-foreground">
 								{row.environment.lastSeen
 									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen) })
@@ -151,9 +152,9 @@
 							</span>
 						</td>
 					{:else if row.loading}
-						<td class={bodyCell} colspan={7 + Number(showVulnerabilities) + Number(showPods)}
-							><Skeleton class="h-4 w-full max-w-md" /></td
-						>
+						<td class={bodyCell} colspan={8 + Number(showVulnerabilities) + Number(showPods)}>
+							<Skeleton class="h-4 w-full max-w-md" />
+						</td>
 					{:else}
 						<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.running}/{row.total}</span></td>
 						<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.images}</span></td>
@@ -182,6 +183,15 @@
 							{:else}
 								<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
 							{/if}
+						</td>
+						<td class={cn(bodyCell, 'text-center')}>
+							<EnvironmentUsageCell
+								percent={getTemperatureMetric(stats)}
+								status={statsStatus}
+								variant="temperature"
+								title={m.temperature()}
+								details={getTemperatureDetails(stats)?.split('\n')}
+							/>
 						</td>
 						<td class={cn(bodyCell, 'text-center')}>
 							<EnvironmentUsageCell percent={getCpuMetric(stats)} status={statsStatus} variant="cpu" title={m.cpu_usage()} />

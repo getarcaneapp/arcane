@@ -10,17 +10,20 @@ import (
 
 type (
 	hostBucketRow struct {
-		NetRxRate   *float64 `gorm:"column:net_rx_rate"`
-		NetTxRate   *float64 `gorm:"column:net_tx_rate"`
-		Bucket      int64    `gorm:"column:bucket"`
-		CPUPercent  float64  `gorm:"column:cpu_percent"`
-		MemoryUsed  float64  `gorm:"column:memory_used"`
-		MemoryTotal float64  `gorm:"column:memory_total"`
-		DiskUsed    float64  `gorm:"column:disk_used"`
-		DiskTotal   float64  `gorm:"column:disk_total"`
-		Load1       float64  `gorm:"column:load1"`
-		Load5       float64  `gorm:"column:load5"`
-		Load15      float64  `gorm:"column:load15"`
+		NetRxRate         *float64 `gorm:"column:net_rx_rate"`
+		NetTxRate         *float64 `gorm:"column:net_tx_rate"`
+		CPUTemperature    *float64 `gorm:"column:cpu_temperature"`
+		MemoryTemperature *float64 `gorm:"column:memory_temperature"`
+		DiskTemperature   *float64 `gorm:"column:disk_temperature"`
+		Bucket            int64    `gorm:"column:bucket"`
+		CPUPercent        float64  `gorm:"column:cpu_percent"`
+		MemoryUsed        float64  `gorm:"column:memory_used"`
+		MemoryTotal       float64  `gorm:"column:memory_total"`
+		DiskUsed          float64  `gorm:"column:disk_used"`
+		DiskTotal         float64  `gorm:"column:disk_total"`
+		Load1             float64  `gorm:"column:load1"`
+		Load5             float64  `gorm:"column:load5"`
+		Load15            float64  `gorm:"column:load15"`
 	}
 
 	resourceBucketRow struct {
@@ -64,7 +67,8 @@ const (
 	AVG(cpu_percent) AS cpu_percent, AVG(memory_used) AS memory_used, AVG(memory_total) AS memory_total,
 	AVG(disk_used) AS disk_used, AVG(disk_total) AS disk_total,
 	AVG(load1) AS load1, AVG(load5) AS load5, AVG(load15) AS load15,
-	AVG(net_rx_rate) AS net_rx_rate, AVG(net_tx_rate) AS net_tx_rate
+	AVG(net_rx_rate) AS net_rx_rate, AVG(net_tx_rate) AS net_tx_rate,
+	AVG(cpu_temperature) AS cpu_temperature, AVG(memory_temperature) AS memory_temperature, AVG(disk_temperature) AS disk_temperature
 FROM host_metric_samples
 WHERE sampled_at >= ? AND sampled_at <= ?
 GROUP BY bucket
@@ -125,6 +129,9 @@ func hostPoint(row hostBucketRow) types.HostMetricPoint {
 		Timestamp:               time.Unix(row.Bucket, 0).UTC(),
 		NetworkRxBytesPerSecond: row.NetRxRate,
 		NetworkTxBytesPerSecond: row.NetTxRate,
+		CPUTemperature:          row.CPUTemperature,
+		MemoryTemperature:       row.MemoryTemperature,
+		DiskTemperature:         row.DiskTemperature,
 		CPUPercent:              row.CPUPercent,
 		MemoryPercent:           types.UsagePercent(row.MemoryUsed, row.MemoryTotal),
 		DiskPercent:             types.UsagePercent(row.DiskUsed, row.DiskTotal),
