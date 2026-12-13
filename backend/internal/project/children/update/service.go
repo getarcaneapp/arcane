@@ -642,7 +642,20 @@ func (s *Service) ImageChanges(ctx context.Context, effective *composeTypes.Proj
 	return changes, nil
 }
 
-func (s *Service) ApplyImageChanges(ctx context.Context, projectPath string, effective *composeTypes.Project, changes map[string]updatertypes.ServiceImageChange) ([]string, error) {
+func (s *Service) ApplyImageChanges(
+	ctx context.Context, projectPath string, effective *composeTypes.Project, changes map[string]updatertypes.ServiceImageChange, pinnedImages map[string]string,
+) ([]string, error) {
+	localPatch := false
+	for name, change := range changes {
+		if !refs.IsImageIDLikeReference(pinnedImages[refs.NormalizeImageUpdateRef(change.TargetRef)]) {
+			continue
+		}
+		localPatch = true
+		service := effective.Services[name]
+		if service.Build != nil || refs.IsImmutableReference(service.Image) {
+			return nil, fmt.Errorf("cannot automatically patch built or pinned service %s", name)
+		}
+	}
 	if len(effective.ComposeFiles) != 1 {
 		return nil, errors.New("tag updates require one authoritative Compose file; multi-file selections and overrides must be updated manually")
 	}
@@ -667,6 +680,9 @@ func (s *Service) ApplyImageChanges(ctx context.Context, projectPath string, eff
 		followers, followerErr := s.followerImages(ctx, effective, updated, changes, edits)
 		if followerErr != nil {
 			return nil, followerErr
+		}
+		if localPatch && len(followers) > 0 {
+			return nil, fmt.Errorf("patch would change the image of other services through a shared variable: %s", strings.Join(followers, ", "))
 		}
 		services = slices.Sorted(slices.Values(slices.Concat(services, followers)))
 		if _, sourceErr := checkProjectServiceImagesSource(ctx, projectPath, logical, original); sourceErr != nil {

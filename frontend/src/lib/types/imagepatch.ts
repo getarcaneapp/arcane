@@ -41,6 +41,7 @@ export interface PatchRecord {
 	originalRef: string;
 	originalDigest?: string;
 	patchedRef: string;
+	patchedImageId?: string;
 	mode: PatchMode;
 	status: PatchStatus;
 }

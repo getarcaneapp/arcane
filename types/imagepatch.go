@@ -51,6 +51,7 @@ type (
 		OriginalRef     string      `json:"originalRef"`
 		OriginalDigest  string      `json:"originalDigest,omitempty"`
 		PatchedRef      string      `json:"patchedRef"`
+		PatchedImageID  string      `json:"patchedImageId,omitempty"`
 		Mode            PatchMode   `json:"mode"`
 		Status          PatchStatus `json:"status"`
 	}

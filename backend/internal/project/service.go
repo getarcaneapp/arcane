@@ -1321,7 +1321,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 			return tagsSaved, changesErr
 		}
 		if len(changes) > 0 {
-			saved, saveErr := s.saveProjectServiceImages(ctx, projectID, changes)
+			saved, saveErr := s.saveProjectServiceImages(ctx, projectID, changes, options.PinnedImages)
 			if saveErr != nil {
 				return tagsSaved, saveErr
 			}
@@ -4244,7 +4244,7 @@ func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, project
 	defer s.publishTagSave(projectID, &tagsSaved)
 	defer unlock()
 
-	services, err := s.saveProjectServiceImages(ctx, projectID, changes)
+	services, err := s.saveProjectServiceImages(ctx, projectID, changes, options.PinnedImages)
 	if err != nil {
 		return err
 	}
@@ -4266,12 +4266,12 @@ func (s *ProjectService) SaveProjectServiceImages(ctx context.Context, projectID
 	tagsSaved := false
 	defer s.publishTagSave(projectID, &tagsSaved)
 	defer unlock()
-	services, err := s.saveProjectServiceImages(ctx, projectID, changes)
+	services, err := s.saveProjectServiceImages(ctx, projectID, changes, nil)
 	tagsSaved = err == nil
 	return services, err
 }
 
-func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) ([]string, error) {
+func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange, pinnedImages map[string]string) ([]string, error) {
 	if len(changes) == 0 {
 		return nil, errors.New("service image changes are required")
 	}
@@ -4291,7 +4291,7 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 	if err != nil {
 		return nil, fmt.Errorf("load project for tag update: %w", err)
 	}
-	services, err := s.updates.ApplyImageChanges(ctx, proj.Path, effective, changes)
+	services, err := s.updates.ApplyImageChanges(ctx, proj.Path, effective, changes, pinnedImages)
 	if err != nil {
 		return nil, err
 	}

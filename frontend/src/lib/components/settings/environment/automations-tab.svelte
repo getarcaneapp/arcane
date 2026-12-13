@@ -38,7 +38,12 @@
 
 	type ScheduleKey = keyof Pick<
 		JobScheduleConfig,
-		'pollingInterval' | 'autoUpdateInterval' | 'scheduledPruneInterval' | 'vulnerabilityScanInterval' | 'autoHealInterval'
+		| 'pollingInterval'
+		| 'autoUpdateInterval'
+		| 'scheduledPruneInterval'
+		| 'vulnerabilityScanInterval'
+		| 'imageAutoPatchInterval'
+		| 'autoHealInterval'
 	>;
 
 	type ContainerListKey = 'autoUpdateExcludedContainers' | 'autoHealExcludedContainers';
@@ -560,6 +565,50 @@
 	</SettingsRow>
 {/snippet}
 
+{#snippet patchOptions()}
+	{#each [{ key: 'imageAutoPatchRefresh', label: m.refresh_upstream_images(), description: m.refresh_upstream_images_description() }, { key: 'imageAutoPatchDeploy', label: m.deploy_patched_images(), description: m.deploy_patched_images_description() }] as const as option (option.key)}
+		{#if formInputs[option.key]}
+			<SettingsRow
+				for={option.key}
+				label={option.label}
+				description={option.description}
+				layout="switch"
+				class="p-0"
+				lock={lock(option.key)}
+				mixed={mixed(option.key)}
+			>
+				{#snippet children({ describedBy })}
+					<Switch
+						id={option.key}
+						bind:checked={formInputs[option.key].value}
+						data-mixed={!!mixed(option.key) || undefined}
+						aria-describedby={describedBy}
+					/>
+				{/snippet}
+			</SettingsRow>
+		{/if}
+	{/each}
+	{#if formInputs.imageAutoPatchSources && (formInputs.imageAutoPatchRefresh?.value || formInputs.imageAutoPatchDeploy?.value)}
+		<SettingsRow
+			for="imageAutoPatchSources"
+			label={m.patch_automation_sources()}
+			description={m.patch_automation_sources_description()}
+			class="p-0"
+			lock={lock('imageAutoPatchSources')}
+			mixed={mixed('imageAutoPatchSources')}
+		>
+			{#snippet children({ describedBy })}
+				<Input
+					id="imageAutoPatchSources"
+					bind:value={formInputs.imageAutoPatchSources.value}
+					placeholder={mixed('imageAutoPatchSources') ? m.mixed() : undefined}
+					aria-describedby={describedBy}
+				/>
+			{/snippet}
+		</SettingsRow>
+	{/if}
+{/snippet}
+
 <div class="space-y-8">
 	<SettingsSection title={m.updates()}>
 		<SettingsRow
@@ -654,7 +703,7 @@
 	</SettingsSection>
 
 	{#if vulnerabilityManagementEnabled}
-		<SettingsSection title={m.security()}>
+		<SettingsSection id="image-patching" title={m.security()}>
 			<SettingsRow
 				for="vulnerability-scan-enabled"
 				label={m.activity_type_vulnerability_scan()}
@@ -675,6 +724,29 @@
 					{@render scheduleControl('vulnerabilityScanInterval', m.activity_type_vulnerability_scan())}
 				{/snippet}
 			</SettingsRow>
+			{#if formInputs.imageAutoPatchEnabled}
+				<SettingsRow
+					for="image-auto-patch-enabled"
+					label={m.security_image_auto_patch_enabled_label()}
+					description={m.security_image_auto_patch_enabled_description()}
+					layout="switch"
+					lock={lock('imageAutoPatchEnabled')}
+					mixed={mixed('imageAutoPatchEnabled')}
+					expanded={formInputs.imageAutoPatchEnabled.value ? patchOptions : undefined}
+				>
+					{#snippet children({ describedBy })}
+						<Switch
+							id="image-auto-patch-enabled"
+							bind:checked={formInputs.imageAutoPatchEnabled.value}
+							data-mixed={!!mixed('imageAutoPatchEnabled') || undefined}
+							aria-describedby={describedBy}
+						/>
+					{/snippet}
+					{#snippet labelExtra()}
+						{@render scheduleControl('imageAutoPatchInterval', m.security_image_auto_patch_enabled_label())}
+					{/snippet}
+				</SettingsRow>
+			{/if}
 		</SettingsSection>
 	{/if}
 

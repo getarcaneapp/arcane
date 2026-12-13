@@ -941,7 +941,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 
 func TestPatchWorkflowDefinitions(t *testing.T) {
 	harness := flowtest.New(t, nil)
-	require.NoError(t, NewImageService(ImageServiceParams{}).RegisterWorkflows(harness.Engine))
+	require.NoError(t, NewImageService(ImageServiceParams{}).RegisterWorkflows(harness.Engine, nil))
 	harness.Start(t)
 	flowtest.AssertDefinitions(t, harness)
 }

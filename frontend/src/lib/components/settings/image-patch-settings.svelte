@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import type { SettingKey } from '#lib/types/settings.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 
@@ -12,7 +13,6 @@
 		imagePatchSuffix: string;
 		imagePatchTimeoutSec: number;
 		imagePatchAllPlatforms: boolean;
-		imageAutoPatchEnabled: boolean;
 	};
 
 	type FormField<T> = {
@@ -25,36 +25,26 @@
 	};
 
 	let {
+		scheduleEnvironmentId,
 		formInputs = $bindable(),
-		environmentId,
 		mixed
 	}: {
+		scheduleEnvironmentId?: string;
 		formInputs: ImagePatchFormInputs;
-		environmentId: string;
 		mixed: (key: SettingKey) => MixedSettingValue[] | undefined;
 	} = $props();
-	const vulnerabilityManagementEnabled = $derived(featureStore.isEnabled('vulnerabilityManagement', environmentId));
 </script>
 
 <SettingsSection title={m.security_image_patching_heading()}>
-	<SettingsRow
-		for="imageAutoPatchEnabledSwitch"
-		label={m.security_image_auto_patch_enabled_label()}
-		description={m.security_image_auto_patch_enabled_description()}
-		layout="switch"
-		mixed={mixed('imageAutoPatchEnabled')}
-	>
-		{#snippet children({ describedBy })}
-			<Switch
-				id="imageAutoPatchEnabledSwitch"
-				disabled={!vulnerabilityManagementEnabled}
-				bind:checked={formInputs.imageAutoPatchEnabled.value}
-				data-mixed={!!mixed('imageAutoPatchEnabled') || undefined}
-				aria-describedby={describedBy}
-			/>
-		{/snippet}
-	</SettingsRow>
-
+	{#snippet actions()}
+		{#if scheduleEnvironmentId}
+			<a
+				class="text-sm text-primary-text hover:underline"
+				href={resolve(`/(app)/settings/automations?env=${encodeURIComponent(scheduleEnvironmentId)}#image-patching`)}
+				>{m.security_image_auto_patch_enabled_label()}</a
+			>
+		{/if}
+	{/snippet}
 	<SettingsRow
 		for="imagePatchAllPlatformsSwitch"
 		label={m.security_image_patch_all_platforms_label()}

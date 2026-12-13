@@ -1043,8 +1043,35 @@ func (s *UpdaterService) AggregateApplyPending(ctx context.Context) (types.ApiRe
 	})
 }
 
-func (s *UpdaterService) RestartContainersUsingOldIDs(ctx context.Context, oldIDToNewRef, oldRefToNewRef map[string]string) ([]types.UpdaterResourceResult, error) {
-	results, err := s.engine.RestartContainersUsingOldImages(ctx, updater.RestartTargets{ByOldID: oldIDToNewRef, ByOldRef: oldRefToNewRef})
+// DeployPatches hands verified local tags to the same restart planner as registry updates.
+func (s *UpdaterService) DeployPatches(ctx context.Context, patches []types.PatchRecord) ([]types.UpdaterResourceResult, error) {
+	targets := make(map[string]string, len(patches)*2)
+	for _, patch := range patches {
+		// A source may have multiple custom outputs. Keep existing consumers on their own tag.
+		if existing, ok := targets[patch.OriginalRef]; ok && existing != patch.PatchedRef {
+			targets[patch.OriginalRef] = ""
+		} else {
+			targets[patch.OriginalRef] = patch.PatchedRef
+		}
+		targets[patch.PatchedRef] = patch.PatchedRef
+	}
+	ids, _, _, _, err := s.scopedContainerIDs(ctx, types.UpdaterOptions{Type: "image", ResourceIds: slices.Collect(maps.Keys(targets))})
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	runCtx, release, err := s.acquireUpdate(ctx, ids, true)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	approved := runCtx.Value(approvedImagesKey{}).(*approvedImages)
+	for _, patch := range patches {
+		if checkErr := s.deps.ImagePuller.RequireLocalImage(runCtx, patch.PatchedRef, patch.PatchedImageID); checkErr != nil {
+			return nil, checkErr
+		}
+		approved.refs[refs.NormalizeImageUpdateRef(patch.PatchedRef)] = patch.PatchedImageID
+	}
+	results, err := s.engine.RestartContainersUsingOldImages(runCtx, updater.RestartTargets{ByOldRef: targets})
 	return resultFromModule(&updater.Result{Items: results}).Items, err
 }
 
@@ -1539,6 +1566,9 @@ func (s *UpdaterService) UpdateServices(ctx context.Context, projectID string, s
 }
 
 func (s *UpdaterService) TriggerSelfUpdate(ctx context.Context, target updater.SelfUpdateTarget) error {
+	if refs.IsImageIDLikeReference(approvedImageRefs(ctx)[refs.NormalizeImageUpdateRef(target.NewImageRef)]) {
+		return errors.New("cannot redeploy Arcane from a local patch; use the system upgrade flow")
+	}
 	// The frozen digest is only what gets pulled; the recreated container keeps
 	// the selected tag so later runs do not treat it as an immutable reference.
 	pullImageRef, pullErr := func() (string, error) {

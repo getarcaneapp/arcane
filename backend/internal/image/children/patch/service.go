@@ -30,10 +30,12 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/errgroup"
+	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/concurrency"
+	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -57,8 +59,18 @@ import (
 type (
 	// Target is one image a scheduled patch run covers.
 	Target struct {
-		ImageID   string `json:"imageId"`
-		ImageName string `json:"imageName"`
+		Previous  *types.PatchRecord `json:"previous,omitempty"`
+		ImageID   string             `json:"imageId"`
+		ImageName string             `json:"imageName"`
+		Refresh   bool               `json:"refresh,omitempty"`
+		Deploy    bool               `json:"deploy,omitempty"`
+	}
+
+	patchRequest struct {
+		source string
+		types.PatchOptions
+		stage bool
+		clean bool
 	}
 
 	// Service patches image OS packages in place using the Copacetic
@@ -119,7 +131,7 @@ func (s *Service) PatchImage(ctx context.Context, envID, imageID string, opts ty
 			return nil, err
 		}
 	}
-	record, run, err := s.startPatch(activitylib.ActivityRuntimeContext(ctx, nil), envID, imageID, opts, user, "")
+	record, run, err := s.startPatch(activitylib.ActivityRuntimeContext(ctx, nil), envID, imageID, patchRequest{PatchOptions: opts}, user, "")
 	if err != nil {
 		return nil, err
 	}
@@ -129,12 +141,38 @@ func (s *Service) PatchImage(ctx context.Context, envID, imageID string, opts ty
 
 // PatchTarget patches one scanned image and waits for the result. recordID keys
 // the patch so a redelivered task resumes its own record instead of patching twice.
-func (s *Service) PatchTarget(ctx context.Context, envID string, target Target, recordID string) error {
-	_, run, err := s.startPatch(ctx, envID, target.ImageID, types.PatchOptions{ScanID: target.ImageID}, scheduledPatchUser, recordID)
-	if err != nil || run == nil {
-		return err
+func (s *Service) PatchTarget(ctx context.Context, target Target, recordID string, scan *types.VulnerabilityScanResult) (*types.PatchRecord, error) {
+	clean := false
+	if scan != nil {
+		var saved vulnerability.VulnerabilityScanRecord
+		if err := s.db.WithContext(ctx).Where("id = ? AND status = ?", scan.ImageID, vulnerability.ScanStatusCompleted).First(&saved).Error; err != nil {
+			return nil, fmt.Errorf("load upstream scan: %w", err)
+		}
+		if saved.FixableCount == nil || saved.ScanTime.Sub(scan.ScanTime).Abs() >= time.Millisecond {
+			return nil, errors.New("upstream scan result is stale or incomplete")
+		}
+		clean = *saved.FixableCount == 0
 	}
-	return run()
+	output := kit.FromPtr(target.Previous).PatchedRef
+	tag := output[strings.LastIndex(output, ":")+1:]
+	record, run, err := s.startPatch(ctx, types.LocalDockerEnvironmentID, target.ImageID, patchRequest{
+		PatchOptions: types.PatchOptions{ScanID: target.ImageID, PatchedTag: tag},
+		source:       target.ImageName,
+		stage:        target.Refresh || target.Deploy,
+		clean:        clean,
+	}, scheduledPatchUser, recordID)
+	if err != nil {
+		return nil, err
+	}
+	if run != nil {
+		if runErr := run(); runErr != nil {
+			return nil, runErr
+		}
+		if err = s.db.WithContext(ctx).Where("id = ? AND status = ?", recordID, types.PatchStatusCompleted).First(record).Error; err != nil {
+			return nil, fmt.Errorf("load completed patch: %w", err)
+		}
+	}
+	return new(record.ToDto()), nil
 }
 
 // startPatch validates an image, records its patch as running, and returns the
@@ -142,7 +180,7 @@ func (s *Service) PatchTarget(ctx context.Context, envID string, target Target, 
 func (s *Service) startPatch(
 	ctx context.Context,
 	envID, imageID string,
-	opts types.PatchOptions,
+	opts patchRequest,
 	user types.Actor,
 	recordID string,
 ) (*ImagePatchRecord, func() error, error) {
@@ -175,10 +213,10 @@ func (s *Service) startPatch(
 		return nil, nil, common.ErrImageUntagged
 	}
 	// A replay patches the source its record names, so the output matches the saved PatchedRef.
-	if existing.ID != "" && !slices.Contains(imageInspect.RepoTags, existing.OriginalRef) {
-		return nil, nil, fmt.Errorf("image is no longer tagged %s; start a new patch", existing.OriginalRef)
+	imageRef := cmp.Or(existing.OriginalRef, opts.source, imageInspect.RepoTags[0])
+	if !slices.Contains(imageInspect.RepoTags, imageRef) || (existing.ID != "" && existing.OriginalImageID != imageInspect.ID) {
+		return nil, nil, fmt.Errorf("image is no longer tagged %s; start a new patch", imageRef)
 	}
-	imageRef := cmp.Or(existing.OriginalRef, imageInspect.RepoTags[0])
 	// Never pulled or pushed: BuildKit cannot fetch the image to patch it.
 	if len(imageInspect.RepoDigests) == 0 || imageref.IsLocalImage(imageInspect.InspectResponse) {
 		return nil, nil, common.ErrImageLocalOnly
@@ -189,7 +227,7 @@ func (s *Service) startPatch(
 		return nil, nil, common.ErrPatchScanImageMismatch
 	}
 	var report vulnerability.VulnerabilityReportRecord
-	if opts.ScanID != "" {
+	if opts.ScanID != "" && !opts.clean {
 		if reportErr := s.db.WithContext(ctx).First(&report, "image_id = ?", opts.ScanID).Error; reportErr != nil || report.Data == "" {
 			return nil, nil, common.ErrPatchScanReportUnavailable
 		}
@@ -202,12 +240,32 @@ func (s *Service) startPatch(
 		return nil, nil, err
 	}
 
+	if opts.stage && refs.NormalizeImageUpdateRef(patchedRef) == refs.NormalizeImageUpdateRef(imageRef) {
+		return nil, nil, errors.New("patched image must not replace its upstream tag")
+	}
+
+	originalDigest := imageInspect.RepoDigests[0]
+	if opts.stage {
+		digests := imageref.RepositoryDigests(imageInspect.RepoDigests, imageRef)
+		if len(digests) == 0 {
+			return nil, nil, fmt.Errorf("no registry digest for %s", imageRef)
+		}
+		ref, parseErr := refs.NormalizeReference(imageRef)
+		if parseErr != nil {
+			return nil, nil, parseErr
+		}
+		originalDigest = ref.RegistryHost + "/" + ref.Repository + "@" + digests[0]
+	}
+
 	// Copa reads registry credentials from the docker config; refresh it before any registry lookups.
 	s.writeRegistryAuthConfig(ctx)
 
 	// Unless the all-platforms setting is on, pin update-all patches to this image's platform manifest so copa
 	// patches one platform and keeps the plain patched tag. Report-mode patches are always single-platform.
 	copaImageRef := func() string {
+		if opts.stage {
+			return originalDigest
+		}
 		if mode == types.PatchModeUpdateAll && !s.settingsService.GetSettingsConfig().ImagePatchAllPlatforms.IsTrue() {
 			return cmp.Or(s.platformPinnedRef(ctx, imageRef, v1.Platform{
 				OS:           imageInspect.Os,
@@ -242,7 +300,7 @@ func (s *Service) startPatch(
 				EnvironmentID:   envID,
 				OriginalImageID: imageInspect.ID,
 				OriginalRef:     imageRef,
-				OriginalDigest:  imageInspect.RepoDigests[0],
+				OriginalDigest:  originalDigest,
 				PatchedRef:      patchedRef,
 				Mode:            string(mode),
 				Status:          string(types.PatchStatusPatching),
@@ -258,6 +316,7 @@ func (s *Service) startPatch(
 			OriginalRef:     existing.OriginalRef,
 			OriginalDigest:  existing.OriginalDigest,
 			PatchedRef:      existing.PatchedRef,
+			PatchedImageID:  "",
 			Mode:            existing.Mode,
 			Status:          string(types.PatchStatusPatching),
 			PackagesUpdated: existing.PackagesUpdated,
@@ -279,7 +338,7 @@ func (s *Service) startPatch(
 }
 
 // runPatch executes one recorded patch with Copacetic and settles its record and activity.
-func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts types.PatchOptions, reportData []byte, copaImageRef, activityID string) (runErr error) {
+func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts patchRequest, reportData []byte, copaImageRef, activityID string) (runErr error) {
 	ctx, span := otel.Tracer(logging.InstrumentationName).Start(ctx, "image.patch", trace.WithAttributes(
 		attribute.String("arcane.environment.id", record.EnvironmentID),
 		attribute.String("arcane.image.patch_id", record.ID),
@@ -363,30 +422,39 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts t
 		}()
 	}
 
+	output := record.PatchedRef
+	if opts.stage {
+		output = record.PatchedRef[:strings.LastIndex(record.PatchedRef, ":")+1] + "arcane-stage-" + record.ID
+		defer s.removeStage(context.WithoutCancel(ctx), output)
+	}
+
 	// Mirror copa's log output into the activity while the patch runs; BuildKit
 	// step progress stays quiet until copa exposes a progress writer upstream.
-	s.appendPatchActivity(ctx, activityID, 30, "Patching image packages via BuildKit")
+	s.appendPatchActivity(ctx, activityID, 30, kit.Ternary(opts.clean, "No fixable OS packages; staging the scanned upstream image", "Patching image packages via BuildKit"))
 	patchOut := activitylib.NewWriter(ctx, activitylib.WriterOptions{
 		Service:     s.activityService,
 		ActivityID:  activityID,
 		DefaultStep: "Patching image",
 	})
 	removeMirror := logging.AddLogrusMirror(patchOut)
-	patchErr := copacetic.Patch(ctx, &copacetic.Options{
-		Image:  copaImageRef,
-		Report: reportPath,
-		// The final tag was already resolved into the record; pass it verbatim
-		// so copa produces exactly the recorded reference.
-		PatchedTag:  record.PatchedRef[strings.LastIndex(record.PatchedRef, ":")+1:],
-		Timeout:     time.Duration(cmp.Or(max(opts.TimeoutSeconds, 0), max(s.settingsService.GetSettingsConfig().ImagePatchTimeoutSec.AsInt(), 0), 600)) * time.Second,
-		Scanner:     kit.Ternary(reportPath != "", "trivy", ""),
-		Format:      kit.Ternary(vexOutputPath != "", "openvex", ""),
-		Output:      vexOutputPath,
-		Progress:    mobyBuildkitProgressUI.QuietMode,
-		BkAddr:      "docker://",
-		IgnoreError: opts.IgnoreErrors,
-		PkgTypes:    kit.Ternary(reportPath != "", "os", ""),
-	})
+	patchErr := func() error {
+		if opts.clean {
+			return s.tag(ctx, record.OriginalImageID, output)
+		}
+		return copacetic.Patch(ctx, &copacetic.Options{
+			Image:       copaImageRef,
+			Report:      reportPath,
+			PatchedTag:  output[strings.LastIndex(output, ":")+1:],
+			Timeout:     time.Duration(cmp.Or(max(opts.TimeoutSeconds, 0), max(s.settingsService.GetSettingsConfig().ImagePatchTimeoutSec.AsInt(), 0), 600)) * time.Second,
+			Scanner:     kit.Ternary(reportPath != "", "trivy", ""),
+			Format:      kit.Ternary(vexOutputPath != "", "openvex", ""),
+			Output:      vexOutputPath,
+			Progress:    mobyBuildkitProgressUI.QuietMode,
+			BkAddr:      "docker://",
+			IgnoreError: opts.IgnoreErrors,
+			PkgTypes:    kit.Ternary(reportPath != "", "os", ""),
+		})
+	}()
 	removeMirror()
 	activitylib.FlushWriter(patchOut)
 	durationMs := time.Since(startTime).Milliseconds()
@@ -406,30 +474,40 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts t
 		return fail(patchErr, durationMs)
 	}
 
-	// Count VEX statements as the number of patched packages, when available.
-	packagesUpdated := func() *int {
-		if vexOutputPath == "" {
-			return nil
+	if opts.stage {
+		s.appendPatchActivity(ctx, activityID, 95, "Verifying image before replacing the patched tag")
+		if promoteErr := s.promote(ctx, record, output, activityID); promoteErr != nil {
+			return fail(promoteErr, durationMs)
 		}
-		data, readErr := acfs.Root{Path: filepath.Dir(vexOutputPath)}.ReadFile(ctx, "/"+filepath.Base(vexOutputPath))
-		if readErr != nil {
-			return nil
-		}
-		var doc struct {
-			Statements []jsontext.Value `json:"statements"`
-		}
-		if unmarshalErr := json.Unmarshal(data, &doc); unmarshalErr != nil {
-			return nil
-		}
-		return new(len(doc.Statements))
-	}()
+	} else {
+		s.verifyPatchedImage(ctx, record, activityID)
+	}
 
-	s.verifyPatchedImage(ctx, record, activityID)
-
-	s.finishPatchRecord(ctx, record, types.PatchStatusCompleted, "", packagesUpdated, durationMs)
+	s.finishPatchRecord(ctx, record, types.PatchStatusCompleted, "", opts.packagesUpdated(ctx, vexOutputPath), durationMs)
 	slog.InfoContext(ctx, "image patch completed", "environmentId", record.EnvironmentID, "imageRef", record.OriginalRef, "patchedRef", record.PatchedRef, "durationMs", durationMs)
 	s.completePatchActivity(ctx, activityID, true, "")
 	return nil
+}
+
+// Count VEX statements as the number of patched packages, when available.
+func (opts patchRequest) packagesUpdated(ctx context.Context, path string) *int {
+	if opts.clean {
+		return new(0)
+	}
+	if path == "" {
+		return nil
+	}
+	data, err := acfs.Root{Path: filepath.Dir(path)}.ReadFile(ctx, "/"+filepath.Base(path))
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Statements []jsontext.Value `json:"statements"`
+	}
+	if decodeErr := json.Unmarshal(data, &doc); decodeErr != nil {
+		return nil
+	}
+	return new(len(doc.Statements))
 }
 
 // verifyPatchedImage warns when the expected tag is missing (copa may arch-suffix
@@ -695,16 +773,16 @@ func (s *Service) ListPatches(ctx context.Context, envID string, params paginati
 // PatchedRefs returns every name a completed patch output can be scanned under
 // (normalized and familiar), used to keep patch outputs from being patched again.
 func (s *Service) PatchedRefs(ctx context.Context, envID string) (map[string]struct{}, error) {
-	var refs []string
+	var outputs []string
 	if err := s.db.WithContext(ctx).
 		Model(&ImagePatchRecord{}).
 		Where("environment_id = ? AND status = ?", envID, string(types.PatchStatusCompleted)).
 		Distinct().
-		Pluck("patched_ref", &refs).Error; err != nil {
+		Pluck("patched_ref", &outputs).Error; err != nil {
 		return nil, fmt.Errorf("failed to list patched image refs: %w", err)
 	}
-	set := make(map[string]struct{}, len(refs)*2)
-	for _, ref := range refs {
+	set := make(map[string]struct{}, len(outputs)*2)
+	for _, ref := range outputs {
 		set[ref] = struct{}{}
 		if named, err := reference.ParseNormalizedNamed(ref); err == nil {
 			set[reference.FamiliarString(named)] = struct{}{}
@@ -735,6 +813,18 @@ func (s *Service) AggregatePatchTargets(ctx context.Context, params pagination.Q
 	return result, nil
 }
 
+// A refreshed tag can leave older scan records behind until image cleanup.
+func (s *Service) currentSourceScans(ctx context.Context) *gorm.DB {
+	latest := s.db.Model(&vulnerability.VulnerabilityScanRecord{}).
+		Select("id, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY scan_time DESC, id DESC) AS position")
+	return s.db.WithContext(ctx).Model(&vulnerability.VulnerabilityScanRecord{}).
+		Where("id IN (?)", s.db.Table("(?) AS ranked", latest).Select("id").Where("position = 1")).
+		Where("status = ?", vulnerability.ScanStatusCompleted).
+		Where("id IN (?)", s.db.Model(&vulnerability.VulnerabilityReportRecord{}).Select("image_id")).
+		Where("image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id").
+		Where("image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%'")
+}
+
 // ListPatchTargets returns scanned images with their fixable-vulnerability
 // counts and latest patch run, for the security page's patching view. Images
 // that are themselves patch outputs are folded into their original's row: they
@@ -755,14 +845,8 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 		Distinct().
 		Select("original_image_id").
 		Where("environment_id = ?", envID)
-	reportImageIDs := s.db.Model(&vulnerability.VulnerabilityReportRecord{}).Select("image_id")
-	q := s.db.WithContext(ctx).
-		Model(&vulnerability.VulnerabilityScanRecord{}).
-		Omit("vulnerabilities").
-		Where("status = ?", vulnerability.ScanStatusCompleted).
-		Where("id IN (?)", reportImageIDs).
-		Where("(fixable_count > 0 OR id IN (?))", patchedImageIDs).
-		Where("image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id")
+	q := s.currentSourceScans(ctx).Omit("vulnerabilities").
+		Where("(fixable_count > 0 OR id IN (?))", patchedImageIDs)
 	if len(excludedNames) > 0 {
 		q = q.Where("image_name NOT IN ?", excludedNames)
 	}
@@ -916,10 +1000,8 @@ func (s *Service) Targets(ctx context.Context, envID string) ([]Target, error) {
 		return nil, storeErr
 	}
 	var scans []vulnerability.VulnerabilityScanRecord
-	if scansErr := s.db.WithContext(ctx).
-		Where("status = ? AND fixable_count > 0", vulnerability.ScanStatusCompleted).
-		Where("id IN (?)", s.db.Model(&vulnerability.VulnerabilityReportRecord{}).Select("image_id")).
-		Where("image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id").
+	if scansErr := s.currentSourceScans(ctx).
+		Where("fixable_count > 0").
 		Find(&scans).Error; scansErr != nil {
 		return nil, fmt.Errorf("failed to list vulnerability scans: %w", scansErr)
 	}
@@ -945,7 +1027,7 @@ func (s *Service) Targets(ctx context.Context, envID string) ([]Target, error) {
 		}
 		targets = append(targets, Target{ImageID: scan.ID, ImageName: scan.ImageName})
 	}
-	return targets, nil
+	return s.automationTargets(ctx, envID, targets)
 }
 
 // Copa needs BuildKit's docker exporter, which dockerd only offers with the containerd image store.

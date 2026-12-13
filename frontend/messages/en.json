@@ -5122,5 +5122,11 @@
   "memory_temperature": "Memory Temperature",
   "disk_temperature": "Disk Temperature",
   "cpu_temperature_threshold": "CPU Temperature Threshold (°C)",
-  "cpu_temperature_threshold_description": "Alert when host CPU temperature stays at or above this value in Celsius. Set 0 to turn off."
+  "cpu_temperature_threshold_description": "Alert when host CPU temperature stays at or above this value in Celsius. Set 0 to turn off.",
+  "refresh_upstream_images": "Refresh upstream images",
+  "refresh_upstream_images_description": "Check the original tags of previously patched images. Pull and scan new releases, then rebuild using the same patched tags.",
+  "deploy_patched_images": "Deploy patched images",
+  "deploy_patched_images_description": "After verification, update the image in the Compose file and redeploy the service, or recreate the standalone container. Container auto-update exclusions apply.",
+  "patch_automation_sources": "Limit refresh and deployment to these images",
+  "patch_automation_sources_description": "Enter original image references separated by commas, such as nginx:latest, redis:7. Leave blank for all eligible images."
 }

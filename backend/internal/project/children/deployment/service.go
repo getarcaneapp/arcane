@@ -110,6 +110,10 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 		Exists:     s.imageService.ImageExistsLocally,
 		LastTagged: s.imageService.ImageLastTagTime,
 		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
+			pinned := pinnedImages[refs.NormalizeImageUpdateRef(ref)]
+			if refs.IsImageIDLikeReference(pinned) {
+				return s.imageService.RequireLocalImage(ctx, ref, pinned)
+			}
 			if handled, err := s.buildService.RebuildFromSource(ctx, ref, build.SourceRebuildOptions{
 				Progress:    progress,
 				User:        cmp.Or(user, &types.SystemUser),
@@ -118,7 +122,7 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 				return err
 			}
 			if pullErr := s.imageService.Pull(ctx, image.PullRequest{
-				Ref:         cmp.Or(pinnedImages[refs.NormalizeImageUpdateRef(ref)], ref),
+				Ref:         cmp.Or(pinned, ref),
 				Tag:         ref,
 				Progress:    progress,
 				User:        *cmp.Or(user, &types.SystemUser),
