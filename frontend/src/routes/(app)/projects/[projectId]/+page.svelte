@@ -586,13 +586,10 @@
 			label: m.containers_nav_metrics(),
 			icon: StatsIcon
 		},
+		...(gitOwnsFiles ? [] : [{ value: 'backup', label: m.git(), icon: GitBranchIcon }]),
 		{ value: 'backups', label: m.backups(), icon: BackupIcon }
 	]);
-	const validTabs = $derived.by(() => {
-		const values = tabItems.map((tab) => tab.value as ProjectTab);
-		if (!gitOwnsFiles) values.push('backup');
-		return values;
-	});
+	const validTabs = $derived(tabItems.map((tab) => tab.value as ProjectTab));
 
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 
@@ -2090,7 +2087,7 @@
 {/snippet}
 
 {#snippet projectGitBackupTab(project: Project)}
-	<Tabs.Content value="backup">
+	<Tabs.Content value="backup" class="h-full min-h-0 overflow-y-auto">
 		<ProjectGitBackupSummary
 			environmentId={envId}
 			projectId={project.id}
@@ -2578,13 +2575,7 @@
 {/snippet}
 
 {#if project}
-	<TabbedPageLayout
-		{backUrl}
-		backLabel={m.common_back()}
-		{tabItems}
-		selectedTab={selectedTab === 'backup' ? 'backups' : selectedTab}
-		onTabChange={selectProjectTab}
-	>
+	<TabbedPageLayout {backUrl} backLabel={m.common_back()} {tabItems} {selectedTab} onTabChange={selectProjectTab}>
 		{#snippet headerInfo()}
 			{@render projectHeader(project)}
 		{/snippet}
@@ -2635,35 +2626,26 @@
 				{/if}
 			</Tabs.Content>
 
+			{#if !gitOwnsFiles}
+				{@render projectGitBackupTab(project)}
+			{/if}
+
 			<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
-				<Tabs.Root value={gitOwnsFiles ? 'backups' : selectedTab} onValueChange={selectProjectTab}>
-					{#if !gitOwnsFiles}
-						<Tabs.List aria-label={m.backups()}>
-							<Tabs.Trigger value="backups"><BackupIcon class="size-4" />{m.snapshots()}</Tabs.Trigger>
-							<Tabs.Trigger value="backup"
-								><GitBranchIcon class="size-4" />{gitSyncsBothWays ? m.git_sync() : m.git_backup()}</Tabs.Trigger
-							>
-						</Tabs.List>
-						{@render projectGitBackupTab(project)}
-					{/if}
-					<Tabs.Content value="backups">
-						<ProjectBackupsPanel
-							projectId={project.id}
-							environmentId={envId}
-							running={projectRunning}
-							onRestored={async ({ files, succeeded }) => {
-								if (!files || !succeeded) {
-									await refreshProjectDetails();
-									return;
-								}
-								await refreshProjectDetails({ forceRebaseDraft: true, preserveEditableDrafts: true, clearLoadedFileCache: true });
-								await queryClient.invalidateQueries({
-									queryKey: queryKeys.projects.workspace(envId, projectId)
-								});
-							}}
-						/>
-					</Tabs.Content>
-				</Tabs.Root>
+				<ProjectBackupsPanel
+					projectId={project.id}
+					environmentId={envId}
+					running={projectRunning}
+					onRestored={async ({ files, succeeded }) => {
+						if (!files || !succeeded) {
+							await refreshProjectDetails();
+							return;
+						}
+						await refreshProjectDetails({ forceRebaseDraft: true, preserveEditableDrafts: true, clearLoadedFileCache: true });
+						await queryClient.invalidateQueries({
+							queryKey: queryKeys.projects.workspace(envId, projectId)
+						});
+					}}
+				/>
 			</Tabs.Content>
 		{/snippet}
 	</TabbedPageLayout>
