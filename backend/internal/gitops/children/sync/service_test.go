@@ -26,7 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
-	projectpkg "getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
@@ -49,7 +49,7 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&projectpkg.Project{}, &projectpkg.GitOpsSync{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.GitOpsSync{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}))
 	arcaneDB := &database.DB{DB: db}
 
 	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
@@ -67,7 +67,7 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	eventService := event.NewEventService(arcaneDB, cfg, nil)
-	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
+	projectService := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 		DB:              arcaneDB,
 		SettingsService: settingsService,
 		EventService:    eventService,
@@ -75,10 +75,10 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 		Config:          cfg,
 	})
 
-	limits := func(_ context.Context, sync *projectpkg.GitOpsSync) (int, int64, int64) {
+	limits := func(_ context.Context, sync *projectInternal.GitOpsSync) (int, int64, int64) {
 		return sync.MaxSyncFiles, sync.MaxSyncTotalSize, sync.MaxSyncBinarySize
 	}
-	logError := func(context.Context, *projectpkg.GitOpsSync, types.Actor, string) {}
+	logError := func(context.Context, *projectInternal.GitOpsSync, types.Actor, string) {}
 	unregisterJob := func(context.Context, string) {}
 	return New(Params{
 		DB:             arcaneDB,
@@ -105,7 +105,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_RefusesDuplicateOnNameCollision(
 	require.NoError(t, os.MkdirAll(filepath.Join(projectsDir, "Dozzle"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(projectsDir, "Dozzle", "unrelated.txt"), []byte("x"), 0o644))
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-dup-refuse",
 		Name:          "Dozzle",
 		EnvironmentID: "0",
@@ -140,7 +140,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_NamesUnwritableProjectsDirectory
 	require.NoError(t, os.Chmod(projectsDir, 0o555))
 	t.Cleanup(func() { require.NoError(t, os.Chmod(projectsDir, 0o755)) })
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-unwritable",
 		Name:          "nod",
 		EnvironmentID: "0",
@@ -157,7 +157,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_CreatesProjectPreservingRepoLayo
 	ctx := t.Context()
 	svc, db, _ := setupSyncTestService(t)
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-create",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -252,19 +252,19 @@ services:
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "keep.txt"), []byte("keep me\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services: {}\n"), 0o644))
 
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		ID:      "proj-directory-update",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
 		Path:    projectPath,
-		Status:  projectpkg.ProjectStatusStopped,
+		Status:  projectInternal.ProjectStatusStopped,
 	}
 	require.NoError(t, db.Create(project).Error)
 
 	oldSyncedFilesJSON, err := json.Marshal([]string{"docker-compose.yaml", "meta.yaml", "old.txt"})
 	require.NoError(t, err)
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-update",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -344,19 +344,19 @@ func TestGitOpsSyncService_SyncProjectDirectory_PreservesEnvOverrideAndAddsNewGi
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte("FOO=useredit\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte("FOO=useredit\n"), 0o644))
 
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		ID:      "proj-directory-env-preserve",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
 		Path:    projectPath,
-		Status:  projectpkg.ProjectStatusStopped,
+		Status:  projectInternal.ProjectStatusStopped,
 	}
 	require.NoError(t, db.Create(project).Error)
 
 	oldSyncedFilesJSON, err := json.Marshal([]string{"docker-compose.yaml"})
 	require.NoError(t, err)
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-env-preserve",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -428,12 +428,12 @@ func TestGitOpsSyncService_SyncProjectDirectory_MigratesLegacyTrackedEnvOnFirstS
 `), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte("LOCAL_ONLY=1\n"), 0o644))
 
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		ID:      "proj-directory-legacy-env-migrate",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
 		Path:    projectPath,
-		Status:  projectpkg.ProjectStatusStopped,
+		Status:  projectInternal.ProjectStatusStopped,
 	}
 	require.NoError(t, db.Create(project).Error)
 
@@ -441,7 +441,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_MigratesLegacyTrackedEnvOnFirstS
 	oldSyncedFilesJSON, err := json.Marshal([]string{"docker-compose.yaml", ".env"})
 	require.NoError(t, err)
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-legacy-env-migrate",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -486,7 +486,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_IgnoresCommittedReservedEnvFiles
 	ctx := t.Context()
 	svc, db, _ := setupSyncTestService(t)
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-reserved-env",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -556,7 +556,7 @@ func TestGitOpsSyncService_DirectorySync_RealWalkWithNestedConfig(t *testing.T) 
 `))
 	writeFile(t, repoPath, "traefik (nl10)/config/dynamic_config.yml", []byte("http:\n  routers:\n    dashboard:\n      rule: Host(`traefik.example.com`)\n"))
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-real-walk",
 		Name:          "traefik-sync",
 		EnvironmentID: "0",
@@ -624,16 +624,16 @@ func TestGitOpsSyncService_DirectorySync_OverwritesExistingDirectoryAtFilePath(t
 	require.NoError(t, os.MkdirAll(filepath.Join(projectPath, "logs"), 0o755))
 
 	dirName := "traefik-project"
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		ID:      "proj-directory-docker-dir-conflict",
 		Name:    "traefik-project",
 		DirName: &dirName,
 		Path:    projectPath,
-		Status:  projectpkg.ProjectStatusStopped,
+		Status:  projectInternal.ProjectStatusStopped,
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-docker-dir-conflict",
 		Name:          "traefik-sync",
 		EnvironmentID: "0",
@@ -681,7 +681,7 @@ func TestGitOpsSyncService_CreateDirectorySyncProject_RollsBackProjectOnUpdateFa
 	ctx := t.Context()
 	svc, db, projectsDir := setupSyncTestService(t)
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-tx-rollback",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -719,10 +719,10 @@ func TestGitOpsSyncService_CreateDirectorySyncProject_RollsBackProjectOnUpdateFa
 	assert.Contains(t, err.Error(), "failed to mark project as GitOps-managed")
 
 	var projectCount int64
-	require.NoError(t, db.Model(&projectpkg.Project{}).Count(&projectCount).Error)
+	require.NoError(t, db.Model(&projectInternal.Project{}).Count(&projectCount).Error)
 	assert.Zero(t, projectCount)
 
-	var storedSync projectpkg.GitOpsSync
+	var storedSync projectInternal.GitOpsSync
 	require.NoError(t, db.First(&storedSync, "id = ?", sync.ID).Error)
 	assert.Nil(t, storedSync.ProjectID)
 
@@ -745,19 +745,19 @@ func TestGitOpsSyncService_UpdateDirectorySyncProject_RollsBackScopedChangesOnUp
 	// Pre-linked, so the only projects-table update during the sync is the
 	// metadata write that follows promotion.
 	const syncID = "sync-directory-update-rollback"
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		ID:              "proj-directory-update-rollback",
 		Name:            "demo-project",
 		DirName:         new("demo-project"),
 		Path:            projectPath,
-		Status:          projectpkg.ProjectStatusStopped,
+		Status:          projectInternal.ProjectStatusStopped,
 		GitOpsManagedBy: new(syncID),
 	}
 	require.NoError(t, db.Create(project).Error)
 
 	oldSyncedFilesJSON, err := json.Marshal([]string{"docker-compose.yaml", "old.txt"})
 	require.NoError(t, err)
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            syncID,
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -869,7 +869,7 @@ func TestGitOpsSyncService_GetDirectorySyncProject_RelinksManagedProjectWhenProj
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "radarr.yaml"), []byte("services:\n  app:\n    image: lscr.io/linuxserver/radarr:latest\n"), 0o644))
 
 	missingProjectID := "missing-project"
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-relink",
 		Name:          "radarr-sync",
 		EnvironmentID: "0",
@@ -882,12 +882,12 @@ func TestGitOpsSyncService_GetDirectorySyncProject_RelinksManagedProjectWhenProj
 	require.NoError(t, db.Create(sync).Error)
 
 	dirName := "Radarr-3"
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		ID:              "proj-directory-relink",
 		Name:            "Radarr",
 		DirName:         &dirName,
 		Path:            projectPath,
-		Status:          projectpkg.ProjectStatusStopped,
+		Status:          projectInternal.ProjectStatusStopped,
 		GitOpsManagedBy: &sync.ID,
 	}
 	require.NoError(t, db.Create(project).Error)
@@ -897,7 +897,7 @@ func TestGitOpsSyncService_GetDirectorySyncProject_RelinksManagedProjectWhenProj
 	require.NotNil(t, recovered)
 	assert.Equal(t, project.ID, recovered.ID)
 
-	var storedSync projectpkg.GitOpsSync
+	var storedSync projectInternal.GitOpsSync
 	require.NoError(t, db.First(&storedSync, "id = ?", sync.ID).Error)
 	require.NotNil(t, storedSync.ProjectID)
 	assert.Equal(t, project.ID, *storedSync.ProjectID)
@@ -912,7 +912,7 @@ func TestGitOpsSyncService_GetDirectorySyncProject_RecoversUniqueDirectoryCandid
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "radarr.yaml"), []byte("services:\n  app:\n    image: lscr.io/linuxserver/radarr:latest\n"), 0o644))
 
 	missingProjectID := "missing-project"
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-directory-disk-recovery",
 		Name:          "radarr-sync",
 		EnvironmentID: "0",
@@ -931,12 +931,12 @@ func TestGitOpsSyncService_GetDirectorySyncProject_RecoversUniqueDirectoryCandid
 	require.NotNil(t, recovered.GitOpsManagedBy)
 	assert.Equal(t, sync.ID, *recovered.GitOpsManagedBy)
 
-	var storedSync projectpkg.GitOpsSync
+	var storedSync projectInternal.GitOpsSync
 	require.NoError(t, db.First(&storedSync, "id = ?", sync.ID).Error)
 	require.NotNil(t, storedSync.ProjectID)
 	assert.Equal(t, recovered.ID, *storedSync.ProjectID)
 
-	var storedProject projectpkg.Project
+	var storedProject projectInternal.Project
 	require.NoError(t, db.First(&storedProject, "id = ?", recovered.ID).Error)
 	assert.Equal(t, projectPath, storedProject.Path)
 	assert.Equal(t, 1, storedProject.ServiceCount)
@@ -967,19 +967,19 @@ func TestGitOpsSyncService_SyncProjectDirectory_PreservesUnreadableBindMountData
 	require.NoError(t, os.Chmod(secretPath, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(secretPath, 0o644) })
 
-	project := &projectpkg.Project{
+	project := &projectInternal.Project{
 		ID:      "proj-unreadable-bindmount",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
 		Path:    projectPath,
-		Status:  projectpkg.ProjectStatusStopped,
+		Status:  projectInternal.ProjectStatusStopped,
 	}
 	require.NoError(t, db.Create(project).Error)
 
 	oldSyncedFilesJSON, err := json.Marshal([]string{"docker-compose.yaml"})
 	require.NoError(t, err)
 
-	sync := &projectpkg.GitOpsSync{
+	sync := &projectInternal.GitOpsSync{
 		ID:            "sync-unreadable-bindmount",
 		Name:          "demo-sync",
 		EnvironmentID: "0",
@@ -1073,17 +1073,17 @@ func TestGitOpsSyncService_SyncProjectDirectory_PartialPullLeavesUnlistedFiles(t
 			} {
 				require.NoError(t, os.WriteFile(filepath.Join(projectPath, name), []byte(content), 0o644))
 			}
-			project := &projectpkg.Project{
+			project := &projectInternal.Project{
 				ID:      "proj-partial",
 				Name:    "demo-project",
 				DirName: new("demo-project"),
 				Path:    projectPath,
-				Status:  projectpkg.ProjectStatusStopped,
+				Status:  projectInternal.ProjectStatusStopped,
 			}
 			require.NoError(t, db.Create(project).Error)
 			syncedFilesJSON, err := json.Marshal([]string{"compose.yaml", "old.txt"})
 			require.NoError(t, err)
-			sync := &projectpkg.GitOpsSync{
+			sync := &projectInternal.GitOpsSync{
 				ID:            "sync-partial",
 				Name:          "demo-sync",
 				EnvironmentID: "0",
@@ -1198,7 +1198,7 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			writeFile(t, repoPath, "apps/demo/compose.yaml", []byte(baseCompose))
 			writeFile(t, repoPath, "apps/demo/docker-compose.override.yml", []byte(repoOverride))
 
-			sync := &projectpkg.GitOpsSync{
+			sync := &projectInternal.GitOpsSync{
 				ID:            "sync-swarm-single-override",
 				Name:          "demo-swarm-sync",
 				EnvironmentID: "0",

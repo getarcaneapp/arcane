@@ -51,7 +51,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/podman"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/containerlabel"
@@ -78,7 +78,7 @@ type (
 		eventService    *event.EventService
 		imageService    *image.ImageService
 		settingsService *settings.SettingsService
-		projectService  *project.ProjectService
+		projectService  *projectInternal.ProjectService
 		kvService       *kv.KVService
 		podmanService   *podman.Service
 		buildService    *build.BuildService
@@ -143,7 +143,7 @@ type (
 		DockerService   *dockerInternal.DockerClientService
 		ImageService    *image.ImageService
 		SettingsService *settings.SettingsService
-		ProjectService  *project.ProjectService
+		ProjectService  *projectInternal.ProjectService
 		KVService       *kv.KVService
 		PodmanService   *podman.Service
 		BuildService    *build.BuildService
@@ -775,7 +775,7 @@ func (s *ContainerService) RedeployContainer(ctx context.Context, containerID st
 				"service", serviceName,
 			)
 
-			if updateProjectServicesErr := s.projectService.UpdateProjectServices(ctx, proj.ID, project.ServiceUpdateOptions{
+			if updateProjectServicesErr := s.projectService.UpdateProjectServices(ctx, proj.ID, projectInternal.ServiceUpdateOptions{
 				User:            user,
 				Services:        []string{serviceName},
 				KeepLocalImages: true,
@@ -2516,11 +2516,11 @@ func resolveContainerIcon(ctx context.Context, localLabels map[string]string, me
 	explicitIcon := projects.FindArcaneIconSet(localLabels)
 	projectName := docker.ComposeProjectLabel(localLabels)
 	if !explicitIcon.IsEmpty() || projectName == "" {
-		return iconcatalog.Resolve(project.IconCatalogForContext(ctx), explicitIcon)
+		return iconcatalog.Resolve(projectInternal.IconCatalogForContext(ctx), explicitIcon)
 	}
 
 	meta := metadataByProject[projectName]
-	return iconcatalog.Resolve(project.IconCatalogForContext(ctx), cmp.Or(
+	return iconcatalog.Resolve(projectInternal.IconCatalogForContext(ctx), cmp.Or(
 		explicitIcon,
 		meta.ServiceIconSets[docker.ComposeServiceLabel(localLabels)],
 		meta.ProjectIcon,

@@ -36,7 +36,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/internal/system"
@@ -68,7 +68,7 @@ type (
 		Activity    *activity.ActivityService
 		Event       *event.EventService
 		GitOpsSync  *gitops.GitOpsSyncService
-		Project     *project.ProjectService
+		Project     *projectInternal.ProjectService
 		Container   *container.ContainerService
 		Image       *image.ImageService
 		KV          *kv.KVService
@@ -332,7 +332,7 @@ func applicationOptions(
 					return nil
 				}})
 			},
-			func(lc fx.Lifecycle, projectService *project.ProjectService, dockerService *dockerInternal.DockerClientService, _ *http.Server) {
+			func(lc fx.Lifecycle, projectService *projectInternal.ProjectService, dockerService *dockerInternal.DockerClientService, _ *http.Server) {
 				if !dockerService.LocalDockerEnabled() {
 					return
 				}

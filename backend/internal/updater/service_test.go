@@ -51,7 +51,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
@@ -294,7 +294,7 @@ func TestUpdaterService_ApplyPendingNoRecords(t *testing.T) {
 		ActivityService: activity.NewActivityService(db, settingsService),
 		SettingsService: settingsService,
 		DockerService:   newUnreachableDockerService(t),
-		ProjectService: project.NewProjectService(project.ProjectServiceParams{
+		ProjectService: projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:            db,
 			DockerService: newUnreachableDockerService(t),
 		}),
@@ -541,7 +541,7 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 			EventService:    event.NewEventService(db, &config.Config{}, nil),
 			SettingsService: settingsService,
 		})
-		projectSvc := project.NewProjectService(project.ProjectServiceParams{
+		projectSvc := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:            db,
 			DockerService: newUnreachableDockerService(t),
 		})
@@ -606,7 +606,7 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 			EventService:    event.NewEventService(db, &config.Config{}, nil),
 			SettingsService: settingsService,
 		})
-		projectSvc := project.NewProjectService(project.ProjectServiceParams{
+		projectSvc := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:            db,
 			DockerService: newUnreachableDockerService(t),
 		})
@@ -1612,7 +1612,7 @@ func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&project.Project{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}))
 	return &database.DB{DB: db}
 }
 
@@ -2341,7 +2341,7 @@ func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, 
 			KVService:       kv.NewKVService(db),
 		}),
 	})
-	projectSvc := project.NewProjectService(project.ProjectServiceParams{
+	projectSvc := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 		DB:            db,
 		DockerService: newUnreachableDockerService(t),
 	})

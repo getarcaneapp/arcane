@@ -88,7 +88,7 @@
 	const redeployPolicyDescription = $derived.by(() => {
 		switch (inputs.redeployPolicy.value) {
 			case 'always':
-				return m.git_sync_redeploy_after_sync_description();
+				return bidirectional ? m.git_sync_redeploy_after_sync_description() : m.always_redeploy_description();
 			case 'never':
 				return m.redeploy_policy_never_description();
 			default:

@@ -45,7 +45,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/podman"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
@@ -168,7 +168,7 @@ func TestContainerSummaryIconsAppliedAfterGrouping(t *testing.T) {
 	require.NoError(t, err)
 	service := NewContainerService(ContainerServiceParams{
 		SettingsService: settingsService,
-		ProjectService: project.NewProjectService(project.ProjectServiceParams{
+		ProjectService: projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 		}),
@@ -479,7 +479,7 @@ func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&project.Project{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}, &kv.KVEntry{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}, &kv.KVEntry{}))
 	return &database.DB{DB: db}
 }
 

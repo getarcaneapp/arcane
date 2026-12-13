@@ -39,7 +39,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/network"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/s3"
@@ -88,7 +88,7 @@ type (
 		ActivityService    *activity.ActivityService
 		VersionService     *version.VersionService
 		EventService       *event.EventService
-		ProjectService     *project.ProjectService
+		ProjectService     *projectInternal.ProjectService
 		RegistryService    *registryInternal.ContainerRegistryService
 		BackupEngine       *backup.Engine
 		BackupRepository   *backup.VolumeRepository

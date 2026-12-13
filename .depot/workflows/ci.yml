@@ -59,7 +59,7 @@ jobs:
           restore-keys: arcane-go-${{ runner.os }}-${{ github.job }}-${{ matrix.module.name }}-
 
       - name: Download modules
-        run: just deps install ${{ matrix.module.name }}
+        run: just deps install go
 
       - name: Run unit tests
         env:
@@ -72,6 +72,10 @@ jobs:
         uses: depot/test-report-action@2ad5779840a9c63e884fa26f11d019768a27a941 # v1.0.1
         with:
           path: ${{ matrix.module.path }}/test-results/
+
+      - name: Lint protobuf definitions
+        if: matrix.module.name == 'backend'
+        run: just lint proto
 
       - name: Upload coverage artifact
         if: always()
@@ -136,7 +140,7 @@ jobs:
           key: arcane-pnpm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
           node-version: 26
           cache: false
@@ -174,9 +178,11 @@ jobs:
           - name: sqlite
             compose_file: setup/compose.yaml
             port: 3000
+            test_projects: "--project='chromium*' --project=mobile-chromium --project=tablet-chromium --project=accessibility"
           - name: postgres
             compose_file: setup/compose-postgres.yaml
             port: 3001
+            test_projects: "--project='chromium*'"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,7 +194,7 @@ jobs:
           key: arcane-pnpm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
           node-version: 26
           cache: false
@@ -218,7 +224,7 @@ jobs:
 
       - name: Run Playwright E2E tests
         timeout-minutes: 35
-        run: mkdir -p tests/.report && vp -C tests test run --project='chromium*'
+        run: mkdir -p tests/.report && vp -C tests test run ${{ matrix.database.test_projects }}
         env:
           COMPOSE_FILE: ${{ matrix.database.compose_file }}
           E2E_BASE_URL: http://localhost:${{ matrix.database.port }}
@@ -264,7 +270,7 @@ jobs:
           key: arcane-pnpm-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
           node-version: 26
           cache: false
@@ -297,6 +303,7 @@ jobs:
           COMPOSE_FILE: setup/compose.yaml
           E2E_BASE_URL: http://localhost:3000
           PLAYWRIGHT_DOCKER_BROWSER: '0'
+          E2E_ADMIN_STATIC_API_KEY: ${{ secrets.E2E_ADMIN_STATIC_API_KEY }}
           E2E_JUNIT_OUTPUT_FILE: .report/playwright-cli.xml
 
       - name: Upload Playwright HTML report

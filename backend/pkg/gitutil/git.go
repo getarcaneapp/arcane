@@ -18,19 +18,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/config"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
-	"github.com/go-git/go-git/v5/plumbing/transport"
-	"github.com/go-git/go-git/v5/plumbing/transport/client"
-	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
-	"github.com/go-git/go-git/v5/plumbing/transport/ssh"
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/config"
+	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/client"
+	formatConfig "github.com/go-git/go-git/v6/plumbing/format/config"
+	"github.com/go-git/go-git/v6/plumbing/transport"
+	"github.com/go-git/go-git/v6/plumbing/transport/http"
+	gitSSH "github.com/go-git/go-git/v6/plumbing/transport/ssh"
+	gitKnownHosts "github.com/go-git/go-git/v6/plumbing/transport/ssh/knownhosts"
 	"github.com/gofrs/flock"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
-	gossh "golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	kit "kit.getarcane.app"
@@ -83,10 +84,16 @@ type (
 		SkippedBinaries int
 	}
 
+	sshAuth struct {
+		client *Client
+		signer ssh.Signer
+		mode   string
+	}
+
 	preparedClone struct {
-		authMethod transport.AuthMethod
-		url        string
-		tmpDir     string
+		url     string
+		tmpDir  string
+		options []client.Option
 	}
 )
 
@@ -104,16 +111,6 @@ const (
 )
 
 var scpLikeURLPattern = regexp.MustCompile(`^[^@/]+@[^:/]+:`)
-
-// go-git's file transport execs the git binary, which the distroless image lacks, so unregister it.
-func init() {
-	client.InstallProtocol("file", nil)
-
-	// Azure DevOps sends an incomplete pack without multi_ack, so only thin-pack stays disabled (as in Flux/ArgoCD).
-	transport.UnsupportedCapabilities = []capability.Capability{
-		capability.ThinPack,
-	}
-}
 
 func normalizeURL(raw string) (string, error) {
 	url := strings.TrimSpace(raw)
@@ -147,66 +144,75 @@ func NewClient(workDir string) *Client {
 	}
 }
 
-func (c *Client) getAuth(ctx context.Context, url string, localConfig AuthConfig) (transport.AuthMethod, error) {
-	switch localConfig.AuthType {
-	case "http":
-		if localConfig.Token != "" {
-			return &githttp.BasicAuth{
-				Username: localConfig.Username,
-				Password: localConfig.Token,
-			}, nil
-		}
-		return nil, nil
-	case "ssh":
-		if localConfig.SSHKey != "" {
-			endpoint, err := transport.NewEndpoint(url)
+func (c *Client) clientOptions(auth AuthConfig) ([]client.Option, error) {
+	opts := []client.Option{
+		client.WithLoader(transport.MapLoader{}), // No local file transport.
+		client.WithDialer(func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
 			if err != nil {
-				return nil, fmt.Errorf("failed to parse SSH repository URL: %w", err)
+				return nil, err
 			}
-			username := cmp.Or(endpoint.User, "git")
-			publicKeys, err := ssh.NewPublicKeys(username, []byte(localConfig.SSHKey), "")
-			if err != nil {
-				return nil, fmt.Errorf("failed to create ssh auth: %w", err)
-			}
-
-			hostKeyCallback, err := c.getSSHHostKeyCallback(ctx, localConfig.SSHHostKeyVerification)
-			if err != nil {
-				return nil, fmt.Errorf("failed to configure SSH host key verification: %w", err)
-			}
-			publicKeys.HostKeyCallbackHelper = ssh.HostKeyCallbackHelper{
-				HostKeyCallback: hostKeyCallback,
-			}
-			// go-git skips algorithm negotiation for custom callbacks, so a server offering a
-			// different key type than known_hosts records would fail as a mismatch.
-			if localConfig.SSHHostKeyVerification != SSHHostKeyVerificationSkip {
-				knownHostsPaths, pathErr := getKnownHostsPaths(c.workDir, os.Getenv, os.Stat, os.UserHomeDir)
-				if pathErr != nil {
-					return nil, fmt.Errorf("failed to configure SSH host key verification: %w", pathErr)
-				}
-				knownHosts, dbErr := ssh.NewKnownHostsDb(knownHostsPaths...)
-				if dbErr != nil {
-					return nil, fmt.Errorf("failed to read known_hosts: %w", dbErr)
-				}
-				hostWithPort := net.JoinHostPort(endpoint.Host, strconv.Itoa(cmp.Or(endpoint.Port, ssh.DefaultPort)))
-				publicKeys.HostKeyAlgorithms = knownHosts.HostKeyAlgorithms(hostWithPort)
-			}
-
-			return publicKeys, nil
-		}
-		return nil, errors.New("ssh key required for ssh authentication")
-	case "", "none":
-		return nil, nil
-	default:
-		return nil, fmt.Errorf("unsupported authentication type %q", localConfig.AuthType)
+			// Interrupt blocked Git and SSH handshakes on cancellation.
+			context.AfterFunc(ctx, func() { _ = conn.Close() })
+			return conn, nil
+		}),
 	}
+	switch auth.AuthType {
+	case "http":
+		if auth.Token != "" {
+			opts = append(opts, client.WithHTTPAuth(&http.BasicAuth{Username: auth.Username, Password: auth.Token}))
+		}
+	case "ssh":
+		if auth.SSHKey == "" {
+			return nil, errors.New("ssh key required for ssh authentication")
+		}
+		signer, err := ssh.ParsePrivateKey([]byte(auth.SSHKey))
+		if err != nil {
+			return nil, fmt.Errorf("failed to create ssh auth: %w", err)
+		}
+		opts = append(opts, client.WithSSHAuth(sshAuth{client: c, signer: signer, mode: auth.SSHHostKeyVerification}))
+	case "", "none":
+	default:
+		return nil, fmt.Errorf("unsupported authentication type %q", auth.AuthType)
+	}
+	return opts, nil
 }
 
-func (c *Client) getSSHHostKeyCallback(ctx context.Context, mode string) (gossh.HostKeyCallback, error) {
+func (a sshAuth) ClientConfig(ctx context.Context, req *transport.Request) (*ssh.ClientConfig, error) {
+	callback, err := a.client.getSSHHostKeyCallback(ctx, a.mode)
+	if err != nil {
+		return nil, fmt.Errorf("failed to configure SSH host key verification: %w", err)
+	}
+	// An empty list makes go-git consult the system known_hosts instead of Arcane's.
+	algorithms := ssh.SupportedAlgorithms().HostKeys
+	if a.mode != SSHHostKeyVerificationSkip {
+		paths, pathErr := getKnownHostsPaths(a.client.workDir, os.Getenv, os.Stat, os.UserHomeDir)
+		if pathErr != nil {
+			return nil, fmt.Errorf("failed to configure SSH host key verification: %w", pathErr)
+		}
+		db, dbErr := gitKnownHosts.NewDB(paths...)
+		if dbErr != nil {
+			return nil, fmt.Errorf("failed to read known_hosts: %w", dbErr)
+		}
+		host := net.JoinHostPort(req.URL.Hostname(), cmp.Or(req.URL.Port(), strconv.Itoa(gitSSH.DefaultPort)))
+		if saved := db.HostKeyAlgorithms(host); len(saved) > 0 {
+			algorithms = saved
+		}
+	}
+	return &ssh.ClientConfig{
+		User:              cmp.Or(req.URL.User.Username(), gitSSH.DefaultUsername),
+		Auth:              []ssh.AuthMethod{ssh.PublicKeys(a.signer)},
+		HostKeyCallback:   callback,
+		HostKeyAlgorithms: algorithms,
+	}, nil
+}
+
+func (c *Client) getSSHHostKeyCallback(ctx context.Context, mode string) (ssh.HostKeyCallback, error) {
 	if !slices.Contains([]string{"", SSHHostKeyVerificationStrict, SSHHostKeyVerificationAcceptNew, SSHHostKeyVerificationSkip}, mode) {
 		return nil, fmt.Errorf("unsupported SSH host key verification %q", mode)
 	}
 	if mode == SSHHostKeyVerificationSkip {
-		return gossh.InsecureIgnoreHostKey(), nil //nolint:gosec // User explicitly chose to skip verification
+		return ssh.InsecureIgnoreHostKey(), nil //nolint:gosec // User explicitly chose to skip verification
 	}
 
 	knownHostsPaths, pathErr := getKnownHostsPaths(
@@ -244,7 +250,7 @@ func (c *Client) getSSHHostKeyCallback(ctx context.Context, mode string) (gossh.
 		}
 	}
 
-	return func(hostname string, remote net.Addr, key gossh.PublicKey) error {
+	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		// Re-read known_hosts each call for concurrent edits; unreadable trust fails closed.
 		existingCallback, err := knownhosts.New(knownHostsPaths...)
 		if err != nil {
@@ -364,16 +370,20 @@ func URLHasPassword(rawURL string) bool {
 		// Unsupported schemes can still carry a password.
 		normalized = rawURL
 	}
-	endpoint, err := transport.NewEndpoint(normalized)
-	return err == nil && endpoint.Password != ""
+	endpoint, err := transport.ParseURL(normalized)
+	if err != nil {
+		return false
+	}
+	password, _ := endpoint.User.Password()
+	return password != ""
 }
 
 func RepositoryAttribute(rawURL string) attribute.KeyValue {
-	endpoint, err := transport.NewEndpoint(rawURL)
+	endpoint, err := transport.ParseURL(rawURL)
 	if err != nil {
 		return attribute.String("arcane.git.repository", "")
 	}
-	endpoint.User, endpoint.Password = "", ""
+	endpoint.User, endpoint.RawQuery, endpoint.Fragment = nil, "", ""
 	if i := strings.IndexAny(endpoint.Path, "?#"); i >= 0 {
 		endpoint.Path = endpoint.Path[:i]
 	}
@@ -390,7 +400,7 @@ func (c *Client) prepareClone(ctx context.Context, rawURL string, auth AuthConfi
 		return preparedClone{}, err
 	}
 	span.SetAttributes(RepositoryAttribute(url))
-	authMethod, err := c.getAuth(ctx, url, auth)
+	options, err := c.clientOptions(auth)
 	if err != nil {
 		return preparedClone{}, err
 	}
@@ -408,9 +418,9 @@ func (c *Client) prepareClone(ctx context.Context, rawURL string, auth AuthConfi
 	}
 
 	return preparedClone{
-		url:        url,
-		tmpDir:     tmpDir,
-		authMethod: authMethod,
+		url:     url,
+		tmpDir:  tmpDir,
+		options: options,
 	}, nil
 }
 
@@ -429,24 +439,24 @@ func (c *Client) Clone(ctx context.Context, url, branch string, auth AuthConfig,
 		return "", err
 	}
 
-	cloneOptions := &git.CloneOptions{URL: prepared.url, Auth: prepared.authMethod, Depth: depth}
-	if branch != "" {
-		cloneOptions.ReferenceName = plumbing.NewBranchReferenceName(branch)
-		cloneOptions.SingleBranch = true
+	clone := func(depth int) (*git.Repository, error) {
+		return git.PlainCloneContext(ctx, prepared.tmpDir, &git.CloneOptions{
+			URL:           prepared.url,
+			ClientOptions: prepared.options,
+			Depth:         depth,
+			ReferenceName: kit.Ternary(branch != "", plumbing.NewBranchReferenceName(branch), plumbing.HEAD),
+			SingleBranch:  branch != "",
+		})
 	}
-
-	repo, err := git.PlainCloneContext(ctx, prepared.tmpDir, false, cloneOptions)
-	if err != nil && depth > 0 && strings.Contains(err.Error(), "shallow") {
-		// Servers without shallow support, go-git's own included, get a full clone.
-		cloneOptions.Depth = 0
-		if err = (acfs.Host{}).RemoveAll(ctx, prepared.tmpDir); err == nil {
-			repo, err = git.PlainCloneContext(ctx, prepared.tmpDir, false, cloneOptions)
-		}
+	repo, err := clone(depth)
+	if depth > 0 && errors.Is(err, transport.ErrShallowNotSupported) {
+		repo, err = clone(0)
 	}
 	if err != nil {
 		_ = acfs.Host{}.RemoveAll(context.WithoutCancel(ctx), prepared.tmpDir)
 		return "", fmt.Errorf("failed to clone repository: %w", err)
 	}
+	defer func() { _ = repo.Close() }()
 	if head, headErr := repo.Head(); headErr == nil {
 		span.SetAttributes(attribute.String("arcane.git.commit", head.Hash().String()))
 	}
@@ -479,30 +489,27 @@ func (c *Client) CloneRef(ctx context.Context, url, ref string, auth AuthConfig)
 		checkoutRef string
 	)
 	switch {
-	case ref == "" || ref == string(plumbing.HEAD):
-		repo, err = git.PlainCloneContext(ctx, prepared.tmpDir, false, &git.CloneOptions{
-			URL:  prepared.url,
-			Auth: prepared.authMethod,
+	case ref == "" || ref == string(plumbing.HEAD) || plumbing.IsHash(ref):
+		repo, err = git.PlainCloneContext(ctx, prepared.tmpDir, &git.CloneOptions{
+			URL:           prepared.url,
+			ClientOptions: prepared.options,
 		})
-	case plumbing.IsHash(ref):
-		repo, err = git.PlainCloneContext(ctx, prepared.tmpDir, false, &git.CloneOptions{
-			URL:  prepared.url,
-			Auth: prepared.authMethod,
-		})
-		checkoutRef = strings.ToLower(ref)
+		if plumbing.IsHash(ref) {
+			checkoutRef = strings.ToLower(ref)
+		}
 	case strings.HasPrefix(ref, "refs/"):
 		repo, err = cloneSingleRef(ctx, prepared, plumbing.ReferenceName(ref))
 	default:
 		repo, err = cloneSingleRef(ctx, prepared, plumbing.NewBranchReferenceName(ref))
-		if errors.Is(err, git.NoMatchingRefSpecError{}) {
+		if errors.Is(err, git.ErrRemoteRefNotFound) {
 			repo, err = cloneSingleRef(ctx, prepared, plumbing.NewTagReferenceName(ref))
 		}
-		if errors.Is(err, git.NoMatchingRefSpecError{}) {
+		if errors.Is(err, git.ErrRemoteRefNotFound) {
 			if IsHexPrefix(ref) {
 				if err = (acfs.Host{}).RemoveAll(ctx, prepared.tmpDir); err == nil {
-					repo, err = git.PlainCloneContext(ctx, prepared.tmpDir, false, &git.CloneOptions{
-						URL:  prepared.url,
-						Auth: prepared.authMethod,
+					repo, err = git.PlainCloneContext(ctx, prepared.tmpDir, &git.CloneOptions{
+						URL:           prepared.url,
+						ClientOptions: prepared.options,
 					})
 					checkoutRef = strings.ToLower(ref)
 				}
@@ -514,8 +521,9 @@ func (c *Client) CloneRef(ctx context.Context, url, ref string, auth AuthConfig)
 	if err != nil {
 		return "", fmt.Errorf("failed to clone repository: %w", err)
 	}
+	defer func() { _ = repo.Close() }()
 	if checkoutRef != "" {
-		if err = checkoutRevision(ctx, repo, prepared.authMethod, checkoutRef); err != nil {
+		if err = checkoutRevision(ctx, repo, prepared.options, checkoutRef); err != nil {
 			return "", fmt.Errorf("failed to clone repository: %w", err)
 		}
 	}
@@ -534,9 +542,9 @@ func cloneSingleRef(ctx context.Context, prepared preparedClone, refName plumbin
 		return nil, fmt.Errorf("failed to reset temp dir: %w", err)
 	}
 	if refName.IsBranch() || refName.IsTag() {
-		return git.PlainCloneContext(ctx, prepared.tmpDir, false, &git.CloneOptions{
+		return git.PlainCloneContext(ctx, prepared.tmpDir, &git.CloneOptions{
 			URL:           prepared.url,
-			Auth:          prepared.authMethod,
+			ClientOptions: prepared.options,
 			ReferenceName: refName,
 			SingleBranch:  true,
 			Tags:          kit.Ternary(refName.IsTag(), git.NoTags, git.AllTags),
@@ -551,31 +559,34 @@ func cloneSingleRef(ctx context.Context, prepared preparedClone, refName plumbin
 		Name: git.DefaultRemoteName,
 		URLs: []string{prepared.url},
 	}); createErr != nil {
+		_ = repo.Close()
 		return nil, fmt.Errorf("failed to configure remote: %w", createErr)
 	}
 	refSpec := config.RefSpec(fmt.Sprintf("+%s:%s", refName, refName))
 	if fetchErr := repo.FetchContext(ctx, &git.FetchOptions{
-		RemoteName: git.DefaultRemoteName,
-		Auth:       prepared.authMethod,
-		RefSpecs:   []config.RefSpec{refSpec},
+		RemoteName:    git.DefaultRemoteName,
+		ClientOptions: prepared.options,
+		RefSpecs:      []config.RefSpec{refSpec},
 	}); fetchErr != nil && !errors.Is(fetchErr, git.NoErrAlreadyUpToDate) {
+		_ = repo.Close()
 		return nil, fetchErr
 	}
-	if checkoutErr := checkoutRevision(ctx, repo, prepared.authMethod, string(refName)); checkoutErr != nil {
+	if checkoutErr := checkoutRevision(ctx, repo, prepared.options, string(refName)); checkoutErr != nil {
+		_ = repo.Close()
 		return nil, checkoutErr
 	}
 	return repo, nil
 }
 
-func checkoutRevision(ctx context.Context, repo *git.Repository, authMethod transport.AuthMethod, rev string) error {
+func checkoutRevision(ctx context.Context, repo *git.Repository, options []client.Option, rev string) error {
 	hash, err := repo.ResolveRevision(plumbing.Revision(rev))
 	if errors.Is(err, plumbing.ErrReferenceNotFound) && plumbing.IsHash(rev) {
-		// Retry exact SHA-1 fetch for commits not reachable from advertised branches or tags.
+		// Retry exact hash fetch for commits not reachable from advertised branches or tags.
 		refSpec := config.RefSpec(fmt.Sprintf("+%s:refs/remotes/%s/%s", rev, git.DefaultRemoteName, rev))
 		fetchErr := repo.FetchContext(ctx, &git.FetchOptions{
-			RemoteName: git.DefaultRemoteName,
-			Auth:       authMethod,
-			RefSpecs:   []config.RefSpec{refSpec},
+			RemoteName:    git.DefaultRemoteName,
+			ClientOptions: options,
+			RefSpecs:      []config.RefSpec{refSpec},
 		})
 		if fetchErr != nil && !errors.Is(fetchErr, git.NoErrAlreadyUpToDate) {
 			return fmt.Errorf("failed to fetch ref %q: %w", rev, fetchErr)
@@ -596,7 +607,7 @@ func checkoutRevision(ctx context.Context, repo *git.Repository, authMethod tran
 }
 
 func IsHexPrefix(ref string) bool {
-	if len(ref) < minShortCommitHexLen || len(ref) >= len(plumbing.ZeroHash)*2 {
+	if len(ref) < minShortCommitHexLen || len(ref) >= formatConfig.SHA256HexSize {
 		return false
 	}
 	for i := range len(ref) {
@@ -617,6 +628,7 @@ func (c *Client) GetCurrentCommit(ctx context.Context, repoPath string) (string,
 		return "", fmt.Errorf("failed to open repository: %w", err)
 	}
 
+	defer func() { _ = repo.Close() }()
 	ref, err := repo.Head()
 	if err != nil {
 		return "", fmt.Errorf("failed to get HEAD: %w", err)
@@ -711,7 +723,7 @@ func (c *Client) listRemoteReferences(ctx context.Context, url string, auth Auth
 		return nil, err
 	}
 	span.SetAttributes(RepositoryAttribute(url))
-	authMethod, err := c.getAuth(ctx, url, auth)
+	options, err := c.clientOptions(auth)
 	if err != nil {
 		return nil, err
 	}
@@ -720,7 +732,7 @@ func (c *Client) listRemoteReferences(ctx context.Context, url string, auth Auth
 	defer cancel()
 
 	rem := git.NewRemote(nil, &config.RemoteConfig{Name: "origin", URLs: []string{url}})
-	refs, err = rem.ListContext(listCtx, &git.ListOptions{Auth: authMethod, PeelingOption: git.AppendPeeled})
+	refs, err = rem.ListContext(listCtx, &git.ListOptions{ClientOptions: options, PeelingOption: git.AppendPeeled})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list remote references: %w", err)
 	}

@@ -47,7 +47,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/notification"
-	projectpkg "getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
@@ -83,7 +83,7 @@ type (
 		DB                     *database.DB
 		Docker                 *dockerInternal.DockerClientService
 		Settings               *settings.SettingsService
-		Projects               *projectpkg.ProjectService
+		Projects               *projectInternal.ProjectService
 		ImagePuller            *image.ImageService
 		ImageUpdates           *imageupdate.ImageUpdateService
 		RegistryDigestResolver *registryInternal.ContainerRegistryService
@@ -143,7 +143,7 @@ type (
 		DB                   *database.DB
 		SettingsService      *settings.SettingsService
 		DockerService        *dockerInternal.DockerClientService
-		ProjectService       *projectpkg.ProjectService
+		ProjectService       *projectInternal.ProjectService
 		ImageUpdateService   *imageupdate.ImageUpdateService
 		RegistryService      *registryInternal.ContainerRegistryService
 		EventService         *event.EventService
@@ -1531,7 +1531,7 @@ func (s *UpdaterService) ProjectByComposeName(ctx context.Context, composeName s
 }
 
 func (s *UpdaterService) UpdateServices(ctx context.Context, projectID string, services []string) error {
-	return s.deps.Projects.UpdateProjectServices(ctx, projectID, projectpkg.ServiceUpdateOptions{
+	return s.deps.Projects.UpdateProjectServices(ctx, projectID, projectInternal.ServiceUpdateOptions{
 		PinnedImages: approvedImageRefs(ctx),
 		User:         s.deps.SystemUser,
 		Services:     services,
@@ -2004,7 +2004,7 @@ func (s *UpdaterService) collectUsedImagesFromProjects(ctx context.Context, out 
 	for _, project := range allProjects {
 		name := strings.TrimSpace(project.Name)
 		if project.IsArchived ||
-			(project.Status != projectpkg.ProjectStatusRunning && project.Status != projectpkg.ProjectStatusPartiallyRunning) ||
+			(project.Status != projectInternal.ProjectStatusRunning && project.Status != projectInternal.ProjectStatusPartiallyRunning) ||
 			name == "" {
 			continue
 		}
@@ -2277,7 +2277,7 @@ func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updatertypes.T
 
 func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) error {
 	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Updating Compose image references", "Persisting image updates", 50)
-	return s.deps.Projects.UpdateProjectServiceImages(ctx, projectID, changes, projectpkg.ServiceUpdateOptions{
+	return s.deps.Projects.UpdateProjectServiceImages(ctx, projectID, changes, projectInternal.ServiceUpdateOptions{
 		PinnedImages: approvedImageRefs(ctx),
 		User:         s.deps.SystemUser,
 	})
@@ -2364,7 +2364,7 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 	}
 	if transactionErr := s.deps.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// The checks ran unlocked, so the project may be gone; the row lock holds off a delete until this commits.
-		if _, lockErr := projectpkg.LockProjectForSync(tx, projectID); lockErr != nil {
+		if _, lockErr := projectInternal.LockProjectForSync(tx, projectID); lockErr != nil {
 			return lockErr
 		}
 		var pending []imageupdate.ImageUpdateRecord
@@ -2405,7 +2405,7 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 	}); transactionErr != nil {
 		return nil, fmt.Errorf("save project update checks: %w", transactionErr)
 	}
-	return projectpkg.BuildConfiguredUpdateInfo(projectID, details.Services, nil, records), nil
+	return projectInternal.BuildConfiguredUpdateInfo(projectID, details.Services, nil, records), nil
 }
 
 func (s *UpdaterService) checkProjectService(
