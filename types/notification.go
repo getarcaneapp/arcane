@@ -67,6 +67,24 @@ type (
 		Resolved        bool               `json:"resolved"`
 	}
 
+	DeploymentRevision struct {
+		Repository     string `json:"repository"`
+		Branch         string `json:"branch"`
+		PreviousCommit string `json:"previousCommit,omitempty"`
+		Commit         string `json:"commit"`
+		Message        string `json:"message,omitempty"`
+		Link           string `json:"link,omitempty"`
+	}
+
+	NotificationDispatchDeployment struct {
+		Revision        *DeploymentRevision `json:"revision,omitempty"`
+		Project         string              `json:"project"`
+		Source          string              `json:"source"`
+		Elapsed         string              `json:"elapsed"`
+		Failure         string              `json:"failure,omitempty"`
+		ChangedServices []string            `json:"changedServices,omitempty"`
+	}
+
 	NotificationDispatchContainerEvent struct {
 		EventType     string `json:"eventType"`
 		ContainerName string `json:"containerName"`
@@ -84,6 +102,7 @@ type (
 		AutoHeal             *NotificationDispatchAutoHeal             `json:"autoHeal,omitempty"`
 		MetricsAlert         *NotificationDispatchMetricsAlert         `json:"metricsAlert,omitempty"`
 		ContainerEvent       *NotificationDispatchContainerEvent       `json:"containerEvent,omitempty"`
+		Deployment           *NotificationDispatchDeployment           `json:"deployment,omitempty"`
 		Kind                 NotificationDispatchKind                  `json:"kind"`
 	}
 
@@ -114,4 +133,5 @@ const (
 	NotificationDispatchKindAutoHeal             NotificationDispatchKind = "auto_heal"
 	NotificationDispatchKindMetricsAlert         NotificationDispatchKind = "metrics_alert"
 	NotificationDispatchKindContainerEvent       NotificationDispatchKind = "container_event"
+	NotificationDispatchKindDeployment           NotificationDispatchKind = "deployment"
 )

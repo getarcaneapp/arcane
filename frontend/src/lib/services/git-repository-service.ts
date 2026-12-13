@@ -1,5 +1,12 @@
 import type { Paginated } from '#lib/types/base.js';
-import type { GitBranchesResponse, GitOpsBrowseResponse, GitRepository, GitRepositoryTestResponse } from '#lib/types/gitops.js';
+import type {
+	GitCredential,
+	GitCredentialInput,
+	GitBranchesResponse,
+	GitOpsBrowseResponse,
+	GitRepository,
+	GitRepositoryTestResponse
+} from '#lib/types/gitops.js';
 import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
@@ -7,6 +14,19 @@ import { transformPaginationParams } from '#lib/utils/tables.js';
 import BaseAPIService from './api-service';
 
 class GitRepositoryService extends BaseAPIService {
+	async credentials(): Promise<GitCredential[]> {
+		return this.handleResponse(this.api.get('/gitops/credentials'));
+	}
+
+	async saveCredential(input: GitCredentialInput, id?: string): Promise<GitCredential> {
+		if (id) return this.handleResponse(this.api.patch(`/gitops/credentials/${id}`, input));
+		return this.handleResponse(this.api.post('/gitops/credentials', input));
+	}
+
+	async deleteCredential(id: string): Promise<void> {
+		return this.handleResponse(this.api.delete(`/gitops/credentials/${id}`));
+	}
+
 	async getRepositories(options?: SearchPaginationSortRequest): Promise<Paginated<GitRepository>> {
 		const params = transformPaginationParams(options);
 		const res = await this.api.get<Paginated<GitRepository>>('/gitops/repositories', { params });

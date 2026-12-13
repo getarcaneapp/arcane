@@ -1,29 +1,38 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import FormInput from '#lib/components/form/form-input.svelte';
+	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
+	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
+	import { Label } from '#lib/components/ui/label/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
+	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { providerService } from '#lib/services/provider-service.js';
 	import type { WebhookCreate } from '#lib/types/ui/webhook.js';
-	import type { WebhookActionType, WebhookTargetType } from '#lib/types/webhook.js';
-	import { destinationEnvironmentId } from '#lib/utils/environments.js';
+	import type { Webhook, WebhookActionType, WebhookTargetMode, WebhookTargetType } from '#lib/types/webhook.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { destinationEnvironmentId, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	type WebhookFormProps = {
 		open: boolean;
+		existing?: EnvironmentRow<Webhook>;
 		onSubmit: (data: WebhookCreate, environmentId: string) => void;
 		isLoading: boolean;
 	};
 
-	let { open = $bindable(false), onSubmit, isLoading }: WebhookFormProps = $props();
+	let { open = $bindable(false), existing, onSubmit, isLoading }: WebhookFormProps = $props();
+	const initial = untrack(() => existing);
 
 	const targetTypeOptions = $derived([
 		{ value: 'container', label: m.container(), description: m.webhook_target_type_container_description() },
@@ -89,29 +98,57 @@
 	}
 
 	let pickedEnvironmentId = $state('');
-	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'webhooks:create'));
-	let selectedTargetType = $state<WebhookTargetType>('container');
-	let selectedActionType = $state<WebhookActionType>(getDefaultActionType('container'));
+	const environmentId = $derived(existing?.environmentId ?? destinationEnvironmentId(pickedEnvironmentId, 'webhooks:create'));
+	let selectedTargetType = $state<WebhookTargetType>(initial?.targetType ?? 'container');
+	let selectedActionType = $state<WebhookActionType>(initial?.actionType ?? 'update');
 	let selectedTargetId = $state('');
+	let targetMode = $state<WebhookTargetMode>(initial?.targetMode || 'selected');
+	let resourceIds = $state<string[]>(
+		initial?.resourceIds?.length ? [...initial.resourceIds] : [initial?.targetId ?? ''].filter(Boolean)
+	);
+	let repositoryId = $state(initial?.repositoryId ?? '');
+	let branch = $state(initial?.branch ?? '');
+	let changedFilesOnly = $state(initial?.changedFilesOnly ?? false);
+	let skipDisabled = $state(initial?.skipDisabled ?? false);
+	const multiTarget = $derived(selectedTargetType === 'project' || selectedTargetType === 'gitops');
+	const modeOptions = $derived([
+		{ value: 'selected', label: m.selected_resources() },
+		{ value: 'all', label: m.all_on_this_agent() },
+		...(selectedTargetType === 'gitops' ? [{ value: 'repository', label: m.resource_repository_cap() }] : [])
+	]);
 	let targetOptions = $state<{ label: string; value: string }[]>([]);
 	let targetOptionsLoading = $state(false);
-	let loadGeneration = 0;
+	let loadError = $state('');
+	const resourceOptions = $derived(targetOptions.map((option) => ({ ...option, selected: resourceIds.includes(option.value) })));
+	const selectedNames = $derived(resourceIds.map((id) => targetOptions.find((option) => option.value === id)?.label ?? id));
+	const hasTarget = $derived.by(() => {
+		if (selectedTargetType === 'updater' || targetMode === 'all') return true;
+		if (targetOptionsLoading || loadError) return false;
+		if (targetMode === 'repository') return targetOptions.some((option) => option.value === repositoryId);
+		if (multiTarget)
+			return resourceIds.length > 0 && resourceOptions.filter((option) => option.selected).length === resourceIds.length;
+		return !!selectedTargetId;
+	});
 	let actionTypeOptions = $derived(getActionTypeOptions(selectedTargetType));
 	const targetLabel = $derived.by(() => {
 		if (selectedTargetType === 'container') return m.container();
-		if (selectedTargetType === 'project') return m.project();
+		if (selectedTargetType === 'project') return m.projects_title();
 		if (selectedTargetType === 'provider') return m.provider();
-		return m.webhook_target_resource_label_gitops();
+		return m.git_syncs_title();
 	});
 
 	const formSchema = z.object({
 		name: z.string().min(1, m.common_field_required({ field: m.common_name() }))
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, { name: '' });
+	const form = createForm<typeof formSchema>(formSchema, { name: initial?.name ?? '' });
 
-	async function fetchTargetOptions(type: WebhookTargetType, envId: string) {
-		const request = { pagination: { page: 1, limit: 200 } };
+	async function fetchTargetOptions(type: WebhookTargetType, envId: string, mode: WebhookTargetMode) {
+		const request = { pagination: { page: 1, limit: -1 } };
+		if (mode === 'repository') {
+			const res = await gitRepositoryService.getRepositories(request);
+			return res.data.map((r) => ({ value: r.id, label: r.name }));
+		}
 		if (type === 'container') {
 			const res = await containerService.getContainersForEnvironment(envId, request);
 			return res.data.map((c) => ({ value: c.id, label: c.names[0] ?? c.id }));
@@ -131,118 +168,146 @@
 		return [];
 	}
 
-	async function loadTargetOptions(type: WebhookTargetType, envId: string) {
-		if (type === 'updater') {
-			targetOptions = [];
-			selectedTargetId = '';
-			return;
-		}
+	$effect(() => {
+		targetOptions = [];
+		selectedTargetId = '';
+		loadError = '';
+		if (!open || selectedTargetType === 'updater' || targetMode === 'all') return;
 
-		const generation = ++loadGeneration;
+		let cancelled = false;
 		targetOptionsLoading = true;
-		try {
-			const options = await tryCatch(fetchTargetOptions(type, envId));
-			if (generation !== loadGeneration) return;
+		void tryCatch(fetchTargetOptions(selectedTargetType, environmentId, targetMode)).then((options) => {
+			if (cancelled) return;
+			targetOptionsLoading = false;
 			if (options.error !== null) {
-				targetOptions = [];
+				loadError = extractApiErrorMessage(options.error);
 				return;
 			}
 			targetOptions = options.data;
-			selectedTargetId = options.data[0]?.value ?? '';
-		} finally {
-			if (generation === loadGeneration) {
-				targetOptionsLoading = false;
-			}
-		}
-	}
+			if (!multiTarget) selectedTargetId = options.data[0]?.value ?? '';
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	function handleTargetTypeChange(value: string) {
 		selectedTargetType = value as WebhookTargetType;
 		selectedActionType = getDefaultActionType(selectedTargetType);
-		selectedTargetId = '';
-		void loadTargetOptions(selectedTargetType, environmentId);
+		targetMode = 'selected';
+		resourceIds = [];
+		repositoryId = '';
 	}
 
 	function handleEnvironmentChange(value: string) {
 		pickedEnvironmentId = value;
-		selectedTargetId = '';
-		void loadTargetOptions(selectedTargetType, environmentId);
+		resourceIds = [];
+		repositoryId = '';
+		targetMode = 'selected';
 	}
 
 	function handleSubmit() {
 		const data = form.validate();
 		if (!data) return;
-		if (selectedTargetType !== 'updater' && !selectedTargetId) return;
+		if (!hasTarget || isLoading) return;
 
 		onSubmit(
 			{
 				name: data.name,
 				targetType: selectedTargetType,
 				actionType: selectedActionType,
-				targetId: selectedTargetId
+				targetId: selectedTargetId,
+				...(multiTarget && { targetMode, resourceIds: targetMode === 'selected' ? resourceIds : [] }),
+				...(selectedTargetType === 'gitops' && {
+					repositoryId: targetMode === 'repository' ? repositoryId : '',
+					branch: branch.trim(),
+					changedFilesOnly,
+					skipDisabled
+				})
 			},
 			environmentId
 		);
 	}
-
-	function handleOpenChange(newOpenState: boolean) {
-		open = newOpenState;
-		if (newOpenState) {
-			void loadTargetOptions(selectedTargetType, environmentId);
-			return;
-		}
-		if (!newOpenState) {
-			pickedEnvironmentId = '';
-			selectedTargetType = 'container';
-			selectedActionType = getDefaultActionType('container');
-			selectedTargetId = '';
-			targetOptions = [];
-		}
-	}
 </script>
 
 <ResponsiveDialog.Root
-	{open}
-	onOpenChange={handleOpenChange}
+	bind:open
 	variant="sheet"
-	title={m.create_webhook()}
-	description={m.webhook_create_description()}
+	title={existing ? m.edit_webhook_targets() : m.create_webhook()}
+	description={existing ? `${existing.name} · ${existing.environmentName}` : m.webhook_create_description()}
 	contentClass="sm:max-w-125"
 >
 	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
-		<EnvironmentDestinationSelect
-			bind:value={() => environmentId, handleEnvironmentChange}
-			permission="webhooks:create"
-			variant="field"
-		/>
-		<FormInput
-			label={m.common_name()}
-			type="text"
-			placeholder={m.webhook_name_placeholder()}
-			description={m.webhook_name_description()}
-			bind:input={form.inputs.name}
-		/>
+		{#if !existing}
+			<EnvironmentDestinationSelect
+				bind:value={() => environmentId, handleEnvironmentChange}
+				permission="webhooks:create"
+				variant="field"
+			/>
+			<FormInput
+				label={m.common_name()}
+				type="text"
+				placeholder={m.webhook_name_placeholder()}
+				description={m.webhook_name_description()}
+				bind:input={form.inputs.name}
+			/>
 
-		<SelectWithLabel
-			id="webhook-target-type"
-			label={m.target_type()}
-			description={m.webhook_target_type_description()}
-			value={selectedTargetType}
-			options={targetTypeOptions}
-			onValueChange={handleTargetTypeChange}
-		/>
+			<SelectWithLabel
+				id="webhook-target-type"
+				label={m.target_type()}
+				description={m.webhook_target_type_description()}
+				value={selectedTargetType}
+				options={targetTypeOptions}
+				onValueChange={handleTargetTypeChange}
+			/>
 
-		<SelectWithLabel
-			id="webhook-action-type"
-			label={m.webhook_action_type_label()}
-			description={m.webhook_action_type_description()}
-			value={selectedActionType}
-			options={actionTypeOptions}
-			onValueChange={(value) => (selectedActionType = value as WebhookActionType)}
-			disabled={actionTypeOptions.length === 1}
-		/>
-
-		{#if selectedTargetType !== 'updater'}
+			<SelectWithLabel
+				id="webhook-action-type"
+				label={m.webhook_action_type_label()}
+				description={m.webhook_action_type_description()}
+				value={selectedActionType}
+				options={actionTypeOptions}
+				onValueChange={(value) => (selectedActionType = value as WebhookActionType)}
+				disabled={actionTypeOptions.length === 1}
+			/>
+		{/if}
+		{#if multiTarget}
+			<SelectWithLabel
+				id="webhook-target-mode"
+				label={m.target_mode()}
+				value={targetMode}
+				options={modeOptions}
+				onValueChange={(mode) => (targetMode = mode as WebhookTargetMode)}
+			/>
+			{#if targetMode === 'selected'}
+				<div class="grid min-w-0 gap-2">
+					<Label for="webhook-resource-ids">{targetLabel}</Label>
+					<SearchableSelect
+						triggerId="webhook-resource-ids"
+						items={resourceOptions}
+						closeOnSelect={false}
+						isLoading={targetOptionsLoading}
+						selectText={m.webhook_target_resource_placeholder()}
+						displayText={selectedNames.join(', ')}
+						onSelect={(id) =>
+							(resourceIds = resourceIds.includes(id) ? resourceIds.filter((v) => v !== id) : [...resourceIds, id])}
+					/>
+				</div>
+			{:else if targetMode === 'repository'}
+				<SelectWithLabel
+					id="webhook-repository"
+					label={m.resource_repository_cap()}
+					bind:value={repositoryId}
+					options={targetOptions}
+					disabled={targetOptionsLoading || !targetOptions.length}
+				/>
+			{/if}
+			{#if selectedTargetType === 'gitops'}
+				<TextInputWithLabel id="webhook-branch" label={m.git_sync_branch()} bind:value={branch} placeholder={m.any_branch()} />
+				<SwitchWithLabel id="webhook-changed-files" label={m.changed_managed_files_only()} bind:checked={changedFilesOnly} />
+				<SwitchWithLabel id="webhook-skip-disabled" label={m.skip_disabled_syncs()} bind:checked={skipDisabled} />
+			{/if}
+		{:else if selectedTargetType !== 'updater'}
 			<SelectWithLabel
 				id="webhook-target-id"
 				label={targetLabel}
@@ -253,16 +318,18 @@
 				placeholder={targetOptionsLoading ? m.webhook_target_resource_loading() : m.webhook_target_resource_placeholder()}
 			/>
 		{/if}
+		{#if loadError}<p role="alert" class="text-sm text-destructive">{loadError}</p>{/if}
 	</form>
 
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
 			cancelDisabled={isLoading}
-			submitDisabled={isLoading || (selectedTargetType !== 'updater' && !selectedTargetId)}
+			submitDisabled={isLoading || !hasTarget}
+			submitAction={existing ? 'save' : 'create'}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
-			submitLabel={m.create_webhook()}
+			submitLabel={existing ? m.common_save_changes() : m.create_webhook()}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

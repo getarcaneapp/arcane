@@ -458,7 +458,7 @@ func stageCommitFiles(ctx context.Context, checkout *WriteCheckout, worktree *gi
 }
 
 func (c *Client) pushBranch(ctx context.Context, checkout *WriteCheckout, commit string, auth AuthConfig) error {
-	options, err := c.clientOptions(auth)
+	options, err := c.clientOptions(auth, checkout.url)
 	if err != nil {
 		return err
 	}

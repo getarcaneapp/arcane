@@ -51,6 +51,12 @@ class GitOpsSyncService extends BaseAPIService {
 		);
 	}
 
+	async checkDrift(environmentId: string, syncId: string): Promise<Pick<GitOpsSync, 'drift'>> {
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/gitops/syncs/${syncId}/status`, { params: { checkDrift: true } })
+		);
+	}
+
 	async performSync(environmentId: string, syncId: string): Promise<GitOpsSyncResult> {
 		return this.handleResponse(
 			this.api.post(`/agents/${environmentId}/gitops/syncs/${syncId}`, undefined, { params: { action: 'sync' } })

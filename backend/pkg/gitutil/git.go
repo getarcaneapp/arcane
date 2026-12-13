@@ -54,6 +54,8 @@ type (
 		Username               string
 		Token                  string
 		SSHKey                 string
+		SSHKeyPassphrase       string
+		CredentialHost         string
 		SSHHostKeyVerification string // strict, accept_new, skip
 	}
 
@@ -144,7 +146,42 @@ func NewClient(workDir string) *Client {
 	}
 }
 
-func (c *Client) clientOptions(auth AuthConfig) ([]client.Option, error) {
+func (auth AuthConfig) ValidateTarget(rawURL string) error {
+	if auth.CredentialHost == "" {
+		return nil
+	}
+	normalized, err := normalizeURL(rawURL)
+	if err != nil {
+		return err
+	}
+	u, err := transport.ParseURL(normalized)
+	if err != nil || !strings.EqualFold(u.Host, auth.CredentialHost) {
+		return errors.New("repository host and port must match the saved credential")
+	}
+	switch auth.AuthType {
+	case "http":
+		if u.Scheme == "https" && u.User == nil {
+			return nil
+		}
+	case "ssh":
+		if _, hasPassword := u.User.Password(); u.Scheme == "ssh" && !hasPassword {
+			return nil
+		}
+	}
+	return errors.New("repository URL must match the credential protocol and contain no inline credentials")
+}
+
+func (auth AuthConfig) SSHSigner() (ssh.Signer, error) {
+	if auth.SSHKeyPassphrase != "" {
+		return ssh.ParsePrivateKeyWithPassphrase([]byte(auth.SSHKey), []byte(auth.SSHKeyPassphrase))
+	}
+	return ssh.ParsePrivateKey([]byte(auth.SSHKey))
+}
+
+func (c *Client) clientOptions(auth AuthConfig, rawURL string) ([]client.Option, error) {
+	if err := auth.ValidateTarget(rawURL); err != nil {
+		return nil, err
+	}
 	opts := []client.Option{
 		client.WithLoader(transport.MapLoader{}), // No local file transport.
 		client.WithDialer(func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -166,7 +203,7 @@ func (c *Client) clientOptions(auth AuthConfig) ([]client.Option, error) {
 		if auth.SSHKey == "" {
 			return nil, errors.New("ssh key required for ssh authentication")
 		}
-		signer, err := ssh.ParsePrivateKey([]byte(auth.SSHKey))
+		signer, err := auth.SSHSigner()
 		if err != nil {
 			return nil, fmt.Errorf("failed to create ssh auth: %w", err)
 		}
@@ -400,7 +437,7 @@ func (c *Client) prepareClone(ctx context.Context, rawURL string, auth AuthConfi
 		return preparedClone{}, err
 	}
 	span.SetAttributes(RepositoryAttribute(url))
-	options, err := c.clientOptions(auth)
+	options, err := c.clientOptions(auth, url)
 	if err != nil {
 		return preparedClone{}, err
 	}
@@ -723,7 +760,7 @@ func (c *Client) listRemoteReferences(ctx context.Context, url string, auth Auth
 		return nil, err
 	}
 	span.SetAttributes(RepositoryAttribute(url))
-	options, err := c.clientOptions(auth)
+	options, err := c.clientOptions(auth, url)
 	if err != nil {
 		return nil, err
 	}

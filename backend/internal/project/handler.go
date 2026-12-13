@@ -422,7 +422,7 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			WriterStep:     "Redeploying project",
 			SuccessMessage: "Project redeploy completed",
 			Action: func(opCtx context.Context, _ io.Writer) error {
-				return h.projectService.RedeployProject(opCtx, input.ProjectID, *user, input.Body)
+				return h.projectService.RedeployProject(opCtx, RedeployRequest{ProjectID: input.ProjectID, Actor: *user, Options: input.Body})
 			},
 		},
 		"pull": {

@@ -273,6 +273,9 @@ func newImagePullServerWithObserver(t *testing.T, inspectByRef map[string]mobyIm
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, "[]")
 		case strings.HasSuffix(r.URL.Path, "/images/create"):
 			fullRef := strings.TrimSpace(r.URL.Query().Get("fromImage"))
 			tag := strings.TrimSpace(r.URL.Query().Get("tag"))
@@ -1186,6 +1189,7 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 				Config:                   loadTestConfig(t),
 				KVService:                kvInternal.NewKVService(db),
 				ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
+				LifecycleService:         NewLifecycleService(LifecycleServiceParams{DB: db, SettingsService: settingsService}),
 			})
 			svc.composeCoordinator = projects.NewCoordinator(types.ComposeCommands{
 				Up: func(_ context.Context, _ types.ComposeUpOptions) error {
@@ -1202,15 +1206,29 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 
 			dirName := "compose-redeploy"
 			projectRecord := &Project{
-				ID:      "project-redeploy",
-				Name:    "compose-redeploy",
-				DirName: &dirName,
-				Path:    projectPath,
-				Status:  ProjectStatusRunning,
+				ID:              "project-redeploy",
+				GitOpsManagedBy: new("sync-redeploy"),
+				Name:            "compose-redeploy",
+				DirName:         &dirName,
+				Path:            projectPath,
+				Status:          ProjectStatusRunning,
 			}
 			require.NoError(t, db.Create(projectRecord).Error)
 
-			require.NoError(t, svc.RedeployProject(ctx, projectRecord.ID, types.SystemUser, tt.options))
+			syncRecord := GitOpsSync{ID: "sync-redeploy", ProjectID: &projectRecord.ID, ComposePath: "compose.yaml", RedeployPolicy: types.GitOpsRedeployPolicyAlways}
+			require.NoError(t, db.Create(&syncRecord).Error)
+			var reports []types.NotificationDispatchDeployment
+			svc.Deployments.Subscribe(func(report types.NotificationDispatchDeployment) { reports = append(reports, report) })
+			require.NoError(t, svc.RedeployProject(ctx, RedeployRequest{ProjectID: projectRecord.ID, Actor: types.Actor{ID: "user"}, Options: tt.options}))
+			require.Len(t, reports, 1)
+			assert.Equal(t, "Manual", reports[0].Source)
+			assert.Empty(t, reports[0].Failure)
+			require.NoError(t, db.Preload("Project").First(&syncRecord).Error)
+			require.NotNil(t, syncRecord.DeployedServices)
+			assert.Equal(t, imageRef, syncRecord.DeployedServices.Services["app"].Image)
+			changes, known := svc.GitOpsRuntimeDrift(ctx, &syncRecord)
+			assert.True(t, known)
+			assert.Equal(t, []string{"app: missing service"}, changes)
 			assert.Equal(t, tt.wantPullCount, pullCount)
 		})
 	}

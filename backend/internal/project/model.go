@@ -57,7 +57,23 @@ type (
 		Color     string `json:"color" gorm:"column:color;not null;default:gray"`
 	}
 
+	GitOpsDeployment struct {
+		Name     string
+		Services map[string]GitOpsService
+		Disabled []string
+	}
+
+	GitOpsService struct {
+		Image    string
+		Replicas int
+		Job      bool
+	}
+
 	GitOpsSync struct {
+		Deployment       *types.NotificationDispatchDeployment `json:"-" gorm:"-"`
+		ManagedHashes    map[string]string                     `json:"-" gorm:"serializer:json;type:text"`
+		DeployedServices *GitOpsDeployment                     `json:"-" gorm:"serializer:json;type:text"`
+		Drift            *types.GitOpsDrift                    `json:"drift,omitempty" gorm:"serializer:json;type:text"`
 		database.BaseModel
 
 		Environment    *environmentInternal.Environment `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
@@ -104,6 +120,7 @@ type (
 		MaxSyncTotalSize    int64                `json:"maxSyncTotalSize" gorm:"column:max_sync_total_size"`                             // bytes; 0 = unlimited; env var overrides take precedence
 		MaxSyncBinarySize   int64                `json:"maxSyncBinarySize" gorm:"column:max_sync_binary_size"`                           // bytes; 0 = unlimited; env var overrides take precedence
 		PreDeployTimeoutSec int                  `json:"preDeployTimeoutSec" gorm:"column:pre_deploy_timeout_sec;default:60"`
+		ChangedFilesOnly    bool                 `json:"-" gorm:"-"`
 		AutoSync            bool                 `json:"autoSync" sortable:"true" search:"auto,automatic,sync,continuous,scheduled"`
 		SyncDirectory       bool                 `json:"syncDirectory" gorm:"column:sync_directory"`
 		PullImageAfterSync  bool                 `json:"pullImageAfterSync" gorm:"column:pull_image_after_sync;default:false"`

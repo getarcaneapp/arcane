@@ -634,6 +634,10 @@ func GitOpsSyncsImport(envID string) string {
 	return pathf("/api/agents/%s/gitops/syncs/import", envID)
 }
 
+func GitCredentials() string { return "/api/gitops/credentials" }
+
+func GitCredential(id string) string { return pathf("/api/gitops/credentials/%s", id) }
+
 func GitRepositories() string { return "/api/gitops/repositories" }
 
 func GitRepository(id string) string { return pathf("/api/gitops/repositories/%s", id) }

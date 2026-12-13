@@ -31,7 +31,7 @@ func setupGitRepositoryServiceTest(t *testing.T, checkRemoteReferences ...func(c
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&GitRepository{},
+		&GitRepository{}, &GitCredential{},
 		&eventInternal.Event{},
 		&settingsInternal.SettingVariable{},
 	))
@@ -133,6 +133,25 @@ func TestGitRepositoryService_UpdateRepository_RejectsURLChangeWhenStoredTokenWo
 	require.NoError(t, loadErr)
 	assert.Equal(t, "https://github.com/acme/private.git", stored.URL)
 	assert.Equal(t, repo.Token, stored.Token)
+
+	credential, err := svc.SaveCredential(t.Context(), "", types.GitCredentialInput{Name: "shared", Host: "github.com", AuthType: "http", Token: "first"}, nil)
+	require.NoError(t, err)
+	linked, err := svc.UpdateRepository(t.Context(), repo.ID, RepositoryUpdate{Request: types.GitRepository{CredentialID: &credential.ID}, Submitted: map[string]bool{"credentialId": true}})
+	require.NoError(t, err)
+	other, err := svc.CreateRepository(t.Context(), types.GitRepository{Name: "second", URL: "https://github.com/acme/other.git", CredentialID: &credential.ID}, nil, types.Actor{})
+	require.NoError(t, err)
+	_, err = svc.UpdateRepository(t.Context(), repo.ID, RepositoryUpdate{Request: types.GitRepository{URL: "https://other.example/repo.git"}, Submitted: map[string]bool{"url": true}})
+	require.ErrorIs(t, err, common.ErrValidation)
+	require.ErrorIs(t, svc.DeleteCredential(t.Context(), credential.ID), common.ErrConflict)
+	rotated, err := svc.SaveCredential(t.Context(), credential.ID, types.GitCredentialInput{Token: "second"}, map[string]bool{"token": true})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, rotated.RepositoryCount)
+	for _, r := range []*GitRepository{linked, other} {
+		assert.Empty(t, r.Token)
+		auth, authErr := svc.GetAuthConfig(t.Context(), r)
+		require.NoError(t, authErr)
+		assert.Equal(t, "second", auth.Token)
+	}
 }
 
 func TestGitRepositoryService_UpdateRepository_RejectsURLChangeWhenStoredSSHKeyWouldBeReused(t *testing.T) {
@@ -335,14 +354,14 @@ func TestGitRepositoryService_PreservesReferencedRepositoriesOnSyncAndDelete(t *
 	})
 	ctx := t.Context()
 
-	require.NoError(t, svc.SyncRepositories(ctx, []types.GitRepositorySync{
+	require.NoError(t, svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{Repositories: []types.GitRepositorySync{
 		{ID: "repo-in-use", Name: "in-use", URL: "https://git.example.com/a.git", AuthType: "none", Enabled: true},
 		{ID: "repo-unused", Name: "unused", URL: "https://git.example.com/b.git", AuthType: "none", Enabled: true},
-	}))
+	}}))
 	require.NoError(t, svc.db.WithContext(ctx).Exec("INSERT INTO gitops_syncs (id, repository_id) VALUES (?, ?)", "sync-1", "repo-in-use").Error)
 
 	// Removing both from the manager payload deletes the unused repo, keeps the referenced repo + sync, and reports conflict.
-	err := svc.SyncRepositories(ctx, nil)
+	err := svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{})
 	require.ErrorIs(t, err, common.ErrConflict)
 	assert.Contains(t, err.Error(), "repo-in-use")
 
@@ -368,7 +387,7 @@ func TestGitRepositoryService_PreservesReferencedRepositoriesOnSyncAndDelete(t *
 
 	// Once neither local nor remote syncs reference the repository, sync removes it cleanly.
 	remoteCheckErr = nil
-	require.NoError(t, svc.SyncRepositories(ctx, nil))
+	require.NoError(t, svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{}))
 	_, err = svc.GetRepositoryByID(ctx, "repo-in-use")
 	require.ErrorIs(t, err, common.ErrNotFound)
 }

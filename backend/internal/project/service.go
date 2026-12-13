@@ -79,6 +79,13 @@ import (
 )
 
 type (
+	RedeployRequest struct {
+		Options   *types.ProjectDeployOptions
+		Sync      *GitOpsSync
+		Actor     types.Actor
+		ProjectID string
+	}
+
 	ProjectService struct {
 		composeCoordinator types.ComposeCoordinator
 
@@ -103,6 +110,7 @@ type (
 		containerRegistryService *registryInternal.ContainerRegistryService
 		uploads                  *uploadInternal.UploadService
 		config                   *config.Config
+		Deployments              *concurrency.Signal[types.NotificationDispatchDeployment]
 		FilesChanged             *concurrency.Signal[string]
 		Deleted                  *concurrency.Signal[string]
 
@@ -236,6 +244,11 @@ func (s *ProjectService) EnsureGitOpsProjectLinked(ctx context.Context, gitOpsSy
 	}
 
 	*gitOpsSync = GitOpsSync{ //exhaustruct:enforce
+		ManagedHashes:          gitOpsSync.ManagedHashes,
+		DeployedServices:       gitOpsSync.DeployedServices,
+		Drift:                  gitOpsSync.Drift,
+		Deployment:             gitOpsSync.Deployment,
+		ChangedFilesOnly:       gitOpsSync.ChangedFilesOnly,
 		BaseModel:              gitOpsSync.BaseModel,
 		Environment:            gitOpsSync.Environment,
 		Repository:             gitOpsSync.Repository,
@@ -461,6 +474,7 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 		metaCache:                projects.NewComposeCache[projects.ArcaneComposeMetadata](1024, nil),
 		composeIdentities:        projects.NewComposeCache[types.ComposeIdentity](2048, nil),
 		composeNames:             composeNameCache{byName: make(map[string]string)},
+		Deployments:              concurrency.NewSignal[types.NotificationDispatchDeployment](),
 		FilesChanged:             concurrency.NewSignal[string](),
 		Deleted:                  concurrency.NewSignal[string](),
 	}
@@ -1574,6 +1588,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		return err
 	}
 
+	s.recordGitOpsDeployment(context.WithoutCancel(ctx), projectFromDb, projectModel)
 	s.logProjectEvent(
 		ctx, eventInternal.EventTypeProjectDeploy, projectID, projectModel.Name, user,
 		database.JSON{"action": "deploy", "projectID": projectID, "projectName": projectModel.Name},
@@ -1625,6 +1640,7 @@ func (s *ProjectService) downProject(ctx context.Context, projectFromDb *Project
 		return fmt.Errorf("failed to bring down project: %w", composeDownErr)
 	}
 
+	s.recordGitOpsDeployment(context.WithoutCancel(ctx), projectFromDb, nil)
 	s.logProjectEvent(ctx, eventInternal.EventTypeProjectStop, projectID, projectFromDb.Name, user, database.JSON{
 		"action":      "down",
 		"projectID":   projectID,
@@ -2130,14 +2146,17 @@ func removableVolumeNames(compProj *composeTypes.Project) []string {
 	return names
 }
 
-func (s *ProjectService) runsArcane(ctx context.Context, proj *Project) bool {
-	containers, err := s.details.ComposeContainers(ctx)
+func (s *ProjectService) projectContainers(ctx context.Context, project types.ProjectRecord) ([]mobyContainer.Summary, error) {
+	containers, err := s.dockerService.ListContainers(ctx, true)
 	if err != nil {
-		slog.WarnContext(ctx, "could not list compose containers to check self-redeploy guard; skipping guard", "error", err)
-		return false
+		return nil, err
 	}
+	return listing.IndexComposeContainers(containers).ProjectContainers(project), nil
+}
+
+func runsArcane(containers []mobyContainer.Summary) bool {
 	currentContainerID, currentContainerErr := cgroup.CurrentContainerID()
-	return slices.ContainsFunc(listing.IndexComposeContainers(containers).ProjectContainers(projectRecord(*proj)), func(c mobyContainer.Summary) bool {
+	return slices.ContainsFunc(containers, func(c mobyContainer.Summary) bool {
 		return labels.ShouldDisableArcaneServerRedeploy(labels.RedeployCheck{
 			CurrentErr:         currentContainerErr,
 			Labels:             c.Labels,
@@ -2181,43 +2200,86 @@ func (s *ProjectService) soleDirectory(ctx context.Context, project types.Projec
 	return nil
 }
 
-func (s *ProjectService) RedeployProject(ctx context.Context, projectID string, user types.Actor, options *types.ProjectDeployOptions) error {
-	unlock, err := s.LockProject(ctx, "redeploy project", projectID)
+func changedServices(before, after []mobyContainer.Summary) []string {
+	previous := make(map[string]string)
+	for _, c := range before {
+		previous[docker.ComposeServiceLabel(c.Labels)] = c.Image
+	}
+	var changes []string
+	for _, c := range after {
+		name := docker.ComposeServiceLabel(c.Labels)
+		if name == "" {
+			continue
+		}
+		if old := previous[name]; old != c.Image {
+			changes = append(changes, fmt.Sprintf("%s: %s → %s", name, cmp.Or(old, "—"), c.Image))
+		}
+		previous[name] = c.Image
+	}
+	slices.Sort(changes)
+	return changes
+}
+
+func (s *ProjectService) RedeployProject(ctx context.Context, req RedeployRequest) error {
+	unlock, err := s.LockProject(ctx, "redeploy project", req.ProjectID)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 
-	proj, err := s.getMutableProject(ctx, projectID)
+	proj, err := s.getMutableProject(ctx, req.ProjectID)
 	if err != nil {
 		return err
 	}
 
-	if _, resolveProjectComposeFileErr := s.ResolveProjectComposeFile(ctx, proj); resolveProjectComposeFileErr != nil {
-		return resolveProjectComposeFileErr
+	if _, resolveErr := s.ResolveProjectComposeFile(ctx, proj); resolveErr != nil {
+		return resolveErr
 	}
-
-	if s.runsArcane(ctx, proj) {
+	started := time.Now()
+	record := projectRecord(*proj)
+	before, listErr := s.projectContainers(ctx, record)
+	if listErr != nil {
+		slog.WarnContext(ctx, "could not list compose containers to check self-redeploy guard; skipping guard", "error", listErr)
+	}
+	if runsArcane(before) {
 		return common.ErrSelfRedeployBlocked
-	}
-
-	requestPullPolicy := ""
-	if options != nil {
-		requestPullPolicy = options.PullPolicy
 	}
 	defaultPullPolicy := s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy")
 	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
-	writer := kit.Ternary(progressWriter == nil, io.Discard, progressWriter)
-	if pullProjectImagesErr := s.pullProjectImages(ctx, proj, writer, user, nil, func(compProj *composeTypes.Project) []string {
-		return projects.RedeployPullImageRefs(compProj, requestPullPolicy, defaultPullPolicy)
-	}); pullProjectImagesErr != nil {
-		slog.WarnContext(ctx, "failed to pull project images", "error", pullProjectImagesErr)
+	if pullErr := s.pullProjectImages(ctx, proj, cmp.Or(progressWriter, io.Discard), req.Actor, nil, func(model *composeTypes.Project) []string {
+		return projects.RedeployPullImageRefs(model, kit.FromPtr(req.Options).PullPolicy, defaultPullPolicy)
+	}); pullErr != nil {
+		slog.WarnContext(ctx, "failed to pull project images", "error", pullErr)
 		logWriter := docker.NewLogLineWriter(progressWriter)
-		_, _ = io.WriteString(logWriter, "WARNING: failed to pull project images; deploying with local images:\n"+pullProjectImagesErr.Error()+"\n")
+		_, _ = io.WriteString(logWriter, "WARNING: failed to pull project images; deploying with local images:\n"+pullErr.Error()+"\n")
 		_ = logWriter.Close()
 	}
-
-	return s.deployProject(ctx, projectID, user, options)
+	deployErr := s.deployProject(ctx, proj.ID, req.Actor, req.Options)
+	elapsed := time.Since(started).Round(time.Millisecond)
+	var changes []string
+	if listErr == nil {
+		if after, afterErr := s.projectContainers(ctx, record); afterErr == nil {
+			changes = changedServices(before, after)
+		}
+	}
+	var failure string
+	if deployErr != nil {
+		failure = deployErr.Error()
+	}
+	report := types.NotificationDispatchDeployment{ //exhaustruct:enforce
+		Project:         proj.Name,
+		Source:          kit.Ternary(req.Actor.ID == types.SystemUser.ID, "Webhook", "Manual"),
+		Revision:        nil,
+		ChangedServices: changes,
+		Elapsed:         elapsed.String(),
+		Failure:         failure,
+	}
+	if req.Sync != nil {
+		req.Sync.Deployment = &report
+	} else if ctx.Err() == nil {
+		s.Deployments.Publish(report)
+	}
+	return deployErr
 }
 
 func (s *ProjectService) PullProjectImages(ctx context.Context, projectID string, progressWriter io.Writer, user types.Actor, credentials []types.ContainerRegistryCredential) error {

@@ -330,6 +330,50 @@ func (s *Service) MetricsAlert(environmentName string, alert types.NotificationD
 	}
 }
 
+func (s *Service) Deployment(environmentName string, deployment types.NotificationDispatchDeployment) notifications.Content {
+	title := kit.Ternary(deployment.Failure == "", "Deployment successful", "Deployment failed")
+	rows := []emailRow{
+		{Label: "Project", Value: deployment.Project},
+		{Label: "Agent", Value: environmentName},
+		{Label: "Source", Value: deployment.Source},
+		{Label: "Elapsed", Value: deployment.Elapsed},
+		{Label: "Failure", Value: deployment.Failure},
+	}
+	if revision := deployment.Revision; revision != nil {
+		commit := revision.Commit
+		if revision.PreviousCommit != "" && revision.PreviousCommit != commit {
+			commit = revision.PreviousCommit + " → " + commit
+		}
+		rows = append(rows,
+			emailRow{Label: "Repository", Value: revision.Repository},
+			emailRow{Label: "Branch", Value: revision.Branch},
+			emailRow{Label: "Commit", Value: commit},
+			emailRow{Label: "Message", Value: revision.Message},
+			emailRow{Label: "Link", Value: revision.Link},
+		)
+	}
+	for _, change := range deployment.ChangedServices {
+		rows = append(rows, emailRow{Label: "Changed service", Value: change})
+	}
+	rows = slices.DeleteFunc(rows, func(row emailRow) bool { return row.Value == "" })
+	var text strings.Builder
+	text.WriteString(title)
+	for _, row := range rows {
+		fmt.Fprintf(&text, "\n%s: %s", row.Label, row.Value)
+	}
+	subject := notifications.BuildEmailSubject(environmentName, title+": "+deployment.Project)
+	return notifications.Content{
+		Text:         notifications.TextByFormat(func(notifications.MessageFormat) string { return text.String() }),
+		Title:        subject,
+		NtfyTitle:    title,
+		DefaultTitle: subject,
+		RenderEmail: func() (string, string, error) {
+			body, err := renderEmail(emailData{Title: title, Rows: rows, AppURL: s.appURL()})
+			return subject, body, err
+		},
+	}
+}
+
 func (s *Service) ContainerEvent(environmentName, containerName string, eventType notifications.NotificationEventType, exitCode string) notifications.Content {
 	var title, ntfyTitle, status string
 	switch eventType {

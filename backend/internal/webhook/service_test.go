@@ -29,7 +29,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -66,6 +69,7 @@ func initWebhookTokenCryptoForTests() {
 func newTestWebhookService(db *database.DB) *WebhookService {
 	return NewWebhookService(WebhookServiceParams{
 		DB:              db,
+		Roles:           roleInternal.NewRoleService(db),
 		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService: activityInternal.NewActivityService(db, nil),
 	})
@@ -140,7 +144,7 @@ func TestIsKnownToken_StoredIdentity(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
-	wh, raw, err := svc.CreateWebhook(ctx, "known", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	wh, raw, err := svc.CreateWebhook(ctx, types.Webhook{Name: "known", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 	require.True(t, svc.IsKnownToken(raw))
 
@@ -168,9 +172,9 @@ func TestKnownTokenRateLimit_ExhaustedIPDoesNotBlockFirstUse(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
-	_, first, err := svc.CreateWebhook(ctx, "first", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	_, first, err := svc.CreateWebhook(ctx, types.Webhook{Name: "first", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
-	_, second, err := svc.CreateWebhook(ctx, "second", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p2", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	_, second, err := svc.CreateWebhook(ctx, types.Webhook{Name: "second", TargetType: WebhookTargetTypeProject, TargetID: "p2"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 	svc = newTestWebhookService(db)
 	require.NoError(t, svc.LoadTokenHashes(ctx))
@@ -206,12 +210,12 @@ func TestLoadTokenHashes_FailurePreservesIndex(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
-	_, raw, err := svc.CreateWebhook(ctx, "known", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	_, raw, err := svc.CreateWebhook(ctx, types.Webhook{Name: "known", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 	require.NoError(t, db.Migrator().DropTable(&Webhook{}))
 	require.Error(t, svc.LoadTokenHashes(ctx))
 	require.True(t, svc.IsKnownToken(raw))
-	_, failed, err := svc.CreateWebhook(ctx, "failed", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	_, failed, err := svc.CreateWebhook(ctx, types.Webhook{Name: "failed", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.Error(t, err)
 	require.Empty(t, failed)
 	require.Len(t, svc.tokenHashes, 1)
@@ -231,7 +235,7 @@ func TestKnownTokenIndex_ConcurrentReloadAndCRUD(t *testing.T) {
 		}
 	})
 	for range 30 {
-		wh, raw, err := svc.CreateWebhook(ctx, "known", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+		wh, raw, err := svc.CreateWebhook(ctx, types.Webhook{Name: "known", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 		require.NoError(t, err)
 		require.True(t, svc.IsKnownToken(raw))
 		require.NoError(t, svc.DeleteWebhook(ctx, wh.ID, "env-1", types.Actor{}))
@@ -245,7 +249,7 @@ func TestCreateWebhook_TokenNotStoredInPlaintext(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	wh, rawToken, err := svc.CreateWebhook(ctx, "my-hook", WebhookTargetTypeProject, WebhookActionTypeUpdate, "project-id", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	wh, rawToken, err := svc.CreateWebhook(ctx, types.Webhook{Name: "my-hook", TargetType: WebhookTargetTypeProject, TargetID: "project-id"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 	require.NotEmpty(t, rawToken)
 
@@ -259,7 +263,7 @@ func TestCreateWebhook_PrefixMatchesToken(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	wh, rawToken, err := svc.CreateWebhook(ctx, "  cafe\u0301 hook  ", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	wh, rawToken, err := svc.CreateWebhook(ctx, types.Webhook{Name: "  cafe\u0301 hook  ", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
 	hexPart := strings.TrimPrefix(rawToken, webhookTokenPrefix)
@@ -276,7 +280,13 @@ func TestCreateWebhook_InvalidTargetTypeRejected(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	_, _, err := svc.CreateWebhook(ctx, "bad", "invalid-type", WebhookActionTypeUpdate, "c1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	_, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "bad", TargetType: "invalid-type", ActionType: WebhookActionTypeUpdate, TargetID: "c1"},
+		"env-1",
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	assert.ErrorIs(t, err, ErrWebhookInvalidType)
 }
 
@@ -290,7 +300,13 @@ func TestCreateWebhook_EmptyTargetIDRejectedForNonUpdaterTypes(t *testing.T) {
 		WebhookTargetTypeProject,
 		WebhookTargetTypeGitOps,
 	} {
-		_, _, err := svc.CreateWebhook(ctx, "hook", targetType, defaultTestWebhookActionType(targetType), "", "env-1", types.Actor{}, authz.SudoPermissionSet())
+		_, _, err := svc.CreateWebhook(
+			ctx,
+			types.Webhook{Name: "hook", TargetType: targetType, ActionType: defaultTestWebhookActionType(targetType), TargetID: ""},
+			"env-1",
+			types.Actor{},
+			authz.SudoPermissionSet(),
+		)
 		assert.ErrorIs(t, err, ErrWebhookMissingTarget, "expected ErrWebhookMissingTarget for type %s with empty targetID", targetType)
 	}
 }
@@ -300,7 +316,13 @@ func TestCreateWebhook_InvalidActionTypeRejected(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	_, _, err := svc.CreateWebhook(ctx, "bad-action", WebhookTargetTypeContainer, WebhookActionTypeDown, "container-id", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	_, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "bad-action", TargetType: WebhookTargetTypeContainer, ActionType: WebhookActionTypeDown, TargetID: "container-id"},
+		"env-1",
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	assert.ErrorIs(t, err, ErrWebhookInvalidAction)
 }
 
@@ -309,11 +331,23 @@ func TestCreateWebhook_EmptyActionTypeDefaultsPerTarget(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	projectWebhook, _, err := svc.CreateWebhook(ctx, "project-hook", WebhookTargetTypeProject, "", "project-id", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	projectWebhook, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "project-hook", TargetType: WebhookTargetTypeProject, ActionType: "", TargetID: "project-id"},
+		"env-1",
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
 	assert.Equal(t, WebhookActionTypeUpdate, projectWebhook.ActionType)
 
-	updaterWebhook, _, err := svc.CreateWebhook(ctx, "updater-hook", WebhookTargetTypeUpdater, "", "", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	updaterWebhook, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "updater-hook", TargetType: WebhookTargetTypeUpdater, ActionType: "", TargetID: ""},
+		"env-1",
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
 	assert.Equal(t, WebhookActionTypeRun, updaterWebhook.ActionType)
 }
@@ -323,7 +357,13 @@ func TestCreateWebhook_EmptyTargetIDAcceptedForUpdaterType(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	wh, _, err := svc.CreateWebhook(ctx, "updater-hook", WebhookTargetTypeUpdater, WebhookActionTypeRun, "", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	wh, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "updater-hook", TargetType: WebhookTargetTypeUpdater, ActionType: WebhookActionTypeRun, TargetID: ""},
+		"env-1",
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
 	assert.Empty(t, wh.TargetID)
 }
@@ -333,7 +373,13 @@ func TestCreateWebhook_ContainerTypeAccepted(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	wh, _, err := svc.CreateWebhook(ctx, "container-hook", WebhookTargetTypeContainer, WebhookActionTypeUpdate, "container-id", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	wh, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "container-hook", TargetType: WebhookTargetTypeContainer, ActionType: WebhookActionTypeUpdate, TargetID: "container-id"},
+		"env-1",
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
 	assert.Equal(t, WebhookTargetTypeContainer, wh.TargetType)
 	assert.Equal(t, WebhookActionTypeUpdate, wh.ActionType)
@@ -343,16 +389,43 @@ func TestCreateWebhook_GitOpsTypeAccepted(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
+	harness := flowtest.New(t, svc.activityService)
+	require.NoError(t, svc.RegisterWorkflows(harness.Engine))
+	harness.Start(t)
+	flowtest.AssertDefinitions(t, harness)
 	require.NoError(t, db.WithContext(ctx).Exec(`CREATE TABLE gitops_syncs (id TEXT PRIMARY KEY, environment_id TEXT NOT NULL, name TEXT NOT NULL, mode TEXT NOT NULL)`).Error)
 	require.NoError(t, db.WithContext(ctx).Exec(
 		`INSERT INTO gitops_syncs (id, environment_id, name, mode) VALUES (?, ?, ?, ?)`,
 		"sync-id", types.LocalDockerEnvironmentID, "Deploy Sync", types.GitOpsSyncModeDeploy,
 	).Error)
 
-	wh, _, err := svc.CreateWebhook(ctx, "gitops-hook", WebhookTargetTypeGitOps, WebhookActionTypeSync, "sync-id", types.LocalDockerEnvironmentID, types.Actor{}, authz.SudoPermissionSet())
+	wh, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "gitops-hook", TargetType: WebhookTargetTypeGitOps, ActionType: WebhookActionTypeSync, TargetID: "sync-id"},
+		types.LocalDockerEnvironmentID,
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
 	assert.Equal(t, WebhookTargetTypeGitOps, wh.TargetType)
 	assert.Equal(t, WebhookActionTypeSync, wh.ActionType)
+
+	require.NoError(t, db.AutoMigrate(&roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
+	require.NoError(t, db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('owner');
+		INSERT INTO gitops_syncs VALUES ('second', '0', 'Second', 'deploy')`).Error)
+	require.NoError(t, db.Create(&roleInternal.Role{ID: "syncer", Name: "syncer", Permissions: database.StringSlice{authz.PermGitOpsSync}}).Error)
+	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{
+		UserID: "owner", RoleID: "syncer", EnvironmentID: new("0"), ResourceType: new(authz.ResourceTypeGitOps), ResourceID: new("sync-id"),
+	}).Error)
+	selection := types.Webhook{WebhookTargets: types.WebhookTargets{ResourceIDs: []string{"second", "sync-id"}, Branch: "other"}}
+	_, err = svc.UpdateWebhook(ctx, wh.ID, "0", selection, map[string]bool{"resourceIds": true, "branch": true}, types.Actor{ID: "owner"}, authz.SudoPermissionSet())
+	require.NoError(t, err)
+	outcome, err := harness.Engine.Run(ctx, svc.fanout, webhookRun{ID: wh.ID, EnvironmentID: "0"}, activity.StartRequest{}, nil)
+	require.NoError(t, err)
+	require.Len(t, outcome.Targets, 2)
+	assert.Equal(t, types.RunStatusFailed, outcome.Targets[0].Status)
+	assert.Contains(t, outcome.Targets[0].Message, ErrWebhookForbidden.Error())
+	assert.Equal(t, types.RunStatusSkipped, outcome.Targets[1].Status)
 }
 
 func TestListWebhooks_ScopedToEnvironment(t *testing.T) {
@@ -360,9 +433,9 @@ func TestListWebhooks_ScopedToEnvironment(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	_, _, err := svc.CreateWebhook(ctx, "env1-hook", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	_, _, err := svc.CreateWebhook(ctx, types.Webhook{Name: "env1-hook", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
-	_, _, err = svc.CreateWebhook(ctx, "env2-hook", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p2", "env-2", types.Actor{}, authz.SudoPermissionSet())
+	_, _, err = svc.CreateWebhook(ctx, types.Webhook{Name: "env2-hook", TargetType: WebhookTargetTypeProject, TargetID: "p2"}, "env-2", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
 	list, err := svc.ListWebhooks(ctx, "env-1")
@@ -394,11 +467,29 @@ func TestListWebhookSummaries_ResolvesTargetNames(t *testing.T) {
 		"sync-1", types.LocalDockerEnvironmentID, "Deploy Sync", types.GitOpsSyncModeDeploy,
 	).Error)
 
-	_, _, err := svc.CreateWebhook(ctx, "project-hook", WebhookTargetTypeProject, WebhookActionTypeUpdate, "project-1", types.LocalDockerEnvironmentID, types.Actor{}, authz.SudoPermissionSet())
+	_, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "project-hook", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeUpdate, TargetID: "project-1"},
+		types.LocalDockerEnvironmentID,
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
-	_, _, err = svc.CreateWebhook(ctx, "updater-hook", WebhookTargetTypeUpdater, WebhookActionTypeRun, "", types.LocalDockerEnvironmentID, types.Actor{}, authz.SudoPermissionSet())
+	_, _, err = svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "updater-hook", TargetType: WebhookTargetTypeUpdater, ActionType: WebhookActionTypeRun, TargetID: ""},
+		types.LocalDockerEnvironmentID,
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
-	_, _, err = svc.CreateWebhook(ctx, "gitops-hook", WebhookTargetTypeGitOps, WebhookActionTypeSync, "sync-1", types.LocalDockerEnvironmentID, types.Actor{}, authz.SudoPermissionSet())
+	_, _, err = svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "gitops-hook", TargetType: WebhookTargetTypeGitOps, ActionType: WebhookActionTypeSync, TargetID: "sync-1"},
+		types.LocalDockerEnvironmentID,
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
 
 	summaries, _, err := svc.ListWebhookSummaries(ctx, types.LocalDockerEnvironmentID, pagination.QueryParams{})
@@ -444,7 +535,7 @@ func TestGetWebhookByID_ReturnsCorrectWebhook(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	created, _, err := svc.CreateWebhook(ctx, "get-me", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	created, _, err := svc.CreateWebhook(ctx, types.Webhook{Name: "get-me", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
 	got, err := svc.GetWebhookByID(ctx, created.ID, "env-1")
@@ -457,7 +548,7 @@ func TestGetWebhookByID_NotFoundForWrongEnvironment(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	created, _, err := svc.CreateWebhook(ctx, "env-scoped", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	created, _, err := svc.CreateWebhook(ctx, types.Webhook{Name: "env-scoped", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
 	_, err = svc.GetWebhookByID(ctx, created.ID, "env-2")
@@ -478,7 +569,7 @@ func TestDeleteWebhook_RemovesRecord(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	created, _, err := svc.CreateWebhook(ctx, "delete-me", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	created, _, err := svc.CreateWebhook(ctx, types.Webhook{Name: "delete-me", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
 	require.NoError(t, svc.DeleteWebhook(ctx, created.ID, "env-1", types.Actor{}))
@@ -492,7 +583,7 @@ func TestDeleteWebhook_NotFoundForWrongEnvironment(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	created, _, err := svc.CreateWebhook(ctx, "env-scoped-delete", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	created, _, err := svc.CreateWebhook(ctx, types.Webhook{Name: "env-scoped-delete", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
 	err = svc.DeleteWebhook(ctx, created.ID, "env-2", types.Actor{})
@@ -516,7 +607,13 @@ func TestUpdateWebhook_DisableAndEnable(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	wh, _, err := svc.CreateWebhook(ctx, "hook", WebhookTargetTypeProject, WebhookActionTypeUpdate, "proj-1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	wh, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "hook", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeUpdate, TargetID: "proj-1"},
+		"env-1",
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
 	assert.True(t, wh.Enabled)
 
@@ -534,7 +631,13 @@ func TestUpdateWebhook_NotFoundForWrongEnvironment(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	wh, _, err := svc.CreateWebhook(ctx, "hook", WebhookTargetTypeProject, WebhookActionTypeUpdate, "proj-1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	wh, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "hook", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeUpdate, TargetID: "proj-1"},
+		"env-1",
+		types.Actor{},
+		authz.SudoPermissionSet(),
+	)
 	require.NoError(t, err)
 
 	_, err = svc.UpdateWebhook(ctx, wh.ID, "env-other", types.Webhook{}, map[string]bool{"enabled": true}, types.Actor{}, authz.SudoPermissionSet())
@@ -548,24 +651,36 @@ func TestCreateWebhook_RequiresTargetActionPermission(t *testing.T) {
 
 	webhookOnly := authz.NewPermissionSet()
 	webhookOnly.AddEnv("env-1", authz.PermWebhooksCreate, authz.PermWebhooksUpdate)
-	_, _, err := svc.CreateWebhook(ctx, "down", WebhookTargetTypeProject, WebhookActionTypeDown, "p1", "env-1", types.Actor{}, webhookOnly)
+	_, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "down", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeDown, TargetID: "p1"},
+		"env-1",
+		types.Actor{},
+		webhookOnly,
+	)
 	require.ErrorIs(t, err, ErrWebhookForbidden)
 
 	local := authz.NewPermissionSet()
 	local.AddEnv("0", authz.PermWebhooksCreate, authz.PermVariablesProvidersRefresh)
-	_, _, err = svc.CreateWebhook(ctx, "refresh", WebhookTargetTypeProvider, WebhookActionTypeRefresh, "p1", "0", types.Actor{}, local)
+	_, _, err = svc.CreateWebhook(ctx, types.Webhook{Name: "refresh", TargetType: WebhookTargetTypeProvider, ActionType: WebhookActionTypeRefresh, TargetID: "p1"}, "0", types.Actor{}, local)
 	require.ErrorIs(t, err, ErrWebhookForbidden)
 	local.AddGlobal(authz.PermVariablesProvidersRefresh)
 	require.NoError(t, authorizeWebhookAction(local, WebhookTargetTypeProvider, WebhookActionTypeRefresh, "0"))
 
 	otherEnv := authz.NewPermissionSet()
 	otherEnv.AddEnv("env-2", authz.PermProjectsDown)
-	_, _, err = svc.CreateWebhook(ctx, "down", WebhookTargetTypeProject, WebhookActionTypeDown, "p1", "env-1", types.Actor{}, otherEnv)
+	_, _, err = svc.CreateWebhook(ctx, types.Webhook{Name: "down", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeDown, TargetID: "p1"}, "env-1", types.Actor{}, otherEnv)
 	require.ErrorIs(t, err, ErrWebhookForbidden)
 
 	allowed := authz.NewPermissionSet()
 	allowed.AddEnv("env-1", authz.PermProjectsDown)
-	wh, _, err := svc.CreateWebhook(ctx, "down", WebhookTargetTypeProject, WebhookActionTypeDown, "p1", "env-1", types.Actor{}, allowed)
+	wh, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "down", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeDown, TargetID: "p1"},
+		"env-1",
+		types.Actor{},
+		allowed,
+	)
 	require.NoError(t, err)
 
 	_, err = svc.UpdateWebhook(ctx, wh.ID, "env-1", types.Webhook{}, map[string]bool{"enabled": true}, types.Actor{}, webhookOnly)
@@ -575,17 +690,35 @@ func TestCreateWebhook_RequiresTargetActionPermission(t *testing.T) {
 
 	projectsUpdateOnly := authz.NewPermissionSet()
 	projectsUpdateOnly.AddEnv("env-1", authz.PermProjectsUpdate, authz.PermWebhooksCreate, authz.PermWebhooksUpdate)
-	_, _, err = svc.CreateWebhook(ctx, "proj-upd", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, projectsUpdateOnly)
+	_, _, err = svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "proj-upd", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeUpdate, TargetID: "p1"},
+		"env-1",
+		types.Actor{},
+		projectsUpdateOnly,
+	)
 	require.ErrorIs(t, err, ErrWebhookForbidden)
 
 	applyOnly := authz.NewPermissionSet()
 	applyOnly.AddEnv("env-1", authz.PermImageUpdatesApply)
-	_, _, err = svc.CreateWebhook(ctx, "proj-upd", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, applyOnly)
+	_, _, err = svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "proj-upd", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeUpdate, TargetID: "p1"},
+		"env-1",
+		types.Actor{},
+		applyOnly,
+	)
 	require.ErrorIs(t, err, ErrWebhookForbidden)
 
 	updateAllowed := authz.NewPermissionSet()
 	updateAllowed.AddEnv("env-1", authz.PermImageUpdatesCheck, authz.PermImageUpdatesApply)
-	updHook, _, err := svc.CreateWebhook(ctx, "proj-upd", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, updateAllowed)
+	updHook, _, err := svc.CreateWebhook(
+		ctx,
+		types.Webhook{Name: "proj-upd", TargetType: WebhookTargetTypeProject, ActionType: WebhookActionTypeUpdate, TargetID: "p1"},
+		"env-1",
+		types.Actor{},
+		updateAllowed,
+	)
 	require.NoError(t, err)
 
 	_, err = svc.UpdateWebhook(ctx, updHook.ID, "env-1", types.Webhook{}, map[string]bool{"enabled": true}, types.Actor{}, projectsUpdateOnly)
@@ -617,7 +750,7 @@ func TestRunWebhookActivity_RecordsAndCompletesActivity(t *testing.T) {
 	})
 
 	wh := &Webhook{TargetID: "proj-1", EnvironmentID: types.LocalDockerEnvironmentID}
-	redeployCfg := projectWebhookActivities[WebhookActionTypeRedeploy]
+	redeployCfg := containerWebhookActivities[WebhookActionTypeRedeploy]
 	opts := webhookHandlerOptions(wh, "project", "proj-1", "my-stack", database.JSON{"projectID": "proj-1"}, redeployCfg)
 
 	var sawWriter bool
@@ -631,9 +764,9 @@ func TestRunWebhookActivity_RecordsAndCompletesActivity(t *testing.T) {
 
 	var recorded activityInternal.Activity
 	require.NoError(t, db.WithContext(ctx).First(&recorded).Error)
-	assert.Equal(t, types.ActivityTypeProjectRedeploy, recorded.Type)
+	assert.Equal(t, types.ActivityTypeContainerRedeploy, recorded.Type)
 	assert.Equal(t, types.ActivityStatusSuccess, recorded.Status)
-	assert.Equal(t, "Project redeploy completed", recorded.LatestMessage)
+	assert.Equal(t, "Container redeployed", recorded.LatestMessage)
 	require.NotNil(t, recorded.ResourceID)
 	assert.Equal(t, "proj-1", *recorded.ResourceID)
 	require.NotNil(t, recorded.ResourceName)
@@ -656,9 +789,14 @@ func TestRunWebhookActivity_RecordsAndCompletesActivity(t *testing.T) {
 	assert.Equal(t, "boom", *failed.Error)
 
 	assert.Panics(t, func() {
-		_ = svc.runWebhookActivity(ctx, webhookHandlerOptions(wh, "project", "proj-panic", "panic-stack", database.JSON{"projectID": "proj-panic"}, redeployCfg), redeployCfg, func(_ context.Context) error {
-			panic("unexpected crash")
-		})
+		_ = svc.runWebhookActivity(
+			ctx,
+			webhookHandlerOptions(wh, "project", "proj-panic", "panic-stack", database.JSON{"projectID": "proj-panic"}, redeployCfg),
+			redeployCfg,
+			func(_ context.Context) error {
+				panic("unexpected crash")
+			},
+		)
 	})
 
 	var panicked activityInternal.Activity
@@ -701,7 +839,7 @@ func TestTriggerByToken_WrongHash_NotFound(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	_, rawToken, err := svc.CreateWebhook(ctx, "hash-check", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	_, rawToken, err := svc.CreateWebhook(ctx, types.Webhook{Name: "hash-check", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
 	tampered := rawToken[:len(rawToken)-1]
@@ -720,7 +858,7 @@ func TestTriggerByToken_DisabledWebhook(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	created, rawToken, err := svc.CreateWebhook(ctx, "disabled-hook", WebhookTargetTypeProject, WebhookActionTypeUpdate, "p1", "env-1", types.Actor{}, authz.SudoPermissionSet())
+	created, rawToken, err := svc.CreateWebhook(ctx, types.Webhook{Name: "disabled-hook", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
 	require.NoError(t, db.WithContext(ctx).Model(&Webhook{}).Where("id = ?", created.ID).Update("enabled", false).Error)

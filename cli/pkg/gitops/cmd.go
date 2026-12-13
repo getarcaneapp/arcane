@@ -378,6 +378,7 @@ func newDeleteCmd() *cobra.Command {
 }
 
 func newStatusCmd() *cobra.Command {
+	var checkDrift bool
 	cmd := &cobra.Command{
 		Use:          "status <sync-id|name>",
 		Short:        "Get GitOps sync status",
@@ -394,9 +395,13 @@ func newStatusCmd() *cobra.Command {
 				return err
 			}
 
+			path := clitypes.GitOpsSyncStatus(c.EnvID(), resolved.ID)
+			if checkDrift {
+				path += "?checkDrift=true"
+			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.GitOpsSyncStatus]{
 				Method:         http.MethodGet,
-				Path:           clitypes.GitOpsSyncStatus(c.EnvID(), resolved.ID),
+				Path:           path,
 				FailureMessage: "failed to get gitops sync status",
 				Render: func(data types.GitOpsSyncStatus) error {
 					output.Header("GitOps Sync Status")
@@ -417,11 +422,24 @@ func newStatusCmd() *cobra.Command {
 					if data.LastSyncCommit != nil {
 						output.KeyValue("Last Commit", *data.LastSyncCommit)
 					}
+					if drift := data.Drift; drift != nil {
+						output.KeyValue("Drift", drift.Status)
+						output.KeyValue("Last Checked", drift.CheckedAt.Format("2006-01-02 15:04:05"))
+						for _, change := range drift.Configuration {
+							output.KeyValue("Configuration", change)
+						}
+						for _, change := range drift.Runtime {
+							output.KeyValue("Runtime", change)
+						}
+					} else if data.Mode != types.GitOpsSyncModeBackup {
+						output.KeyValue("Drift", "unknown")
+					}
 					return nil
 				},
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&checkDrift, "check-drift", false, "Check local files and runtime before showing status")
 	cmdutil.SetResource(gitopsSyncRef, cmd)
 	return cmd
 }
