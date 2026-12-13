@@ -217,17 +217,15 @@ func (r *TunnelRegistry) RuntimeState(envID string) mo.Option[*TunnelRuntimeStat
 		openStreams = session.NumStreams()
 	}
 	return mo.Some(&TunnelRuntimeState{ //exhaustruct:enforce
-		RoundTripTime: kit.Ternary(rtt > 0, &rtt, nil),
-		RTTMin:        kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMin.Load())), nil),
-		RTTAvg:        kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttSum.Load()/max(rttCount, 1))), nil),
-		RTTMax:        kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMax.Load())), nil),
-		OpenStreams:   openStreams,
-		BytesIn:       bytesIn,
-		BytesOut:      bytesOut,
-		StreamsOpened: tunnel.mux.opened.Load(),
-		Host:          meta.Host,
-		// A lapsed lease means the agent stopped reporting, so its last snapshot is stale.
-		HostStats:             kit.Ternary(r.Readiness(envID).State == ReadinessNotReady, nil, tunnel.hostStats.Load()),
+		RoundTripTime:         kit.Ternary(rtt > 0, &rtt, nil),
+		RTTMin:                kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMin.Load())), nil),
+		RTTAvg:                kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttSum.Load()/max(rttCount, 1))), nil),
+		RTTMax:                kit.Ternary(rttCount > 0, new(time.Duration(tunnel.mux.rttMax.Load())), nil),
+		OpenStreams:           openStreams,
+		BytesIn:               bytesIn,
+		BytesOut:              bytesOut,
+		StreamsOpened:         tunnel.mux.opened.Load(),
+		Host:                  meta.Host,
 		RemoteAddr:            meta.RemoteAddr,
 		Transport:             tunnel.Conn.Transport(),
 		DedicatedListenerPort: tunnel.DedicatedListenerPort,

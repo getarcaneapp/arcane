@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"go.uber.org/fx"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/config"
@@ -24,64 +22,25 @@ import (
 
 type (
 	Lister struct {
-		db             *database.DB
-		tunnels        *agent.TunnelRegistry
-		config         *config.Config
-		localHostStats *LocalHostStats
+		db      *database.DB
+		tunnels *agent.TunnelRegistry
+		config  *config.Config
 	}
 
 	ListerParams struct {
 		fx.In
 
-		DB             *database.DB
-		Tunnels        *agent.TunnelRegistry
-		Config         *config.Config
-		LocalHostStats *LocalHostStats
-	}
-
-	// LocalHostStats holds this instance's latest host snapshot; the metrics sampler writes it and the
-	// lister reads it for the local environment, whose stats do not travel over a tunnel.
-	LocalHostStats struct {
-		latest concurrency.Snapshot[localHostStatsEntry]
-	}
-
-	localHostStatsEntry struct {
-		expiresAt time.Time
-		snapshot  *types.HostStatsSnapshot
+		DB      *database.DB
+		Tunnels *agent.TunnelRegistry
+		Config  *config.Config
 	}
 )
 
 func NewLister(p ListerParams) *Lister {
 	return &Lister{
-		db:             p.DB,
-		tunnels:        p.Tunnels,
-		config:         p.Config,
-		localHostStats: p.LocalHostStats,
-	}
-}
-
-func NewLocalHostStats() *LocalHostStats {
-	return &LocalHostStats{}
-}
-
-// Store keeps snapshot until ttl passes; a nil snapshot clears it.
-func (l *LocalHostStats) Store(snapshot *types.HostStatsSnapshot, ttl time.Duration) {
-	l.latest.Store(localHostStatsEntry{expiresAt: time.Now().Add(ttl), snapshot: snapshot})
-}
-
-// Load returns the latest snapshot, or nil once it expired.
-func (l *LocalHostStats) Load() *types.HostStatsSnapshot {
-	entry, ok := l.latest.Load()
-	if !ok || time.Now().After(entry.expiresAt) {
-		return nil
-	}
-	return entry.snapshot
-}
-
-// hideHostStats strips host usage, in place, when the caller cannot read system stats on the environment.
-func hideHostStats(ps *authz.PermissionSet, env *types.Environment) {
-	if !ps.Allows(authz.PermSystemRead, env.ID) {
-		env.HostStats = nil
+		db:      p.DB,
+		tunnels: p.Tunnels,
+		config:  p.Config,
 	}
 }
 
@@ -92,9 +51,7 @@ func (l *Lister) ListAccessibleEnvironments(ctx context.Context, ps *authz.Permi
 	}
 	rows := make([]types.Environment, 0, len(envs))
 	for _, env := range envs {
-		row := l.ApplyRuntimeState(env)
-		hideHostStats(ps, &row)
-		rows = append(rows, row)
+		rows = append(rows, l.ApplyRuntimeState(env))
 	}
 	return types.Paginated[types.Environment]{
 		Success:    true,
@@ -263,7 +220,6 @@ func (l *Lister) ApplyRuntimeState(env types.Environment) types.Environment {
 			LastHeartbeat:        env.LastHeartbeat,
 			AgentMTLSCertificate: env.AgentMTLSCertificate,
 			AgentHost:            env.AgentHost,
-			HostStats:            l.localHostStats.Load(),
 			AgentTunnelStats:     env.AgentTunnelStats,
 			LocalDockerEnabled:   new(l.config.LocalDockerEnabled),
 		}
@@ -302,7 +258,6 @@ func (l *Lister) ApplyRuntimeState(env types.Environment) types.Environment {
 		LastHeartbeat:        kit.FromPtr(runtimeState).LastHeartbeat,
 		AgentMTLSCertificate: env.AgentMTLSCertificate,
 		AgentHost:            agentHostInfo(runtimeState),
-		HostStats:            kit.FromPtr(runtimeState).HostStats,
 		AgentTunnelStats:     agentTunnelStats(runtimeState, l.tunnels.History(env.ID)),
 		LocalDockerEnabled:   nil,
 	}

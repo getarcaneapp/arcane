@@ -276,6 +276,8 @@ type (
 	}
 
 	SystemStats struct {
+		// SampledAt is when the counters were read, so clients can turn them into rates; older agents omit it.
+		SampledAt    time.Time  `json:"sampledAt,omitzero"`
 		Architecture string     `json:"architecture"`
 		Platform     string     `json:"platform"`
 		Hostname     string     `json:"hostname,omitempty"`
