@@ -20,7 +20,7 @@ import (
 
 type (
 	ProjectFilesUpdate struct {
-		BeforeEnvWrite      func() error
+		BeforeEnvWrite      func(...string) error
 		BeforeComposeWrite  func() error
 		ComposeContent      *string
 		EnvContent          *string
@@ -42,7 +42,8 @@ type (
 	}
 )
 
-func PersistEffectiveEnvContent(ctx context.Context, projectPath, projectsDirectory, envContent string) error {
+func persistEffectiveEnvContent(ctx context.Context, req ProjectFilesUpdate) error {
+	projectPath, projectsDirectory, envContent := req.ProjectPath, req.ProjectRoot, *req.EnvContent
 	state, err := projects.ReadProjectEnvState(ctx, projectPath)
 	if err != nil {
 		return fmt.Errorf("read project env state: %w", err)
@@ -62,10 +63,22 @@ func PersistEffectiveEnvContent(ctx context.Context, projectPath, projectsDirect
 	if state.HasGitSource && state.HasEffective && envContent == state.EffectiveContent {
 		storedEffectiveContent, buildErr := projects.BuildEffectiveEnvContent(state.GitContent, state.OverrideContent, nil)
 		if buildErr == nil && envContent == storedEffectiveContent {
+			if req.BeforeEnvWrite != nil {
+				return req.BeforeEnvWrite()
+			}
 			return nil
 		}
 	}
 
+	if req.BeforeEnvWrite != nil {
+		paths := []string{projects.EffectiveEnvFileName}
+		if state.HasGitSource || state.HasOverride {
+			paths = append(paths, projects.OverrideEnvFileName)
+		}
+		if checkErr := req.BeforeEnvWrite(paths...); checkErr != nil {
+			return checkErr
+		}
+	}
 	if !state.HasGitSource {
 		if state.HasOverride {
 			if removeProjectFileErr := projects.RemoveProjectFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName); removeProjectFileErr != nil {
@@ -136,7 +149,11 @@ func ensureEffectiveEnvFile(ctx context.Context, req ProjectFilesUpdate) error {
 		return nil
 	}
 	if req.BeforeEnvWrite != nil {
-		if checkErr := req.BeforeEnvWrite(); checkErr != nil {
+		paths := []string{projects.EffectiveEnvFileName}
+		if !state.HasGitSource {
+			paths = append(paths, projects.OverrideEnvFileName)
+		}
+		if checkErr := req.BeforeEnvWrite(paths...); checkErr != nil {
 			return checkErr
 		}
 	}
@@ -163,7 +180,7 @@ func ensureEffectiveEnvFile(ctx context.Context, req ProjectFilesUpdate) error {
 func PersistUpdatedProjectFiles(ctx context.Context, req ProjectFilesUpdate) error {
 	if req.ComposeContent == nil && req.OverrideContent == nil {
 		if req.EnvContent != nil {
-			return PersistEffectiveEnvContent(ctx, req.ProjectPath, req.ProjectRoot, *req.EnvContent)
+			return persistEffectiveEnvContent(ctx, req)
 		}
 		return nil
 	}
@@ -195,12 +212,7 @@ func PersistUpdatedProjectFiles(ctx context.Context, req ProjectFilesUpdate) err
 
 	// Check the editor's original selection before a submitted .env can retarget it.
 	if req.EnvContent != nil {
-		if req.BeforeEnvWrite != nil {
-			if checkErr := req.BeforeEnvWrite(); checkErr != nil {
-				return checkErr
-			}
-		}
-		if persistErr := PersistEffectiveEnvContent(ctx, req.ProjectPath, req.ProjectRoot, *req.EnvContent); persistErr != nil {
+		if persistErr := persistEffectiveEnvContent(ctx, req); persistErr != nil {
 			return fmt.Errorf("failed to save project files: %w", persistErr)
 		}
 	} else if req.ComposeContent != nil {

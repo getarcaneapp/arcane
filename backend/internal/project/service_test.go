@@ -3175,6 +3175,32 @@ func TestProjectService_UpdateProject_AllowsMissingEnvFileDuringComposeValidatio
 	assert.NoFileExists(t, filepath.Join(projectPath, ".env"))
 }
 
+func TestProjectService_UpdateProject_FailedCapturePreservesHostEdit(t *testing.T) {
+	ctx := t.Context()
+	svc, proj, path := newProjectServiceForOverrideTest(t, "capture-conflict")
+	env := filepath.Join(path, "project.env")
+	require.NoError(t, os.WriteFile(env, []byte("PORT=8080\n"), 0o600))
+	compose := filepath.Join(path, "compose.yaml")
+	hostEdit := "services:\n  app:\n    image: nginx:1.28\n"
+	require.NoError(t, svc.db.Callback().Create().Before("gorm:create").Register("test:reject_revision", func(tx *gorm.DB) {
+		if tx.Statement.Table != "project_revisions" {
+			return
+		}
+		require.FileExists(t, filepath.Join(path, ".env"))
+		require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
+		_ = tx.AddError(errors.New("revision rejected"))
+	}))
+	_, err := svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: new("services: {}\n")}, types.SystemUser)
+	require.ErrorContains(t, err, "revision rejected")
+	require.NoFileExists(t, filepath.Join(path, ".env"))
+	restoredEnv, err := os.ReadFile(env)
+	require.NoError(t, err)
+	require.Equal(t, "PORT=8080\n", string(restoredEnv))
+	content, err := os.ReadFile(compose)
+	require.NoError(t, err)
+	require.Equal(t, hostEdit, string(content))
+}
+
 func TestProjectService_UpdateProject_RebuiltEnvSelectsRevisionTarget(t *testing.T) {
 	ctx := t.Context()
 	svc, proj, path := newProjectServiceForOverrideTest(t, "rebuilt-env")
@@ -4408,7 +4434,7 @@ func TestProjectService_PersistEffectiveEnvContent_RemovesStaleOverrideWithoutGi
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte(effectiveContent), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte("TOKEN=stale\n"), 0o600))
 
-	require.NoError(t, projectsync.PersistEffectiveEnvContent(t.Context(), projectPath, projectsDir, effectiveContent))
+	require.NoError(t, projectsync.PersistUpdatedProjectFiles(t.Context(), projectsync.ProjectFilesUpdate{ProjectPath: projectPath, ProjectRoot: projectsDir, EnvContent: &effectiveContent}))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)
@@ -4428,7 +4454,7 @@ func TestProjectService_PersistEffectiveEnvContent_RemovesStaleGitOverride(t *te
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env.git"), []byte(effectiveContent), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte("TOKEN=stale\n"), 0o600))
 
-	require.NoError(t, projectsync.PersistEffectiveEnvContent(t.Context(), projectPath, projectsDir, effectiveContent))
+	require.NoError(t, projectsync.PersistUpdatedProjectFiles(t.Context(), projectsync.ProjectFilesUpdate{ProjectPath: projectPath, ProjectRoot: projectsDir, EnvContent: &effectiveContent}))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)

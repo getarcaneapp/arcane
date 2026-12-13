@@ -3894,7 +3894,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 
 	original := *proj
 	var pending *pendingRevision
-	envWriteStarted := false
+	var envBackup *projects.ProjectUpdateBackup
 	revision := revisionRequest{
 		project:   proj,
 		directory: projectsDirectory,
@@ -3915,8 +3915,8 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		OverrideContent:     overrideContent,
 		EnvContent:          envContent,
 		RestoreOverrideName: restoreOverrideName,
-		BeforeEnvWrite: func() error {
-			envWriteStarted = true
+		BeforeEnvWrite: func(paths ...string) error {
+			envBackup = backup.OnlyTopLevelFiles(paths...)
 			if edit.ExpectedComposeHash == "" {
 				return nil
 			}
@@ -3929,9 +3929,9 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		BeforeComposeWrite: func() error {
 			var captureErr error
 			pending, captureErr = s.captureRevision(ctx, revision)
-			if captureErr != nil && !envWriteStarted {
-				// No files were written. Restoring the backup would erase the host edit.
-				backup = nil
+			if captureErr != nil {
+				// Compose files are still untouched; never roll back a concurrent host edit.
+				backup = envBackup
 			}
 			return captureErr
 		},
@@ -4542,7 +4542,11 @@ func (s *ProjectService) persistServiceImageEnv(ctx context.Context, projectPath
 	if content == current {
 		return nil
 	}
-	return projectsync.PersistEffectiveEnvContent(ctx, projectPath, projectsDirectory, content)
+	return projectsync.PersistUpdatedProjectFiles(ctx, projectsync.ProjectFilesUpdate{
+		ProjectPath: projectPath,
+		ProjectRoot: projectsDirectory,
+		EnvContent:  &content,
+	})
 }
 
 func (s *ProjectService) GetProjectWorkspace(ctx context.Context, projectID, folderPath string) (*types.Workspace, error) {

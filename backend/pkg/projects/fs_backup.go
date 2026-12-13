@@ -36,6 +36,7 @@ type (
 	ProjectUpdateBackup struct {
 		envSymlink    *projectUpdateEnvSymlinkBackup
 		BackupDir     string
+		topLevelNames []string
 		FileEntries   []string
 		DirEntries    []string
 		AbsentEntries []string    // did not exist at backup time -> removed on restore
@@ -442,10 +443,27 @@ func restoreBackupEnvSymlink(ctx context.Context, projRoot acfs.Root, envBackup 
 	return nil
 }
 
+// OnlyTopLevelFiles restricts both restoration and removal of newly created files.
+func (b *ProjectUpdateBackup) OnlyTopLevelFiles(names ...string) *ProjectUpdateBackup {
+	if len(names) == 0 {
+		return nil
+	}
+	return &ProjectUpdateBackup{
+		envSymlink:    b.envSymlink,
+		BackupDir:     b.BackupDir,
+		topLevelNames: names,
+		Skipped:       b.Skipped,
+		TopLevelFiles: true,
+	}
+}
+
 func restoreTopLevelFiles(ctx context.Context, backupRoot, projRoot acfs.Root, backup *ProjectUpdateBackup) error {
 	backupEntries, err := backupRoot.List(ctx, "/")
 	if err != nil {
 		return fmt.Errorf("read backup directory: %w", err)
+	}
+	inScope := func(name string) bool {
+		return len(backup.topLevelNames) == 0 || slices.Contains(backup.topLevelNames, name)
 	}
 	inBackup := make(map[string]bool, len(backupEntries))
 	for _, entry := range backupEntries {
@@ -466,7 +484,7 @@ func restoreTopLevelFiles(ctx context.Context, backupRoot, projRoot acfs.Root, b
 	}
 	for _, entry := range liveEntries {
 		name := entry.Name
-		if !os.FileMode(entry.UnixMode).IsRegular() || inBackup[name] || skippedTopLevel[name] {
+		if !inScope(name) || !os.FileMode(entry.UnixMode).IsRegular() || inBackup[name] || skippedTopLevel[name] {
 			continue
 		}
 		if removeErr := projRoot.Remove(ctx, "/"+name); removeErr != nil {
@@ -476,7 +494,7 @@ func restoreTopLevelFiles(ctx context.Context, backupRoot, projRoot acfs.Root, b
 
 	var restoreErrs []error
 	for _, entry := range backupEntries {
-		if !os.FileMode(entry.UnixMode).IsRegular() {
+		if !inScope(entry.Name) || !os.FileMode(entry.UnixMode).IsRegular() {
 			continue
 		}
 		restoreErrs = append(restoreErrs, restoreBackupFile(ctx, backupRoot, projRoot, backup, entry.Name))
