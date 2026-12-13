@@ -20,9 +20,49 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-const (
-	secretMask = "********"
+type (
+	flagField struct {
+		value any
+		flag  string
+		key   string
+	}
+
+	variableFlags struct {
+		key    string
+		value  string
+		envIDs []string
+		secret bool
+		inject bool
+	}
 )
+
+func bindVariableFlags(command *cobra.Command, opts *variableFlags, resource, agentUsage string) {
+	command.Flags().StringVar(&opts.key, "key", "", "Environment variable key")
+	command.Flags().StringVar(&opts.value, "value", "", "Environment variable value")
+	if resource == "variable" {
+		command.Flags().BoolVar(&opts.secret, "secret", false, "Store the value as a secret")
+	}
+	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the variable into every container's environment (otherwise it is only available for ${VAR} interpolation)")
+	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, agentUsage)
+}
+
+func changedFlagFields(cmd *cobra.Command, fields ...flagField) map[string]any {
+	req := make(map[string]any, len(fields))
+	for _, field := range fields {
+		if cmd.Flags().Changed(field.flag) {
+			req[field.key] = field.value
+		}
+	}
+	return req
+}
+
+func agentScopeFields(envIDs []string) []flagField {
+	all := slices.Equal(envIDs, []string{"all"})
+	return []flagField{
+		{flag: "agent", key: "allEnvironments", value: all},
+		{flag: "agent", key: "environmentIds", value: kit.Ternary(all, nil, envIDs)},
+	}
+}
 
 func Command() *cobra.Command {
 	command := &cobra.Command{
@@ -31,12 +71,15 @@ func Command() *cobra.Command {
 		Aliases:     []string{"variable", "vars"},
 		Short:       "Manage global variables",
 	}
-	command.AddCommand(newListCmd())
-	command.AddCommand(newCreateCmd())
-	command.AddCommand(newUpdateCmd())
-	command.AddCommand(newDeleteCmd())
-	command.AddCommand(newSyncCmd())
+	command.AddCommand(newListCmd(), newCreateCmd("variable"), newUpdateCmd("variable"), newDeleteCmd("variable"), newSyncCmd())
 	return command
+}
+
+func scopeLabel(allEnvironments bool, envIDs []string) string {
+	if allEnvironments {
+		return "all agents"
+	}
+	return cmp.Or(strings.Join(envIDs, ","), "-")
 }
 
 func printMutationResult(result types.GlobalVariableMutationResponse, message string) error {
@@ -46,14 +89,7 @@ func printMutationResult(result types.GlobalVariableMutationResponse, message st
 		output.KeyValue("Key", result.Variable.Key)
 		output.KeyValue("Secret", strconv.FormatBool(result.Variable.IsSecret))
 		output.KeyValue("Inject", strconv.FormatBool(result.Variable.InjectIntoContainers))
-		scope := "-"
-		switch {
-		case result.Variable.AllEnvironments:
-			scope = "all agents"
-		case len(result.Variable.EnvironmentIDs) > 0:
-			scope = strings.Join(result.Variable.EnvironmentIDs, ",")
-		}
-		output.KeyValue("Scope", scope)
+		output.KeyValue("Scope", scopeLabel(result.Variable.AllEnvironments, result.Variable.EnvironmentIDs))
 	}
 	return nil
 }
@@ -62,7 +98,7 @@ func newListCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:          "list",
 		Aliases:      []string{"ls"},
-		Short:        "List global variables",
+		Short:        "List plain variables (use 'secrets list' for secrets)",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,57 +107,28 @@ func newListCmd() *cobra.Command {
 				return err
 			}
 
-			return cmdutil.Run(cmd, c, cmdutil.Spec[[]types.GlobalVariable]{
-				Method:         http.MethodGet,
-				Path:           clitypes.Variables(),
-				FailureMessage: "failed to list variables",
-				Render: func(data []types.GlobalVariable) error {
-					headers := []string{"ID", "KEY", "SCOPE", "SECRET", "INJECT", "VALUE"}
-					rows := make([][]string, len(data))
-					for i, variable := range data {
-						value := variable.Value
-						if variable.IsSecret {
-							value = secretMask
-						}
-						scope := "-"
-						switch {
-						case variable.AllEnvironments:
-							scope = "all agents"
-						case len(variable.EnvironmentIDs) > 0:
-							scope = strings.Join(variable.EnvironmentIDs, ",")
-						}
-						rows[i] = []string{
-							variable.ID,
-							variable.Key,
-							scope,
-							strconv.FormatBool(variable.IsSecret),
-							strconv.FormatBool(variable.InjectIntoContainers),
-							value,
-						}
-					}
-
-					if tableErr := output.Table(headers, rows); tableErr != nil {
-						return tableErr
-					}
-					_, _ = fmt.Fprintf(output.Stdout(), "\nTotal: %d variables\n", len(data))
-					return nil
-				},
-			})
+			result, err := c.GetJSON[[]types.GlobalVariable](cmd.Context(), clitypes.Variables())
+			if err != nil {
+				return fmt.Errorf("failed to list variables: %w", err)
+			}
+			data := slices.DeleteFunc(result.Data, func(v types.GlobalVariable) bool { return v.IsSecret })
+			if cmdutil.JSONOutputEnabled(cmd) {
+				return cmdutil.PrintJSON(data)
+			}
+			rows := make([][]string, len(data))
+			for i, v := range data {
+				rows[i] = []string{v.ID, v.Key, scopeLabel(v.AllEnvironments, v.EnvironmentIDs), strconv.FormatBool(v.InjectIntoContainers), v.Value}
+			}
+			return cmdutil.PrintTable(cmd, []string{"ID", "KEY", "SCOPE", "INJECT", "VALUE"}, rows, cmdutil.TableSummary{Resource: "variables", Total: int64(len(data))})
 		},
 	}
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		key    string
-		value  string
-		envIDs []string
-		secret bool
-		inject bool
-	}
+func newCreateCmd(resource string) *cobra.Command {
+	var opts variableFlags
 	command := &cobra.Command{
 		Use:          "create",
-		Short:        "Create a global variable",
+		Short:        "Create a global " + resource,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -133,7 +140,7 @@ func newCreateCmd() *cobra.Command {
 			req := types.GlobalVariable{
 				Key:                  opts.key,
 				Value:                opts.value,
-				IsSecret:             opts.secret,
+				IsSecret:             resource == "secret" || opts.secret,
 				AllEnvironments:      len(opts.envIDs) == 0,
 				InjectIntoContainers: opts.inject,
 				EnvironmentIDs:       opts.envIDs,
@@ -142,54 +149,34 @@ func newCreateCmd() *cobra.Command {
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.GlobalVariableMutationResponse]{
 				Method:         http.MethodPost,
 				Path:           clitypes.Variables(),
-				FailureMessage: "failed to create variable",
+				FailureMessage: "failed to create " + resource,
 				Body:           req,
 				Render: func(data types.GlobalVariableMutationResponse) error {
-					return printMutationResult(data, fmt.Sprintf("Variable %s created successfully", opts.key))
+					return printMutationResult(data, fmt.Sprintf("Created %s %s", resource, opts.key))
 				},
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.key, "key", "", "Variable key")
-	command.Flags().StringVar(&opts.value, "value", "", "Variable value")
-	command.Flags().BoolVar(&opts.secret, "secret", false, "Store the value as a secret")
-	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the variable into every container's environment (otherwise it is only available for ${VAR} interpolation)")
-	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, "Agent ID to scope the variable to (repeatable; default: all agents)")
+	bindVariableFlags(command, &opts, resource, "Agent ID to scope the "+resource+" to (repeatable; default: all agents)")
+	// "key" is registered by bindVariableFlags.
 	_ = command.MarkFlagRequired("key")
 	return command
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		key    string
-		value  string
-		envIDs []string
-		secret bool
-		inject bool
-	}
+func newUpdateCmd(resource string) *cobra.Command {
+	var opts variableFlags
 	command := &cobra.Command{
 		Use:          "update <id>",
-		Short:        "Update a global variable",
+		Short:        "Update a global " + resource,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := map[string]any{}
-			for _, field := range []struct {
-				value any
-				flag  string
-				key   string
-			}{
+			req := changedFlagFields(cmd, append([]flagField{
 				{flag: "key", key: "key", value: opts.key},
 				{flag: "value", key: "value", value: opts.value},
 				{flag: "secret", key: "isSecret", value: opts.secret},
 				{flag: "inject", key: "injectIntoContainers", value: opts.inject},
-				{flag: "agent", key: "allEnvironments", value: slices.Equal(opts.envIDs, []string{"all"})},
-				{flag: "agent", key: "environmentIds", value: kit.Ternary(slices.Equal(opts.envIDs, []string{"all"}), nil, opts.envIDs)},
-			} {
-				if cmd.Flags().Changed(field.flag) {
-					req[field.key] = field.value
-				}
-			}
+			}, agentScopeFields(opts.envIDs)...)...)
 			if len(req) == 0 {
 				return errors.New("no updates provided (set at least one flag)")
 			}
@@ -198,33 +185,35 @@ func newUpdateCmd() *cobra.Command {
 				return err
 			}
 
+			if resource == "secret" {
+				if lookupErr := requireManualSecret(cmd, c, args[0]); lookupErr != nil {
+					return lookupErr
+				}
+				req["isSecret"] = true
+			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.GlobalVariableMutationResponse]{
 				Method:         http.MethodPatch,
 				Path:           clitypes.Variable(args[0]),
-				FailureMessage: "failed to update variable",
+				FailureMessage: "failed to update " + resource,
 				Body:           req,
 				Render: func(data types.GlobalVariableMutationResponse) error {
-					return printMutationResult(data, "Variable updated successfully")
+					return printMutationResult(data, "Updated "+resource+" successfully")
 				},
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.key, "key", "", "Variable key")
-	command.Flags().StringVar(&opts.value, "value", "", "Variable value")
-	command.Flags().BoolVar(&opts.secret, "secret", false, "Store the value as a secret")
-	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the variable into every container's environment (otherwise it is only available for ${VAR} interpolation)")
-	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, "Agent ID to scope the variable to (repeatable; pass \"all\" for every agent)")
+	bindVariableFlags(command, &opts, resource, "Agent ID to scope the "+resource+" to (repeatable; pass \"all\" for every agent)")
 	return command
 }
 
-func newDeleteCmd() *cobra.Command {
+func newDeleteCmd(resource string) *cobra.Command {
 	var opts struct {
 		force bool
 	}
 	command := &cobra.Command{
 		Use:          "delete <id>",
 		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a global variable",
+		Short:        "Delete a global " + resource,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -232,12 +221,17 @@ func newDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if resource == "secret" {
+				if lookupErr := requireManualSecret(cmd, c, args[0]); lookupErr != nil {
+					return lookupErr
+				}
+			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete variable %s?", args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete %s %s?", resource, args[0]),
 				Path:           clitypes.Variable(args[0]),
-				FailureMessage: "failed to delete variable",
-				SuccessMessage: "Variable deleted successfully",
+				FailureMessage: "failed to delete " + resource,
+				SuccessMessage: "Deleted " + resource + " successfully",
 			})
 		},
 	}

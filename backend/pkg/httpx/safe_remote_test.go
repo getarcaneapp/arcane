@@ -82,3 +82,25 @@ func TestNewSafeOutboundHTTPClient_BlocksUnsafeRedirectTarget(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrUnsafeRemoteURL)
 }
+
+func TestPrivateNetworkPolicy_BlocksLoopbackAndAllowsPrivate(t *testing.T) {
+	lookupIP := func(_ context.Context, host string) ([]net.IP, error) {
+		switch host {
+		case "op-connect":
+			return []net.IP{net.ParseIP("172.18.0.5")}, nil
+		case "loopback.internal":
+			return []net.IP{net.ParseIP("127.0.0.1")}, nil
+		default:
+			return nil, errors.New("unexpected host")
+		}
+	}
+
+	ips, err := resolveAllowedIPs(t.Context(), "op-connect", lookupIP, privateNetworkPolicy)
+	require.NoError(t, err)
+	require.Equal(t, []net.IP{net.ParseIP("172.18.0.5")}, ips)
+
+	for _, host := range []string{"127.0.0.1", "::1", "localhost", "api.localhost", "loopback.internal", "169.254.169.254", "metadata.google.internal"} {
+		_, err = resolveAllowedIPs(t.Context(), host, lookupIP, privateNetworkPolicy)
+		require.ErrorIs(t, err, common.ErrUnsafeRemoteURL, "host %q should be blocked", host)
+	}
+}

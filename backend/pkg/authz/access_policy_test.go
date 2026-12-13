@@ -36,11 +36,11 @@ func TestAccessSurfaceRegistryDefinesSettingsCustomizeAndLandingSemantics(t *tes
 	require.ElementsMatch(t, []string{authz.PermTemplatesList, authz.PermTemplatesRead}, templates.Permissions)
 	require.Equal(t, 40, templates.FallbackOrder)
 
-	variables := requireAccessSurface(t, "route.projects.variables")
+	variables := requireAccessSurface(t, "route.variables")
 	require.Equal(t, authz.AccessSurfaceKindRoute, variables.Kind)
 	require.Equal(t, authz.AccessScopeModeGlobalOnly, variables.ScopeMode)
 	require.Equal(t, authz.AccessMatchModeAnyOf, variables.MatchMode)
-	require.ElementsMatch(t, []string{authz.PermVariablesList, authz.PermVariablesRead}, variables.Permissions)
+	require.ElementsMatch(t, []string{authz.PermVariablesList, authz.PermVariablesRead, authz.PermVariablesProvidersList, authz.PermVariablesProvidersRead}, variables.Permissions)
 	require.NotContains(t, variables.Permissions, authz.PermTemplatesRead)
 
 	activities := requireAccessSurface(t, "route.activities")
@@ -99,11 +99,11 @@ func TestCanAccessSurfaceEvaluatesScopeModesAndLandingChildren(t *testing.T) {
 
 	variablePS := authz.NewPermissionSet()
 	variablePS.AddGlobal(authz.PermVariablesList)
-	require.True(t, authz.CanAccessSurface(variablePS, "route.projects.variables", "env-a"))
-	require.Equal(t, 42, requireAccessSurface(t, "route.projects.variables").FallbackOrder)
+	require.True(t, authz.CanAccessSurface(variablePS, "route.variables", "env-a"))
+	require.Equal(t, 42, requireAccessSurface(t, "route.variables").FallbackOrder)
 	templatePS := authz.NewPermissionSet()
 	templatePS.AddGlobal(authz.PermTemplatesRead)
-	require.False(t, authz.CanAccessSurface(templatePS, "route.projects.variables", "env-a"))
+	require.False(t, authz.CanAccessSurface(templatePS, "route.variables", "env-a"))
 
 	activitiesPS := authz.NewPermissionSet()
 	activitiesPS.AddEnv("env-a", authz.PermActivitiesList)
