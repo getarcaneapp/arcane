@@ -63,7 +63,7 @@ func AwaitHandlerActivitySlot(ctx context.Context, activityService Service, acti
 }
 
 func StartHandlerActivity(ctx context.Context, activityService Service, opts HandlerOptions) (string, context.Context) {
-	activity, err := activityService.StartActivity(ctx, StartRequest{
+	activity, workCtx, err := startActivity(ctx, activityService, StartRequest{
 		EnvironmentID: opts.EnvironmentID,
 		Type:          opts.Type,
 		Queue:         opts.Queue,
@@ -80,12 +80,16 @@ func StartHandlerActivity(ctx context.Context, activityService Service, opts Han
 		return "", ctx
 	}
 
-	workCtx := ctx
-	if tracker, ok := activityService.(Tracker); ok {
-		workCtx = tracker.Track(ctx, activity.ID)
-	}
 	workCtx = context.WithValue(workCtx, handlerActivityIDContextKey{}, activity.ID)
 	return activity.ID, workCtx
+}
+
+func startActivity(ctx context.Context, activityService Service, req StartRequest) (*types.Activity, context.Context, error) {
+	if starter, ok := activityService.(TrackedStarter); ok {
+		return starter.StartTrackedActivity(ctx, req)
+	}
+	activity, err := activityService.StartActivity(ctx, req)
+	return activity, ctx, err
 }
 
 func CompleteHandlerActivity(ctx context.Context, activityService Service, activityID, successMessage string, err error) {
