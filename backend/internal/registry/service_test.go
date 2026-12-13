@@ -1375,7 +1375,7 @@ func TestContainerRegistryService_InspectImageDigest_DoesNotFallbackOnTLSFailure
 }
 
 func TestContainerRegistryService_InspectImageDigest_PreservesDaemonAndFallbackErrors(t *testing.T) {
-	daemonErr := errors.New("Error response from daemon: Not Found")
+	daemonErr := errors.New("Error response from daemon: dial tcp: lookup registry.example.com on [::1]:53: dial udp [::1]:53: socket: address family not supported by protocol")
 	fallbackErr := errors.New("dial tcp: i/o timeout")
 
 	svc := newRegistryTestService(t, setupContainerRegistryTestDB(t), func(context.Context) (RegistryDaemonClient, error) {
