@@ -269,6 +269,7 @@ func provideProjectModule(p projectModuleParams) (*projectInternal.Module, error
 			S3Destinations: p.S3Destinations,
 			LockVolumes:    p.Volumes.LockVolumes,
 		},
+		StopVolumeHelper: p.Volumes.StopHelper,
 	})
 	if err := module.RegisterWorkflows(p.Engine); err != nil {
 		return nil, err
