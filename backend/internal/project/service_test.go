@@ -3175,6 +3175,34 @@ func TestProjectService_UpdateProject_AllowsMissingEnvFileDuringComposeValidatio
 	assert.NoFileExists(t, filepath.Join(projectPath, ".env"))
 }
 
+func TestProjectService_UpdateProject_RebuiltEnvSelectsRevisionTarget(t *testing.T) {
+	ctx := t.Context()
+	svc, proj, path := newProjectServiceForOverrideTest(t, "rebuilt-env")
+	original := "services:\n  app:\n    image: nginx:1.27\n"
+	require.NoError(t, os.WriteFile(filepath.Join(path, "alt.yaml"), []byte(original), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(path, "project.env"), []byte("COMPOSE_FILE=alt.yaml\n"), 0o600))
+	updated := "services:\n  app:\n    image: nginx:1.28\n"
+	details, err := svc.GetProjectDetails(ctx, proj.ID, types.ProjectDetailsOptions{IncludeComposeContent: true})
+	require.NoError(t, err)
+	_, err = svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: &updated, ExpectedComposeHash: details.ComposeHash}, types.SystemUser)
+	require.ErrorIs(t, err, common.ErrConflict)
+	require.NoFileExists(t, filepath.Join(path, ".env"))
+	require.FileExists(t, filepath.Join(path, "project.env"))
+
+	_, err = svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: &updated}, types.SystemUser)
+	require.NoError(t, err)
+	content, err := os.ReadFile(filepath.Join(path, "alt.yaml"))
+	require.NoError(t, err)
+	require.Equal(t, updated, string(content))
+	entries, _, err := svc.ListProjectRevisions(ctx, proj.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	previous, err := svc.GetProjectRevision(ctx, proj.ID, entries[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, "alt.yaml", previous.ComposeFileName)
+	require.Equal(t, original, previous.ComposeContent)
+}
+
 func TestProjectService_UpdateProject_EnvRetargetWritesExplicitIdenticalComposeToSelectedBase(t *testing.T) {
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
@@ -3988,6 +4016,26 @@ func TestProjectService_UpdateProject_MergedValidationFailureLeavesDiskUnchanged
 	require.NoError(t, readErr)
 	require.Equal(t, baseCompose, string(restored))
 	entries, _, err := svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Empty(t, entries)
+
+	// A partial rollback left the newly created override on disk.
+	override := "services:\n  app:\n    image: nginx:1.28\n"
+	pending, err := svc.captureRevision(ctx, revisionRequest{
+		project:   project,
+		directory: filepath.Dir(projectPath),
+		edit:      types.ProjectEdit{OverrideContent: &override},
+		source:    "manual",
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.override.yaml"), []byte(override), 0o600))
+	svc.finishRevision(ctx, pending, projectPath)
+	entries, _, err = svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.NoError(t, os.Remove(filepath.Join(projectPath, "compose.override.yaml")))
+	svc.finishRevision(ctx, pending, projectPath)
+	entries, _, err = svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
 	require.NoError(t, err)
 	require.Empty(t, entries)
 }

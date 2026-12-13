@@ -7,12 +7,14 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"strings"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
+	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -23,11 +25,12 @@ import (
 
 type (
 	pendingRevision struct {
-		row          ProjectRevision
-		fileName     string
-		overrideName string
-		limit        int
-		multiFile    bool
+		row             ProjectRevision
+		fileName        string
+		overrideName    string
+		createdOverride string
+		limit           int
+		multiFile       bool
 	}
 
 	revisionRequest struct {
@@ -193,10 +196,11 @@ func (s *ProjectService) captureRevision(ctx context.Context, req revisionReques
 		return nil, fmt.Errorf("encrypt Compose revision: %w", err)
 	}
 	pending := &pendingRevision{
-		limit:        limit,
-		fileName:     current.ComposeFileName,
-		overrideName: kit.FromPtr(current.OverrideFileName),
-		multiFile:    current.MultiFile,
+		limit:           limit,
+		fileName:        current.ComposeFileName,
+		overrideName:    kit.FromPtr(current.OverrideFileName),
+		createdOverride: kit.Ternary(overrideChanged && current.OverrideFileName == nil, cmp.Or(req.restoreOverrideName, projects.DefaultComposeOverrideFileName), ""),
+		multiFile:       current.MultiFile,
 		row: ProjectRevision{
 			ProjectID:   req.project.ID,
 			Content:     encrypted,
@@ -219,7 +223,13 @@ func (s *ProjectService) finishRevision(ctx context.Context, pending *pendingRev
 	db := s.db.WithContext(ctx)
 	query := db.Where("project_id = ?", pending.row.ProjectID)
 	if rollbackPath != "" {
-		// Keep the recovery copy if the original bytes could not be verified.
+		// Keep the recovery copy unless rollback restored both file contents and absence.
+		if pending.createdOverride != "" {
+			_, statErr := acfs.Root{Path: rollbackPath}.Stat(ctx, "/"+pending.createdOverride, acfstypes.StatOptions{})
+			if !errors.Is(statErr, fs.ErrNotExist) {
+				return
+			}
+		}
 		current, err := snapshotFiles{
 			file:         filepath.Join(rollbackPath, pending.fileName),
 			overridePath: pending.overrideName,

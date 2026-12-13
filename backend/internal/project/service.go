@@ -3894,6 +3894,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 
 	original := *proj
 	var pending *pendingRevision
+	envWriteStarted := false
 	revision := revisionRequest{
 		project:   proj,
 		directory: projectsDirectory,
@@ -3915,6 +3916,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		EnvContent:          envContent,
 		RestoreOverrideName: restoreOverrideName,
 		BeforeEnvWrite: func() error {
+			envWriteStarted = true
 			if edit.ExpectedComposeHash == "" {
 				return nil
 			}
@@ -3927,7 +3929,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		BeforeComposeWrite: func() error {
 			var captureErr error
 			pending, captureErr = s.captureRevision(ctx, revision)
-			if captureErr != nil && envContent == nil {
+			if captureErr != nil && !envWriteStarted {
 				// No files were written. Restoring the backup would erase the host edit.
 				backup = nil
 			}

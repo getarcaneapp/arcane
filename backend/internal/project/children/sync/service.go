@@ -126,24 +126,30 @@ func effectiveEnvContentForUpdate(ctx context.Context, projectPath string, envCo
 	return update.EffectiveContent, nil
 }
 
-func ensureEffectiveEnvFile(ctx context.Context, projectPath, projectsDirectory string) error {
+func ensureEffectiveEnvFile(ctx context.Context, req ProjectFilesUpdate) error {
+	projectPath, projectsDirectory := req.ProjectPath, req.ProjectRoot
 	state, err := projects.ReadProjectEnvState(ctx, projectPath)
 	if err != nil {
 		return fmt.Errorf("read project env state: %w", err)
 	}
+	if !state.HasGitSource && !state.HasOverride {
+		return nil
+	}
+	if req.BeforeEnvWrite != nil {
+		if checkErr := req.BeforeEnvWrite(); checkErr != nil {
+			return checkErr
+		}
+	}
 
 	if !state.HasGitSource {
-		if state.HasOverride {
-			if removeProjectFileErr := projects.RemoveProjectFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName); removeProjectFileErr != nil {
-				return removeProjectFileErr
-			}
-			effectiveContent, resolveStoredEffectiveEnvContentErr := ResolveStoredEffectiveEnvContent(state)
-			if resolveStoredEffectiveEnvContentErr != nil {
-				return resolveStoredEffectiveEnvContentErr
-			}
-			return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, state.EffectiveUnreadable, effectiveContent)
+		if removeErr := projects.RemoveProjectFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName); removeErr != nil {
+			return removeErr
 		}
-		return nil
+		effectiveContent, resolveErr := ResolveStoredEffectiveEnvContent(state)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, state.EffectiveUnreadable, effectiveContent)
 	}
 
 	effectiveContent, err := projects.BuildEffectiveEnvContent(state.GitContent, state.OverrideContent, nil)
@@ -197,15 +203,15 @@ func PersistUpdatedProjectFiles(ctx context.Context, req ProjectFilesUpdate) err
 		if persistErr := PersistEffectiveEnvContent(ctx, req.ProjectPath, req.ProjectRoot, *req.EnvContent); persistErr != nil {
 			return fmt.Errorf("failed to save project files: %w", persistErr)
 		}
+	} else if req.ComposeContent != nil {
+		if ensureErr := ensureEffectiveEnvFile(ctx, req); ensureErr != nil {
+			return fmt.Errorf("failed to save project files: %w", ensureErr)
+		}
 	}
+	// Both submitted and rebuilt environments can change the Compose write target.
 	if req.BeforeComposeWrite != nil {
 		if captureErr := req.BeforeComposeWrite(); captureErr != nil {
 			return captureErr
-		}
-	}
-	if req.EnvContent == nil && req.ComposeContent != nil {
-		if ensureErr := ensureEffectiveEnvFile(ctx, req.ProjectPath, req.ProjectRoot); ensureErr != nil {
-			return fmt.Errorf("failed to save project files: %w", ensureErr)
 		}
 	}
 	if req.ComposeContent != nil {
