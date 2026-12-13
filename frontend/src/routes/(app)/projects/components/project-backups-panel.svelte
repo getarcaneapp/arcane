@@ -135,7 +135,8 @@
 	const policies = $derived<ProjectBackupPolicy[]>(policiesQuery.data?.policies ?? []);
 	// Saving sends the whole list, so schedules are only edited once the current list has loaded.
 	const policiesLoaded = $derived(policiesQuery.isSuccess);
-	const backupSelectable = (volume: ProjectVolume) => volume.included;
+	const backupSelectable = (volume: ProjectVolume) => volume.included || volume.kind === 'bind';
+	const restoreDefault = (volume: ProjectVolume) => volume.kind !== 'bind';
 	const backupVolumeNotes = {
 		backupStore: m.backup_store_not_backed_up(),
 		missing: m.not_created_yet_nothing_to_back_up(),
@@ -147,7 +148,9 @@
 	);
 	const needsS3Destination = $derived(destination !== 'local');
 	const restoreVolumes = $derived(restorableVolumes(restoreItem?.volumes ?? []));
-	const selectedRestoreVolumes = $derived(restoreVolumes.filter((volume) => restoreOverrides[volume.key] ?? true));
+	const selectedRestoreVolumes = $derived(
+		restoreVolumes.filter((volume) => restoreOverrides[volume.key] ?? restoreDefault(volume))
+	);
 
 	const queryClient = useQueryClient();
 	const backupsQuery = createQuery(() => ({
@@ -797,6 +800,7 @@
 				volumes={restoreVolumes}
 				bind:overrides={restoreOverrides}
 				selectable={() => true}
+				checkedByDefault={restoreDefault}
 				idPrefix="project-restore-volume"
 				disabled={restoring}
 			/>

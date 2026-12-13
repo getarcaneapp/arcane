@@ -248,8 +248,11 @@ func ProjectContainerUse(composeName string, containers []mobyContainer.Summary)
 			continue
 		}
 		for _, m := range c.Mounts {
-			if m.Type == mobyMount.TypeVolume {
+			switch m.Type {
+			case mobyMount.TypeVolume:
 				inUse[m.Name] = true
+			case mobyMount.TypeBind:
+				inUse[m.Source] = true
 			}
 		}
 	}

@@ -19,6 +19,16 @@ func RegisterRoutes(api huma.API, h *Handler) {
 	policies.RegisterRoutes(api, policies.NewHandler(policiesService, h.appCtx))
 
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "get-project-backup-options",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/projects/{projectId}/backup-options",
+		Summary:     "Get project backup options",
+		Description: "List the project's volumes, opt-in bind mounts and whether the project is running",
+		Tags:        []string{"Project Backup"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermProjectsBackup, h.Options)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "list-project-backups",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/projects/{projectId}/backups",

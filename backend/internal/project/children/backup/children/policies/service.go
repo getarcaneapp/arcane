@@ -716,8 +716,10 @@ func (s *Service) localGlobalOptions(ctx context.Context, envTag types.Environme
 				EnvironmentTag: envTag,
 				ID:             project.ID,
 				Name:           project.Name,
-				Volumes:        slices.DeleteFunc(volumes, func(volume types.ProjectVolume) bool { return !volume.Included && !volume.Missing }),
-				Available:      volumeErr == nil,
+				Volumes: slices.DeleteFunc(volumes, func(volume types.ProjectVolume) bool {
+					return !volume.Included && !volume.Missing && volume.Kind != types.ProjectVolumeBind
+				}),
+				Available: volumeErr == nil,
 			}
 			return ctx.Err()
 		})
@@ -1356,7 +1358,7 @@ func (s *Service) globalVolumes(ctx context.Context, options backup.PolicyOption
 			}
 			return entry.EnvironmentID == envID || (entry.EnvironmentID == "" && (envID == "" || envID == environment.LocalEnvironmentID))
 		})
-		if volume.Included && selection.Selects(listed) {
+		if (volume.Included || (volume.Kind == types.ProjectVolumeBind && selection == types.SystemVolumeSelectionAllowlist)) && selection.Selects(listed) {
 			keys = append(keys, volume.Key)
 		}
 	}

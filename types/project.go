@@ -60,7 +60,7 @@ type (
 		DockerLabels map[string]string `json:"dockerLabels,omitempty" doc:"Docker labels of an included external volume, which an import recreates it with"`
 		Key          string            `json:"key" doc:"Volume key in the compose file"`
 		Name         string            `json:"name" doc:"Docker volume name"`
-		Kind         ProjectVolumeKind `json:"kind" enum:"named,external,driverOpts" doc:"named and local external volumes hold Docker-managed data; driverOpts and other external volumes do not"`
+		Kind         ProjectVolumeKind `json:"kind" enum:"named,external,driverOpts,bind" doc:"Bind mounts are opt-in host directories; named and local external volumes hold Docker-managed data"`
 		Driver       string            `json:"driver,omitempty" doc:"Compose volume driver"`
 		Archive      string            `json:"archive,omitempty" doc:"Path of the volume's data archive inside a project bundle; volumes naming one Docker volume share it"`
 		Included     bool              `json:"included" doc:"Whether the volume's data is included; by default named and local external volumes that exist are"`
@@ -97,7 +97,7 @@ type (
 	ProjectBackupVolume struct {
 		Key      string            `json:"key" doc:"Volume key in the compose file"`
 		Name     string            `json:"name" doc:"Docker volume name"`
-		Kind     ProjectVolumeKind `json:"kind,omitempty" enum:"named,external,driverOpts" doc:"How the compose file declares the volume; an external one keeps its name in a project restored as new"`
+		Kind     ProjectVolumeKind `json:"kind,omitempty" enum:"named,external,driverOpts,bind" doc:"How the compose file declares the volume; an external one keeps its name in a project restored as new"`
 		Included bool              `json:"included" doc:"Whether the volume's data is in the backup"`
 	}
 
@@ -211,7 +211,7 @@ type (
 	RestoreProjectBackupRequest struct {
 		Files    *bool    `json:"files,omitempty" doc:"Restore the project files; defaults to whether the backup includes them"`
 		Redeploy *bool    `json:"redeploy,omitempty" doc:"Deploy the project after the restore, which requires projects:deploy; defaults to true when it runs"`
-		Volumes  []string `json:"volumes,omitzero" doc:"Compose keys of the backup's volumes to restore; omitted means every volume the backup includes, empty means none"`
+		Volumes  []string `json:"volumes,omitzero" doc:"Volume keys or bind paths to restore; omitted restores Docker volumes only, empty restores none"`
 	}
 
 	RestoreProjectBackupAsNewRequest struct {
@@ -806,6 +806,7 @@ const (
 	ProjectTransferTargetSpace                                    = "target_space"
 	ProjectTransferVolumeBackupStore                              = "volume_backup_store"
 
+	ProjectVolumeBind       ProjectVolumeKind = "bind"
 	ProjectVolumeNamed      ProjectVolumeKind = "named"
 	ProjectVolumeExternal   ProjectVolumeKind = "external"
 	ProjectVolumeDriverOpts ProjectVolumeKind = "driverOpts"
