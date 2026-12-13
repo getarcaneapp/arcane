@@ -101,7 +101,7 @@ require (
 	kit.getarcane.app/docker/convert v0.4.6
 	kit.getarcane.app/sys/cgroup v0.4.1
 	kit.getarcane.app/tripwire v0.2.4
-	kit.getarcane.app/updater v0.14.5
+	kit.getarcane.app/updater v0.14.6
 	modernc.org/sqlite v1.64.0
 )
 
