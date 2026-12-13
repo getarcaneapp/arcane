@@ -375,9 +375,14 @@ func (s *Service) inspectVolumes(ctx context.Context, project types.Project, req
 	if err != nil {
 		return nil, err
 	}
+	binds, err := s.binds(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	resolved = append(resolved, binds...)
 	inspected := make([]types.ProjectVolume, 0, len(resolved))
 	for _, volume := range resolved {
-		wanted := requested == nil || slices.Contains(requested, volume.Key)
+		wanted := (requested == nil && volume.Kind != types.ProjectVolumeBind) || slices.Contains(requested, volume.Key)
 		switch {
 		case wanted && requested != nil && volume.BackupStore:
 			return nil, common.Classify(common.ErrValidation, fmt.Errorf("volume %s holds Arcane's backups, so it cannot be backed up", volume.Key))
@@ -403,6 +408,8 @@ func (s *Service) inspectVolumes(ctx context.Context, project types.Project, req
 	for _, key := range requested {
 		switch {
 		case slices.ContainsFunc(inspected, func(volume types.ProjectVolume) bool { return volume.Key == key }):
+		case path.IsAbs(key):
+			return nil, common.Classify(common.ErrValidation, fmt.Errorf("%s is not a writable bind mount declared and deployed by project %s", key, project.Name))
 		case scheduled:
 			slog.WarnContext(ctx, "Scheduled project backup skipped a removed volume", "projectId", project.ID, "volume", key)
 		default:
@@ -636,7 +643,7 @@ func (s *Service) snapshot(ctx context.Context, entry *ProjectBackup, p plan, re
 		return backup.Snapshot{}, err
 	}
 	defer releaseRepository()
-	active, inUse, err := s.containerUse(ctx, cmp.Or(project.ComposeName, entry.ComposeName))
+	active, inUse, err := s.containerUse(ctx, cmp.Or(project.ComposeName, entry.ComposeName), p.volumeNames()...)
 	if err != nil {
 		return backup.Snapshot{}, err
 	}
@@ -658,7 +665,7 @@ func (s *Service) snapshot(ctx context.Context, entry *ProjectBackup, p plan, re
 		Verify:   nil,
 		Rejected: reject,
 		Mounts:   projectMounts,
-		Volumes:  p.volumeNames(),
+		Volumes:  slices.DeleteFunc(p.volumeNames(), path.IsAbs),
 	}, func(ctx context.Context, mounts []mobyMount.Mount) error {
 		var env []byte
 		var externalEnv bool
@@ -701,7 +708,7 @@ func (s *Service) projectFiles(ctx context.Context, dockerClient *mobyClient.Cli
 	return projectSourceMounts(ctx, dockerClient, backup.SourceMountOptions{ContainerPath: project.Path, Target: path.Join(backup.SnapshotRoot, "project")})
 }
 
-func (s *Service) containerUse(ctx context.Context, composeName string) (active []mobyContainer.Summary, inUse map[string]bool, err error) {
+func (s *Service) containerUse(ctx context.Context, composeName string, targets ...string) (active []mobyContainer.Summary, inUse map[string]bool, err error) {
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -711,6 +718,22 @@ func (s *Service) containerUse(ctx context.Context, composeName string) (active 
 		return nil, nil, err
 	}
 	active, inUse = projects.ProjectContainerUse(composeName, running)
+	if !slices.ContainsFunc(targets, path.IsAbs) || len(inUse) == 0 {
+		return active, inUse, nil
+	}
+	// Docker reports a volume name even when the local driver mounts a host directory.
+	local, err := dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{Filters: make(mobyClient.Filters).Add("driver", "local")})
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve bind-backed volumes in use: %w", err)
+	}
+	for _, volume := range local.Items {
+		if !inUse[volume.Name] {
+			continue
+		}
+		if device, ok := projects.BindVolumeDevice(volume.Driver, volume.Options); ok {
+			inUse[path.Clean(device)] = true
+		}
+	}
 	return active, inUse, nil
 }
 
@@ -737,7 +760,7 @@ func (s *Service) checkPlanVolumes(ctx context.Context, project types.Project, p
 	}
 	same := len(current) == len(p.Volumes) && !slices.ContainsFunc(current, func(volume types.ProjectVolume) bool {
 		return !slices.ContainsFunc(p.Volumes, func(planned types.ProjectVolume) bool {
-			return planned.Key == volume.Key && planned.Name == volume.Name && planned.Kind == volume.Kind && (!planned.Included || volume.Included)
+			return planned.Key == volume.Key && planned.Name == volume.Name && planned.Kind == volume.Kind && (!planned.Included || volume.Included || volume.Kind == types.ProjectVolumeBind)
 		})
 	})
 	if !same {
@@ -966,6 +989,22 @@ func (s *Service) RegisterJobsOnStartup(ctx context.Context) {
 
 func (s *Service) RemovePolicies(ctx context.Context, projectID string) {
 	s.policies.Remove(ctx, projectID)
+}
+
+func (s *Service) Options(ctx context.Context, projectID string) (types.ProjectExportOptions, error) {
+	project, err := s.deps.Project(ctx, projectID, projectDetails)
+	if err != nil {
+		return types.ProjectExportOptions{}, err
+	}
+	options, err := s.inspectVolumes(ctx, project, nil, false)
+	if err != nil {
+		return types.ProjectExportOptions{}, err
+	}
+	active, inUse, err := s.containerUse(ctx, project.ComposeName)
+	if err != nil {
+		return types.ProjectExportOptions{}, err
+	}
+	return types.ProjectExportOptions{Volumes: markInUse(options, inUse), Running: len(active) > 0}, nil
 }
 
 func (s *Service) projectVolumes(ctx context.Context, projectID string, keys []string) ([]types.ProjectVolume, error) {
@@ -1482,7 +1521,7 @@ func (s *Service) StartRestore(ctx context.Context, opts StartRestoreOptions) (s
 	}
 	var included []string
 	for _, volume := range entry.Volumes {
-		if volume.Included {
+		if volume.Included && (volume.Kind != types.ProjectVolumeBind || opts.Request.Volumes != nil) {
 			included = append(included, volume.Key)
 		}
 	}
@@ -1497,7 +1536,7 @@ func (s *Service) StartRestore(ctx context.Context, opts StartRestoreOptions) (s
 	case !files && len(keys) == 0:
 		return "", common.Classify(common.ErrValidation, errors.New("select the project files or at least one volume to restore"))
 	}
-	targets, err := restoreTargets(project, entry.Volumes, keys)
+	targets, err := s.restoreTargets(ctx, project, entry.Volumes, keys)
 	if err != nil {
 		return "", err
 	}
@@ -1551,8 +1590,12 @@ func (s *Service) StartRestore(ctx context.Context, opts StartRestoreOptions) (s
 	return activityID, nil
 }
 
-func restoreTargets(project types.Project, captured []types.ProjectBackupVolume, keys []string) ([]types.ProjectBackupRestoreVolume, error) {
-	classified := projects.ClassifyProjectVolumes(project)
+func (s *Service) restoreTargets(ctx context.Context, project types.Project, captured []types.ProjectBackupVolume, keys []string) ([]types.ProjectBackupRestoreVolume, error) {
+	binds, err := s.binds(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	classified := append(projects.ClassifyProjectVolumes(project), binds...)
 	targets := make([]types.ProjectBackupRestoreVolume, 0, len(keys))
 	for _, key := range keys {
 		source := slices.IndexFunc(captured, func(volume types.ProjectBackupVolume) bool { return volume.Key == key && volume.Included })
@@ -1562,6 +1605,8 @@ func restoreTargets(project types.Project, captured []types.ProjectBackupVolume,
 			return nil, common.Classify(common.ErrValidation, fmt.Errorf("the backup does not include the data of volume %s", key))
 		case current < 0:
 			return nil, common.Classify(common.ErrValidation, fmt.Errorf("project %s no longer has volume %s", project.Name, key))
+		case classified[current].Kind == types.ProjectVolumeBind && (captured[source].Kind != types.ProjectVolumeBind || captured[source].Name != key):
+			return nil, common.Classify(common.ErrValidation, fmt.Errorf("backup bind mount does not match %s", key))
 		case !classified[current].Included:
 			return nil, common.Classify(common.ErrValidation, fmt.Errorf("volume %s now keeps its data outside Docker (%s), so it cannot be restored", key, classified[current].Kind))
 		}
@@ -1711,7 +1756,7 @@ func (s *Service) prepareRestore(ctx context.Context, p restorePlan) (restorePla
 	for _, volume := range p.Volumes {
 		keys = append(keys, volume.Key)
 	}
-	targets, err := restoreTargets(project, backupVolumes(manifest.Volumes), keys)
+	targets, err := s.restoreTargets(ctx, project, backupVolumes(manifest.Volumes), keys)
 	if err != nil {
 		return restorePlan{}, err
 	}
@@ -1721,7 +1766,7 @@ func (s *Service) prepareRestore(ctx context.Context, p restorePlan) (restorePla
 	if checkErr := s.checkInPlace(ctx, project, p.Files); checkErr != nil {
 		return restorePlan{}, checkErr
 	}
-	active, inUse, err := s.containerUse(ctx, composeName)
+	active, inUse, err := s.containerUse(ctx, composeName, p.volumeNames()...)
 	if err != nil {
 		return restorePlan{}, err
 	}
@@ -1795,7 +1840,7 @@ func (s *Service) checkInPlace(ctx context.Context, project types.Project, files
 
 func volumesFree(projectName string, names []string, inUse map[string]bool) error {
 	for _, name := range names {
-		if inUse[name] {
+		if storageInUse(name, inUse) {
 			return common.Classify(common.ErrConflict, fmt.Errorf("volume %s is mounted by a running container outside project %s; stop it before restoring", name, projectName))
 		}
 	}
@@ -1813,6 +1858,9 @@ func (s *Service) missingVolumes(ctx context.Context, project types.Project, man
 	}
 	var create []mobyClient.VolumeCreateOptions
 	for _, target := range targets {
+		if path.IsAbs(target.Key) {
+			continue
+		}
 		current := resolved[slices.IndexFunc(resolved, func(volume types.ProjectVolume) bool { return volume.Key == target.Key })]
 		switch {
 		case slices.ContainsFunc(create, func(options mobyClient.VolumeCreateOptions) bool { return options.Name == target.Name }):
@@ -1868,7 +1916,7 @@ func (s *Service) restoreSteps(input restoreRun, activityID string, p restorePla
 		},
 		Safety: func(ctx context.Context) (string, error) { return s.safetyBackup(ctx, p) },
 		InUse: func(ctx context.Context) error {
-			active, inUse, err := s.containerUse(ctx, p.ComposeName)
+			active, inUse, err := s.containerUse(ctx, p.ComposeName, p.volumeNames()...)
 			switch {
 			case err != nil:
 				return err
@@ -1964,7 +2012,11 @@ func (s *Service) verifyRestore(ctx context.Context, p restorePlan) error {
 			project.ComposeName, p.ComposeName,
 		))
 	}
-	classified := projects.ClassifyProjectVolumes(project)
+	binds, err := s.binds(ctx, project)
+	if err != nil {
+		return err
+	}
+	classified := append(projects.ClassifyProjectVolumes(project), binds...)
 	for _, target := range p.Volumes {
 		if !slices.ContainsFunc(classified, func(volume types.ProjectVolume) bool { return volume.Key == target.Key && volume.Name == target.Name }) {
 			return common.Classify(common.ErrConflict, fmt.Errorf(

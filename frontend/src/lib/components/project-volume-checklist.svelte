@@ -36,6 +36,7 @@
 	} = $props();
 
 	function volumeNote(volume: ProjectVolume): string | null {
+		if (volume.kind === 'bind') return m.bind_restore_replaces_contents();
 		if (notes) {
 			if (volume.backupStore) return notes.backupStore;
 			if (volume.missing) return notes.missing;
@@ -60,7 +61,9 @@
 			/>
 			<div class="grid min-w-0 gap-1">
 				<Label for={`${idPrefix}-${volume.key}`} class="mb-0 break-all">{volume.key}</Label>
-				<span class="font-mono text-xs break-all text-muted-foreground">{volume.name}</span>
+				{#if volume.name !== volume.key}
+					<span class="font-mono text-xs break-all text-muted-foreground">{volume.name}</span>
+				{/if}
 				{#if volumeNoteText}
 					<span class={['text-xs', volume.inUse ? 'text-warning' : 'text-muted-foreground']}>{volumeNoteText}</span>
 				{/if}

@@ -538,6 +538,9 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 	var keys []string
 	defaults := []string{}
 	for _, volume := range manifest.Volumes {
+		if volume.Kind == types.ProjectVolumeBind {
+			continue
+		}
 		if volume.Included {
 			keys = append(keys, volume.Key)
 		}
@@ -552,7 +555,7 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 	included := make([]types.ProjectVolume, 0, len(selected))
 	var shared []string
 	for _, volume := range manifest.Volumes {
-		if volume.Kind == types.ProjectVolumeExternal && !slices.Contains(selected, volume.Key) && !slices.Contains(shared, volume.Name) {
+		if (volume.Kind == types.ProjectVolumeExternal || volume.Kind == types.ProjectVolumeBind) && !slices.Contains(selected, volume.Key) && !slices.Contains(shared, volume.Name) {
 			shared = append(shared, volume.Name)
 		}
 		if !volume.Included || !slices.Contains(selected, volume.Key) {
@@ -577,7 +580,7 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 	}
 	if len(shared) > 0 && !request.ShareExternalVolumes {
 		return "", common.Classify(common.ErrValidation, fmt.Errorf(
-			"the new project would use the external volumes %s under the same names and share their data with the original project; restore them into new volumes or allow sharing them",
+			"the new project would share external storage %s with the original project; allow sharing to continue",
 			strings.Join(shared, ", "),
 		))
 	}

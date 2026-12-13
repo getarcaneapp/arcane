@@ -265,7 +265,7 @@ export interface ProjectTransferStarted {
 	activityId: string;
 }
 
-export type ProjectVolumeKind = 'named' | 'external' | 'driverOpts';
+export type ProjectVolumeKind = 'named' | 'external' | 'driverOpts' | 'bind';
 
 export interface ProjectVolume {
 	key: string;

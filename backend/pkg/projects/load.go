@@ -564,7 +564,7 @@ func harvestRawSources(ctx context.Context, cfg composeTypes.ConfigDetails, load
 	}
 
 	for name, volume := range project.Volumes {
-		if device, ok := bindVolumeDevice(volume); ok {
+		if device, ok := BindVolumeDevice(volume.Driver, volume.DriverOpts); ok {
 			rawSources["volume_device:"+name] = device
 		}
 	}

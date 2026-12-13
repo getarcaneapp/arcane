@@ -7,8 +7,10 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 
@@ -22,6 +24,60 @@ import (
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
+
+func (s *Service) binds(ctx context.Context, project types.Project) ([]types.ProjectVolume, error) {
+	declared := map[string]bool{}
+	for _, service := range project.Services {
+		for _, mount := range service.Volumes {
+			if mount.Type == composeTypes.VolumeTypeBind && !mount.ReadOnly && path.IsAbs(mount.Source) {
+				declared[path.Clean(mount.Source)] = true
+			}
+		}
+	}
+	if len(declared) == 0 {
+		return nil, nil
+	}
+	// An edit to Compose alone must not grant access to a new host path.
+	containers, err := s.deps.ProjectContainers(ctx, project.ID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := s.deps.Docker.GetClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mounts, _, err := backup.CurrentMounts(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	protected := []string{project.Path, "/backups"}
+	for _, dir := range protected {
+		if m := docker.MountForSubpath(mounts, dir, dir); m != nil && m.Type == mobyMount.TypeBind {
+			protected = append(protected, m.Source)
+		}
+	}
+	protected = append(protected, "/dev", "/proc", "/sys", "/run", "/var/run", "/etc", "/var/lib/docker", "/var/lib/containers")
+	var sources []string
+	for _, container := range containers {
+		for _, mount := range container.Mounts {
+			if mount.Type == mobyMount.TypeBind && mount.RW && declared[mount.Source] {
+				sources = append(sources, mount.Source)
+			}
+		}
+	}
+	slices.Sort(sources)
+	var binds []types.ProjectVolume
+	for _, source := range sources {
+		if source == "/" || strings.HasSuffix(source, ".sock") || slices.ContainsFunc(protected, func(dir string) bool {
+			return kit.FilePathMatches(source, dir) || kit.FilePathMatches(dir, source)
+		}) {
+			continue
+		}
+		protected = append(protected, source)
+		binds = append(binds, types.ProjectVolume{Key: source, Name: source, Kind: types.ProjectVolumeBind, Included: true})
+	}
+	return binds, nil
+}
 
 func (p plan) mountedVolumeNames() []string {
 	var names []string
@@ -63,6 +119,18 @@ func release(ctx context.Context, leases []*runs.Lease) {
 	}
 }
 
+func storageInUse(name string, inUse map[string]bool) bool {
+	if !path.IsAbs(name) {
+		return inUse[name]
+	}
+	for source := range inUse {
+		if source == "/" || kit.FilePathMatches(source, name) || kit.FilePathMatches(name, source) {
+			return true
+		}
+	}
+	return false
+}
+
 func markInUse(planned []types.ProjectVolume, inUse map[string]bool) []types.ProjectVolume {
 	marked := make([]types.ProjectVolume, 0, len(planned))
 	for _, volume := range planned {
@@ -76,7 +144,7 @@ func markInUse(planned []types.ProjectVolume, inUse map[string]bool) []types.Pro
 			Archive:      volume.Archive,
 			Included:     volume.Included,
 			Missing:      volume.Missing,
-			InUse:        volume.Included && inUse[volume.Name],
+			InUse:        volume.Included && storageInUse(volume.Name, inUse),
 			BackupStore:  volume.BackupStore,
 		})
 	}
@@ -107,7 +175,16 @@ func snapshotRun(entry *ProjectBackup, p plan) backup.SnapshotRun {
 func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *ProjectBackup, p plan) backup.CreateSnapshotInput {
 	mounts := slices.Clone(projectMounts)
 	for _, name := range p.volumeNames() {
-		mounts = append(mounts, backup.VolumePart(name))
+		if path.IsAbs(name) {
+			mounts = append(mounts, mobyMount.Mount{
+				Type:     mobyMount.TypeBind,
+				Source:   name,
+				Target:   path.Join(backup.SnapshotRoot, "volumes", backup.SnapshotDirectory(name)),
+				ReadOnly: true,
+			})
+		} else {
+			mounts = append(mounts, backup.VolumePart(name))
+		}
 	}
 	mounts = append(mounts, mobyMount.Mount{Type: mobyMount.TypeVolume, Source: metaVolume, Target: path.Join(backup.SnapshotRoot, "meta"), ReadOnly: true})
 	return backup.CreateSnapshotInput{Mounts: mounts, Sources: []string{backup.SnapshotRoot}, AsPath: "/", Tags: snapshotTags(entry)}

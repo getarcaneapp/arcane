@@ -37,13 +37,14 @@
 
 	const canStart = $derived(hasPermission('projects:deploy', environmentId));
 	const name = $derived(nameOverride ?? (backup ? `${backup.projectName}-restored` : ''));
-	const volumes = $derived(restorableVolumes(backup?.volumes ?? []));
+	const volumes = $derived(restorableVolumes(backup?.volumes ?? []).filter((volume) => volume.kind !== 'bind'));
 	// A project restored as new keeps an external volume's name, so the volume is restored only when chosen.
 	const restoreByDefault = (volume: ProjectVolume) => volume.kind !== 'external';
 	const selectedVolumes = $derived(volumes.filter((volume) => overrides[volume.key] ?? restoreByDefault(volume)));
 	const sharesExternalVolumes = $derived(
 		(backup?.volumes ?? []).some(
-			(volume) => volume.kind === 'external' && !selectedVolumes.some((selected) => selected.key === volume.key)
+			(volume) =>
+				volume.kind === 'bind' || (volume.kind === 'external' && !selectedVolumes.some((selected) => selected.key === volume.key))
 		)
 	);
 

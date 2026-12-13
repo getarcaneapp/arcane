@@ -197,7 +197,7 @@ func (pm *PathMapper) TranslateVolumeSources(project *composeTypes.Project, tran
 	}
 
 	for name, volume := range project.Volumes {
-		device, ok := bindVolumeDevice(volume)
+		device, ok := BindVolumeDevice(volume.Driver, volume.DriverOpts)
 		if !ok || (!filepath.IsAbs(device) && !paths.IsWindowsDrivePath(device)) {
 			continue
 		}
@@ -213,15 +213,15 @@ func (pm *PathMapper) TranslateVolumeSources(project *composeTypes.Project, tran
 	return nil
 }
 
-func bindVolumeDevice(volume composeTypes.VolumeConfig) (string, bool) {
-	if volume.Driver != "" && volume.Driver != "local" {
+func BindVolumeDevice(driver string, options map[string]string) (string, bool) {
+	if driver != "" && driver != "local" {
 		return "", false
 	}
-	if !strings.Contains(volume.DriverOpts["o"], "bind") {
+	if !strings.Contains(options["o"], "bind") {
 		return "", false
 	}
 
-	device := strings.TrimSpace(volume.DriverOpts["device"])
+	device := strings.TrimSpace(options["device"])
 	return device, device != ""
 }
 
@@ -344,7 +344,7 @@ func remapTargets(project *composeTypes.Project, includeFileResources bool) []re
 	}
 
 	for name, volume := range project.Volumes {
-		device, ok := bindVolumeDevice(volume)
+		device, ok := BindVolumeDevice(volume.Driver, volume.DriverOpts)
 		if !ok {
 			continue
 		}
