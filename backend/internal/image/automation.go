@@ -11,6 +11,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/image/children/patch"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
+	"getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/types/v3"
 )
 
@@ -43,6 +44,9 @@ func (s *ImageService) patchScheduledImage(ctx context.Context, target patch.Tar
 			if err := s.RequireLocalImage(ctx, target.ImageName, target.Previous.OriginalImageID); err != nil {
 				return patchSlot{}, err
 			}
+			if gateErr := s.CheckPatchDeployment(ctx, target.Previous.PatchedRef, target.Previous.PatchedImageID); gateErr != nil {
+				return patchSlot{}, gateErr
+			}
 			return patchSlot{Unchanged: true, Deployment: target.Previous}, nil
 		}
 		return patchSlot{Unchanged: true}, nil
@@ -55,6 +59,14 @@ func (s *ImageService) patchScheduledImage(ctx context.Context, target patch.Tar
 		return patchSlot{Deployment: record}, nil
 	}
 	return patchSlot{}, nil
+}
+
+// A saved patch may predate the current gate or have lost its tag while awaiting approval.
+func (s *ImageService) CheckPatchDeployment(ctx context.Context, ref, imageID string) error {
+	if err := s.RequireLocalImage(ctx, ref, imageID); err != nil {
+		return err
+	}
+	return vulnerability.NewUpdateGate(ctx, s.settingsService).Check(ctx, s.vulnerabilityService, imageID, types.SystemUser)
 }
 
 func (s *ImageService) refreshPatchSource(ctx context.Context, source string) (string, error) {

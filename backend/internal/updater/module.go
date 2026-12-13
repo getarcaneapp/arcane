@@ -59,6 +59,23 @@ func RegisterUpdater(api huma.API, updaterService *UpdaterService, appCtx handle
 	}, authz.PermImageUpdatesApply, h.RunUpdater)
 
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "list-patch-deployments",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/updater/patches",
+		Summary:     "List patch deployments",
+		Tags:        []string{"Updater"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermImageUpdatesRead, h.ListPatchDeployments)
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "decide-patch-deployment",
+		Method:      http.MethodPost,
+		Path:        "/agents/{id}/updater/patches/{deploymentId}",
+		Summary:     "Approve, reject or roll back a patch deployment",
+		Tags:        []string{"Updater"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermImageUpdatesApply, h.DecidePatchDeployment)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "get-updater-status",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/updater/status",

@@ -215,6 +215,8 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/events/changes", CommandName: "event.changes"},
 
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/updater/run", CommandName: "updater.run"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/updater/patches", CommandName: "updater.patches.list"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/updater/patches/{deploymentId}", CommandName: "updater.patches.decide"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/updater/status", CommandName: "updater.status"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/updater/history", CommandName: "updater.history"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/updater/overview", CommandName: "updater.overview"},

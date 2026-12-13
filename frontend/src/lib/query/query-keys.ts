@@ -246,6 +246,7 @@ export const queryKeys = {
 			['images', environmentId, 'builds', stableSerialize(options)] as const,
 		buildRecord: (environmentId: string, buildId: string) => ['images', environmentId, 'builds', buildId] as const,
 		buildRun: (environmentId: string) => ['images', environmentId, 'build-run'] as const,
+		patchDeployments: (environmentId: string) => ['images', environmentId, 'patch-deployments'] as const,
 		patchTargetsPrefix: (scope: string) => ['images', scope, 'patch-targets'] as const,
 		patchTargets: (scope: string, options: SearchPaginationSortRequest) =>
 			['images', scope, 'patch-targets', stableSerialize(options)] as const

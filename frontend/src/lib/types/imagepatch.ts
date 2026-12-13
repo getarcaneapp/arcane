@@ -28,6 +28,21 @@ export interface PatchTarget {
 	localOnly?: boolean;
 }
 
+export type PatchDecision = 'approve' | 'reject' | 'rollback';
+
+export interface PatchDeployment {
+	id: string;
+	patchId: string;
+	workload: string;
+	sourceRef: string;
+	previousRef: string;
+	previousImageId: string;
+	rollbackRef?: string;
+	patchedRef: string;
+	patchedImageId: string;
+	status: 'pending' | 'deployed' | 'rolled_back' | 'rejected';
+}
+
 export interface PatchRecord {
 	createdAt: string;
 	packagesUpdated?: number;

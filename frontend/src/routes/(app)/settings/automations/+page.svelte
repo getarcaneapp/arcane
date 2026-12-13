@@ -21,6 +21,8 @@
 		'imageAutoPatchEnabled',
 		'imageAutoPatchRefresh',
 		'imageAutoPatchDeploy',
+		'imageAutoPatchApproval',
+		'imageAutoPatchProjects',
 		'imageAutoPatchSources',
 		'autoHealEnabled',
 		'autoHealMode',

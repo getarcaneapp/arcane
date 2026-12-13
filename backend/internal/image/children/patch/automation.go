@@ -154,12 +154,14 @@ func (s *Service) promote(ctx context.Context, record *ImagePatchRecord, output,
 	if tagErr := s.tag(ctx, candidate.ID, record.PatchedRef); tagErr != nil {
 		return tagErr
 	}
-	if candidate.ID != record.OriginalImageID {
-		// Keep verification history under the published name, not the temporary tag.
-		if renameErr := s.db.WithContext(ctx).Model(&vulnerability.VulnerabilityScanRecord{}).
-			Where("id = ? AND image_name LIKE ?", candidate.ID, "%:arcane-stage-%").UpdateColumn("image_name", record.PatchedRef).Error; renameErr != nil {
-			slog.WarnContext(ctx, "failed to update patch verification scan name", "patchId", record.ID, "error", renameErr)
-		}
+	// Clean releases share one scan with their source. Do not hide it under the staging tag.
+	scanRef := record.PatchedRef
+	if candidate.ID == record.OriginalImageID {
+		scanRef = record.OriginalRef
+	}
+	if renameErr := s.db.WithContext(ctx).Model(&vulnerability.VulnerabilityScanRecord{}).
+		Where("id = ? AND image_name LIKE ?", candidate.ID, "%:arcane-stage-%").UpdateColumn("image_name", scanRef).Error; renameErr != nil {
+		slog.WarnContext(ctx, "failed to update patch verification scan name", "patchId", record.ID, "error", renameErr)
 	}
 	return nil
 }

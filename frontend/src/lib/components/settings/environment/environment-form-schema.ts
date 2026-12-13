@@ -67,6 +67,8 @@ export const environmentSettingsSchema = z.object({
 	imageAutoPatchEnabled: z.boolean(),
 	imageAutoPatchRefresh: z.boolean(),
 	imageAutoPatchDeploy: z.boolean(),
+	imageAutoPatchApproval: z.boolean(),
+	imageAutoPatchProjects: z.string(),
 	imageAutoPatchSources: z.string(),
 	vulnerabilityUpdateGateEnabled: z.boolean(),
 	vulnerabilityUpdateGateMaxCritical: z.coerce.number().int().min(-1),

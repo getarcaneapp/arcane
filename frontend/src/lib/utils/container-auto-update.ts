@@ -22,7 +22,7 @@ export function autoUpdateLabelControl(container: {
 	return undefined;
 }
 
-export function parseExcludedContainerSet(csv?: string): Set<string> {
+export function parseAutomationList(csv?: string): Set<string> {
 	return new Set(
 		(csv || '')
 			.split(',')

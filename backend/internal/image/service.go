@@ -847,7 +847,7 @@ func (s *ImageService) RequireLocalImage(ctx context.Context, ref, expectedID st
 		return fmt.Errorf("inspect local image %s: %w", ref, err)
 	}
 	if expectedID == "" || id != expectedID {
-		return fmt.Errorf("local image %s no longer matches the verified patch", ref)
+		return common.Classify(common.ErrConflict, fmt.Errorf("local image %s no longer matches the verified patch", ref))
 	}
 	return nil
 }
