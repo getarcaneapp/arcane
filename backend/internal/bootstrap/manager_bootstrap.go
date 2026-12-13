@@ -106,27 +106,27 @@ func createAuthValidator(deps api.HandlerDeps, mgrDeps api.ManagerHandlerDeps) m
 		}
 		return ps
 	}
-	return func(ctx context.Context, c *echo.Context) (*authz.PermissionSet, *types.Actor, bool) {
+	return func(ctx context.Context, c *echo.Context) (*authz.PermissionSet, *types.Actor, *string, bool) {
 		req := c.Request()
 		if apiKey := req.Header.Get(middleware.HeaderApiKey); apiKey != "" {
 			key, err := deps.ApiKeyService.ValidateRawApiKey(ctx, apiKey)
 			if err != nil {
-				return nil, nil, false
+				return nil, nil, nil, false
 			}
 			if key.UserID != nil {
 				u, userErr := mgrDeps.User.Service().GetUserByID(ctx, *key.UserID)
 				if userErr != nil || u.Disabled {
-					return nil, nil, false
+					return nil, nil, nil, false
 				}
 				if key.Kind != apikey.ApiKeyKindPersonal {
-					return resolveKey(ctx, key.ID), u.Actor(), true
+					return resolveKey(ctx, key.ID), u.Actor(), nil, true
 				}
-				return resolveUser(ctx, u.Actor()), u.Actor(), true
+				return resolveUser(ctx, u.Actor()), u.Actor(), nil, true
 			}
 			if key.EnvironmentID != nil {
-				return authz.EnvironmentPermissionSet(*key.EnvironmentID), nil, true
+				return authz.EnvironmentPermissionSet(*key.EnvironmentID), nil, key.EnvironmentID, true
 			}
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 
 		verify := deps.AuthService.VerifyBrowserToken
@@ -135,17 +135,17 @@ func createAuthValidator(deps api.HandlerDeps, mgrDeps api.ManagerHandlerDeps) m
 			verify, token, err = deps.AuthService.VerifyToken, bearer, nil
 		}
 		if err != nil || token == "" {
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		u, sessionID, sessionSource, err := verify(ctx, token)
 		if err != nil || u == nil || deps.AuthService.RequirePasswordChanged(u, "") != nil {
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		// Lets the proxy re-check the session while a WebSocket stays open.
 		c.Set(string(middleware.ContextKeyUserID), u.ID)
 		c.Set(string(middleware.ContextKeyCurrentSessionID), sessionID)
 		c.Set(string(middleware.ContextKeyCurrentSessionSource), sessionSource)
-		return resolveUser(ctx, u.Actor()), u.Actor(), true
+		return resolveUser(ctx, u.Actor()), u.Actor(), nil, true
 	}
 }
 

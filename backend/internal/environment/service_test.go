@@ -399,7 +399,7 @@ func TestEnvironmentService_IsKnownAccessToken_TracksTokenWrites(t *testing.T) {
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.False(t, svc.IsKnownAccessToken(strings.Repeat("x", maxAccessTokenLength+1)))
 
-	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "env-known", "key-rotated", "rotated-token", "", "", "env-known"))
+	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "env-known", "key-rotated", "rotated-token", "env-known", AgentKeyParams{}))
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.True(t, svc.IsKnownAccessToken("rotated-token"))
 
@@ -1056,7 +1056,7 @@ func TestEnvironmentService_ResolveAgentEnvironmentByToken_CachesAndInvalidatesO
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, newToken)
 	require.Error(t, err)
 
-	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "agent-auth", "key-rotated", "agent-token-rotated", "", "", "agent-auth"))
+	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "agent-auth", "key-rotated", "agent-token-rotated", "agent-auth", AgentKeyParams{}))
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.Error(t, err)
 
@@ -1380,7 +1380,7 @@ func TestEnvironmentService_RegenerateEnvironmentApiKey_TokenResolvesEndToEnd(t 
 		Username:            localUser.Username,
 	})
 	require.NoError(t, err)
-	createdToken, err := svc.RegenerateEnvironmentApiKey(ctx, env, localUser.ID, localUser.Username)
+	createdToken, err := svc.RegenerateEnvironmentApiKey(ctx, env, AgentKeyParams{UserID: localUser.ID, Username: localUser.Username})
 	require.NoError(t, err)
 	require.NotEmpty(t, createdToken)
 
@@ -1394,7 +1394,7 @@ func TestEnvironmentService_RegenerateEnvironmentApiKey_TokenResolvesEndToEnd(t 
 
 	linked, err := svc.GetEnvironmentByID(ctx, env.ID)
 	require.NoError(t, err)
-	rotatedToken, err := svc.RegenerateEnvironmentApiKey(ctx, linked, localUser.ID, localUser.Username)
+	rotatedToken, err := svc.RegenerateEnvironmentApiKey(ctx, linked, AgentKeyParams{UserID: localUser.ID, Username: localUser.Username})
 	require.NoError(t, err)
 	require.NotEqual(t, createdToken, rotatedToken)
 

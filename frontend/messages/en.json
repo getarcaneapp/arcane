@@ -5133,5 +5133,15 @@
   "edit_secret": "Edit Secret",
   "manual": "Manual",
   "no_secrets_yet": "No secrets yet",
-  "no_secrets_description": "Add a secret or configure a provider to make secrets available to your projects"
+  "no_secrets_description": "Add a secret or configure a provider to make secrets available to your projects",
+  "attach_to_main_process": "Attach to main process",
+  "attach": "Attach",
+  "attached": "Attached",
+  "detach": "Detach",
+  "shared_console_warning": "Input goes directly to the main process (PID 1). Other attached users share this console. Use Detach instead of Ctrl+C to disconnect.",
+  "stdin_closed_description": "Read-only. Recreate the container with stdin open (-i) to send input.",
+  "stdin_once_warning": "This container closes stdin after the first client disconnects. Detaching may stop the process.",
+  "keep_stdin_open": "Keep stdin open (-i)",
+  "allocate_a_pseudo_tty": "Allocate a pseudo-TTY (-t)",
+  "send": "Send"
 }

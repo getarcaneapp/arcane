@@ -443,7 +443,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		return out
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 132))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 134))
 	checker := expanded("image-updates:check", "image-updates:apply")
 	assert.Equal(t, map[string][]string{
 		"r1": {"containers:list"},
@@ -1861,6 +1861,34 @@ func TestMigration00130_BackupRepositoryStatsUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
+func TestMigration00133_PairedSwarmManagerUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-paired-manager.db")
+	rawDB.SetMaxOpenConns(1)
+	const column = `SELECT COUNT(*) FROM pragma_table_info('environments') WHERE name = 'paired_swarm_manager_id'`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 133))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 132))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestMigration00132_SwarmAgentManagerUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-swarm-agent.db")
+	rawDB.SetMaxOpenConns(1)
+	const column = `SELECT COUNT(*) FROM pragma_table_info('environments') WHERE name = 'swarm_manager_node_id'`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 132))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 131))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00131_MetricSamplesUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-metric-samples-migration.db")
@@ -1889,7 +1917,7 @@ func TestMigration00131_MetricSamplesUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
-func TestMigration132_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
+func TestMigration134_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-providers.db")
 	schemaObjects := func() int {
@@ -1907,7 +1935,7 @@ func TestMigration132_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	})
 	require.Len(t, providerPermissions, 6)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 131))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 133))
 	priorJSON, err := json.Marshal(priorPermissions)
 	require.NoError(t, err)
 	almostPermissions := append(slices.Clone(priorPermissions[1:]), "unknown:one")
@@ -1944,7 +1972,7 @@ func TestMigration132_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 		return admin, editor, adminKeyGrants, variablesKeyGrants
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 132))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 134))
 	assert.Equal(t, 4, schemaObjects())
 	admin, editor, adminKeyGrants, variablesKeyGrants := state()
 	assert.ElementsMatch(t, authz.AllPermissions(), admin, "full admins keep global admin status")
@@ -1968,7 +1996,7 @@ func TestMigration132_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	_, err = rawDB.ExecContext(ctx, `INSERT INTO webhooks (id, name, token_hash, token_prefix, target_type, target_id) VALUES ('w1', 'refresh', 'h1', 'p1', 'provider', 'p1')`)
 	require.NoError(t, err)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 131))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 133))
 	assert.Zero(t, schemaObjects())
 	admin, _, adminKeyGrants, _ = state()
 	assert.ElementsMatch(t, priorPermissions, admin)

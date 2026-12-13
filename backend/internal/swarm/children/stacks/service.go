@@ -29,6 +29,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/types/v3"
@@ -397,7 +398,7 @@ func readStackEnvContent(ctx context.Context, stackSourceDir string) (string, er
 
 // projectsDirectory holds the global variables a stack loads, as projects do.
 func (s *Service) projectsDirectory(ctx context.Context) string {
-	dir, err := projects.GetProjectsDirectory(ctx, s.settingsService.GetStringSetting(ctx, "projectsDirectory"))
+	dir, err := paths.GetProjectsDirectory(ctx, s.settingsService.GetStringSetting(ctx, "projectsDirectory"))
 	if err != nil {
 		slog.WarnContext(ctx, "failed to locate global variables for swarm stack", "error", err)
 		return ""
@@ -955,7 +956,7 @@ func (s *Service) resolveSwarmStackSourceDir(ctx context.Context, environmentID,
 	}
 
 	stackSourceDir := filepath.Clean(filepath.Join(environmentDir, normalizedStackName))
-	if !projects.IsSafeSubdirectory(rootDir, stackSourceDir) {
+	if !paths.IsSafeSubdirectory(rootDir, stackSourceDir) {
 		return "", "", errors.New("swarm stack source path escapes storage root")
 	}
 
@@ -968,10 +969,10 @@ func (s *Service) resolveSwarmStackSourceEnvironmentDir(ctx context.Context, env
 		normalizedEnvironmentID = "0"
 	}
 
-	rootDir := projects.ResolveConfiguredContainerDirectory(ctx, s.settingsService.GetStringSetting(ctx, "swarmStackSourcesDirectory"), defaultSwarmStackSourceRootDir)
+	rootDir := paths.ResolveConfiguredContainerDirectory(ctx, s.settingsService.GetStringSetting(ctx, "swarmStackSourcesDirectory"), defaultSwarmStackSourceRootDir)
 
 	environmentDir := filepath.Clean(filepath.Join(rootDir, normalizedEnvironmentID))
-	if !projects.IsSafeSubdirectory(rootDir, environmentDir) {
+	if !paths.IsSafeSubdirectory(rootDir, environmentDir) {
 		return "", "", errors.New("swarm stack source environment path escapes storage root")
 	}
 

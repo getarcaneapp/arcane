@@ -46,6 +46,7 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 	// keep a single connection so every query sees the migrated schema.
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(
 		&settings.SettingVariable{},
@@ -61,6 +62,19 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 		&role.OidcRoleMapping{},
 	))
 	return &database.DB{DB: db}
+}
+
+func newAuthTestUserService(t *testing.T, db *database.DB) *user.UserService {
+	t.Helper()
+	roles := role.NewRoleService(db)
+	t.Cleanup(roles.Stop)
+	users := user.NewUserService(user.UserServiceParams{
+		DB:                   db,
+		RoleService:          roles,
+		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+	})
+	t.Cleanup(users.Stop)
+	return users
 }
 
 func newSettingsServiceForAuthTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
@@ -110,13 +124,16 @@ func newTestSigningKey() *mldsa.PrivateKey {
 	return key
 }
 
-func newTestAuthService() *AuthService {
+func newTestAuthService(t *testing.T) *AuthService {
+	t.Helper()
+	tokens := NewTokenCache()
+	t.Cleanup(tokens.Stop)
 	return &AuthService{
 		signingKey:        newTestSigningKey(),
 		browserSigningKey: bytes.Repeat([]byte{0x42}, browserSessionSigningKeySize),
 		refreshExpiry:     24 * time.Hour,
 		config:            &config.Config{},
-		tokens:            NewTokenCache(),
+		tokens:            tokens,
 	}
 }
 
@@ -210,12 +227,9 @@ func createTestSession(t *testing.T, db *database.DB, userID string, expiresAt t
 
 func TestVerifyToken_ValidClaims(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
-	s := newTestAuthService()
+	userSvc := newAuthTestUserService(t, db)
+
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.sessionService = session.NewSessionService(db)
 
@@ -251,7 +265,7 @@ func TestVerifyToken_ValidClaims(t *testing.T) {
 }
 
 func TestVerifyToken_RejectsNonMLDSAAlg(t *testing.T) {
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	exp := time.Now().Add(5 * time.Minute)
 	payload, err := json.Marshal(map[string]any{
 		"jti":         "u1",
@@ -276,12 +290,9 @@ func TestVerifyToken_RejectsNonMLDSAAlg(t *testing.T) {
 
 func TestVerifyToken_Expired(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
-	s := newTestAuthService()
+	userSvc := newAuthTestUserService(t, db)
+
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.sessionService = session.NewSessionService(db)
 
@@ -302,7 +313,7 @@ func TestVerifyToken_Expired(t *testing.T) {
 }
 
 func TestVerifyToken_InvalidSubject(t *testing.T) {
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	exp := time.Now().Add(5 * time.Minute)
 	token := makeAccessToken(t, s.signingKey, "refresh", "u1", "bob", []string{"user"}, "", "", exp)
 
@@ -311,7 +322,7 @@ func TestVerifyToken_InvalidSubject(t *testing.T) {
 }
 
 func TestVerifyToken_InvalidSignature(t *testing.T) {
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	exp := time.Now().Add(5 * time.Minute)
 	otherKey := newTestSigningKey()
 
@@ -324,7 +335,7 @@ func TestVerifyToken_InvalidSignature(t *testing.T) {
 }
 
 func TestVerifyToken_MissingUserID(t *testing.T) {
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	exp := time.Now().Add(5 * time.Minute)
 	token := makeAccessToken(t, s.signingKey, "access", "", "bob", []string{"user"}, "", "", exp)
 
@@ -362,7 +373,7 @@ func TestUniqueOidcUsername(t *testing.T) {
 }
 
 func TestVerifyToken_VersionMismatch(t *testing.T) {
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	exp := time.Now().Add(5 * time.Minute)
 
 	oldVersion := config.Version
@@ -380,14 +391,11 @@ func TestVerifyToken_VersionMismatch(t *testing.T) {
 
 func TestRefreshToken_Valid(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
+	userSvc := newAuthTestUserService(t, db)
+
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 	s.sessionService = session.NewSessionService(db)
@@ -424,14 +432,11 @@ func TestRefreshToken_Valid(t *testing.T) {
 
 func TestRefreshToken_VersionMismatchRotates(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
+	userSvc := newAuthTestUserService(t, db)
+
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 	s.sessionService = session.NewSessionService(db)
@@ -488,12 +493,9 @@ func TestRefreshToken_VersionMismatchRotates(t *testing.T) {
 
 func TestVerifyToken_RejectsRevokedSession(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
-	s := newTestAuthService()
+	userSvc := newAuthTestUserService(t, db)
+
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.sessionService = session.NewSessionService(db)
 
@@ -528,12 +530,9 @@ func TestVerifyToken_RejectsRevokedSession(t *testing.T) {
 
 func TestVerifyToken_RejectsMissingSessionID(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
-	s := newTestAuthService()
+	userSvc := newAuthTestUserService(t, db)
+
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.sessionService = session.NewSessionService(db)
 
@@ -552,12 +551,9 @@ func TestVerifyToken_RejectsMissingSessionID(t *testing.T) {
 
 func TestRevokeSessionThenVerifyTokenFails(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
-	s := newTestAuthService()
+	userSvc := newAuthTestUserService(t, db)
+
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.sessionService = session.NewSessionService(db)
 
@@ -579,12 +575,9 @@ func TestRevokeSessionThenVerifyTokenFails(t *testing.T) {
 
 func TestVerifyToken_RejectsRevokedCachedSession(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
-	s := newTestAuthService()
+	userSvc := newAuthTestUserService(t, db)
+
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.sessionService = session.NewSessionService(db)
 
@@ -609,14 +602,11 @@ func TestVerifyToken_RejectsRevokedCachedSession(t *testing.T) {
 
 func TestRefreshToken_RotatesJTI(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
+	userSvc := newAuthTestUserService(t, db)
+
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 	s.sessionService = session.NewSessionService(db)
@@ -642,14 +632,11 @@ func TestRefreshToken_RotatesJTI(t *testing.T) {
 
 func TestRefreshToken_AcceptsBrowserRefreshToken(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
+	userSvc := newAuthTestUserService(t, db)
+
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 	s.sessionService = session.NewSessionService(db)
@@ -684,14 +671,11 @@ func TestRefreshToken_AcceptsBrowserRefreshToken(t *testing.T) {
 
 func TestRefreshToken_RejectsRevokedSession(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
+	userSvc := newAuthTestUserService(t, db)
+
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 	s.sessionService = session.NewSessionService(db)
@@ -714,14 +698,11 @@ func TestRefreshToken_RejectsRevokedSession(t *testing.T) {
 
 func TestChangePassword_RevokesAllSessions(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
+	userSvc := newAuthTestUserService(t, db)
+
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 	s.sessionService = session.NewSessionService(db)
@@ -755,14 +736,11 @@ func TestChangePassword_RevokesAllSessions(t *testing.T) {
 
 func TestChangePassword_KeepsCurrentSessionAlive(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
+	userSvc := newAuthTestUserService(t, db)
+
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 	s.sessionService = session.NewSessionService(db)
@@ -802,7 +780,7 @@ func TestChangePassword_KeepsCurrentSessionAlive(t *testing.T) {
 }
 
 func TestRequirePasswordChanged(t *testing.T) {
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	tests := []struct {
 		wantErr     error
 		user        *user.User
@@ -831,7 +809,7 @@ func TestRequirePasswordChanged(t *testing.T) {
 }
 
 func TestRefreshToken_RejectsNonHMACAlg(t *testing.T) {
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	exp := time.Now().Add(5 * time.Minute)
 	token := signUnsignedToken(t, map[string]any{
 		"jti": "u1",
@@ -848,7 +826,7 @@ func TestRefreshToken_RejectsNonHMACAlg(t *testing.T) {
 
 func TestGetOidcConfigurationStatus(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
 	s.settingsService = settingsSvc
@@ -879,12 +857,9 @@ func TestFindOrCreateOidcUser_MergeEnabled_EmailNotVerified_NoExistingUser_Creat
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "oidcMergeAccounts", true))
 
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
-	authSvc := newTestAuthService()
+	userSvc := newAuthTestUserService(t, db)
+
+	authSvc := newTestAuthService(t)
 	authSvc.userService = userSvc
 	authSvc.settingsService = settingsSvc
 	authSvc.db = db
@@ -948,17 +923,14 @@ func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, settingsSvc.SetBoolSetting(ctx, "oidcMergeAccounts", true))
 
-			userSvc := user.NewUserService(user.UserServiceParams{
-				DB:                   db,
-				RoleService:          role.NewRoleService(db),
-				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-			})
+			userSvc := newAuthTestUserService(t, db)
+
 			email := "existing@example.com"
 			existing := &user.User{ID: "u1", Username: "existing", Email: &email}
 			_, err = userSvc.CreateUser(ctx, existing)
 			require.NoError(t, err)
 
-			authSvc := newTestAuthService()
+			authSvc := newTestAuthService(t)
 			authSvc.userService = userSvc
 			authSvc.settingsService = settingsSvc
 			authSvc.db = db
@@ -1118,12 +1090,9 @@ func TestPrepareOidcLogin_SyncsProfileOnSubsequentLogin(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, settingsSvc.SetBoolSetting(ctx, "oidcMergeAccounts", tc.mergeAccounts))
 
-			userSvc := user.NewUserService(user.UserServiceParams{
-				DB:                   db,
-				RoleService:          role.NewRoleService(db),
-				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-			})
-			authSvc := newTestAuthService()
+			userSvc := newAuthTestUserService(t, db)
+
+			authSvc := newTestAuthService(t)
 			authSvc.userService = userSvc
 			authSvc.settingsService = settingsSvc
 			authSvc.db = db
@@ -1177,14 +1146,11 @@ func TestPrepareOidcLogin_SyncsProfileOnSubsequentLogin(t *testing.T) {
 
 func TestAuthenticateLocalPrimary_EmailFallback(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
+	userSvc := newAuthTestUserService(t, db)
+
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
-	s := newTestAuthService()
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 
@@ -1269,11 +1235,8 @@ func TestGetSessionBootstrap(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupAuthServiceTestDB(t)
-			userSvc := user.NewUserService(user.UserServiceParams{
-				DB:                   db,
-				RoleService:          role.NewRoleService(db),
-				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-			})
+			userSvc := newAuthTestUserService(t, db)
+
 			_, err := userSvc.CreateUser(t.Context(), &user.User{
 				ID:       "u-bootstrap",
 				Username: "bootstrap",
@@ -1311,11 +1274,8 @@ func TestGetSessionBootstrap(t *testing.T) {
 	t.Run("unknown user fails", func(t *testing.T) {
 		db := setupAuthServiceTestDB(t)
 		s := &AuthService{
-			userService: user.NewUserService(user.UserServiceParams{
-				DB:                   db,
-				RoleService:          role.NewRoleService(db),
-				RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-			}),
+			userService: newAuthTestUserService(t, db),
+
 			environmentLister: environment.NewLister(environment.ListerParams{
 				DB:             db,
 				Tunnels:        agent.NewTunnelRegistry(),
@@ -1334,6 +1294,7 @@ func TestGetSessionBootstrap(t *testing.T) {
 func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
 	roles := role.NewRoleService(db)
+	t.Cleanup(roles.Stop)
 	settingsSvc, err := newSettingsServiceForAuthTest(t, t.Context(), db)
 	require.NoError(t, err)
 	userSvc := user.NewUserService(user.UserServiceParams{
@@ -1342,7 +1303,8 @@ func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
 		SettingsService:      settingsSvc,
 		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
 	})
-	s := newTestAuthService()
+	t.Cleanup(userSvc.Stop)
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.settingsService = settingsSvc
 	s.ldapService, err = ldap.NewLdapService(ldap.LdapServiceParams{
@@ -1444,14 +1406,11 @@ func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
 func TestCheckSessionActive(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
 	s := &AuthService{
-		userService: user.NewUserService(user.UserServiceParams{
-			DB:                   db,
-			RoleService:          role.NewRoleService(db),
-			RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-		}),
+		userService:    newAuthTestUserService(t, db),
 		sessionService: session.NewSessionService(db),
 		tokens:         NewTokenCache(),
 	}
+	t.Cleanup(s.tokens.Stop)
 	require.NoError(t, db.Create(&user.User{ID: "u-live", Username: "live"}).Error)
 	exp := time.Now().Add(5 * time.Minute)
 	revoked, _ := createTestSession(t, db, "u-live", exp)
@@ -1468,12 +1427,9 @@ func TestCheckSessionActive(t *testing.T) {
 
 func TestVerifyToken_RejectsDisabledUser(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
-		DB:                   db,
-		RoleService:          role.NewRoleService(db),
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
-	})
-	s := newTestAuthService()
+	userSvc := newAuthTestUserService(t, db)
+
+	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.sessionService = session.NewSessionService(db)
 	require.NoError(t, db.Create(&user.User{ID: "u-off", Username: "off", Disabled: true}).Error)

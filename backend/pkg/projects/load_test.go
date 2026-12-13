@@ -12,6 +12,8 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
 func TestDetectComposeFile_SupportsPodmanComposeNames(t *testing.T) {
@@ -698,7 +700,7 @@ volumes:
 		},
 		{
 			name: "auto-discovery mount table",
-			pathMapper: NewPathMapperFromMounts([]HostMount{
+			pathMapper: NewPathMapperFromMounts([]selfcontainer.HostMount{
 				{Destination: projectsRoot, Source: "/run/desktop/mnt/host/c/DockerDesktop"},
 			}),
 			wantLocal: "/run/desktop/mnt/host/c/DockerDesktop/bookorbit/local",

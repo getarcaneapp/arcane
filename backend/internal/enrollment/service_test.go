@@ -29,12 +29,14 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
 
@@ -375,11 +377,20 @@ func TestEnrollmentService_BoundTokenEnrollsIntoItsEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	rotated, err := h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: again.EnrollmentToken,
-		Request:         types.AgentEnrollRequest{Hostname: "prod-host"},
+		AgentToken:      enrolled.Token,
+		Request: types.AgentEnrollRequest{
+			Hostname:       "prod-host",
+			RequestID:      "request-prod-new",
+			SwarmNodeID:    "manager1",
+			SwarmClusterID: "cluster1",
+		},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, env.ID, rotated.EnvironmentID)
 	assert.NotEqual(t, enrolled.Token, rotated.Token, "re-enrolling a bound environment rotates its API key")
+	paired, err := h.environment.GetEnvironmentByID(ctx, env.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "manager1", kit.FromPtr(paired.PairedSwarmManagerID))
 
 	_, err = h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: again.EnrollmentToken,
@@ -515,46 +526,65 @@ func TestEnrollmentService_RefundsUseWhenEnrollmentFails(t *testing.T) {
 func TestEnrollmentService_EnrollSwarmNodeOfKnownCluster(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
-	now := time.Now()
-	require.NoError(t, h.db.Create(&environment.Environment{
-		BaseModel: database.BaseModel{
-			ID:        "enroll-manager",
-			CreatedAt: now,
-			UpdatedAt: &now,
-		},
-		Name:        "manager",
-		ApiUrl:      "agent://enroll-manager",
-		Status:      string(environment.EnvironmentStatusOnline),
-		Enabled:     true,
-		AccessToken: new("manager-token"),
-	}).Error)
-	startEnrollmentTestAgent(t, h.tunnels, "enroll-manager", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	manager, err := h.environment.CreateEnvironment(ctx, &environment.Environment{Name: "manager", Enabled: true}, nil, nil)
+	require.NoError(t, err)
+	deployment, err := h.environment.MintDeploymentSnippets(ctx, manager.ID, agent.NewMTLS(agent.MTLSConfig{AppURL: "https://arcane.example.com"}))
+	require.NoError(t, err)
+	_, err = h.service.Enroll(ctx, EnrollParams{
+		EnrollmentToken: deployment.EnrollmentToken,
+		Request:         types.AgentEnrollRequest{Hostname: "manager"},
+	})
+	require.NoError(t, err)
+	unpaired, err := h.environment.CreateEnvironment(ctx, &environment.Environment{Name: "other", Enabled: true}, nil, nil)
+	require.NoError(t, err)
+	startEnrollmentTestAgent(t, h.tunnels, unpaired.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/agents/0/swarm/status" {
+			t.Error("worker discovery must skip unpaired environments")
+		}
+		http.NotFound(w, r)
+	}))
+	created := h.createToken(t, nil)
+	request := types.AgentEnrollRequest{
+		Hostname:        "worker-1",
+		SwarmNodeID:     "workernode1",
+		SwarmManagerIDs: []string{"manager1", "manager2"},
+	}
+	_, err = h.service.Enroll(ctx, EnrollParams{EnrollmentToken: created.Token, Request: request})
+	require.ErrorIs(t, err, common.ErrUnavailable)
+	assert.Zero(t, h.useCount(t, created.ID), "waiting for the manager must not consume a use")
+
+	startEnrollmentTestAgent(t, h.tunnels, manager.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/api/agents/0/swarm/init":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"nodeId":"manager2"}}`))
 		case "/api/agents/0/swarm/status":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"enabled":true,"clusterId":"cluster1"}}`))
+			_, _ = w.Write([]byte(`{"success":true,"data":{"enabled":true,"clusterId":"cluster1","managerNodeId":"manager2"}}`))
 		case "/api/agents/0/swarm/nodes/workernode1":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":"workernode1","hostname":"worker-1","role":"worker","agent":{"state":"none"}}}`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
-	created := h.createToken(t, nil)
+	adminCtx := context.WithValue(ctx, middleware.ContextKeyUserPermissions, authz.SudoPermissionSet())
+	_, err = h.swarm.InitSwarm(adminCtx, manager.ID, types.SwarmInitRequest{})
+	require.NoError(t, err)
+	operator := authz.NewPermissionSet()
+	operator.AddEnv(manager.ID, authz.PermSwarmInit)
+	recoveryCtx := context.WithValue(ctx, middleware.ContextKeyUserPermissions, operator)
+	_, err = h.swarm.InitSwarm(recoveryCtx, manager.ID, types.SwarmInitRequest{ForceNewCluster: true})
+	require.NoError(t, err)
 
-	request := types.AgentEnrollRequest{
-		Hostname:       "worker-1",
-		SwarmNodeID:    "workernode1",
-		SwarmClusterID: "cluster1",
-	}
 	enrolled, err := h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: created.Token,
 		Request:         request,
 	})
-	require.NoError(t, err)
+	require.NoError(t, err, "recovery with the same node ID must preserve the manager pairing")
 	env, err := h.environment.GetEnvironmentByID(ctx, enrolled.EnvironmentID)
 	require.NoError(t, err)
-	assert.Equal(t, "enroll-manager", kit.FromPtr(env.ParentEnvironmentID))
+	assert.Equal(t, manager.ID, kit.FromPtr(env.ParentEnvironmentID))
 	assert.Equal(t, "workernode1", kit.FromPtr(env.SwarmNodeID))
+	assert.Equal(t, "manager2", kit.FromPtr(env.SwarmManagerNodeID))
 	assert.Equal(t, enrolled.Token, kit.FromPtr(env.AccessToken))
 
 	restarted, err := h.service.Enroll(ctx, EnrollParams{

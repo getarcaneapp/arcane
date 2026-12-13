@@ -5,12 +5,18 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
+		attachMode = $bindable(),
+		connected,
+		onDetach,
 		selectedShell = $bindable(),
 		selectedUser = $bindable(),
 		onShellChange,
 		onUserChange,
 		onReconnect
 	}: {
+		attachMode: boolean;
+		connected: boolean;
+		onDetach: () => void;
 		selectedShell: string;
 		selectedUser: string;
 		onShellChange?: (shell: string) => void;
@@ -44,6 +50,9 @@
 
 	function handleShellChange(value: string | undefined) {
 		if (!value) return;
+
+		attachMode = value === 'attach';
+		if (attachMode) return;
 
 		if (value === 'custom') {
 			const draft = customShell;
@@ -94,9 +103,9 @@
 </script>
 
 <div class="flex flex-wrap items-center gap-2">
-	<Select.Root value={selectedShell} type="single" onValueChange={handleShellChange}>
-		<Select.Trigger class="h-8 w-35">
-			{shellLabels[selectedShell] ?? m.select_shell_placeholder()}
+	<Select.Root value={attachMode ? 'attach' : selectedShell} type="single" onValueChange={handleShellChange}>
+		<Select.Trigger class="h-8 min-w-35" aria-label={m.common_shell()}>
+			{attachMode ? m.attach_to_main_process() : (shellLabels[selectedShell] ?? m.select_shell_placeholder())}
 		</Select.Trigger>
 		<Select.Content>
 			{#each commonShells as shell (shell.value)}
@@ -104,60 +113,70 @@
 					{shell.label}
 				</Select.Item>
 			{/each}
+			<Select.Separator />
+			<Select.Item value="attach">{m.attach_to_main_process()}</Select.Item>
 		</Select.Content>
 	</Select.Root>
 
-	{#if useCustomShell}
-		<Input
-			type="text"
-			bind:value={customShell}
-			placeholder={m.shell_custom_placeholder()}
-			class="h-8 w-45"
-			onkeydown={(e) => {
-				if (e.key === 'Enter') {
-					handleCustomShellSubmit();
-				}
-			}}
+	{#if attachMode}
+		{#if connected}
+			<ArcaneButton action="base" tone="outline" onclick={onDetach} class="h-8" customLabel={m.detach()} />
+		{:else}
+			<ArcaneButton action="base" tone="outline" onclick={onReconnect} class="h-8" customLabel={m.attach()} />
+		{/if}
+	{:else}
+		{#if useCustomShell}
+			<Input
+				type="text"
+				bind:value={customShell}
+				placeholder={m.shell_custom_placeholder()}
+				class="h-8 w-45"
+				onkeydown={(e) => {
+					if (e.key === 'Enter') {
+						handleCustomShellSubmit();
+					}
+				}}
+			/>
+			<ArcaneButton action="base" tone="outline" onclick={handleCustomShellSubmit} class="h-8" customLabel={m.apply()} />
+		{/if}
+
+		<Select.Root value={userSelectValue} type="single" onValueChange={handleUserChange}>
+			<Select.Trigger class="h-8 w-40" aria-label={m.common_user()}>
+				{userOptions.find((option) => option.value === userSelectValue)?.label}
+			</Select.Trigger>
+			<Select.Content>
+				{#each userOptions as option (option.value)}
+					<Select.Item value={option.value}>
+						{option.label}
+					</Select.Item>
+				{/each}
+			</Select.Content>
+		</Select.Root>
+
+		{#if userSelectValue === 'custom'}
+			<Input
+				type="text"
+				bind:value={customUser}
+				placeholder={m.container_user_placeholder()}
+				aria-label={m.common_user()}
+				class="h-8 w-45"
+				onkeydown={(e) => {
+					if (e.key === 'Enter') {
+						handleCustomUserSubmit();
+					}
+				}}
+			/>
+			<ArcaneButton action="base" tone="outline" onclick={handleCustomUserSubmit} class="h-8" customLabel={m.apply()} />
+		{/if}
+
+		<ArcaneButton
+			action="refresh"
+			size="icon"
+			tone="ghost"
+			onclick={onReconnect}
+			class="size-8"
+			title={m.terminal_reconnect()}
+			showLabel={false}
 		/>
-		<ArcaneButton action="base" tone="outline" onclick={handleCustomShellSubmit} class="h-8" customLabel={m.apply()} />
 	{/if}
-
-	<Select.Root value={userSelectValue} type="single" onValueChange={handleUserChange}>
-		<Select.Trigger class="h-8 w-40" aria-label={m.common_user()}>
-			{userOptions.find((option) => option.value === userSelectValue)?.label}
-		</Select.Trigger>
-		<Select.Content>
-			{#each userOptions as option (option.value)}
-				<Select.Item value={option.value}>
-					{option.label}
-				</Select.Item>
-			{/each}
-		</Select.Content>
-	</Select.Root>
-
-	{#if userSelectValue === 'custom'}
-		<Input
-			type="text"
-			bind:value={customUser}
-			placeholder={m.container_user_placeholder()}
-			aria-label={m.common_user()}
-			class="h-8 w-45"
-			onkeydown={(e) => {
-				if (e.key === 'Enter') {
-					handleCustomUserSubmit();
-				}
-			}}
-		/>
-		<ArcaneButton action="base" tone="outline" onclick={handleCustomUserSubmit} class="h-8" customLabel={m.apply()} />
-	{/if}
-
-	<ArcaneButton
-		action="refresh"
-		size="icon"
-		tone="ghost"
-		onclick={onReconnect}
-		class="size-8"
-		title={m.terminal_reconnect()}
-		showLabel={false}
-	/>
 </div>

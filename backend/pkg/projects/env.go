@@ -24,6 +24,7 @@ import (
 	"kit.getarcane.app/cache"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
 
@@ -773,7 +774,7 @@ func ParseComposeEnvOptions(ctx context.Context, workdir string, env EnvMap) (Co
 	}
 
 	for _, entry := range ComposeEnvFileEntriesFromEnv(env) {
-		resolved, resErr := ResolvePathWithinDir(workdir, entry)
+		resolved, resErr := paths.ResolvePathWithinDir(workdir, entry)
 		if resErr != nil {
 			return ComposeEnvOptions{}, common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_ENV_FILES entry %q: %w", entry, resErr))
 		}
@@ -922,7 +923,7 @@ func resolveComposeFilePath(absWorkdir, entry string) (string, error) {
 		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q must be relative to the project directory", entry))
 	}
 
-	resolved, err := ResolvePathWithinDir(absWorkdir, entry)
+	resolved, err := paths.ResolvePathWithinDir(absWorkdir, entry)
 	if err != nil {
 		return "", common.Classify(common.ErrComposeFileEnvInvalid, fmt.Errorf("COMPOSE_FILE entry %q: %w", entry, err))
 	}
@@ -953,7 +954,7 @@ func statComposeFileEntry(ctx context.Context, resolved, entry string) error {
 
 func mergeComposeEnvFiles(ctx context.Context, workdir string, envMap EnvMap, parse func(ctx context.Context, path string, contextEnv EnvMap) (EnvMap, error), onMerged func(values EnvMap)) {
 	for _, entry := range ComposeEnvFileEntriesFromEnv(envMap) {
-		resolved, err := ResolvePathWithinDir(workdir, entry)
+		resolved, err := paths.ResolvePathWithinDir(workdir, entry)
 		if err != nil {
 			slog.WarnContext(ctx, "skipping COMPOSE_ENV_FILES entry outside project directory", "entry", entry, "error", err)
 			continue

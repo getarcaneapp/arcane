@@ -296,7 +296,7 @@
 		});
 	}
 	const showStats = $derived(!!container?.state?.running);
-	const showShell = $derived(!!container?.state?.running && canExecShell);
+	const showShell = $derived(containerStatus === 'running' && canExecShell);
 	const hasHealthcheck = $derived(
 		!!(container?.config?.healthcheck?.test && container.config.healthcheck.test.length > 0) || !!container?.state?.health
 	);
@@ -685,12 +685,15 @@
 		<Tabs.Content value="shell" class="h-full">
 			{#if activeTab === 'shell' || shellOpened}
 				{#await import('../components/container-shell.svelte') then { default: ContainerShell }}
-					<ContainerShell
-						containerId={container?.id}
-						environmentId={currentEnvId}
-						labels={container?.labels}
-						name={container?.name}
-					/>
+					{#key `${currentEnvId}:${container.id}`}
+						<ContainerShell
+							containerId={container.id}
+							environmentId={currentEnvId}
+							config={container.config}
+							labels={container.labels}
+							name={container.name}
+						/>
+					{/key}
 				{/await}
 			{/if}
 		</Tabs.Content>

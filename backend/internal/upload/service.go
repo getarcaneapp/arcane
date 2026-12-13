@@ -26,7 +26,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
 
@@ -136,7 +136,7 @@ func (s *UploadService) budget(ctx context.Context, kind string) (budget, reserv
 	if err = (acfs.Host{}).MkdirAll(ctx, s.root, 0o700); err != nil {
 		return 0, 0, false, fmt.Errorf("create upload root: %w", err)
 	}
-	budget, reserve, err = projects.FreeSpaceBudget(ctx, s.root)
+	budget, reserve, err = paths.FreeSpaceBudget(ctx, s.root)
 	if err != nil {
 		return 0, 0, false, fmt.Errorf("check free space for the upload: %w", err)
 	}

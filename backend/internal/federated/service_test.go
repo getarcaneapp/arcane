@@ -134,6 +134,7 @@ func setupFederatedCredentialServiceTestDB(t *testing.T) *database.DB {
 
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 
@@ -146,11 +147,13 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 	ctx := t.Context()
 	db := setupFederatedCredentialServiceTestDB(t)
 	roleSvc := role.NewRoleService(db)
+	t.Cleanup(roleSvc.Stop)
 	userSvc := user.NewUserService(user.UserServiceParams{
 		DB:                   db,
 		RoleService:          roleSvc,
 		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
 	})
+	t.Cleanup(userSvc.Stop)
 	sessionSvc := session.NewSessionService(db)
 	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -158,6 +161,7 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 	signingKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
 	tokens := auth.NewTokenCache()
+	t.Cleanup(tokens.Stop)
 	authSvc := auth.NewAuthService(auth.AuthServiceParams{
 		UserService:     userSvc,
 		SettingsService: settingsSvc,

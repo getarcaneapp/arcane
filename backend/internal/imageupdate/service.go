@@ -48,7 +48,6 @@ import (
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
-	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
@@ -263,7 +262,7 @@ func (s *ImageUpdateService) composeBuildImageRefs(ctx context.Context) (map[str
 		slog.DebugContext(ctx, "failed to load patched image references", "error", err)
 	}
 	for _, row := range projectRows {
-		patchedRefs = append(patchedRefs, projects.ParseImageRefsJSON(kit.FromPtr(row.BuildImageRefsJSON))...)
+		patchedRefs = append(patchedRefs, imageref.ParseImageRefsJSON(kit.FromPtr(row.BuildImageRefsJSON))...)
 	}
 
 	buildRefs := make(map[string]struct{}, len(patchedRefs))

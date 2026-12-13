@@ -5,11 +5,11 @@ import (
 )
 
 const (
-	v132ProviderPermissions = `[
+	v134ProviderPermissions = `[
     "variables:providers:list", "variables:providers:read", "variables:providers:create",
     "variables:providers:update", "variables:providers:delete", "variables:providers:refresh"
 ]`
-	v132PriorPermissions = `[
+	v134PriorPermissions = `[
     "users:list", "users:read", "users:create", "users:update", "users:delete", "roles:list", "roles:read",
     "groups:list", "groups:read",
     "apikeys:list", "apikeys:read", "apikeys:create", "apikeys:update", "apikeys:delete", "federated:list",
@@ -63,7 +63,7 @@ const (
     "environment-settings:read", "environment-settings:update"
 ]`
 
-	v132SQLiteUp = `
+	v134SQLiteUp = `
 CREATE TABLE providers (
     id TEXT PRIMARY KEY,
     created_at DATETIME NOT NULL,
@@ -97,11 +97,11 @@ SET permissions = (
     SELECT json_group_array(value) FROM (
         SELECT value FROM json_each(roles.permissions)
         UNION
-        SELECT value FROM json_each('` + v132ProviderPermissions + `')
+        SELECT value FROM json_each('` + v134ProviderPermissions + `')
     )
 )
 WHERE NOT EXISTS (
-    SELECT 1 FROM json_each('` + v132PriorPermissions + `') AS prior
+    SELECT 1 FROM json_each('` + v134PriorPermissions + `') AS prior
     WHERE prior.value NOT IN (SELECT value FROM json_each(roles.permissions))
 );
 INSERT INTO api_key_permissions (id, api_key_id, permission, environment_id, created_at)
@@ -116,11 +116,11 @@ FROM (
     SELECT api_key_id, MIN(environment_id) AS environment_id
     FROM api_key_permissions
     WHERE COALESCE(environment_id, '') = ''
-        AND permission IN (SELECT value FROM json_each('` + v132PriorPermissions + `'))
+        AND permission IN (SELECT value FROM json_each('` + v134PriorPermissions + `'))
     GROUP BY api_key_id
-    HAVING COUNT(DISTINCT permission) = (SELECT COUNT(*) FROM json_each('` + v132PriorPermissions + `'))
+    HAVING COUNT(DISTINCT permission) = (SELECT COUNT(*) FROM json_each('` + v134PriorPermissions + `'))
 ) AS admins
-CROSS JOIN json_each('` + v132ProviderPermissions + `') AS granted
+CROSS JOIN json_each('` + v134ProviderPermissions + `') AS granted
 WHERE NOT EXISTS (
     SELECT 1 FROM api_key_permissions AS existing
     WHERE existing.api_key_id = admins.api_key_id
@@ -128,7 +128,7 @@ WHERE NOT EXISTS (
         AND COALESCE(existing.environment_id, '') = ''
 );
 `
-	v132PostgresUp = `
+	v134PostgresUp = `
 CREATE TABLE IF NOT EXISTS providers (
     id text PRIMARY KEY,
     created_at timestamp with time zone NOT NULL,
@@ -160,21 +160,21 @@ CREATE INDEX IF NOT EXISTS idx_provider_environments_env ON provider_environment
 UPDATE roles
 SET permissions = permissions || (
     SELECT COALESCE(jsonb_agg(granted), '[]'::jsonb)
-    FROM jsonb_array_elements_text('` + v132ProviderPermissions + `'::jsonb) AS granted
+    FROM jsonb_array_elements_text('` + v134ProviderPermissions + `'::jsonb) AS granted
     WHERE NOT roles.permissions @> jsonb_build_array(granted)
 )
-WHERE roles.permissions @> '` + v132PriorPermissions + `'::jsonb;
+WHERE roles.permissions @> '` + v134PriorPermissions + `'::jsonb;
 INSERT INTO api_key_permissions (id, api_key_id, permission, environment_id, created_at)
 SELECT gen_random_uuid()::text, admins.api_key_id, granted, admins.environment_id, CURRENT_TIMESTAMP
 FROM (
     SELECT api_key_id, MIN(environment_id) AS environment_id
     FROM api_key_permissions
     WHERE COALESCE(environment_id, '') = ''
-        AND permission IN (SELECT jsonb_array_elements_text('` + v132PriorPermissions + `'::jsonb))
+        AND permission IN (SELECT jsonb_array_elements_text('` + v134PriorPermissions + `'::jsonb))
     GROUP BY api_key_id
-    HAVING COUNT(DISTINCT permission) = jsonb_array_length('` + v132PriorPermissions + `'::jsonb)
+    HAVING COUNT(DISTINCT permission) = jsonb_array_length('` + v134PriorPermissions + `'::jsonb)
 ) AS admins
-CROSS JOIN jsonb_array_elements_text('` + v132ProviderPermissions + `'::jsonb) AS granted
+CROSS JOIN jsonb_array_elements_text('` + v134ProviderPermissions + `'::jsonb) AS granted
 WHERE NOT EXISTS (
     SELECT 1 FROM api_key_permissions AS existing
     WHERE existing.api_key_id = admins.api_key_id
@@ -182,7 +182,7 @@ WHERE NOT EXISTS (
         AND COALESCE(existing.environment_id, '') = ''
 );
 `
-	v132SQLiteDown = `
+	v134SQLiteDown = `
 DROP TABLE provider_environments;
 DROP TABLE providers;
 DELETE FROM webhooks WHERE target_type = 'provider';
@@ -193,7 +193,7 @@ SET permissions = (
 WHERE EXISTS (SELECT 1 FROM json_each(roles.permissions) WHERE value LIKE 'variables:providers:%');
 DELETE FROM api_key_permissions WHERE permission LIKE 'variables:providers:%';
 `
-	v132PostgresDown = `
+	v134PostgresDown = `
 DROP TABLE IF EXISTS provider_environments;
 DROP TABLE IF EXISTS providers;
 DELETE FROM webhooks WHERE target_type = 'provider';
@@ -209,5 +209,5 @@ DELETE FROM api_key_permissions WHERE permission LIKE 'variables:providers:%';
 )
 
 func init() {
-	goose.AddMigrationContext(run(v132SQLiteUp, v132PostgresUp), run(v132SQLiteDown, v132PostgresDown))
+	goose.AddMigrationContext(run(v134SQLiteUp, v134PostgresUp), run(v134SQLiteDown, v134PostgresDown))
 }

@@ -111,12 +111,14 @@ type (
 		Rows  uint
 	}
 
-	ExecSession struct {
+	TerminalSession struct {
+		ExecID       string
+		Stdin        io.Writer
 		hijackedResp mobyClient.HijackedResponse
 		dockerClient *mobyClient.Client
-		execID       string
 		containerID  string
 		closeOnce    sync.Once
+		tty          bool
 	}
 
 	recreateHostConfigs struct {
@@ -2710,24 +2712,69 @@ func (s *ContainerService) CreateExec(ctx context.Context, containerID string, o
 	return execResp.ID, nil
 }
 
-func (s *ContainerService) ResizeExec(ctx context.Context, execID string, cols, rows uint) error {
-	_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ExecResizeResult, error) {
-		return dockerClient.ExecResize(ctx, execID, mobyClient.ExecResizeOptions{Height: rows, Width: cols})
+func (s *ContainerService) AttachContainer(ctx context.Context, containerID string) (*TerminalSession, error) {
+	info, err := s.GetContainerByReference(ctx, containerID)
+	if err != nil {
+		return nil, err
+	}
+	if info.State == nil || !info.State.Running || info.State.Paused || info.State.Restarting {
+		return nil, errors.New("container must be running to attach")
+	}
+	client, err := s.dockerService.GetClient(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
+	}
+	cfg := kit.FromPtr(info.Config)
+	attached, err := client.ContainerAttach(ctx, info.ID, mobyClient.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  cfg.OpenStdin,
+		Stdout: true,
+		Stderr: true,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to resize exec %s: %w", execID, err)
+		return nil, fmt.Errorf("failed to attach to container: %w", err)
 	}
-	return nil
+	return &TerminalSession{
+		Stdin:        kit.Ternary[io.Writer](cfg.OpenStdin, attached.Conn, io.Discard),
+		tty:          cfg.Tty,
+		hijackedResp: attached.HijackedResponse,
+		dockerClient: client,
+		containerID:  info.ID,
+	}, nil
 }
 
-func (e *ExecSession) Stdin() io.WriteCloser { return e.hijackedResp.Conn }
+func (s *ContainerService) ResizeTerminal(ctx context.Context, session *TerminalSession, cols, rows uint) error {
+	if !session.tty || cols == 0 || rows == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.dockerService.CallTimeout(dockerInternal.TimeoutContainer))
+	defer cancel()
+	if session.ExecID == "" {
+		_, err := session.dockerClient.ContainerResize(ctx, session.containerID, mobyClient.ContainerResizeOptions{Height: rows, Width: cols})
+		return err
+	}
+	_, err := session.dockerClient.ExecResize(ctx, session.ExecID, mobyClient.ExecResizeOptions{Height: rows, Width: cols})
+	return err
+}
 
-func (e *ExecSession) Stdout() io.Reader { return e.hijackedResp.Reader }
+func (e *TerminalSession) CopyOutput(dst io.Writer) error {
+	if !e.tty {
+		_, err := mobyStdCopy.StdCopy(dst, dst, e.hijackedResp.Reader)
+		return err
+	}
+	_, err := io.Copy(dst, e.hijackedResp.Reader)
+	return err
+}
 
-func (e *ExecSession) Close(ctx context.Context) error {
+func (e *TerminalSession) Close(ctx context.Context) error {
 	var closeErr error
 	e.closeOnce.Do(func() {
-		slog.DebugContext(ctx, "Closing exec session", "execId", e.execID, "containerId", e.containerID)
+		// Never send shell cleanup input to the container's main process.
+		if e.ExecID == "" {
+			e.hijackedResp.Close()
+			return
+		}
+		slog.DebugContext(ctx, "Closing exec session", "execId", e.ExecID, "containerId", e.containerID)
 
 		deadline, _ := ctx.Deadline()
 		_ = e.hijackedResp.Conn.SetWriteDeadline(deadline)
@@ -2740,9 +2787,9 @@ func (e *ExecSession) Close(ctx context.Context) error {
 		ticker := time.NewTicker(50 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			inspect, err := e.dockerClient.ExecInspect(pollCtx, e.execID, mobyClient.ExecInspectOptions{})
+			inspect, err := e.dockerClient.ExecInspect(pollCtx, e.ExecID, mobyClient.ExecInspectOptions{})
 			if err != nil {
-				closeErr = fmt.Errorf("inspect exec %s: %w", e.execID, err)
+				closeErr = fmt.Errorf("inspect exec %s: %w", e.ExecID, err)
 				return
 			}
 			if !inspect.Running {
@@ -2750,7 +2797,7 @@ func (e *ExecSession) Close(ctx context.Context) error {
 			}
 			select {
 			case <-pollCtx.Done():
-				closeErr = fmt.Errorf("exec %s still running with pid %d after session close", e.execID, inspect.PID)
+				closeErr = fmt.Errorf("exec %s still running with pid %d after session close", e.ExecID, inspect.PID)
 				return
 			case <-ticker.C:
 			}
@@ -2760,7 +2807,7 @@ func (e *ExecSession) Close(ctx context.Context) error {
 	return closeErr
 }
 
-func (s *ContainerService) AttachExec(ctx context.Context, containerID, execID string) (*ExecSession, error) {
+func (s *ContainerService) AttachExec(ctx context.Context, containerID, execID string) (*TerminalSession, error) {
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
@@ -2773,8 +2820,10 @@ func (s *ContainerService) AttachExec(ctx context.Context, containerID, execID s
 		return nil, fmt.Errorf("failed to attach to exec: %w", err)
 	}
 
-	return &ExecSession{
-		execID:       execID,
+	return &TerminalSession{
+		ExecID:       execID,
+		Stdin:        execAttach.Conn,
+		tty:          true,
 		containerID:  containerID,
 		hijackedResp: execAttach.HijackedResponse,
 		dockerClient: dockerClient,

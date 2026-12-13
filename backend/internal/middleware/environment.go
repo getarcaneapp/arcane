@@ -27,7 +27,7 @@ type (
 	EnvResolver func(ctx context.Context, id string) (*string, bool, error)
 
 	// Sudo permission sets (internal agent proxies) bypass authorization.
-	AuthValidator func(ctx context.Context, c *echo.Context) (*authz.PermissionSet, *types.Actor, bool)
+	AuthValidator func(ctx context.Context, c *echo.Context) (perms *authz.PermissionSet, user *types.Actor, boundEnvID *string, authenticated bool)
 
 	// SessionCheck fails once a session may no longer keep a proxied WebSocket open.
 	SessionCheck func(ctx context.Context, userID, sessionID string) error
@@ -121,9 +121,13 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	}
 
 	// SECURITY: Validate authentication BEFORE proxying to remote environments.
-	perms, user, authenticated := m.authValidator(ctx, c)
+	perms, user, boundEnvID, authenticated := m.authValidator(ctx, c)
 	if !authenticated {
 		return writeProxyError(c, http.StatusUnauthorized, "Authentication required to access remote environments")
+	}
+	// Environment keys are bound to one target even on public routes.
+	if boundEnvID != nil && *boundEnvID != envID {
+		return writeProxyError(c, http.StatusForbidden, proxyForbiddenMessage)
 	}
 	if user != nil {
 		RecordAuthenticatedRequest(ctx, req.Header, user)
@@ -367,7 +371,8 @@ func IsManagerLocalPath(method, suffix string) bool {
 	}
 
 	switch method + " " + suffix {
-	case "GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
+	case "POST /swarm/init", "POST /swarm/join", "POST /swarm/leave",
+		"GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
 		"POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
 		return true
 	}
