@@ -12,7 +12,7 @@ import (
 	"kit.getarcane.app/tripwire"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/template"
 )
 
@@ -77,13 +77,13 @@ func newFilesystemWatcherTestJob(t *testing.T) *FilesystemWatcherJob {
 	t.Helper()
 
 	db, settingsService, kvService := setupAnalyticsStateServices(t)
-	require.NoError(t, db.AutoMigrate(&project.Project{}, &project.ProjectTag{}, &template.TemplateRegistry{}, &template.ComposeTemplate{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectTag{}, &template.TemplateRegistry{}, &template.ComposeTemplate{}))
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "projectsDirectory", t.TempDir()))
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "templatesDirectory", t.TempDir()))
 
 	job, err := NewFilesystemWatcherJob(
 		t.Context(),
-		project.NewProjectService(project.ProjectServiceParams{
+		projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 			Config:          &config.Config{},

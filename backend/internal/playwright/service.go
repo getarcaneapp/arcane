@@ -14,7 +14,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -27,7 +27,7 @@ type (
 		userService       *user.UserService
 		repositoryService *gitrepo.GitRepositoryService
 		syncService       *gitops.GitOpsSyncService
-		projectService    *project.ProjectService
+		projectService    *projectInternal.ProjectService
 	}
 
 	PlaywrightServiceParams struct {
@@ -35,7 +35,7 @@ type (
 		UserService       *user.UserService
 		RepositoryService *gitrepo.GitRepositoryService
 		SyncService       *gitops.GitOpsSyncService
-		ProjectService    *project.ProjectService
+		ProjectService    *projectInternal.ProjectService
 	}
 )
 
@@ -210,7 +210,7 @@ func (ps *PlaywrightService) ensureTestRepository(ctx context.Context, actor typ
 	return repositoryID, nil
 }
 
-func (ps *PlaywrightService) ensureTestSync(ctx context.Context, repositoryID string, actor types.Actor) (*project.GitOpsSync, bool, error) {
+func (ps *PlaywrightService) ensureTestSync(ctx context.Context, repositoryID string, actor types.Actor) (*projectInternal.GitOpsSync, bool, error) {
 	params := pagination.QueryParams{Search: testSyncName, Limit: 100}
 	syncs, _, _, err := ps.syncService.GetSyncsPaginated(ctx, "0", params)
 	if err != nil {

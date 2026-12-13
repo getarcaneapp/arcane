@@ -7,7 +7,7 @@ import (
 	"hash/fnv"
 	"log/slog"
 
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/internal/volume"
@@ -19,7 +19,7 @@ type (
 	BackupRepositoryPruneJob struct {
 		systemService   *system.SystemService
 		volumeService   *volume.VolumeService
-		projects        *project.Module
+		projects        *projectInternal.Module
 		settingsService *settings.SettingsService
 	}
 )
@@ -29,7 +29,7 @@ const (
 )
 
 func NewBackupRepositoryPruneJob(
-	systemService *system.SystemService, volumeService *volume.VolumeService, projects *project.Module, settingsService *settings.SettingsService,
+	systemService *system.SystemService, volumeService *volume.VolumeService, projects *projectInternal.Module, settingsService *settings.SettingsService,
 ) *BackupRepositoryPruneJob {
 	return &BackupRepositoryPruneJob{
 		systemService:   systemService,

@@ -44,7 +44,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
@@ -76,7 +76,7 @@ type (
 		versionService        *version.VersionService
 		eventService          *event.EventService
 		settingsService       *settings.SettingsService
-		projectService        *project.ProjectService
+		projectService        *projectInternal.ProjectService
 		registryService       *registryInternal.ContainerRegistryService
 		resolveRuntimeOptions func(
 			ctx context.Context,
@@ -130,7 +130,7 @@ type (
 		VersionService        *version.VersionService
 		EventService          *event.EventService
 		SettingsService       *settings.SettingsService
-		ProjectService        *project.ProjectService
+		ProjectService        *projectInternal.ProjectService
 		RegistryService       *registryInternal.ContainerRegistryService
 		ResolveRuntimeOptions func(
 			ctx context.Context,

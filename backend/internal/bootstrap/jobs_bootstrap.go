@@ -17,7 +17,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/gitops"
 	"getarcane.dev/arcane/v3/internal/job"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -42,7 +42,7 @@ type (
 		Settings    *settings.SettingsService
 		Volume      *volume.VolumeService
 		System      *system.SystemService
-		Projects    *project.Module
+		Projects    *projectInternal.Module
 		Apns        *apns.ApnsService
 
 		AutoUpdate            *flow.Job `name:"auto-update"`
@@ -87,7 +87,7 @@ type (
 		JobSchedule *job.JobService
 		Volume      *volume.VolumeService
 		System      *system.SystemService
-		Projects    *project.Module
+		Projects    *projectInternal.Module
 	}
 
 	startJobSchedulerParams struct {
@@ -106,7 +106,7 @@ type (
 		Volume             *volume.VolumeService
 		System             *system.SystemService
 		GitOpsSync         *gitops.GitOpsSyncService
-		Projects           *project.Module
+		Projects           *projectInternal.Module
 	}
 
 	settingsSubscriptionsParams struct {

@@ -33,7 +33,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/network"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler"
@@ -123,7 +123,7 @@ type (
 		Ctx          context.Context
 		Scheduler    types.DynamicScheduler
 		Admission    *runs.Admission
-		Service      *project.ProjectService
+		Service      *projectInternal.ProjectService
 		Activity     *activity.ActivityService
 		Engine       *flow.Engine
 		Environments *environment.EnvironmentService
@@ -145,7 +145,7 @@ type (
 
 		Ctx           context.Context
 		Lifecycle     fx.Lifecycle
-		LocalProject  *project.ProjectService
+		LocalProject  *projectInternal.ProjectService
 		LocalTemplate *template.TemplateService
 		LocalSettings *settings.SettingsService
 	}
@@ -240,11 +240,11 @@ func provideGitRepositoryService(p gitRepositoryServiceParams) *gitrepo.GitRepos
 	})
 }
 
-func provideProjectModule(p projectModuleParams) (*project.Module, error) {
-	module := project.New(project.ModuleParams{
+func provideProjectModule(p projectModuleParams) (*projectInternal.Module, error) {
+	module := projectInternal.New(projectInternal.ModuleParams{
 		Service:  p.Service,
 		Activity: p.Activity,
-		Transfer: project.TransferDependencies{
+		Transfer: projectInternal.TransferDependencies{
 			Transport:        p.Transport,
 			Tunnels:          p.Tunnels,
 			Backups:          p.Backups,
@@ -257,7 +257,7 @@ func provideProjectModule(p projectModuleParams) (*project.Module, error) {
 			CreateVolume:     p.Volumes.CreateVolume,
 			CreateNetwork:    p.Networks.CreateNetwork,
 		},
-		Backups: project.BackupDependencies{
+		Backups: projectInternal.BackupDependencies{
 			Ctx:            p.Ctx,
 			Scheduler:      p.Scheduler,
 			Admission:      p.Admission,

@@ -36,7 +36,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/podman"
 	"getarcane.dev/arcane/v3/internal/port"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	s3domain "getarcane.dev/arcane/v3/internal/s3"
@@ -114,7 +114,7 @@ var (
 			provideImageUpdateService,
 			provideWithWorkflows(image.NewImageService),
 			build.NewBuildService,
-			project.NewLifecycleService,
+			projectInternal.NewLifecycleService,
 			container.NewContainerService,
 			network.NewNetworkService,
 			port.NewPortService,
@@ -146,13 +146,13 @@ var (
 				localImage *image.ImageService,
 				localDocker *dockerInternal.DockerClientService,
 				localBuild *build.BuildService,
-				lifecycleService *project.LifecycleService,
+				lifecycleService *projectInternal.LifecycleService,
 				localKv *kv.KVService,
 				localRegistry *registryInternal.ContainerRegistryService,
 				localUploads *upload.UploadService,
 				cfg *config.Config,
-			) *project.ProjectService {
-				return project.NewProjectService(project.ProjectServiceParams{
+			) *projectInternal.ProjectService {
+				return projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 					DB:                       db,
 					SettingsService:          localSettings,
 					EventService:             localEvent,
