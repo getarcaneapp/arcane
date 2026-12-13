@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/types/v3"
@@ -63,7 +65,8 @@ func alertTitle(alert types.NotificationDispatchMetricsAlert) string {
 }
 
 func alertDescription(alert types.NotificationDispatchMetricsAlert) string {
-	return fmt.Sprintf("%s is at %.1f%s. %s", notifications.MetricsAlertLabel(alert), alert.Value, notifications.MetricsAlertUnit(alert), notifications.MetricsAlertStatus(alert))
+	unit := kit.Ternary(alert.Metric == types.MetricsAlertMetricCPUTemperature, "°C", "%")
+	return fmt.Sprintf("%s is at %.1f%s. %s", notifications.MetricsAlertLabel(alert), alert.Value, unit, notifications.MetricsAlertStatus(alert))
 }
 
 func alertMetadata(alert types.NotificationDispatchMetricsAlert) database.JSON {

@@ -412,17 +412,9 @@ func MetricsAlertLabel(alert types.NotificationDispatchMetricsAlert) string {
 	}
 }
 
-// MetricsAlertUnit returns the display unit for an alert metric.
-func MetricsAlertUnit(alert types.NotificationDispatchMetricsAlert) string {
-	if alert.Metric == types.MetricsAlertMetricCPUTemperature {
-		return "°C"
-	}
-	return "%"
-}
-
 // MetricsAlertStatus describes an alert's state for message bodies.
 func MetricsAlertStatus(alert types.NotificationDispatchMetricsAlert) string {
-	unit := MetricsAlertUnit(alert)
+	unit := kit.Ternary(alert.Metric == types.MetricsAlertMetricCPUTemperature, "°C", "%")
 	if alert.Resolved {
 		return fmt.Sprintf("Back below %.0f%s.", alert.Threshold, unit)
 	}
@@ -432,10 +424,11 @@ func MetricsAlertStatus(alert types.NotificationDispatchMetricsAlert) string {
 func BuildMetricsAlertNotificationMessage(format MessageFormat, environmentName string, alert types.NotificationDispatchMetricsAlert) string {
 	var message strings.Builder
 	label := MetricsAlertLabel(alert)
+	unit := kit.Ternary(alert.Metric == types.MetricsAlertMetricCPUTemperature, "°C", "%")
 
 	if format == MessageFormatNtfyMarkdown {
 		fmt.Fprintf(&message, "🖥️ %s\n\n", environmentName)
-		fmt.Fprintf(&message, "📈 **%s: %.1f%s**\n", label, alert.Value, MetricsAlertUnit(alert))
+		fmt.Fprintf(&message, "📈 **%s: %.1f%s**\n", label, alert.Value, unit)
 		fmt.Fprintf(&message, "%s %s\n", kit.Ternary(alert.Resolved, "✅", "⚠️"), MetricsAlertStatus(alert))
 		return message.String()
 	}
@@ -443,7 +436,7 @@ func BuildMetricsAlertNotificationMessage(format MessageFormat, environmentName 
 	fmt.Fprintf(&message, "%s\n\n", formatNotificationTitle(format, kit.Ternary(alert.Resolved, "Metrics Recovered", "Metrics Alert")))
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Environment:"), environmentName)
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Metric:"), label)
-	fmt.Fprintf(&message, "%s %.1f%s\n", formatNotificationTitle(format, "Value:"), alert.Value, MetricsAlertUnit(alert))
+	fmt.Fprintf(&message, "%s %.1f%s\n", formatNotificationTitle(format, "Value:"), alert.Value, unit)
 	fmt.Fprintf(&message, "%s %s\n", formatNotificationTitle(format, "Status:"), MetricsAlertStatus(alert))
 	return message.String()
 }

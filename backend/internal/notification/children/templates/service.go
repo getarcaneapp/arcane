@@ -309,7 +309,7 @@ func (s *Service) MetricsAlert(environmentName string, alert types.NotificationD
 		NtfyTitle:    kit.Ternary(alert.Resolved, "✅ ", "⚠️ ") + heading,
 		DefaultTitle: defaultTitle,
 		RenderEmail: func() (string, string, error) {
-			unit := notifications.MetricsAlertUnit(alert)
+			unit := kit.Ternary(alert.Metric == types.MetricsAlertMetricCPUTemperature, "°C", "%")
 			htmlBody, err := renderEmail(emailData{
 				Title: heading,
 				Intro: notifications.MetricsAlertStatus(alert),

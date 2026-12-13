@@ -70,7 +70,7 @@ func (h *SystemHandler) GetHostTemperatures(ctx context.Context, input *types.En
 	return &handlerutil.Out[types.HostTemperatures]{
 		Body: types.ApiResponse[types.HostTemperatures]{
 			Success: true,
-			Data:    h.systemService.HostTemperatures(ctx),
+			Data:    h.systemService.host.Temperatures(ctx),
 		},
 	}, nil
 }
