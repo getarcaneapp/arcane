@@ -62,6 +62,25 @@ func TestContainerEventFilterClassify(t *testing.T) {
 			},
 		},
 		{
+			name: "crash after an oom restart notifies",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionOOM, nil), wantEvent: true, wantType: notifications.NotificationEventContainerOOM},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
+				{msg: containerEventMessage("a", mobyEvents.ActionStart, nil)},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "1"}), after: 10 * time.Second, wantEvent: true, wantType: died, wantExit: "1"},
+			},
+		},
+		{
+			name: "oom loop does not report crashes",
+			steps: []step{
+				{msg: containerEventMessage("a", mobyEvents.ActionOOM, nil), wantEvent: true, wantType: notifications.NotificationEventContainerOOM},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
+				{msg: containerEventMessage("a", mobyEvents.ActionStart, nil)},
+				{msg: containerEventMessage("a", mobyEvents.ActionOOM, nil), after: 10 * time.Second},
+				{msg: containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": "137"})},
+			},
+		},
+		{
 			name: "reload signal does not hide a crash",
 			steps: []step{
 				{msg: containerEventMessage("a", mobyEvents.ActionKill, map[string]string{"signal": "1"})},
