@@ -238,6 +238,7 @@
 
 <div
 	{@attach measureContainer}
+	data-stacked={isStacked || undefined}
 	class={[
 		'flex min-h-0 min-w-0',
 		isStacked && variant === 'flush' && 'flex-col',
@@ -302,6 +303,7 @@
 	{/if}
 
 	<div
+		data-stacked={isStacked || undefined}
 		class={[
 			'min-h-0 min-w-0 overflow-hidden',
 			!isStacked && collapsedSide === 'second' ? 'w-0 shrink-0 grow-0 basis-0' : 'flex-1',

@@ -1931,12 +1931,14 @@
 					</Alert.Root>
 				{/if}
 
-				<div class="min-h-0 flex-1">
+				<div class="flex min-h-0 flex-1 flex-col">
 					{#if layoutMode === 'tree'}
-						<div class="flex h-full min-h-0 flex-col">
+						<div class="flex h-full min-h-0 flex-1 flex-col">
 							<ResizableSplit
-								class="h-full min-h-0 flex-1"
 								{...composeTreeSplitProps}
+								class="h-full min-h-80 flex-1 data-stacked:h-auto"
+								firstClass="flex min-h-0 flex-col data-stacked:max-h-44 data-stacked:flex-none"
+								secondClass="flex min-h-0 flex-col data-stacked:min-h-72"
 								bind:size={treePaneWidth}
 								ariaLabel={m.compose_editor_resize_files_panel()}
 								persistKey="arcane.compose.split:tree"
@@ -2003,14 +2005,16 @@
 							{:else}
 								{#key `arcane.compose.split:${project.id}:classic`}
 									<ResizableSplit
-										class="min-h-0 flex-1 lg:gap-2"
-										firstClass="flex min-h-0 flex-col"
-										secondClass="flex min-h-0 flex-col"
+										class="min-h-80 flex-1 data-stacked:h-auto lg:gap-2"
+										firstClass="flex min-h-0 flex-col data-stacked:min-h-72"
+										secondClass={envActive || configurationError
+											? 'flex min-h-0 flex-col data-stacked:min-h-56'
+											: 'flex min-h-0 flex-col data-stacked:flex-none'}
 										bind:size={composeSplitWidth}
 										minSize={minComposePaneWidth}
 										minSecondSize={minEnvPaneWidth}
 										defaultRatio={0.6}
-										stackBelow={1024}
+										stackBelow="auto"
 										ariaLabel={m.compose_editor_resize_compose_env()}
 										persistKey={`arcane.compose.split:${project.id}:classic`}
 										onResizeEnd={persistPrefs}
