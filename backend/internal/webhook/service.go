@@ -490,7 +490,7 @@ func (s *WebhookService) CreateWebhook(
 ) (*Webhook, string, error) {
 	input := types.Webhook{Name: name, TargetType: targetType, ActionType: actionType, TargetID: targetID}
 	if err := normalization.Normalize(&input); err != nil {
-		return nil, "", err
+		return nil, "", common.Classify(common.ErrValidation, err)
 	}
 	if input.Name == "" {
 		return nil, "", ErrWebhookMissingName
