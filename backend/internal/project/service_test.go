@@ -3348,7 +3348,14 @@ func TestProjectService_UpdateProject_EnvRetargetWritesEditedComposeToSelectedBa
 	require.NoError(t, db.Create(project).Error)
 
 	editedCompose := "services:\n  alt:\n    image: redis:alpine\n"
-	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: &editedCompose, EnvContent: new("COMPOSE_FILE=alt.yaml\n")}, types.Actor{
+	details, err := svc.GetProjectDetails(ctx, project.ID, types.ProjectDetailsOptions{IncludeComposeContent: true})
+	require.NoError(t, err)
+	require.NotEmpty(t, details.ComposeHash)
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{
+		ComposeContent:      &editedCompose,
+		EnvContent:          new("COMPOSE_FILE=alt.yaml\n"),
+		ExpectedComposeHash: details.ComposeHash,
+	}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -3816,6 +3823,31 @@ func newProjectServiceForOverrideTest(t *testing.T, dirName string) (*ProjectSer
 	require.NoError(t, db.Create(project).Error)
 
 	return svc, project, projectPath
+}
+
+func TestProjectService_RevisionChecksOnlySelectedFilesAtWriteTime(t *testing.T) {
+	ctx := t.Context()
+	svc, proj, path := newProjectServiceForOverrideTest(t, "selected-files")
+	require.NoError(t, os.WriteFile(filepath.Join(path, ".env"), []byte("COMPOSE_FILE=compose.yaml\n"), 0o600))
+	override := filepath.Join(path, "compose.override.yaml")
+	require.NoError(t, os.WriteFile(override, []byte("services: {}\n"), 0o600))
+	details, err := svc.GetProjectDetails(ctx, proj.ID, types.ProjectDetailsOptions{IncludeComposeContent: true})
+	require.NoError(t, err)
+	require.Empty(t, details.OverrideFileName)
+	require.NotEmpty(t, details.ComposeHash)
+	require.NoError(t, os.WriteFile(override, []byte("# ignored\nservices: {}\n"), 0o600))
+	edit := types.ProjectEdit{ComposeContent: new("services: {}\n"), ExpectedComposeHash: details.ComposeHash}
+	dir := filepath.Dir(path)
+	_, err = svc.checkComposeEdit(ctx, proj, dir, edit)
+	require.NoError(t, err)
+
+	// A host edit after the initial check must not become a revision or be overwritten.
+	require.NoError(t, os.WriteFile(filepath.Join(path, "compose.yaml"), []byte("# external edit\n"+details.ComposeContent), 0o600))
+	_, err = svc.captureRevision(ctx, revisionRequest{project: proj, directory: dir, edit: edit})
+	require.ErrorIs(t, err, common.ErrConflict)
+	revisions, _, err := svc.ListProjectRevisions(ctx, proj.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Empty(t, revisions)
 }
 
 func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.T) {

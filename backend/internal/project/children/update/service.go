@@ -61,6 +61,14 @@ type (
 		PersistEnv      func(ctx context.Context, projectPath, content string) error
 	}
 
+	ImageChangeRequest struct {
+		Effective          *composeTypes.Project
+		Changes            map[string]updatertypes.ServiceImageChange
+		PinnedImages       map[string]string
+		BeforeComposeWrite func([]byte) error
+		ProjectPath        string
+	}
+
 	ImageEdits struct {
 		Compose   []byte
 		Env       map[string]string
@@ -642,13 +650,11 @@ func (s *Service) ImageChanges(ctx context.Context, effective *composeTypes.Proj
 	return changes, nil
 }
 
-func (s *Service) ApplyImageChanges(
-	ctx context.Context, projectPath string, effective *composeTypes.Project, changes map[string]updatertypes.ServiceImageChange, pinnedImages map[string]string,
-	beforeComposeWrite func([]byte) error,
-) ([]string, error) {
+func (s *Service) ApplyImageChanges(ctx context.Context, req ImageChangeRequest) ([]string, error) {
+	projectPath, effective, changes := req.ProjectPath, req.Effective, req.Changes
 	localPatch := false
 	for name, change := range changes {
-		if !refs.IsImageIDLikeReference(pinnedImages[refs.NormalizeImageUpdateRef(change.TargetRef)]) {
+		if !refs.IsImageIDLikeReference(req.PinnedImages[refs.NormalizeImageUpdateRef(change.TargetRef)]) {
 			continue
 		}
 		localPatch = true
@@ -693,7 +699,7 @@ func (s *Service) ApplyImageChanges(
 		envContent = content
 	}
 	if !bytes.Equal(original, edits.Compose) {
-		if captureErr := beforeComposeWrite(edits.Compose); captureErr != nil {
+		if captureErr := req.BeforeComposeWrite(edits.Compose); captureErr != nil {
 			return nil, captureErr
 		}
 	}

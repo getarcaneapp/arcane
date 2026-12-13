@@ -20,6 +20,7 @@ import (
 
 type (
 	ProjectFilesUpdate struct {
+		BeforeEnvWrite      func() error
 		BeforeComposeWrite  func() error
 		ComposeContent      *string
 		EnvContent          *string
@@ -186,20 +187,25 @@ func PersistUpdatedProjectFiles(ctx context.Context, req ProjectFilesUpdate) err
 		return fmt.Errorf("invalid compose file: %w", validateErr)
 	}
 
-	// The env is persisted first so WriteComposeFile targets the COMPOSE_FILE
-	// base the updated .env selects. Identical compose bytes are left on disk.
+	// Check the editor's original selection before a submitted .env can retarget it.
 	if req.EnvContent != nil {
+		if req.BeforeEnvWrite != nil {
+			if checkErr := req.BeforeEnvWrite(); checkErr != nil {
+				return checkErr
+			}
+		}
 		if persistErr := PersistEffectiveEnvContent(ctx, req.ProjectPath, req.ProjectRoot, *req.EnvContent); persistErr != nil {
 			return fmt.Errorf("failed to save project files: %w", persistErr)
-		}
-	} else if req.ComposeContent != nil {
-		if ensureErr := ensureEffectiveEnvFile(ctx, req.ProjectPath, req.ProjectRoot); ensureErr != nil {
-			return fmt.Errorf("failed to save project files: %w", ensureErr)
 		}
 	}
 	if req.BeforeComposeWrite != nil {
 		if captureErr := req.BeforeComposeWrite(); captureErr != nil {
 			return captureErr
+		}
+	}
+	if req.EnvContent == nil && req.ComposeContent != nil {
+		if ensureErr := ensureEffectiveEnvFile(ctx, req.ProjectPath, req.ProjectRoot); ensureErr != nil {
+			return fmt.Errorf("failed to save project files: %w", ensureErr)
 		}
 	}
 	if req.ComposeContent != nil {

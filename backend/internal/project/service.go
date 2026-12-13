@@ -2528,21 +2528,19 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 	if err != nil {
 		return types.Project{}, fmt.Errorf("failed to read project compose content: %w", err)
 	}
-	var hash string
-	if opts.IncludeComposeContent && composeFile != "" {
+	var hash, overrideFileName string
+	if opts.IncludeComposeContent {
 		files := snapshotFiles{
 			file:         composeFile,
-			overridePath: projects.DetectComposeOverrideFile(ctx, proj.Path),
+			overridePath: projectdetails.SelectedOverridePath(ctx, proj.Path, composeSelection),
 			multiFile:    len(composeSelection) > 1,
 		}
-		hash = composeHash(files.snapshot(composeContent, overrideContent))
-	}
-	overrideFileName, overrideContent := func() (string, string) {
-		if !opts.IncludeComposeContent {
-			return "", ""
+		snapshot := files.snapshot(composeContent, overrideContent)
+		overrideFileName, overrideContent = kit.FromPtr(snapshot.OverrideFileName), kit.FromPtr(snapshot.OverrideContent)
+		if composeFile != "" {
+			hash = composeHash(snapshot)
 		}
-		return projectdetails.ResolveDetailsOverride(ctx, proj.Path, overrideContent, kit.Ternary(selErr == nil, composeSelection, nil))
-	}()
+	}
 	envContent, envFileExists, err := kit.Ternary(opts.IncludeEnvState, projectEnvDetails, func(context.Context, string) (string, bool, error) {
 		return "", false, nil
 	})(ctx, proj.Path)
@@ -3896,17 +3894,18 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 
 	original := *proj
 	var pending *pendingRevision
-	beforeWrite := func() error {
-		var captureErr error
-		pending, captureErr = s.captureRevision(ctx, revisionRequest{
-			project:             proj,
-			directory:           projectsDirectory,
-			edit:                edit,
-			actor:               user.Username,
-			source:              kit.Ternary(edit.RestoreRevisionID != "", "restore", "manual"),
-			restoreOverrideName: restoreOverrideName,
-		})
-		return captureErr
+	revision := revisionRequest{
+		project:   proj,
+		directory: projectsDirectory,
+		edit: types.ProjectEdit{
+			ComposeContent:  composeContent,
+			OverrideContent: overrideContent,
+			// A new .env may deliberately select a different base; check the old selection before writing it.
+			ExpectedComposeHash: kit.Ternary(envContent == nil || edit.RestoreRevisionID != "", edit.ExpectedComposeHash, ""),
+		},
+		actor:               user.Username,
+		source:              kit.Ternary(edit.RestoreRevisionID != "", "restore", "manual"),
+		restoreOverrideName: restoreOverrideName,
 	}
 	files := projectsync.ProjectFilesUpdate{
 		ProjectsDirectory:   projectsDirectory,
@@ -3915,7 +3914,25 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		OverrideContent:     overrideContent,
 		EnvContent:          envContent,
 		RestoreOverrideName: restoreOverrideName,
-		BeforeComposeWrite:  beforeWrite,
+		BeforeEnvWrite: func() error {
+			if edit.ExpectedComposeHash == "" {
+				return nil
+			}
+			_, checkErr := s.currentSnapshot(ctx, revisionRequest{project: proj, directory: projectsDirectory, edit: edit})
+			if checkErr != nil {
+				backup = nil
+			}
+			return checkErr
+		},
+		BeforeComposeWrite: func() error {
+			var captureErr error
+			pending, captureErr = s.captureRevision(ctx, revision)
+			if captureErr != nil && envContent == nil {
+				// No files were written. Restoring the backup would erase the host edit.
+				backup = nil
+			}
+			return captureErr
+		},
 	}
 	if updateErr := s.applyProjectUpdate(ctx, proj, newName, files, volumeMigration, renameJournal); updateErr != nil {
 		rollbackErr := s.updates.RollbackFailedUpdate(ctx, projectID, projectRoot, original.Path, proj.Path, backup, renameJournal != nil, updateErr)
@@ -3923,8 +3940,12 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		return nil, rollbackErr
 	}
 	s.finishRevision(ctx, pending, "")
+	s.recordProjectUpdate(ctx, proj, files, user)
+	return proj, nil
+}
 
-	if composeContent != nil || overrideContent != nil {
+func (s *ProjectService) recordProjectUpdate(ctx context.Context, proj *Project, files projectsync.ProjectFilesUpdate, user types.Actor) {
+	if files.ComposeContent != nil || files.OverrideContent != nil {
 		env := s.newProjectMetadataEnv(ctx, []Project{*proj})
 		s.refreshComposeProjectName(ctx, proj, env)
 		s.refreshProjectImageRefs(ctx, proj, env)
@@ -3936,22 +3957,21 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		}
 	}
 	metadata := database.JSON{"action": "update", "projectID": proj.ID, "projectName": proj.Name}
-	if composeContent != nil {
+	if files.ComposeContent != nil {
 		metadata["composeUpdated"] = true
 	}
-	if envContent != nil {
+	if files.EnvContent != nil {
 		metadata["envUpdated"] = true
 	}
-	if overrideContent != nil {
+	if files.OverrideContent != nil {
 		metadata["overrideUpdated"] = true
 	}
 	s.logProjectEvent(ctx, event.EventTypeProjectUpdate, proj.ID, proj.Name, user, metadata, "could not log project update action")
-	if composeContent != nil || envContent != nil || overrideContent != nil {
+	if files.ComposeContent != nil || files.EnvContent != nil || files.OverrideContent != nil {
 		s.FilesChanged.Publish(proj.ID)
 	}
 
 	slog.InfoContext(ctx, "project updated", "projectId", proj.ID, "name", proj.Name)
-	return proj, nil
 }
 
 func (s *ProjectService) applyProjectUpdate(
@@ -4035,6 +4055,7 @@ func (s *ProjectService) applyProjectUpdate(
 		ProjectRoot:         projectRoot,
 		ComposeFileName:     kit.Ternary(gitSync.ComposePath == "", "", filepath.Base(gitSync.ComposePath)),
 		RestoreOverrideName: files.RestoreOverrideName,
+		BeforeEnvWrite:      files.BeforeEnvWrite,
 		BeforeComposeWrite:  files.BeforeComposeWrite,
 	}); persistFilesErr != nil {
 		return persistFilesErr
@@ -4379,21 +4400,27 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		}
 	}
 	var pending *pendingRevision
-	services, err := s.updates.ApplyImageChanges(ctx, proj.Path, effective, changes, options.PinnedImages, func(content []byte) error {
-		dir, dirErr := s.GetProjectsDirectory(ctx)
-		if dirErr != nil {
-			return dirErr
-		}
-		actor, _ := handlerutil.CurrentUserFromContext(ctx)
-		var captureErr error
-		pending, captureErr = s.captureRevision(ctx, revisionRequest{
-			project:   proj,
-			directory: dir,
-			edit:      types.ProjectEdit{ComposeContent: new(string(content))},
-			actor:     cmp.Or(kit.FromPtr(actor).Username, options.User.Username),
-			source:    "image_update",
-		})
-		return captureErr
+	services, err := s.updates.ApplyImageChanges(ctx, update.ImageChangeRequest{
+		ProjectPath:  proj.Path,
+		Effective:    effective,
+		Changes:      changes,
+		PinnedImages: options.PinnedImages,
+		BeforeComposeWrite: func(content []byte) error {
+			dir, dirErr := s.GetProjectsDirectory(ctx)
+			if dirErr != nil {
+				return dirErr
+			}
+			actor, _ := handlerutil.CurrentUserFromContext(ctx)
+			var captureErr error
+			pending, captureErr = s.captureRevision(ctx, revisionRequest{
+				project:   proj,
+				directory: dir,
+				edit:      types.ProjectEdit{ComposeContent: new(string(content))},
+				actor:     cmp.Or(kit.FromPtr(actor).Username, options.User.Username),
+				source:    "image_update",
+			})
+			return captureErr
+		},
 	})
 	s.finishRevision(ctx, pending, kit.Ternary(err != nil, proj.Path, ""))
 	if err != nil {

@@ -16,16 +16,18 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	projectdetails "getarcane.dev/arcane/v3/internal/project/children/details"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	pendingRevision struct {
-		row       ProjectRevision
-		fileName  string
-		limit     int
-		multiFile bool
+		row          ProjectRevision
+		fileName     string
+		overrideName string
+		limit        int
+		multiFile    bool
 	}
 
 	revisionRequest struct {
@@ -84,7 +86,8 @@ func (files snapshotFiles) read(ctx context.Context, path string) (types.Compose
 	return files.snapshot(string(content), override), nil
 }
 
-func (s *ProjectService) currentSnapshot(ctx context.Context, proj *Project, dir string) (types.ComposeSnapshot, error) {
+func (s *ProjectService) currentSnapshot(ctx context.Context, req revisionRequest) (types.ComposeSnapshot, error) {
+	proj := req.project
 	file, err := s.ResolveProjectComposeFile(ctx, proj)
 	if err != nil {
 		return types.ComposeSnapshot{}, err
@@ -93,25 +96,37 @@ func (s *ProjectService) currentSnapshot(ctx context.Context, proj *Project, dir
 	case projects.EffectiveEnvFileName, projects.GitSourceEnvFileName, projects.OverrideEnvFileName, projects.GlobalEnvFileName:
 		return types.ComposeSnapshot{}, common.Classify(common.ErrBadRequest, errors.New("an environment file cannot be used as a Compose history source"))
 	}
-	selection, err := projects.ComposeFileEnvSelection(ctx, dir, proj.Path)
+	selection, err := projects.ComposeFileEnvSelection(ctx, req.directory, proj.Path)
 	if err != nil {
 		return types.ComposeSnapshot{}, err
 	}
-	return snapshotFiles{
+	files := snapshotFiles{
 		file:         file,
-		overridePath: projects.DetectComposeOverrideFile(ctx, proj.Path),
+		overridePath: projectdetails.SelectedOverridePath(ctx, proj.Path, selection),
 		multiFile:    len(selection) > 1,
-	}.read(ctx, proj.Path)
+	}
+	current, err := files.read(ctx, proj.Path)
+	if err != nil {
+		return types.ComposeSnapshot{}, err
+	}
+	if req.edit.ExpectedComposeHash != "" && composeHash(current) != req.edit.ExpectedComposeHash {
+		return types.ComposeSnapshot{}, common.Classify(common.ErrConflict, errors.New("the Compose files changed since the editor was opened; refresh before saving"))
+	}
+	// Explicit override edits also need a recovery copy of an inactive file.
+	if files.overridePath == "" && len(selection) > 0 && (req.edit.OverrideContent != nil || req.edit.RemoveOverride) {
+		return snapshotFiles{
+			file:         file,
+			overridePath: projects.DetectComposeOverrideFile(ctx, proj.Path),
+			multiFile:    files.multiFile,
+		}.read(ctx, proj.Path)
+	}
+	return current, nil
 }
 
 func (s *ProjectService) checkComposeEdit(ctx context.Context, proj *Project, dir string, edit types.ProjectEdit) (string, error) {
 	if edit.ExpectedComposeHash != "" {
-		current, err := s.currentSnapshot(ctx, proj, dir)
-		if err != nil {
+		if _, err := s.currentSnapshot(ctx, revisionRequest{project: proj, directory: dir, edit: edit}); err != nil {
 			return "", err
-		}
-		if composeHash(current) != edit.ExpectedComposeHash {
-			return "", common.Classify(common.ErrConflict, errors.New("the Compose files changed since the editor was opened; refresh before saving"))
 		}
 	}
 	if edit.RestoreRevisionID == "" {
@@ -146,18 +161,15 @@ func (s *ProjectService) checkComposeEdit(ctx context.Context, proj *Project, di
 func (s *ProjectService) captureRevision(ctx context.Context, req revisionRequest) (*pendingRevision, error) {
 	edit := req.edit
 	limit := s.settingsService.GetIntSetting(ctx, "composeHistoryLimit")
-	if limit == 0 && edit.RestoreRevisionID == "" {
+	if limit == 0 && edit.ExpectedComposeHash == "" {
 		return nil, nil
 	}
-	current, err := s.currentSnapshot(ctx, req.project, req.directory)
-	if errors.Is(err, common.ErrProjectComposeFileNotFound) && edit.RestoreRevisionID == "" {
+	current, err := s.currentSnapshot(ctx, req)
+	if errors.Is(err, common.ErrProjectComposeFileNotFound) && edit.ExpectedComposeHash == "" {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
-	}
-	if edit.RestoreRevisionID != "" && composeHash(current) != edit.ExpectedComposeHash {
-		return nil, common.Classify(common.ErrConflict, errors.New("the Compose selection changed during restore; refresh before saving"))
 	}
 	composeChanged := edit.ComposeContent != nil && *edit.ComposeContent != current.ComposeContent
 	overrideChanged := false
@@ -181,9 +193,10 @@ func (s *ProjectService) captureRevision(ctx context.Context, req revisionReques
 		return nil, fmt.Errorf("encrypt Compose revision: %w", err)
 	}
 	pending := &pendingRevision{
-		limit:     limit,
-		fileName:  current.ComposeFileName,
-		multiFile: current.MultiFile,
+		limit:        limit,
+		fileName:     current.ComposeFileName,
+		overrideName: kit.FromPtr(current.OverrideFileName),
+		multiFile:    current.MultiFile,
 		row: ProjectRevision{
 			ProjectID:   req.project.ID,
 			Content:     encrypted,
@@ -209,7 +222,7 @@ func (s *ProjectService) finishRevision(ctx context.Context, pending *pendingRev
 		// Keep the recovery copy if the original bytes could not be verified.
 		current, err := snapshotFiles{
 			file:         filepath.Join(rollbackPath, pending.fileName),
-			overridePath: projects.DetectComposeOverrideFile(ctx, rollbackPath),
+			overridePath: pending.overrideName,
 			multiFile:    pending.multiFile,
 		}.read(ctx, rollbackPath)
 		if err != nil || composeHash(current) != pending.row.ContentHash {
