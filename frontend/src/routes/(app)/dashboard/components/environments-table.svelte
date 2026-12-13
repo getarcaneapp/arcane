@@ -41,15 +41,17 @@
 
 	let {
 		rows,
+		columns,
 		getLiveStatsState,
 		getLiveStatsStatus
 	}: {
 		rows: EnvironmentTableRow[];
+		columns: { id: string; label: string; align: string }[];
 		getLiveStatsState: (environmentId: string) => { stats: SystemStats | null } | null;
 		getLiveStatsStatus: (environment: Environment) => DashboardLiveStatsStatus;
 	} = $props();
-	const showVulnerabilities = $derived(rows.some((row) => featureStore.isEnabled('vulnerabilityManagement', row.environment.id)));
-	const showPods = $derived(rows.some((row) => row.podCount !== null));
+	const visible = $derived(new Set(columns.map((column) => column.id)));
+	const metricCount = $derived(columns.length - Number(visible.has('version')) - Number(visible.has('status')));
 	const headCell =
 		'h-9 px-3 text-left align-middle text-xs-plus leading-5 font-medium whitespace-nowrap text-muted-foreground first:pl-2 last:pr-2';
 	const bodyCell = 'px-3 py-2.5 align-middle first:rounded-l-lg first:pl-2 last:rounded-r-lg last:pr-2';
@@ -90,18 +92,9 @@
 		<thead>
 			<tr>
 				<th class={headCell}>{m.common_name()}</th>
-				<th class={headCell}>{m.common_version()}</th>
-				<th class={headCell}>{m.common_status()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.containers()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.images()}</th>
-				{#if showPods}<th class={cn(headCell, 'text-right')}>{m.podman_pods_title()}</th>{/if}
-				<th class={cn(headCell, 'text-right')}>{m.updates()}</th>
-				{#if showVulnerabilities}<th class={cn(headCell, 'text-right')}>{m.risk()}</th>{/if}
-				<th class={cn(headCell, 'text-right')}>{m.reclaimable()}</th>
-				<th class={cn(headCell, 'text-center')}>{m.temperature()}</th>
-				<th class={cn(headCell, 'text-center')}>{m.cpu_usage()}</th>
-				<th class={cn(headCell, 'text-center')}>{m.memory_usage()}</th>
-				<th class={cn(headCell, 'text-center')}>{m.dashboard_meter_disk()}</th>
+				{#each columns as column (column.id)}
+					<th class={cn(headCell, column.align)}>{column.label}</th>
+				{/each}
 				<th class={headCell}></th>
 			</tr>
 		</thead>
@@ -123,42 +116,49 @@
 							<p class="text-xs text-muted-foreground">{m.stats_unavailable()}</p>
 						{/if}
 					</td>
-					<td class={bodyCell}>
-						{#if row.versionText}
-							<Badge variant="gray" size="sm">
-								{row.versionText}
-								{#if row.updateAvailable}
-									<span class="ml-1.5 inline-flex h-2 w-2 rounded-full bg-warning"></span>
-								{/if}
-							</Badge>
-						{:else if row.loading}
-							<Skeleton class="h-4 w-20" />
-						{:else}
-							<span class="text-xs text-muted-foreground">—</span>
-						{/if}
-					</td>
-					<td class={bodyCell}>
-						<span class="flex items-center gap-2">
-							<span class={cn('size-2 rounded-full', row.online ? 'bg-success' : 'bg-muted-foreground/40')}></span>
-							<span class="text-sm text-muted-foreground">{row.online ? m.common_online() : m.common_offline()}</span>
-						</span>
-					</td>
-					{#if !row.online}
-						<td class={bodyCell} colspan={8 + Number(showVulnerabilities) + Number(showPods)}>
+					{#if visible.has('version')}
+						<td class={bodyCell}>
+							{#if row.versionText}
+								<Badge variant="gray" size="sm">
+									{row.versionText}
+									{#if row.updateAvailable}
+										<span class="ml-1.5 inline-flex h-2 w-2 rounded-full bg-warning"></span>
+									{/if}
+								</Badge>
+							{:else if row.loading}
+								<Skeleton class="h-4 w-20" />
+							{:else}
+								<span class="text-xs text-muted-foreground">—</span>
+							{/if}
+						</td>
+					{/if}
+					{#if visible.has('status')}
+						<td class={bodyCell}>
+							<span class="flex items-center gap-2">
+								<span class={cn('size-2 rounded-full', row.online ? 'bg-success' : 'bg-muted-foreground/40')}></span>
+								<span class="text-sm text-muted-foreground">{row.online ? m.common_online() : m.common_offline()}</span>
+							</span>
+						</td>
+					{/if}
+					{#if metricCount > 0 && !row.online}
+						<td class={bodyCell} colspan={metricCount}>
 							<span class="text-sm text-muted-foreground">
 								{row.environment.lastSeen
 									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen) })
 									: m.common_offline()}
 							</span>
 						</td>
-					{:else if row.loading}
-						<td class={bodyCell} colspan={8 + Number(showVulnerabilities) + Number(showPods)}>
+					{:else if metricCount > 0 && row.loading}
+						<td class={bodyCell} colspan={metricCount}>
 							<Skeleton class="h-4 w-full max-w-md" />
 						</td>
 					{:else}
-						<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.running}/{row.total}</span></td>
-						<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.images}</span></td>
-						{#if showPods}
+						{#if visible.has('containers')}<td class={cn(bodyCell, 'text-right')}
+								><span class="tabular-nums">{row.running}/{row.total}</span></td
+							>{/if}
+						{#if visible.has('images')}<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.images}</span></td
+							>{/if}
+						{#if visible.has('pods')}
 							<td class={cn(bodyCell, 'text-right')}>
 								{#if row.podCount === null}
 									<span class="text-xs text-muted-foreground">—</span>
@@ -167,56 +167,67 @@
 								{/if}
 							</td>
 						{/if}
-						<td class={cn(bodyCell, 'text-right')}>{@render actionCount(row.updates, UpdateIcon)}</td>
-						{#if showVulnerabilities}
+						{#if visible.has('updates')}<td class={cn(bodyCell, 'text-right')}>{@render actionCount(row.updates, UpdateIcon)}</td
+							>{/if}
+						{#if visible.has('risk')}
 							<td class={cn(bodyCell, 'text-right')}>
 								{#if featureStore.isEnabled('vulnerabilityManagement', row.environment.id)}
 									{@render riskScore(row.risk)}
 								{/if}
 							</td>
 						{/if}
-						<td class={cn(bodyCell, 'text-right')}>
-							{#if row.reclaimableLoading}
-								<Skeleton class="ml-auto h-4 w-16" />
-							{:else if row.reclaimable === null}
-								<span class="text-xs text-muted-foreground">—</span>
-							{:else}
-								<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
-							{/if}
-						</td>
-						<td class={cn(bodyCell, 'text-center')}>
-							<EnvironmentUsageCell
-								percent={getTemperatureMetric(stats)}
-								status={statsStatus}
-								variant="temperature"
-								title={m.temperature()}
-								details={getTemperatureDetails(stats)?.split('\n')}
-							/>
-						</td>
-						<td class={cn(bodyCell, 'text-center')}>
-							<EnvironmentUsageCell percent={getCpuMetric(stats)} status={statsStatus} variant="cpu" title={m.cpu_usage()} />
-						</td>
-						<td class={cn(bodyCell, 'text-center')}>
-							<EnvironmentUsageCell
-								percent={getMemoryMetric(stats)}
-								status={statsStatus}
-								variant="memory"
-								title={m.memory_usage()}
-								usedBytes={stats?.memoryUsage}
-								totalBytes={stats?.memoryTotal}
-							/>
-						</td>
-						<td class={cn(bodyCell, 'text-center')}>
-							<EnvironmentUsageCell
-								percent={getDiskMetric(stats)}
-								status={statsStatus}
-								variant="disk"
-								title={m.dashboard_meter_disk()}
-								usedBytes={stats?.diskUsage}
-								totalBytes={stats?.diskTotal}
-								disks={stats?.disks}
-							/>
-						</td>
+						{#if visible.has('reclaimable')}
+							<td class={cn(bodyCell, 'text-right')}>
+								{#if row.reclaimableLoading}
+									<Skeleton class="ml-auto h-4 w-16" />
+								{:else if row.reclaimable === null}
+									<span class="text-xs text-muted-foreground">—</span>
+								{:else}
+									<span class="text-sm whitespace-nowrap tabular-nums">{bytes.format(row.reclaimable) ?? '-'}</span>
+								{/if}
+							</td>
+						{/if}
+						{#if visible.has('temperature')}
+							<td class={cn(bodyCell, 'text-center')}>
+								<EnvironmentUsageCell
+									percent={getTemperatureMetric(stats)}
+									status={statsStatus}
+									variant="temperature"
+									title={m.temperature()}
+									details={getTemperatureDetails(stats)?.split('\n')}
+								/>
+							</td>
+						{/if}
+						{#if visible.has('cpu')}
+							<td class={cn(bodyCell, 'text-center')}>
+								<EnvironmentUsageCell percent={getCpuMetric(stats)} status={statsStatus} variant="cpu" title={m.cpu_usage()} />
+							</td>
+						{/if}
+						{#if visible.has('memory')}
+							<td class={cn(bodyCell, 'text-center')}>
+								<EnvironmentUsageCell
+									percent={getMemoryMetric(stats)}
+									status={statsStatus}
+									variant="memory"
+									title={m.memory_usage()}
+									usedBytes={stats?.memoryUsage}
+									totalBytes={stats?.memoryTotal}
+								/>
+							</td>
+						{/if}
+						{#if visible.has('disk')}
+							<td class={cn(bodyCell, 'text-center')}>
+								<EnvironmentUsageCell
+									percent={getDiskMetric(stats)}
+									status={statsStatus}
+									variant="disk"
+									title={m.dashboard_meter_disk()}
+									usedBytes={stats?.diskUsage}
+									totalBytes={stats?.diskTotal}
+									disks={stats?.disks}
+								/>
+							</td>
+						{/if}
 					{/if}
 					<td class={cn(bodyCell, 'text-right')}>
 						<div class="flex items-center justify-end gap-1">
