@@ -93,6 +93,8 @@ const (
 )
 
 var (
+	ErrValidationEnvRestore = errors.New("restore env file after compose validation")
+
 	// ReservedRootEnvFiles are the project-root env files the override merge owns; git never writes them raw.
 	ReservedRootEnvFiles = []string{EffectiveEnvFileName, GitSourceEnvFileName, OverrideEnvFileName, GlobalEnvFileName}
 
@@ -376,12 +378,8 @@ func WithTransientValidationEnvFile(ctx context.Context, projectPath string, eff
 		if effectiveEnvContent != nil {
 			content = *effectiveEnvContent
 		}
-		if writeErr := WriteProjectFile(ctx, projectPath, projectPath, ".env", content); writeErr != nil {
-			return fmt.Errorf("prepare env file for compose validation: %w", writeErr)
-		}
-
+		// An in-place write can truncate .env even when it returns an error.
 		defer func() {
-			// The restore must survive a cancelled request, or the unsaved .env stays on disk.
 			restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
 			var restoreErr error
@@ -389,13 +387,22 @@ func WithTransientValidationEnvFile(ctx context.Context, projectPath string, eff
 			case originalExists:
 				restoreErr = WriteProjectFile(restoreCtx, projectPath, projectPath, ".env", string(originalContent))
 			default:
-				restoreErr = acfs.Root{Path: projectPath}.Remove(restoreCtx, "/.env")
+				// A dangling symlink also reads as missing; never remove it on write failure.
+				root := acfs.Root{Path: projectPath}
+				entry, statErr := root.Stat(restoreCtx, "/.env", acfstypes.StatOptions{})
+				restoreErr = statErr
+				if statErr == nil && os.FileMode(entry.UnixMode).IsRegular() {
+					restoreErr = root.Remove(restoreCtx, "/.env")
+				}
 			}
 
-			if restoreErr != nil && !errors.Is(restoreErr, os.ErrNotExist) {
-				err = errors.Join(err, fmt.Errorf("restore env file after compose validation: %w", restoreErr))
+			if restoreErr != nil && (originalExists || !errors.Is(restoreErr, os.ErrNotExist)) {
+				err = errors.Join(err, fmt.Errorf("%w: %w", ErrValidationEnvRestore, restoreErr))
 			}
 		}()
+		if writeErr := WriteProjectFile(ctx, projectPath, projectPath, ".env", content); writeErr != nil {
+			return fmt.Errorf("prepare env file for compose validation: %w", writeErr)
+		}
 	}
 
 	if run == nil {

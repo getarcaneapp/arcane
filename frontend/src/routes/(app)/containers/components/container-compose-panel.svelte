@@ -31,6 +31,8 @@
 	// svelte-ignore state_referenced_locally
 	let savedContent = $state(sourceContent);
 	// svelte-ignore state_referenced_locally
+	let expectedComposeHash = project.composeHash;
+	// svelte-ignore state_referenced_locally
 	let composeContent = $state(sourceContent);
 
 	const isDirty = $derived(composeContent !== savedContent);
@@ -49,7 +51,12 @@
 				environmentId
 			);
 		} else {
-			await projectService.updateProject(project.id, { composeContent: contentToSave }, environmentId);
+			const updated = await projectService.updateProject(
+				project.id,
+				{ composeContent: contentToSave, expectedComposeHash },
+				environmentId
+			);
+			expectedComposeHash = updated.composeHash;
 		}
 		savedContent = contentToSave;
 		await queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(environmentId, project.id) });

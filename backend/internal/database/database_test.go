@@ -1917,6 +1917,30 @@ func TestMigration00131_MetricSamplesUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
+func TestMigration00137_ProjectRevisionsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-revisions.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 137))
+	var columns string
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(name, ',' ORDER BY seqno) FROM pragma_index_info('idx_project_revisions_project_created')`).Scan(&columns))
+	require.Equal(t, "project_id,created_at,id", columns)
+	_, err := rawDB.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO projects (id, name, path, status) VALUES ('p', 'demo', '/demo', 'stopped')`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO project_revisions (id, project_id, content, content_hash, created_by, source) VALUES ('r', 'p', 'services: {}', 'hash', 'admin', 'editor')`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `DELETE FROM projects WHERE id = 'p'`)
+	require.NoError(t, err)
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_revisions`).Scan(&count))
+	assert.Zero(t, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 136))
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'project_revisions'`).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00136_PatchedImageIDUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-patch.db")

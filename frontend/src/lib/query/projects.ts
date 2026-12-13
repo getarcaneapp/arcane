@@ -38,6 +38,22 @@ export function projectDetailQuery(environmentId: string, projectId: string) {
 	});
 }
 
+export function projectRevisionsQuery(environmentId: string, projectId: string, page: number) {
+	return queryOptions({
+		queryKey: [...queryKeys.projects.revisions(environmentId, projectId), 'list', page],
+		queryFn: () => projectService.listRevisions(environmentId, projectId, page),
+		staleTime: 0
+	});
+}
+
+export function projectRevisionQuery(environmentId: string, projectId: string, revisionId: string) {
+	return queryOptions({
+		queryKey: [...queryKeys.projects.revisions(environmentId, projectId), revisionId],
+		queryFn: () => projectService.getRevision(environmentId, projectId, revisionId),
+		gcTime: 0
+	});
+}
+
 export function projectExportOptionsQuery(environmentId: string, projectId: string) {
 	return queryOptions({
 		queryKey: queryKeys.projects.exportOptions(environmentId, projectId),

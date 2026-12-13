@@ -5211,5 +5211,22 @@
   "after_verification": "After verification",
   "patch_only": "Patch only",
   "patch_only_description": "Keep the patched image locally without changing running workloads.",
-  "deploy_automatically": "Deploy automatically"
+  "deploy_automatically": "Deploy automatically",
+  "compose_history_limit": "Compose history limit",
+  "compose_history_limit_description": "Keep up to 100 Compose file revisions per project. Set to 0 to disable history.",
+  "version_history": "Version history",
+  "version_history_description": "Compare previous versions with the saved Compose files. Restoring changes the editor only.",
+  "current_configuration": "Current configuration",
+  "versions_retained": "Previous versions kept: {count}",
+  "version_history_paused": "New versions are not being recorded.",
+  "no_previous_versions": "No previous versions yet.",
+  "replaced_by": "Replaced by {actor} · {source}",
+  "restore_to_editor": "Restore to editor",
+  "replace_unsaved_changes": "Replace unsaved changes?",
+  "replace_compose_changes_description": "Restoring this version will replace your unsaved Compose and override edits. Other files will not change.",
+  "incompatible_compose_files": "This version can’t be restored with the current Compose file selection.",
+  "override_removal_pending": "Saving will remove {filename}.",
+  "selected_version": "Selected version (read-only)",
+  "new_editable": "New (editable)",
+  "original_read_only": "Original (read-only)"
 }

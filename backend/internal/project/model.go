@@ -20,6 +20,15 @@ import (
 )
 
 type (
+	ProjectRevision struct {
+		database.BaseModel
+		ProjectID   string
+		Content     string `json:"-"`
+		ContentHash string
+		CreatedBy   string
+		Source      string
+	}
+
 	ProjectStatus string
 
 	Project struct {

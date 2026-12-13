@@ -44,6 +44,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	buildtypes "kit.getarcane.app/builds/types"
+	"kit.getarcane.app/sys/crypto"
 	"kit.getarcane.app/updater/labels"
 	updatertypes "kit.getarcane.app/updater/types"
 
@@ -138,7 +139,8 @@ func openProjectTestDB(t *testing.T, models ...any) *database.DB {
 	require.NoError(t, err)
 	db := &database.DB{DB: gdb}
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	require.NoError(t, db.AutoMigrate(models...))
+	crypto.InitEncryption(crypto.Config{Environment: "test", EncryptionKey: "compose-revision-encryption-test-key"})
+	require.NoError(t, db.AutoMigrate(append(models, &ProjectRevision{})...))
 	return db
 }
 
@@ -1949,7 +1951,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	_, err = svc.UpdateProject(ctx, project.ID, new("bar"), nil, nil, nil, types.Actor{
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -2005,7 +2007,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_AppliesVolumeMigrati
 	require.NoError(t, db.Create(project).Error)
 
 	projectForUpdate := *project
-	err = svc.applyProjectUpdate(ctx, &projectForUpdate, "bar", projectsDir, projectsDir, nil, nil, nil, migration, nil)
+	err = svc.applyProjectUpdate(ctx, &projectForUpdate, "bar", projectsync.ProjectFilesUpdate{ProjectsDirectory: projectsDir, ProjectRoot: projectsDir}, migration, nil)
 	require.NoError(t, err)
 
 	assert.True(t, migration.applyCalled)
@@ -2168,7 +2170,7 @@ func TestProjectService_UpdateProject_VolumeCopyKeepsDirectoryConsistentAndRolls
 		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
-	_, err = svc.UpdateProject(updateCtx, project.ID, new("bar"), nil, nil, nil, types.Actor{
+	_, err = svc.UpdateProject(updateCtx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -2377,7 +2379,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_RollsBackVolumeMigra
 	require.NoError(t, db.Create(project).Error)
 
 	projectForUpdate := *project
-	err = svc.applyProjectUpdate(ctx, &projectForUpdate, "bar", projectsDir, projectsDir, nil, nil, nil, migration, nil)
+	err = svc.applyProjectUpdate(ctx, &projectForUpdate, "bar", projectsync.ProjectFilesUpdate{ProjectsDirectory: projectsDir, ProjectRoot: projectsDir}, migration, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "forced project save failure")
 	assert.True(t, migration.applyCalled)
@@ -2427,7 +2429,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_SucceedsCommittedRen
 	require.NoError(t, db.Create(project).Error)
 
 	projectForUpdate := *project
-	err = svc.applyProjectUpdate(ctx, &projectForUpdate, "bar", projectsDir, projectsDir, nil, nil, nil, migration, nil)
+	err = svc.applyProjectUpdate(ctx, &projectForUpdate, "bar", projectsync.ProjectFilesUpdate{ProjectsDirectory: projectsDir, ProjectRoot: projectsDir}, migration, nil)
 	require.NoError(t, err)
 	require.True(t, migration.applyCalled)
 	require.True(t, migration.commitCalled)
@@ -2502,7 +2504,7 @@ func TestProjectService_UpdateProject_ClearsJournalForNonRenameWhenRecoveryDocke
 	require.NoError(t, kvService.Set(ctx, types.ProjectRenameJournalKeyPrefix+project.ID, string(payload)))
 
 	envContent := "FOO=bar\n"
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, nil, &envContent, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: &envContent}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -2579,7 +2581,7 @@ func TestProjectService_UpdateProject_AllowsRenameAfterJournalRecoveryWithoutDoc
 	require.NoError(t, err)
 	require.NoError(t, kvService.Set(ctx, types.ProjectRenameJournalKeyPrefix+project.ID, string(payload)))
 
-	updated, err := svc.UpdateProject(ctx, project.ID, new("web"), nil, nil, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("web")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -2632,7 +2634,7 @@ func TestProjectService_UpdateProject_RenamesDirectoryWhenNameChanges(t *testing
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	updated, err := svc.UpdateProject(ctx, project.ID, new("bar"), nil, nil, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -2695,7 +2697,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenTargetDirectoryExists(t *te
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	_, err = svc.UpdateProject(ctx, project.ID, new("bar"), nil, nil, nil, types.Actor{
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -2751,7 +2753,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenProjectRunning(t *testing.T
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	_, err = svc.UpdateProject(ctx, project.ID, new("bar"), nil, nil, nil, types.Actor{
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -2822,7 +2824,7 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	_, err = svc.UpdateProject(ctx, project.ID, new("bar"), nil, nil, nil, types.Actor{
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -2960,7 +2962,7 @@ func TestProjectService_UpdateProject_RenameResolvesUnknownStoppedStatusBeforeVo
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	updated, err := svc.UpdateProject(ctx, project.ID, new("bar"), nil, nil, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -3043,7 +3045,7 @@ func TestProjectService_UpdateProject_RenameRejectsUnknownWhenRuntimeIsRunning(t
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	_, err = svc.UpdateProject(ctx, project.ID, new("bar"), nil, nil, nil, types.Actor{
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -3107,7 +3109,7 @@ services:
 `
 	env := "COMPOSE_PROJECT_NAME=\n"
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), new(env), nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose), EnvContent: new(env)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -3162,7 +3164,7 @@ func TestProjectService_UpdateProject_AllowsMissingEnvFileDuringComposeValidatio
       - .env
 `
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), nil, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -3171,6 +3173,60 @@ func TestProjectService_UpdateProject_AllowsMissingEnvFileDuringComposeValidatio
 	require.NotNil(t, updated)
 
 	assert.NoFileExists(t, filepath.Join(projectPath, ".env"))
+}
+
+func TestProjectService_UpdateProject_FailedCapturePreservesHostEdit(t *testing.T) {
+	ctx := t.Context()
+	svc, proj, path := newProjectServiceForOverrideTest(t, "capture-conflict")
+	env := filepath.Join(path, "project.env")
+	require.NoError(t, os.WriteFile(env, []byte("PORT=8080\n"), 0o600))
+	compose := filepath.Join(path, "compose.yaml")
+	hostEdit := "services:\n  app:\n    image: nginx:1.28\n"
+	require.NoError(t, svc.db.Callback().Create().Before("gorm:create").Register("test:reject_revision", func(tx *gorm.DB) {
+		if tx.Statement.Table != "project_revisions" {
+			return
+		}
+		require.FileExists(t, filepath.Join(path, ".env"))
+		require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
+		_ = tx.AddError(errors.New("revision rejected"))
+	}))
+	_, err := svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: new("services: {}\n")}, types.SystemUser)
+	require.ErrorContains(t, err, "revision rejected")
+	require.NoFileExists(t, filepath.Join(path, ".env"))
+	restoredEnv, err := os.ReadFile(env)
+	require.NoError(t, err)
+	require.Equal(t, "PORT=8080\n", string(restoredEnv))
+	content, err := os.ReadFile(compose)
+	require.NoError(t, err)
+	require.Equal(t, hostEdit, string(content))
+}
+
+func TestProjectService_UpdateProject_RebuiltEnvSelectsRevisionTarget(t *testing.T) {
+	ctx := t.Context()
+	svc, proj, path := newProjectServiceForOverrideTest(t, "rebuilt-env")
+	original := "services:\n  app:\n    image: nginx:1.27\n"
+	require.NoError(t, os.WriteFile(filepath.Join(path, "alt.yaml"), []byte(original), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(path, "project.env"), []byte("COMPOSE_FILE=alt.yaml\n"), 0o600))
+	updated := "services:\n  app:\n    image: nginx:1.28\n"
+	details, err := svc.GetProjectDetails(ctx, proj.ID, types.ProjectDetailsOptions{IncludeComposeContent: true})
+	require.NoError(t, err)
+	_, err = svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: &updated, ExpectedComposeHash: details.ComposeHash}, types.SystemUser)
+	require.ErrorIs(t, err, common.ErrConflict)
+	require.NoFileExists(t, filepath.Join(path, ".env"))
+	require.FileExists(t, filepath.Join(path, "project.env"))
+
+	_, err = svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: &updated}, types.SystemUser)
+	require.NoError(t, err)
+	content, err := os.ReadFile(filepath.Join(path, "alt.yaml"))
+	require.NoError(t, err)
+	require.Equal(t, updated, string(content))
+	entries, _, err := svc.ListProjectRevisions(ctx, proj.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	previous, err := svc.GetProjectRevision(ctx, proj.ID, entries[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, "alt.yaml", previous.ComposeFileName)
+	require.Equal(t, original, previous.ComposeContent)
 }
 
 func TestProjectService_UpdateProject_EnvRetargetWritesExplicitIdenticalComposeToSelectedBase(t *testing.T) {
@@ -3218,10 +3274,11 @@ func TestProjectService_UpdateProject_EnvRetargetWritesExplicitIdenticalComposeT
 
 	// An explicit composeContent is authoritative even when byte-identical to the previous base.
 	explicitCompose := baseContent
-	_, err = svc.UpdateProject(ctx, project.ID, nil, &explicitCompose, new("COMPOSE_FILE=alt.yaml\n"), nil, types.Actor{
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: &explicitCompose, EnvContent: new("COMPOSE_FILE=alt.yaml\n")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.NoError(t, err)
 
 	altOnDisk, readErr := os.ReadFile(filepath.Join(projectPath, "alt.yaml"))
@@ -3281,10 +3338,11 @@ func TestProjectService_UpdateProject_EnvRetargetWithoutComposePayloadPreservesN
 	require.NoError(t, db.Create(project).Error)
 
 	// An env-only retarget switches the selection without touching either file.
-	_, err = svc.UpdateProject(ctx, project.ID, nil, nil, new("COMPOSE_FILE=alt.yaml\n"), nil, types.Actor{
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: new("COMPOSE_FILE=alt.yaml\n")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.NoError(t, err)
 
 	altOnDisk, readErr := os.ReadFile(filepath.Join(projectPath, "alt.yaml"))
@@ -3344,10 +3402,18 @@ func TestProjectService_UpdateProject_EnvRetargetWritesEditedComposeToSelectedBa
 	require.NoError(t, db.Create(project).Error)
 
 	editedCompose := "services:\n  alt:\n    image: redis:alpine\n"
-	_, err = svc.UpdateProject(ctx, project.ID, nil, &editedCompose, new("COMPOSE_FILE=alt.yaml\n"), nil, types.Actor{
+	details, err := svc.GetProjectDetails(ctx, project.ID, types.ProjectDetailsOptions{IncludeComposeContent: true})
+	require.NoError(t, err)
+	require.NotEmpty(t, details.ComposeHash)
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{
+		ComposeContent:      &editedCompose,
+		EnvContent:          new("COMPOSE_FILE=alt.yaml\n"),
+		ExpectedComposeHash: details.ComposeHash,
+	}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.NoError(t, err)
 
 	altOnDisk, readErr := os.ReadFile(filepath.Join(projectPath, "alt.yaml"))
@@ -3404,7 +3470,7 @@ services:
     image: nginx:alpine
 `
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), nil, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -3515,14 +3581,14 @@ services:
   app:
     image: nginx:alpine
 `
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), nil, nil, user)
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose)}, user)
 	require.NoError(t, err)
 	require.NotNil(t, updated)
 
 	override := `include:
   - ../shared.yaml
 `
-	_, err = svc.UpdateProject(ctx, project.ID, nil, nil, nil, new(override), user)
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{OverrideContent: new(override)}, user)
 	require.NoError(t, err)
 }
 
@@ -3758,7 +3824,7 @@ func TestProjectService_UpdateProject_UsesExistingEnvFileDuringComposeValidation
       - .env
 `
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), nil, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -3813,15 +3879,41 @@ func newProjectServiceForOverrideTest(t *testing.T, dirName string) (*ProjectSer
 	return svc, project, projectPath
 }
 
+func TestProjectService_RevisionChecksOnlySelectedFilesAtWriteTime(t *testing.T) {
+	ctx := t.Context()
+	svc, proj, path := newProjectServiceForOverrideTest(t, "selected-files")
+	require.NoError(t, os.WriteFile(filepath.Join(path, ".env"), []byte("COMPOSE_FILE=compose.yaml\n"), 0o600))
+	override := filepath.Join(path, "compose.override.yaml")
+	require.NoError(t, os.WriteFile(override, []byte("services: {}\n"), 0o600))
+	details, err := svc.GetProjectDetails(ctx, proj.ID, types.ProjectDetailsOptions{IncludeComposeContent: true})
+	require.NoError(t, err)
+	require.Empty(t, details.OverrideFileName)
+	require.NotEmpty(t, details.ComposeHash)
+	require.NoError(t, os.WriteFile(override, []byte("# ignored\nservices: {}\n"), 0o600))
+	edit := types.ProjectEdit{ComposeContent: new("services: {}\n"), ExpectedComposeHash: details.ComposeHash}
+	dir := filepath.Dir(path)
+	_, err = svc.checkComposeEdit(ctx, proj, dir, edit)
+	require.NoError(t, err)
+
+	// A host edit after the initial check must not become a revision or be overwritten.
+	require.NoError(t, os.WriteFile(filepath.Join(path, "compose.yaml"), []byte("# external edit\n"+details.ComposeContent), 0o600))
+	_, err = svc.captureRevision(ctx, revisionRequest{project: proj, directory: dir, edit: edit})
+	require.ErrorIs(t, err, common.ErrConflict)
+	revisions, _, err := svc.ListProjectRevisions(ctx, proj.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Empty(t, revisions)
+}
+
 func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.T) {
 	ctx := t.Context()
 	svc, project, projectPath := newProjectServiceForOverrideTest(t, "override-create")
 
 	override := "services:\n  app:\n    image: busybox:latest\n"
-	_, err := svc.UpdateProject(ctx, project.ID, nil, nil, nil, new(override), types.Actor{
+	_, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{OverrideContent: new(override)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.NoError(t, err)
 
 	// No override on disk gets the .yaml default, matching the compose.yaml base default.
@@ -3833,6 +3925,56 @@ func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, "compose.override.yaml", details.OverrideFileName)
 	assert.Equal(t, override, details.OverrideContent)
+	require.Equal(t, 10, details.ComposeHistoryLimit)
+	entries, _, err := svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "tester", entries[0].CreatedBy)
+	require.NoError(t, svc.db.Create(&Project{ID: "other", Name: "other", Path: t.TempDir()}).Error)
+	_, err = svc.GetProjectRevision(ctx, "other", entries[0].ID)
+	require.ErrorIs(t, err, common.ErrNotFound)
+	before, err := svc.GetProjectRevision(ctx, project.ID, entries[0].ID)
+	require.NoError(t, err)
+	require.True(t, before.RestoreSupported)
+	require.Nil(t, before.OverrideContent)
+	require.Equal(t, details.ComposeContent, before.ComposeContent)
+	var stored ProjectRevision
+	require.NoError(t, svc.db.First(&stored).Error)
+	require.NotContains(t, stored.Content, "nginx")
+
+	require.NoError(t, svc.settingsService.UpdateSetting(ctx, "composeHistoryLimit", "1"))
+	restore := types.ProjectEdit{RestoreRevisionID: before.ID, ExpectedComposeHash: details.ComposeHash, RemoveOverride: true}
+	_, err = svc.UpdateProject(ctx, project.ID, restore, types.SystemUser)
+	require.NoError(t, err)
+	require.NoFileExists(t, filepath.Join(projectPath, "compose.override.yaml"))
+	_, err = svc.UpdateProject(ctx, project.ID, restore, types.SystemUser)
+	require.ErrorIs(t, err, common.ErrConflict)
+	entries, _, err = svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "restore", entries[0].Source)
+	undo, err := svc.GetProjectRevision(ctx, project.ID, entries[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, override, kit.FromPtr(undo.OverrideContent))
+	require.NoError(t, svc.settingsService.UpdateSetting(ctx, "composeHistoryLimit", "0"))
+	details, err = svc.GetProjectDetails(ctx, project.ID, types.ProjectDetailsOptions{IncludeComposeContent: true})
+	require.NoError(t, err)
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{
+		RestoreRevisionID:   undo.ID,
+		ExpectedComposeHash: details.ComposeHash,
+		OverrideContent:     undo.OverrideContent,
+		EnvContent:          new("COMPOSE_FILE=compose.yaml\n"),
+	}, types.SystemUser)
+	require.ErrorIs(t, err, common.ErrConflict)
+	require.NoFileExists(t, filepath.Join(projectPath, ".env"))
+	require.NoFileExists(t, filepath.Join(projectPath, "compose.override.yaml"))
+
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{RestoreRevisionID: undo.ID, ExpectedComposeHash: details.ComposeHash, OverrideContent: undo.OverrideContent}, types.SystemUser)
+	require.NoError(t, err)
+	require.Equal(t, override, projects.ReadComposeOverrideContent(ctx, projectPath))
+	remaining, _, err := svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Equal(t, entries, remaining)
 }
 
 func TestProjectService_UpdateProject_PreservesExistingOverrideName(t *testing.T) {
@@ -3843,10 +3985,11 @@ func TestProjectService_UpdateProject_PreservesExistingOverrideName(t *testing.T
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "docker-compose.override.yml"), []byte("services:\n  app:\n    image: alpine:3\n"), 0o600))
 
 	override := "services:\n  app:\n    image: busybox:latest\n"
-	_, err := svc.UpdateProject(ctx, project.ID, nil, nil, nil, new(override), types.Actor{
+	_, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{OverrideContent: new(override)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.NoError(t, err)
 
 	overrideBytes, readErr := os.ReadFile(filepath.Join(projectPath, "docker-compose.override.yml"))
@@ -3863,10 +4006,11 @@ func TestProjectService_UpdateProject_DeletesOverrideOnBlank(t *testing.T) {
 	require.NoError(t, os.WriteFile(overridePath, []byte("services:\n  app:\n    image: busybox:latest\n"), 0o600))
 
 	// A non-nil blank override deletes the file so the deploy stops merging it.
-	_, err := svc.UpdateProject(ctx, project.ID, nil, nil, nil, new(""), types.Actor{
+	_, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{OverrideContent: new("")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.NoError(t, err)
 
 	assert.NoFileExists(t, overridePath)
@@ -3880,16 +4024,46 @@ func TestProjectService_UpdateProject_MergedValidationFailureLeavesDiskUnchanged
 	// A malformed override fails validation and the restore leaves both files untouched.
 	newCompose := "services:\n  app:\n    image: nginx:1.27\n"
 	badOverride := "services:\n  app:\n    image: \"unterminated\n"
-	_, err := svc.UpdateProject(ctx, project.ID, nil, new(newCompose), nil, new(badOverride), types.Actor{
+	_, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(newCompose), OverrideContent: new(badOverride)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.Error(t, err)
 
 	baseBytes, readErr := os.ReadFile(filepath.Join(projectPath, "compose.yaml"))
 	require.NoError(t, readErr)
 	assert.Equal(t, baseCompose, string(baseBytes))
 	assert.NoFileExists(t, filepath.Join(projectPath, "compose.override.yaml"))
+	require.NoError(t, svc.db.Exec(`CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'write rejected'); END`).Error)
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: &newCompose}, types.SystemUser)
+	require.ErrorContains(t, err, "write rejected")
+	restored, readErr := os.ReadFile(filepath.Join(projectPath, "compose.yaml"))
+	require.NoError(t, readErr)
+	require.Equal(t, baseCompose, string(restored))
+	entries, _, err := svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Empty(t, entries)
+
+	// A partial rollback left the newly created override on disk.
+	override := "services:\n  app:\n    image: nginx:1.28\n"
+	pending, err := svc.captureRevision(ctx, revisionRequest{
+		project:   project,
+		directory: filepath.Dir(projectPath),
+		edit:      types.ProjectEdit{OverrideContent: &override},
+		source:    "manual",
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.override.yaml"), []byte(override), 0o600))
+	svc.finishRevision(ctx, pending, projectPath)
+	entries, _, err = svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.NoError(t, os.Remove(filepath.Join(projectPath, "compose.override.yaml")))
+	svc.finishRevision(ctx, pending, projectPath)
+	entries, _, err = svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Empty(t, entries)
 }
 
 func TestProjectService_UpdateProject_UsesProvidedEnvContentDuringComposeValidation(t *testing.T) {
@@ -3938,7 +4112,7 @@ func TestProjectService_UpdateProject_UsesProvidedEnvContentDuringComposeValidat
 `
 	env := "FOO=updated\n"
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), new(env), nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose), EnvContent: new(env)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -3997,7 +4171,7 @@ func TestProjectService_UpdateProject_ReturnsEnvParseErrorDuringComposeValidatio
 `
 	env := "BROKEN=${UNTERMINATED\n"
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), new(env), nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose), EnvContent: new(env)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -4055,7 +4229,7 @@ func TestProjectService_UpdateProject_UsesGlobalEnvDuringComposeValidation(t *te
       - ${MYPATH}cats/templates:/app/templates
 `
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), nil, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -4115,7 +4289,7 @@ func TestProjectService_UpdateProject_DoesNotResolveHostEnvThroughGlobalEnvDurin
       - ${DATA_NAS_FOLDER}:/data
 `
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(compose), nil, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(compose)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -4166,7 +4340,7 @@ func TestProjectService_UpdateProject_DerivesProjectOverrideEnvWhenGitSourceExis
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, nil, new("BASE=git\nLOCAL_ONLY=example\n"), nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: new("BASE=git\nLOCAL_ONLY=example\n")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -4230,10 +4404,11 @@ func TestProjectService_UpdateProject_UnchangedGitEnvLeavesFilesUntouched(t *tes
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, nil, &effectiveContent, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: &effectiveContent}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.NoError(t, err)
 	require.NotNil(t, updated)
 
@@ -4259,7 +4434,7 @@ func TestProjectService_PersistEffectiveEnvContent_RemovesStaleOverrideWithoutGi
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte(effectiveContent), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte("TOKEN=stale\n"), 0o600))
 
-	require.NoError(t, projectsync.PersistEffectiveEnvContent(t.Context(), projectPath, projectsDir, effectiveContent))
+	require.NoError(t, projectsync.PersistUpdatedProjectFiles(t.Context(), projectsync.ProjectFilesUpdate{ProjectPath: projectPath, ProjectRoot: projectsDir, EnvContent: &effectiveContent}))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)
@@ -4279,7 +4454,7 @@ func TestProjectService_PersistEffectiveEnvContent_RemovesStaleGitOverride(t *te
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env.git"), []byte(effectiveContent), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte("TOKEN=stale\n"), 0o600))
 
-	require.NoError(t, projectsync.PersistEffectiveEnvContent(t.Context(), projectPath, projectsDir, effectiveContent))
+	require.NoError(t, projectsync.PersistUpdatedProjectFiles(t.Context(), projectsync.ProjectFilesUpdate{ProjectPath: projectPath, ProjectRoot: projectsDir, EnvContent: &effectiveContent}))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)
@@ -4335,7 +4510,7 @@ func TestProjectService_UpdateProject_DeletingGitBackedKeyFallsBackToGit(t *test
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, nil, new("BASE=git\nLOCAL_ONLY=1\n"), nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: new("BASE=git\nLOCAL_ONLY=1\n")}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -7010,7 +7185,7 @@ func TestProjectService_UpdateProject_WritesThroughSymlinkedProjectPath(t *testi
 	updatedCompose := "services:\n  app:\n    image: nginx:1.27-alpine\n"
 	updatedEnv := "FOO=updated\n"
 
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, new(updatedCompose), new(updatedEnv), nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new(updatedCompose), EnvContent: new(updatedEnv)}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -7075,7 +7250,7 @@ func TestProjectService_UpdateProject_WritesThroughExternalEnvSymlink(t *testing
 	require.NoError(t, db.Create(project).Error)
 
 	updatedEnv := "FOO=updated\n"
-	updated, err := svc.UpdateProject(ctx, project.ID, nil, nil, &updatedEnv, nil, types.Actor{
+	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: &updatedEnv}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
@@ -7152,10 +7327,11 @@ func TestProjectService_UpdateProject_RestoresExternalEnvSymlinkTargetWhenProjec
 	}))
 
 	updatedEnv := "FOO=updated\n"
-	_, err = svc.UpdateProject(ctx, project.ID, nil, nil, &updatedEnv, nil, types.Actor{
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: &updatedEnv}, types.Actor{
 		ID:       "u1",
 		Username: "tester",
 	})
+
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "forced project save failure")
 
@@ -7479,7 +7655,7 @@ func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPath
 	require.Equal(t, oldDir, *fromDB.DirName)
 
 	newName := "web"
-	require.NoError(t, svc.applyProjectUpdate(t.Context(), &fromDB, newName, projectsDir, projectsDir, nil, nil, nil, nil, nil))
+	require.NoError(t, svc.applyProjectUpdate(t.Context(), &fromDB, newName, projectsync.ProjectFilesUpdate{ProjectsDirectory: projectsDir, ProjectRoot: projectsDir}, nil, nil))
 	require.Equal(t, "web", fromDB.Name)
 	require.Equal(t, newPath, fromDB.Path)
 	require.DirExists(t, newPath)
@@ -9467,6 +9643,9 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 	env, err := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, err)
 	require.Equal(t, "VERSION=1.3.0\n", string(env))
+	entries, _, err := service.ListProjectRevisions(ctx, proj.ID, pagination.QueryParams{})
+	require.NoError(t, err)
+	require.Empty(t, entries, "changing only .env must not snapshot Compose")
 }
 
 func TestUpdateProjectServiceImagesRejectsOverrideBeforeWriting(t *testing.T) {
@@ -9971,6 +10150,13 @@ func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
 			if tt.wantAllowed {
 				require.ErrorIs(t, err, deploymentError)
 				require.Equal(t, strings.Replace(source, "image: app:1.2.0", "image: app:1.3.0", 1), string(content))
+				entries, _, listErr := service.ListProjectRevisions(ctx, proj.ID, pagination.QueryParams{})
+				require.NoError(t, listErr)
+				require.Len(t, entries, 1)
+				require.Equal(t, "image_update", entries[0].Source)
+				previous, revisionErr := service.GetProjectRevision(ctx, proj.ID, entries[0].ID)
+				require.NoError(t, revisionErr)
+				require.Equal(t, source, previous.ComposeContent)
 				require.Equal(t, []string{proj.ID}, published)
 			} else {
 				require.ErrorContains(t, err, "source repository")
@@ -10603,7 +10789,7 @@ func TestProjectService_EnvDirectory_UpdateCompose(t *testing.T) {
 	}
 	svc, project, envDir, ctx := newEnvDirectoryProject(t, "env-dir-update")
 
-	_, err := svc.UpdateProject(ctx, project.ID, nil, new("services:\n  app:\n    image: nginx:1.27-alpine\n"), nil, nil, types.Actor{ID: "u1", Username: "tester"})
+	_, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new("services:\n  app:\n    image: nginx:1.27-alpine\n")}, types.Actor{ID: "u1", Username: "tester"})
 	require.NoError(t, err)
 
 	composeBytes, err := os.ReadFile(filepath.Join(project.Path, "compose.yaml"))
@@ -10633,9 +10819,24 @@ func TestProjectService_EnvDirectory_EnvSaveFails(t *testing.T) {
 	}
 	svc, project, envDir, ctx := newEnvDirectoryProject(t, "env-dir-save")
 
-	_, err := svc.UpdateProject(ctx, project.ID, nil, nil, new("FOO=bar\n"), nil, types.Actor{ID: "u1", Username: "tester"})
+	_, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: new("FOO=bar\n")}, types.Actor{ID: "u1", Username: "tester"})
 	require.ErrorContains(t, err, ".env is a directory")
 	assertEnvDirectoryIntact(t, envDir)
+
+	// The Git compose-path lookup runs after backup, before environment validation.
+	require.NoError(t, svc.db.Model(project).Update("gitops_managed_by", "sync").Error)
+	compose := filepath.Join(project.Path, "compose.yaml")
+	hostEdit := "services:\n  app:\n    image: nginx:1.28\n"
+	require.NoError(t, svc.db.Callback().Query().Before("gorm:query").Register("test:host_edit", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*GitOpsSync); ok {
+			require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
+		}
+	}))
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new("services: {}\n"), EnvContent: new("FOO=bar\n")}, types.SystemUser)
+	require.ErrorContains(t, err, ".env is a directory")
+	content, err := os.ReadFile(compose)
+	require.NoError(t, err)
+	require.Equal(t, hostEdit, string(content))
 }
 
 func TestProjectService_OverrideEnvDirectory_EnvSaveFails(t *testing.T) {
@@ -10648,7 +10849,7 @@ func TestProjectService_OverrideEnvDirectory_EnvSaveFails(t *testing.T) {
 	overrideDir := filepath.Join(project.Path, "project.env")
 	require.NoError(t, os.Mkdir(overrideDir, 0o755))
 
-	_, err := svc.UpdateProject(ctx, project.ID, nil, nil, new("FOO=local\n"), nil, types.Actor{ID: "u1", Username: "tester"})
+	_, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: new("FOO=local\n")}, types.Actor{ID: "u1", Username: "tester"})
 	require.ErrorContains(t, err, "project.env is a directory")
 	info, err := os.Stat(overrideDir)
 	require.NoError(t, err)
@@ -11567,7 +11768,7 @@ func TestProjectService_RenameStaysInProjectsDirectory(t *testing.T) {
 	projectRoot, err := svc.ProjectRootDirectory(t.Context(), proj.Path)
 	require.NoError(t, err)
 	require.Equal(t, extra, projectRoot)
-	require.NoError(t, svc.applyProjectUpdate(t.Context(), proj, "web", primary, projectRoot, nil, nil, nil, nil, nil))
+	require.NoError(t, svc.applyProjectUpdate(t.Context(), proj, "web", projectsync.ProjectFilesUpdate{ProjectsDirectory: primary, ProjectRoot: projectRoot}, nil, nil))
 
 	assert.Equal(t, filepath.Join(extra, "web"), proj.Path)
 	assert.DirExists(t, filepath.Join(extra, "web"))

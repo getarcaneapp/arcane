@@ -61,6 +61,14 @@ type (
 		PersistEnv      func(ctx context.Context, projectPath, content string) error
 	}
 
+	ImageChangeRequest struct {
+		Effective          *composeTypes.Project
+		Changes            map[string]updatertypes.ServiceImageChange
+		PinnedImages       map[string]string
+		BeforeComposeWrite func([]byte) error
+		ProjectPath        string
+	}
+
 	ImageEdits struct {
 		Compose   []byte
 		Env       map[string]string
@@ -642,12 +650,11 @@ func (s *Service) ImageChanges(ctx context.Context, effective *composeTypes.Proj
 	return changes, nil
 }
 
-func (s *Service) ApplyImageChanges(
-	ctx context.Context, projectPath string, effective *composeTypes.Project, changes map[string]updatertypes.ServiceImageChange, pinnedImages map[string]string,
-) ([]string, error) {
+func (s *Service) ApplyImageChanges(ctx context.Context, req ImageChangeRequest) ([]string, error) {
+	projectPath, effective, changes := req.ProjectPath, req.Effective, req.Changes
 	localPatch := false
 	for name, change := range changes {
-		if !refs.IsImageIDLikeReference(pinnedImages[refs.NormalizeImageUpdateRef(change.TargetRef)]) {
+		if !refs.IsImageIDLikeReference(req.PinnedImages[refs.NormalizeImageUpdateRef(change.TargetRef)]) {
 			continue
 		}
 		localPatch = true
@@ -672,6 +679,7 @@ func (s *Service) ApplyImageChanges(
 		return nil, err
 	}
 	services := edits.Services
+	var envContent string
 	if len(edits.Env) > 0 {
 		updated, content, resolveErr := s.resolveEnv(ctx, projectPath, effective, edits.Env)
 		if resolveErr != nil {
@@ -688,7 +696,15 @@ func (s *Service) ApplyImageChanges(
 		if _, sourceErr := checkProjectServiceImagesSource(ctx, projectPath, logical, original); sourceErr != nil {
 			return nil, sourceErr
 		}
-		if persistErr := s.persistEnv(ctx, projectPath, content); persistErr != nil {
+		envContent = content
+	}
+	if !bytes.Equal(original, edits.Compose) {
+		if captureErr := req.BeforeComposeWrite(edits.Compose); captureErr != nil {
+			return nil, captureErr
+		}
+	}
+	if len(edits.Env) > 0 {
+		if persistErr := s.persistEnv(ctx, projectPath, envContent); persistErr != nil {
 			return nil, persistErr
 		}
 	}

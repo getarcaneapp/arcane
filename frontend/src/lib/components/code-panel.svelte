@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import type {
@@ -46,6 +46,7 @@
 		diffOpen = $bindable(false),
 		commandPaletteOpen = $bindable(false),
 		variant = 'card',
+		toolbarActions,
 		gitEditUrl
 	}: {
 		title: string;
@@ -67,6 +68,7 @@
 		diffOpen?: boolean;
 		commandPaletteOpen?: boolean;
 		variant?: 'card' | 'plain';
+		toolbarActions?: Snippet;
 		gitEditUrl?: string | null;
 	} = $props();
 
@@ -252,6 +254,7 @@
 			<Card.Action>
 				<div class="flex items-center gap-1 pt-1">
 					{@render markdownViewToggle()}
+					{@render toolbarActions?.()}
 					<ArcaneButton
 						action="base"
 						tone={outlineOpen ? 'outline-primary' : 'ghost'}

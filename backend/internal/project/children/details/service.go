@@ -406,19 +406,17 @@ func ExcludeHiddenRuntimeServices(details []types.Project) ([][]types.ProjectRun
 	return visibleByIndex, hiddenServicesByProjectID, hiddenRefsByProjectID
 }
 
-func ResolveDetailsOverride(ctx context.Context, projectPath, overrideContent string, composeSelection []string) (fileName, content string) {
+func SelectedOverridePath(ctx context.Context, projectPath string, composeSelection []string) string {
 	overridePath := projects.DetectComposeOverrideFile(ctx, projectPath)
-	if len(composeSelection) > 0 {
-		if overridePath == "" {
-			return "", ""
-		}
-		// Full paths keep a same-named subdirectory file from matching.
-		absOverride, err := filepath.Abs(filepath.Clean(overridePath))
-		if err != nil || !slices.Contains(composeSelection, absOverride) {
-			return "", ""
-		}
+	if overridePath == "" || len(composeSelection) == 0 {
+		return overridePath
 	}
-	return kit.Ternary(overridePath != "", filepath.Base(overridePath), ""), overrideContent
+	// Full paths keep a same-named subdirectory file from matching.
+	absOverride, err := filepath.Abs(filepath.Clean(overridePath))
+	if err != nil || !slices.Contains(composeSelection, absOverride) {
+		return ""
+	}
+	return overridePath
 }
 
 func ComposeSelectionRelativePaths(projectPath string, selection []string) []string {

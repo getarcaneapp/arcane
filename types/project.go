@@ -433,6 +433,37 @@ type (
 		IsArchived      bool         `json:"isArchived"`
 	}
 
+	ProjectEdit struct {
+		Name                *string `json:"name,omitempty"`
+		ComposeContent      *string `json:"composeContent,omitempty"`
+		EnvContent          *string `json:"envContent,omitempty"`
+		OverrideContent     *string `json:"overrideContent,omitempty"`
+		ExpectedComposeHash string  `json:"expectedComposeHash,omitempty"`
+		RestoreRevisionID   string  `json:"restoreRevisionId,omitempty"`
+		RemoveOverride      bool    `json:"removeOverride,omitempty"`
+	}
+
+	ProjectRevision struct {
+		ID        string    `json:"id"`
+		CreatedAt time.Time `json:"createdAt"`
+		CreatedBy string    `json:"createdBy"`
+		Source    string    `json:"source"`
+	}
+
+	ComposeSnapshot struct {
+		OverrideFileName *string `json:"overrideFileName" nullable:"true"`
+		OverrideContent  *string `json:"overrideContent" nullable:"true"`
+		ComposeFileName  string  `json:"composeFileName"`
+		ComposeContent   string  `json:"composeContent"`
+		MultiFile        bool    `json:"multiFile,omitempty"`
+	}
+
+	ProjectRevisionDetail struct {
+		ProjectRevision
+		ComposeSnapshot
+		RestoreSupported bool `json:"restoreSupported"`
+	}
+
 	ProjectConfigurationError struct {
 		Code             string `json:"code"`
 		Path             string `json:"path"`
@@ -454,6 +485,7 @@ type (
 		DirName               string       `json:"dirName,omitempty" readOnly:"true"`
 		ComposeContent        string       `json:"composeContent,omitempty"`
 		ComposeFileName       string       `json:"composeFileName,omitempty" readOnly:"true"`
+		ComposeHash           string       `json:"composeHash,omitempty" readOnly:"true"`
 		EnvContent            string       `json:"envContent,omitempty"`
 		OverrideContent       string       `json:"overrideContent,omitempty"`
 		OverrideFileName      string       `json:"overrideFileName,omitempty" readOnly:"true"`
@@ -471,17 +503,18 @@ type (
 		CreatedAt             string       `json:"createdAt" readOnly:"true"`
 		Tags                  []ProjectTag `json:"tags" readOnly:"true"`
 
-		ComposeFiles    []string                     `json:"composeFiles,omitempty" readOnly:"true"`
-		RuntimeServices []ProjectRuntimeService      `json:"runtimeServices,omitempty" readOnly:"true"`
-		Services        []composeTypes.ServiceConfig `json:"services,omitempty" readOnly:"true"`
-		Jobs            []ProjectJob                 `json:"jobs,omitempty" readOnly:"true"`
-		ComposeName     string                       `json:"composeName,omitempty" readOnly:"true"`
-		Volumes         composeTypes.Volumes         `json:"volumes,omitempty" readOnly:"true"`
-		Networks        composeTypes.Networks        `json:"networks,omitempty" readOnly:"true"`
-		URLs            []ProjectURL                 `json:"urls,omitempty" readOnly:"true"`
-		IncludeFiles    []ProjectIncludeFile         `json:"includeFiles,omitempty" readOnly:"true"`
-		RunningCount    int                          `json:"runningCount" readOnly:"true"`
-		ServiceCount    int                          `json:"serviceCount" readOnly:"true"`
+		ComposeFiles        []string                     `json:"composeFiles,omitempty" readOnly:"true"`
+		RuntimeServices     []ProjectRuntimeService      `json:"runtimeServices,omitempty" readOnly:"true"`
+		Services            []composeTypes.ServiceConfig `json:"services,omitempty" readOnly:"true"`
+		Jobs                []ProjectJob                 `json:"jobs,omitempty" readOnly:"true"`
+		ComposeName         string                       `json:"composeName,omitempty" readOnly:"true"`
+		Volumes             composeTypes.Volumes         `json:"volumes,omitempty" readOnly:"true"`
+		Networks            composeTypes.Networks        `json:"networks,omitempty" readOnly:"true"`
+		URLs                []ProjectURL                 `json:"urls,omitempty" readOnly:"true"`
+		IncludeFiles        []ProjectIncludeFile         `json:"includeFiles,omitempty" readOnly:"true"`
+		ComposeHistoryLimit int                          `json:"composeHistoryLimit" readOnly:"true"`
+		RunningCount        int                          `json:"runningCount" readOnly:"true"`
+		ServiceCount        int                          `json:"serviceCount" readOnly:"true"`
 
 		IsDiscovered      bool `json:"isDiscovered,omitzero" readOnly:"true"`
 		IsArchived        bool `json:"isArchived" readOnly:"true"`

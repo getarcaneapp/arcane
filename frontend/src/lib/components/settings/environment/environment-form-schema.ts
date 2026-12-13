@@ -8,6 +8,7 @@ export const environmentSettingsSchema = z.object({
 	autoUpdate: z.boolean(),
 	autoInjectEnv: z.boolean(),
 	followProjectSymlinks: z.boolean(),
+	composeHistoryLimit: z.coerce.number().int().min(0).max(100),
 	defaultDeployPullPolicy: z.enum(['missing', 'always', 'never']),
 	defaultShell: z.string(),
 	projectsDirectory: z.string(),

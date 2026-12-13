@@ -174,6 +174,7 @@
 
 	const mergeAttachmentParams = $derived({
 		diffActive: isDiffActive,
+		readOnly,
 		language,
 		value,
 		baseline: originalValue ?? ''
@@ -945,12 +946,12 @@
 					{#if isDiffActive}
 						<div class="merge-shell">
 							<div class="merge-pane-header">
-								<div class="merge-pane-label merge-pane-label-new">New (editable)</div>
-								<div class="merge-pane-label merge-pane-label-old">Original (read-only)</div>
+								<div class="merge-pane-label merge-pane-label-new">{readOnly ? m.selected_version() : m.new_editable()}</div>
+								<div class="merge-pane-label merge-pane-label-old">{m.original_read_only()}</div>
 							</div>
 							<div class="merge-legend">
-								<span class="merge-badge merge-badge-add">+ Added</span>
-								<span class="merge-badge merge-badge-del">- Removed</span>
+								<span class="merge-badge merge-badge-add">+ {m.added()}</span>
+								<span class="merge-badge merge-badge-del">- {m.removed()}</span>
 							</div>
 							<div class="merge-host" {@attach mergeHostAttachment}></div>
 						</div>

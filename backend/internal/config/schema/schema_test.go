@@ -104,6 +104,7 @@ var (
 		"buildProvider",
 		"buildTimeout",
 		"buildsDirectory",
+		"composeHistoryLimit",
 		"containerOperationTimeout",
 		"defaultDeployPullPolicy",
 		"defaultShell",

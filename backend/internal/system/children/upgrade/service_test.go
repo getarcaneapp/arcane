@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"kit.getarcane.app/sys/crypto"
+
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -81,6 +83,7 @@ func TestUpgradeJobAgentFailureStatus(t *testing.T) {
 // A blank-target self-upgrade resolves its image from the version check (#3687).
 // Explicit targets from the updater engine never reach this function.
 func TestResolveSelfUpgradeTargetImage(t *testing.T) {
+	crypto.InitEncryption(crypto.Config{Environment: "development"})
 	tests := []struct {
 		name         string
 		currentImage string
@@ -207,7 +210,7 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 			gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 			require.NoError(t, err)
 			db := &database.DB{DB: gormDB}
-			require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settings.SettingVariable{}))
+			require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectRevision{}, &settings.SettingVariable{}))
 			directory := t.TempDir()
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", directory)
 			settingsEnv, err := settings.LoadEnv()
