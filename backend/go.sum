@@ -815,8 +815,8 @@ kit.getarcane.app/sys/cgroup v0.4.1 h1:aRxZ1OTTsujj6nU9XkxtCNzjmlsxAZ61K5OPjmbex
 kit.getarcane.app/sys/cgroup v0.4.1/go.mod h1:aF39K+vD0vIU2Eg9H1k6J5MyvMJhMCLgrBGuN6bxY84=
 kit.getarcane.app/tripwire v0.2.4 h1:9Nt14XIj/LlT7qHMgNO9xABi3rL0toc+JxNSsVMutew=
 kit.getarcane.app/tripwire v0.2.4/go.mod h1:AyHPAfRYYataBlZo9Sv4EqcoqP0OQBh/EIIrjBfS0fM=
-kit.getarcane.app/updater v0.14.5 h1:NmmX7mNxn5Vf/vDccA+f1sT0evu50146GIpxiyDYPQk=
-kit.getarcane.app/updater v0.14.5/go.mod h1:ED3mrfNZCQNb5CwxYrJLygy++fzuO+6oUPZ1xfCAUM8=
+kit.getarcane.app/updater v0.14.6 h1:KdGNGp4FPVn1TTMp6PIANZfH9iJWWG3ahqwd0+YDhfI=
+kit.getarcane.app/updater v0.14.6/go.mod h1:ED3mrfNZCQNb5CwxYrJLygy++fzuO+6oUPZ1xfCAUM8=
 mellium.im/reader v0.1.0 h1:UUEMev16gdvaxxZC7fC08j7IzuDKh310nB6BlwnxTww=
 mellium.im/reader v0.1.0/go.mod h1:F+X5HXpkIfJ9EE1zHQG9lM/hO946iYAmU7xjg5dsQHI=
 mellium.im/sasl v0.3.2 h1:PT6Xp7ccn9XaXAnJ03FcEjmAn7kK1x7aoXV6F+Vmrl0=

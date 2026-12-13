@@ -67,6 +67,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
@@ -532,7 +533,7 @@ func (s *ProjectService) RecoverStuckProjectStatuses(ctx context.Context) error 
 }
 
 func (s *ProjectService) GetProjectsDirectory(ctx context.Context) (string, error) {
-	projectsDir, err := projects.GetProjectsDirectory(ctx, s.settingsService.GetStringSetting(ctx, "projectsDirectory"))
+	projectsDir, err := paths.GetProjectsDirectory(ctx, s.settingsService.GetStringSetting(ctx, "projectsDirectory"))
 	if err != nil {
 		return "", err
 	}
@@ -559,7 +560,7 @@ func (s *ProjectService) projectsRoots(ctx context.Context) ([]types.ProjectsDir
 	for _, entry := range entries {
 		roots = append(roots, types.ProjectsDirectoryStatus{
 			Path:          entry.Path,
-			ContainerPath: filepath.Clean(projects.ResolveConfiguredContainerDirectory(ctx, entry.Path, "")),
+			ContainerPath: filepath.Clean(paths.ResolveConfiguredContainerDirectory(ctx, entry.Path, "")),
 			Enabled:       entry.Enabled,
 		})
 	}
@@ -624,10 +625,10 @@ func (s *ProjectService) ListProjectsDirectories(ctx context.Context) ([]types.P
 		return nil, err
 	}
 	// A missing primary directory is created on first use, so an unmounted one silently lists nothing and loses its files on recreate.
-	var mounts []projects.HostMount
+	var mounts []selfcontainer.HostMount
 	mountsKnown := false
 	if selfcontainer.RunningInContainer() {
-		found, mountsErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, projects.GetCurrentContainerMounts)
+		found, mountsErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, selfcontainer.GetCurrentContainerMounts)
 		mounts, mountsKnown = found, mountsErr == nil
 	}
 	statuses := make([]types.ProjectsDirectoryStatus, 0, len(roots))
@@ -641,7 +642,7 @@ func (s *ProjectService) ListProjectsDirectories(ctx context.Context) ([]types.P
 			Primary:       root.Primary,
 			Enabled:       root.Enabled,
 			Exists:        listErr == nil,
-			NotMounted:    mountsKnown && listErr == nil && projects.ResolveHostPath(mounts, kit.Ternary(evalErr == nil, resolved, root.ContainerPath)).IsAbsent(),
+			NotMounted:    mountsKnown && listErr == nil && selfcontainer.ResolveHostPath(mounts, kit.Ternary(evalErr == nil, resolved, root.ContainerPath)).IsAbsent(),
 		})
 	}
 	return statuses, nil
@@ -871,7 +872,7 @@ func (s *ProjectService) EnsureProjectPathUnderRoot(ctx context.Context, proj *P
 	projPathAbs, absErr := filepath.Abs(proj.Path)
 	for _, root := range roots {
 		rootAbs, _ := filepath.Abs(root.ContainerPath)
-		if projects.IsSafeSubdirectory(rootAbs, kit.Ternary(absErr == nil, projPathAbs, proj.Path)) {
+		if paths.IsSafeSubdirectory(rootAbs, kit.Ternary(absErr == nil, projPathAbs, proj.Path)) {
 			return nil
 		}
 	}
@@ -892,17 +893,17 @@ func (s *ProjectService) projectPathMapper(ctx context.Context) *projects.PathMa
 	for _, entry := range entries {
 		configuredDirs = append(configuredDirs, entry.Path)
 	}
-	var mounts []projects.HostMount
+	var mounts []selfcontainer.HostMount
 	for _, configured := range configuredDirs {
 		containerDir, hostDir, mapped := strings.Cut(strings.TrimSpace(configured), ":")
-		if mapped && !projects.IsWindowsDrivePath(configured) && strings.HasPrefix(containerDir, "/") && strings.TrimSpace(hostDir) != "" {
-			mounts = append(mounts, projects.HostMount{
+		if mapped && !paths.IsWindowsDrivePath(configured) && strings.HasPrefix(containerDir, "/") && strings.TrimSpace(hostDir) != "" {
+			mounts = append(mounts, selfcontainer.HostMount{
 				Destination: filepath.Clean(containerDir),
 				Source:      filepath.Clean(strings.TrimSpace(hostDir)),
 			})
 		}
 	}
-	containerMounts, mountsErr := projects.GetCurrentContainerMounts(ctx, dockerClient)
+	containerMounts, mountsErr := selfcontainer.GetCurrentContainerMounts(ctx, dockerClient)
 	if mountsErr != nil {
 		slog.DebugContext(ctx, "failed to read container mounts for path mapping", "error", mountsErr)
 	}
@@ -2079,7 +2080,7 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 	if !opts.RemoveFiles {
 		if projectsDir, dirErr := s.ProjectRootDirectory(ctx, proj.Path); dirErr != nil {
 			slog.WarnContext(ctx, "Failed to resolve projects directory for quarantine", "error", dirErr)
-		} else if projects.IsSafeSubdirectory(projectsDir, proj.Path) && filepath.Clean(projectsDir) != filepath.Clean(proj.Path) {
+		} else if paths.IsSafeSubdirectory(projectsDir, proj.Path) && filepath.Clean(projectsDir) != filepath.Clean(proj.Path) {
 			trashName := fmt.Sprintf("%s%s-%d", projects.ArcaneTrashPrefix, filepath.Base(proj.Path), time.Now().Unix())
 			trashPath := filepath.Join(filepath.Dir(proj.Path), trashName)
 			if renameErr := (acfs.Root{Path: filepath.Dir(proj.Path)}).Rename(ctx, "/"+filepath.Base(proj.Path), "/"+trashName); renameErr != nil {
@@ -2130,7 +2131,7 @@ func (s *ProjectService) soleDirectory(ctx context.Context, project types.Projec
 	}
 	dir := resolve(project.Path)
 	holds := func(path string) bool {
-		return projects.IsSafeSubdirectory(project.Path, path) || projects.IsSafeSubdirectory(dir, resolve(path))
+		return paths.IsSafeSubdirectory(project.Path, path) || paths.IsSafeSubdirectory(dir, resolve(path))
 	}
 	for _, root := range roots {
 		if holds(root.ContainerPath) {
@@ -2609,7 +2610,7 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 		RunningCount: kit.Ternary(serr == nil && services != nil, runningCount, proj.RunningCount),
 		ServiceCount: kit.Ternary(serr == nil && services != nil, len(services), proj.ServiceCount),
 		IsArchived:   proj.IsArchived,
-		HasBuildDirective: len(projects.ParseImageRefsJSON(kit.FromPtr(proj.BuildImageRefsJSON))) > 0 ||
+		HasBuildDirective: len(imageref.ParseImageRefsJSON(kit.FromPtr(proj.BuildImageRefsJSON))) > 0 ||
 			slices.ContainsFunc(composeServices, func(svc composeTypes.ServiceConfig) bool { return svc.Build != nil }),
 		RedeployDisabled:   slices.ContainsFunc(runtimeServices, func(svc types.ProjectRuntimeService) bool { return svc.RedeployDisabled }),
 		ConfigurationError: projects.CheckProjectEnvAccess(ctx, projectsDir, proj.Path),
@@ -2654,7 +2655,7 @@ func (s *ProjectService) enrichProjectsWithUpdateInfo(
 			composeProject, err := s.getCachedComposeProject(ctx, &proj, env)
 			if err != nil {
 				slog.WarnContext(ctx, "failed to resolve project services for update summary", "projectId", proj.ID, "projectName", proj.Name, "error", err)
-				refsByIndex[i] = slices.DeleteFunc(projects.ParseImageRefsJSON(proj.ImageRefsJSON), func(ref string) bool { return hiddenRefsByProjectID[proj.ID][ref] })
+				refsByIndex[i] = slices.DeleteFunc(imageref.ParseImageRefsJSON(proj.ImageRefsJSON), func(ref string) bool { return hiddenRefsByProjectID[proj.ID][ref] })
 				return nil
 			}
 			services := make([]composeTypes.ServiceConfig, 0, len(composeProject.Services))
@@ -3367,8 +3368,8 @@ func (s *ProjectService) refreshProjectImageRefs(ctx context.Context, proj *Proj
 		slog.WarnContext(ctx, "failed to refresh project image refs", "projectId", proj.ID, "projectName", proj.Name, "error", fmt.Errorf("load compose project: %w", err))
 		return
 	}
-	imageRefsJSON := projects.MarshalImageRefsJSON(projects.ImageRefsFromComposeServices(composeProject.Services))
-	buildImageRefsJSON := cmp.Or(projects.MarshalImageRefsJSON(projects.BuildImageRefsFromComposeProject(composeProject)), "[]")
+	imageRefsJSON := imageref.MarshalImageRefsJSON(projects.ImageRefsFromComposeServices(composeProject.Services))
+	buildImageRefsJSON := cmp.Or(imageref.MarshalImageRefsJSON(projects.BuildImageRefsFromComposeProject(composeProject)), "[]")
 	if persistImageRefsErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", proj.ID).Updates(map[string]any{
 		"image_refs_json":       imageRefsJSON,
 		"build_image_refs_json": buildImageRefsJSON,
@@ -3394,8 +3395,8 @@ func (s *ProjectService) refreshProjectImageRefs(ctx context.Context, proj *Proj
 	}
 }
 
-func (s *ProjectService) HandleProjectFilesChanged(ctx context.Context, paths []string) {
-	if len(paths) == 0 {
+func (s *ProjectService) HandleProjectFilesChanged(ctx context.Context, changedPaths []string) {
+	if len(changedPaths) == 0 {
 		return
 	}
 
@@ -3407,7 +3408,7 @@ func (s *ProjectService) HandleProjectFilesChanged(ctx context.Context, paths []
 	}
 	var changedIDs []string
 	for _, candidate := range candidates {
-		if slices.ContainsFunc(paths, func(changedPath string) bool { return projects.IsSafeSubdirectory(candidate.Path, changedPath) }) {
+		if slices.ContainsFunc(changedPaths, func(changedPath string) bool { return paths.IsSafeSubdirectory(candidate.Path, changedPath) }) {
 			changedIDs = append(changedIDs, candidate.ID)
 		}
 	}

@@ -23,6 +23,7 @@ import (
 
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
@@ -101,7 +102,7 @@ func resolveComposeEnvFiles(workdir string, env EnvMap) []string {
 	entries := ComposeEnvFileEntriesFromEnv(env)
 	resolved := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if path, err := ResolvePathWithinDir(workdir, entry); err == nil {
+		if path, err := paths.ResolvePathWithinDir(workdir, entry); err == nil {
 			resolved = append(resolved, path)
 		}
 	}

@@ -65,19 +65,23 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 			"name text, description text, key_hash text, key_prefix text, kind text, user_id text, environment_id"+
 			" text, managed_by text, expires_at datetime, last_used_at datetime)").Error,
 	)
-	return &database.DB{DB: db}
+	testDB := &database.DB{DB: db}
+	t.Cleanup(func() { require.NoError(t, testDB.Close()) })
+	return testDB
 }
 
 func setupUserAndRoleServices(t *testing.T) (*userdomain.UserService, *role.RoleService) {
 	t.Helper()
 	db := setupAuthServiceTestDB(t)
 	localRole := role.NewRoleService(db)
+	t.Cleanup(localRole.Stop)
 	require.NoError(t, localRole.EnsureBuiltInRoles(t.Context()))
 	userRecord := userdomain.NewUserService(userdomain.UserServiceParams{
 		DB:                   db,
 		RoleService:          localRole,
 		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
 	})
+	t.Cleanup(userRecord.Stop)
 	return userRecord, localRole
 }
 

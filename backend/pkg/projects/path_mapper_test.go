@@ -7,6 +7,8 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
 func TestNewPathMapperForConfiguredDirectory(t *testing.T) {
@@ -70,7 +72,7 @@ func TestPathMapper_PathTraversalPrevention(t *testing.T) {
 func TestPathMapper_FromMounts_NestedIndependentMount(t *testing.T) {
 	// Reproduces the nested independent-mount bug: a project directory is bind-mounted
 	// into Arcane's projects directory from an unrelated host path.
-	pm := NewPathMapperFromMounts([]HostMount{
+	pm := NewPathMapperFromMounts([]selfcontainer.HostMount{
 		{Destination: "/app/data", Source: "/home/user/.arcane/data"},
 		{Destination: "/app/data/projects/homeassistant", Source: "/home/user/homeassistant"},
 	})
@@ -88,7 +90,7 @@ func TestPathMapper_FromMounts_NestedIndependentMount(t *testing.T) {
 }
 
 func TestPathMapper_FromMounts_NoMatchAndMatchingMounts(t *testing.T) {
-	pm := NewPathMapperFromMounts([]HostMount{
+	pm := NewPathMapperFromMounts([]selfcontainer.HostMount{
 		{Destination: "/app/data", Source: "/host/data"},
 	})
 
@@ -99,7 +101,7 @@ func TestPathMapper_FromMounts_NoMatchAndMatchingMounts(t *testing.T) {
 	assert.Equal(t, "/etc/hosts", got)
 
 	// A table whose mounts all match (source == destination) needs no translation.
-	matching := NewPathMapperFromMounts([]HostMount{
+	matching := NewPathMapperFromMounts([]selfcontainer.HostMount{
 		{Destination: "/var/run/docker.sock", Source: "/var/run/docker.sock"},
 	})
 	assert.False(t, matching.isNonMatching)
@@ -203,7 +205,7 @@ func TestPathMapper_TranslateVolumeSourcesDriverOptsDevice(t *testing.T) {
 }
 
 func TestRemapEscapedRelativeSources_MountTableTakesPrecedence(t *testing.T) {
-	pm := NewPathMapperFromMounts([]HostMount{
+	pm := NewPathMapperFromMounts([]selfcontainer.HostMount{
 		{Destination: "/app/data", Source: "/docker/112/arcane/arcane-data"},
 		{Destination: "/app/data/projects/goclaw/media", Source: "/mnt/media"},
 	})

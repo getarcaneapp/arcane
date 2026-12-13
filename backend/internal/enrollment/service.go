@@ -80,7 +80,9 @@ func (s *EnrollmentService) Enroll(ctx context.Context, p EnrollParams) (enrolle
 	if err != nil && !errors.Is(err, environment.ErrEnvironmentAccessTokenRequired) && !errors.Is(err, environment.ErrInvalidEnvironmentAccessToken) {
 		return nil, err
 	}
-	if kit.FromPtr(current).Enabled && (kit.FromPtr(token.EnvironmentID) == current.ID ||
+	// A new pairing must rotate the key even when the host kept its previous data volume.
+	freshPairing := token.EnvironmentID != nil && token.UseCount == 0
+	if !freshPairing && kit.FromPtr(current).Enabled && (kit.FromPtr(token.EnvironmentID) == current.ID ||
 		token.EnvironmentID == nil && slices.Contains([]string{"", p.Request.SwarmNodeID}, strings.TrimSpace(kit.FromPtr(current.SwarmNodeID)))) {
 		return &types.AgentEnrollResponse{
 			EnvironmentID: current.ID,
@@ -93,7 +95,7 @@ func (s *EnrollmentService) Enroll(ctx context.Context, p EnrollParams) (enrolle
 	if err != nil {
 		return nil, err
 	}
-	if env, ok := recorded.Get(); ok && env.Enabled && kit.FromPtr(env.AccessToken) != "" &&
+	if env, ok := recorded.Get(); ok && !freshPairing && env.Enabled && kit.FromPtr(env.AccessToken) != "" &&
 		slices.Contains([]string{"", env.ID}, kit.FromPtr(token.EnvironmentID)) &&
 		slices.Contains([]string{"", p.Request.SwarmNodeID}, strings.TrimSpace(kit.FromPtr(env.SwarmNodeID))) {
 		return &types.AgentEnrollResponse{
@@ -114,8 +116,8 @@ func (s *EnrollmentService) Enroll(ctx context.Context, p EnrollParams) (enrolle
 		}
 	}()
 
-	if env, ok := recorded.Get(); ok {
-		if clearErr := s.environmentService.SetEnrollmentRequestHash(ctx, env.ID, nil); clearErr != nil {
+	if env, ok := recorded.Get(); ok && env.ID != kit.FromPtr(token.EnvironmentID) {
+		if clearErr := s.environmentService.ClearEnrollmentRequestHash(ctx, env.ID); clearErr != nil {
 			return nil, clearErr
 		}
 	}
@@ -126,12 +128,15 @@ func (s *EnrollmentService) Enroll(ctx context.Context, p EnrollParams) (enrolle
 		if getErr != nil {
 			return nil, getErr
 		}
-		apiKey, rotateErr := s.environmentService.RegenerateEnvironmentApiKey(ctx, env, types.SystemUser.ID, types.SystemUser.Username)
+		// Only an environment-specific pairing can establish a remote manager's identity.
+		apiKey, rotateErr := s.environmentService.RegenerateEnvironmentApiKey(ctx, env, environment.AgentKeyParams{
+			EnrollmentRequestHash: stamp,
+			PairedSwarmManagerID:  kit.Ternary(p.Request.SwarmClusterID != "" && p.Request.SwarmNodeID != "", new(p.Request.SwarmNodeID), nil),
+			UserID:                types.SystemUser.ID,
+			Username:              types.SystemUser.Username,
+		})
 		if rotateErr != nil {
 			return nil, rotateErr
-		}
-		if stampErr := s.environmentService.SetEnrollmentRequestHash(ctx, env.ID, stamp); stampErr != nil {
-			return nil, stampErr
 		}
 		return &types.AgentEnrollResponse{
 			EnvironmentID: env.ID,
@@ -139,17 +144,21 @@ func (s *EnrollmentService) Enroll(ctx context.Context, p EnrollParams) (enrolle
 		}, nil
 	}
 
-	if p.Request.SwarmNodeID != "" && p.Request.SwarmClusterID != "" {
-		parent, findErr := s.swarmService.FindClusterManagerEnvironment(ctx, p.Request.SwarmClusterID)
+	if p.Request.SwarmNodeID != "" && (p.Request.SwarmClusterID != "" || len(p.Request.SwarmManagerIDs) > 0) {
+		parent, findErr := s.swarmService.FindClusterManagerEnvironment(ctx, p.Request.SwarmClusterID, p.Request.SwarmManagerIDs)
 		if findErr != nil {
 			return nil, findErr
 		}
-		if parentEnvironmentID, ok := parent.Get(); ok {
+		if parent != nil {
 			return s.swarmService.EnrollNodeAgent(ctx, swarm.EnrollNodeAgentParams{
-				ParentEnvironmentID:   parentEnvironmentID,
+				ParentEnvironmentID:   parent.EnvironmentID,
+				SwarmManagerNodeID:    kit.Ternary(len(p.Request.SwarmManagerIDs) > 0, new(parent.NodeID), nil),
 				NodeID:                p.Request.SwarmNodeID,
 				EnrollmentRequestHash: stamp,
 			})
+		}
+		if len(p.Request.SwarmManagerIDs) > 0 {
+			return nil, swarm.ErrClusterManagerUnreachable
 		}
 	}
 	return s.environmentService.EnrollAgentEnvironment(ctx, environment.EnrollAgentEnvironmentParams{

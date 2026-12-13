@@ -61,7 +61,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/pagination"
-	"getarcane.dev/arcane/v3/pkg/projects"
 	s3util "getarcane.dev/arcane/v3/pkg/s3"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -1267,7 +1266,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 	}
 	containerEnv, runtimeMounts, networkMode, err := s.resolveRuntimeOptions(ctx, dockerHost, current,
 		func(ctx context.Context, containerPath string) (string, error) {
-			return projects.GetHostPathForContainerPath(ctx, dockerClient, containerPath)
+			return selfcontainer.GetHostPathForContainerPath(ctx, dockerClient, containerPath)
 		},
 		selfcontainer.RunningInContainer,
 		func(ctx context.Context, inspect *mobyContainer.InspectResponse, dockerHost string) string {

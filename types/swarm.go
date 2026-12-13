@@ -10,8 +10,9 @@ import (
 
 type (
 	SwarmRuntimeStatus struct {
-		ClusterID string `json:"clusterId,omitempty" doc:"Swarm cluster ID when the environment is a swarm manager"`
-		Enabled   bool   `json:"enabled"`
+		ManagerNodeID string `json:"managerNodeId,omitempty" doc:"Local node ID when the environment is a Swarm manager"`
+		ClusterID     string `json:"clusterId,omitempty" doc:"Swarm cluster ID when the environment is a swarm manager"`
+		Enabled       bool   `json:"enabled"`
 	}
 
 	SwarmInfo struct {

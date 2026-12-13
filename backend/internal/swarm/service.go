@@ -18,7 +18,6 @@ import (
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/fx"
@@ -59,8 +58,14 @@ type (
 		secrets  *secrets.Service
 	}
 
+	ClusterManager struct {
+		EnvironmentID string
+		NodeID        string
+	}
+
 	EnrollNodeAgentParams struct {
 		EnrollmentRequestHash *string
+		SwarmManagerNodeID    *string
 		ParentEnvironmentID   string
 		NodeID                string
 	}
@@ -152,28 +157,38 @@ func (s *SwarmService) RemoveStack(ctx context.Context, environmentID, stackName
 func (s *SwarmService) EnrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) (*types.AgentEnrollResponse, error) {
 	return s.nodes.EnrollNodeAgent(ctx, nodes.EnrollNodeAgentParams{
 		ParentEnvironmentID:   p.ParentEnvironmentID,
+		SwarmManagerNodeID:    p.SwarmManagerNodeID,
 		NodeID:                p.NodeID,
 		EnrollmentRequestHash: p.EnrollmentRequestHash,
 	})
 }
 
-func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, clusterID string) (mo.Option[string], error) {
+func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, clusterID string, managerIDs []string) (*ClusterManager, error) {
+	matches := func(status types.SwarmRuntimeStatus) bool {
+		if len(managerIDs) > 0 {
+			return status.ManagerNodeID != "" && slices.Contains(managerIDs, status.ManagerNodeID) && (clusterID == "" || status.ClusterID == clusterID)
+		}
+		return clusterID != "" && status.ClusterID == clusterID
+	}
 	local, err := s.GetStatus(ctx)
 	if err != nil {
-		return mo.None[string](), err
+		return nil, err
 	}
-	if local.ClusterID == clusterID {
-		return mo.Some(types.LocalDockerEnvironmentID), nil
+	if matches(local) {
+		return &ClusterManager{EnvironmentID: types.LocalDockerEnvironmentID, NodeID: local.ManagerNodeID}, nil
 	}
 
 	remotes, err := s.environmentService.ListActiveRemoteEnvironments(ctx)
 	if err != nil {
-		return mo.None[string](), err
+		return nil, err
 	}
 	remotes = slices.DeleteFunc(remotes, func(env environment.Environment) bool {
+		if len(managerIDs) > 0 && !slices.Contains(managerIDs, kit.FromPtr(env.PairedSwarmManagerID)) {
+			return true
+		}
 		return !s.tunnels.Active(env.ID).IsPresent()
 	})
-	clusterIDs := make([]string, len(remotes))
+	statuses := make([]types.SwarmRuntimeStatus, len(remotes))
 	probeErrs := make([]error, len(remotes))
 	var probes errgroup.Group
 	for index, env := range remotes {
@@ -185,22 +200,30 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 			probeErr := s.environmentService.ProxyJSONRequest(probeCtx, env.ID, http.MethodGet, "/api/agents/0/swarm/status", nil, &remote)
 			statusErr, rejected := errors.AsType[*agent.StatusError](probeErr)
 			probeErrs[index] = kit.Ternary(rejected && statusErr.StatusCode < http.StatusInternalServerError, nil, probeErr)
-			clusterIDs[index] = remote.Data.ClusterID
+			if probeErr == nil && remote.Success && (len(managerIDs) == 0 || remote.Data.ManagerNodeID == kit.FromPtr(env.PairedSwarmManagerID)) {
+				statuses[index] = remote.Data
+			}
 			return nil
 		})
 	}
 	if waitErr := probes.Wait(); waitErr != nil {
-		return mo.None[string](), waitErr
+		return nil, waitErr
 	}
-	if index := slices.Index(clusterIDs, clusterID); index >= 0 {
+	if index := slices.IndexFunc(statuses, matches); index >= 0 {
+		if len(managerIDs) > 0 {
+			return &ClusterManager{EnvironmentID: remotes[index].ID, NodeID: statuses[index].ManagerNodeID}, nil
+		}
 		parentID := kit.FromPtr(remotes[index].ParentEnvironmentID)
-		return mo.Some(kit.Ternary(parentID == types.LocalDockerEnvironmentID || s.tunnels.Active(parentID).IsPresent(), parentID, remotes[index].ID)), nil
+		return &ClusterManager{
+			EnvironmentID: kit.Ternary(parentID == types.LocalDockerEnvironmentID || s.tunnels.Active(parentID).IsPresent(), parentID, remotes[index].ID),
+			NodeID:        statuses[index].ManagerNodeID,
+		}, nil
 	}
 	if probeErr := errors.Join(probeErrs...); probeErr != nil {
 		slog.WarnContext(ctx, "Could not reach every environment while matching a swarm cluster", "clusterId", clusterID, "error", probeErr)
-		return mo.None[string](), ErrClusterManagerUnreachable
+		return nil, ErrClusterManagerUnreachable
 	}
-	return mo.None[string](), nil
+	return nil, nil
 }
 
 func (s *SwarmService) StreamServiceLogs(ctx context.Context, serviceID string, logsChan chan<- string, opts types.LogStreamOptions) error {
@@ -226,8 +249,9 @@ func (s *SwarmService) GetStatus(ctx context.Context) (types.SwarmRuntimeStatus,
 		slog.DebugContext(ctx, "Skipping swarm cluster ID", "error", err)
 	}
 	return types.SwarmRuntimeStatus{
-		Enabled:   true,
-		ClusterID: kit.FromPtr(info.Swarm.Cluster).ID,
+		Enabled:       true,
+		ClusterID:     kit.FromPtr(info.Swarm.Cluster).ID,
+		ManagerNodeID: kit.Ternary(info.Swarm.ControlAvailable, info.Swarm.NodeID, ""),
 	}, nil
 }
 
@@ -264,7 +288,20 @@ func (s *SwarmService) GetSwarmInfo(ctx context.Context) (*types.SwarmInfo, erro
 	return new(types.NewSwarmInfo(infoResult.Swarm)), nil
 }
 
-func (s *SwarmService) InitSwarm(ctx context.Context, req types.SwarmInitRequest) (*types.SwarmInitResponse, error) {
+func (s *SwarmService) InitSwarm(ctx context.Context, environmentID string, req types.SwarmInitRequest) (*types.SwarmInitResponse, error) {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, response, err := s.nodes.RemoteAction[types.SwarmInitResponse](ctx, environmentID, "init", req)
+		if err != nil {
+			return nil, err
+		}
+		if response.NodeID == "" {
+			return nil, errors.New("swarm initialization returned no manager node ID")
+		}
+		if recordErr := s.environmentService.RecordSwarmRole(ctx, env, response.NodeID); recordErr != nil {
+			return nil, recordErr
+		}
+		return &response, nil
+	}
 	if !req.ForceNewCluster {
 		if err := s.ensureSwarmInactive(ctx); err != nil {
 			return nil, err
@@ -307,7 +344,15 @@ func (s *SwarmService) InitSwarm(ctx context.Context, req types.SwarmInitRequest
 	return &types.SwarmInitResponse{NodeID: initResult.NodeID}, nil
 }
 
-func (s *SwarmService) JoinSwarm(ctx context.Context, req types.SwarmJoinRequest) error {
+func (s *SwarmService) JoinSwarm(ctx context.Context, environmentID string, req types.SwarmJoinRequest) error {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, _, err := s.nodes.RemoteAction[types.MessageResponse](ctx, environmentID, "join", req)
+		if err != nil {
+			return err
+		}
+		_, verifyErr := s.nodes.VerifyJoin(ctx, env, "", "")
+		return verifyErr
+	}
 	if err := s.ensureSwarmInactive(ctx); err != nil {
 		return err
 	}
@@ -329,7 +374,14 @@ func (s *SwarmService) JoinSwarm(ctx context.Context, req types.SwarmJoinRequest
 	return nil
 }
 
-func (s *SwarmService) LeaveSwarm(ctx context.Context, req types.SwarmLeaveRequest) error {
+func (s *SwarmService) LeaveSwarm(ctx context.Context, environmentID string, req types.SwarmLeaveRequest) error {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, _, err := s.nodes.RemoteAction[types.MessageResponse](ctx, environmentID, "leave", req)
+		if err != nil {
+			return err
+		}
+		return s.environmentService.RecordSwarmRole(ctx, env, "")
+	}
 	if _, err := s.ensureSwarmActive(ctx); err != nil {
 		return err
 	}
