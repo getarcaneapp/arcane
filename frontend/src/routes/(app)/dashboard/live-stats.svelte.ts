@@ -2,15 +2,15 @@ import type { Environment } from '#lib/types/environment.js';
 import type { SystemStats } from '#lib/types/system.js';
 import type { DashboardLiveStatsStatus } from '#lib/types/ui/dashboard.js';
 import { hasPermission } from '#lib/utils/auth.js';
+import { instantEpochMilliseconds } from '#lib/utils/formatting.js';
 import { createStatsWebSocket, type ReconnectingWebSocket } from '#lib/utils/ws.js';
 
 import { diskPressure, shouldLoadEnvironment, type DiskPressure } from './overview.helpers';
 
 export type EnvironmentLiveStatsState = {
 	stats: SystemStats | null;
-	/** Bytes per second between the last two samples; null until two have arrived. */
+	/** Bytes per second between the last two host samples; null until two have arrived. */
 	networkRate: { rx: number; tx: number } | null;
-	sampledAt: number;
 	loading: boolean;
 	failed: boolean;
 	client: ReconnectingWebSocket<SystemStats> | null;
@@ -126,7 +126,6 @@ export class DashboardLiveStats {
 			this.#byEnvironmentId[environment.id] = {
 				stats: null,
 				networkRate: null,
-				sampledAt: 0,
 				loading: true,
 				failed: false,
 				client: null,
@@ -144,17 +143,19 @@ export class DashboardLiveStats {
 			getEnvId: () => environment.id,
 			onMessage: (stats) => {
 				clearLiveStatsDeadline(liveStatsState);
-				// The stream carries cumulative counters, so the rate comes from consecutive samples.
-				const now = performance.now();
+				// The stream carries cumulative counters and repeats a sample between collections,
+				// so the rate spans host sample times and a repeated frame keeps the last rate.
 				const previous = liveStatsState.stats;
-				const seconds = (now - liveStatsState.sampledAt) / 1000;
-				if (previous && seconds > 0) {
-					liveStatsState.networkRate = {
-						rx: Math.max(0, (stats.networkRxBytes - previous.networkRxBytes) / seconds),
-						tx: Math.max(0, (stats.networkTxBytes - previous.networkTxBytes) / seconds)
-					};
+				if (previous?.sampledAt && stats.sampledAt) {
+					const seconds =
+						((instantEpochMilliseconds(stats.sampledAt) ?? 0) - (instantEpochMilliseconds(previous.sampledAt) ?? 0)) / 1000;
+					if (seconds > 0) {
+						liveStatsState.networkRate = {
+							rx: Math.max(0, (stats.networkRxBytes - previous.networkRxBytes) / seconds),
+							tx: Math.max(0, (stats.networkTxBytes - previous.networkTxBytes) / seconds)
+						};
+					}
 				}
-				liveStatsState.sampledAt = now;
 				liveStatsState.stats = stats;
 				liveStatsState.loading = false;
 				liveStatsState.failed = false;

@@ -361,8 +361,9 @@
 
 {#snippet LoadCell({ item }: { item: Environment })}
 	{@const stats = liveStats.get(item.id)?.stats}
+	{@const stale = liveStats.status(item) === 'stale'}
 	{#if stats}
-		<span class="text-sm whitespace-nowrap tabular-nums">
+		<span class={['text-sm whitespace-nowrap tabular-nums', stale && 'opacity-60']} title={stale ? m.stats_stale() : undefined}>
 			<span class="text-muted-foreground">{m.load_average_1m()}</span>
 			{stats.loadAverage1.toFixed(2)}
 			<span class="ml-1.5 text-muted-foreground">{m.load_average_5m()}</span>
@@ -377,8 +378,12 @@
 
 {#snippet NetworkCell({ item }: { item: Environment })}
 	{@const rate = liveStats.get(item.id)?.networkRate}
+	{@const stale = liveStats.status(item) === 'stale'}
 	{#if rate}
-		<span class="flex flex-col text-xs whitespace-nowrap tabular-nums">
+		<span
+			class={['flex flex-col text-xs whitespace-nowrap tabular-nums', stale && 'opacity-60']}
+			title={stale ? m.stats_stale() : undefined}
+		>
 			<span><span class="text-muted-foreground">↓</span> {formatRate(rate.rx)}</span>
 			<span><span class="text-muted-foreground">↑</span> {formatRate(rate.tx)}</span>
 		</span>
@@ -427,7 +432,8 @@
 				show: (mobileFieldVisibility['apiUrl'] ?? true) && !!item.apiUrl
 			},
 			{
-				label: m.host_usage(),
+				// A dropped stream keeps its last readings, so the label says they stopped updating.
+				label: liveStats.status(item) === 'stale' ? m.stats_stale() : m.host_usage(),
 				getValue: (item: Environment) => {
 					const stats = liveStats.get(item.id)?.stats ?? null;
 					return m.host_usage_summary({

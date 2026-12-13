@@ -50,11 +50,17 @@
 	<div class={['flex min-w-0 flex-col gap-2', status === 'stale' && 'opacity-60']}>
 		<div class="flex items-baseline justify-between gap-2 text-xs">
 			<span class="truncate text-muted-foreground">{title}</span>
-			<span class="font-medium text-foreground tabular-nums" title={value === undefined ? emptyTitle : details?.join('\n')}>
-				{formatUsagePercent(value, false)}
-			</span>
+			{#if status !== 'loading'}
+				<span class="font-medium text-foreground tabular-nums" title={value === undefined ? emptyTitle : details?.join('\n')}>
+					{formatUsagePercent(value, false)}
+				</span>
+			{/if}
 		</div>
-		<Progress value={Math.min(100, value ?? 0)} max={100} class="h-1.5" tone={getUsageTone(value ?? 0)} />
+		{#if status === 'loading'}
+			<div class="h-1.5 animate-pulse rounded-full bg-muted"></div>
+		{:else}
+			<Progress value={Math.min(100, value ?? 0)} max={100} class="h-1.5" tone={getUsageTone(value ?? 0)} />
+		{/if}
 	</div>
 {:else if status === 'loading'}
 	<div class="mx-auto size-stat-ring animate-pulse rounded-full bg-muted"></div>
