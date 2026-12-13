@@ -27,15 +27,8 @@
 	import { resolve } from '$app/paths';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import MetricRing, {
-		formatTemperature,
-		getTemperatureTone,
-		temperaturePercent,
-		type MetricRingVariant
-	} from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import UsageRing from '#lib/components/usage-ring.svelte';
 	import { UpdateIcon, VerifiedCheckIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
@@ -43,6 +36,7 @@
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
+	import EnvironmentUsageCell from '../../agents/components/environment-usage-cell.svelte';
 	import { getCpuMetric, getDiskMetric, getMemoryMetric, getTemperatureDetails, getTemperatureMetric } from '../overview.helpers';
 
 	let {
@@ -88,46 +82,6 @@
 		</a>
 	{:else}
 		<span class="text-xs text-muted-foreground">—</span>
-	{/if}
-{/snippet}
-
-{#snippet temperatureMetric(value: number | null, status: DashboardLiveStatsStatus, details?: string)}
-	{#if status === 'loading'}
-		<div class="mx-auto size-11 animate-pulse rounded-full bg-muted"></div>
-	{:else if status === 'denied'}
-		<span class="text-xs text-muted-foreground" title={m.common_access_denied()}>—</span>
-	{:else if value === null || Number.isNaN(value)}
-		<span class="text-xs text-muted-foreground" title={status === 'unavailable' ? m.stats_unavailable() : undefined}>—</span>
-	{:else}
-		{@const title = status === 'stale' ? m.stats_stale() : details}
-		<span class={cn('flex justify-center', status === 'stale' && 'opacity-60')}>
-			<MetricRing percent={temperaturePercent(value)} variant="temperature" tone={getTemperatureTone(value)} size={44} stroke={3} {title}>
-				<span class="text-xs font-medium text-foreground tabular-nums">{formatTemperature(value)}</span>
-			</MetricRing>
-		</span>
-	{/if}
-{/snippet}
-
-{#snippet metric(
-	value: number | null,
-	variant: MetricRingVariant,
-	status: DashboardLiveStatsStatus,
-	usedBytes?: number,
-	totalBytes?: number
-)}
-	{#if status === 'loading'}
-		<div class="mx-auto size-11 animate-pulse rounded-full bg-muted"></div>
-	{:else if status === 'denied'}
-		<span class="text-xs text-muted-foreground" title={m.common_access_denied()}>—</span>
-	{:else if value === null || Number.isNaN(value)}
-		<span class="text-xs text-muted-foreground" title={status === 'unavailable' ? m.stats_unavailable() : undefined}>—</span>
-	{:else}
-		<span
-			class={cn('flex justify-center', status === 'stale' && 'opacity-60')}
-			title={status === 'stale' ? m.stats_stale() : undefined}
-		>
-			<UsageRing percent={value} used={usedBytes} total={totalBytes} {variant} />
-		</span>
 	{/if}
 {/snippet}
 
@@ -231,15 +185,38 @@
 							{/if}
 						</td>
 						<td class={cn(bodyCell, 'text-center')}>
-							{@render temperatureMetric(getTemperatureMetric(stats), statsStatus, getTemperatureDetails(stats))}
+							<EnvironmentUsageCell
+								percent={getTemperatureMetric(stats)}
+								status={statsStatus}
+								variant="temperature"
+								title={m.temperature()}
+								details={getTemperatureDetails(stats)?.split('\n')}
+							/>
 						</td>
-						<td class={cn(bodyCell, 'text-center')}>{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</td>
-						<td class={cn(bodyCell, 'text-center')}
-							>{@render metric(getMemoryMetric(stats), 'memory', statsStatus, stats?.memoryUsage, stats?.memoryTotal)}</td
-						>
-						<td class={cn(bodyCell, 'text-center')}
-							>{@render metric(getDiskMetric(stats), 'disk', statsStatus, stats?.diskUsage, stats?.diskTotal)}</td
-						>
+						<td class={cn(bodyCell, 'text-center')}>
+							<EnvironmentUsageCell percent={getCpuMetric(stats)} status={statsStatus} variant="cpu" title={m.cpu_usage()} />
+						</td>
+						<td class={cn(bodyCell, 'text-center')}>
+							<EnvironmentUsageCell
+								percent={getMemoryMetric(stats)}
+								status={statsStatus}
+								variant="memory"
+								title={m.memory_usage()}
+								usedBytes={stats?.memoryUsage}
+								totalBytes={stats?.memoryTotal}
+							/>
+						</td>
+						<td class={cn(bodyCell, 'text-center')}>
+							<EnvironmentUsageCell
+								percent={getDiskMetric(stats)}
+								status={statsStatus}
+								variant="disk"
+								title={m.dashboard_meter_disk()}
+								usedBytes={stats?.diskUsage}
+								totalBytes={stats?.diskTotal}
+								disks={stats?.disks}
+							/>
+						</td>
 					{/if}
 					<td class={cn(bodyCell, 'text-right')}>
 						<div class="flex items-center justify-end gap-1">

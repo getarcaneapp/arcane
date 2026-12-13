@@ -3,16 +3,16 @@
 	"type": "module",
 	"scripts": {
 		"preinstall": "npx only-allow pnpm",
-		"check": "tsc --noEmit",
+		"check": "tsrs --noEmit",
 		"format": "vp fmt",
 		"format:check": "vp fmt --check",
 		"test": "vp test run"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "^4.14.1",
-		"@types/node": "^26.6.11",
-		"playwright": "^1.65.2",
-		"typescript": "7.1.1-rc",
+		"@types/node": "^26.6.12",
+		"playwright": "^1.66.0",
+		"tsrs": "7.1.0-rc.3",
 		"vite": "catalog:",
 		"vite-plus": "catalog:"
 	}

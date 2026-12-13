@@ -123,29 +123,6 @@ func newHistoryWindow(now time.Time, r types.MetricsRange, sampleInterval time.D
 	return historyWindow{from: now.Add(-span), to: now, sampleInterval: sampleInterval, bucketSeconds: bucket}
 }
 
-func hostSnapshot(host HostMetricSample, disks []types.HostDiskUsage) *types.HostStatsSnapshot {
-	//exhaustruct:enforce
-	return &types.HostStatsSnapshot{
-		SampledAt:               time.Unix(host.SampledAt, 0).UTC(),
-		NetworkRxBytesPerSecond: host.NetRxRate,
-		NetworkTxBytesPerSecond: host.NetTxRate,
-		CPUTemperature:          host.CPUTemperature,
-		MemoryTemperature:       host.MemoryTemperature,
-		DiskTemperature:         host.DiskTemperature,
-		CPUPercent:              host.CPUPercent,
-		MemoryPercent:           types.UsagePercent(host.MemoryUsed, host.MemoryTotal),
-		DiskPercent:             types.UsagePercent(host.DiskUsed, host.DiskTotal),
-		LoadAverage1:            host.Load1,
-		LoadAverage5:            host.Load5,
-		LoadAverage15:           host.Load15,
-		MemoryUsedBytes:         host.MemoryUsed,
-		MemoryTotalBytes:        host.MemoryTotal,
-		DiskUsedBytes:           host.DiskUsed,
-		DiskTotalBytes:          host.DiskTotal,
-		Disks:                   disks,
-	}
-}
-
 func hostPoint(row hostBucketRow) types.HostMetricPoint {
 	//exhaustruct:enforce
 	return types.HostMetricPoint{

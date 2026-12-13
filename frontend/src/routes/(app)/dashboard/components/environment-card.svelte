@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import { formatTemperature, getTemperatureTone, temperaturePercent } from '#lib/components/metric-ring.svelte';
 	import { Badge, badgeVariants } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { formatTemperature, getTemperatureTone, temperaturePercent } from '#lib/components/metric-ring.svelte';
 	import { CpuIcon, GpuIcon, MemoryStickIcon, ThermometerIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SystemStats } from '#lib/types/system.js';

@@ -288,6 +288,8 @@ type (
 	}
 
 	SystemStats struct {
+		// SampledAt is when the counters were read, so clients can turn them into rates; older agents omit it.
+		SampledAt         time.Time  `json:"sampledAt,omitzero"`
 		CPUTemperature    *float64   `json:"cpuTemperature,omitempty"`
 		MemoryTemperature *float64   `json:"memoryTemperature,omitempty"`
 		DiskTemperature   *float64   `json:"diskTemperature,omitempty"`

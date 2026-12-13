@@ -145,6 +145,7 @@ func (s *Service) Collect(ctx context.Context, cpuUsage float64) types.SystemSta
 		LoadAverage15:     kit.FromPtr(loadAvg).Load15,
 		NetworkRxBytes:    rxBytes,
 		NetworkTxBytes:    txBytes,
+		SampledAt:         time.Now(),
 	}
 }
 

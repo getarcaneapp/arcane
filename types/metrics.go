@@ -56,29 +56,6 @@ type (
 		MetricsHistory[HostMetricPoint] `json:",inline"`
 	}
 
-	// HostStatsSnapshot is an environment's most recent host sample, shown in the agents list.
-	HostStatsSnapshot struct {
-		SampledAt               time.Time `json:"sampledAt"`
-		NetworkRxBytesPerSecond *float64  `json:"networkRxBytesPerSecond,omitempty"`
-		NetworkTxBytesPerSecond *float64  `json:"networkTxBytesPerSecond,omitempty"`
-		CPUTemperature          *float64  `json:"cpuTemperature,omitempty"`
-		MemoryTemperature       *float64  `json:"memoryTemperature,omitempty"`
-		DiskTemperature         *float64  `json:"diskTemperature,omitempty"`
-		// Disks breaks the disk totals down per filesystem; older agents omit it.
-		Disks         []HostDiskUsage `json:"disks,omitzero"`
-		CPUPercent    float64         `json:"cpuPercent"`
-		MemoryPercent float64         `json:"memoryPercent"`
-		DiskPercent   float64         `json:"diskPercent"`
-		LoadAverage1  float64         `json:"loadAverage1"`
-		LoadAverage5  float64         `json:"loadAverage5"`
-		LoadAverage15 float64         `json:"loadAverage15"`
-		// Byte counts back the agents list's hover details; older agents omit them.
-		MemoryUsedBytes  uint64 `json:"memoryUsedBytes,omitzero"`
-		MemoryTotalBytes uint64 `json:"memoryTotalBytes,omitzero"`
-		DiskUsedBytes    uint64 `json:"diskUsedBytes,omitzero"`
-		DiskTotalBytes   uint64 `json:"diskTotalBytes,omitzero"`
-	}
-
 	MetricsHistory[T any] struct {
 		From                  time.Time `json:"from"`
 		To                    time.Time `json:"to"`

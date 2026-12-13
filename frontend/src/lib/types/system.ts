@@ -268,6 +268,8 @@ export interface SystemStats {
 	loadAverage15: number;
 	networkRxBytes: number;
 	networkTxBytes: number;
+	/** When the counters were read; absent from older agents. */
+	sampledAt?: string;
 }
 
 export type PruneContainerMode = 'none' | 'stopped' | 'olderThan';

@@ -36,5 +36,4 @@ types:
 
 # Agent tunnel protobuf definitions
 proto:
-    GOBIN="$PWD/backend/.bin" go install github.com/bufbuild/buf/cmd/buf@latest
-    cd {{ tunnel_proto_dir }} && ../.bin/buf lint
+    cd {{ tunnel_proto_dir }} && go run github.com/bufbuild/buf/cmd/buf@latest lint

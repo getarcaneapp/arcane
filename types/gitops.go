@@ -70,7 +70,7 @@ type (
 		Mode            string   `json:"mode" required:"false" doc:"deploy (default) applies the repository to the project, backup commits the project to it, bidirectional does both; ignored on update"`
 		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, not the root; required for backup and bidirectional syncs only, ignored on update"`
 		BackupState     string   `json:"backupState,omitempty" readOnly:"true"`
-		RedeployPolicy  string   `json:"redeployPolicy,omitempty" required:"false" enum:",running,always,never" doc:"Post-sync redeploy: running (default), always (even if stopped), or never (files only)"`
+		RedeployPolicy  string   `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"running (default); never: files only; always: even if stopped, manual/webhook even if unchanged"`
 		BackupPaths     []string `json:"backupPaths,omitempty" doc:"Project-relative files and directories included in the sync; backup and bidirectional syncs only"`
 
 		PreDeployTimeoutSec int `json:"preDeployTimeoutSec" required:"false" doc:"Pre-deploy script timeout in seconds, default 60; at least 1 and at most the lifecycleMaxTimeoutSec setting"`
@@ -197,7 +197,7 @@ type (
 		MaxSyncBinarySize  *int64  `json:"maxSyncBinarySize,omitempty" doc:"Directory syncs skip binary files over this many bytes, 0 for no limit; defaults to gitSyncMaxBinarySizeMb, env var wins"`
 		PullImageAfterSync *bool   `json:"pullImageAfterSync,omitempty" doc:"Pull the project images after a sync that changed files when no redeploy follows"`
 		RedeployAfterSync  *bool   `json:"redeployAfterSync,omitempty" doc:"Shorthand for redeployPolicy \"always\" when redeployPolicy is omitted"`
-		RedeployPolicy     *string `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"Post-sync redeploy: running (default), always (even if stopped), or never (files only)"`
+		RedeployPolicy     *string `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"running (default); never: files only; always: even if stopped, manual/webhook even if unchanged"`
 		SyncName           string  `json:"syncName"`
 		GitRepo            string  `json:"gitRepo" doc:"Name of an existing Git repository to sync from"`
 		Branch             string  `json:"branch"`

@@ -26,7 +26,7 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/group"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -207,7 +207,7 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 			gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 			require.NoError(t, err)
 			db := &database.DB{DB: gormDB}
-			require.NoError(t, db.AutoMigrate(&project.Project{}, &settings.SettingVariable{}))
+			require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settings.SettingVariable{}))
 			directory := t.TempDir()
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", directory)
 			settingsEnv, err := settings.LoadEnv()
@@ -227,11 +227,11 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 				for name, content := range tt.files {
 					require.NoError(t, os.WriteFile(filepath.Join(projectPath, name), []byte(content), 0o600))
 				}
-				require.NoError(t, db.Create(&project.Project{ID: "project-arcane", Name: "arcane", Path: projectPath}).Error)
+				require.NoError(t, db.Create(&projectInternal.Project{ID: "project-arcane", Name: "arcane", Path: projectPath}).Error)
 			}
 			svc := NewService(ServiceParams{
 				DB: db,
-				ProjectService: project.NewProjectService(project.ProjectServiceParams{
+				ProjectService: projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 					DB:              db,
 					SettingsService: settingsSvc,
 					DockerService:   newUnreachableDockerService(t),

@@ -40,26 +40,6 @@ export interface HostDiskUsage {
 	totalBytes: number;
 }
 
-export interface HostStatsSnapshot {
-	sampledAt: string;
-	networkRxBytesPerSecond?: number;
-	networkTxBytesPerSecond?: number;
-	cpuTemperature?: number;
-	memoryTemperature?: number;
-	diskTemperature?: number;
-	cpuPercent: number;
-	memoryPercent: number;
-	diskPercent: number;
-	loadAverage1: number;
-	loadAverage5: number;
-	loadAverage15: number;
-	memoryUsedBytes?: number;
-	memoryTotalBytes?: number;
-	diskUsedBytes?: number;
-	diskTotalBytes?: number;
-	disks?: HostDiskUsage[];
-}
-
 export interface MetricsHistory<T> {
 	from: string;
 	to: string;
