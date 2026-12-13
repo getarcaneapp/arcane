@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -27,18 +28,20 @@ import (
 
 type (
 	Module struct {
-		service  *ProjectService
-		activity *activity.ActivityService
-		transfer *transfer.Service
-		backups  *projectbackup.Service
-		bundles  *bundle.Service
+		service              *ProjectService
+		activity             *activity.ActivityService
+		transfer             *transfer.Service
+		backups              *projectbackup.Service
+		bundles              *bundle.Service
+		prepareVolumeRemoval func(ctx context.Context, names []string) (func(), error)
 	}
 
 	ModuleParams struct {
-		Service  *ProjectService
-		Activity *activity.ActivityService
-		Transfer TransferDependencies
-		Backups  BackupDependencies
+		Service          *ProjectService
+		Activity         *activity.ActivityService
+		Transfer         TransferDependencies
+		Backups          BackupDependencies
+		StopVolumeHelper func(ctx context.Context, volumeName string) error
 	}
 
 	BackupDependencies struct {
@@ -192,6 +195,18 @@ func New(p ModuleParams) *Module {
 			Backups:    p.Transfer.Backups,
 		}),
 		backups: backups,
+		prepareVolumeRemoval: func(ctx context.Context, names []string) (func(), error) {
+			unlock, err := p.Backups.LockVolumes(ctx, names)
+			if err != nil {
+				return nil, err
+			}
+			for _, name := range names {
+				if stopErr := p.StopVolumeHelper(ctx, name); stopErr != nil {
+					slog.WarnContext(ctx, "could not stop volume browse helper before removing project volumes", "volume", name, "error", stopErr.Error())
+				}
+			}
+			return unlock, nil
+		},
 	}
 }
 
@@ -233,10 +248,11 @@ func (m *Module) RegisterRoutes(api huma.API, appCtx handlerutil.ActivityAppCont
 		return
 	}
 	RegisterProjects(api, &ProjectHandler{
-		projectService:  m.service,
-		activityService: m.activity,
-		appCtx:          appCtx.Context(),
-		bundles:         m.bundles,
+		projectService:       m.service,
+		activityService:      m.activity,
+		appCtx:               appCtx.Context(),
+		bundles:              m.bundles,
+		prepareVolumeRemoval: m.prepareVolumeRemoval,
 	})
 	transfer.RegisterRoutes(api, transfer.NewHandler(m.transfer))
 	projectbackup.RegisterRoutes(api, projectbackup.NewHandler(m.backups, appCtx.Context()))

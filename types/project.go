@@ -524,9 +524,10 @@ type (
 	}
 
 	ProjectDestroyOptions struct {
-		RemoveFiles    bool
-		RemoveVolumes  bool
-		KeepContainers bool
+		PrepareVolumeRemoval func(ctx context.Context, names []string) (func(), error)
+		RemoveFiles          bool
+		RemoveVolumes        bool
+		KeepContainers       bool
 	}
 
 	ProjectDestroy struct {

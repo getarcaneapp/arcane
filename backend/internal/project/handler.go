@@ -34,10 +34,11 @@ import (
 
 type (
 	ProjectHandler struct {
-		projectService  *ProjectService
-		activityService *activity.ActivityService
-		appCtx          context.Context
-		bundles         *bundle.Service
+		projectService       *ProjectService
+		activityService      *activity.ActivityService
+		appCtx               context.Context
+		bundles              *bundle.Service
+		prepareVolumeRemoval func(ctx context.Context, names []string) (func(), error)
 	}
 
 	ListProjectsDirectoriesInput struct {
@@ -840,8 +841,9 @@ func (h *ProjectHandler) DestroyProject(ctx context.Context, input *DestroyProje
 		},
 		Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
 			return h.projectService.DestroyProject(runtimeCtx, projectID, types.ProjectDestroyOptions{
-				RemoveFiles:   mo.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
-				RemoveVolumes: kit.FromPtr(input.Body).RemoveVolumes,
+				PrepareVolumeRemoval: h.prepareVolumeRemoval,
+				RemoveFiles:          mo.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
+				RemoveVolumes:        kit.FromPtr(input.Body).RemoveVolumes,
 			}, user)
 		},
 		Error: func(err error) error {

@@ -22,6 +22,10 @@ type (
 		Track(ctx context.Context, activityID string) context.Context
 	}
 
+	TrackedStarter interface {
+		StartTrackedActivity(ctx context.Context, req StartRequest) (*types.Activity, context.Context, error)
+	}
+
 	SlotWaiter interface {
 		AwaitActivitySlot(ctx context.Context, activityID, environmentID string) error
 	}

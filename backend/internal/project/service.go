@@ -2053,6 +2053,11 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 			if hostErr != nil {
 				return hostErr
 			}
+			release, prepareErr := opts.PrepareVolumeRemoval(ctx, removableVolumeNames(compProj))
+			if prepareErr != nil {
+				return fmt.Errorf("failed to prepare project volumes for removal: %w", prepareErr)
+			}
+			defer release()
 			defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
 			if derr := projects.ComposeDown(ctx, types.ComposeDownOptions{
 				Project:       compProj,
@@ -2113,6 +2118,16 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 	}, "could not log project destroy action")
 
 	return nil
+}
+
+func removableVolumeNames(compProj *composeTypes.Project) []string {
+	names := make([]string, 0, len(compProj.Volumes))
+	for _, vol := range compProj.Volumes {
+		if !vol.External {
+			names = append(names, vol.Name)
+		}
+	}
+	return names
 }
 
 func (s *ProjectService) runsArcane(ctx context.Context, proj *Project) bool {
