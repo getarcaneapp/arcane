@@ -1348,7 +1348,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		}
 	}
 	if options.PatchTargets != nil {
-		if scopeErr := s.checkPatchScope(ctx, compProj, options, slices.Concat(dependents, stoppedDependents)); scopeErr != nil {
+		if scopeErr := s.checkPatchScope(ctx, projectID, compProj, options, slices.Concat(dependents, stoppedDependents)); scopeErr != nil {
 			return tagsSaved, scopeErr
 		}
 	}
@@ -4308,7 +4308,7 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 	if options.PatchTargets != nil {
 		// Check before writing tags as well as after reloading the edited project.
 		running, stopped := s.deployment.NamespaceDependents(ctx, effective, selected)
-		if scopeErr := s.checkPatchScope(ctx, effective, ServiceUpdateOptions{
+		if scopeErr := s.checkPatchScope(ctx, projectID, effective, ServiceUpdateOptions{
 			Services:     selected,
 			PatchTargets: options.PatchTargets,
 		}, slices.Concat(running, stopped)); scopeErr != nil {
@@ -4324,7 +4324,7 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 }
 
 // Compose expands a restart to include namespace dependents and their dependencies.
-func (s *ProjectService) checkPatchScope(ctx context.Context, model *composeTypes.Project, options ServiceUpdateOptions, dependents []string) error {
+func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, model *composeTypes.Project, options ServiceUpdateOptions, dependents []string) error {
 	scope, err := projects.SelectServices(model, slices.Concat(options.Services, dependents))
 	if err != nil {
 		return err
@@ -4352,7 +4352,8 @@ func (s *ProjectService) checkPatchScope(ctx context.Context, model *composeType
 			}
 			continue
 		}
-		if imageErr := s.imageService.RequireLocalImage(ctx, service.Image, container.ImageID); imageErr != nil {
+		_, imageName, _ := projects.PrepareDeployServiceConfig(projectID, model.Name, name, service)
+		if imageErr := s.imageService.RequireLocalImage(ctx, imageName, container.ImageID); imageErr != nil {
 			return fmt.Errorf("cannot recreate %s without an unapproved image change: %w", workload, imageErr)
 		}
 	}
