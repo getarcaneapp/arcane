@@ -1917,13 +1917,13 @@ func TestMigration00131_MetricSamplesUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
-func TestMigration00132_HostTemperaturesUpDown(t *testing.T) {
+func TestMigration00134_HostTemperaturesUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-host-temperatures-migration.db")
 	rawDB.SetMaxOpenConns(1)
 	const countCols = `SELECT COUNT(*) FROM pragma_table_info('host_metric_samples') WHERE name IN ('cpu_temperature', 'memory_temperature', 'disk_temperature')`
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 132))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 134))
 	var count int
 	require.NoError(t, rawDB.QueryRowContext(ctx, countCols).Scan(&count))
 	assert.Equal(t, 3, count)
@@ -1931,7 +1931,7 @@ func TestMigration00132_HostTemperaturesUpDown(t *testing.T) {
 	_, err := rawDB.ExecContext(ctx, `INSERT INTO host_metric_samples (id, sampled_at, cpu_temperature, memory_temperature, disk_temperature) VALUES ('h1', 1700000000, 52.5, 38.0, 41.2)`)
 	require.NoError(t, err)
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 131))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 133))
 	require.NoError(t, rawDB.QueryRowContext(ctx, countCols).Scan(&count))
 	assert.Zero(t, count)
 }
