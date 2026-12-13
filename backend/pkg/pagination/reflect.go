@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 
 	kit "kit.getarcane.app"
 )
@@ -32,7 +33,7 @@ func PaginateAndSortDB[M any](params QueryParams, query *gorm.DB, result *[]M) (
 	var orderColumns []clause.OrderByColumn
 	columnName := ""
 	if sortFieldFound && isSortable {
-		columnName = kit.SnakeCase(sortColumn)
+		columnName = cmp.Or(schema.ParseTagSetting(sortField.Tag.Get("gorm"), ";")["COLUMN"], query.NamingStrategy.ColumnName("", sortField.Name))
 		orderColumns = append(orderColumns, clause.OrderByColumn{
 			Column: clause.Column{Name: columnName},
 			Desc:   sortDirection == "desc",
