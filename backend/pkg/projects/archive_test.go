@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 )
 
 type archiveTestEntry struct {
@@ -114,7 +114,7 @@ func TestProjectDirectoryArchive(t *testing.T) {
 		err := unpackProjectDirectory(t.Context(), root, archive, archiveLimits{entries: 2, budget: 2})
 		require.ErrorContains(t, err, "more than 2 entries")
 		require.FileExists(t, filepath.Join(root, "sub", "a"))
-		require.NoFileExists(t, filepath.Join(root, "sub", "b"))
+		require.FileNotExists(t, filepath.Join(root, "sub", "b"))
 	})
 	unsafe := []struct {
 		name    string

@@ -11,11 +11,11 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/config"

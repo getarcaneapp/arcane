@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/types/v3"

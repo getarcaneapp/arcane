@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	"github.com/samber/mo"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/cache"
@@ -326,7 +326,7 @@ func TestDownloadTemplate_DoesNotOverwriteUnownedTemplate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, downloaded.ID, movedDownload.ID)
 	require.Equal(t, "nginx-3", movedDownload.Name)
-	require.NoDirExists(t, filepath.Join(templatesDir, "nginx-2"))
+	require.DirNotExists(t, filepath.Join(templatesDir, "nginx-2"))
 	require.FileExists(t, filepath.Join(movedDir, "compose.yaml"))
 }
 

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -162,7 +162,7 @@ func TestWriteEnvFile_DanglingSymlinkRemainsUntouched(t *testing.T) {
 		linkTarget, readlinkErr := os.Readlink(envPath)
 		require.NoError(t, readlinkErr)
 		assert.Equal(t, missingTarget, linkTarget)
-		require.NoFileExists(t, missingTarget)
+		require.FileNotExists(t, missingTarget)
 	}
 }
 
@@ -328,7 +328,7 @@ func TestWriteProjectFiles(t *testing.T) {
 		}, nil)
 		require.NoError(t, err)
 
-		assert.NoFileExists(t, filepath.Join(projectDir, ".env"))
+		assert.FileNotExists(t, filepath.Join(projectDir, ".env"))
 	})
 
 	t.Run("preserves existing env when envContent is nil", func(t *testing.T) {

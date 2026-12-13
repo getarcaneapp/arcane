@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	mobyStdCopy "github.com/moby/moby/api/pkg/stdcopy"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/types/v3"
 )

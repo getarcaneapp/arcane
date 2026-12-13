@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	"kit.getarcane.app/fs"
 	libcrypto "kit.getarcane.app/sys/crypto"
@@ -85,7 +85,7 @@ func TestMTLSServer_GeneratesManagerCA(t *testing.T) {
 	})
 	_, err = configured.Server(t.Context())
 	require.ErrorContains(t, err, "failed to load agent mTLS CA file")
-	require.NoFileExists(t, filepath.Join(configured.AssetsDir, generatedMTLSCACertFileName))
+	require.FileNotExists(t, filepath.Join(configured.AssetsDir, generatedMTLSCACertFileName))
 }
 
 func TestMTLSIssueClient(t *testing.T) {
@@ -114,7 +114,7 @@ func TestMTLSIssueClient(t *testing.T) {
 	require.Contains(t, assets.Files[0].Content, "BEGIN CERTIFICATE")
 	require.Equal(t, "/app/data/agent-mtls-client/ca.crt", assets.Files[0].ContainerPath)
 	require.Equal(t, "/app/data/agent-mtls-client/agent.crt", assets.Files[1].ContainerPath)
-	require.NoFileExists(t, filepath.Join(cfg.AssetsDir, generatedClientMTLSSubdir, "env-123", generatedMTLSClientKeyName))
+	require.FileNotExists(t, filepath.Join(cfg.AssetsDir, generatedClientMTLSSubdir, "env-123", generatedMTLSClientKeyName))
 	_, err = tls.X509KeyPair([]byte(assets.Files[1].Content), keyPEM)
 	require.NoError(t, err)
 
@@ -262,8 +262,8 @@ func TestMTLSManagerClientEnroll_EnrollsWithoutUnusableGeneratedCert(t *testing.
 	require.NoError(t, cfg.enrollClient(t.Context(), "valid-token"))
 	_, reason := loadClientCertificate(certPath, keyPath, time.Now(), 0)
 	require.Empty(t, reason)
-	require.NoFileExists(t, filepath.Join(assetsDir, generatedMTLSPendingKeyName))
-	require.NoFileExists(t, filepath.Join(manager.AssetsDir, generatedClientMTLSSubdir, "env-renew", generatedMTLSClientKeyName))
+	require.FileNotExists(t, filepath.Join(assetsDir, generatedMTLSPendingKeyName))
+	require.FileNotExists(t, filepath.Join(manager.AssetsDir, generatedClientMTLSSubdir, "env-renew", generatedMTLSClientKeyName))
 }
 
 func TestMTLSManagerClientEnroll_UsesDownloadedCAPathWhenPresent(t *testing.T) {
@@ -308,7 +308,7 @@ func TestRemoveStaleLock_RemovesOldLockDespiteLivePID(t *testing.T) {
 	require.NoError(t, os.WriteFile(lockPath, fmt.Appendf(nil, "%d %s\n", os.Getpid(), oldTimestamp), 0o600))
 
 	require.True(t, removeStaleLock(t.Context(), lockPath))
-	require.NoFileExists(t, lockPath)
+	require.FileNotExists(t, lockPath)
 }
 
 func TestMTLSClientTLS_OptionalIgnoresBrokenClientCertificate(t *testing.T) {
@@ -554,7 +554,7 @@ func TestCAKey_EncryptionFailureReturnsError(t *testing.T) {
 	_, _, err := ensureManagerCA(t.Context(), assetsDir)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "failed to encrypt agent mTLS CA private key")
-	require.NoFileExists(t, filepath.Join(assetsDir, generatedMTLSCAKeyFileName))
+	require.FileNotExists(t, filepath.Join(assetsDir, generatedMTLSCAKeyFileName))
 }
 
 func TestLockAgentMTLSPath_ReturnsOnContextCancellation(t *testing.T) {
@@ -585,7 +585,7 @@ func TestCAKey_EmptyEncryptionPayloadReturnsError(t *testing.T) {
 	_, _, err := ensureManagerCA(t.Context(), assetsDir)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "encrypted payload is empty")
-	require.NoFileExists(t, filepath.Join(assetsDir, generatedMTLSCAKeyFileName))
+	require.FileNotExists(t, filepath.Join(assetsDir, generatedMTLSCAKeyFileName))
 }
 
 func TestGeneratedMLDSAAssets_HandshakeWithVerifiedClientCertificate(t *testing.T) {
@@ -745,7 +745,7 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	serverTLS, err = NewMTLS(cfg).Server(t.Context())
 	require.NoError(t, err)
 	require.Error(t, verifies(serverTLS), "legacy trust must end on the next startup once every agent re-enrolled")
-	require.NoFileExists(t, filepath.Join(assetsDir, generatedMTLSLegacyCAName))
+	require.FileNotExists(t, filepath.Join(assetsDir, generatedMTLSLegacyCAName))
 }
 
 func TestRefreshLegacyCA_AcquiresCALock(t *testing.T) {

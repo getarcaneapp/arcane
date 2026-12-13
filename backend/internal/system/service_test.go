@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"

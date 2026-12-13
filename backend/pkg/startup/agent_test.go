@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	"kit.getarcane.app/sys/crypto"
 
@@ -99,8 +99,8 @@ func TestEnrollAgent_RetriesUntilEnrolledAndStoresEncryptedToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "node-token", token)
 	assert.Equal(t, int32(2), calls.Load())
-	assert.NoFileExists(t, filepath.Join(assetsDir, "agent.crt"), "a certificate naming the previous environment is discarded")
-	assert.NoFileExists(t, filepath.Join(assetsDir, "agent.key"))
+	assert.FileNotExists(t, filepath.Join(assetsDir, "agent.crt"), "a certificate naming the previous environment is discarded")
+	assert.FileNotExists(t, filepath.Join(assetsDir, "agent.key"))
 	assert.FileExists(t, filepath.Join(assetsDir, "ca.crt"))
 
 	stored, found, err := kvService.Get(t.Context(), enrolledAgentTokenKey)

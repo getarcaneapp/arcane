@@ -7,9 +7,9 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	mobyVolume "github.com/moby/moby/api/types/volume"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/types/v3"
 )

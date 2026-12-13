@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/italypaleale/francis/builtin/workflow"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"

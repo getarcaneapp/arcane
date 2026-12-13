@@ -19,6 +19,8 @@ import (
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/italypaleale/francis/builtin/workflow"
 	"github.com/libtnb/sqlite"
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
@@ -26,8 +28,6 @@ import (
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"

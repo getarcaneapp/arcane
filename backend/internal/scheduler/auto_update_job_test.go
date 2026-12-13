@@ -3,7 +3,7 @@ package scheduler
 import (
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	updaterInternal "getarcane.dev/arcane/v3/internal/updater"

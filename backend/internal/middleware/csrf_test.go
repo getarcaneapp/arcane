@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/internal/config"
 )

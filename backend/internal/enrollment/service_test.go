@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
@@ -809,7 +809,7 @@ func TestEnrollmentService_EnrollMTLS_IssuesClientAssets(t *testing.T) {
 	assert.Equal(t, "ca.crt", files[0].Name)
 	assert.Contains(t, files[0].Content, "BEGIN CERTIFICATE")
 	assert.Equal(t, "agent.crt", files[1].Name)
-	assert.NoFileExists(t, filepath.Join(h.mtls.AssetsDir, "clients", "env-mtls", "agent.key"))
+	assert.FileNotExists(t, filepath.Join(h.mtls.AssetsDir, "clients", "env-mtls", "agent.key"))
 
 	certBlock, _ := pem.Decode([]byte(files[1].Content))
 	require.NotNil(t, certBlock)

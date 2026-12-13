@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/spf13/cobra"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 )

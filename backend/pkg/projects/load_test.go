@@ -10,8 +10,8 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
@@ -662,7 +662,7 @@ func TestLoadComposeProject_PrepareRunsBeforeHostPathTranslation(t *testing.T) {
 		PathMapper:        pathMapper,
 	})
 	require.NoError(t, err)
-	assert.NoDirExists(t, filepath.Join(projectDir, "conf"), "nil prepare must not create bind directories")
+	assert.DirNotExists(t, filepath.Join(projectDir, "conf"), "nil prepare must not create bind directories")
 }
 
 func TestLoadComposeProject_PreservesWindowsBindPaths(t *testing.T) {

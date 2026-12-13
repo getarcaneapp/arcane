@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	"kit.getarcane.app/tripwire"
 
@@ -107,7 +107,7 @@ func TestFilesystemWatcherJob_SkipsUnavailableProjectsDirectory(t *testing.T) {
 	watcher := job.projectsWatcher
 	job.mu.Unlock()
 	require.NotNil(t, watcher)
-	require.NoDirExists(t, missing)
+	require.DirNotExists(t, missing)
 
 	stopCtx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()

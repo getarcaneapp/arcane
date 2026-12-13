@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/creack/pty"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/spf13/cobra"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/cli/v3/internal/runtime"
 )

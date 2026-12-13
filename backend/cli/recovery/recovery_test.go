@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	mobyMount "github.com/moby/moby/api/types/mount"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/pires/go-proxyproto"
-	"github.com/stretchr/testify/require"
 )
 
 func newConnContextForTest(t *testing.T) context.Context {

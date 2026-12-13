@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/types/v3"
 )
@@ -51,7 +51,7 @@ func TestDiagnosticsServiceGoroutines(t *testing.T) {
 		}()
 	}
 
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
+	require.EventuallyWith(t, func(c *assert.CollectT) {
 		profile, err := s.Goroutines()
 		require.NoError(c, err)
 		assert.True(c, slices.IsSortedFunc(profile.Groups, func(a, b types.GoroutineGroup) int { return b.Count - a.Count }))

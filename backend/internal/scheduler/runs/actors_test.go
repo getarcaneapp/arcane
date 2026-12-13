@@ -12,9 +12,9 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/italypaleale/francis/actor"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
