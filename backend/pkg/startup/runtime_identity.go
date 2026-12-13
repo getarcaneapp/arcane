@@ -288,10 +288,13 @@ func prepareWritablePathsWithRoots(ctx context.Context, uid, gid int, mountpoint
 	}
 
 	if _, statErr := (acfs.Host{}).Stat(ctx, buildsDirectory, types.StatOptions{FollowFinal: true}); statErr != nil {
-		if errors.Is(statErr, os.ErrNotExist) {
+		if !errors.Is(statErr, os.ErrNotExist) {
+			return fmt.Errorf("stat builds directory: %w", statErr)
+		}
+		if mkdirErr := (acfs.Host{}).MkdirAll(ctx, buildsDirectory, fs.DirPerm); mkdirErr != nil {
+			slog.WarnContext(ctx, "Failed to create builds directory", "path", buildsDirectory, "error", mkdirErr)
 			return nil
 		}
-		return fmt.Errorf("stat builds directory: %w", statErr)
 	}
 
 	if chownRecursiveErr2 := chownRecursive(ctx, buildsDirectory, uid, gid, mountpoints, projectsDir); chownRecursiveErr2 != nil {
