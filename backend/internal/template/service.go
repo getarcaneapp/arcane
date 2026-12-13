@@ -288,7 +288,7 @@ func (s *TemplateService) GetTemplate(ctx context.Context, id string) (*ComposeT
 
 func (s *TemplateService) CreateTemplate(ctx context.Context, template *ComposeTemplate) error {
 	if err := normalization.Normalize(template); err != nil {
-		return err
+		return common.Classify(common.ErrValidation, err)
 	}
 	if template.Name == "" {
 		return common.Classify(common.ErrValidation, errors.New("template name is required"))
@@ -330,7 +330,7 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req typ
 			EnvContent:  kit.Ternary(submitted["envContent"], req.EnvContent, existing.EnvContent),
 		}
 		if err := normalization.Normalize(&updates); err != nil {
-			return err
+			return common.Classify(common.ErrValidation, err)
 		}
 		if updates.Name == "" {
 			return common.Classify(common.ErrValidation, errors.New("template name is required"))

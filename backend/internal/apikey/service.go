@@ -287,7 +287,7 @@ func (s *ApiKeyService) invalidateValidatedKeys(ids ...string) {
 
 func (s *ApiKeyService) CreateApiKey(ctx context.Context, userID string, callerPerms *authz.PermissionSet, req types.ApiKey) (*types.ApiKeyCreatedDto, error) {
 	if err := normalization.Normalize(&req); err != nil {
-		return nil, err
+		return nil, common.Classify(common.ErrValidation, err)
 	}
 	if len(req.Permissions) == 0 {
 		return nil, common.Classify(common.ErrValidation, errors.New("at least one permission is required"))
@@ -387,7 +387,7 @@ func toApiKeyPermissionRows(apiKeyID string, grants []types.ApiKeyPermissionGran
 
 func (s *ApiKeyService) CreatePersonalApiKey(ctx context.Context, userID string, req types.ApiKey) (*types.ApiKeyCreatedDto, error) {
 	if err := normalization.Normalize(&req); err != nil {
-		return nil, err
+		return nil, common.Classify(common.ErrValidation, err)
 	}
 	localUser, err := s.userService.GetUserByID(ctx, userID)
 	if err != nil {
@@ -815,7 +815,7 @@ func (s *ApiKeyService) UpdateApiKey(ctx context.Context, callerPerms *authz.Per
 		Permissions: change.Request.Permissions,
 	}
 	if err := normalization.Normalize(&change.Request); err != nil {
-		return nil, err
+		return nil, common.Classify(common.ErrValidation, err)
 	}
 	grants := expandApiKeyGrants(change.Request.Permissions)
 
