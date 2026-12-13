@@ -26,6 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/kv"
@@ -106,6 +107,7 @@ func newEnrollmentTestHarness(t *testing.T) enrollmentTestHarness {
 	})
 
 	swarmSvc := swarm.NewSwarmService(swarm.SwarmServiceParams{
+		DockerService:      dockerInternal.NewDockerClientService(ctx, db, settingsSvc, dockerInternal.ClientServiceOptions{LocalDockerDisabled: true}),
 		SettingsService:    settingsSvc,
 		KVService:          kv.NewKVService(db),
 		EnvironmentService: envSvc,
