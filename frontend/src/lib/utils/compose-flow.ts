@@ -42,13 +42,13 @@ export const templateBtnClass = arcaneButtonVariants({
 export const composeTreeSplitProps = {
 	variant: 'gap',
 	handleSize: 12,
-	firstClass: 'flex min-h-0 flex-col',
+	firstClass: 'flex min-h-0 flex-col data-stacked:max-h-[30%] data-stacked:flex-initial',
 	secondClass: 'flex min-h-0 flex-col',
 	minSize: 200,
 	maxSize: 480,
 	minSecondSize: 360,
 	defaultRatio: 0.22,
-	stackBelow: 1024,
+	stackBelow: 'auto',
 	fitFirst: true
 } as const;
 

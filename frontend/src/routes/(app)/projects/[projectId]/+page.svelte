@@ -573,35 +573,23 @@
 
 	let canSave = $derived(canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked);
 
-	const tabItems = $derived.by(() => {
-		const items: TabItem[] = [
-			{
-				value: 'services',
-				label: m.services(),
-				icon: LayersIcon,
-				badge: project?.serviceCount
-			},
-			{
-				value: 'metrics',
-				label: m.containers_nav_metrics(),
-				icon: StatsIcon
-			},
-			{
-				value: 'compose',
-				label: m.common_configuration(),
-				icon: SettingsIcon
-			}
-		];
-		if (!gitOwnsFiles) {
-			items.push({
-				value: 'backup',
-				label: gitSyncsBothWays ? m.git_sync() : m.git_backup(),
-				icon: GitBranchIcon
-			});
-		}
-		items.push({ value: 'backups', label: m.backups(), icon: BackupIcon });
-		return items;
-	});
+	const tabItems: TabItem[] = $derived([
+		{ value: 'compose', label: m.common_configuration(), icon: SettingsIcon },
+		{
+			value: 'services',
+			label: m.services(),
+			icon: LayersIcon,
+			badge: project?.serviceCount
+		},
+		{
+			value: 'metrics',
+			label: m.containers_nav_metrics(),
+			icon: StatsIcon
+		},
+		...(gitOwnsFiles ? [] : [{ value: 'backup', label: m.git(), icon: GitBranchIcon }]),
+		{ value: 'backups', label: m.backups(), icon: BackupIcon }
+	]);
+	const validTabs = $derived(tabItems.map((tab) => tab.value as ProjectTab));
 
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 
@@ -641,10 +629,18 @@
 	let prefs: PersistedState<ComposeUIPrefs> | null = null;
 	let lastPrefsProjectId = $state<string | null>(null);
 	const urlTab = useUrlTab<ProjectTab>({
-		validTabs: () => tabItems.map((tab) => tab.value as ProjectTab),
+		validTabs: () => validTabs,
 		defaultTab: () => selectedTab,
 		ready: () => lastPrefsProjectId === project?.id
 	});
+
+	function selectProjectTab(value: string) {
+		if (!project) return;
+		userSelectedTabProjectId = project.id;
+		selectedTab = value as ProjectTab;
+		urlTab.select(value);
+		persistPrefs();
+	}
 
 	function ensureIncludeFileUiState(relativePath: string) {
 		if (includeFilesPanelStates[relativePath] === undefined) {
@@ -801,13 +797,12 @@
 		const cur = prefs.current ?? {};
 		const userSelectedTabForProject = userSelectedTabProjectId === project.id;
 		const requestedTab = new URL(window.location.href).searchParams.get('tab');
-		let urlTabValue: ProjectTab | null = null;
-		if (tabItems.some((tab) => tab.value === requestedTab)) urlTabValue = requestedTab as ProjectTab;
+		const urlTabValue = validTabs.find((tab) => tab === requestedTab);
 		if (!userSelectedTabForProject) {
 			selectedTab = urlTabValue ?? cur.tab ?? defaultComposeUIPrefs.tab;
 			// Logs merged into the services tab (#3367): honor legacy ?tab=logs deep
 			// links and stored prefs by landing on services (logs render alongside).
-			if (requestedTab === 'logs' || !tabItems.some((tab) => tab.value === selectedTab)) {
+			if (requestedTab === 'logs' || !validTabs.includes(selectedTab)) {
 				selectedTab = 'services';
 			}
 		}
@@ -2091,23 +2086,21 @@
 	</div>
 {/snippet}
 
-{#snippet projectBackupTab(project: Project)}
-	<Tabs.Content value="backup" class="h-full min-h-0">
-		{#if !gitOwnsFiles}
-			<ProjectGitBackupSummary
-				environmentId={envId}
-				projectId={project.id}
-				projectName={project.name}
-				hasUnsavedChanges={hasChanges}
-				onSynced={() =>
-					refreshProjectDetails({
-						forceRebaseDraft: true,
-						preserveEditableDrafts: true,
-						clearLoadedFileCache: true
-					})}
-				onDisconnected={() => refreshProjectDetails()}
-			/>
-		{/if}
+{#snippet projectGitBackupTab(project: Project)}
+	<Tabs.Content value="backup" class="h-full min-h-0 overflow-y-auto">
+		<ProjectGitBackupSummary
+			environmentId={envId}
+			projectId={project.id}
+			projectName={project.name}
+			hasUnsavedChanges={hasChanges}
+			onSynced={() =>
+				refreshProjectDetails({
+					forceRebaseDraft: true,
+					preserveEditableDrafts: true,
+					clearLoadedFileCache: true
+				})}
+			onDisconnected={() => refreshProjectDetails()}
+		/>
 	</Tabs.Content>
 {/snippet}
 
@@ -2582,18 +2575,7 @@
 {/snippet}
 
 {#if project}
-	<TabbedPageLayout
-		{backUrl}
-		backLabel={m.common_back()}
-		{tabItems}
-		{selectedTab}
-		onTabChange={(value: string) => {
-			userSelectedTabProjectId = project.id;
-			selectedTab = value as ProjectTab;
-			urlTab.select(value);
-			persistPrefs();
-		}}
-	>
+	<TabbedPageLayout {backUrl} backLabel={m.common_back()} {tabItems} {selectedTab} onTabChange={selectProjectTab}>
 		{#snippet headerInfo()}
 			{@render projectHeader(project)}
 		{/snippet}
@@ -2634,17 +2616,19 @@
 		{/snippet}
 
 		{#snippet tabContent()}
-			{@render projectServicesTab(project)}
-
 			{@render projectComposeTab(project)}
 
-			{@render projectBackupTab(project)}
+			{@render projectServicesTab(project)}
 
 			<Tabs.Content value="metrics" class="h-full min-h-0 overflow-y-auto">
 				{#if selectedTab === 'metrics'}
 					<MetricsHistoryPanel environmentId={envId} target={{ kind: 'project', projectId: project.id }} />
 				{/if}
 			</Tabs.Content>
+
+			{#if !gitOwnsFiles}
+				{@render projectGitBackupTab(project)}
+			{/if}
 
 			<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
 				<ProjectBackupsPanel
