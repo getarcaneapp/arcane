@@ -19,7 +19,7 @@
 		collapseThreshold?: number;
 		handleSize?: number;
 		variant?: 'default' | 'flush' | 'gap';
-		stackBelow?: number;
+		stackBelow?: number | 'auto';
 		class?: string;
 		firstClass?: string;
 		secondClass?: string;
@@ -73,7 +73,6 @@
 	const storedSize = persistedState?.current;
 	if (storedSize !== null && storedSize !== undefined) size = storedSize;
 	let userSized = $state(storedSize !== null && storedSize !== undefined);
-	const isStacked = $derived(stackBelow !== undefined && containerWidth < stackBelow);
 	let resizeStartX = 0;
 	let resizeStartWidth = 0;
 
@@ -83,6 +82,9 @@
 		if (variant === 'flush') return 1;
 		return handleSize;
 	});
+
+	const stackThreshold = $derived(stackBelow === 'auto' ? minSize + layoutHandleSize + minSecondSize : stackBelow);
+	const isStacked = $derived(stackThreshold !== undefined && containerWidth < stackThreshold);
 
 	const getAvailableWidth = () => Math.max(0, containerWidth - layoutHandleSize);
 
@@ -246,6 +248,7 @@
 >
 	<div
 		{@attach fitFirstPane}
+		data-stacked={isStacked || undefined}
 		class={['min-h-0 min-w-0 overflow-hidden', isStacked ? 'flex-1' : 'w-(--first-size) flex-none', firstClass]}
 		style={isStacked ? undefined : `--first-size: ${layout.size}px`}
 		aria-hidden={!isStacked && collapsedSide === 'first'}
