@@ -30,7 +30,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	kit.getarcane.app v0.8.2
 	kit.getarcane.app/acfs v0.10.6
-	kit.getarcane.app/builds v0.6.4
+	kit.getarcane.app/builds v0.6.5
 	kit.getarcane.app/docker v0.3.8
 )
 
