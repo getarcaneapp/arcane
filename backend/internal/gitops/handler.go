@@ -10,7 +10,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -192,7 +192,7 @@ func (h *GitOpsSyncHandler) CreateSync(ctx context.Context, input *CreateGitOpsS
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to create GitOps sync: "+err.Error())
 	}
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*project.GitOpsSync, types.GitOpsSync](sync, func(err error) string {
+	body, mapErr := handlerutil.MapOneAPIResponse[*projectInternal.GitOpsSync, types.GitOpsSync](sync, func(err error) string {
 		return "Failed to map GitOps sync"
 	})
 	if mapErr != nil {
@@ -253,7 +253,7 @@ func (h *GitOpsSyncHandler) GetSync(ctx context.Context, input *GetGitOpsSyncInp
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to retrieve GitOps sync")
 	}
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*project.GitOpsSync, types.GitOpsSync](sync, func(err error) string {
+	body, mapErr := handlerutil.MapOneAPIResponse[*projectInternal.GitOpsSync, types.GitOpsSync](sync, func(err error) string {
 		return "Failed to map GitOps sync"
 	})
 	if mapErr != nil {
@@ -293,7 +293,7 @@ func (h *GitOpsSyncHandler) UpdateSync(ctx context.Context, input *UpdateGitOpsS
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to update GitOps sync: "+err.Error())
 	}
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*project.GitOpsSync, types.GitOpsSync](sync, func(err error) string {
+	body, mapErr := handlerutil.MapOneAPIResponse[*projectInternal.GitOpsSync, types.GitOpsSync](sync, func(err error) string {
 		return "Failed to map GitOps sync"
 	})
 	if mapErr != nil {

@@ -20,7 +20,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -78,7 +78,7 @@ type (
 		ImageUpdateService *imageupdate.ImageUpdateService
 		SettingsService    *settings.SettingsService
 		DockerService      *dockerInternal.DockerClientService
-		ProjectService     *project.ProjectService
+		ProjectService     *projectInternal.ProjectService
 		Coordinator        *runs.Coordinator
 	}
 )

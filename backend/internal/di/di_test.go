@@ -46,7 +46,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/passkey"
 	"getarcane.dev/arcane/v3/internal/podman"
 	"getarcane.dev/arcane/v3/internal/port"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/role"
 	s3domain "getarcane.dev/arcane/v3/internal/s3"
@@ -75,7 +75,7 @@ type (
 
 		AppImages         *appimages.ApplicationImagesService
 		User              *user.UserService
-		Project           *project.ProjectService
+		Project           *projectInternal.ProjectService
 		Environment       *environment.EnvironmentService
 		Settings          *settings.SettingsService
 		KV                *kv.KVService
@@ -83,7 +83,7 @@ type (
 		Container         *container.Module
 		Image             *image.ImageService
 		Build             *build.BuildService
-		Lifecycle         *project.LifecycleService
+		Lifecycle         *projectInternal.LifecycleService
 		Volume            *volume.Module
 		BackupEngine      *backup.Engine
 		S3Destination     *s3domain.Module

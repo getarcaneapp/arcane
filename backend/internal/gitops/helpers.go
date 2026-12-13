@@ -13,12 +13,12 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
 
-func validateDeploySource(sync project.GitOpsSync) error {
+func validateDeploySource(sync projectInternal.GitOpsSync) error {
 	invalid := func(field, message string) error {
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: field, Err: errors.New(message)})
 	}
@@ -133,7 +133,7 @@ func hasBackupDisallowedRedeployPolicy(req types.GitOpsSync, submitted map[strin
 	return submitted["redeployPolicy"] && req.RedeployPolicy != "" && req.RedeployPolicy != types.GitOpsRedeployPolicyRunning
 }
 
-func validateUpdateMode(syncRecord *project.GitOpsSync, change SyncUpdate) error {
+func validateUpdateMode(syncRecord *projectInternal.GitOpsSync, change SyncUpdate) error {
 	switch {
 	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"]):
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a deployment sync")})
@@ -162,7 +162,7 @@ func validateUpdateMode(syncRecord *project.GitOpsSync, change SyncUpdate) error
 	return nil
 }
 
-func applyRedeployPolicyUpdate(syncRecord *project.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, updates map[string]any) (bool, error) {
+func applyRedeployPolicyUpdate(syncRecord *projectInternal.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, updates map[string]any) (bool, error) {
 	targetType := kit.Ternary(submitted["targetType"], req.TargetType, syncRecord.TargetType)
 	if !submitted["redeployPolicy"] && !submitted["redeployAfterSync"] {
 		return false, validateRedeployPolicyForTarget(targetType, syncRecord.EffectiveRedeployPolicy())

@@ -4,13 +4,13 @@ import (
 	"context"
 	"log/slog"
 
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	ProjectBackupDiscoveryJob struct {
-		projects *project.Module
+		projects *projectInternal.Module
 	}
 )
 
@@ -18,7 +18,7 @@ const (
 	ProjectBackupDiscoveryJobName = "project-backup-discovery"
 )
 
-func NewProjectBackupDiscoveryJob(projects *project.Module) *ProjectBackupDiscoveryJob {
+func NewProjectBackupDiscoveryJob(projects *projectInternal.Module) *ProjectBackupDiscoveryJob {
 	return &ProjectBackupDiscoveryJob{projects: projects}
 }
 

@@ -23,7 +23,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/health"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -41,7 +41,7 @@ func TestNewRouter_DecodesPathParams(t *testing.T) {
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
 			Container: container.New(&container.ContainerService{}, nil, nil),
 			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
 			System:    system.New(&system.SystemService{}, nil, nil),
@@ -144,7 +144,7 @@ func TestNewRouter_StrictTransportSecurity(t *testing.T) {
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
 			Container: container.New(&container.ContainerService{}, nil, nil),
 			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
 			System:    system.New(&system.SystemService{}, nil, nil),
@@ -214,7 +214,7 @@ func TestProxiedEnvironmentRoutesAreAgentRoutable(t *testing.T) {
 		Context: t.Context(),
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
 			Container: container.New(&container.ContainerService{}, nil, nil),
 			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
 			System:    system.New(&system.SystemService{}, nil, nil),
@@ -257,7 +257,7 @@ func TestEveryAPIRouteIsInPermissionExport(t *testing.T) {
 		Lifecycle: fxtest.NewLifecycle(t),
 		Config:    cfg,
 		HandlerDeps: api.HandlerDeps{
-			Project:   project.New(project.ModuleParams{Service: &project.ProjectService{}}),
+			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
 			Container: container.New(&container.ContainerService{}, nil, nil),
 			Swarm:     swarm.New(&swarm.SwarmService{}, nil, nil, nil),
 			System:    system.New(&system.SystemService{}, nil, nil),

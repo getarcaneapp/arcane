@@ -27,7 +27,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/metrics/children/alerts"
 	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/project"
+	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/types/v3"
@@ -40,7 +40,7 @@ type (
 		containerService *container.ContainerService
 		dockerService    *dockerInternal.DockerClientService
 		settingsService  *settings.SettingsService
-		projectService   *project.ProjectService
+		projectService   *projectInternal.ProjectService
 		localHostStats   *environment.LocalHostStats
 		alerts           *alerts.Service
 
@@ -58,7 +58,7 @@ type (
 		ContainerService    *container.ContainerService
 		DockerService       *dockerInternal.DockerClientService
 		SettingsService     *settings.SettingsService
-		ProjectService      *project.ProjectService
+		ProjectService      *projectInternal.ProjectService
 		LocalHostStats      *environment.LocalHostStats
 		EventService        *event.EventService
 		NotificationService *notification.NotificationService
