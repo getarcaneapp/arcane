@@ -121,7 +121,7 @@ func (h *SwarmHandler) GetSwarmInfo(ctx context.Context, input *types.Environmen
 }
 
 func (h *SwarmHandler) InitSwarm(ctx context.Context, input *InitSwarmInput) (*handlerutil.Out[types.SwarmInitResponse], error) {
-	resp, err := h.swarmService.InitSwarm(ctx, input.Body)
+	resp, err := h.swarmService.InitSwarm(ctx, input.EnvironmentID, input.Body)
 	if err != nil {
 		return nil, mapSwarmServiceError(err, "Failed to initialize swarm")
 	}
@@ -132,7 +132,7 @@ func (h *SwarmHandler) InitSwarm(ctx context.Context, input *InitSwarmInput) (*h
 }
 
 func (h *SwarmHandler) JoinSwarm(ctx context.Context, input *JoinSwarmInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := h.swarmService.JoinSwarm(ctx, input.Body); err != nil {
+	if err := h.swarmService.JoinSwarm(ctx, input.EnvironmentID, input.Body); err != nil {
 		detail := nodes.RedactSwarmJoinToken(err.Error(), input.Body.JoinToken)
 		slog.WarnContext(ctx, "swarm join failed", "environmentId", input.EnvironmentID, "operation", "join-swarm", "error", detail)
 		httpErr := mapSwarmServiceError(err, detail)
@@ -148,7 +148,7 @@ func (h *SwarmHandler) JoinSwarm(ctx context.Context, input *JoinSwarmInput) (*h
 }
 
 func (h *SwarmHandler) LeaveSwarm(ctx context.Context, input *LeaveSwarmInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := h.swarmService.LeaveSwarm(ctx, input.Body); err != nil {
+	if err := h.swarmService.LeaveSwarm(ctx, input.EnvironmentID, input.Body); err != nil {
 		return nil, mapSwarmServiceError(err, "Failed to leave swarm")
 	}
 

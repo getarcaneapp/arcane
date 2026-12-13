@@ -518,6 +518,9 @@ func TestEnvironmentMiddleware_RequiresForwardedPermissionsCapability(t *testing
 }
 
 func TestIsManagementPath_SwarmIsMethodAware(t *testing.T) {
+	assert.True(t, IsManagerLocalPath(http.MethodPost, "/swarm/init"))
+	assert.True(t, IsManagerLocalPath(http.MethodPost, "/swarm/join"))
+	assert.True(t, IsManagerLocalPath(http.MethodPost, "/swarm/leave"))
 	assert.True(t, IsManagerLocalPath(http.MethodGet, "/swarm/nodes"))
 	assert.True(t, IsManagerLocalPath(http.MethodGet, "/swarm/nodes/node-1"))
 	assert.False(t, IsManagerLocalPath(http.MethodPatch, "/swarm/nodes/node-1"))

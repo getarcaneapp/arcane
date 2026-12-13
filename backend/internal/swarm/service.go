@@ -288,7 +288,20 @@ func (s *SwarmService) GetSwarmInfo(ctx context.Context) (*types.SwarmInfo, erro
 	return new(types.NewSwarmInfo(infoResult.Swarm)), nil
 }
 
-func (s *SwarmService) InitSwarm(ctx context.Context, req types.SwarmInitRequest) (*types.SwarmInitResponse, error) {
+func (s *SwarmService) InitSwarm(ctx context.Context, environmentID string, req types.SwarmInitRequest) (*types.SwarmInitResponse, error) {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, response, err := s.nodes.RemoteAction[types.SwarmInitResponse](ctx, environmentID, "init", req)
+		if err != nil {
+			return nil, err
+		}
+		if response.NodeID == "" {
+			return nil, errors.New("swarm initialization returned no manager node ID")
+		}
+		if recordErr := s.environmentService.RecordSwarmRole(ctx, env, response.NodeID); recordErr != nil {
+			return nil, recordErr
+		}
+		return &response, nil
+	}
 	if !req.ForceNewCluster {
 		if err := s.ensureSwarmInactive(ctx); err != nil {
 			return nil, err
@@ -331,7 +344,15 @@ func (s *SwarmService) InitSwarm(ctx context.Context, req types.SwarmInitRequest
 	return &types.SwarmInitResponse{NodeID: initResult.NodeID}, nil
 }
 
-func (s *SwarmService) JoinSwarm(ctx context.Context, req types.SwarmJoinRequest) error {
+func (s *SwarmService) JoinSwarm(ctx context.Context, environmentID string, req types.SwarmJoinRequest) error {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, _, err := s.nodes.RemoteAction[types.MessageResponse](ctx, environmentID, "join", req)
+		if err != nil {
+			return err
+		}
+		_, verifyErr := s.nodes.VerifyJoin(ctx, env, "", "")
+		return verifyErr
+	}
 	if err := s.ensureSwarmInactive(ctx); err != nil {
 		return err
 	}
@@ -353,7 +374,14 @@ func (s *SwarmService) JoinSwarm(ctx context.Context, req types.SwarmJoinRequest
 	return nil
 }
 
-func (s *SwarmService) LeaveSwarm(ctx context.Context, req types.SwarmLeaveRequest) error {
+func (s *SwarmService) LeaveSwarm(ctx context.Context, environmentID string, req types.SwarmLeaveRequest) error {
+	if environmentID != types.LocalDockerEnvironmentID {
+		env, _, err := s.nodes.RemoteAction[types.MessageResponse](ctx, environmentID, "leave", req)
+		if err != nil {
+			return err
+		}
+		return s.environmentService.RecordSwarmRole(ctx, env, "")
+	}
 	if _, err := s.ensureSwarmActive(ctx); err != nil {
 		return err
 	}

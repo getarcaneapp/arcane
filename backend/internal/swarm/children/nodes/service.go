@@ -580,6 +580,31 @@ func (s *Service) getSwarmJoinTokensForEnvironment(ctx context.Context, environm
 	return &response.Data, nil
 }
 
+func (s *Service) RemoteAction[T any, R types.SwarmInitRequest | types.SwarmJoinRequest | types.SwarmLeaveRequest](
+	ctx context.Context, environmentID, action string, req R,
+) (*environment.Environment, T, error) {
+	var response types.ApiResponse[T]
+	env, err := s.environmentService.GetEnvironmentByID(ctx, environmentID)
+	if err != nil {
+		return nil, response.Data, err
+	}
+	if !env.Enabled || env.Hidden {
+		return nil, response.Data, common.Classify(common.ErrBadRequest, errors.New("target environment is unavailable"))
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, response.Data, err
+	}
+	if proxyErr := s.environmentService.ProxyJSONRequestForEnvironment(ctx, *env, http.MethodPost, "/api/agents/0/swarm/"+action, body, &response); proxyErr != nil {
+		return nil, response.Data, proxyErr
+	}
+	if !response.Success {
+		return nil, response.Data, fmt.Errorf("remote swarm %s failed", action)
+	}
+	s.identityCache.Delete(environmentID)
+	return env, response.Data, nil
+}
+
 func (s *Service) joinEnvironment(
 	ctx context.Context,
 	managerEnvironmentID string,
@@ -621,7 +646,7 @@ func (s *Service) joinEnvironment(
 	}
 
 	joinToken := kit.Ternary(target.Role == types.SwarmJoinEnvironmentRoleManager, tokens.Manager, tokens.Worker)
-	body, err := json.Marshal(types.SwarmJoinRequest{
+	joined, _, joinErr := s.RemoteAction[types.MessageResponse](ctx, target.EnvironmentID, "join", types.SwarmJoinRequest{
 		ListenAddr:    target.ListenAddr,
 		AdvertiseAddr: target.AdvertiseAddr,
 		DataPathAddr:  target.DataPathAddr,
@@ -629,39 +654,45 @@ func (s *Service) joinEnvironment(
 		JoinToken:     joinToken,
 		Availability:  target.Availability,
 	})
-	if err != nil {
-		return failed(err.Error())
-	}
-	var joinResponse struct {
-		Success bool `json:"success"`
-	}
-	if proxyErr := s.environmentService.ProxyJSONRequest(ctx, target.EnvironmentID, http.MethodPost, "/api/agents/0/swarm/join", body, &joinResponse); proxyErr != nil {
-		return failed(describeSwarmJoinFailure(proxyErr, joinToken))
-	}
-	if !joinResponse.Success {
-		return failed("swarm join failed")
+	if joinErr != nil {
+		return failed(describeSwarmJoinFailure(joinErr, joinToken))
 	}
 
-	for range 6 {
-		s.identityCache.Delete(target.EnvironmentID)
-		verifiedRuntime := s.resolveSwarmNodeAgentRuntime(ctx, localEnvironment)
-		if verifiedRuntime.identity != nil && verifiedRuntime.identity.SwarmActive {
-			nodeID := strings.TrimSpace(verifiedRuntime.identity.SwarmNodeID)
-			if _, getNodeErr := s.GetNode(ctx, managerEnvironmentID, nodeID); getNodeErr == nil {
-				if _, bindErr := s.environmentService.BindSwarmNodeEnvironment(ctx, managerEnvironmentID, nodeID, target.EnvironmentID, true); bindErr == nil {
-					return result(types.SwarmJoinEnvironmentResultJoined, nodeID, "")
-				}
+	nodeID, verifyErr := s.VerifyJoin(ctx, joined, managerEnvironmentID, target.Role)
+	if verifyErr != nil {
+		return result(types.SwarmJoinEnvironmentResultJoinedUnverified, "", verifyErr.Error())
+	}
+	return result(types.SwarmJoinEnvironmentResultJoined, nodeID, "")
+}
+
+// VerifyJoin waits for Docker to report the new role. Easy Join also checks the source manager's membership list.
+func (s *Service) VerifyJoin(ctx context.Context, env *environment.Environment, managerEnvironmentID string, role types.SwarmJoinEnvironmentRole) (string, error) {
+	for attempt := range 6 {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(time.Second):
+			}
+			s.identityCache.Delete(env.ID)
+		}
+		identity := s.resolveSwarmNodeAgentRuntime(ctx, env).identity
+		if identity == nil || !identity.SwarmActive || identity.SwarmNodeID == "" || (role != "" && identity.Role != string(role)) {
+			continue
+		}
+		nodeID := identity.SwarmNodeID
+		if managerEnvironmentID != "" {
+			node, err := s.GetNode(ctx, managerEnvironmentID, nodeID)
+			if err != nil || node.ID != nodeID || node.Role != identity.Role {
+				continue
+			}
+			if _, bindErr := s.environmentService.BindSwarmNodeEnvironment(ctx, managerEnvironmentID, nodeID, env.ID, true); bindErr != nil {
+				return "", bindErr
 			}
 		}
-
-		select {
-		case <-ctx.Done():
-			return failed(ctx.Err().Error())
-		case <-time.After(time.Second):
-		}
+		return nodeID, s.environmentService.RecordSwarmRole(ctx, env, kit.Ternary(identity.Role == "manager", nodeID, ""))
 	}
-
-	return result(types.SwarmJoinEnvironmentResultJoinedUnverified, "", "")
+	return "", errors.New("joined swarm but could not verify the node role")
 }
 
 func (s *Service) fetchSwarmNodeIdentityViaAgent(ctx context.Context, environmentID string) (*SwarmNodeIdentity, error) {

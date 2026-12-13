@@ -42,6 +42,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment/children/snippets"
 	"getarcane.dev/arcane/v3/internal/environment/children/swarm"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -1488,6 +1489,36 @@ func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context
 			HostDirHint:   strings.TrimSpace(generatedAssets.HostDirHint),
 		},
 	}, nil
+}
+
+// RecordSwarmRole updates the pairing only after an authorized Swarm lifecycle action.
+func (s *EnvironmentService) RecordSwarmRole(ctx context.Context, env *Environment, managerNodeID string) error {
+	if managerNodeID != "" {
+		permissions, ok := middleware.PermissionsFromContext(ctx)
+		if !ok || !permissions.Allows(authz.PermEnvironmentsPair, env.ID) {
+			managerNodeID = ""
+		}
+	}
+	if managerNodeID == kit.FromPtr(env.PairedSwarmManagerID) {
+		return nil
+	}
+	// A concurrent re-pair must not inherit the previous agent's manager role.
+	result := s.db.WithContext(ctx).Model(&Environment{}).
+		Where("id = ? AND api_key_id = ? AND enabled = ?", env.ID, env.ApiKeyID, true).
+		Update("paired_swarm_manager_id", kit.Ternary(managerNodeID != "", new(managerNodeID), nil))
+	if result.Error != nil {
+		return fmt.Errorf("save swarm manager identity: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return common.Classify(common.ErrConflict, errors.New("environment changed during swarm action"))
+	}
+	s.invalidateEnvironmentCache(env.ID)
+	updated, err := s.GetEnvironmentByID(ctx, env.ID)
+	if err != nil {
+		return err
+	}
+	s.remoteEnvs.put(*updated)
+	return nil
 }
 
 func (s *EnvironmentService) retireDepartedSwarmAgents(ctx context.Context, parent *Environment) error {
