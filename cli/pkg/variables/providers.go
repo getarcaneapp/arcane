@@ -56,7 +56,7 @@ func newProvidersCmd() *cobra.Command {
 
 func bindProviderFlags(command *cobra.Command, opts *providerFlags) {
 	command.Flags().StringVar(&opts.name, "name", "", "Provider name")
-	command.Flags().StringVar(&opts.preset, "preset", "", "Preset ID (see 'variables providers presets')")
+	command.Flags().StringVar(&opts.preset, "preset", "", "Preset ID (see 'secrets providers presets')")
 	command.Flags().StringVar(&opts.definitionFile, "definition-file", "", "Custom definition YAML file; overrides --preset")
 	command.Flags().StringToStringVar(&opts.inputs, "input", nil, "Input value as key=value (repeatable)")
 	command.Flags().StringToStringVar(&opts.credentials, "credential", nil, "Credential value as key=value (repeatable; an empty value clears the key on update)")
