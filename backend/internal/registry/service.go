@@ -1002,7 +1002,7 @@ func (s *ContainerRegistryService) InspectImageDigest(
 		}
 		if !registry.IsFallbackEligibleDaemonError(daemonErr) &&
 			(browse.IsUnauthorizedRegistryError(daemonErr) || !slices.ContainsFunc([]string{
-				"context deadline exceeded", "client.timeout exceeded", "i/o timeout", "tls handshake timeout",
+				"context deadline exceeded", "client.timeout exceeded", "i/o timeout", "tls handshake timeout", ": lookup ",
 			}, func(indicator string) bool {
 				return strings.Contains(strings.ToLower(daemonErr.Error()), indicator)
 			})) {
