@@ -18,6 +18,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/template"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 )
 
@@ -184,7 +185,7 @@ func (j *FilesystemWatcherJob) RestartTemplatesWatcher(ctx context.Context) erro
 	if err != nil {
 		return err
 	}
-	templatesDir, err := projects.GetTemplatesDirectory(ctx, localSettings.TemplatesDirectory.Value)
+	templatesDir, err := paths.GetTemplatesDirectory(ctx, localSettings.TemplatesDirectory.Value)
 	if err != nil {
 		return err
 	}
@@ -196,7 +197,7 @@ func (j *FilesystemWatcherJob) RestartTemplatesWatcher(ctx context.Context) erro
 
 	// Watching overlapping trees would auto-import local templates as projects.
 	for _, root := range roots {
-		if projects.IsSafeSubdirectory(root, templatesDir) || projects.IsSafeSubdirectory(templatesDir, root) {
+		if paths.IsSafeSubdirectory(root, templatesDir) || paths.IsSafeSubdirectory(templatesDir, root) {
 			slog.ErrorContext(ctx,
 				"Templates and projects directories overlap; templates watcher disabled",
 				"projectsDirectory", root,

@@ -54,7 +54,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
-	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
@@ -471,7 +470,7 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 		dockerHost,
 		&prepared.current,
 		func(ctx context.Context, containerPath string) (string, error) {
-			return projects.GetHostPathForContainerPath(ctx, dockerClient, containerPath)
+			return selfcontainer.GetHostPathForContainerPath(ctx, dockerClient, containerPath)
 		},
 		selfcontainer.RunningInContainer,
 		func(ctx context.Context, inspect *mobyContainer.InspectResponse, dockerHost string) string {

@@ -1,7 +1,6 @@
 package httpx
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -132,15 +131,12 @@ func TestCollectEnvironmentsReturnsFailuresWhenEveryEnvironmentFails(t *testing.
 }
 
 func TestCollectEnvironmentsRejectsOversizedAndEncodedResponses(t *testing.T) {
-	chunk := bytes.Repeat([]byte(" "), 1<<20)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch aggregateEnvironmentID(r) {
 		case "large":
-			for range environmentResponseLimit/len(chunk) + 1 {
-				if _, err := w.Write(chunk); err != nil {
-					return
-				}
-			}
+			// Cross the cumulative limit without filling the response buffer.
+			_, _ = w.Write([]byte(" "))
+			_, _ = w.Write(make([]byte, environmentResponseLimit))
 		case "encoded":
 			w.Header().Set("Content-Encoding", "gzip")
 			_, _ = w.Write([]byte{0x1f, 0x8b})

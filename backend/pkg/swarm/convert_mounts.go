@@ -16,7 +16,7 @@ import (
 
 	"kit.getarcane.app/acfs"
 
-	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/paths"
 )
 
 type (
@@ -220,7 +220,7 @@ func resolveFileObjectContent(
 		return []byte(value), nil
 	}
 	if fileConfig.File != "" {
-		path, err := projects.ResolvePathWithinDir(workingDir, fileConfig.File)
+		path, err := paths.ResolvePathWithinDir(workingDir, fileConfig.File)
 		if err != nil {
 			return nil, err
 		}

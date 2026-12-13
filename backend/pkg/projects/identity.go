@@ -14,6 +14,8 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"kit.getarcane.app/acfs"
+
+	"getarcane.dev/arcane/v3/pkg/paths"
 )
 
 // ComposeProjectNameRewrite points a project's literal Compose name sources at Name.
@@ -79,14 +81,14 @@ func RewriteComposeProjectName(ctx context.Context, rewrite ComposeProjectNameRe
 		}
 	}
 	for _, file := range files {
-		if !IsSafeSubdirectory(rewrite.ProjectPath, file) {
+		if !paths.IsSafeSubdirectory(rewrite.ProjectPath, file) {
 			continue
 		}
 		resolvedFile, resolveErr := filepath.EvalSymlinks(file)
 		if resolveErr != nil {
 			return fmt.Errorf("read %s: %w", filepath.Base(file), resolveErr)
 		}
-		if resolvedFile == projectRoot || !IsSafeSubdirectory(projectRoot, resolvedFile) {
+		if resolvedFile == projectRoot || !paths.IsSafeSubdirectory(projectRoot, resolvedFile) {
 			continue
 		}
 		source, readErr := acfs.Host{}.ReadFile(ctx, resolvedFile)
@@ -112,7 +114,7 @@ func RewriteComposeProjectName(ctx context.Context, rewrite ComposeProjectNameRe
 	if err != nil {
 		return fmt.Errorf("read %s: %w", EffectiveEnvFileName, err)
 	}
-	if resolvedEnv == projectRoot || !IsSafeSubdirectory(projectRoot, resolvedEnv) {
+	if resolvedEnv == projectRoot || !paths.IsSafeSubdirectory(projectRoot, resolvedEnv) {
 		return nil
 	}
 	envContent, err := acfs.Host{}.ReadFile(ctx, resolvedEnv)

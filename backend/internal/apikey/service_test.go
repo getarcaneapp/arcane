@@ -60,6 +60,7 @@ func setupAPIKeyServiceTestDB(t *testing.T) *database.DB {
 
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 
@@ -71,13 +72,17 @@ func setupAPIKeyService(t *testing.T) (*ApiKeyService, *database.DB, *user.UserS
 
 	db := setupAPIKeyServiceTestDB(t)
 	roleService := role.NewRoleService(db)
+	t.Cleanup(roleService.Stop)
 	require.NoError(t, roleService.EnsureBuiltInRoles(t.Context()))
 	userService := user.NewUserService(user.UserServiceParams{
 		DB:                   db,
 		RoleService:          roleService,
 		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
 	})
-	return NewApiKeyService(db, userService, roleService), db, userService
+	t.Cleanup(userService.Stop)
+	service := NewApiKeyService(db, userService, roleService)
+	t.Cleanup(service.Stop)
+	return service, db, userService
 }
 
 func createTestAPIKeyUser(t *testing.T, ctx context.Context, userService *user.UserService, id string, usernames ...string) *user.User {

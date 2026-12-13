@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -114,8 +115,13 @@ var (
 )
 
 func DefaultArgon2Params() *Argon2Params {
+	memory := uint32(64 * 1024)
+	if testing.Testing() {
+		// Exercise real Argon2 hashes without allocating 64 MiB per fixture.
+		memory = 1024
+	}
 	return &Argon2Params{
-		memory:      64 * 1024,
+		memory:      memory,
 		iterations:  3,
 		parallelism: 2,
 		saltLength:  16,

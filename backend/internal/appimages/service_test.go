@@ -34,6 +34,7 @@ func newServiceForVersion(t *testing.T, version string) (*ApplicationImagesServi
 	require.NoError(t, err)
 	require.NoError(t, gdb.AutoMigrate(&settings.SettingVariable{}, &CustomImage{}))
 	db := &database.DB{DB: gdb}
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
@@ -56,7 +57,11 @@ func readEmbedded(t *testing.T, name string) []byte {
 func encodePNG(t *testing.T, width, height int) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	require.NoError(t, png.Encode(&out, image.NewNRGBA(image.Rect(0, 0, width, height))))
+	// A zero stride reuses one transparent row for every scanline.
+	require.NoError(t, png.Encode(&out, &image.NRGBA{
+		Pix:  make([]byte, 4*width),
+		Rect: image.Rect(0, 0, width, height),
+	}))
 	return out.Bytes()
 }
 
