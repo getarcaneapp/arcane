@@ -5,19 +5,26 @@ import (
 	"crypto/rand"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/go-git/go-billy/v6/util"
 	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/backend"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/format/config"
 	"github.com/go-git/go-git/v6/plumbing/object"
+	"github.com/go-git/go-git/v6/plumbing/protocol"
+	"github.com/go-git/go-git/v6/plumbing/protocol/capability"
+	"github.com/go-git/go-git/v6/plumbing/protocol/packp"
 	"github.com/go-git/go-git/v6/plumbing/transport"
 	"github.com/go-git/go-git/v6/storage/memory"
 	"github.com/stretchr/testify/assert"
@@ -941,6 +948,39 @@ func TestShallowCloneSHA256(t *testing.T) {
 	content, err := client.ReadFile(ctx, path, "compose.yaml")
 	require.NoError(t, err)
 	assert.Equal(t, string(minimalCompose()), content)
+
+	t.Run("server without shallow support", func(t *testing.T) {
+		var attempts atomic.Int32
+		handler := backend.New(transport.MapLoader{"repo.git": remote.Storer})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				handler.ServeHTTP(w, r)
+				return
+			}
+			attempts.Add(1)
+			// Advertise fetch without shallow so go-git returns ErrShallowNotSupported.
+			adv := packp.CapabilityAdv{Version: protocol.V2}
+			adv.Capabilities.Set(capability.LsRefs)
+			adv.Capabilities.Set(capability.FetchCmd)
+			adv.Capabilities.Set(capability.ObjectFormat, config.SHA256.String())
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+			assert.NoError(t, adv.Encode(w))
+		}))
+		defer server.Close()
+
+		fullPath, cloneErr := client.Clone(t.Context(), server.URL+"/repo.git", "main", AuthConfig{}, 1)
+		require.NoError(t, cloneErr)
+		defer client.Discard(t.Context(), fullPath)
+		assert.Equal(t, int32(2), attempts.Load())
+		assert.NoFileExists(t, filepath.Join(fullPath, ".git", "shallow"))
+		history, historyErr := client.DirectoryHistory(t.Context(), fullPath, "", 2)
+		require.NoError(t, historyErr)
+		require.Len(t, history, 2)
+		assert.Equal(t, branch, history[0].Hash)
+		compose, readErr := client.ReadFile(t.Context(), fullPath, "compose.yaml")
+		require.NoError(t, readErr)
+		assert.Equal(t, string(minimalCompose()), compose)
+	})
 }
 
 func TestCloneRef(t *testing.T) {
