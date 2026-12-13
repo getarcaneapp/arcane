@@ -210,7 +210,7 @@
 						weight="normal"
 						leading="snug"
 					>
-						<span class="mr-2 break-all" class:font-mono={kind === 'images'}>{name}</span>
+						<span class={['mr-2 break-all', { 'font-mono': kind === 'images' }]}>{name}</span>
 						{#if projects}
 							{#if policy}<Badge size="sm" variant={policy === 'approval' ? 'amber' : 'secondary'}>{policies[policy]}</Badge>
 							{:else}<span class="text-xs text-muted-foreground">{m.application_theme_default()}</span>{/if}

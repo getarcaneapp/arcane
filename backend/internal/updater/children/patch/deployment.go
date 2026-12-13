@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/containerd/errdefs"
-
 	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -82,15 +80,8 @@ func transition(row types.PatchDeployment, status, rollbackRef string) types.Pat
 	}
 }
 
-// A mutable tag may already have moved. Preserve the actual running image in the same repository.
+// A later pull can move the previous tag even if that update never deploys.
 func (s *Service) rollbackRef(ctx context.Context, row types.PatchDeployment) (string, error) {
-	id, err := s.images.LocalImageID(ctx, row.PreviousRef)
-	if err != nil && !errdefs.IsNotFound(err) {
-		return "", err
-	}
-	if id == row.PreviousImageID {
-		return row.PreviousRef, nil
-	}
 	ref, err := refs.NormalizeReference(row.PreviousRef)
 	if err != nil {
 		return "", err

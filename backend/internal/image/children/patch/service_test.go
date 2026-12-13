@@ -122,6 +122,13 @@ func TestListPatchTargets_ExcludesUntaggedImages(t *testing.T) {
 			ScanTime:     time.Now(),
 			FixableCount: new(3),
 		},
+		{
+			ID:           "sha256:ddd",
+			ImageName:    "registry.example.com:5000/team/nginx:arcane-rollback-ddd",
+			Status:       vulnerability.ScanStatusCompleted,
+			ScanTime:     time.Now(),
+			FixableCount: new(3),
+		},
 	}
 	for i := range records {
 		require.NoError(t, db.Create(&records[i]).Error)

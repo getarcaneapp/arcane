@@ -822,7 +822,7 @@ func (s *Service) currentSourceScans(ctx context.Context) *gorm.DB {
 		Where("status = ?", vulnerability.ScanStatusCompleted).
 		Where("id IN (?)", s.db.Model(&vulnerability.VulnerabilityReportRecord{}).Select("image_id")).
 		Where("image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id").
-		Where("image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%'")
+		Where("image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%' AND image_name NOT LIKE '%:arcane-rollback-%'")
 }
 
 // ListPatchTargets returns scanned images with their fixable-vulnerability

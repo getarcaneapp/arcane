@@ -1725,6 +1725,7 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 			RepoTags:    []string{imageRef},
 			RepoDigests: []string{repository + "@" + imageDigest},
 		},
+		"busybox:latest": {ID: "sha256:pending-patch"},
 	}, func(fullRef, _ string) {
 		assert.Equal(t, imageRef, fullRef, "namespace dependents must not be pulled")
 	})
@@ -1767,10 +1768,11 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 
 	composeContainer := func(service string, state mobyContainer.ContainerState) mobyContainer.Summary {
 		return mobyContainer.Summary{
-			ID:     service + "-container",
-			Names:  []string{"/compose-update-force-" + service + "-1"},
-			State:  state,
-			Labels: map[string]string{api.ProjectLabel: "compose-update-force", api.ServiceLabel: service, api.ConfigHashLabel: service + "-hash"},
+			ID:      service + "-container",
+			ImageID: "sha256:previous-image",
+			Names:   []string{"/compose-update-force-" + service + "-1"},
+			State:   state,
+			Labels:  map[string]string{api.ProjectLabel: "compose-update-force", api.ServiceLabel: service, api.ConfigHashLabel: service + "-hash"},
 		}
 	}
 	runtimeServer := newProjectRuntimeDockerServer(t, []mobyContainer.Summary{
@@ -1824,6 +1826,16 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 		KVService:                kv.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
+	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
+		User:         types.SystemUser,
+		Services:     []string{"app"},
+		PatchTargets: map[string]string{"app-container": "compose-update-force/app"},
+		PinnedImages: map[string]string{imageRef: imageID},
+	})
+	require.ErrorContains(t, err, "unapproved image change")
+	assert.Empty(t, stopped)
+	assert.False(t, upCalled)
+
 	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
 		User:         types.SystemUser,
 		Services:     []string{"app"},

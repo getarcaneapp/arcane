@@ -195,8 +195,13 @@ var (
 
 func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 	service := &UpdaterService{
-		admission:       p.Admission,
-		patches:         patch.New(p.KV, p.SettingsService, p.DockerService, p.ImageService),
+		admission: p.Admission,
+		patches: patch.New(patch.ServiceParams{
+			KV:              p.KV,
+			SettingsService: p.SettingsService,
+			DockerService:   p.DockerService,
+			ImageService:    p.ImageService,
+		}),
 		registryLimiter: registry.NewRegistryRateLimiter(),
 		deps: updaterDependencies{
 			DB:                     p.DB,
@@ -1557,7 +1562,9 @@ func (s *UpdaterService) ProjectByComposeName(ctx context.Context, composeName s
 }
 
 func (s *UpdaterService) UpdateServices(ctx context.Context, projectID string, services []string) error {
+	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
 	return s.deps.Projects.UpdateProjectServices(ctx, projectID, projectInternal.ServiceUpdateOptions{
+		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
 		User:         s.deps.SystemUser,
 		Services:     services,
@@ -2306,7 +2313,9 @@ func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updatertypes.T
 
 func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) error {
 	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Updating Compose image references", "Persisting image updates", 50)
+	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
 	return s.deps.Projects.UpdateProjectServiceImages(ctx, projectID, changes, projectInternal.ServiceUpdateOptions{
+		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
 		User:         s.deps.SystemUser,
 	})

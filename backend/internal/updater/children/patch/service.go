@@ -27,6 +27,13 @@ import (
 )
 
 type (
+	ServiceParams struct {
+		KV              *kv.KVService
+		SettingsService *settings.SettingsService
+		DockerService   *dockerInternal.DockerClientService
+		ImageService    *image.ImageService
+	}
+
 	Service struct {
 		store    *kv.KVService
 		settings *settings.SettingsService
@@ -59,8 +66,13 @@ type (
 
 const prefix = "patch-deployment:"
 
-func New(store *kv.KVService, cfg *settings.SettingsService, client *dockerInternal.DockerClientService, images *image.ImageService) *Service {
-	return &Service{store: store, settings: cfg, client: client, images: images}
+func New(p ServiceParams) *Service {
+	return &Service{
+		store:    p.KV,
+		settings: p.SettingsService,
+		client:   p.DockerService,
+		images:   p.ImageService,
+	}
 }
 
 func (s *Service) List(ctx context.Context) ([]types.PatchDeployment, error) {
