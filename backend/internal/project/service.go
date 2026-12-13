@@ -3935,6 +3935,9 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		},
 	}
 	if updateErr := s.applyProjectUpdate(ctx, proj, newName, files, volumeMigration, renameJournal); updateErr != nil {
+		if errors.Is(updateErr, projects.ErrValidationEnvRestore) {
+			rollbackFiles = backup.OnlyTopLevelFiles(projects.EffectiveEnvFileName)
+		}
 		rollbackErr := s.updates.RollbackFailedUpdate(ctx, projectID, projectRoot, original.Path, proj.Path, rollbackFiles, renameJournal != nil, updateErr)
 		s.finishRevision(ctx, pending, original.Path)
 		return nil, rollbackErr
