@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"net/http"
 	"strings"
 
 	"github.com/containerd/errdefs"
@@ -284,6 +285,9 @@ func mapSwarmServiceError(err error, fallback string) error {
 		return huma.Error409Conflict(err.Error())
 	}
 	if remoteStatus, ok := errors.AsType[*agent.StatusError](err); ok && remoteStatus.StatusCode >= 400 && remoteStatus.StatusCode <= 599 {
+		if remoteStatus.StatusCode == http.StatusUnauthorized {
+			return handlerutil.TranslateRemoteProxyError(err)
+		}
 		return huma.NewError(remoteStatus.StatusCode, fallback)
 	}
 	errText := strings.ToLower(err.Error())

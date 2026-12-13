@@ -29,12 +29,14 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/session"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
 
@@ -530,7 +532,7 @@ func TestEnrollmentService_EnrollSwarmNodeOfKnownCluster(t *testing.T) {
 	require.NoError(t, err)
 	_, err = h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: deployment.EnrollmentToken,
-		Request:         types.AgentEnrollRequest{Hostname: "manager", SwarmNodeID: "manager2", SwarmClusterID: "cluster1"},
+		Request:         types.AgentEnrollRequest{Hostname: "manager"},
 	})
 	require.NoError(t, err)
 	unpaired, err := h.environment.CreateEnvironment(ctx, &environment.Environment{Name: "other", Enabled: true}, nil, nil)
@@ -554,6 +556,8 @@ func TestEnrollmentService_EnrollSwarmNodeOfKnownCluster(t *testing.T) {
 	startEnrollmentTestAgent(t, h.tunnels, manager.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/api/agents/0/swarm/init":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"nodeId":"manager2"}}`))
 		case "/api/agents/0/swarm/status":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"enabled":true,"clusterId":"cluster1","managerNodeId":"manager2"}}`))
 		case "/api/agents/0/swarm/nodes/workernode1":
@@ -562,11 +566,20 @@ func TestEnrollmentService_EnrollSwarmNodeOfKnownCluster(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
+	adminCtx := context.WithValue(ctx, middleware.ContextKeyUserPermissions, authz.SudoPermissionSet())
+	_, err = h.swarm.InitSwarm(adminCtx, manager.ID, types.SwarmInitRequest{})
+	require.NoError(t, err)
+	operator := authz.NewPermissionSet()
+	operator.AddEnv(manager.ID, authz.PermSwarmInit)
+	recoveryCtx := context.WithValue(ctx, middleware.ContextKeyUserPermissions, operator)
+	_, err = h.swarm.InitSwarm(recoveryCtx, manager.ID, types.SwarmInitRequest{ForceNewCluster: true})
+	require.NoError(t, err)
+
 	enrolled, err := h.service.Enroll(ctx, EnrollParams{
 		EnrollmentToken: created.Token,
 		Request:         request,
 	})
-	require.NoError(t, err)
+	require.NoError(t, err, "recovery with the same node ID must preserve the manager pairing")
 	env, err := h.environment.GetEnvironmentByID(ctx, enrolled.EnvironmentID)
 	require.NoError(t, err)
 	assert.Equal(t, manager.ID, kit.FromPtr(env.ParentEnvironmentID))

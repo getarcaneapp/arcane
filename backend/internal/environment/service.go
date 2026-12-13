@@ -1493,7 +1493,7 @@ func (s *EnvironmentService) GenerateAgentDeploymentSnippets(ctx context.Context
 
 // RecordSwarmRole updates the pairing only after an authorized Swarm lifecycle action.
 func (s *EnvironmentService) RecordSwarmRole(ctx context.Context, env *Environment, managerNodeID string) error {
-	if managerNodeID != "" {
+	if managerNodeID != "" && managerNodeID != kit.FromPtr(env.PairedSwarmManagerID) {
 		permissions, ok := middleware.PermissionsFromContext(ctx)
 		if !ok || !permissions.Allows(authz.PermEnvironmentsPair, env.ID) {
 			managerNodeID = ""
