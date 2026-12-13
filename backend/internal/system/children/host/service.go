@@ -21,20 +21,20 @@ import (
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/sys/cgroup"
 
-	"getarcane.dev/arcane/v3/internal/settings"
-	systemlib "getarcane.dev/arcane/v3/pkg/system"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/system"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Service struct {
 		appCtx             context.Context
-		settingsService    *settings.SettingsService
+		settingsService    *settingsInternal.SettingsService
 		dockerHostMemory   func(ctx context.Context) (uint64, uint64, bool)
 		cgroupCache        *cgroup.Cache
 		diskUsagePathCache *cache.Cache[struct{}, string]
 		partitionsCache    *cache.Cache[struct{}, []disk.PartitionStat]
-		gpuMonitor         atomic.Pointer[systemlib.GPUMonitor]
+		gpuMonitor         atomic.Pointer[system.GPUMonitor]
 		static             struct {
 			hostname string
 			cpuCount int
@@ -46,7 +46,7 @@ type (
 	ServiceParams struct {
 		// Ctx bounds the GPU settings subscription.
 		Ctx             context.Context
-		SettingsService *settings.SettingsService
+		SettingsService *settingsInternal.SettingsService
 		// DockerHostMemory reports the Docker host's memory when Arcane runs in a container sharing its cgroup namespace.
 		DockerHostMemory func(ctx context.Context) (uint64, uint64, bool)
 	}
@@ -70,10 +70,10 @@ func NewService(p ServiceParams) *Service {
 }
 
 // gpu starts tracking the GPU settings on first use, so constructing the service has no side effects.
-func (s *Service) gpu() *systemlib.GPUMonitor {
+func (s *Service) gpu() *system.GPUMonitor {
 	s.gpuMonitorOnce.Do(func() {
-		newGPUMonitor := func() *systemlib.GPUMonitor {
-			return systemlib.NewGPUMonitor(s.settingsService.GetBoolSetting(s.appCtx, "gpuMonitoringEnabled"), s.settingsService.GetStringSetting(s.appCtx, "gpuType"))
+		newGPUMonitor := func() *system.GPUMonitor {
+			return system.NewGPUMonitor(s.settingsService.GetBoolSetting(s.appCtx, "gpuMonitoringEnabled"), s.settingsService.GetStringSetting(s.appCtx, "gpuType"))
 		}
 		s.gpuMonitor.Store(newGPUMonitor())
 		context.AfterFunc(s.appCtx, s.settingsService.SubscribeSettingsChanges([]string{"gpuMonitoringEnabled", "gpuType"}, func([]types.SettingUpdate) {

@@ -6,14 +6,14 @@ import (
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	scheduleutil "getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	DockerClientRefreshJob struct {
 		dockerClientService *dockerInternal.DockerClientService
-		settingsService     *settings.SettingsService
+		settingsService     *settingsInternal.SettingsService
 	}
 )
 
@@ -22,7 +22,7 @@ const (
 	dockerClientRefreshDefaultSchedule = "*/5 * * * *"
 )
 
-func NewDockerClientRefreshJob(dockerClientService *dockerInternal.DockerClientService, settingsService *settings.SettingsService) *DockerClientRefreshJob {
+func NewDockerClientRefreshJob(dockerClientService *dockerInternal.DockerClientService, settingsService *settingsInternal.SettingsService) *DockerClientRefreshJob {
 	return &DockerClientRefreshJob{
 		dockerClientService: dockerClientService,
 		settingsService:     settingsService,

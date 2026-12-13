@@ -15,7 +15,7 @@ import (
 
 	"kit.getarcane.app/concurrency"
 
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/types/v3"
 )
 
@@ -80,7 +80,7 @@ func (e *Engine) poll(ctx context.Context, wf *Workflow, instanceID string, moni
 				outcome := decodeOutcome(status, steps, activityID)
 				// The interrupted task may fail the instance before the cancel turn lands.
 				if userCanceled && outcome.Status == types.RunStatusFailed {
-					outcome.Status, outcome.Message = types.RunStatusCanceled, activitylib.ErrCanceled.Error()
+					outcome.Status, outcome.Message = types.RunStatusCanceled, activity.ErrCanceled.Error()
 				}
 				e.finish(ctx, wf, instanceID, monitor, outcome)
 				return
@@ -102,12 +102,12 @@ func (e *Engine) poll(ctx context.Context, wf *Workflow, instanceID string, moni
 			return
 		case <-canceled:
 			canceled = nil
-			if errors.Is(context.Cause(trackedCtx), activitylib.ErrCanceled) {
+			if errors.Is(context.Cause(trackedCtx), activity.ErrCanceled) {
 				userCanceled = true
-				if cancelErr := wf.svc.Cancel(ctx, instanceID, activitylib.ErrCanceled.Error()); cancelErr != nil {
+				if cancelErr := wf.svc.Cancel(ctx, instanceID, activity.ErrCanceled.Error()); cancelErr != nil {
 					slog.WarnContext(ctx, "Failed to cancel workflow", "instanceId", instanceID, "error", cancelErr)
 				}
-				e.cancelRoot(instanceID, activitylib.ErrCanceled)
+				e.cancelRoot(instanceID, activity.ErrCanceled)
 			}
 		case <-timer.C:
 		}
@@ -286,7 +286,7 @@ func (e *Engine) projectActivity(ctx context.Context, wf *Workflow, activityID s
 		return
 	}
 	projection.progress, projection.step = progress, current
-	if _, err := e.activities.UpdateActivity(ctx, activityID, activitylib.UpdateRequest{Progress: &progress, Step: &current}); err != nil {
+	if _, err := e.activities.UpdateActivity(ctx, activityID, activity.UpdateRequest{Progress: &progress, Step: &current}); err != nil {
 		slog.DebugContext(ctx, "Failed to update workflow activity progress", "activityId", activityID, "error", err)
 	}
 }
@@ -312,7 +312,7 @@ func (e *Engine) appendStepMessage(ctx context.Context, activityID, label string
 	case types.RunStatusQueued, types.RunStatusWaiting, types.RunStatusRunning, types.RunStatusRetrying,
 		types.RunStatusSucceeded, types.RunStatusSkipped, types.RunStatusNeedsAttention, types.RunStatusCanceled:
 	}
-	if _, err := e.activities.AppendMessage(ctx, activityID, activitylib.AppendMessageRequest{Level: level, Message: message}); err != nil {
+	if _, err := e.activities.AppendMessage(ctx, activityID, activity.AppendMessageRequest{Level: level, Message: message}); err != nil {
 		slog.DebugContext(ctx, "Failed to append workflow step message", "activityId", activityID, "error", err)
 	}
 }

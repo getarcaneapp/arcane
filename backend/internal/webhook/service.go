@@ -29,15 +29,15 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitops"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitopsInternal "getarcane.dev/arcane/v3/internal/gitops"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/updater"
-	"getarcane.dev/arcane/v3/internal/variable"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
+	variableInternal "getarcane.dev/arcane/v3/internal/variable"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -71,14 +71,14 @@ type (
 		tokenHashes map[string]struct{}
 
 		db                 *database.DB
-		containerService   *container.ContainerService
-		updaterService     *updater.UpdaterService
+		containerService   *containerInternal.ContainerService
+		updaterService     *updaterInternal.UpdaterService
 		projectService     *projectInternal.ProjectService
-		gitOpsSyncService  *gitops.GitOpsSyncService
-		eventService       *event.EventService
-		activityService    activitylib.Service
-		environmentService *environment.EnvironmentService
-		variableService    *variable.VariableService
+		gitOpsSyncService  *gitopsInternal.GitOpsSyncService
+		eventService       *eventInternal.EventService
+		activityService    activity.Service
+		environmentService *environmentInternal.EnvironmentService
+		variableService    *variableInternal.VariableService
 
 		actions      sync.WaitGroup
 		tokenMu      sync.RWMutex
@@ -89,14 +89,14 @@ type (
 		fx.In
 
 		DB                 *database.DB
-		ContainerService   *container.ContainerService
-		UpdaterService     *updater.UpdaterService
+		ContainerService   *containerInternal.ContainerService
+		UpdaterService     *updaterInternal.UpdaterService
 		ProjectService     *projectInternal.ProjectService
-		GitOpsSyncService  *gitops.GitOpsSyncService
-		EventService       *event.EventService
-		ActivityService    activitylib.Service
-		EnvironmentService *environment.EnvironmentService
-		VariableService    *variable.VariableService
+		GitOpsSyncService  *gitopsInternal.GitOpsSyncService
+		EventService       *eventInternal.EventService
+		ActivityService    activity.Service
+		EnvironmentService *environmentInternal.EnvironmentService
+		VariableService    *variableInternal.VariableService
 	}
 )
 
@@ -561,9 +561,9 @@ func (s *WebhookService) CreateWebhook(
 	s.tokenHashes[hash] = struct{}{}
 	s.tokenMu.Unlock()
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeWebhookCreate,
-		Severity:      event.EventSeveritySuccess,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookCreate,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         "Webhook created: " + wh.Name,
 		Description:   fmt.Sprintf("Created webhook '%s' targeting %s (%s)", wh.Name, wh.TargetType, wh.ActionType),
 		ResourceType:  new("webhook"),
@@ -752,9 +752,9 @@ func (s *WebhookService) DeleteWebhook(ctx context.Context, id, environmentID st
 	delete(s.tokenHashes, wh.TokenHash)
 	s.tokenMu.Unlock()
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeWebhookDelete,
-		Severity:      event.EventSeverityInfo,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookDelete,
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Webhook deleted: " + wh.Name,
 		Description:   fmt.Sprintf("Deleted webhook '%s'", wh.Name),
 		ResourceType:  new("webhook"),
@@ -800,9 +800,9 @@ func (s *WebhookService) UpdateWebhook(
 		return nil, fmt.Errorf("failed to update webhook: %w", updateWebhookErr)
 	}
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeWebhookUpdate,
-		Severity:      event.EventSeveritySuccess,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookUpdate,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         "Webhook updated: " + wh.Name,
 		Description:   fmt.Sprintf("Updated webhook '%s' enabled=%v", wh.Name, enabled),
 		ResourceType:  new("webhook"),
@@ -872,7 +872,7 @@ func (s *WebhookService) TriggerByToken(ctx context.Context, rawToken string) er
 			slog.ErrorContext(execCtx, "webhook action failed", "webhookId", wh.ID, "webhookName", wh.Name, "actionType", actionType, "error", executeWebhookActionErr)
 			return
 		}
-		s.logWebhookEvent(execCtx, wh, actionType, event.EventSeveritySuccess, "")
+		s.logWebhookEvent(execCtx, wh, actionType, eventInternal.EventSeveritySuccess, "")
 	})
 
 	return nil
@@ -1001,8 +1001,8 @@ func webhookHandlerOptions(
 	resourceType, resourceID, resourceName string,
 	metadata database.JSON,
 	cfg webhookActivityConfig,
-) activitylib.HandlerOptions {
-	return activitylib.HandlerOptions{
+) activity.HandlerOptions {
+	return activity.HandlerOptions{
 		User:          &types.SystemUser,
 		Metadata:      metadata,
 		EnvironmentID: cmp.Or(wh.EnvironmentID, types.LocalDockerEnvironmentID),
@@ -1018,20 +1018,20 @@ func webhookHandlerOptions(
 
 func (s *WebhookService) runWebhookActivity(
 	ctx context.Context,
-	opts activitylib.HandlerOptions,
+	opts activity.HandlerOptions,
 	cfg webhookActivityConfig,
 	fn func(context.Context) error,
 ) error {
-	activityID, runtimeCtx := activitylib.StartHandlerActivity(ctx, s.activityService, opts)
+	activityID, runtimeCtx := activity.StartHandlerActivity(ctx, s.activityService, opts)
 	if cfg.Queue {
-		activitylib.AwaitHandlerActivitySlot(runtimeCtx, s.activityService, activityID, opts.EnvironmentID)
+		activity.AwaitHandlerActivitySlot(runtimeCtx, s.activityService, activityID, opts.EnvironmentID)
 	}
 
 	actionCtx := runtimeCtx
 	var writer io.Writer
 	if cfg.ProgressWriter {
-		if appender, ok := s.activityService.(activitylib.MessageAppender); ok {
-			writer = activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
+		if appender, ok := s.activityService.(activity.MessageAppender); ok {
+			writer = activity.NewWriter(runtimeCtx, activity.WriterOptions{
 				Service:     appender,
 				ActivityID:  activityID,
 				Output:      io.Discard,
@@ -1048,19 +1048,19 @@ func (s *WebhookService) runWebhookActivity(
 		}
 		if recovered := recover(); recovered != nil {
 			if writer != nil {
-				activitylib.FlushWriter(writer)
+				activity.FlushWriter(writer)
 			}
-			activitylib.CompleteHandlerActivity(runtimeCtx, s.activityService, activityID, cfg.CompleteMessage, concurrency.PanicToError(recovered))
+			activity.CompleteHandlerActivity(runtimeCtx, s.activityService, activityID, cfg.CompleteMessage, concurrency.PanicToError(recovered))
 			panic(recovered)
 		}
 	}()
 
 	actionErr := fn(actionCtx)
 	if writer != nil {
-		activitylib.FlushWriter(writer)
+		activity.FlushWriter(writer)
 	}
 	completed = true
-	activitylib.CompleteHandlerActivity(runtimeCtx, s.activityService, activityID, cfg.CompleteMessage, actionErr)
+	activity.CompleteHandlerActivity(runtimeCtx, s.activityService, activityID, cfg.CompleteMessage, actionErr)
 	return actionErr
 }
 
@@ -1243,7 +1243,7 @@ func (s *WebhookService) executeGitOpsWebhookAction(ctx context.Context, wh *Web
 		return nil, ErrWebhookInvalidAction
 	}
 
-	if _, err := s.gitOpsSyncService.PerformSync(ctx, gitops.SyncRequest{
+	if _, err := s.gitOpsSyncService.PerformSync(ctx, gitopsInternal.SyncRequest{
 		EnvironmentID: wh.EnvironmentID,
 		SyncID:        wh.TargetID,
 		Actor:         types.SystemUser,
@@ -1268,7 +1268,7 @@ func (s *WebhookService) executeProviderWebhookAction(ctx context.Context, wh *W
 
 func (s *WebhookService) wrapWebhookActionError(ctx context.Context, wh *Webhook, targetKind, actionType string, err error) error {
 	msg := fmt.Sprintf("%s %s failed: %s", targetKind, actionType, err)
-	s.logWebhookEvent(ctx, wh, actionType, event.EventSeverityError, msg)
+	s.logWebhookEvent(ctx, wh, actionType, eventInternal.EventSeverityError, msg)
 	if err != nil {
 		return fmt.Errorf("%s %s failed: %w", targetKind, actionType, err)
 	}
@@ -1297,15 +1297,15 @@ func failedUpdateError(result *types.UpdaterResult) error {
 	return errors.Join(errs...)
 }
 
-func (s *WebhookService) logWebhookEvent(ctx context.Context, wh *Webhook, actionType string, severity event.EventSeverity, errMsg string) {
+func (s *WebhookService) logWebhookEvent(ctx context.Context, wh *Webhook, actionType string, severity eventInternal.EventSeverity, errMsg string) {
 	title := "Webhook triggered: " + wh.Name
-	if severity == event.EventSeverityError {
+	if severity == eventInternal.EventSeverityError {
 		title = "Webhook trigger failed: " + wh.Name
 	}
 	description := fmt.Sprintf("Target type: %s, action: %s", wh.TargetType, actionType)
 	description = cmp.Or(errMsg, description)
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeWebhookTrigger,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookTrigger,
 		Severity:      severity,
 		Title:         title,
 		Description:   description,

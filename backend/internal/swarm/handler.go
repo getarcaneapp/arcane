@@ -14,7 +14,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/swarm/children/nodes"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -25,7 +25,7 @@ import (
 type (
 	SwarmHandler struct {
 		swarmService *SwarmService
-		eventService *event.EventService
+		eventService *eventInternal.EventService
 	}
 
 	ListSwarmTasksInput struct {
@@ -69,7 +69,7 @@ type (
 	}
 )
 
-func NewHandler(swarmService *SwarmService, eventService *event.EventService) *SwarmHandler {
+func NewHandler(swarmService *SwarmService, eventService *eventInternal.EventService) *SwarmHandler {
 	return &SwarmHandler{swarmService: swarmService, eventService: eventService}
 }
 
@@ -244,9 +244,9 @@ func (h *SwarmHandler) auditSwarmMutation(ctx context.Context, environmentID, ac
 	meta := database.JSON{"action": action}
 	maps.Copy(meta, metadata)
 
-	_, err := h.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventType("swarm." + action),
-		Severity:      event.EventSeverityInfo,
+	_, err := h.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventType("swarm." + action),
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Swarm operation: " + action,
 		Description:   "Swarm operation '" + action + "' completed",
 		ResourceType:  resourceTypePtr,

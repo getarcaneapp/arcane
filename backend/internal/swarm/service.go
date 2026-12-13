@@ -28,10 +28,10 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/kv"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm/children/configs"
 	"getarcane.dev/arcane/v3/internal/swarm/children/nodes"
 	"getarcane.dev/arcane/v3/internal/swarm/children/secrets"
@@ -47,8 +47,8 @@ import (
 type (
 	SwarmService struct {
 		dockerService      *dockerInternal.DockerClientService
-		kvService          *kv.KVService
-		environmentService *environment.EnvironmentService
+		kvService          *kvInternal.KVService
+		environmentService *environmentInternal.EnvironmentService
 		tunnels            *agent.TunnelRegistry
 
 		services *services.Service
@@ -74,10 +74,10 @@ type (
 		fx.In
 
 		DockerService      *dockerInternal.DockerClientService
-		SettingsService    *settings.SettingsService
-		KVService          *kv.KVService
+		SettingsService    *settingsInternal.SettingsService
+		KVService          *kvInternal.KVService
 		RegistryService    *registryInternal.ContainerRegistryService
-		EnvironmentService *environment.EnvironmentService
+		EnvironmentService *environmentInternal.EnvironmentService
 		Tunnels            *agent.TunnelRegistry
 	}
 )
@@ -182,7 +182,7 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 	if err != nil {
 		return nil, err
 	}
-	remotes = slices.DeleteFunc(remotes, func(env environment.Environment) bool {
+	remotes = slices.DeleteFunc(remotes, func(env environmentInternal.Environment) bool {
 		if len(managerIDs) > 0 && !slices.Contains(managerIDs, kit.FromPtr(env.PairedSwarmManagerID)) {
 			return true
 		}

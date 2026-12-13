@@ -8,7 +8,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/upload"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/workspace"
@@ -18,7 +18,7 @@ import (
 type (
 	Handler struct {
 		service       *Service
-		uploadService *upload.UploadService
+		uploadService *uploadInternal.UploadService
 	}
 
 	GetBuildWorkspaceInput struct {
@@ -102,7 +102,7 @@ func (h *Handler) UpdateBuildWorkspace(ctx context.Context, input *UpdateBuildWo
 func (h *Handler) UploadBuildWorkspaceFile(ctx context.Context, input *UploadBuildWorkspaceFileInput) (*handlerutil.Out[types.Workspace], error) {
 	file, session, cleanup, err := h.uploadService.Consume(ctx, types.UploadKindBuildWorkspace, input.Body.UploadID)
 	if err != nil {
-		if httpErr := upload.SessionHTTPError(err); httpErr != nil {
+		if httpErr := uploadInternal.SessionHTTPError(err); httpErr != nil {
 			return nil, httpErr
 		}
 		return nil, huma.Error500InternalServerError(err.Error())

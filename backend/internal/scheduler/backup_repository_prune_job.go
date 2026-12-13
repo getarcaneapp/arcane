@@ -8,19 +8,19 @@ import (
 	"log/slog"
 
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/system"
-	"getarcane.dev/arcane/v3/internal/volume"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	// Internal job: no job_metadata entry, invisible in the Jobs UI.
 	BackupRepositoryPruneJob struct {
-		systemService   *system.SystemService
-		volumeService   *volume.VolumeService
+		systemService   *systemInternal.SystemService
+		volumeService   *volumeInternal.VolumeService
 		projects        *projectInternal.Module
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 	}
 )
 
@@ -29,7 +29,7 @@ const (
 )
 
 func NewBackupRepositoryPruneJob(
-	systemService *system.SystemService, volumeService *volume.VolumeService, projects *projectInternal.Module, settingsService *settings.SettingsService,
+	systemService *systemInternal.SystemService, volumeService *volumeInternal.VolumeService, projects *projectInternal.Module, settingsService *settingsInternal.SettingsService,
 ) *BackupRepositoryPruneJob {
 	return &BackupRepositoryPruneJob{
 		systemService:   systemService,

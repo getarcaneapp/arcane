@@ -30,9 +30,9 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/settings"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/types/v3"
@@ -42,9 +42,9 @@ type (
 	ApnsService struct {
 		db         *database.DB
 		config     *config.Config
-		settings   *settings.SettingsService
-		roles      *role.RoleService
-		events     *event.EventService
+		settings   *settingsInternal.SettingsService
+		roles      *roleInternal.RoleService
+		events     *eventInternal.EventService
 		httpClient *http.Client
 
 		lifecycleCtx context.Context
@@ -59,9 +59,9 @@ type (
 		LifecycleCtx    context.Context
 		DB              *database.DB
 		Config          *config.Config
-		SettingsService *settings.SettingsService
-		RoleService     *role.RoleService
-		EventService    *event.EventService
+		SettingsService *settingsInternal.SettingsService
+		RoleService     *roleInternal.RoleService
+		EventService    *eventInternal.EventService
 		HTTPClient      *http.Client
 	}
 
@@ -709,9 +709,9 @@ func (s *ApnsService) finishOutbox(ctx context.Context, entry OutboxEntry, envel
 	if failure == "" {
 		return
 	}
-	if _, err := s.events.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeNotificationSend,
-		Severity:      event.EventSeverityError,
+	if _, err := s.events.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeNotificationSend,
+		Severity:      eventInternal.EventSeverityError,
 		Title:         "Notification failed via mobile push",
 		Description:   fmt.Sprintf("%s: %s", envelope.Title, failure),
 		ResourceType:  new("notification"),

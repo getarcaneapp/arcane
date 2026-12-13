@@ -18,16 +18,16 @@ import (
 	kit "kit.getarcane.app"
 	buildtypes "kit.getarcane.app/builds/types"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/build"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/upload"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -38,11 +38,11 @@ type (
 	ImageHandler struct {
 		dockerService      *dockerInternal.DockerClientService
 		imageService       *ImageService
-		imageUpdateService *imageupdate.ImageUpdateService
-		settingsService    *settings.SettingsService
-		buildService       *build.BuildService
-		activityService    *activity.ActivityService
-		uploadService      *upload.UploadService
+		imageUpdateService *imageupdateInternal.ImageUpdateService
+		settingsService    *settingsInternal.SettingsService
+		buildService       *buildInternal.BuildService
+		activityService    *activityInternal.ActivityService
+		uploadService      *uploadInternal.UploadService
 		appCtx             context.Context
 	}
 
@@ -344,9 +344,9 @@ func (h *ImageHandler) streamImageOperation(environmentID string, user *types.Ac
 		Body: func(humaCtx huma.Context) { //nolint:contextcheck // context is obtained from humaCtx.Context()
 			httpx.SetJSONStreamHeaders(humaCtx)
 
-			runtimeCtx := activitylib.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
+			runtimeCtx := activity.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
 			rawWriter := humaCtx.BodyWriter()
-			activityID, runtimeCtx := activitylib.StartHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+			activityID, runtimeCtx := activity.StartHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 				EnvironmentID: environmentID,
 				Type:          cfg.ActivityType,
 				ResourceType:  "image",
@@ -357,27 +357,27 @@ func (h *ImageHandler) streamImageOperation(environmentID string, user *types.Ac
 				Metadata:      cfg.Metadata,
 				Queue:         true,
 			})
-			activitylib.WriteStartedLine(rawWriter, activityID)
+			activity.WriteStartedLine(rawWriter, activityID)
 			if f, ok := rawWriter.(http.Flusher); ok {
 				f.Flush()
 			}
-			activitylib.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
+			activity.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
 
-			writer := activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
+			writer := activity.NewWriter(runtimeCtx, activity.WriterOptions{
 				Service:     h.activityService,
 				ActivityID:  activityID,
 				Output:      rawWriter,
 				DefaultStep: cfg.Step,
 			})
 			if actionErr := cfg.Action(runtimeCtx, writer); actionErr != nil {
-				activitylib.FlushWriter(writer)
-				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.FailureMessage, actionErr)
-				activitylib.WriteErrorLine(rawWriter, actionErr)
+				activity.FlushWriter(writer)
+				activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.FailureMessage, actionErr)
+				activity.WriteErrorLine(rawWriter, actionErr)
 				return
 			}
-			activitylib.FlushWriter(writer)
-			activitylib.WriteDoneLine(rawWriter)
-			activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessMessage, nil)
+			activity.FlushWriter(writer)
+			activity.WriteDoneLine(rawWriter)
+			activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessMessage, nil)
 		},
 	}
 }
@@ -585,7 +585,7 @@ func (h *ImageHandler) UploadImage(ctx context.Context, input *UploadImageInput)
 
 	file, session, cleanup, err := h.uploadService.Consume(ctx, types.UploadKindImage, input.Body.UploadID)
 	if err != nil {
-		if httpErr := upload.SessionHTTPError(err); httpErr != nil {
+		if httpErr := uploadInternal.SessionHTTPError(err); httpErr != nil {
 			return nil, httpErr
 		}
 		return nil, huma.Error500InternalServerError("Failed to open upload: " + err.Error())

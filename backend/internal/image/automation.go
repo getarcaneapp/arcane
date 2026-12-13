@@ -10,8 +10,8 @@ import (
 	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/image/children/patch"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/types/v3"
 )
 
@@ -66,7 +66,7 @@ func (s *ImageService) CheckPatchDeployment(ctx context.Context, ref, imageID st
 	if err := s.RequireLocalImage(ctx, ref, imageID); err != nil {
 		return err
 	}
-	return vulnerability.NewUpdateGate(ctx, s.settingsService).Check(ctx, s.vulnerabilityService, imageID, types.SystemUser)
+	return vulnerabilityInternal.NewUpdateGate(ctx, s.settingsService).Check(ctx, s.vulnerabilityService, imageID, types.SystemUser)
 }
 
 func (s *ImageService) refreshPatchSource(ctx context.Context, source string) (string, error) {
@@ -87,7 +87,7 @@ func (s *ImageService) refreshPatchSource(ctx context.Context, source string) (s
 		if result.Error != "" {
 			return "", errors.New(result.Error)
 		}
-		if result.UpdateType != imageupdate.UpdateTypeDigest {
+		if result.UpdateType != imageupdateInternal.UpdateTypeDigest {
 			return "", errors.New("upstream is not a registry image")
 		}
 		if !result.HasUpdate {

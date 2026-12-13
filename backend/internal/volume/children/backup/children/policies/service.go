@@ -10,25 +10,25 @@ import (
 
 	"github.com/italypaleale/francis/builtin/workflow"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/s3"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Dependencies struct {
-		Policies       *backup.Policies
-		S3Destinations *s3.S3DestinationService
-		Settings       *settings.SettingsService
+		Policies       *backupInternal.Policies
+		S3Destinations *s3Internal.S3DestinationService
+		Settings       *settingsInternal.SettingsService
 		LatestRun      func(ctx context.Context, policyID string) (*types.VolumeBackupEntry, error)
 		CreateBackup   func(ctx context.Context, volumeName, policyID string, admitted func(context.Context) error) (*types.VolumeBackup, error)
 		Reconcile      func(ctx context.Context, previous types.SchedulerRun, volumeName string) (types.SchedulerOutcome, error)
@@ -58,7 +58,7 @@ func NewService(deps Dependencies) *Service {
 			Scheduler:      deps.Scheduler,
 			Admission:      deps.Admission,
 			JobPrefix:      "volume-backup:",
-			AdmissionScope: backup.VolumeAdmissionScope,
+			AdmissionScope: backupInternal.VolumeAdmissionScope,
 		}),
 	}
 }
@@ -72,7 +72,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 		Fingerprint: "cbf39d2f46876dd35ec9c1a792e7946097827079c8fc33c00b0f8034e8044534",
 		Concurrency: 4,
 		Timeout:     24 * time.Hour,
-		Activity: activitylib.StartRequest{
+		Activity: activity.StartRequest{
 			Type: types.ActivityTypeResourceAction, ResourceType: new("volume_backup"), StartedBy: &types.SystemUser,
 			Step: "Creating scheduled backup", LatestMessage: "Creating scheduled volume backup",
 		},
@@ -83,7 +83,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 }
 
 func (s *Service) GetBackupPolicies(ctx context.Context, volumeName string) (*types.VolumeBackupPolicyCollection, error) {
-	policies, err := s.deps.Policies.List(ctx, backup.PolicyVolume, volumeName)
+	policies, err := s.deps.Policies.List(ctx, backupInternal.PolicyVolume, volumeName)
 	if err != nil {
 		return nil, err
 	}
@@ -123,28 +123,37 @@ func (s *Service) GetBackupPolicies(ctx context.Context, volumeName string) (*ty
 }
 
 func (s *Service) UpdateBackupPolicies(ctx context.Context, volumeName string, updates []types.UpdateBackupPolicy) (*types.VolumeBackupPolicyCollection, error) {
-	reconcile := backup.PolicyReconciliation[types.UpdateBackupPolicy]{
-		Kind:      backup.PolicyVolume,
+	reconcile := backupInternal.PolicyReconciliation[types.UpdateBackupPolicy]{
+		Kind:      backupInternal.PolicyVolume,
 		SubjectID: volumeName,
 		Domain:    "volume",
 		UpdateID:  func(update types.UpdateBackupPolicy) string { return update.ID },
-		Build: func(ctx context.Context, policy *backup.Policy, update types.UpdateBackupPolicy) error {
-			normalized, validatePolicyUpdateErr := backup.ValidatePolicyUpdate(ctx, "volume", update, s.deps.S3Destinations)
+		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateBackupPolicy) error {
+			normalized, validatePolicyUpdateErr := backupInternal.ValidatePolicyUpdate(ctx, "volume", update, s.deps.S3Destinations)
 			if validatePolicyUpdateErr != nil {
 				return validatePolicyUpdateErr
 			}
-			*policy = backup.Policy{ //exhaustruct:enforce
+			*policy = backupInternal.Policy{ //exhaustruct:enforce
 				BaseModel:       policy.BaseModel,
-				SubjectKind:     backup.PolicyVolume,
+				SubjectKind:     backupInternal.PolicyVolume,
 				SubjectID:       volumeName,
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options:         backup.PolicyOptions{Volumes: nil, SelectionMode: "", EnvironmentIDs: nil, ProjectIDs: nil, VolumeSelection: "", ProjectVolumes: nil, VolumeNames: nil, IgnoreAnonymous: false},
-				RetentionCount:  normalized.RetentionCount,
-				Enabled:         normalized.Enabled,
-				StopContainers:  normalized.StopContainers,
-				LocalEnabled:    normalized.LocalEnabled,
-				S3Enabled:       normalized.S3Enabled,
+				Options: backupInternal.PolicyOptions{
+					Volumes:         nil,
+					SelectionMode:   "",
+					EnvironmentIDs:  nil,
+					ProjectIDs:      nil,
+					VolumeSelection: "",
+					ProjectVolumes:  nil,
+					VolumeNames:     nil,
+					IgnoreAnonymous: false,
+				},
+				RetentionCount: normalized.RetentionCount,
+				Enabled:        normalized.Enabled,
+				StopContainers: normalized.StopContainers,
+				LocalEnabled:   normalized.LocalEnabled,
+				S3Enabled:      normalized.S3Enabled,
 			}
 			return nil
 		},
@@ -168,7 +177,7 @@ func (s *Service) runScheduledBackup(ctx context.Context, t flow.Task) (any, err
 			continue
 		}
 		// A retry of a backup that already failed runs a new one below.
-		if outcome, err := s.deps.Reconcile(ctx, previous, target.ID); !errors.Is(err, backup.ErrBackupSettled) {
+		if outcome, err := s.deps.Reconcile(ctx, previous, target.ID); !errors.Is(err, backupInternal.ErrBackupSettled) {
 			return outcome, err
 		}
 		break
@@ -193,15 +202,15 @@ func (s *Service) runScheduledBackup(ctx context.Context, t flow.Task) (any, err
 			return common.ErrVolumeBackupPolicyNotFound
 		}
 		var checkErr error
-		remoteDisabled, checkErr = s.deps.Policies.CheckRemote(ctx, current, backup.RemoteCheck{
+		remoteDisabled, checkErr = s.deps.Policies.CheckRemote(ctx, current, backupInternal.RemoteCheck{
 			S3Destinations: s.deps.S3Destinations,
 			Settings:       s.deps.Settings,
 			Reschedule:     s.reschedule,
 		})
 		return checkErr
 	})
-	if errors.Is(err, backup.ErrRemoteOnlyDisabled) {
-		return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: backup.RemoteDisabledMessage}, nil
+	if errors.Is(err, backupInternal.ErrRemoteOnlyDisabled) {
+		return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: backupInternal.RemoteDisabledMessage}, nil
 	}
 	// The backup re-reads the policy once admitted, so a wait can still find it disabled or deleted.
 	if errors.Is(err, common.ErrVolumeBackupPolicyNotFound) {
@@ -213,12 +222,12 @@ func (s *Service) runScheduledBackup(ctx context.Context, t flow.Task) (any, err
 	}
 	slog.InfoContext(ctx, "Scheduled volume backup completed", "volume", policy.SubjectID, "backupId", entry.ID, "remoteSnapshotId", entry.RemoteSnapshotID)
 	if remoteDisabled {
-		return types.SchedulerOutcome{Status: types.RunStatusPartial, Message: backup.RemoteDisabledMessage}, nil
+		return types.SchedulerOutcome{Status: types.RunStatusPartial, Message: backupInternal.RemoteDisabledMessage}, nil
 	}
 	return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Scheduled volume backup created successfully"}, nil
 }
 
-func (s *Service) reschedule(ctx context.Context, policy *backup.Policy) {
+func (s *Service) reschedule(ctx context.Context, policy *backupInternal.Policy) {
 	if !policy.Enabled {
 		s.jobs.Unregister(ctx, policy.ID)
 		return
@@ -229,7 +238,7 @@ func (s *Service) reschedule(ctx context.Context, policy *backup.Policy) {
 		Workflow: s.workflow,
 		JobName:  s.jobs.JobName(policyID),
 		Payload:  scheduledBackupInput{PolicyID: policyID},
-		Activity: activitylib.StartRequest{
+		Activity: activity.StartRequest{
 			ResourceID: new(volumeName), ResourceName: new(volumeName),
 			Metadata: database.JSON{
 				"action": "scheduled_volume_backup", "policyId": policyID, "schedule": policy.Schedule, "volumeName": volumeName,
@@ -246,7 +255,7 @@ func (s *Service) reschedule(ctx context.Context, policy *backup.Policy) {
 }
 
 func (s *Service) RegisterJobsOnStartup(ctx context.Context) {
-	policies, err := s.deps.Policies.AllEnabled(ctx, backup.PolicyVolume)
+	policies, err := s.deps.Policies.AllEnabled(ctx, backupInternal.PolicyVolume)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to load scheduled volume backups", "error", err)
 		return
@@ -263,7 +272,7 @@ func (s *Service) RegisterJobsOnStartup(ctx context.Context) {
 }
 
 func (s *Service) Remove(ctx context.Context, volumeName string) {
-	policies, err := s.deps.Policies.Remove(ctx, backup.PolicyVolume, volumeName)
+	policies, err := s.deps.Policies.Remove(ctx, backupInternal.PolicyVolume, volumeName)
 	for i := range policies {
 		s.jobs.Unregister(ctx, policies[i].ID)
 	}

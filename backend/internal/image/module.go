@@ -6,15 +6,15 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.uber.org/fx"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/build"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/image/children/attestations"
 	"getarcane.dev/arcane/v3/internal/image/children/patch"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/upload"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -24,11 +24,11 @@ type (
 	Module struct {
 		service     *ImageService
 		docker      *dockerInternal.DockerClientService
-		imageUpdate *imageupdate.ImageUpdateService
-		settings    *settings.SettingsService
-		build       *build.BuildService
-		activity    *activity.ActivityService
-		upload      *upload.UploadService
+		imageUpdate *imageupdateInternal.ImageUpdateService
+		settings    *settingsInternal.SettingsService
+		build       *buildInternal.BuildService
+		activity    *activityInternal.ActivityService
+		upload      *uploadInternal.UploadService
 
 		attestationsHandler *attestations.Handler
 	}
@@ -38,11 +38,11 @@ type (
 
 		Service         *ImageService
 		DockerService   *dockerInternal.DockerClientService
-		ImageUpdate     *imageupdate.ImageUpdateService
-		SettingsService *settings.SettingsService
-		BuildService    *build.BuildService
-		ActivityService *activity.ActivityService
-		UploadService   *upload.UploadService
+		ImageUpdate     *imageupdateInternal.ImageUpdateService
+		SettingsService *settingsInternal.SettingsService
+		BuildService    *buildInternal.BuildService
+		ActivityService *activityInternal.ActivityService
+		UploadService   *uploadInternal.UploadService
 	}
 )
 
@@ -82,11 +82,11 @@ func RegisterImages(
 	api huma.API,
 	dockerService *dockerInternal.DockerClientService,
 	imageService *ImageService,
-	imageUpdateService *imageupdate.ImageUpdateService,
-	settingsService *settings.SettingsService,
-	buildService *build.BuildService,
-	activityService *activity.ActivityService,
-	uploadService *upload.UploadService,
+	imageUpdateService *imageupdateInternal.ImageUpdateService,
+	settingsService *settingsInternal.SettingsService,
+	buildService *buildInternal.BuildService,
+	activityService *activityInternal.ActivityService,
+	uploadService *uploadInternal.UploadService,
 	appCtx handlerutil.ActivityAppContext,
 ) {
 	h := &ImageHandler{
@@ -245,6 +245,6 @@ func RegisterImages(
 			"future release.",
 		Tags:        []string{"Images"},
 		Security:    handlerutil.DefaultOperationSecurity(),
-		Middlewares: upload.LegacyMultipartMiddleware(api, h.uploadService, types.UploadKindImage),
+		Middlewares: uploadInternal.LegacyMultipartMiddleware(api, h.uploadService, types.UploadKindImage),
 	}, authz.PermImagesUpload, h.UploadImage)
 }

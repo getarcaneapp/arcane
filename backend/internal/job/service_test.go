@@ -15,17 +15,17 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/group"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/job/children/runtime"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/role"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	userdomain "getarcane.dev/arcane/v3/internal/user"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -52,7 +52,7 @@ func setupSettingsTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &kv.KVEntry{}, &activity.Activity{}, &activity.ActivityMessage{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &kvInternal.KVEntry{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
@@ -60,13 +60,13 @@ func setupSettingsTestDB(t *testing.T) *database.DB {
 	return &database.DB{DB: db}
 }
 
-func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	service, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	service, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() {
@@ -81,25 +81,25 @@ func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.D
 func newJobCoordinatorForTest(t *testing.T, db *database.DB) *runs.Coordinator {
 	t.Helper()
 	francisRuntime := francistest.New(t)
-	coordinator := runs.New(kv.NewKVService(db), francisRuntime.Service(), time.UTC)
+	coordinator := runs.New(kvInternal.NewKVService(db), francisRuntime.Service(), time.UTC)
 	require.NoError(t, coordinator.Register(francisRuntime))
 	francistest.Start(t, francisRuntime)
 	return coordinator
 }
 
-func newJobServiceForTest(t *testing.T, ctx context.Context, db *database.DB, settingsService *settings.SettingsService, cfg *config.Config, scheduler types.JobController) *JobService {
+func newJobServiceForTest(t *testing.T, ctx context.Context, db *database.DB, settingsService *settingsInternal.SettingsService, cfg *config.Config, scheduler types.JobController) *JobService {
 	t.Helper()
 	service := NewJobService(JobServiceParams{
 		DB:            db,
 		LocalSettings: settingsService,
 		Config:        cfg,
 		Coordinator:   newJobCoordinatorForTest(t, db),
-		Roles:         role.NewRoleService(db),
-		LocalEnvironment: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		Roles:         roleInternal.NewRoleService(db),
+		LocalEnvironment: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 		}),
-		LocalActivity: activity.NewActivityService(db, settingsService),
+		LocalActivity: activityInternal.NewActivityService(db, settingsService),
 		Ctx:           ctx,
 		Scheduler:     scheduler,
 	})
@@ -421,7 +421,7 @@ func TestJobService_UpdateJobSchedules_RestoresPreviousScheduleWhenRescheduleFai
 	require.ErrorContains(t, err, "scheduler unavailable")
 	require.Equal(t, "0 0 * * *", settingsSvc.GetStringSetting(ctx, "autoUpdateInterval"))
 
-	var persisted settings.SettingVariable
+	var persisted settingsInternal.SettingVariable
 	require.NoError(t, db.WithContext(ctx).First(&persisted, "key = ?", "autoUpdateInterval").Error)
 	require.Equal(t, "0 0 * * *", persisted.Value)
 }
@@ -474,14 +474,14 @@ func TestJobService_Submit_PersistsImageUpdateWatcherRun(t *testing.T) {
 	require.NoError(t, err)
 	fakeScheduler := newFakeJobScheduler()
 	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{LocalDockerEnabled: true}, fakeScheduler)
-	require.NoError(t, db.AutoMigrate(&userdomain.User{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{}))
-	require.NoError(t, db.Create(&userdomain.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
-	require.NoError(t, db.Create(&role.Role{
+	require.NoError(t, db.AutoMigrate(&userInternal.User{}, &roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
+	require.NoError(t, db.Create(&userInternal.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
+	require.NoError(t, db.Create(&roleInternal.Role{
 		ID:          "jobs-manager",
 		Name:        "Jobs manager",
 		Permissions: database.StringSlice{authz.PermJobsRun},
 	}).Error)
-	require.NoError(t, db.Create(&role.UserRoleAssignment{UserID: "operator", RoleID: "jobs-manager"}).Error)
+	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: "operator", RoleID: "jobs-manager"}).Error)
 	run, err := jobSvc.Submit(ctx, types.SchedulerRequest{
 		JobID:         "image-polling",
 		EnvironmentID: "0",
@@ -504,14 +504,14 @@ func TestJobService_Submit_RejectsImagePollingWithoutLocalDocker(t *testing.T) {
 	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "pollingEnabled", true))
 	fakeScheduler := newFakeJobScheduler()
 	jobSvc := newJobServiceForTest(t, ctx, db, settingsSvc, &config.Config{}, fakeScheduler)
-	require.NoError(t, db.AutoMigrate(&userdomain.User{}, &role.Role{}, &role.UserRoleAssignment{}, &group.GroupMember{}, &group.GroupRoleAssignment{}))
-	require.NoError(t, db.Create(&userdomain.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
-	require.NoError(t, db.Create(&role.Role{
+	require.NoError(t, db.AutoMigrate(&userInternal.User{}, &roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
+	require.NoError(t, db.Create(&userInternal.User{Username: "operator", BaseModel: database.BaseModel{ID: "operator"}}).Error)
+	require.NoError(t, db.Create(&roleInternal.Role{
 		ID:          "jobs-manager",
 		Name:        "Jobs manager",
 		Permissions: database.StringSlice{authz.PermJobsRun},
 	}).Error)
-	require.NoError(t, db.Create(&role.UserRoleAssignment{UserID: "operator", RoleID: "jobs-manager"}).Error)
+	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: "operator", RoleID: "jobs-manager"}).Error)
 
 	_, err = jobSvc.Submit(ctx, types.SchedulerRequest{
 		JobID:         "image-polling",
@@ -592,7 +592,7 @@ func (j fakeJob) Run(context.Context) (types.SchedulerOutcome, error) {
 	return types.SchedulerOutcome{Status: types.RunStatusSucceeded}, nil
 }
 
-func newJobActivityTestService(t *testing.T) (*JobService, *activity.ActivityService, *database.DB) {
+func newJobActivityTestService(t *testing.T) (*JobService, *activityInternal.ActivityService, *database.DB) {
 	t.Helper()
 	db := setupSettingsTestDB(t)
 	sqlDB, err := db.DB.DB()
@@ -600,14 +600,14 @@ func newJobActivityTestService(t *testing.T) (*JobService, *activity.ActivitySer
 	sqlDB.SetMaxOpenConns(1)
 	settingsService, err := newSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
-	activities := activity.NewActivityService(db, nil)
+	activities := activityInternal.NewActivityService(db, nil)
 	svc := NewJobService(JobServiceParams{
 		DB:            db,
 		LocalSettings: settingsService,
 		Config:        &config.Config{},
 		Coordinator:   newJobCoordinatorForTest(t, db),
-		Roles:         role.NewRoleService(db),
-		LocalEnvironment: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		Roles:         roleInternal.NewRoleService(db),
+		LocalEnvironment: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 			DB:              db,
 			SettingsService: settingsService,
 		}),
@@ -732,10 +732,10 @@ func TestJobActivityLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	check(types.ActivityStatusQueued, types.RunStatusQueued)
 	_, err = activities.CancelActivity(ctx, "0", run.ActivityID, "operator")
-	require.ErrorIs(t, err, activity.ErrActivityNotCancelable)
+	require.ErrorIs(t, err, activityInternal.ErrActivityNotCancelable)
 	check(types.ActivityStatusQueued, types.RunStatusQueued)
 	var count int64
-	require.NoError(t, db.Model(&activity.Activity{}).Count(&count).Error)
+	require.NoError(t, db.Model(&activityInternal.Activity{}).Count(&count).Error)
 	require.Equal(t, int64(2), count)
 }
 
@@ -820,7 +820,7 @@ func TestJobActivityVisibilityAndGrouping(t *testing.T) {
 				require.NoError(t, getActivityDetailErr)
 				require.Equal(t, test.environment, detail.Activity.Metadata["environmentId"])
 			}
-			child, err := activities.StartActivity(svc.runs.ExecutionContext(t.Context(), run, ""), activity.StartActivityRequest{Type: types.ActivityTypeImagePull})
+			child, err := activities.StartActivity(svc.runs.ExecutionContext(t.Context(), run, ""), activityInternal.StartActivityRequest{Type: types.ActivityTypeImagePull})
 			require.NoError(t, err)
 			require.Equal(t, run.ID, *child.BatchID)
 		})
@@ -830,7 +830,7 @@ func TestJobActivityVisibilityAndGrouping(t *testing.T) {
 func TestJobActivityRestartRepairsFailedProjection(t *testing.T) {
 	svc, activities, db := newJobActivityTestService(t)
 	ctx := t.Context()
-	require.NoError(t, db.Migrator().DropTable(&activity.ActivityMessage{}, &activity.Activity{}))
+	require.NoError(t, db.Migrator().DropTable(&activityInternal.ActivityMessage{}, &activityInternal.Activity{}))
 	run, err := svc.runs.Submit(ctx, types.SchedulerRequest{JobID: "auto-update", Trigger: "scheduled"})
 	require.NoError(t, err, "activity failure must not reject accepted work")
 	require.NotEmpty(t, run.ActivityID)
@@ -871,14 +871,14 @@ func TestJobActivityRestartRepairsFailedProjection(t *testing.T) {
 		}
 		return nil
 	}))
-	require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}))
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	restarted := NewJobService(JobServiceParams{
 		DB:            db,
 		LocalSettings: svc.settings,
 		Config:        &config.Config{},
 		Coordinator:   svc.runs,
-		Roles:         role.NewRoleService(db),
-		LocalEnvironment: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		Roles:         roleInternal.NewRoleService(db),
+		LocalEnvironment: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 			DB:              db,
 			SettingsService: svc.settings,
 		}),

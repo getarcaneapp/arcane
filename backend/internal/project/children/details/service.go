@@ -24,8 +24,8 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -43,11 +43,11 @@ type (
 	Service struct {
 		db            *database.DB
 		dockerService *dockerInternal.DockerClientService
-		imageService  *image.ImageService
+		imageService  *imageInternal.ImageService
 	}
 )
 
-func New(db *database.DB, dockerService *dockerInternal.DockerClientService, imageService *image.ImageService) *Service {
+func New(db *database.DB, dockerService *dockerInternal.DockerClientService, imageService *imageInternal.ImageService) *Service {
 	return &Service{
 		db:            db,
 		dockerService: dockerService,
@@ -208,11 +208,11 @@ func (s *Service) ContainerUpdateInfo(ctx context.Context, services []types.Proj
 	return scoped
 }
 
-func (s *Service) ServiceUpdateRecords(ctx context.Context, projectIDs []string) []imageupdate.ImageUpdateRecord {
+func (s *Service) ServiceUpdateRecords(ctx context.Context, projectIDs []string) []imageupdateInternal.ImageUpdateRecord {
 	if len(projectIDs) == 0 {
 		return nil
 	}
-	var records []imageupdate.ImageUpdateRecord
+	var records []imageupdateInternal.ImageUpdateRecord
 	if err := s.db.WithContext(ctx).Where("project_id <> ? AND project_id IN ?", "", projectIDs).Find(&records).Error; err != nil {
 		slog.WarnContext(ctx, "failed to fetch project service update checks", "error", err)
 		return nil

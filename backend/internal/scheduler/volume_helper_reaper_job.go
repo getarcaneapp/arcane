@@ -5,15 +5,15 @@ import (
 	"log/slog"
 	"time"
 
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/volume"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	PruningVolumeHelperJob struct {
-		volumeService   *volume.VolumeService
-		settingsService *settings.SettingsService
+		volumeService   *volumeInternal.VolumeService
+		settingsService *settingsInternal.SettingsService
 	}
 )
 
@@ -23,7 +23,7 @@ const (
 	volumeHelperPruningSchedule    = "*/5 * * * *"
 )
 
-func NewPruningVolumeHelperJob(volumeService *volume.VolumeService, settingsService *settings.SettingsService) *PruningVolumeHelperJob {
+func NewPruningVolumeHelperJob(volumeService *volumeInternal.VolumeService, settingsService *settingsInternal.SettingsService) *PruningVolumeHelperJob {
 	return &PruningVolumeHelperJob{
 		volumeService:   volumeService,
 		settingsService: settingsService,

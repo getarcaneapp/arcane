@@ -23,13 +23,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -49,14 +49,14 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.GitOpsSync{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.GitOpsSync{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}))
 	arcaneDB := &database.DB{DB: db}
 
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     arcaneDB,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
@@ -66,7 +66,7 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	eventService := event.NewEventService(arcaneDB, cfg, nil)
+	eventService := eventInternal.NewEventService(arcaneDB, cfg, nil)
 	projectService := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 		DB:              arcaneDB,
 		SettingsService: settingsService,
@@ -543,7 +543,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_IgnoresCommittedReservedEnvFiles
 func TestGitOpsSyncService_DirectorySync_RealWalkWithNestedConfig(t *testing.T) {
 	ctx := t.Context()
 	svc, db, _ := setupSyncTestService(t)
-	svc.repoService = &gitrepo.GitRepositoryService{Client: git.NewClient("")}
+	svc.repoService = &gitrepoInternal.GitRepositoryService{Client: git.NewClient("")}
 
 	repoPath := t.TempDir()
 	writeFile(t, repoPath, "traefik (nl10)/docker-compose.yml", []byte(`services:
@@ -605,7 +605,7 @@ func TestGitOpsSyncService_DirectorySync_RealWalkWithNestedConfig(t *testing.T) 
 func TestGitOpsSyncService_DirectorySync_OverwritesExistingDirectoryAtFilePath(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupSyncTestService(t)
-	svc.repoService = &gitrepo.GitRepositoryService{Client: git.NewClient("")}
+	svc.repoService = &gitrepoInternal.GitRepositoryService{Client: git.NewClient("")}
 
 	repoPath := t.TempDir()
 	writeFile(t, repoPath, "traefik (nl10)/docker-compose.yml", []byte(`services:
@@ -1182,9 +1182,9 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = cli.Close() })
 
-			settingsEnv, err := settings.LoadEnv()
+			settingsEnv, err := settingsInternal.LoadEnv()
 			require.NoError(t, err)
-			settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+			settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 				Ctx:    ctx,
 				DB:     db,
 				Config: &config.Config{},
@@ -1193,7 +1193,7 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
 
-			svc.swarmService = swarm.NewSwarmService(swarm.SwarmServiceParams{
+			svc.swarmService = swarmInternal.NewSwarmService(swarmInternal.SwarmServiceParams{
 				DockerService:   dockerInternal.NewDockerClientService(ctx, db, settingsSvc, dockerInternal.ClientServiceOptions{}).WithClient(cli),
 				SettingsService: settingsSvc,
 				RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db}),

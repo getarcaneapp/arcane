@@ -29,11 +29,11 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
-	"getarcane.dev/arcane/v3/internal/swarm"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -42,10 +42,10 @@ import (
 type (
 	Service struct {
 		db             *database.DB
-		repoService    *gitrepo.GitRepositoryService
+		repoService    *gitrepoInternal.GitRepositoryService
 		projectService *projectInternal.ProjectService
-		swarmService   *swarm.SwarmService
-		eventService   *event.EventService
+		swarmService   *swarmInternal.SwarmService
+		eventService   *eventInternal.EventService
 		limits         func(context.Context, *projectInternal.GitOpsSync) (int, int64, int64)
 		logError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		unregisterJob  func(context.Context, string)
@@ -101,10 +101,10 @@ type (
 
 	Params struct {
 		DB             *database.DB
-		RepoService    *gitrepo.GitRepositoryService
+		RepoService    *gitrepoInternal.GitRepositoryService
 		ProjectService *projectInternal.ProjectService
-		SwarmService   *swarm.SwarmService
-		EventService   *event.EventService
+		SwarmService   *swarmInternal.SwarmService
+		EventService   *eventInternal.EventService
 		Limits         func(context.Context, *projectInternal.GitOpsSync) (int, int64, int64)
 		LogError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		UnregisterJob  func(context.Context, string)
@@ -327,9 +327,9 @@ func (s *Service) deliver(
 	if project != nil {
 		targetKind, targetName = "project", project.Name
 	}
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeGitSyncRun,
-		Severity:      event.EventSeveritySuccess,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeGitSyncRun,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         kit.Ternary(project == nil, "Git sync completed for stack", "Git sync completed"),
 		Description:   fmt.Sprintf("Successfully synced '%s' to %s '%s'", sync.Name, targetKind, targetName),
 		ResourceType:  new("git_sync"),

@@ -5,22 +5,22 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/passkey"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/user"
+	passkeyInternal "getarcane.dev/arcane/v3/internal/passkey"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 )
 
 func RegisterOidc(
 	api huma.API,
-	authService *auth.AuthService,
-	passkeyService *passkey.PasskeyService,
+	authService *authInternal.AuthService,
+	passkeyService *passkeyInternal.PasskeyService,
 	oidcService *OidcService,
-	roleService *role.RoleService,
-	userService *user.UserService,
+	roleService *roleInternal.RoleService,
+	userService *userInternal.UserService,
 	cfg *config.Config,
 ) {
 	h := &OidcHandler{authService: authService, passkeyService: passkeyService, oidcService: oidcService, roleService: roleService, userService: userService, config: cfg}

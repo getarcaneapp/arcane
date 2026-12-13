@@ -5,15 +5,15 @@ import (
 	"log/slog"
 	"time"
 
-	"getarcane.dev/arcane/v3/internal/gitrepo"
-	"getarcane.dev/arcane/v3/internal/settings"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	GitCloneCleanupJob struct {
-		repoService     *gitrepo.GitRepositoryService
-		settingsService *settings.SettingsService
+		repoService     *gitrepoInternal.GitRepositoryService
+		settingsService *settingsInternal.SettingsService
 	}
 )
 
@@ -23,7 +23,7 @@ const (
 	gitCloneScratchBuildHold = 30 * time.Minute
 )
 
-func NewGitCloneCleanupJob(repoService *gitrepo.GitRepositoryService, settingsService *settings.SettingsService) *GitCloneCleanupJob {
+func NewGitCloneCleanupJob(repoService *gitrepoInternal.GitRepositoryService, settingsService *settingsInternal.SettingsService) *GitCloneCleanupJob {
 	return &GitCloneCleanupJob{repoService: repoService, settingsService: settingsService}
 }
 

@@ -17,14 +17,14 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/resources"
 	"getarcane.dev/types/v3"
 )
 
 const testSVG = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`
 
-func newServiceForVersion(t *testing.T, version string) (*ApplicationImagesService, *settings.SettingsService) {
+func newServiceForVersion(t *testing.T, version string) (*ApplicationImagesService, *settingsInternal.SettingsService) {
 	t.Helper()
 	original := config.Version
 	config.Version = version
@@ -32,14 +32,14 @@ func newServiceForVersion(t *testing.T, version string) (*ApplicationImagesServi
 
 	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gdb.AutoMigrate(&settings.SettingVariable{}, &CustomImage{}))
+	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}, &CustomImage{}))
 	db := &database.DB{DB: gdb}
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
@@ -65,8 +65,8 @@ func encodePNG(t *testing.T, width, height int) []byte {
 	return out.Bytes()
 }
 
-func publicSettingValue(settingsSvc *settings.SettingsService, key string) (string, bool) {
-	snapshot := settingsSvc.SettingsSnapshot(settings.SettingVisibilityPublic)
+func publicSettingValue(settingsSvc *settingsInternal.SettingsService, key string) (string, bool) {
+	snapshot := settingsSvc.SettingsSnapshot(settingsInternal.SettingVisibilityPublic)
 	idx := slices.IndexFunc(snapshot.Settings, func(state types.SettingState) bool {
 		return state.Key == key
 	})

@@ -5,11 +5,11 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/auth"
-	"getarcane.dev/arcane/v3/internal/user"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 )
 
-func RegisterPasskeys(api huma.API, passkeyService *PasskeyService, authService *auth.AuthService, userService *user.UserService) {
+func RegisterPasskeys(api huma.API, passkeyService *PasskeyService, authService *authInternal.AuthService, userService *userInternal.UserService) {
 	h := &PasskeyHandler{
 		passkeyService: passkeyService,
 		authService:    authService,

@@ -20,14 +20,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/backup"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/volume"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
 )
@@ -73,17 +73,17 @@ func TestPruneVolumesSkipsBackupVolume(t *testing.T) {
 
 	gormDB, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&event.Event{}))
+	require.NoError(t, gormDB.AutoMigrate(&eventInternal.Event{}))
 	db := &database.DB{DB: gormDB}
 
 	dockerService := newSettingsDockerService(t, dockerClient)
-	volumeService := volume.NewVolumeService(volume.VolumeServiceParams{
+	volumeService := volumeInternal.NewVolumeService(volumeInternal.VolumeServiceParams{
 		Config:        &config.Config{},
 		DB:            db,
-		Policies:      backup.NewPolicies(db),
+		Policies:      backupInternal.NewPolicies(db),
 		DockerService: dockerService,
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
-		Repository:    backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
+		Repository:    backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
 	})
 	service := NewService(ServiceParams{
 		Location:      time.UTC,
@@ -150,17 +150,17 @@ func TestGetDiskUsageSumsReclaimableResources(t *testing.T) {
 
 	gormDB, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&event.Event{}))
+	require.NoError(t, gormDB.AutoMigrate(&eventInternal.Event{}))
 	db := &database.DB{DB: gormDB}
 
 	dockerService := newSettingsDockerService(t, dockerClient)
-	volumeService := volume.NewVolumeService(volume.VolumeServiceParams{
+	volumeService := volumeInternal.NewVolumeService(volumeInternal.VolumeServiceParams{
 		Config:        &config.Config{},
 		DB:            db,
-		Policies:      backup.NewPolicies(db),
+		Policies:      backupInternal.NewPolicies(db),
 		DockerService: dockerService,
-		EventService:  event.NewEventService(db, &config.Config{}, nil),
-		Repository:    backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
+		EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
+		Repository:    backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
 	})
 	service := NewService(ServiceParams{
 		Location:      time.UTC,
@@ -197,13 +197,13 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
@@ -347,21 +347,21 @@ func newVolumeFallbackService(t *testing.T) (*Service, func() []string) {
 
 	gormDB, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&event.Event{}, &activity.Activity{}, &activity.ActivityMessage{}))
+	require.NoError(t, gormDB.AutoMigrate(&eventInternal.Event{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	db := &database.DB{DB: gormDB}
 
 	dockerService := newSettingsDockerService(t, dockerClient)
 	service := NewService(ServiceParams{
 		Location:        time.UTC,
 		DockerService:   dockerService,
-		ActivityService: activity.NewActivityService(db, nil),
-		VolumeService: volume.NewVolumeService(volume.VolumeServiceParams{
+		ActivityService: activityInternal.NewActivityService(db, nil),
+		VolumeService: volumeInternal.NewVolumeService(volumeInternal.VolumeServiceParams{
 			Config:        &config.Config{},
 			DB:            db,
-			Policies:      backup.NewPolicies(db),
+			Policies:      backupInternal.NewPolicies(db),
 			DockerService: dockerService,
-			EventService:  event.NewEventService(db, &config.Config{}, nil),
-			Repository:    backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
+			EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
+			Repository:    backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
 		}),
 	})
 	return service, func() []string {

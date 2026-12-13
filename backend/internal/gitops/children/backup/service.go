@@ -26,8 +26,8 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -37,9 +37,9 @@ import (
 type (
 	Service struct {
 		db             *database.DB
-		repoService    *gitrepo.GitRepositoryService
+		repoService    *gitrepoInternal.GitRepositoryService
 		projectService *projectInternal.ProjectService
-		eventService   *event.EventService
+		eventService   *eventInternal.EventService
 		limits         func(context.Context, *projectInternal.GitOpsSync) (int, int64, int64)
 		logError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		branchLock     func(repositoryID, branch string) *sync.Mutex
@@ -47,9 +47,9 @@ type (
 
 	Params struct {
 		DB             *database.DB
-		RepoService    *gitrepo.GitRepositoryService
+		RepoService    *gitrepoInternal.GitRepositoryService
 		ProjectService *projectInternal.ProjectService
-		EventService   *event.EventService
+		EventService   *eventInternal.EventService
 		Limits         func(context.Context, *projectInternal.GitOpsSync) (int, int64, int64)
 		LogError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		BranchLock     func(repositoryID, branch string) *sync.Mutex
@@ -755,9 +755,9 @@ func (
 	}
 	result.Success = true
 	result.Message = fmt.Sprintf("Backed up %d file(s) for project %s to %s", len(snapshot.files), project.Name, localSync.BackupDirectory)
-	if _, eventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeGitSyncRun,
-		Severity:      event.EventSeveritySuccess,
+	if _, eventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeGitSyncRun,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         "Git backup completed",
 		Description:   fmt.Sprintf("Backed up project '%s' to '%s' (%s)", project.Name, localSync.BackupDirectory, commit[:min(len(commit), 12)]),
 		ResourceType:  new("git_sync"),

@@ -19,11 +19,11 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
@@ -75,8 +75,8 @@ type (
 		fx.In
 
 		Config             *config.Config
-		ImageUpdateService *imageupdate.ImageUpdateService
-		SettingsService    *settings.SettingsService
+		ImageUpdateService *imageupdateInternal.ImageUpdateService
+		SettingsService    *settingsInternal.SettingsService
 		DockerService      *dockerInternal.DockerClientService
 		ProjectService     *projectInternal.ProjectService
 		Coordinator        *runs.Coordinator

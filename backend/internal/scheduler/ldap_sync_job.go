@@ -4,16 +4,16 @@ import (
 	"context"
 	"log/slog"
 
-	"getarcane.dev/arcane/v3/internal/ldap"
+	ldapInternal "getarcane.dev/arcane/v3/internal/ldap"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	LdapSyncJob struct {
-		ldapService     *ldap.LdapService
-		settingsService *settings.SettingsService
+		ldapService     *ldapInternal.LdapService
+		settingsService *settingsInternal.SettingsService
 	}
 )
 
@@ -21,7 +21,7 @@ const (
 	LdapSyncJobName = "ldap-sync"
 )
 
-func NewLdapSyncJob(ldapService *ldap.LdapService, settingsService *settings.SettingsService) *LdapSyncJob {
+func NewLdapSyncJob(ldapService *ldapInternal.LdapService, settingsService *settingsInternal.SettingsService) *LdapSyncJob {
 	return &LdapSyncJob{
 		ldapService:     ldapService,
 		settingsService: settingsService,

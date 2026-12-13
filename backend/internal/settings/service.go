@@ -36,7 +36,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/search"
+	searchInternal "getarcane.dev/arcane/v3/internal/search"
 	"getarcane.dev/arcane/v3/pkg/containerlabel"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/paths"
@@ -1101,7 +1101,7 @@ func (s *SettingsService) RequireFeature(ctx context.Context, id types.FeatureID
 }
 
 func NewSettingsSearchService() *SettingsSearchService {
-	return &SettingsSearchService{categories: search.BuildCategories[Settings]()}
+	return &SettingsSearchService{categories: searchInternal.BuildCategories[Settings]()}
 }
 
 func (s *SettingsSearchService) GetSettingsCategories() []types.Category {

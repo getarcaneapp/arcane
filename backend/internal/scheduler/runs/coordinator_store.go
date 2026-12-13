@@ -17,7 +17,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/kv"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/types/v3"
 )
 
@@ -391,7 +391,7 @@ func pruneRuns(record *types.SchedulerQueueRecord, now time.Time) bool {
 	return changed
 }
 
-func New(store *kv.KVService, service *actor.Service, location *time.Location) *Coordinator {
+func New(store *kvInternal.KVService, service *actor.Service, location *time.Location) *Coordinator {
 	if location == nil {
 		location = time.UTC
 	}

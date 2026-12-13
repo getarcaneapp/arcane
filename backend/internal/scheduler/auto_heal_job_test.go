@@ -16,15 +16,15 @@ import (
 
 	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/apns"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/notification"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/types/v3"
 )
@@ -45,17 +45,17 @@ func TestAutoHeal_FilterCandidates_SkipsSelfContainer(t *testing.T) {
 	}
 
 	// Hostname-based detection yields the short 12-char ID.
-	candidates := job.filterCandidates(containers, settings.ContainerSelection{}, selfFullID[:12])
+	candidates := job.filterCandidates(containers, settingsInternal.ContainerSelection{}, selfFullID[:12])
 	require.Len(t, candidates, 1)
 	require.Equal(t, "/other", candidates[0].Names[0])
 
 	// cgroup/mountinfo-based detection yields the full ID.
-	candidates = job.filterCandidates(containers, settings.ContainerSelection{}, selfFullID)
+	candidates = job.filterCandidates(containers, settingsInternal.ContainerSelection{}, selfFullID)
 	require.Len(t, candidates, 1)
 	require.Equal(t, "/other", candidates[0].Names[0])
 
 	// Outside Docker no self ID is detected and the guard is a no-op.
-	candidates = job.filterCandidates(containers, settings.ContainerSelection{}, "")
+	candidates = job.filterCandidates(containers, settingsInternal.ContainerSelection{}, "")
 	require.Len(t, candidates, 2)
 }
 
@@ -167,7 +167,7 @@ func TestAutoHeal_Run_UsesBoundedConcurrency(t *testing.T) {
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &event.Event{}, &notification.NotificationSettings{}, &environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &eventInternal.Event{}, &notificationInternal.NotificationSettings{}, &environmentInternal.Environment{}))
 	wrappedDB := &database.DB{DB: db}
 
 	settingsSvc, err := newSettingsServiceForTest(t, ctx, wrappedDB)
@@ -181,20 +181,20 @@ func TestAutoHeal_Run_UsesBoundedConcurrency(t *testing.T) {
 	francistest.Start(t, runtime)
 
 	cfg := &config.Config{}
-	eventSvc := event.NewEventService(wrappedDB, cfg, nil)
+	eventSvc := eventInternal.NewEventService(wrappedDB, cfg, nil)
 	job, err := NewAutoHealJob(AutoHealJobParams{
 		SettingsService: settingsSvc,
 		EventService:    eventSvc,
-		NotificationService: notification.NewNotificationService(notification.NotificationServiceParams{
+		NotificationService: notificationInternal.NewNotificationService(notificationInternal.NotificationServiceParams{
 			DB:     wrappedDB,
 			Config: cfg,
-			EnvironmentSvc: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+			EnvironmentSvc: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 				DB:              wrappedDB,
 				EventService:    eventSvc,
 				SettingsService: settingsSvc,
 			}),
 			EventSvc: eventSvc,
-			APNSSvc: apns.NewApnsService(apns.ApnsServiceParams{
+			APNSSvc: apnsInternal.NewApnsService(apnsInternal.ApnsServiceParams{
 				LifecycleCtx:    ctx,
 				DB:              wrappedDB,
 				Config:          cfg,

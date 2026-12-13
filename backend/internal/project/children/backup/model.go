@@ -3,7 +3,7 @@ package backup
 import (
 	"time"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/types/v3"
 )
@@ -66,8 +66,8 @@ func (b *ProjectBackup) DTO(opts DTOOptions) types.ProjectBackup {
 	}
 }
 
-func (b *ProjectBackup) snapshots() backup.RunSnapshots {
-	return backup.RunSnapshots{
+func (b *ProjectBackup) snapshots() backupInternal.RunSnapshots {
+	return backupInternal.RunSnapshots{
 		LocalID:          &b.LocalSnapshotID,
 		RemoteID:         &b.RemoteSnapshotID,
 		S3DestinationID:  &b.S3DestinationID,

@@ -12,7 +12,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -22,7 +22,7 @@ type (
 	UserHandler struct {
 		userService              *UserService
 		invalidateUserTokenCache func(string)
-		settingsService          *settings.SettingsService
+		settingsService          *settingsInternal.SettingsService
 	}
 
 	ListUsersInput struct {

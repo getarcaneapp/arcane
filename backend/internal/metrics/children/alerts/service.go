@@ -8,9 +8,9 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/settings"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
@@ -18,18 +18,18 @@ type (
 	// Service raises an alert when a host metric stays above its threshold and clears it once the metric recovers.
 	// State lives in memory: after a restart a still-breached metric alerts again once.
 	Service struct {
-		settingsService     *settings.SettingsService
-		eventService        *event.EventService
-		notificationService *notification.NotificationService
+		settingsService     *settingsInternal.SettingsService
+		eventService        *eventInternal.EventService
+		notificationService *notificationInternal.NotificationService
 		states              map[types.MetricsAlertMetric]*metricState
 		lastReading         time.Time
 		mu                  sync.Mutex
 	}
 
 	ServiceParams struct {
-		SettingsService     *settings.SettingsService
-		EventService        *event.EventService
-		NotificationService *notification.NotificationService
+		SettingsService     *settingsInternal.SettingsService
+		EventService        *eventInternal.EventService
+		NotificationService *notificationInternal.NotificationService
 	}
 
 	// Reading is one host sample, as percentages. The fullest of Disks alerts on its own, since a full
@@ -46,7 +46,7 @@ type (
 	}
 
 	pendingAlert struct {
-		progress notification.DeliveryProgress
+		progress notificationInternal.DeliveryProgress
 		alert    types.NotificationDispatchMetricsAlert
 	}
 
@@ -170,11 +170,11 @@ func (s *Service) recordEvent(ctx context.Context, alert types.NotificationDispa
 	ctx, cancel := context.WithTimeout(ctx, deliverTimeout)
 	defer cancel()
 
-	eventType, severity := event.EventTypeMetricsThresholdExceeded, event.EventSeverityWarning
+	eventType, severity := eventInternal.EventTypeMetricsThresholdExceeded, eventInternal.EventSeverityWarning
 	if alert.Resolved {
-		eventType, severity = event.EventTypeMetricsThresholdResolved, event.EventSeveritySuccess
+		eventType, severity = eventInternal.EventTypeMetricsThresholdResolved, eventInternal.EventSeveritySuccess
 	}
-	if _, err := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
+	if _, err := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
 		Type:          eventType,
 		Severity:      severity,
 		Title:         alertTitle(alert),

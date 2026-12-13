@@ -12,7 +12,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"getarcane.dev/arcane/v3/pkg/authz"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
@@ -35,12 +35,12 @@ func (h *WebSocketHandler) ContainerStats(c *echo.Context) error {
 	}
 
 	for attempt := range 2 {
-		actual, loaded := h.containerStatsHubs.LoadOrStore(containerID, wshub.NewHub(64))
-		hub, _ := actual.(*wshub.Hub)
+		actual, loaded := h.containerStatsHubs.LoadOrStore(containerID, ws.NewHub(64))
+		hub, _ := actual.(*ws.Hub)
 		if !loaded {
 			h.runContainerStatsHub(containerID, hub)
 		}
-		if wshub.ServeClientWithOnRemove(h.ctx, hub, conn, onRemove) {
+		if ws.ServeClientWithOnRemove(h.ctx, hub, conn, onRemove) {
 			return nil
 		}
 		h.containerStatsHubs.CompareAndDelete(containerID, hub)
@@ -54,7 +54,7 @@ func (h *WebSocketHandler) ContainerStats(c *echo.Context) error {
 	return nil
 }
 
-func (h *WebSocketHandler) runContainerStatsHub(containerID string, hub *wshub.Hub) {
+func (h *WebSocketHandler) runContainerStatsHub(containerID string, hub *ws.Hub) {
 	ctx, cancel := context.WithCancel(h.ctx)
 	var cleanupTimer *time.Timer
 	var cleanupTimerMu sync.Mutex

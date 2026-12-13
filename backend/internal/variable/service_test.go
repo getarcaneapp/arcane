@@ -22,9 +22,9 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/settings"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/variable/children/provider"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -44,13 +44,13 @@ type (
 	}
 )
 
-func newSettingsServiceForVariableTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForVariableTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
@@ -58,7 +58,7 @@ func newSettingsServiceForVariableTest(t testing.TB, ctx context.Context, db *da
 	return svc, err
 }
 
-func setupVariableServiceTest(t *testing.T, environments environment.RemoteProxy) (*VariableService, *database.DB, string) {
+func setupVariableServiceTest(t *testing.T, environments environmentInternal.RemoteProxy) (*VariableService, *database.DB, string) {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
@@ -67,9 +67,9 @@ func setupVariableServiceTest(t *testing.T, environments environment.RemoteProxy
 	require.NoError(t, db.AutoMigrate(
 		&GlobalVariable{},
 		&provider.Provider{},
-		&environment.Environment{},
-		&kv.KVEntry{},
-		&settings.SettingVariable{},
+		&environmentInternal.Environment{},
+		&kvInternal.KVEntry{},
+		&settingsInternal.SettingVariable{},
 	))
 
 	sqlDB, err := db.DB()
@@ -93,14 +93,14 @@ func setupVariableServiceTest(t *testing.T, environments environment.RemoteProxy
 		Environments:    environments,
 		Tunnels:         agent.NewTunnelRegistry(),
 		SettingsService: settingsSvc,
-		KVService:       kv.NewKVService(dbWrap),
+		KVService:       kvInternal.NewKVService(dbWrap),
 	})
 	return service, dbWrap, projectsDir
 }
 
 func createVariableTestEnvironment(t *testing.T, db *database.DB, id string) {
 	t.Helper()
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:      id,
 		Name:    "env-" + id,
 		ApiUrl:  "http://env-" + id,
@@ -402,11 +402,11 @@ func TestSyncEnvironment_AgentPayloadOmitsNoInjectWhenAllInjected(t *testing.T) 
 	})
 	ctx := t.Context()
 	token := "agent-token"
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:          "env-agent",
 		Name:        "Agent",
 		ApiUrl:      "agent://env-agent",
-		Status:      string(environment.EnvironmentStatusOnline),
+		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
 	}).Error)
@@ -457,11 +457,11 @@ func TestSyncEnvironment_AgentMaterializesSecretsThroughAgentRoute(t *testing.T)
 			return json.Unmarshal([]byte(`{"success":true,"data":{"message":"updated"}}`), response)
 		},
 	})
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:          "env-agent",
 		Name:        "Agent",
 		ApiUrl:      "agent://env-agent",
-		Status:      string(environment.EnvironmentStatusOnline),
+		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
 	}).Error)

@@ -21,7 +21,7 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/types/v3"
@@ -32,7 +32,7 @@ type (
 		startedAt    time.Time
 		actors       *francis.Runtime
 		coordinator  *runs.Coordinator
-		environments *environment.EnvironmentService
+		environments *environmentInternal.EnvironmentService
 
 		leakReport types.GoroutineLeakReport
 
@@ -47,7 +47,7 @@ const (
 	maxActorDetailRows       = 10
 )
 
-func NewDiagnosticsService(actors *francis.Runtime, coordinator *runs.Coordinator, environments *environment.EnvironmentService) *DiagnosticsService {
+func NewDiagnosticsService(actors *francis.Runtime, coordinator *runs.Coordinator, environments *environmentInternal.EnvironmentService) *DiagnosticsService {
 	return &DiagnosticsService{startedAt: time.Now(), actors: actors, coordinator: coordinator, environments: environments}
 }
 
@@ -196,7 +196,7 @@ func (s *DiagnosticsService) Goroutines() (types.GoroutineProfile, error) {
 }
 
 func (s *DiagnosticsService) CollectActors(ctx context.Context) (types.ActorDiagnostics, error) {
-	d := types.ActorDiagnostics{EnvironmentID: environment.LocalEnvironmentID, Runs: map[string]int{}, CheckedAt: time.Now().UTC()}
+	d := types.ActorDiagnostics{EnvironmentID: environmentInternal.LocalEnvironmentID, Runs: map[string]int{}, CheckedAt: time.Now().UTC()}
 	select {
 	case <-s.actors.Ready():
 		d.Ready = true
@@ -312,7 +312,7 @@ func (s *DiagnosticsService) CollectAllActors(ctx context.Context) []types.Actor
 	if err != nil {
 		local.Error = err.Error()
 	}
-	if env, envErr := s.environments.GetEnvironmentByIDCached(ctx, environment.LocalEnvironmentID); envErr == nil {
+	if env, envErr := s.environments.GetEnvironmentByIDCached(ctx, environmentInternal.LocalEnvironmentID); envErr == nil {
 		local.EnvironmentName = env.Name
 	}
 

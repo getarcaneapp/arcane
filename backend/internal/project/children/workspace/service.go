@@ -16,19 +16,19 @@ import (
 	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/projects"
-	workspacepkg "getarcane.dev/arcane/v3/pkg/workspace"
+	"getarcane.dev/arcane/v3/pkg/workspace"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Service struct {
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 	}
 )
 
-func New(settingsService *settings.SettingsService) *Service {
+func New(settingsService *settingsInternal.SettingsService) *Service {
 	return &Service{settingsService: settingsService}
 }
 
@@ -37,11 +37,11 @@ func (s *Service) Read(ctx context.Context, projectPath, composeFileName, folder
 	if err != nil {
 		return nil, err
 	}
-	folder, err := workspacepkg.ListFolder(ctx, projectPath, rel, workspacepkg.Options{
+	folder, err := workspace.ListFolder(ctx, projectPath, rel, workspace.Options{
 		ProtectedFiles:   projects.ProtectedProjectFilePaths(composeFileName),
 		SkipDirectories:  s.settingsService.GetStringSetting(ctx, "projectScanSkipDirs"),
 		MaxEntries:       s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxEntries"),
-		MaxFileSizeBytes: workspacepkg.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
+		MaxFileSizeBytes: workspace.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
 	})
 	if err != nil {
 		return nil, classifyACFSError(err, "list project workspace folder")
@@ -74,13 +74,13 @@ func (s *Service) File(ctx context.Context, projectPath, composeFileName, relati
 	if entry.IsDirectory {
 		return nil, common.Classify(common.ErrProjectWorkspaceBadRequest, errors.New("workspace path is a directory"))
 	}
-	file, err := workspacepkg.ReadFile(ctx, projectPath, rel, entry, workspacepkg.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")))
+	file, err := workspace.ReadFile(ctx, projectPath, rel, entry, workspace.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")))
 	if err != nil {
 		return nil, classifyACFSError(err, "read project workspace file")
 	}
 	if _, ok := owned[rel]; ok {
 		// Sync-owned files stay viewable but read-only: git is their source of truth (#3634).
-		return new(workspacepkg.ReadOnlyFile(file, types.FileReadOnlyGitOpsManaged, file.MimeType)), nil
+		return new(workspace.ReadOnlyFile(file, types.FileReadOnlyGitOpsManaged, file.MimeType)), nil
 	}
 	return &file, nil
 }
@@ -116,9 +116,9 @@ func (s *Service) Apply(
 	}
 	defer cleanup()
 
-	if applyErr := workspacepkg.Apply(ctx, projectPath, manifest.FileChanges, uploads, workspacepkg.Options{
+	if applyErr := workspace.Apply(ctx, projectPath, manifest.FileChanges, uploads, workspace.Options{
 		ProtectedFiles:   projects.ProtectedProjectFilePaths(composeFileName),
-		MaxFileSizeBytes: workspacepkg.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
+		MaxFileSizeBytes: workspace.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
 	}); applyErr != nil {
 		if restoreErr := projects.RestoreProjectUpdateBackup(context.WithoutCancel(ctx), projectPath, backup); restoreErr != nil {
 			return errors.Join(WrapProjectWorkspaceError(applyErr), fmt.Errorf("rollback project workspace: %w", restoreErr))
@@ -161,7 +161,7 @@ func resolveFolder(ctx context.Context, projectPath, composeFileName, folderPath
 	// Stat follows intermediate symlinks, so a different path means one was followed.
 	switch {
 	case entry.IsSymlink || entry.Path != "/"+rel:
-		return "", common.Classify(common.ErrProjectWorkspaceForbidden, workspacepkg.ErrSymlinkPath)
+		return "", common.Classify(common.ErrProjectWorkspaceForbidden, workspace.ErrSymlinkPath)
 	case !entry.IsDirectory:
 		return "", common.Classify(common.ErrProjectWorkspaceBadRequest, errors.New("workspace path is not a folder"))
 	}
@@ -174,7 +174,7 @@ func resolvePath(ctx context.Context, projectPath, composeFileName, relativePath
 		return "", acfstypes.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, fmt.Errorf("invalid project workspace path: %w", err))
 	}
 	rootName, _, _ := strings.Cut(rel, "/")
-	protected := workspacepkg.ProtectedPaths(ctx, projectPath, projects.ProtectedProjectFilePaths(composeFileName))
+	protected := workspace.ProtectedPaths(ctx, projectPath, projects.ProtectedProjectFilePaths(composeFileName))
 	if protected[rel] || protected[rootName] {
 		return "", acfstypes.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, errors.New("project configuration is not part of the workspace"))
 	}
@@ -194,12 +194,12 @@ func WrapProjectWorkspaceError(err error) error {
 	}
 
 	switch {
-	case errors.Is(err, workspacepkg.ErrRevisionConflict):
+	case errors.Is(err, workspace.ErrRevisionConflict):
 		return common.Classify(common.ErrProjectWorkspaceConflict, err)
 	case errors.Is(err, acfs.ErrAlreadyExists), errors.Is(err, acfs.ErrNotEmpty):
 		return common.Classify(common.ErrProjectWorkspaceConflict, fmt.Errorf("conflicting project workspace path: %w", err))
-	case errors.Is(err, workspacepkg.ErrProtectedPath),
-		errors.Is(err, workspacepkg.ErrSymlinkPath),
+	case errors.Is(err, workspace.ErrProtectedPath),
+		errors.Is(err, workspace.ErrSymlinkPath),
 		errors.Is(err, acfs.ErrOutsideRoot),
 		errors.Is(err, acfs.ErrInvalidPath),
 		errors.Is(err, acfs.ErrSymlinkLoop),
@@ -249,7 +249,7 @@ func ChangeTargetPaths(change types.WorkspaceFileChange) []string {
 			paths = append(paths, filepath.ToSlash(filepath.Join(filepath.Dir(rel), newName)))
 		}
 	case types.FileOpMove:
-		if parent, parentErr := workspacepkg.NormalizeParentPath(change.NewParentPath); parentErr == nil {
+		if parent, parentErr := workspace.NormalizeParentPath(change.NewParentPath); parentErr == nil {
 			paths = append(paths, path.Join(parent, path.Base(rel)))
 		}
 	}

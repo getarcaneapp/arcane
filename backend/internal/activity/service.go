@@ -26,8 +26,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/activity/children/sweeps"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -50,9 +50,9 @@ type (
 		runningMu sync.Mutex
 	}
 
-	StartActivityRequest         = activitylib.StartRequest
-	UpdateActivityRequest        = activitylib.UpdateRequest
-	AppendActivityMessageRequest = activitylib.AppendMessageRequest
+	StartActivityRequest         = activity.StartRequest
+	UpdateActivityRequest        = activity.UpdateRequest
+	AppendActivityMessageRequest = activity.AppendMessageRequest
 )
 
 const (
@@ -75,7 +75,7 @@ var (
 	}
 )
 
-func NewActivityService(db *database.DB, settingsService *settings.SettingsService) *ActivityService {
+func NewActivityService(db *database.DB, settingsService *settingsInternal.SettingsService) *ActivityService {
 	changes := concurrency.NewSignal[string]()
 	return &ActivityService{
 		Changes: changes,
@@ -116,7 +116,7 @@ func (s *ActivityService) RequestCancel(activityID string) bool {
 	if !ok {
 		return false
 	}
-	cancel(activitylib.ErrCanceled)
+	cancel(activity.ErrCanceled)
 	return true
 }
 
@@ -155,7 +155,7 @@ func (s *ActivityService) StartActivity(ctx context.Context, req StartActivityRe
 	model := &Activity{
 		ID:                   req.ID,
 		EnvironmentID:        environmentID,
-		BatchID:              kit.Ternary(req.BatchID != nil, mo.PointerToOption(req.BatchID).ToPointer(), mo.EmptyableToOption(activitylib.ActivityBatchIDFromContext(ctx)).ToPointer()),
+		BatchID:              kit.Ternary(req.BatchID != nil, mo.PointerToOption(req.BatchID).ToPointer(), mo.EmptyableToOption(activity.ActivityBatchIDFromContext(ctx)).ToPointer()),
 		Type:                 cmp.Or(req.Type, types.ActivityTypeAutoUpdate),
 		Status:               status,
 		ResourceType:         mo.PointerToOption(req.ResourceType).ToPointer(),
@@ -502,7 +502,7 @@ func (s *ActivityService) CompleteActivity(ctx context.Context, activityID strin
 			level = types.ActivityMessageLevelWarning
 		case types.ActivityStatusQueued, types.ActivityStatusRunning, types.ActivityStatusSuccess:
 		}
-		activityCtx := activitylib.ActivityRuntimeContext(ctx, nil)
+		activityCtx := activity.ActivityRuntimeContext(ctx, nil)
 		if _, err := s.AppendMessage(activityCtx, activityID, AppendActivityMessageRequest{
 			Level:   level,
 			Message: finalMessage,
@@ -552,7 +552,7 @@ func (s *ActivityService) CancelActivity(ctx context.Context, environmentID, act
 	}
 
 	requestedBy = cmp.Or(strings.TrimSpace(requestedBy), "a user")
-	writeCtx := activitylib.ActivityRuntimeContext(ctx, nil)
+	writeCtx := activity.ActivityRuntimeContext(ctx, nil)
 	if _, err := s.AppendMessage(writeCtx, activityID, AppendActivityMessageRequest{
 		Level:   types.ActivityMessageLevelWarning,
 		Message: "Cancellation requested by " + requestedBy,

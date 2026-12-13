@@ -25,13 +25,13 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
-	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
+	"getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/types/v3"
 )
 
@@ -43,7 +43,7 @@ type (
 		paginateServices func(ctx context.Context, services []mobySwarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
 		forceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		registryAuth     func(ctx context.Context, imageRef string) (string, error)
-		settingsService  *settings.SettingsService
+		settingsService  *settingsInternal.SettingsService
 	}
 
 	ServiceParams struct {
@@ -53,7 +53,7 @@ type (
 		PaginateServices func(ctx context.Context, services []mobySwarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
 		ForceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		RegistryAuth     func(ctx context.Context, imageRef string) (string, error)
-		SettingsService  *settings.SettingsService
+		SettingsService  *settingsInternal.SettingsService
 	}
 
 	StackSourceUpdate struct {
@@ -255,7 +255,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		dockerClient,
 	)
 
-	if deployStackErr := libswarm.DeployStack(ctx, dockerClient, libswarm.StackDeployOptions{
+	if deployStackErr := swarm.DeployStack(ctx, dockerClient, swarm.StackDeployOptions{
 		Name:                 stackName,
 		ComposeContent:       req.ComposeContent,
 		OverrideContent:      overrideContent,
@@ -648,7 +648,7 @@ func (s *Service) removeStackRuntime(ctx context.Context, environmentID, stackNa
 		return fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
-	if removeStackResourcesErr := libswarm.RemoveStackResources(ctx, dockerClient, stackName); removeStackResourcesErr != nil {
+	if removeStackResourcesErr := swarm.RemoveStackResources(ctx, dockerClient, stackName); removeStackResourcesErr != nil {
 		return classifySwarmStackError(removeStackResourcesErr)
 	}
 	return nil
@@ -735,7 +735,7 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 		dockerClient,
 	)
 
-	result, err := libswarm.RenderStackConfig(ctx, libswarm.StackRenderOptions{
+	result, err := swarm.RenderStackConfig(ctx, swarm.StackRenderOptions{
 		Name:              req.Name,
 		ComposeContent:    req.ComposeContent,
 		OverrideContent:   req.OverrideContent,
@@ -980,7 +980,7 @@ func (s *Service) resolveSwarmStackSourceEnvironmentDir(ctx context.Context, env
 }
 
 func classifySwarmStackError(err error) error {
-	if errors.Is(err, libswarm.ErrInvalidStack) {
+	if errors.Is(err, swarm.ErrInvalidStack) {
 		return common.Classify(common.ErrBadRequest, err)
 	}
 	return err

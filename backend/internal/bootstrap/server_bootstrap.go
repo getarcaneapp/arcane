@@ -21,7 +21,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
@@ -35,7 +35,7 @@ type (
 		Config          *config.Config
 		Router          *echo.Echo
 		TunnelServer    *agent.TunnelServer
-		SettingsService *settings.SettingsService
+		SettingsService *settingsInternal.SettingsService
 	}
 )
 

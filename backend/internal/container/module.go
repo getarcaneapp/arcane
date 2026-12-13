@@ -6,7 +6,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.opentelemetry.io/otel"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -18,11 +18,11 @@ type (
 	Module struct {
 		service         *ContainerService
 		dockerService   *dockerInternal.DockerClientService
-		activityService *activity.ActivityService
+		activityService *activityInternal.ActivityService
 	}
 )
 
-func New(service *ContainerService, dockerService *dockerInternal.DockerClientService, activityService *activity.ActivityService) *Module {
+func New(service *ContainerService, dockerService *dockerInternal.DockerClientService, activityService *activityInternal.ActivityService) *Module {
 	if err := service.stats.ObserveResources(otel.Meter(logging.InstrumentationName), service.dockerService.ListContainers); err != nil {
 		otel.Handle(err)
 	}
@@ -52,7 +52,7 @@ func RegisterContainers(
 	api huma.API,
 	containerSvc *ContainerService,
 	dockerSvc *dockerInternal.DockerClientService,
-	activitySvc *activity.ActivityService,
+	activitySvc *activityInternal.ActivityService,
 	appCtx handlerutil.ActivityAppContext,
 ) {
 	h := &ContainerHandler{

@@ -17,7 +17,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -46,7 +46,7 @@ func (s *Service) binds(ctx context.Context, project types.Project) ([]types.Pro
 	if err != nil {
 		return nil, err
 	}
-	mounts, _, err := backup.CurrentMounts(ctx, client)
+	mounts, _, err := backupInternal.CurrentMounts(ctx, client)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func admissions(projectID string, volumeNames []string) []types.SchedulerAdmissi
 func volumeAdmissions(names []string) []types.SchedulerAdmissionKey {
 	keys := make([]types.SchedulerAdmissionKey, 0, len(names))
 	for _, name := range names {
-		keys = append(keys, types.SchedulerAdmissionKey{Scope: backup.VolumeAdmissionScope, ID: name})
+		keys = append(keys, types.SchedulerAdmissionKey{Scope: backupInternal.VolumeAdmissionScope, ID: name})
 	}
 	return keys
 }
@@ -152,7 +152,7 @@ func markInUse(planned []types.ProjectVolume, inUse map[string]bool) []types.Pro
 }
 
 func snapshotTags(entry *ProjectBackup) []string {
-	tags := []string{backup.ProjectSnapshotTag, projectTagPrefix + entry.ProjectID, triggerTagPrefix + entry.Trigger}
+	tags := []string{backupInternal.ProjectSnapshotTag, projectTagPrefix + entry.ProjectID, triggerTagPrefix + entry.Trigger}
 	if entry.PolicyID != "" {
 		tags = append(tags, policyTagPrefix+entry.PolicyID)
 	}
@@ -162,32 +162,32 @@ func snapshotTags(entry *ProjectBackup) []string {
 	return tags
 }
 
-func snapshotRun(entry *ProjectBackup, p plan) backup.SnapshotRun {
-	return backup.SnapshotRun{
+func snapshotRun(entry *ProjectBackup, p plan) backupInternal.SnapshotRun {
+	return backupInternal.SnapshotRun{
 		Snapshots:          entry.snapshots(),
 		RunID:              entry.ID,
 		Label:              entry.ProjectName,
-		Tags:               append(snapshotTags(entry), backup.RunSnapshotTag(entry.ID)),
-		DestinationOptions: backup.DestinationOptions{Local: p.LocalEnabled, Remote: p.S3Enabled},
+		Tags:               append(snapshotTags(entry), backupInternal.RunSnapshotTag(entry.ID)),
+		DestinationOptions: backupInternal.DestinationOptions{Local: p.LocalEnabled, Remote: p.S3Enabled},
 	}
 }
 
-func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *ProjectBackup, p plan) backup.CreateSnapshotInput {
+func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *ProjectBackup, p plan) backupInternal.CreateSnapshotInput {
 	mounts := slices.Clone(projectMounts)
 	for _, name := range p.volumeNames() {
 		if path.IsAbs(name) {
 			mounts = append(mounts, mobyMount.Mount{
 				Type:     mobyMount.TypeBind,
 				Source:   name,
-				Target:   path.Join(backup.SnapshotRoot, "volumes", backup.SnapshotDirectory(name)),
+				Target:   path.Join(backupInternal.SnapshotRoot, "volumes", backupInternal.SnapshotDirectory(name)),
 				ReadOnly: true,
 			})
 		} else {
-			mounts = append(mounts, backup.VolumePart(name))
+			mounts = append(mounts, backupInternal.VolumePart(name))
 		}
 	}
-	mounts = append(mounts, mobyMount.Mount{Type: mobyMount.TypeVolume, Source: metaVolume, Target: path.Join(backup.SnapshotRoot, "meta"), ReadOnly: true})
-	return backup.CreateSnapshotInput{Mounts: mounts, Sources: []string{backup.SnapshotRoot}, AsPath: "/", Tags: snapshotTags(entry)}
+	mounts = append(mounts, mobyMount.Mount{Type: mobyMount.TypeVolume, Source: metaVolume, Target: path.Join(backupInternal.SnapshotRoot, "meta"), ReadOnly: true})
+	return backupInternal.CreateSnapshotInput{Mounts: mounts, Sources: []string{backupInternal.SnapshotRoot}, AsPath: "/", Tags: snapshotTags(entry)}
 }
 
 func nestedTargets(mounts []mobyMount.Mount) []string {
@@ -198,8 +198,8 @@ func nestedTargets(mounts []mobyMount.Mount) []string {
 	return targets
 }
 
-func projectSourceMounts(ctx context.Context, dockerClient *mobyClient.Client, source backup.SourceMountOptions) ([]mobyMount.Mount, error) {
-	mounts, inContainer, err := backup.CurrentMounts(ctx, dockerClient)
+func projectSourceMounts(ctx context.Context, dockerClient *mobyClient.Client, source backupInternal.SourceMountOptions) ([]mobyMount.Mount, error) {
+	mounts, inContainer, err := backupInternal.CurrentMounts(ctx, dockerClient)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func projectSourceMounts(ctx context.Context, dockerClient *mobyClient.Client, s
 	if err != nil {
 		return nil, fmt.Errorf("resolve project directory: %w", err)
 	}
-	resolved, err := backup.SourceMounts(backup.SourceMountOptions{
+	resolved, err := backupInternal.SourceMounts(backupInternal.SourceMountOptions{
 		Mounts:        mounts,
 		ContainerPath: containerPath,
 		Target:        source.Target,

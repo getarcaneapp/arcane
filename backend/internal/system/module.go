@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/system/children/backup"
@@ -19,14 +19,14 @@ import (
 type (
 	Module struct {
 		service         *SystemService
-		activityService *activity.ActivityService
+		activityService *activityInternal.ActivityService
 		cfg             *config.Config
 	}
 )
 
 func New(
 	service *SystemService,
-	activityService *activity.ActivityService,
+	activityService *activityInternal.ActivityService,
 	cfg *config.Config,
 ) *Module {
 	return &Module{service: service, activityService: activityService, cfg: cfg}

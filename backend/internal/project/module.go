@@ -9,15 +9,15 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	mobyContainer "github.com/moby/moby/api/types/container"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/backup"
-	"getarcane.dev/arcane/v3/internal/environment"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectbackup "getarcane.dev/arcane/v3/internal/project/children/backup"
 	"getarcane.dev/arcane/v3/internal/project/children/bundle"
 	"getarcane.dev/arcane/v3/internal/project/children/listing"
 	"getarcane.dev/arcane/v3/internal/project/children/transfer"
-	"getarcane.dev/arcane/v3/internal/s3"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -29,7 +29,7 @@ import (
 type (
 	Module struct {
 		service              *ProjectService
-		activity             *activity.ActivityService
+		activity             *activityInternal.ActivityService
 		transfer             *transfer.Service
 		backups              *projectbackup.Service
 		bundles              *bundle.Service
@@ -38,7 +38,7 @@ type (
 
 	ModuleParams struct {
 		Service          *ProjectService
-		Activity         *activity.ActivityService
+		Activity         *activityInternal.ActivityService
 		Transfer         TransferDependencies
 		Backups          BackupDependencies
 		StopVolumeHelper func(ctx context.Context, volumeName string) error
@@ -48,12 +48,12 @@ type (
 		Ctx            context.Context
 		Scheduler      types.DynamicScheduler
 		Admission      *runs.Admission
-		Environments   *environment.EnvironmentService
-		Engine         *backup.Engine
-		Repository     *backup.VolumeRepository
-		Policies       *backup.Policies
-		Containers     *backup.Containers
-		S3Destinations *s3.S3DestinationService
+		Environments   *environmentInternal.EnvironmentService
+		Engine         *backupInternal.Engine
+		Repository     *backupInternal.VolumeRepository
+		Policies       *backupInternal.Policies
+		Containers     *backupInternal.Containers
+		S3Destinations *s3Internal.S3DestinationService
 		LockVolumes    func(ctx context.Context, names []string) (func(), error)
 	}
 )

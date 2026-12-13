@@ -19,17 +19,17 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/backup"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/s3"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/volume"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -130,21 +130,21 @@ func TestResolveSystemUpgraderRuntimeOptions_UnixDockerHostResolutionError(t *te
 func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:system-volume-history?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRun{}, &volume.VolumeBackup{}, &s3.S3Destination{}, &settings.SettingVariable{}))
+	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRun{}, &volumeInternal.VolumeBackup{}, &s3Internal.S3Destination{}, &settingsInternal.SettingVariable{}))
 	now := time.Now().UTC()
 	require.NoError(t, gormDB.Create(&SystemBackupRun{
 		CreatedAt: now.Add(-2 * time.Minute), Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerManual,
 		Destination: types.SystemBackupDestinationLocal,
 	}).Error)
-	require.NoError(t, gormDB.Create(&volume.VolumeBackup{
-		VolumeName: "app-data", CreatedAt: now.Add(-time.Minute), Status: volume.VolumeBackupStatusSucceeded,
-		Trigger: volume.VolumeBackupTriggerScheduled, Destination: types.VolumeBackupDestinationLocal,
-		Format: volume.VolumeBackupFormatRustic, PolicyID: types.SystemVolumePolicyPrefix + "nightly:" + kit.SHA256Hex("app-data")[:16],
+	require.NoError(t, gormDB.Create(&volumeInternal.VolumeBackup{
+		VolumeName: "app-data", CreatedAt: now.Add(-time.Minute), Status: volumeInternal.VolumeBackupStatusSucceeded,
+		Trigger: volumeInternal.VolumeBackupTriggerScheduled, Destination: types.VolumeBackupDestinationLocal,
+		Format: volumeInternal.VolumeBackupFormatRustic, PolicyID: types.SystemVolumePolicyPrefix + "nightly:" + kit.SHA256Hex("app-data")[:16],
 	}).Error)
-	require.NoError(t, gormDB.Create(&volume.VolumeBackup{
-		VolumeName: "cache", CreatedAt: now, Status: volume.VolumeBackupStatusSucceeded,
-		Trigger: volume.VolumeBackupTriggerManual, Destination: types.VolumeBackupDestinationLocal,
-		Format: volume.VolumeBackupFormatRustic,
+	require.NoError(t, gormDB.Create(&volumeInternal.VolumeBackup{
+		VolumeName: "cache", CreatedAt: now, Status: volumeInternal.VolumeBackupStatusSucceeded,
+		Trigger: volumeInternal.VolumeBackupTriggerManual, Destination: types.VolumeBackupDestinationLocal,
+		Format: volumeInternal.VolumeBackupFormatRustic,
 	}).Error)
 	require.NoError(t, gormDB.Exec(`CREATE TABLE project_backups (id TEXT PRIMARY KEY, project_id TEXT, project_name TEXT, status TEXT,
 		trigger TEXT, destination TEXT, local_snapshot_id TEXT, remote_snapshot_id TEXT, s3_destination_id TEXT, policy_id TEXT,
@@ -155,18 +155,18 @@ func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 	require.NoError(t, gormDB.Exec("CREATE TABLE projects (id TEXT PRIMARY KEY)").Error)
 	require.NoError(t, gormDB.Exec("INSERT INTO projects VALUES ('p1')").Error)
 	db := &database.DB{DB: gormDB}
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 	service := NewSystemService(SystemServiceParams{
 		DB:              db,
 		SettingsService: settingsService,
-		S3Destinations:  s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
+		S3Destinations:  s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		Config:          &config.Config{},
 	})
 
@@ -217,9 +217,9 @@ func TestSystemBackupStoreExpiresRunsOfDeletedPolicies(t *testing.T) {
 	db, err := database.Initialize(t.Context(), "file:system-backup-unmanaged?mode=memory&cache=shared", database.MigrationOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	require.NoError(t, db.Create(&backup.Policy{
+	require.NoError(t, db.Create(&backupInternal.Policy{
 		BaseModel:   database.BaseModel{ID: "nightly"},
-		SubjectKind: backup.PolicySystem,
+		SubjectKind: backupInternal.PolicySystem,
 		Schedule:    "0 2 * * *",
 	}).Error)
 	now := time.Now()
@@ -276,25 +276,25 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:system-backup-schedules?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, gormDB.AutoMigrate(
-		&backup.Policy{},
+		&backupInternal.Policy{},
 		&SystemBackupRun{},
-		&backup.SystemBackupRecoveryConfig{},
-		&s3.S3Destination{},
-		&activity.Activity{},
-		&activity.ActivityMessage{},
-		&settings.SettingVariable{},
-		&volume.VolumeBackup{},
+		&backupInternal.SystemBackupRecoveryConfig{},
+		&s3Internal.S3Destination{},
+		&activityInternal.Activity{},
+		&activityInternal.ActivityMessage{},
+		&settingsInternal.SettingVariable{},
+		&volumeInternal.VolumeBackup{},
 	))
 	require.NoError(t, gormDB.Exec("CREATE TABLE project_backups (id TEXT PRIMARY KEY, status TEXT)").Error)
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "system-backup-policy-test-key-32bytes", Environment: "test"})
 	db := &database.DB{DB: gormDB}
-	recoveryKeys := backup.NewRecoveryKeyStore(db)
-	s3Destinations := s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }})
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	recoveryKeys := backupInternal.NewRecoveryKeyStore(db)
+	s3Destinations := s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }})
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{"projectsDirectory": t.TempDir()},
+		Env:    settingsInternal.Env{"projectsDirectory": t.TempDir()},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
@@ -304,38 +304,38 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 		cli, _ := mobyClient.New(mobyClient.WithHost("tcp://127.0.0.1:1"), mobyClient.WithAPIVersion("1.41"))
 		return cli
 	}())
-	engine := backup.NewEngine(gate, nil, nil, func(context.Context, types.BackupRequester) error {
+	engine := backupInternal.NewEngine(gate, nil, nil, func(context.Context, types.BackupRequester) error {
 		return nil
 	})
 	service := NewSystemService(SystemServiceParams{
 		DB:            db,
 		DockerService: dockerService,
-		VolumeService: volume.NewVolumeService(volume.VolumeServiceParams{
+		VolumeService: volumeInternal.NewVolumeService(volumeInternal.VolumeServiceParams{
 			Config:        &config.Config{},
 			DB:            db,
 			DockerService: dockerService,
-			Repository:    backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
+			Repository:    backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{Docker: dockerService, BackupVolumeName: "arcane-backups"}),
 		}),
 		SettingsService:  settingsService,
 		ProjectService:   projectInternal.NewProjectService(projectInternal.ProjectServiceParams{SettingsService: settingsService}),
 		BackupEngine:     engine,
-		BackupRepository: backup.NewVolumeRepository(backup.VolumeRepositoryDependencies{Docker: dockerService, Engine: engine, BackupVolumeName: "arcane-backups"}),
+		BackupRepository: backupInternal.NewVolumeRepository(backupInternal.VolumeRepositoryDependencies{Docker: dockerService, Engine: engine, BackupVolumeName: "arcane-backups"}),
 		S3Destinations:   s3Destinations,
 		RecoveryKeys:     recoveryKeys,
 		Config:           &config.Config{DatabaseURL: "file:system-backup-schedules-test.db"},
 		Ctx:              t.Context(),
 		Scheduler:        jobScheduler,
 		Admission:        gate,
-		Policies:         backup.NewPolicies(db),
+		Policies:         backupInternal.NewPolicies(db),
 	})
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	require.NoError(t, service.backup.RegisterWorkflows(harness.Engine, nil))
 	harness.Start(t)
 
 	status, err := service.backup.SetRecoveryKey(t.Context(), "QWERTY-ABCDEF-234567-GHIJKL-MNOPQR-STUVWX-YZ2345-ZXCVBN")
 	require.NoError(t, err)
 	require.True(t, status.Configured)
-	storedKey, err := recoveryKeys.Get(t.Context(), backup.RecoveryKeyConfigID)
+	storedKey, err := recoveryKeys.Get(t.Context(), backupInternal.RecoveryKeyConfigID)
 	require.NoError(t, err)
 	require.Equal(t, "QWERTY-ABCDEF-234567-GHIJKL-MNOPQR-STUVWX-YZ2345-ZXCVBN", storedKey)
 
@@ -369,8 +369,8 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 	})
 	require.NoError(t, err)
 	for _, local := range []bool{false, true} {
-		policy := &backup.Policy{
-			SubjectKind:     backup.PolicySystem,
+		policy := &backupInternal.Policy{
+			SubjectKind:     backupInternal.PolicySystem,
 			Enabled:         true,
 			LocalEnabled:    local,
 			S3Enabled:       true,
@@ -392,7 +392,7 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 			require.Contains(t, outcome.Message, "failed to create local system recovery snapshot")
 		} else {
 			require.Equal(t, types.RunStatusNeedsAttention, outcome.Status)
-			require.Equal(t, backup.RemoteDisabledMessage, outcome.Message)
+			require.Equal(t, backupInternal.RemoteDisabledMessage, outcome.Message)
 		}
 		require.NoError(t, gormDB.First(policy, "id = ?", policy.ID).Error)
 		require.Equal(t, local, policy.Enabled)
@@ -404,14 +404,14 @@ func TestSystemBackupPoliciesRegisterIndependentJobs(t *testing.T) {
 func TestSystemBackupPolicyRequiresConfiguredRecoveryKeyWhenEnabled(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:system-backup-key-required?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&backup.Policy{}, &backup.SystemBackupRecoveryConfig{}, &s3.S3Destination{}))
+	require.NoError(t, gormDB.AutoMigrate(&backupInternal.Policy{}, &backupInternal.SystemBackupRecoveryConfig{}, &s3Internal.S3Destination{}))
 	db := &database.DB{DB: gormDB}
 	service := NewSystemService(SystemServiceParams{
 		DB:             db,
-		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
-		RecoveryKeys:   backup.NewRecoveryKeyStore(db),
+		S3Destinations: s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: db, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
+		RecoveryKeys:   backupInternal.NewRecoveryKeyStore(db),
 		Config:         &config.Config{DatabaseURL: "file:system-backup-key-required-test.db"},
-		Policies:       backup.NewPolicies(db),
+		Policies:       backupInternal.NewPolicies(db),
 	})
 
 	_, err = service.backup.UpdatePolicies(t.Context(), []types.UpdateSystemBackupPolicy{{
@@ -427,13 +427,13 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })

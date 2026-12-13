@@ -6,11 +6,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.uber.org/fx"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -28,9 +28,9 @@ type (
 		fx.In
 
 		Service         *EnvironmentService
-		SettingsService *settings.SettingsService
-		APIKey          *apikey.ApiKeyService
-		EventService    *event.EventService
+		SettingsService *settingsInternal.SettingsService
+		APIKey          *apikeyInternal.ApiKeyService
+		EventService    *eventInternal.EventService
 		Config          *config.Config
 		MTLS            *agent.MTLS
 		ActivityService activity.Service

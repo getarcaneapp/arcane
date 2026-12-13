@@ -28,31 +28,31 @@ import (
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/backup"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/network"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	networkInternal "getarcane.dev/arcane/v3/internal/network"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/s3"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	systembackup "getarcane.dev/arcane/v3/internal/system/children/backup"
 	"getarcane.dev/arcane/v3/internal/system/children/host"
 	"getarcane.dev/arcane/v3/internal/system/children/prune"
 	"getarcane.dev/arcane/v3/internal/system/children/upgrade"
-	"getarcane.dev/arcane/v3/internal/version"
-	"getarcane.dev/arcane/v3/internal/volume"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	versionInternal "getarcane.dev/arcane/v3/internal/version"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
@@ -64,9 +64,9 @@ type (
 	SystemService struct {
 		db                    *database.DB
 		dockerService         *dockerInternal.DockerClientService
-		containerService      *container.ContainerService
-		settingsService       *settings.SettingsService
-		activityService       *activity.ActivityService
+		containerService      *containerInternal.ContainerService
+		settingsService       *settingsInternal.SettingsService
+		activityService       *activityInternal.ActivityService
 		dockerHostMemoryCache *cache.Cache[struct{}, dockerHostMemoryInfo]
 
 		prune   *prune.Service
@@ -80,24 +80,24 @@ type (
 
 		DB                 *database.DB
 		DockerService      *dockerInternal.DockerClientService
-		ContainerService   *container.ContainerService
-		ImageUpdateService *imageupdate.ImageUpdateService
-		VolumeService      *volume.VolumeService
-		NetworkService     *network.NetworkService
-		SettingsService    *settings.SettingsService
-		ActivityService    *activity.ActivityService
-		VersionService     *version.VersionService
-		EventService       *event.EventService
+		ContainerService   *containerInternal.ContainerService
+		ImageUpdateService *imageupdateInternal.ImageUpdateService
+		VolumeService      *volumeInternal.VolumeService
+		NetworkService     *networkInternal.NetworkService
+		SettingsService    *settingsInternal.SettingsService
+		ActivityService    *activityInternal.ActivityService
+		VersionService     *versionInternal.VersionService
+		EventService       *eventInternal.EventService
 		ProjectService     *projectInternal.ProjectService
 		RegistryService    *registryInternal.ContainerRegistryService
-		BackupEngine       *backup.Engine
-		BackupRepository   *backup.VolumeRepository
-		S3Destinations     *s3.S3DestinationService
-		RecoveryKeys       *backup.RecoveryKeyStore
-		Policies           *backup.Policies
+		BackupEngine       *backupInternal.Engine
+		BackupRepository   *backupInternal.VolumeRepository
+		S3Destinations     *s3Internal.S3DestinationService
+		RecoveryKeys       *backupInternal.RecoveryKeyStore
+		Policies           *backupInternal.Policies
 		Actors             *francis.Runtime
 		Config             *config.Config
-		SettingsEnv        settings.Env
+		SettingsEnv        settingsInternal.Env
 		Ctx                context.Context
 		Scheduler          types.DynamicScheduler
 		Admission          *runs.Admission
@@ -195,7 +195,7 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 	return s
 }
 
-func (s *SystemService) RegisterWorkflows(engine *flow.Engine, environments *environment.EnvironmentService, roles *role.RoleService) error {
+func (s *SystemService) RegisterWorkflows(engine *flow.Engine, environments *environmentInternal.EnvironmentService, roles *roleInternal.RoleService) error {
 	return errors.Join(s.backup.RegisterWorkflows(engine, environments), s.upgrade.RegisterWorkflows(engine, environments, roles))
 }
 
@@ -297,7 +297,7 @@ func (s *SystemService) StopAllContainers(ctx context.Context, environmentID str
 }
 
 func (s *SystemService) performBatchContainerAction(ctx context.Context, environmentID string, opts startMatchingContainersOptions) (*types.ContainerActionResult, error) {
-	localActivity, err := s.activityService.StartActivity(ctx, activity.StartActivityRequest{
+	localActivity, err := s.activityService.StartActivity(ctx, activityInternal.StartActivityRequest{
 		EnvironmentID: environmentID,
 		Type:          opts.ActivityType,
 		ResourceType:  new("system"),
@@ -351,7 +351,7 @@ func (s *SystemService) performBatchContainerAction(ctx context.Context, environ
 	}
 	if activityID != "" {
 		_, completeErr := s.activityService.CompleteActivity(
-			activitylib.ActivityRuntimeContext(ctx, nil),
+			activity.ActivityRuntimeContext(ctx, nil),
 			activityID,
 			kit.Ternary(len(errs) > 0, types.ActivityStatusFailed, types.ActivityStatusSuccess),
 			kit.Ternary(len(errs) > 0, strings.Join(errs, "; "), opts.SuccessMessage),
@@ -605,18 +605,18 @@ func (s *SystemService) backupStore() systembackup.Store {
 			return result, response, nil
 		},
 		ExpiredRunIDs: func(ctx context.Context, policyID string, keep int) ([]string, error) {
-			return backup.ExpiredRunIDs(ctx, s.db, "system_backup_runs", policyID, keep)
+			return backupInternal.ExpiredRunIDs(ctx, s.db, "system_backup_runs", policyID, keep)
 		},
 		ExpiredUnmanagedRunIDs: func(ctx context.Context, sweep types.UnmanagedBackupSweep) ([]string, error) {
 			var orphanedIDs []string
 			if err := s.db.WithContext(ctx).Model(&SystemBackupRun{}).
 				Where("status <> ? AND trigger NOT IN ? AND COALESCE(policy_id, '') <> ''", SystemBackupStatusRunning,
 					[]SystemBackupTrigger{SystemBackupTriggerSafety, SystemBackupTriggerManual}).
-				Where("policy_id NOT IN (?)", s.db.Model(&backup.Policy{}).Where("subject_kind = ?", backup.PolicySystem).Select("id")).
+				Where("policy_id NOT IN (?)", s.db.Model(&backupInternal.Policy{}).Where("subject_kind = ?", backupInternal.PolicySystem).Select("id")).
 				Pluck("id", &orphanedIDs).Error; err != nil {
 				return nil, fmt.Errorf("failed to load orphaned system backups: %w", err)
 			}
-			return backup.ExpiredUnmanagedRunIDs(ctx, s.db, "system_backup_runs", orphanedIDs, sweep)
+			return backupInternal.ExpiredUnmanagedRunIDs(ctx, s.db, "system_backup_runs", orphanedIDs, sweep)
 		},
 		RunsByID: func(ctx context.Context, ids []string) ([]*types.SystemBackupRun, error) {
 			var records []SystemBackupRun
@@ -665,7 +665,7 @@ func (s *SystemService) backupStore() systembackup.Store {
 		CountVolumeRepositoryRuns: func(ctx context.Context) (int64, error) {
 			var volumeRuns, projectRuns int64
 			err := errors.Join(
-				s.db.WithContext(ctx).Model(&volume.VolumeBackup{}).Where("format = ?", volume.VolumeBackupFormatRustic).Count(&volumeRuns).Error,
+				s.db.WithContext(ctx).Model(&volumeInternal.VolumeBackup{}).Where("format = ?", volumeInternal.VolumeBackupFormatRustic).Count(&volumeRuns).Error,
 				s.db.WithContext(ctx).Table("project_backups").Count(&projectRuns).Error,
 			)
 			return volumeRuns + projectRuns, err
@@ -673,7 +673,7 @@ func (s *SystemService) backupStore() systembackup.Store {
 		CountRunningVolumeBackups: func(ctx context.Context) (int64, error) {
 			var volumeRuns, projectRuns int64
 			err := errors.Join(
-				s.db.WithContext(ctx).Model(&volume.VolumeBackup{}).Where("status = ?", volume.VolumeBackupStatusRunning).Count(&volumeRuns).Error,
+				s.db.WithContext(ctx).Model(&volumeInternal.VolumeBackup{}).Where("status = ?", volumeInternal.VolumeBackupStatusRunning).Count(&volumeRuns).Error,
 				s.db.WithContext(ctx).Table("project_backups").Where("status = ?", types.VolumeBackupStatusRunning).Count(&projectRuns).Error,
 			)
 			return volumeRuns + projectRuns, err

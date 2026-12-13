@@ -25,14 +25,14 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/sys/crypto"
 
-	"getarcane.dev/arcane/v3/internal/apns"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/notification/children/templates"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/notifications"
@@ -44,10 +44,10 @@ type (
 	NotificationService struct {
 		db              *database.DB
 		config          *config.Config
-		environmentSvc  *environment.EnvironmentService
-		eventSvc        *event.EventService
-		apnsSvc         *apns.ApnsService
-		settingsService *settings.SettingsService
+		environmentSvc  *environmentInternal.EnvironmentService
+		eventSvc        *eventInternal.EventService
+		apnsSvc         *apnsInternal.ApnsService
+		settingsService *settingsInternal.SettingsService
 		templates       *templates.Service
 	}
 
@@ -67,10 +67,10 @@ type (
 
 		DB              *database.DB
 		Config          *config.Config
-		EnvironmentSvc  *environment.EnvironmentService
-		EventSvc        *event.EventService
-		APNSSvc         *apns.ApnsService
-		SettingsService *settings.SettingsService
+		EnvironmentSvc  *environmentInternal.EnvironmentService
+		EventSvc        *eventInternal.EventService
+		APNSSvc         *apnsInternal.ApnsService
+		SettingsService *settingsInternal.SettingsService
 	}
 
 	// Only vulnerabilities with a fixed version should trigger this notification.
@@ -221,7 +221,7 @@ func (s *NotificationService) DispatchNotification(ctx context.Context, accessTo
 
 	env, err := s.environmentSvc.ResolveEnvironmentByAccessToken(ctx, accessToken)
 	if err != nil {
-		if errors.Is(err, environment.ErrEnvironmentAccessTokenRequired) || errors.Is(err, environment.ErrInvalidEnvironmentAccessToken) {
+		if errors.Is(err, environmentInternal.ErrEnvironmentAccessTokenRequired) || errors.Is(err, environmentInternal.ErrInvalidEnvironmentAccessToken) {
 			return types.NotificationDispatchResponse{}, ErrUnauthorizedNotificationDispatch
 		}
 		return types.NotificationDispatchResponse{}, err
@@ -613,9 +613,9 @@ func (s *NotificationService) notifyEnabledProviders(
 		}
 
 		providerName := string(setting.Provider)
-		req := event.CreateEventRequest{
-			Type:          event.EventTypeNotificationSend,
-			Severity:      event.EventSeveritySuccess,
+		req := eventInternal.CreateEventRequest{
+			Type:          eventInternal.EventTypeNotificationSend,
+			Severity:      eventInternal.EventSeveritySuccess,
 			Title:         "Notification sent via " + providerName,
 			Description:   logRef,
 			ResourceType:  new("notification"),
@@ -633,7 +633,7 @@ func (s *NotificationService) notifyEnabledProviders(
 			}
 			msg := sendErrs[i].Error()
 			errs = append(errs, fmt.Sprintf("%s: %s", providerName, msg))
-			req.Severity = event.EventSeverityError
+			req.Severity = eventInternal.EventSeverityError
 			req.Title = "Notification failed via " + providerName
 			req.Description = fmt.Sprintf("%s: %s", logRef, msg)
 			req.Metadata["status"] = "failed"

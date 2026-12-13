@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/playwright"
+	playwrightInternal "getarcane.dev/arcane/v3/internal/playwright"
 )
 
 func init() {
@@ -18,7 +18,7 @@ func registerPlaywright(api huma.API, p SetupParams) {
 	if p.Config.Environment == "production" || p.Config.AgentEnabled {
 		return
 	}
-	playwright.RegisterRoutes(api, playwright.NewPlaywrightService(playwright.PlaywrightServiceParams{
+	playwrightInternal.RegisterRoutes(api, playwrightInternal.NewPlaywrightService(playwrightInternal.PlaywrightServiceParams{
 		APIKeyService:     p.ManagerDeps.ApiKey.Service(),
 		UserService:       p.ManagerDeps.User.Service(),
 		RepositoryService: p.Deps.GitRepository.Service(),

@@ -25,13 +25,13 @@ import (
 	dockertypes "kit.getarcane.app/docker/types"
 	"kit.getarcane.app/sys/crypto"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -46,7 +46,7 @@ func setupWebhookServiceTestDB(t *testing.T) *database.DB {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Webhook{}, &event.Event{}, &activity.Activity{}, &activity.ActivityMessage{}))
+	require.NoError(t, db.AutoMigrate(&Webhook{}, &eventInternal.Event{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -66,8 +66,8 @@ func initWebhookTokenCryptoForTests() {
 func newTestWebhookService(db *database.DB) *WebhookService {
 	return NewWebhookService(WebhookServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
-		ActivityService: activity.NewActivityService(db, nil),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
+		ActivityService: activityInternal.NewActivityService(db, nil),
 	})
 }
 
@@ -597,22 +597,22 @@ func TestCreateWebhook_RequiresTargetActionPermission(t *testing.T) {
 func TestRunWebhookActivity_RecordsAndCompletesActivity(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 
-	localSettings, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	localSettings, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, localSettings.Stop(context.WithoutCancel(t.Context()))) })
 	require.NoError(t, localSettings.SetIntSetting(ctx, "maxConcurrentActivities", 1))
 
-	actSvc := activity.NewActivityService(db, localSettings)
+	actSvc := activityInternal.NewActivityService(db, localSettings)
 	svc := NewWebhookService(WebhookServiceParams{
 		DB:              db,
-		EventService:    event.NewEventService(db, &config.Config{}, nil),
+		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 		ActivityService: actSvc,
 	})
 
@@ -623,13 +623,13 @@ func TestRunWebhookActivity_RecordsAndCompletesActivity(t *testing.T) {
 	var sawWriter bool
 	err = svc.runWebhookActivity(ctx, opts, redeployCfg, func(opCtx context.Context) error {
 		sawWriter = opCtx.Value(dockertypes.ProgressWriterKey{}) != nil
-		assert.NotEmpty(t, activitylib.IDFromContext(opCtx))
+		assert.NotEmpty(t, activity.IDFromContext(opCtx))
 		return nil
 	})
 	require.NoError(t, err)
 	assert.True(t, sawWriter)
 
-	var recorded activity.Activity
+	var recorded activityInternal.Activity
 	require.NoError(t, db.WithContext(ctx).First(&recorded).Error)
 	assert.Equal(t, types.ActivityTypeProjectRedeploy, recorded.Type)
 	assert.Equal(t, types.ActivityStatusSuccess, recorded.Status)
@@ -648,7 +648,7 @@ func TestRunWebhookActivity_RecordsAndCompletesActivity(t *testing.T) {
 	})
 	require.ErrorIs(t, err, wantErr)
 
-	var failed activity.Activity
+	var failed activityInternal.Activity
 	require.NoError(t, db.WithContext(ctx).Where("resource_id = ?", "c-1").First(&failed).Error)
 	assert.Equal(t, types.ActivityTypeContainerRestart, failed.Type)
 	assert.Equal(t, types.ActivityStatusFailed, failed.Status)
@@ -661,7 +661,7 @@ func TestRunWebhookActivity_RecordsAndCompletesActivity(t *testing.T) {
 		})
 	})
 
-	var panicked activity.Activity
+	var panicked activityInternal.Activity
 	require.NoError(t, db.WithContext(ctx).Where("resource_id = ?", "proj-panic").First(&panicked).Error)
 	assert.Equal(t, types.ActivityStatusFailed, panicked.Status)
 	require.NotNil(t, panicked.Error)

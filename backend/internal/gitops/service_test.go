@@ -29,27 +29,27 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/build"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -84,7 +84,7 @@ type (
 	}
 )
 
-func newGitOpsTestDockerService(t *testing.T, settingsService *settings.SettingsService) *dockerInternal.DockerClientService {
+func newGitOpsTestDockerService(t *testing.T, settingsService *settingsInternal.SettingsService) *dockerInternal.DockerClientService {
 	t.Helper()
 	cli, err := mobyClient.New(mobyClient.WithHost("tcp://127.0.0.1:1"), mobyClient.WithAPIVersion("1.41"))
 	require.NoError(t, err)
@@ -105,15 +105,15 @@ func setupGitOpsProjectTestDB(t *testing.T) *database.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}))
 	return &database.DB{DB: db}
 }
 
-func newGitOpsSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newGitOpsSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	settingsEnv, err := settings.LoadEnv()
+	settingsEnv, err := settingsInternal.LoadEnv()
 	require.NoError(t, err)
-	service, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	service, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
@@ -147,12 +147,12 @@ func setupGitOpsSyncDirectoryTestService(t *testing.T, scheduler types.DynamicSc
 	projectsDir := t.TempDir()
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
-	eventService := event.NewEventService(db, loadTestConfig(t), nil)
+	eventService := eventInternal.NewEventService(db, loadTestConfig(t), nil)
 	dockerService := newGitOpsTestDockerService(t, settingsService)
 	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 		DB: db,
 	})
-	imageService := image.NewImageService(image.ImageServiceParams{
+	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB:              db,
 		DockerService:   dockerService,
 		EventService:    eventService,
@@ -250,7 +250,7 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 
 	ctx := t.Context()
 	db := setupGitOpsProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&projectInternal.GitOpsSync{}, &gitrepo.GitRepository{}, &projectInternal.ProjectTag{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.GitOpsSync{}, &gitrepoInternal.GitRepository{}, &projectInternal.ProjectTag{}))
 
 	settingsService, err := newGitOpsSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -258,26 +258,26 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 	projectsDir := t.TempDir()
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
-	eventService := event.NewEventService(db, loadTestConfig(t), nil)
+	eventService := eventInternal.NewEventService(db, loadTestConfig(t), nil)
 	dockerService := newGitOpsTestDockerService(t, settingsService)
 	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 		DB: db,
 	})
-	imageService := image.NewImageService(image.ImageServiceParams{
+	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB:              db,
 		DockerService:   dockerService,
 		EventService:    eventService,
 		SettingsService: settingsService,
 		RegistryService: registryService,
 	})
-	repoService := gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+	repoService := gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
 		DB:                    db,
 		WorkDir:               t.TempDir(),
 		EventService:          eventService,
 		SettingsService:       settingsService,
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})
-	buildService, err := build.NewBuildService(build.BuildServiceParams{
+	buildService, err := buildInternal.NewBuildService(buildInternal.BuildServiceParams{
 		DB:              db,
 		LocalSettings:   settingsService,
 		DockerService:   dockerService,
@@ -318,7 +318,7 @@ func setupGitOpsSyncRemoteTestService(t *testing.T, files map[string]string) (*G
 	})
 
 	repoURL := newGitOpsRemote(t)
-	require.NoError(t, db.Create(&gitrepo.GitRepository{ID: "repo-1", Name: "sync-remote", URL: repoURL, AuthType: "none", Enabled: true}).Error)
+	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{ID: "repo-1", Name: "sync-remote", URL: repoURL, AuthType: "none", Enabled: true}).Error)
 	pushRemoteCommit(t, git.NewClient(t.TempDir()), repoURL, "seed", files)
 
 	return service, db, projectsDir, testScheduler
@@ -394,7 +394,7 @@ func TestGitOpsSyncService_AlwaysRedeploysUnchangedProjectOnExplicitSync(t *test
 func TestGitOpsSyncService_DisabledRepositoryBlocksSyncs(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir, testScheduler := setupGitOpsSyncRemoteTestService(t, map[string]string{"compose.yaml": "services:\n  app:\n    image: nginx:alpine\n"})
-	require.NoError(t, db.Model(&gitrepo.GitRepository{}).Where("id = ?", "repo-1").Update("enabled", false).Error)
+	require.NoError(t, db.Model(&gitrepoInternal.GitRepository{}).Where("id = ?", "repo-1").Update("enabled", false).Error)
 
 	_, err := svc.CreateSync(ctx, "0", SyncUpdate{Request: types.GitOpsSync{Name: "blocked", RepositoryID: "repo-1", Branch: "main", ComposePath: "compose.yaml"}})
 	require.ErrorIs(t, err, errRepositoryDisabled)
@@ -583,9 +583,9 @@ func TestGitOpsSyncService_GetSyncByID_ReturnsNotFoundError(t *testing.T) {
 func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *testing.T) {
 	ctx := t.Context()
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{}, nil)
-	require.NoError(t, db.AutoMigrate(&environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}))
 
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:   "env-live",
 		Name: "Live",
 	}).Error)
@@ -636,9 +636,9 @@ func TestGitOpsSyncService_RegisterAutoSyncJobsOnStartup_SkipsOrphans(t *testing
 	ctx := t.Context()
 	scheduler := &gitOpsSyncTestScheduler{}
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, scheduler, newGitOpsAdmissionGateForTest(t))
-	require.NoError(t, db.AutoMigrate(&environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}))
 
-	require.NoError(t, db.Create(&environment.Environment{
+	require.NoError(t, db.Create(&environmentInternal.Environment{
 		ID:   "env-live",
 		Name: "Live",
 	}).Error)
@@ -750,13 +750,13 @@ func TestGitOpsSyncWorkflow_UnregistersMissingSync(t *testing.T) {
 	ctx := t.Context()
 	scheduler := &gitOpsSyncTestScheduler{}
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, scheduler, newGitOpsAdmissionGateForTest(t))
-	require.NoError(t, db.AutoMigrate(&activity.Activity{}, &activity.ActivityMessage{}))
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine))
 	harness.Start(t)
 	flowtest.AssertDefinitions(t, harness)
 
-	outcome, err := harness.Engine.Run(ctx, svc.syncWorkflow, syncTarget{EnvironmentID: "0", SyncID: "ghost-sync"}, activitylib.StartRequest{}, nil)
+	outcome, err := harness.Engine.Run(ctx, svc.syncWorkflow, syncTarget{EnvironmentID: "0", SyncID: "ghost-sync"}, activity.StartRequest{}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, types.RunStatusSkipped, outcome.Status)
 	assert.Contains(t, scheduler.removed, entityjobs.GitOpsSyncJobPrefix+"ghost-sync")
@@ -794,7 +794,7 @@ func TestGitOpsSyncService_CleanupLeakedCloneDirsOnStartup_RemovesAll(t *testing
 	svc, _, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{}, nil)
 
 	workDir := t.TempDir()
-	svc.repoService = &gitrepo.GitRepositoryService{Client: git.NewClient(workDir)}
+	svc.repoService = &gitrepoInternal.GitRepositoryService{Client: git.NewClient(workDir)}
 
 	cloneDirs := []string{
 		filepath.Join(workDir, "gitops-stale"),
@@ -1287,10 +1287,10 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	require.NoError(t, db.AutoMigrate(
 		&projectInternal.GitOpsSync{},
 		&projectInternal.ProjectTag{},
-		&gitrepo.GitRepository{},
-		&environment.Environment{},
-		&activity.Activity{},
-		&activity.ActivityMessage{},
+		&gitrepoInternal.GitRepository{},
+		&environmentInternal.Environment{},
+		&activityInternal.Activity{},
+		&activityInternal.ActivityMessage{},
 		&registryInternal.ContainerRegistry{},
 	))
 
@@ -1300,26 +1300,26 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	projectsDir := t.TempDir()
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
-	eventService := event.NewEventService(db, loadTestConfig(t), nil)
+	eventService := eventInternal.NewEventService(db, loadTestConfig(t), nil)
 	dockerService := newGitOpsTestDockerService(t, settingsService)
 	registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 		DB: db,
 	})
-	imageService := image.NewImageService(image.ImageServiceParams{
+	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB:              db,
 		DockerService:   dockerService,
 		EventService:    eventService,
 		SettingsService: settingsService,
 		RegistryService: registryService,
 	})
-	repoService := gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+	repoService := gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
 		DB:                    db,
 		WorkDir:               t.TempDir(),
 		EventService:          eventService,
 		SettingsService:       settingsService,
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})
-	buildService, err := build.NewBuildService(build.BuildServiceParams{
+	buildService, err := buildInternal.NewBuildService(buildInternal.BuildServiceParams{
 		DB:              db,
 		LocalSettings:   settingsService,
 		DockerService:   dockerService,
@@ -1359,13 +1359,13 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		Admission:       newGitOpsAdmissionGateForTest(t),
 	})
 	// The test scheduler runs submitted jobs inline, which runs the sync workflow.
-	harness := flowtest.New(t, activity.NewActivityService(db, nil))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	require.NoError(t, service.RegisterWorkflows(harness.Engine))
 	harness.Start(t)
 
 	repoURL := newGitOpsRemote(t)
 
-	require.NoError(t, db.Create(&gitrepo.GitRepository{
+	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{
 		ID:       "repo-backup",
 		Name:     "backup-remote",
 		URL:      repoURL,
@@ -2360,7 +2360,7 @@ func setupGitOpsDeleteSwarmStackTest(t *testing.T, gate *runs.Admission) (*GitOp
 
 	settingsService, err := newGitOpsSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
-	svc.swarmService = swarm.NewSwarmService(swarm.SwarmServiceParams{
+	svc.swarmService = swarmInternal.NewSwarmService(swarmInternal.SwarmServiceParams{
 		DockerService:   dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(cli),
 		SettingsService: settingsService,
 	})
@@ -3002,7 +3002,7 @@ func TestGitOpsBidirectional_BranchSwitchFailurePreservesBaseline(t *testing.T) 
 	require.Equal(t, "main", before.Branch)
 
 	// Transient remote failure: unreachable repository fails the branch switch without wiping the baseline.
-	require.NoError(t, env.db.Model(&gitrepo.GitRepository{}).
+	require.NoError(t, env.db.Model(&gitrepoInternal.GitRepository{}).
 		Where("id = ?", "repo-backup").
 		Update("url", env.repoURL+"/missing.git").Error)
 
@@ -3022,7 +3022,7 @@ func TestGitOpsBidirectional_BranchSwitchFailurePreservesBaseline(t *testing.T) 
 	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	require.NoError(t, env.db.Model(&gitrepo.GitRepository{}).
+	require.NoError(t, env.db.Model(&gitrepoInternal.GitRepository{}).
 		Where("id = ?", "repo-backup").
 		Update("url", "git://"+ln.Addr().String()+"/backups.git").Error)
 

@@ -21,7 +21,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 )
 
@@ -431,7 +431,7 @@ func isExpectedReceiveError(err error) bool {
 		return false
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, net.ErrClosed) || errors.Is(err, ErrTunnelConnectionClosed) || wshub.IsExpectedClose(err) {
+		errors.Is(err, net.ErrClosed) || errors.Is(err, ErrTunnelConnectionClosed) || ws.IsExpectedClose(err) {
 		return true
 	}
 	code := status.Code(err)

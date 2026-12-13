@@ -34,8 +34,8 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/settings"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -56,11 +56,11 @@ type (
 
 	UserService struct {
 		db                   *database.DB
-		roleService          *role.RoleService
+		roleService          *roleInternal.RoleService
 		argon2Params         *Argon2Params
 		argon2Slots          chan struct{}
 		revokeSessionsExcept func(context.Context, *gorm.DB, string, string) error
-		settingsService      *settings.SettingsService
+		settingsService      *settingsInternal.SettingsService
 		userCache            *cache.Cache[string, User]
 		cacheGen             atomic.Uint64
 		cacheFillMu          sync.Mutex
@@ -68,8 +68,8 @@ type (
 
 	UserServiceParams struct {
 		DB                   *database.DB
-		RoleService          *role.RoleService
-		SettingsService      *settings.SettingsService
+		RoleService          *roleInternal.RoleService
+		SettingsService      *settingsInternal.SettingsService
 		RevokeSessionsExcept func(context.Context, *gorm.DB, string, string) error
 	}
 
@@ -786,17 +786,17 @@ func (s *UserService) grantDefaultAdminRole(ctx context.Context, adminUserID str
 			return nil
 		}
 	}
-	manual := make([]role.UserRoleAssignment, 0, len(assignments)+1)
+	manual := make([]roleInternal.UserRoleAssignment, 0, len(assignments)+1)
 	for _, a := range assignments {
-		if a.Source == role.RoleAssignmentSourceManual {
-			manual = append(manual, role.UserRoleAssignment{RoleID: a.RoleID, EnvironmentID: a.EnvironmentID})
+		if a.Source == roleInternal.RoleAssignmentSourceManual {
+			manual = append(manual, roleInternal.UserRoleAssignment{RoleID: a.RoleID, EnvironmentID: a.EnvironmentID})
 		}
 	}
-	manual = append(manual, role.UserRoleAssignment{
+	manual = append(manual, roleInternal.UserRoleAssignment{
 		RoleID:        authz.BuiltInRoleAdmin,
 		EnvironmentID: nil,
 	})
-	if setUserAssignmentsErr := s.roleService.ReplaceUserAssignments(ctx, adminUserID, role.RoleAssignmentSourceManual, manual); setUserAssignmentsErr != nil {
+	if setUserAssignmentsErr := s.roleService.ReplaceUserAssignments(ctx, adminUserID, roleInternal.RoleAssignmentSourceManual, manual); setUserAssignmentsErr != nil {
 		return fmt.Errorf("failed to grant default admin global role: %w", setUserAssignmentsErr)
 	}
 	slog.InfoContext(ctx, "Default admin granted global Admin role assignment", "userId", adminUserID)

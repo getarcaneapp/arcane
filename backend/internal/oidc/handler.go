@@ -11,14 +11,14 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/passkey"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/user"
+	passkeyInternal "getarcane.dev/arcane/v3/internal/passkey"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/cookie"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -27,11 +27,11 @@ import (
 
 type (
 	OidcHandler struct {
-		authService    *auth.AuthService
-		passkeyService *passkey.PasskeyService
+		authService    *authInternal.AuthService
+		passkeyService *passkeyInternal.PasskeyService
 		oidcService    *OidcService
-		roleService    *role.RoleService
-		userService    *user.UserService
+		roleService    *roleInternal.RoleService
+		userService    *userInternal.UserService
 		config         *config.Config
 	}
 
@@ -131,8 +131,8 @@ func (h *OidcHandler) GetOidcStatus(ctx context.Context, _ *GetOidcStatusInput) 
 
 func (h *OidcHandler) GetOidcConfig(ctx context.Context, input *GetOidcConfigInput) (*GetOidcConfigOutput, error) {
 	oidcConfig, err := h.authService.GetOidcConfig(ctx)
-	if errors.Is(err, auth.ErrOidcAuthDisabled) {
-		return nil, huma.Error400BadRequest(auth.ErrOidcAuthDisabled.Error())
+	if errors.Is(err, authInternal.ErrOidcAuthDisabled) {
+		return nil, huma.Error400BadRequest(authInternal.ErrOidcAuthDisabled.Error())
 	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to get OIDC configuration")
@@ -229,7 +229,7 @@ func (h *OidcHandler) HandleOidcCallback(ctx context.Context, input *HandleOidcC
 	clearStateCookie := cookie.BuildClearOidcStateCookieString(cookie.SecureCookieFromContext(ctx))
 	setCookies := []string{clearStateCookie}
 	if userModel.PasskeyMFAEnabled {
-		challenge, beginMFAAuthenticationErr := h.passkeyService.BeginMFAAuthentication(ctx, userModel.ID, meta, session.UserSessionSourceOidc)
+		challenge, beginMFAAuthenticationErr := h.passkeyService.BeginMFAAuthentication(ctx, userModel.ID, meta, sessionInternal.UserSessionSourceOidc)
 		if beginMFAAuthenticationErr != nil {
 			return nil, huma.Error500InternalServerError("Authentication failed")
 		}
@@ -242,7 +242,7 @@ func (h *OidcHandler) HandleOidcCallback(ctx context.Context, input *HandleOidcC
 			},
 		}, nil
 	}
-	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, session.UserSessionSourceOidc, "", database.JSON{
+	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourceOidc, "", database.JSON{
 		"newUser": isNewUser,
 		"subject": userInfo.Subject,
 	})
@@ -326,7 +326,7 @@ func (h *OidcHandler) ExchangeDeviceToken(ctx context.Context, input *ExchangeDe
 	if userModel.PasskeyMFAEnabled {
 		return nil, huma.Error403Forbidden("mfa_required")
 	}
-	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, session.UserSessionSourceOidc, "", database.JSON{
+	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourceOidc, "", database.JSON{
 		"newUser": isNewUser,
 		"subject": userInfo.Subject,
 	})
@@ -429,7 +429,7 @@ func (h *OidcHandler) DeleteOidcRoleMapping(ctx context.Context, input *DeleteOi
 	return out, nil
 }
 
-func toOidcMappingDTO(m *role.OidcRoleMapping) types.OidcRoleMapping {
+func toOidcMappingDTO(m *roleInternal.OidcRoleMapping) types.OidcRoleMapping {
 	return types.OidcRoleMapping{
 		ID:            m.ID,
 		ClaimValue:    m.ClaimValue,

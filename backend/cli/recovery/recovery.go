@@ -28,15 +28,15 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/cli/upgrade"
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/backup"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/system"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/francis"
-	rusticruntime "getarcane.dev/arcane/v3/pkg/rustic"
+	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/types/v3"
 )
 
@@ -46,7 +46,7 @@ type arcaneContainer struct {
 }
 
 const (
-	rusticImage = rusticruntime.DefaultImage
+	rusticImage = rustic.DefaultImage
 )
 
 var (
@@ -115,23 +115,23 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 			return startErr
 		},
 	}
-	rustic := func(ctx context.Context, stage types.RecoveryRestoreStage) error {
-		trust, trustErr := rusticruntime.TrustMounts(ctx, dockerClient, "/app/data", inspect.Container.Mounts)
+	restoreStage := func(ctx context.Context, stage types.RecoveryRestoreStage) error {
+		trust, trustErr := rustic.TrustMounts(ctx, dockerClient, "/app/data", inspect.Container.Mounts)
 		if trustErr != nil {
 			return trustErr
 		}
-		command := backup.RestoreCommand(stage.SnapshotID, stage.Target.Path, backup.RestoreOptions{
+		command := backupInternal.RestoreCommand(stage.SnapshotID, stage.Target.Path, backupInternal.RestoreOptions{
 			SourcePath:    stage.SourcePath,
 			Globs:         stage.Globs,
 			DeleteExtra:   true,
 			TrustExisting: true,
 		})
 		mounts := slices.Concat(stage.Repository.Mounts, stage.Target.Mounts, trust)
-		_, runErr := rusticruntime.Run(ctx, dockerClient, request.RecoveryKey, command, stage.Repository.Environment, mounts, mobyContainer.NetworkMode(request.NetworkMode))
+		_, runErr := rustic.Run(ctx, dockerClient, request.RecoveryKey, command, stage.Repository.Environment, mounts, mobyContainer.NetworkMode(request.NetworkMode))
 		return runErr
 	}
 	var manifest types.RecoveryManifest
-	if restoreErr := restoreData(ctx, request, rustic, arcane, func(ctx context.Context) error {
+	if restoreErr := restoreData(ctx, request, restoreStage, arcane, func(ctx context.Context) error {
 		loaded, manifestErr := readRestoredManifest(ctx, "/app/data")
 		if manifestErr != nil {
 			return manifestErr
@@ -154,7 +154,7 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 	}
 	// Projects were restored into the current directory, so the recovered
 	// configuration must keep pointing there rather than at the backup-time path.
-	manifest.Environment[settings.EnvName("projectsDirectory", "")] = cmp.Or(request.ProjectsSetting, manifest.Environment[settings.EnvName("projectsDirectory", "")])
+	manifest.Environment[settingsInternal.EnvName("projectsDirectory", "")] = cmp.Or(request.ProjectsSetting, manifest.Environment[settingsInternal.EnvName("projectsDirectory", "")])
 	for key, value := range map[string]string{
 		"projectsDirectories":   request.ProjectsDirectoriesSetting,
 		"templatesDirectory":    request.TemplatesSetting,
@@ -162,7 +162,7 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 		"projectScanMaxDepth":   request.ProjectScanMaxDepthSetting,
 		"projectScanSkipDirs":   request.ProjectScanSkipDirsSetting,
 	} {
-		if name := settings.EnvName(key, ""); manifest.Environment[name] != "" {
+		if name := settingsInternal.EnvName(key, ""); manifest.Environment[name] != "" {
 			manifest.Environment[name] = cmp.Or(value, manifest.Environment[name])
 		}
 	}
@@ -237,7 +237,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		}
 	}()
 	db = db.WithContext(ctx)
-	encryptionKey, err := settings.ResolveEncryptionKey(ctx, &database.DB{DB: db}, &config.Config{
+	encryptionKey, err := settingsInternal.ResolveEncryptionKey(ctx, &database.DB{DB: db}, &config.Config{
 		EncryptionKey: environment["ARCANE_ENCRYPTION_KEY"],
 		Environment:   config.AppEnvironment(environment["ARCANE_ENVIRONMENT"]),
 		AgentEnabled:  environment["ARCANE_AGENT"] == "true",
@@ -253,7 +253,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		return finalizeRestoredRunErr
 	}
 	if strings.TrimSpace(request.RecoveryKey) != "" {
-		if setRecoveryKeyErr := backup.NewRecoveryKeyStore(&database.DB{DB: db}).Set(ctx, backup.RecoveryKeyConfigID, request.RecoveryKey); setRecoveryKeyErr != nil {
+		if setRecoveryKeyErr := backupInternal.NewRecoveryKeyStore(&database.DB{DB: db}).Set(ctx, backupInternal.RecoveryKeyConfigID, request.RecoveryKey); setRecoveryKeyErr != nil {
 			return setRecoveryKeyErr
 		}
 	}
@@ -261,18 +261,18 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		return preserveSafetyBackupErr
 	}
 	for key, value := range map[string]string{
-		"projectsDirectory":               request.ProjectsSetting,
-		"projectsDirectories":             request.ProjectsDirectoriesSetting,
-		"templatesDirectory":              request.TemplatesSetting,
-		"followProjectSymlinks":           request.FollowSymlinksSetting,
-		"projectScanMaxDepth":             request.ProjectScanMaxDepthSetting,
-		"projectScanSkipDirs":             request.ProjectScanSkipDirsSetting,
-		backup.ProjectDiscoveryPendingKey: "true",
+		"projectsDirectory":                       request.ProjectsSetting,
+		"projectsDirectories":                     request.ProjectsDirectoriesSetting,
+		"templatesDirectory":                      request.TemplatesSetting,
+		"followProjectSymlinks":                   request.FollowSymlinksSetting,
+		"projectScanMaxDepth":                     request.ProjectScanMaxDepthSetting,
+		"projectScanSkipDirs":                     request.ProjectScanSkipDirsSetting,
+		backupInternal.ProjectDiscoveryPendingKey: "true",
 	} {
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
-		operationErr := db.Model(&settings.SettingVariable{}).
+		operationErr := db.Model(&settingsInternal.SettingVariable{}).
 			Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.Assignments(map[string]any{"value": value})}).
 			Create(map[string]any{"key": key, "value": value}).Error
 		if operationErr != nil {
@@ -289,13 +289,13 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 }
 
 func finalizeRestoredRun(db *gorm.DB, manifestBackupID string, request types.RecoveryRestoreRequest) error {
-	var run system.SystemBackupRun
+	var run systemInternal.SystemBackupRun
 	found := false
 	for _, backupID := range []string{manifestBackupID, request.BackupID} {
 		if strings.TrimSpace(backupID) == "" {
 			continue
 		}
-		err := db.Where("id = ? AND status = ?", backupID, system.SystemBackupStatusRunning).First(&run).Error
+		err := db.Where("id = ? AND status = ?", backupID, systemInternal.SystemBackupStatusRunning).First(&run).Error
 		if err == nil {
 			found = true
 			break
@@ -305,7 +305,7 @@ func finalizeRestoredRun(db *gorm.DB, manifestBackupID string, request types.Rec
 		}
 	}
 	if !found {
-		err := db.Where("status = ?", system.SystemBackupStatusRunning).Order("created_at DESC").First(&run).Error
+		err := db.Where("status = ?", systemInternal.SystemBackupStatusRunning).Order("created_at DESC").First(&run).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
@@ -313,7 +313,7 @@ func finalizeRestoredRun(db *gorm.DB, manifestBackupID string, request types.Rec
 			return err
 		}
 	}
-	values := map[string]any{"status": system.SystemBackupStatusSucceeded, "error": ""}
+	values := map[string]any{"status": systemInternal.SystemBackupStatusSucceeded, "error": ""}
 	if run.Size == 0 {
 		values["size"] = request.Size
 	}
@@ -326,7 +326,7 @@ func finalizeRestoredRun(db *gorm.DB, manifestBackupID string, request types.Rec
 	if run.S3DestinationID == "" {
 		values["s3_destination_id"] = request.S3DestinationID
 	}
-	return db.Model(&system.SystemBackupRun{}).Where("id = ?", run.ID).Updates(values).Error
+	return db.Model(&systemInternal.SystemBackupRun{}).Where("id = ?", run.ID).Updates(values).Error
 }
 
 func preserveSafetyBackup(db *gorm.DB, safetyBackup *types.RecoverySafetyBackup) error {
@@ -334,16 +334,16 @@ func preserveSafetyBackup(db *gorm.DB, safetyBackup *types.RecoverySafetyBackup)
 		return nil
 	}
 	onConflict := map[string]any{
-		"size": safetyBackup.Size, "updated_at": time.Now().UTC(), "status": system.SystemBackupStatusSucceeded,
-		"trigger": system.SystemBackupTriggerSafety, "destination": types.SystemBackupDestinationLocal,
+		"size": safetyBackup.Size, "updated_at": time.Now().UTC(), "status": systemInternal.SystemBackupStatusSucceeded,
+		"trigger": systemInternal.SystemBackupTriggerSafety, "destination": types.SystemBackupDestinationLocal,
 		"local_snapshot_id": safetyBackup.LocalSnapshotID, "error": "",
 	}
-	return db.Model(&system.SystemBackupRun{}).
+	return db.Model(&systemInternal.SystemBackupRun{}).
 		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.Assignments(onConflict)}).
 		Create(map[string]any{
 			"id": safetyBackup.ID, "size": safetyBackup.Size, "created_at": safetyBackup.CreatedAt, "updated_at": time.Now().UTC(),
-			"status":            system.SystemBackupStatusSucceeded,
-			"trigger":           system.SystemBackupTriggerSafety,
+			"status":            systemInternal.SystemBackupStatusSucceeded,
+			"trigger":           systemInternal.SystemBackupTriggerSafety,
 			"destination":       types.SystemBackupDestinationLocal,
 			"local_snapshot_id": safetyBackup.LocalSnapshotID, "remote_snapshot_id": "", "s3_destination_id": "",
 			"policy_id": "", "error": "",
@@ -351,7 +351,7 @@ func preserveSafetyBackup(db *gorm.DB, safetyBackup *types.RecoverySafetyBackup)
 }
 
 func finalizeRestoredActivity(db *gorm.DB, activityID string) error {
-	var entry activity.Activity
+	var entry activityInternal.Activity
 	query := db.Where("status = ?", types.ActivityStatusRunning)
 	if strings.TrimSpace(activityID) != "" {
 		query = query.Where("id = ?", activityID)
@@ -366,7 +366,7 @@ func finalizeRestoredActivity(db *gorm.DB, activityID string) error {
 		return err
 	}
 	now := time.Now().UTC()
-	return db.Model(&activity.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
+	return db.Model(&activityInternal.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
 		"status": types.ActivityStatusSuccess, "progress": 100, "step": "System backup completed",
 		"latest_message": "Arcane system backup created successfully", "error": nil,
 		"ended_at": now, "duration_ms": now.Sub(entry.StartedAt).Milliseconds(),
@@ -374,17 +374,17 @@ func finalizeRestoredActivity(db *gorm.DB, activityID string) error {
 }
 
 func failRestoredProjectRestores(db *gorm.DB) error {
-	var entries []activity.Activity
+	var entries []activityInternal.Activity
 	if err := db.Where("status = ?", types.ActivityStatusRunning).Find(&entries).Error; err != nil {
 		return err
 	}
 	const message = "Interrupted by a system restore; the project was left as it is"
 	for _, entry := range entries {
-		if action, _ := entry.Metadata["action"].(string); action != backup.ProjectRestoreAction {
+		if action, _ := entry.Metadata["action"].(string); action != backupInternal.ProjectRestoreAction {
 			continue
 		}
 		now := time.Now().UTC()
-		if err := db.Model(&activity.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
+		if err := db.Model(&activityInternal.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
 			"status": types.ActivityStatusFailed, "latest_message": message, "error": message,
 			"ended_at": now, "duration_ms": now.Sub(entry.StartedAt).Milliseconds(),
 		}).Error; err != nil {
@@ -397,17 +397,17 @@ func failRestoredProjectRestores(db *gorm.DB) error {
 func restoreData(
 	ctx context.Context,
 	request types.RecoveryRestoreRequest,
-	rustic func(context.Context, types.RecoveryRestoreStage) error,
+	restoreStage func(context.Context, types.RecoveryRestoreStage) error,
 	arcane arcaneContainer,
 	afterWrite func(context.Context) error,
 ) error {
-	steps := backup.RestoreSteps{
+	steps := backupInternal.RestoreSteps{
 		Subject:    "Arcane",
 		SafetyStep: "Using the system backup taken before the restore as the safety backup",
 		Report: func(ctx context.Context, message string) {
 			slog.InfoContext(ctx, "System restore step", "step", message)
 		},
-		Stop: func(ctx context.Context, state backup.RestoreState) error {
+		Stop: func(ctx context.Context, state backupInternal.RestoreState) error {
 			if err := arcane.stop(ctx); err != nil && (state.SafetyID == "" || !errdefs.IsNotFound(err)) {
 				return err
 			}
@@ -419,13 +419,13 @@ func restoreData(
 		},
 		Write: func(ctx context.Context, safetyID string) error {
 			if safetyID == "" {
-				touched, err := runStages(ctx, request.Stages, rustic)
+				touched, err := runStages(ctx, request.Stages, restoreStage)
 				if err != nil && !touched {
-					return fmt.Errorf("%w (%w)", err, backup.ErrRestoreUnchanged)
+					return fmt.Errorf("%w (%w)", err, backupInternal.ErrRestoreUnchanged)
 				}
 				return err
 			}
-			if _, err := runStages(ctx, request.RollbackStages, rustic); err != nil {
+			if _, err := runStages(ctx, request.RollbackStages, restoreStage); err != nil {
 				return fmt.Errorf("restore the pre-restore system backup: %w", err)
 			}
 			rollback, err := readRestoredManifest(ctx, "/app/data")
@@ -442,7 +442,7 @@ func restoreData(
 		},
 		Verify: afterWrite,
 	}
-	state := backup.RestoreState{
+	state := backupInternal.RestoreState{
 		Redeploy: new(false),
 		MayStop:  true,
 		Running:  true,
@@ -453,7 +453,7 @@ func restoreData(
 	return nil
 }
 
-func runStages(ctx context.Context, stages []types.RecoveryRestoreStage, rustic func(context.Context, types.RecoveryRestoreStage) error) (bool, error) {
+func runStages(ctx context.Context, stages []types.RecoveryRestoreStage, restoreStage func(context.Context, types.RecoveryRestoreStage) error) (bool, error) {
 	touched := false
 	for _, stage := range stages {
 		if len(stage.Target.Mounts) == 0 || strings.TrimSpace(stage.Target.Path) == "" {
@@ -461,27 +461,30 @@ func runStages(ctx context.Context, stages []types.RecoveryRestoreStage, rustic 
 		}
 		if stage.Swap == nil {
 			touched = true
-			if err := rustic(ctx, stage); err != nil {
+			if err := restoreStage(ctx, stage); err != nil {
 				slog.ErrorContext(ctx, "Rustic system restore stage failed", "source", stage.SourcePath, "error", err)
 				return touched, fmt.Errorf("restore %s: %w", stage.SourcePath, err)
 			}
 			continue
 		}
 		directory := stage.Swap.Directory
-		if err := backup.RemoveSwapLeftovers(ctx, directory, backup.SwapStagingPrefix); err != nil {
+		if err := backupInternal.RemoveSwapLeftovers(ctx, directory, backupInternal.SwapStagingPrefix); err != nil {
 			return touched, fmt.Errorf("remove an earlier restore's staging folders: %w", err)
 		}
-		if err := rustic(ctx, stage); err != nil {
+		if err := restoreStage(ctx, stage); err != nil {
 			slog.ErrorContext(ctx, "Rustic system restore stage failed", "source", stage.SourcePath, "error", err)
-			return touched, errors.Join(fmt.Errorf("restore %s: %w", stage.SourcePath, err), backup.RemoveSwapLeftovers(context.WithoutCancel(ctx), directory, backup.SwapStagingPrefix))
+			return touched, errors.Join(fmt.Errorf("restore %s: %w", stage.SourcePath, err), backupInternal.RemoveSwapLeftovers(context.WithoutCancel(ctx), directory, backupInternal.SwapStagingPrefix))
 		}
-		plan, err := backup.PlanSwap(ctx, *stage.Swap)
+		plan, err := backupInternal.PlanSwap(ctx, *stage.Swap)
 		if err != nil {
-			return touched, errors.Join(fmt.Errorf("check the restored data: %w", err), backup.RemoveSwapLeftovers(context.WithoutCancel(ctx), directory, backup.SwapStagingPrefix))
+			return touched, errors.Join(fmt.Errorf("check the restored data: %w", err), backupInternal.RemoveSwapLeftovers(context.WithoutCancel(ctx), directory, backupInternal.SwapStagingPrefix))
 		}
 		err = plan.Apply(ctx)
-		if errors.Is(err, backup.ErrSwapNotApplied) {
-			return touched, errors.Join(fmt.Errorf("swap the restored data into %s: %w", directory, err), backup.RemoveSwapLeftovers(context.WithoutCancel(ctx), directory, backup.SwapStagingPrefix))
+		if errors.Is(err, backupInternal.ErrSwapNotApplied) {
+			return touched, errors.Join(
+				fmt.Errorf("swap the restored data into %s: %w", directory, err),
+				backupInternal.RemoveSwapLeftovers(context.WithoutCancel(ctx), directory, backupInternal.SwapStagingPrefix),
+			)
 		}
 		touched = true
 		if err != nil {

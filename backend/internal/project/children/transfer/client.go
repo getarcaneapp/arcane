@@ -17,7 +17,7 @@ import (
 	"kit.getarcane.app/docker"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/types/v3"
 )
@@ -25,12 +25,12 @@ import (
 type (
 	Environments struct {
 		Local     Environment
-		Transport environment.RemoteTransport
+		Transport environmentInternal.RemoteTransport
 		Tunnels   *agent.TunnelRegistry
 	}
 
 	remoteEnvironment struct {
-		transport environment.RemoteTransport
+		transport environmentInternal.RemoteTransport
 		tunnels   *agent.TunnelRegistry
 		id        string
 	}
@@ -41,10 +41,10 @@ type (
 	}
 )
 
-const agentPrefix = "/api/agents/" + environment.LocalEnvironmentID
+const agentPrefix = "/api/agents/" + environmentInternal.LocalEnvironmentID
 
 func (e Environments) Get(environmentID string) Environment {
-	if environmentID == environment.LocalEnvironmentID {
+	if environmentID == environmentInternal.LocalEnvironmentID {
 		return e.Local
 	}
 	return remoteEnvironment{

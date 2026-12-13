@@ -18,7 +18,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 func newVolumeServiceTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Client {
@@ -183,17 +183,17 @@ func TestTouchHelper(t *testing.T) {
 	require.NotContains(t, s.helperByVolume, "missing")
 }
 
-func newVolumeTestSettingsService(t *testing.T) *settings.SettingsService {
+func newVolumeTestSettingsService(t *testing.T) *settingsInternal.SettingsService {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     &database.DB{DB: gormDB},
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })

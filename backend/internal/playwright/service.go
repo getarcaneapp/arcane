@@ -11,11 +11,11 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
-	"getarcane.dev/arcane/v3/internal/gitops"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
+	gitopsInternal "getarcane.dev/arcane/v3/internal/gitops"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/user"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -23,18 +23,18 @@ import (
 
 type (
 	PlaywrightService struct {
-		apiKeyService     *apikey.ApiKeyService
-		userService       *user.UserService
-		repositoryService *gitrepo.GitRepositoryService
-		syncService       *gitops.GitOpsSyncService
+		apiKeyService     *apikeyInternal.ApiKeyService
+		userService       *userInternal.UserService
+		repositoryService *gitrepoInternal.GitRepositoryService
+		syncService       *gitopsInternal.GitOpsSyncService
 		projectService    *projectInternal.ProjectService
 	}
 
 	PlaywrightServiceParams struct {
-		APIKeyService     *apikey.ApiKeyService
-		UserService       *user.UserService
-		RepositoryService *gitrepo.GitRepositoryService
-		SyncService       *gitops.GitOpsSyncService
+		APIKeyService     *apikeyInternal.ApiKeyService
+		UserService       *userInternal.UserService
+		RepositoryService *gitrepoInternal.GitRepositoryService
+		SyncService       *gitopsInternal.GitOpsSyncService
 		ProjectService    *projectInternal.ProjectService
 	}
 )
@@ -135,7 +135,7 @@ func (ps *PlaywrightService) CreateTestGitOpsProject(ctx context.Context) error 
 	}
 	// CreateSync already ran the initial sync; retry only if it failed.
 	if !created || kit.FromPtr(sync.LastSyncStatus) != "success" || sync.LastSyncError != nil {
-		result, performSyncErr := ps.syncService.PerformSync(ctx, gitops.SyncRequest{
+		result, performSyncErr := ps.syncService.PerformSync(ctx, gitopsInternal.SyncRequest{
 			EnvironmentID: "0",
 			SyncID:        sync.ID,
 			Actor:         actor,
@@ -177,7 +177,7 @@ func (ps *PlaywrightService) ensureTestRepository(ctx context.Context, actor typ
 		if repository.Name != testRepositoryName {
 			continue
 		}
-		updated, updateRepositoryErr := ps.repositoryService.UpdateRepository(ctx, repository.ID, gitrepo.RepositoryUpdate{
+		updated, updateRepositoryErr := ps.repositoryService.UpdateRepository(ctx, repository.ID, gitrepoInternal.RepositoryUpdate{
 			Request: types.GitRepository{
 				Name:     testRepositoryName,
 				URL:      testRepositoryURL,
@@ -220,7 +220,7 @@ func (ps *PlaywrightService) ensureTestSync(ctx context.Context, repositoryID st
 		if sync.Name != testSyncName {
 			continue
 		}
-		updated, updateSyncErr := ps.syncService.UpdateSync(ctx, "0", sync.ID, gitops.SyncUpdate{
+		updated, updateSyncErr := ps.syncService.UpdateSync(ctx, "0", sync.ID, gitopsInternal.SyncUpdate{
 			Request: types.GitOpsSync{
 				Name:         testSyncName,
 				RepositoryID: repositoryID,
@@ -248,7 +248,7 @@ func (ps *PlaywrightService) ensureTestSync(ctx context.Context, repositoryID st
 		}
 		return updated, false, nil
 	}
-	created, err := ps.syncService.CreateSync(ctx, "0", gitops.SyncUpdate{
+	created, err := ps.syncService.CreateSync(ctx, "0", gitopsInternal.SyncUpdate{
 		Request: types.GitOpsSync{
 			Name:         testSyncName,
 			RepositoryID: repositoryID,

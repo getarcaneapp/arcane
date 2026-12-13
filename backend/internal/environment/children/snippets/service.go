@@ -7,14 +7,14 @@ import (
 	"strings"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Service struct {
-		eventService *event.EventService
+		eventService *eventInternal.EventService
 	}
 
 	AgentParams struct {
@@ -30,7 +30,7 @@ const (
 	DeploymentSnippetsMTLSPath = "/app/data/agent-mtls-client"
 )
 
-func New(eventService *event.EventService) *Service {
+func New(eventService *eventInternal.EventService) *Service {
 	return &Service{eventService: eventService}
 }
 
@@ -98,9 +98,9 @@ func (s *Service) GenerateMTLS(ctx context.Context, mtls *agent.MTLS, envID, env
 		return nil, "", ""
 	}
 	if generatedAssets.CAGenerated {
-		if _, caEventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-			Type:        event.EventTypeEnvironmentMTLSCAGenerated,
-			Severity:    event.EventSeverityInfo,
+		if _, caEventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+			Type:        eventInternal.EventTypeEnvironmentMTLSCAGenerated,
+			Severity:    eventInternal.EventSeverityInfo,
 			Title:       "Agent mTLS CA generated",
 			Description: "Arcane generated a new agent mTLS certificate authority",
 			Metadata:    database.JSON{"kind": "ca"},
@@ -109,9 +109,9 @@ func (s *Service) GenerateMTLS(ctx context.Context, mtls *agent.MTLS, envID, env
 		}
 	}
 	if generatedAssets.CertIssued {
-		if _, certEventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-			Type:          event.EventTypeEnvironmentMTLSCertIssued,
-			Severity:      event.EventSeverityInfo,
+		if _, certEventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+			Type:          eventInternal.EventTypeEnvironmentMTLSCertIssued,
+			Severity:      eventInternal.EventSeverityInfo,
 			Title:         "Agent mTLS certificate issued",
 			Description:   fmt.Sprintf("Arcane issued an agent mTLS client certificate for environment '%s'", envName),
 			ResourceType:  new("environment"),

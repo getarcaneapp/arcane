@@ -34,17 +34,17 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/settings"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/volumes"
-	workspacepkg "getarcane.dev/arcane/v3/pkg/workspace"
+	"getarcane.dev/arcane/v3/pkg/workspace"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Dependencies struct {
 		Docker             *dockerInternal.DockerClientService
-		Events             *event.EventService
+		Events             *eventInternal.EventService
 		Locks              *concurrency.KeyedMutex
 		AcquireHelper      func(ctx context.Context, volumeName string) (string, func(), error)
 		RequireACFS        func(ctx context.Context, volumeName, containerID string) (bool, error)
@@ -52,7 +52,7 @@ type (
 		HelperImage        func(ctx context.Context) (string, error)
 		BackupStorageMount func(ctx context.Context, dockerClient *mobyClient.Client, target string, readOnly bool) (mobyMount.Mount, error)
 		RestoreFile        func(ctx context.Context, opts types.VolumeBackupFileRestoreOptions) (string, error)
-		Settings           *settings.SettingsService
+		Settings           *settingsInternal.SettingsService
 	}
 
 	Service struct {
@@ -163,7 +163,7 @@ func NewService(deps Dependencies) *Service {
 }
 
 func (s *Service) MaxFileSizeBytes(ctx context.Context) int64 {
-	return workspacepkg.MaxFileSizeBytes(s.deps.Settings.GetIntSetting(ctx, "volumeWorkspaceMaxFileSizeMb"))
+	return workspace.MaxFileSizeBytes(s.deps.Settings.GetIntSetting(ctx, "volumeWorkspaceMaxFileSizeMb"))
 }
 
 func (s *Service) GetVolumeWorkspace(ctx context.Context, volumeName, folderPath string) (*types.Workspace, error) {
@@ -491,14 +491,14 @@ func (s *Service) UpdateVolumeWorkspace(
 	if count := len(manifest.FileChanges); count == 0 || count > 500 {
 		return common.Classify(common.ErrVolumeWorkspaceBadRequest, errors.New("fileChanges must contain between 1 and 500 changes"))
 	}
-	uploadReferences := make([]workspacepkg.UploadReference, 0, len(manifest.FileChanges))
+	uploadReferences := make([]workspace.UploadReference, 0, len(manifest.FileChanges))
 	for _, change := range manifest.FileChanges {
-		uploadReferences = append(uploadReferences, workspacepkg.UploadReference{Operation: change.Operation, UploadIndex: change.UploadIndex, BaselineIndex: change.BaselineIndex})
+		uploadReferences = append(uploadReferences, workspace.UploadReference{Operation: change.Operation, UploadIndex: change.UploadIndex, BaselineIndex: change.BaselineIndex})
 		if err := validateVolumeWorkspaceFileChange(change); err != nil {
 			return common.Classify(common.ErrVolumeWorkspaceBadRequest, err)
 		}
 	}
-	if err := workspacepkg.ValidateUploadIndices(uploadReferences, len(uploads), types.FileOpCreateFile, types.FileOpUpdateFile); err != nil {
+	if err := workspace.ValidateUploadIndices(uploadReferences, len(uploads), types.FileOpCreateFile, types.FileOpUpdateFile); err != nil {
 		return common.Classify(common.ErrVolumeWorkspaceBadRequest, err)
 	}
 	inspectionStartedAt := time.Now()
@@ -586,8 +586,8 @@ for rel do rm -rf -- "/volume/$rel"; done`, "sh"}, volumeWorkspaceRollbackPaths(
 	slog.DebugContext(ctx, "volume workspace changes applied", "volume", volumeName, "fileChangeCount", len(manifest.FileChanges), "duration", time.Since(applyStartedAt))
 
 	metadata := database.JSON{"action": "workspace_update", "fileChangeCount": len(manifest.FileChanges)}
-	if logErr := s.deps.Events.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeVolumeWorkspaceUpdate,
+	if logErr := s.deps.Events.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeVolumeWorkspaceUpdate,
 		ResourceType:  "volume",
 		ResourceID:    volumeName,
 		ResourceName:  volumeName,
@@ -1219,7 +1219,7 @@ func volumeWorkspaceFileContentResponse(relativePath, kind string, size int64, c
 			return types.FileReadOnlySpecial
 		case size > maxFileSizeBytes:
 			return types.FileReadOnlyTooLarge
-		case !workspacepkg.IsTextContent(content):
+		case !workspace.IsTextContent(content):
 			return types.FileReadOnlyBinary
 		}
 		return ""
@@ -1256,14 +1256,14 @@ func decodeVolumeWorkspaceList(source io.Reader, maxEntries int, maxFileSizeByte
 			}
 			for decoder.PeekKind() != ']' {
 				if len(files) >= maxEntries {
-					slices.SortFunc(files, workspacepkg.CompareEntries)
+					slices.SortFunc(files, workspace.CompareEntries)
 					return &types.Workspace{Files: files, FileTreeTruncated: true}, nil
 				}
 				var entry acfstypes.Entry
 				if unmarshalErr := json.UnmarshalDecode(decoder, &entry); unmarshalErr != nil {
 					return nil, unmarshalErr
 				}
-				files = append(files, workspacepkg.EntryFromACFS(entry, maxFileSizeBytes))
+				files = append(files, workspace.EntryFromACFS(entry, maxFileSizeBytes))
 			}
 			if _, readErr := decoder.ReadToken(); readErr != nil {
 				return nil, readErr
@@ -1292,6 +1292,6 @@ func decodeVolumeWorkspaceList(source io.Reader, maxEntries int, maxFileSizeByte
 	if version != acfstypes.ProtocolVersion {
 		return nil, fmt.Errorf("unsupported acfs protocol %d", version)
 	}
-	slices.SortFunc(files, workspacepkg.CompareEntries)
+	slices.SortFunc(files, workspace.CompareEntries)
 	return &types.Workspace{Files: files, FileTreeTruncated: truncated}, nil
 }

@@ -16,8 +16,8 @@ import (
 	"kit.getarcane.app/tripwire"
 
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/template"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	templateInternal "getarcane.dev/arcane/v3/internal/template"
 	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 )
@@ -25,8 +25,8 @@ import (
 type (
 	FilesystemWatcherJob struct {
 		projectService   *projectInternal.ProjectService
-		templateService  *template.TemplateService
-		settingsService  *settings.SettingsService
+		templateService  *templateInternal.TemplateService
+		settingsService  *settingsInternal.SettingsService
 		lifecycleCtx     context.Context
 		projectsWatcher  *tripwire.Watcher[string]
 		templatesWatcher *tripwire.Watcher[struct{}]
@@ -42,8 +42,8 @@ var errWatcherStopped = errors.New("filesystem watcher stopped")
 func NewFilesystemWatcherJob(
 	ctx context.Context,
 	projectService *projectInternal.ProjectService,
-	templateService *template.TemplateService,
-	settingsService *settings.SettingsService,
+	templateService *templateInternal.TemplateService,
+	settingsService *settingsInternal.SettingsService,
 ) (*FilesystemWatcherJob, error) {
 	return &FilesystemWatcherJob{
 		projectService:  projectService,

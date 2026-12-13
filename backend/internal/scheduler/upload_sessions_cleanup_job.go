@@ -5,13 +5,13 @@ import (
 	"log/slog"
 	"time"
 
-	"getarcane.dev/arcane/v3/internal/upload"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	UploadSessionsCleanupJob struct {
-		uploadService *upload.UploadService
+		uploadService *uploadInternal.UploadService
 	}
 )
 
@@ -20,7 +20,7 @@ const (
 	uploadSessionMaxAge          = 24 * time.Hour
 )
 
-func NewUploadSessionsCleanupJob(uploadService *upload.UploadService) *UploadSessionsCleanupJob {
+func NewUploadSessionsCleanupJob(uploadService *uploadInternal.UploadService) *UploadSessionsCleanupJob {
 	return &UploadSessionsCleanupJob{uploadService: uploadService}
 }
 

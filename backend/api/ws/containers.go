@@ -13,10 +13,10 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
@@ -48,7 +48,7 @@ func (h *WebSocketHandler) ContainersStats(c *echo.Context) error {
 	subscribed := make(chan struct{}, 1)
 	go readContainersStatsPump(ctx, cancel, conn, &ids, subscribed)
 	// The pong is serviced by readContainersStatsPump.
-	go wshub.KeepAlive(ctx, cancel, conn)
+	go ws.KeepAlive(ctx, cancel, conn)
 
 	send := func(batch types.ContainerResourceSampleBatch) error {
 		return writeWSJSON(ctx, conn, batch)
@@ -62,7 +62,7 @@ func (h *WebSocketHandler) ContainersStats(c *echo.Context) error {
 
 	for ctx.Err() == nil {
 		want := kit.FromPtr(ids.Load())
-		want = want[:min(len(want), container.ResourceSampleLimit)]
+		want = want[:min(len(want), containerInternal.ResourceSampleLimit)]
 		if ps, hasPerms := middleware.PermissionsFromContext(ctx); hasPerms && !ps.Allows(authz.PermContainersRead, c.Param("id")) {
 			filtered := make([]string, 0, len(want))
 			for _, cid := range want {
@@ -83,7 +83,7 @@ func (h *WebSocketHandler) ContainersStats(c *echo.Context) error {
 		h.containersStatsHub.Subscribe(subCtx, strings.Join(want, ","),
 			func(runCtx context.Context, publish func(containersStatsResult)) {
 				for {
-					samples, err := h.containerService.SampleResources(runCtx, want, container.ResourceSampleOptions{MaxAge: containersStatsInterval / 4})
+					samples, err := h.containerService.SampleResources(runCtx, want, containerInternal.ResourceSampleOptions{MaxAge: containersStatsInterval / 4})
 					if runCtx.Err() != nil {
 						return
 					}

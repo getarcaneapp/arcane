@@ -45,10 +45,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/kv"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/project/children/deployment"
 	projectdetails "getarcane.dev/arcane/v3/internal/project/children/details"
@@ -60,8 +60,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/project/children/update"
 	"getarcane.dev/arcane/v3/internal/project/children/workspace"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/upload"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -89,9 +89,9 @@ type (
 		composeIdentities types.ComposeCache[types.ComposeIdentity]
 
 		db                       *database.DB
-		settingsService          *settings.SettingsService
-		eventService             *event.EventService
-		imageService             *image.ImageService
+		settingsService          *settingsInternal.SettingsService
+		eventService             *eventInternal.EventService
+		imageService             *imageInternal.ImageService
 		dockerService            *dockerInternal.DockerClientService
 		lifecycleService         *LifecycleService
 		workspace                *workspace.Service
@@ -101,7 +101,7 @@ type (
 		deployment               *deployment.Service
 		updates                  *update.Service
 		containerRegistryService *registryInternal.ContainerRegistryService
-		uploads                  *upload.UploadService
+		uploads                  *uploadInternal.UploadService
 		config                   *config.Config
 		FilesChanged             *concurrency.Signal[string]
 		Deleted                  *concurrency.Signal[string]
@@ -150,23 +150,23 @@ type (
 
 	ProjectServiceParams struct {
 		DB                       *database.DB
-		SettingsService          *settings.SettingsService
-		EventService             *event.EventService
-		ImageService             *image.ImageService
+		SettingsService          *settingsInternal.SettingsService
+		EventService             *eventInternal.EventService
+		ImageService             *imageInternal.ImageService
 		DockerService            *dockerInternal.DockerClientService
 		BuildService             builder
 		LifecycleService         *LifecycleService
 		ContainerRegistryService *registryInternal.ContainerRegistryService
-		Uploads                  *upload.UploadService
+		Uploads                  *uploadInternal.UploadService
 		Config                   *config.Config
-		KVService                *kv.KVService
+		KVService                *kvInternal.KVService
 	}
 
 	// The pre-deploy script is trusted like the repo's compose.yaml; configuring its path is the trust event.
 	LifecycleService struct {
 		db              *database.DB
-		settingsService *settings.SettingsService
-		eventService    *event.EventService
+		settingsService *settingsInternal.SettingsService
+		eventService    *eventInternal.EventService
 		hooks           *lifecycle.Service
 	}
 
@@ -174,10 +174,10 @@ type (
 		fx.In
 
 		DB              *database.DB
-		SettingsService *settings.SettingsService
-		EventService    *event.EventService
+		SettingsService *settingsInternal.SettingsService
+		EventService    *eventInternal.EventService
 		DockerService   *dockerInternal.DockerClientService
-		ImageService    *image.ImageService
+		ImageService    *imageInternal.ImageService
 	}
 
 	ServiceUpdateOptions struct {
@@ -351,7 +351,7 @@ func (s *ProjectService) CreateGitOpsManagedProject(ctx context.Context, req Git
 	}
 	if !req.SkipEvent {
 		s.logProjectEvent(
-			ctx, event.EventTypeProjectCreate, req.Project.ID, req.Project.Name, req.Actor,
+			ctx, eventInternal.EventTypeProjectCreate, req.Project.ID, req.Project.Name, req.Actor,
 			database.JSON{"action": "create", "projectID": req.Project.ID, "projectName": req.Project.Name, "path": req.Project.Path},
 			"could not log project creation",
 		)
@@ -687,7 +687,7 @@ func (s *ProjectService) stopProject(ctx context.Context, projectID string, serv
 	}); stopErr != nil {
 		return stopErr
 	}
-	s.logProjectEvent(ctx, event.EventTypeProjectStop, projectID, proj.Name, user, database.JSON{
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectStop, projectID, proj.Name, user, database.JSON{
 		"action":      "stop",
 		"projectID":   projectID,
 		"projectName": proj.Name,
@@ -724,7 +724,7 @@ func (s *ProjectService) startProject(ctx context.Context, projectID string, ser
 	}); startErr != nil {
 		return startErr
 	}
-	s.logProjectEvent(ctx, event.EventTypeProjectStart, projectID, proj.Name, user, database.JSON{
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectStart, projectID, proj.Name, user, database.JSON{
 		"action":      "start",
 		"projectID":   projectID,
 		"projectName": proj.Name,
@@ -747,8 +747,8 @@ func (s *ProjectService) LockProject(ctx context.Context, op, projectID string) 
 	return unlock, nil
 }
 
-func (s *ProjectService) logProjectEvent(ctx context.Context, eventType event.EventType, projectID, projectName string, user types.Actor, metadata database.JSON, action string) {
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
+func (s *ProjectService) logProjectEvent(ctx context.Context, eventType eventInternal.EventType, projectID, projectName string, user types.Actor, metadata database.JSON, action string) {
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 		Type:          eventType,
 		ResourceType:  "project",
 		ResourceID:    projectID,
@@ -1183,9 +1183,9 @@ func (s *LifecycleService) runPreDeploy(ctx context.Context, project *Project, a
 		slog.WarnContext(ctx, "failed to persist lifecycle last-run state", "syncId", syncRecord.ID, "error", persistErr)
 	}
 
-	if _, eventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:     event.EventTypeLifecycleExecute,
-		Severity: kit.Ternary(status == lifecycle.LifecycleStatusSuccess, event.EventSeveritySuccess, event.EventSeverityWarning),
+	if _, eventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:     eventInternal.EventTypeLifecycleExecute,
+		Severity: kit.Ternary(status == lifecycle.LifecycleStatusSuccess, eventInternal.EventSeveritySuccess, eventInternal.EventSeverityWarning),
 		Title: kit.Ternary(
 			status == lifecycle.LifecycleStatusSuccess,
 			"Pre-deploy lifecycle hook succeeded: "+project.Name,
@@ -1420,7 +1420,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	if len(stoppedDependents) > 0 {
 		metadata["stoppedDependents"] = stoppedDependents
 	}
-	s.logProjectEvent(ctx, event.EventTypeProjectUpdate, projectID, proj.Name, options.User, metadata, "could not log project service update action")
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectUpdate, projectID, proj.Name, options.User, metadata, "could not log project service update action")
 
 	return tagsSaved, nil
 }
@@ -1459,7 +1459,7 @@ func (s *ProjectService) ArchiveProject(ctx context.Context, projectID string, u
 	}
 
 	s.logProjectEvent(
-		ctx, event.EventTypeProjectUpdate, projectID, proj.Name, user,
+		ctx, eventInternal.EventTypeProjectUpdate, projectID, proj.Name, user,
 		database.JSON{"action": "archived", "projectID": projectID, "projectName": proj.Name},
 		"could not log project archive action",
 	)
@@ -1490,7 +1490,7 @@ func (s *ProjectService) UnarchiveProject(ctx context.Context, projectID string,
 	}
 
 	s.logProjectEvent(
-		ctx, event.EventTypeProjectUpdate, projectID, proj.Name, user,
+		ctx, eventInternal.EventTypeProjectUpdate, projectID, proj.Name, user,
 		database.JSON{"action": "unarchived", "projectID": projectID, "projectName": proj.Name},
 		"could not log project unarchive action",
 	)
@@ -1575,7 +1575,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 	}
 
 	s.logProjectEvent(
-		ctx, event.EventTypeProjectDeploy, projectID, projectModel.Name, user,
+		ctx, eventInternal.EventTypeProjectDeploy, projectID, projectModel.Name, user,
 		database.JSON{"action": "deploy", "projectID": projectID, "projectName": projectModel.Name},
 		"could not log project deployment action",
 	)
@@ -1625,7 +1625,7 @@ func (s *ProjectService) downProject(ctx context.Context, projectFromDb *Project
 		return fmt.Errorf("failed to bring down project: %w", composeDownErr)
 	}
 
-	s.logProjectEvent(ctx, event.EventTypeProjectStop, projectID, projectFromDb.Name, user, database.JSON{
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectStop, projectID, projectFromDb.Name, user, database.JSON{
 		"action":      "down",
 		"projectID":   projectID,
 		"projectName": projectFromDb.Name,
@@ -1824,7 +1824,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 	}
 
 	s.logProjectEvent(
-		ctx, event.EventTypeProjectCreate, proj.ID, proj.Name, opts.Actor,
+		ctx, eventInternal.EventTypeProjectCreate, proj.ID, proj.Name, opts.Actor,
 		database.JSON{"action": "create", "projectID": proj.ID, "projectName": proj.Name, "path": projectPath, "reusedDirectory": reused},
 		"could not log project creation",
 	)
@@ -1968,7 +1968,7 @@ func (s *ProjectService) ExportProjectArchive(ctx context.Context, projectID str
 	pack := func(w io.Writer) error {
 		return projects.PackProjectDirectory(ctx, proj.Path, w)
 	}
-	session, err := s.uploads.WriteSession(ctx, upload.WriteSessionOptions{
+	session, err := s.uploads.WriteSession(ctx, uploadInternal.WriteSessionOptions{
 		Write:    pack,
 		Kind:     types.UploadKindProjectArchive,
 		Filename: projects.SanitizeProjectName(proj.Name) + ".tar.gz",
@@ -2109,7 +2109,7 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 	}
 	s.invalidateProjectCaches(projectID)
 
-	s.logProjectEvent(ctx, event.EventTypeProjectDelete, projectID, proj.Name, user, database.JSON{
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectDelete, projectID, proj.Name, user, database.JSON{
 		"action":        "destroy",
 		"projectID":     projectID,
 		"projectName":   proj.Name,
@@ -2250,7 +2250,7 @@ func (s *ProjectService) pullProjectImages(
 
 	var pullErrs []error
 	for _, imageRef := range imageRefs {
-		if pullErr := s.imageService.Pull(ctx, image.PullRequest{
+		if pullErr := s.imageService.Pull(ctx, imageInternal.PullRequest{
 			Ref:         imageRef,
 			Progress:    progressWriter,
 			User:        user,
@@ -2316,9 +2316,9 @@ func (s *ProjectService) RunProjectJob(ctx context.Context, projectID, jobName s
 		"exitCode":    exitCode,
 	}
 	if runErr != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
 			Metadata:      metadata,
-			Type:          event.EventTypeProjectJobRun,
+			Type:          eventInternal.EventTypeProjectJobRun,
 			ResourceType:  "project",
 			ResourceID:    projectID,
 			ResourceName:  proj.Name,
@@ -2328,7 +2328,7 @@ func (s *ProjectService) RunProjectJob(ctx context.Context, projectID, jobName s
 		}, runErr)
 		return runErr
 	}
-	s.logProjectEvent(ctx, event.EventTypeProjectJobRun, projectID, proj.Name, user, metadata, "could not log project job run")
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectJobRun, projectID, proj.Name, user, metadata, "could not log project job run")
 	return nil
 }
 
@@ -2395,7 +2395,7 @@ func (s *ProjectService) RestartProject(ctx context.Context, projectID string, s
 	if len(services) > 0 {
 		metadata["services"] = append([]string(nil), services...)
 	}
-	s.logProjectEvent(ctx, event.EventTypeProjectStart, projectID, proj.Name, user, metadata, "could not log project restart action")
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectStart, projectID, proj.Name, user, metadata, "could not log project restart action")
 
 	return s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, mo.Some(ProjectStatusRunning))
 }
@@ -2720,7 +2720,7 @@ func (s *ProjectService) enrichProjectsWithUpdateInfo(
 		slog.WarnContext(ctx, "failed to fetch project list update info", "error", err)
 	}
 
-	recordsByProjectID := make(map[string][]imageupdate.ImageUpdateRecord)
+	recordsByProjectID := make(map[string][]imageupdateInternal.ImageUpdateRecord)
 	for _, record := range s.details.ServiceUpdateRecords(ctx, projectIDs) {
 		recordsByProjectID[record.ProjectID] = append(recordsByProjectID[record.ProjectID], record)
 	}
@@ -2802,10 +2802,10 @@ func BuildConfiguredUpdateInfo(
 	projectID string,
 	services []composeTypes.ServiceConfig,
 	byRef map[string]*types.ImageUpdateInfo,
-	records []imageupdate.ImageUpdateRecord,
+	records []imageupdateInternal.ImageUpdateRecord,
 	runtimeUpdates ...map[string]*types.ImageUpdateInfo,
 ) *types.ProjectUpdateInfo {
-	checks := make(map[string]*imageupdate.ImageUpdateRecord)
+	checks := make(map[string]*imageupdateInternal.ImageUpdateRecord)
 	for i := range records {
 		if records[i].ProjectID == projectID {
 			checks[records[i].ServiceName] = &records[i]
@@ -2891,7 +2891,7 @@ func buildUpdateInfoSummary(
 		if info.HasUpdate {
 			updatedRefs = append(updatedRefs, imageRef)
 		}
-		if info.UpdateType == imageupdate.UpdateTypeNotPulled {
+		if info.UpdateType == imageupdateInternal.UpdateTypeNotPulled {
 			notPulledRefs = append(notPulledRefs, imageRef)
 		}
 		if strings.TrimSpace(info.Error) != "" {
@@ -3969,7 +3969,7 @@ func (s *ProjectService) recordProjectUpdate(ctx context.Context, proj *Project,
 	if files.OverrideContent != nil {
 		metadata["overrideUpdated"] = true
 	}
-	s.logProjectEvent(ctx, event.EventTypeProjectUpdate, proj.ID, proj.Name, user, metadata, "could not log project update action")
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectUpdate, proj.ID, proj.Name, user, metadata, "could not log project update action")
 	if files.ComposeContent != nil || files.EnvContent != nil || files.OverrideContent != nil {
 		s.FilesChanged.Publish(proj.ID)
 	}
@@ -4215,7 +4215,7 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 		if gitEnvContent == nil && envUpdate.State.HasGitSource {
 			metadata["envSourceRemoved"] = true
 		}
-		s.logProjectEvent(ctx, event.EventTypeProjectUpdate, proj.ID, proj.Name, user, metadata, "could not log git sync project update action")
+		s.logProjectEvent(ctx, eventInternal.EventTypeProjectUpdate, proj.ID, proj.Name, user, metadata, "could not log git sync project update action")
 	}
 
 	return proj, contentChanged, nil
@@ -4630,7 +4630,7 @@ func (s *ProjectService) UpdateProjectWorkspace(
 	if updateProjectStatusandCountsErr := s.updateProjectStatusAndCounts(ctx, proj.ID, mo.None[ProjectStatus]()); updateProjectStatusandCountsErr != nil {
 		return fmt.Errorf("refresh project after workspace update: %w", updateProjectStatusandCountsErr)
 	}
-	s.logProjectEvent(ctx, event.EventTypeProjectUpdate, proj.ID, proj.Name, user, database.JSON{
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectUpdate, proj.ID, proj.Name, user, database.JSON{
 		"action":          "update_project_workspace",
 		"fileChangeCount": len(manifest.FileChanges),
 	}, "could not log project workspace update")
@@ -4880,7 +4880,7 @@ func (s *ProjectService) UpdateProjectTag(ctx context.Context, projectID string,
 	}
 
 	metadata := database.JSON{"action": "update_tags", "projectID": projectID, "projectName": projectModel.Name, "tag": normalized, "attached": tagUpdate.Attached}
-	s.logProjectEvent(ctx, event.EventTypeProjectUpdate, projectID, projectModel.Name, user, metadata, "could not log project tag update")
+	s.logProjectEvent(ctx, eventInternal.EventTypeProjectUpdate, projectID, projectModel.Name, user, metadata, "could not log project tag update")
 	return s.GetProjectTags(ctx, projectID)
 }
 

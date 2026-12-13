@@ -5,21 +5,21 @@ import (
 	"log/slog"
 	"time"
 
-	"getarcane.dev/arcane/v3/internal/metrics"
-	"getarcane.dev/arcane/v3/internal/settings"
+	metricsInternal "getarcane.dev/arcane/v3/internal/metrics"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
 // MetricsSamplerWatcher records metrics on a ticker; it is a watcher rather than a cron job so it
 // can sample below a minute without writing a scheduler run for every tick.
 type MetricsSamplerWatcher struct {
-	metricsService  *metrics.MetricsService
-	settingsService *settings.SettingsService
+	metricsService  *metricsInternal.MetricsService
+	settingsService *settingsInternal.SettingsService
 }
 
 const MetricsSamplerName = "metrics-sampler"
 
-func NewMetricsSamplerWatcher(metricsService *metrics.MetricsService, settingsService *settings.SettingsService) *MetricsSamplerWatcher {
+func NewMetricsSamplerWatcher(metricsService *metricsInternal.MetricsService, settingsService *settingsInternal.SettingsService) *MetricsSamplerWatcher {
 	return &MetricsSamplerWatcher{metricsService: metricsService, settingsService: settingsService}
 }
 

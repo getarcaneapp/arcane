@@ -30,10 +30,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -176,19 +176,19 @@ func TestBuildService_ResolveBuildRequest_RejectsNonGitHTTPContextViaProbeFailur
 func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&gitrepo.GitRepository{}))
+	require.NoError(t, gormDB.AutoMigrate(&gitrepoInternal.GitRepository{}))
 	crypto.InitEncryption(crypto.Config{
 		Environment:   string(config.AppEnvironmentTest),
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 	})
 	db := &database.DB{DB: gormDB}
 
-	repoService := gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+	repoService := gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
 		DB:                    db,
 		WorkDir:               t.TempDir(),
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})
-	createTestGitRepository(t, db, gitrepo.GitRepository{
+	createTestGitRepository(t, db, gitrepoInternal.GitRepository{
 		Name:                   "private-http",
 		URL:                    "https://github.com/getarcaneapp/private-build.git",
 		AuthType:               "http",
@@ -197,7 +197,7 @@ func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) 
 		SSHHostKeyVerification: "accept_new",
 		Enabled:                true,
 	})
-	createTestGitRepository(t, db, gitrepo.GitRepository{
+	createTestGitRepository(t, db, gitrepoInternal.GitRepository{
 		Name:                   "private-ssh",
 		URL:                    "git@github.com:getarcaneapp/private-ssh.git",
 		AuthType:               "ssh",
@@ -272,11 +272,11 @@ func TestBuildService_BuildImage_PreservesRemoteSourceInHistory(t *testing.T) {
 	repoPath := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(repoPath, "Dockerfile"), []byte("FROM alpine:3.20\n"), 0o644))
 
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
@@ -284,7 +284,7 @@ func TestBuildService_BuildImage_PreservesRemoteSourceInHistory(t *testing.T) {
 	captured := buildtypes.BuildRequest{}
 	svc := &BuildService{
 		db:            db,
-		eventService:  event.NewEventService(db, &config.Config{}, nil),
+		eventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
 		settings:      settingsService,
 		gitRepository: newEmptyGitRepositoryService(t),
 		builder: testBuildRecorder{
@@ -321,7 +321,7 @@ func TestBuildService_BuildImage_FailureRecordsHistoryAndEvent(t *testing.T) {
 	buildErr := errors.New("BuildKit could not load the image with the docker exporter")
 	svc := &BuildService{
 		db:           db,
-		eventService: event.NewEventService(db, &config.Config{}, nil),
+		eventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 		builder: testBuildRecorder{
 			err: buildErr,
 		},
@@ -348,9 +348,9 @@ func TestBuildService_BuildImage_FailureRecordsHistoryAndEvent(t *testing.T) {
 	require.NotNil(t, record.ErrorMessage)
 	assert.Contains(t, *record.ErrorMessage, "docker exporter")
 
-	var evt event.Event
-	require.NoError(t, db.WithContext(t.Context()).First(&evt, "type = ?", event.EventTypeImageError).Error)
-	assert.Equal(t, event.EventSeverityError, evt.Severity)
+	var evt eventInternal.Event
+	require.NoError(t, db.WithContext(t.Context()).First(&evt, "type = ?", eventInternal.EventTypeImageError).Error)
+	assert.Equal(t, eventInternal.EventSeverityError, evt.Severity)
 	require.NotNil(t, evt.ResourceName)
 	assert.Equal(t, "arcane.local/demo:test", *evt.ResourceName)
 	assert.Equal(t, "build", evt.Metadata["action"])
@@ -380,7 +380,7 @@ func TestBuildService_BuildImage_PushRequiresImagesPushPermission(t *testing.T) 
 			built := false
 			svc := &BuildService{
 				db:           db,
-				eventService: event.NewEventService(db, &config.Config{}, nil),
+				eventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 				builder: testBuildRecorder{
 					onBuild: func(buildtypes.BuildRequest) {
 						built = true
@@ -423,7 +423,7 @@ func TestBuildService_BuildImage_FailureExporterErrorsAppearInOutputHistoryAndEv
 
 	svc := &BuildService{
 		db:           db,
-		eventService: event.NewEventService(db, &config.Config{}, nil),
+		eventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 		builder: testBuildRecorder{
 			err: buildErr,
 			onProgress: func(_ buildtypes.BuildRequest, w io.Writer) {
@@ -456,9 +456,9 @@ func TestBuildService_BuildImage_FailureExporterErrorsAppearInOutputHistoryAndEv
 	require.NotNil(t, record.ErrorMessage)
 	assert.Contains(t, *record.ErrorMessage, "exporter \"image\"")
 
-	var evt event.Event
-	require.NoError(t, db.WithContext(t.Context()).First(&evt, "type = ?", event.EventTypeImageError).Error)
-	assert.Equal(t, event.EventSeverityError, evt.Severity)
+	var evt eventInternal.Event
+	require.NoError(t, db.WithContext(t.Context()).First(&evt, "type = ?", eventInternal.EventTypeImageError).Error)
+	assert.Equal(t, eventInternal.EventSeverityError, evt.Severity)
 	require.NotNil(t, evt.ResourceName)
 	assert.Equal(t, "ghcr.io/getarcaneapp/arcane:test", *evt.ResourceName)
 	assert.Equal(t, "build", evt.Metadata["action"])
@@ -532,11 +532,11 @@ func TestBuildService_ListImageBuilds_OmitsOutputColumn(t *testing.T) {
 func TestBuildService_PruneHistory_DeletesOnlyOldTerminalBuilds(t *testing.T) {
 	db, err := setupBuildHistoryTestDB()
 	require.NoError(t, err)
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
@@ -644,25 +644,25 @@ func setupBuildHistoryTestDB() (*database.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if autoMigrateErr := db.AutoMigrate(&ImageBuild{}, &event.Event{}, &settings.SettingVariable{}); autoMigrateErr != nil {
+	if autoMigrateErr := db.AutoMigrate(&ImageBuild{}, &eventInternal.Event{}, &settingsInternal.SettingVariable{}); autoMigrateErr != nil {
 		return nil, autoMigrateErr
 	}
 	return &database.DB{DB: db}, nil
 }
 
-func newEmptyGitRepositoryService(t *testing.T) *gitrepo.GitRepositoryService {
+func newEmptyGitRepositoryService(t *testing.T) *gitrepoInternal.GitRepositoryService {
 	t.Helper()
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&gitrepo.GitRepository{}))
-	return gitrepo.NewGitRepositoryService(gitrepo.GitRepositoryServiceParams{
+	require.NoError(t, gormDB.AutoMigrate(&gitrepoInternal.GitRepository{}))
+	return gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
 		DB:                    &database.DB{DB: gormDB},
 		WorkDir:               t.TempDir(),
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})
 }
 
-func createTestGitRepository(t *testing.T, db *database.DB, repository gitrepo.GitRepository) {
+func createTestGitRepository(t *testing.T, db *database.DB, repository gitrepoInternal.GitRepository) {
 	t.Helper()
 	require.NoError(t, db.WithContext(t.Context()).Create(&repository).Error)
 }

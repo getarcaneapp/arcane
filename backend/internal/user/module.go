@@ -4,7 +4,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 )
@@ -13,11 +13,11 @@ type (
 	Module struct {
 		service                  *UserService
 		invalidateUserTokenCache func(string)
-		settings                 *settings.SettingsService
+		settings                 *settingsInternal.SettingsService
 	}
 )
 
-func New(service *UserService, invalidateUserTokenCache func(string), settingsService *settings.SettingsService) *Module {
+func New(service *UserService, invalidateUserTokenCache func(string), settingsService *settingsInternal.SettingsService) *Module {
 	return &Module{service: service, invalidateUserTokenCache: invalidateUserTokenCache, settings: settingsService}
 }
 
@@ -36,7 +36,7 @@ func (m *Module) RegisterRoutes(api huma.API) {
 	RegisterUsers(api, m.service, m.invalidateUserTokenCache, m.settings)
 }
 
-func RegisterUsers(api huma.API, userService *UserService, invalidateUserTokenCache func(string), settingsService *settings.SettingsService) {
+func RegisterUsers(api huma.API, userService *UserService, invalidateUserTokenCache func(string), settingsService *settingsInternal.SettingsService) {
 	h := &UserHandler{userService: userService, invalidateUserTokenCache: invalidateUserTokenCache, settingsService: settingsService}
 
 	middleware.RegisterWithPermission(api, huma.Operation{

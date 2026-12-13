@@ -13,7 +13,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/normalization"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
@@ -38,7 +38,7 @@ func normalizeFederatedCredential(req types.FederatedCredential) (types.Federate
 		),
 		RoleID:          strings.TrimSpace(req.RoleID),
 		EnvironmentID:   mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(req.EnvironmentID))).ToPointer(),
-		TokenTTLSeconds: auth.ClampFederatedTokenTTLSeconds(req.TokenTTLSeconds),
+		TokenTTLSeconds: authInternal.ClampFederatedTokenTTLSeconds(req.TokenTTLSeconds),
 		ExpiresAt:       req.ExpiresAt,
 	}
 	if normalized.Name == "" || normalized.SubjectMatch == "" || normalized.RoleID == "" || len(normalized.Audiences) == 0 {

@@ -21,7 +21,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
@@ -46,7 +46,7 @@ type (
 	ApplicationImagesService struct {
 		standard        map[string]appImage
 		development     map[string]appImage
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 		db              *database.DB
 	}
 )
@@ -111,7 +111,7 @@ var (
 	}
 )
 
-func NewApplicationImagesService(embeddedFS embed.FS, settingsService *settings.SettingsService, db *database.DB) *ApplicationImagesService {
+func NewApplicationImagesService(embeddedFS embed.FS, settingsService *settingsInternal.SettingsService, db *database.DB) *ApplicationImagesService {
 	service := &ApplicationImagesService{
 		standard:        make(map[string]appImage),
 		development:     make(map[string]appImage),

@@ -14,11 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/s3"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/activity"
@@ -28,7 +28,7 @@ import (
 )
 
 type recordingRemoteTransport struct {
-	environment.RemoteTransport
+	environmentInternal.RemoteTransport
 
 	runRequests  map[string]types.RunGlobalProjectBackupsRequest
 	syncRequests map[string]types.UpdateGlobalProjectBackupPolicies
@@ -40,7 +40,7 @@ type recordingRemoteTransport struct {
 	mu           sync.Mutex
 }
 
-func (t *recordingRemoteTransport) ProxyJSONRequestForEnvironment(_ context.Context, env environment.Environment, method, path string, body []byte, out any) error {
+func (t *recordingRemoteTransport) ProxyJSONRequestForEnvironment(_ context.Context, env environmentInternal.Environment, method, path string, body []byte, out any) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if env.ID == t.failing {
@@ -117,33 +117,33 @@ func (t *recordingRemoteTransport) ProxyJSONRequestForEnvironment(_ context.Cont
 func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&backup.Policy{}, &environment.Environment{}))
+	require.NoError(t, gormDB.AutoMigrate(&backupInternal.Policy{}, &environmentInternal.Environment{}))
 	db := &database.DB{DB: gormDB}
 
 	for _, id := range []string{"agent-1", "agent-failed", "agent-offline"} {
-		require.NoError(t, gormDB.Create(&environment.Environment{
+		require.NoError(t, gormDB.Create(&environmentInternal.Environment{
 			BaseModel: database.BaseModel{ID: id},
 			Name:      id,
 			ApiUrl:    "http://" + id,
 			Enabled:   true,
 		}).Error)
 	}
-	require.NoError(t, gormDB.Create(&environment.Environment{
+	require.NoError(t, gormDB.Create(&environmentInternal.Environment{
 		BaseModel: database.BaseModel{ID: "agent-disabled"},
 		Name:      "agent-disabled",
 		ApiUrl:    "http://agent-disabled",
 	}).Error)
 
-	policy := backup.Policy{
+	policy := backupInternal.Policy{
 		BaseModel:      database.BaseModel{ID: "policy-1"},
-		SubjectKind:    backup.PolicyProject,
+		SubjectKind:    backupInternal.PolicyProject,
 		SubjectID:      "",
 		Schedule:       "0 2 * * *",
 		RetentionCount: 5,
 		Enabled:        true,
 		StopContainers: true,
 		LocalEnabled:   true,
-		Options: backup.PolicyOptions{
+		Options: backupInternal.PolicyOptions{
 			SelectionMode: types.SystemVolumeSelectionBlocklist,
 			ProjectIDs:    []string{"agent-1:excluded-proj", "0:local-excluded"},
 		},
@@ -154,7 +154,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	gate := runs.NewAdmission(runtime.Service(), t.Name())
 	require.NoError(t, gate.Register(runtime))
 	francistest.Start(t, runtime)
-	engine := backup.NewEngine(gate, nil, nil, func(context.Context, types.BackupRequester) error { return nil })
+	engine := backupInternal.NewEngine(gate, nil, nil, func(context.Context, types.BackupRequester) error { return nil })
 	t.Cleanup(func() { require.NoError(t, engine.Stop(context.WithoutCancel(t.Context()))) })
 
 	transport := &recordingRemoteTransport{
@@ -169,7 +169,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 			"agent-failed": types.ActivityStatusFailed,
 		},
 	}
-	envService := environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+	envService := environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 		DB:              db,
 		RemoteTransport: transport,
 	})
@@ -177,7 +177,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	var localBackedUp []string
 	svc := NewService(Dependencies{
 		Engine:       engine,
-		Policies:     backup.NewPolicies(db),
+		Policies:     backupInternal.NewPolicies(db),
 		Config:       &config.Config{LocalDockerEnabled: true},
 		Environments: envService,
 		ListProjects: func(context.Context) ([]types.ProjectReference, error) {
@@ -197,7 +197,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, options, 4) // local-proj-1, remote-proj-1, agent-1:excluded-proj, 0:local-excluded
 	require.Equal(t, "local-proj-1", options[0].ID)
-	require.Equal(t, environment.LocalEnvironmentID, options[0].EnvironmentID)
+	require.Equal(t, environmentInternal.LocalEnvironmentID, options[0].EnvironmentID)
 	require.Equal(t, "remote-proj-1", options[1].ID)
 	require.Equal(t, "agent-1", options[1].EnvironmentID)
 
@@ -227,11 +227,11 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	// Fresh agent accepts synced global policy with manager-supplied ID.
 	agentDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, agentDB.AutoMigrate(&backup.Policy{}, &s3.S3Destination{}))
+	require.NoError(t, agentDB.AutoMigrate(&backupInternal.Policy{}, &s3Internal.S3Destination{}))
 	agentStore := &database.DB{DB: agentDB}
 	agentSvc := NewService(Dependencies{
-		Policies:       backup.NewPolicies(agentStore),
-		S3Destinations: s3.NewS3DestinationService(s3.S3DestinationServiceParams{DB: agentStore, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
+		Policies:       backupInternal.NewPolicies(agentStore),
+		S3Destinations: s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{DB: agentStore, CheckRemoteReferences: func(context.Context, string) error { return nil }}),
 		Config:         &config.Config{AgentEnabled: true, LocalDockerEnabled: true},
 		Authorize:      func(context.Context, types.BackupRequester, ...string) error { return nil },
 		LatestRun:      func(context.Context, string, string) (*types.ProjectBackup, error) { return nil, nil },
@@ -248,7 +248,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 		cancel(activity.ErrCanceled)
 	}()
-	terminal, waitErr := svc.waitForRemoteActivity(cancelCtx, environment.Environment{BaseModel: database.BaseModel{ID: "agent-1"}, Name: "agent-1"}, "act-agent-1")
+	terminal, waitErr := svc.waitForRemoteActivity(cancelCtx, environmentInternal.Environment{BaseModel: database.BaseModel{ID: "agent-1"}, Name: "agent-1"}, "act-agent-1")
 	require.True(t, terminal)
 	require.ErrorIs(t, waitErr, context.Canceled)
 	require.Contains(t, transport.canceled, "agent-1:/api/agents/0/activities/act-agent-1?action=cancel")
@@ -257,11 +257,11 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	transport.pollErr = map[string]error{
 		"agent-1": &agent.StatusError{StatusCode: http.StatusNotFound, Body: []byte("not found")},
 	}
-	terminal, waitErr = svc.waitForRemoteActivity(t.Context(), environment.Environment{BaseModel: database.BaseModel{ID: "agent-1"}, Name: "agent-1"}, "act-agent-1")
+	terminal, waitErr = svc.waitForRemoteActivity(t.Context(), environmentInternal.Environment{BaseModel: database.BaseModel{ID: "agent-1"}, Name: "agent-1"}, "act-agent-1")
 	require.True(t, terminal)
 	require.Error(t, waitErr)
 	transport.pollErr["agent-1"] = &agent.TransportError{Err: errors.New("temporary disconnect")}
-	terminal, waitErr = svc.waitForRemoteActivity(t.Context(), environment.Environment{BaseModel: database.BaseModel{ID: "agent-1"}, Name: "agent-1"}, "act-agent-1")
+	terminal, waitErr = svc.waitForRemoteActivity(t.Context(), environmentInternal.Environment{BaseModel: database.BaseModel{ID: "agent-1"}, Name: "agent-1"}, "act-agent-1")
 	require.False(t, terminal)
 	require.Error(t, waitErr)
 	delete(transport.pollErr, "agent-1")
@@ -269,7 +269,7 @@ func TestGlobalProjectBackupFansOutToRemoteEnvironments(t *testing.T) {
 	// Unauthorized caller cannot run a stopContainers policy on remote agents.
 	deniedSvc := NewService(Dependencies{
 		Engine:       engine,
-		Policies:     backup.NewPolicies(db),
+		Policies:     backupInternal.NewPolicies(db),
 		Config:       &config.Config{LocalDockerEnabled: false},
 		Environments: envService,
 		Authorize: func(context.Context, types.BackupRequester, ...string) error {

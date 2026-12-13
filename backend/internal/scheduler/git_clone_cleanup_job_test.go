@@ -9,14 +9,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	git "getarcane.dev/arcane/v3/pkg/gitutil"
 )
 
 func TestGitCloneCleanupJob_RunPurgesStaleCloneDirs(t *testing.T) {
 	workDir := t.TempDir()
 	_, settingsService, _ := setupAnalyticsStateServices(t)
-	job := NewGitCloneCleanupJob(&gitrepo.GitRepositoryService{Client: git.NewClient(workDir)}, settingsService)
+	job := NewGitCloneCleanupJob(&gitrepoInternal.GitRepositoryService{Client: git.NewClient(workDir)}, settingsService)
 
 	stale := filepath.Join(workDir, "gitops-stale")
 	fresh := filepath.Join(workDir, "gitops-fresh")

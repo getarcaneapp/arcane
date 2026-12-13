@@ -27,13 +27,13 @@ import (
 	"kit.getarcane.app/docker/streams/agg"
 	"kit.getarcane.app/mapping"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -46,9 +46,9 @@ import (
 type (
 	EnvironmentHandler struct {
 		environmentService *EnvironmentService
-		settingsService    *settings.SettingsService
-		apiKeyService      *apikey.ApiKeyService
-		eventService       *event.EventService
+		settingsService    *settingsInternal.SettingsService
+		apiKeyService      *apikeyInternal.ApiKeyService
+		eventService       *eventInternal.EventService
 		cfg                *config.Config
 		mtls               *agent.MTLS
 		streamHub          *agg.Hub[[]types.Environment]
@@ -134,9 +134,9 @@ type (
 
 	HandlerParams struct {
 		EnvironmentService *EnvironmentService
-		SettingsService    *settings.SettingsService
-		APIKeyService      *apikey.ApiKeyService
-		EventService       *event.EventService
+		SettingsService    *settingsInternal.SettingsService
+		APIKeyService      *apikeyInternal.ApiKeyService
+		EventService       *eventInternal.EventService
 		Config             *config.Config
 		MTLS               *agent.MTLS
 		ActivityService    activity.Service
@@ -886,9 +886,9 @@ func (h *EnvironmentHandler) mtlsDownloadResponse(env *Environment, contentType,
 				metadata["remoteAddr"] = remoteAddr
 			}
 			userID, username := currentUserRefs(ctx)
-			if _, err := h.eventService.CreateEvent(ctx, event.CreateEventRequest{
-				Type:          event.EventTypeEnvironmentMTLSDownload,
-				Severity:      event.EventSeverityInfo,
+			if _, err := h.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+				Type:          eventInternal.EventTypeEnvironmentMTLSDownload,
+				Severity:      eventInternal.EventSeverityInfo,
 				Title:         title,
 				Description:   description,
 				ResourceType:  kit.Ternary(env != nil, new("environment"), nil),
@@ -899,7 +899,7 @@ func (h *EnvironmentHandler) mtlsDownloadResponse(env *Environment, contentType,
 				EnvironmentID: kit.Ternary(env != nil, new(kit.FromPtr(env).ID), nil),
 				Metadata:      metadata,
 			}); err != nil {
-				slog.WarnContext(ctx, "Failed to record mTLS audit event", "type", string(event.EventTypeEnvironmentMTLSDownload), "error", err)
+				slog.WarnContext(ctx, "Failed to record mTLS audit event", "type", string(eventInternal.EventTypeEnvironmentMTLSDownload), "error", err)
 			}
 		},
 	}

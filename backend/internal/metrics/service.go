@@ -21,25 +21,25 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/metrics/children/alerts"
-	"getarcane.dev/arcane/v3/internal/notification"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/system"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	MetricsService struct {
 		db               *database.DB
-		systemService    *system.SystemService
-		containerService *container.ContainerService
+		systemService    *systemInternal.SystemService
+		containerService *containerInternal.ContainerService
 		dockerService    *dockerInternal.DockerClientService
-		settingsService  *settings.SettingsService
+		settingsService  *settingsInternal.SettingsService
 		projectService   *projectInternal.ProjectService
 		// Disks from the latest sample, served with the host history.
 		latestDisks atomic.Pointer[[]types.HostDiskUsage]
@@ -55,13 +55,13 @@ type (
 		fx.In
 
 		DB                  *database.DB
-		SystemService       *system.SystemService
-		ContainerService    *container.ContainerService
+		SystemService       *systemInternal.SystemService
+		ContainerService    *containerInternal.ContainerService
 		DockerService       *dockerInternal.DockerClientService
-		SettingsService     *settings.SettingsService
+		SettingsService     *settingsInternal.SettingsService
 		ProjectService      *projectInternal.ProjectService
-		EventService        *event.EventService
-		NotificationService *notification.NotificationService
+		EventService        *eventInternal.EventService
+		NotificationService *notificationInternal.NotificationService
 	}
 )
 
@@ -229,7 +229,7 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 	}
 	samples := make(map[string]*types.ContainerResourceSample, len(ids))
 	for batch := range slices.Chunk(ids, containerSampleBatchSize) {
-		batchSamples, sampleErr := s.containerService.SampleResources(collectCtx, batch, container.ResourceSampleOptions{
+		batchSamples, sampleErr := s.containerService.SampleResources(collectCtx, batch, containerInternal.ResourceSampleOptions{
 			MaxAge:          containerSampleMaxAge,
 			WaitForBaseline: true,
 		})

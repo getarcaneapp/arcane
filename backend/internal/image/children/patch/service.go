@@ -37,14 +37,14 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/updater/refs"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/logging"
@@ -78,10 +78,10 @@ type (
 	Service struct {
 		db                   *database.DB
 		dockerService        *dockerInternal.DockerClientService
-		settingsService      *settings.SettingsService
-		activityService      *activity.ActivityService
+		settingsService      *settingsInternal.SettingsService
+		activityService      *activityInternal.ActivityService
 		registryService      *registryInternal.ContainerRegistryService
-		vulnerabilityService *vulnerability.VulnerabilityService
+		vulnerabilityService *vulnerabilityInternal.VulnerabilityService
 
 		// patchSlot serializes patch executions: one BuildKit patch at a time, and
 		// the process-wide logrus mirror only ever carries one run's output.
@@ -91,10 +91,10 @@ type (
 	ServiceParams struct {
 		DB                   *database.DB
 		DockerService        *dockerInternal.DockerClientService
-		SettingsService      *settings.SettingsService
-		ActivityService      *activity.ActivityService
+		SettingsService      *settingsInternal.SettingsService
+		ActivityService      *activityInternal.ActivityService
 		RegistryService      *registryInternal.ContainerRegistryService
-		VulnerabilityService *vulnerability.VulnerabilityService
+		VulnerabilityService *vulnerabilityInternal.VulnerabilityService
 	}
 )
 
@@ -131,7 +131,7 @@ func (s *Service) PatchImage(ctx context.Context, envID, imageID string, opts ty
 			return nil, err
 		}
 	}
-	record, run, err := s.startPatch(activitylib.ActivityRuntimeContext(ctx, nil), envID, imageID, patchRequest{PatchOptions: opts}, user, "")
+	record, run, err := s.startPatch(activity.ActivityRuntimeContext(ctx, nil), envID, imageID, patchRequest{PatchOptions: opts}, user, "")
 	if err != nil {
 		return nil, err
 	}
@@ -144,8 +144,8 @@ func (s *Service) PatchImage(ctx context.Context, envID, imageID string, opts ty
 func (s *Service) PatchTarget(ctx context.Context, target Target, recordID string, scan *types.VulnerabilityScanResult) (*types.PatchRecord, error) {
 	clean := false
 	if scan != nil {
-		var saved vulnerability.VulnerabilityScanRecord
-		if err := s.db.WithContext(ctx).Where("id = ? AND status = ?", scan.ImageID, vulnerability.ScanStatusCompleted).First(&saved).Error; err != nil {
+		var saved vulnerabilityInternal.VulnerabilityScanRecord
+		if err := s.db.WithContext(ctx).Where("id = ? AND status = ?", scan.ImageID, vulnerabilityInternal.ScanStatusCompleted).First(&saved).Error; err != nil {
 			return nil, fmt.Errorf("load upstream scan: %w", err)
 		}
 		if saved.FixableCount == nil || saved.ScanTime.Sub(scan.ScanTime).Abs() >= time.Millisecond {
@@ -226,7 +226,7 @@ func (s *Service) startPatch(
 	if opts.ScanID != "" && opts.ScanID != imageInspect.ID {
 		return nil, nil, common.ErrPatchScanImageMismatch
 	}
-	var report vulnerability.VulnerabilityReportRecord
+	var report vulnerabilityInternal.VulnerabilityReportRecord
 	if opts.ScanID != "" && !opts.clean {
 		if reportErr := s.db.WithContext(ctx).First(&report, "image_id = ?", opts.ScanID).Error; reportErr != nil || report.Data == "" {
 			return nil, nil, common.ErrPatchScanReportUnavailable
@@ -277,7 +277,7 @@ func (s *Service) startPatch(
 	}()
 
 	// Each attempt gets its own activity, since a finished activity never reopens.
-	started, startErr := s.activityService.StartActivity(ctx, activity.StartActivityRequest{
+	started, startErr := s.activityService.StartActivity(ctx, activityInternal.StartActivityRequest{
 		EnvironmentID: envID,
 		Type:          types.ActivityTypeImagePatch,
 		ResourceType:  new("image"),
@@ -431,7 +431,7 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts p
 	// Mirror copa's log output into the activity while the patch runs; BuildKit
 	// step progress stays quiet until copa exposes a progress writer upstream.
 	s.appendPatchActivity(ctx, activityID, 30, kit.Ternary(opts.clean, "No fixable OS packages; staging the scanned upstream image", "Patching image packages via BuildKit"))
-	patchOut := activitylib.NewWriter(ctx, activitylib.WriterOptions{
+	patchOut := activity.NewWriter(ctx, activity.WriterOptions{
 		Service:     s.activityService,
 		ActivityID:  activityID,
 		DefaultStep: "Patching image",
@@ -456,7 +456,7 @@ func (s *Service) runPatch(ctx context.Context, record *ImagePatchRecord, opts p
 		})
 	}()
 	removeMirror()
-	activitylib.FlushWriter(patchOut)
+	activity.FlushWriter(patchOut)
 	durationMs := time.Since(startTime).Milliseconds()
 
 	if patchErr != nil {
@@ -815,12 +815,12 @@ func (s *Service) AggregatePatchTargets(ctx context.Context, params pagination.Q
 
 // A refreshed tag can leave older scan records behind until image cleanup.
 func (s *Service) currentSourceScans(ctx context.Context) *gorm.DB {
-	latest := s.db.Model(&vulnerability.VulnerabilityScanRecord{}).
+	latest := s.db.Model(&vulnerabilityInternal.VulnerabilityScanRecord{}).
 		Select("id, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY scan_time DESC, id DESC) AS position")
-	return s.db.WithContext(ctx).Model(&vulnerability.VulnerabilityScanRecord{}).
+	return s.db.WithContext(ctx).Model(&vulnerabilityInternal.VulnerabilityScanRecord{}).
 		Where("id IN (?)", s.db.Table("(?) AS ranked", latest).Select("id").Where("position = 1")).
-		Where("status = ?", vulnerability.ScanStatusCompleted).
-		Where("id IN (?)", s.db.Model(&vulnerability.VulnerabilityReportRecord{}).Select("image_id")).
+		Where("status = ?", vulnerabilityInternal.ScanStatusCompleted).
+		Where("id IN (?)", s.db.Model(&vulnerabilityInternal.VulnerabilityReportRecord{}).Select("image_id")).
 		Where("image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id").
 		Where("image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%' AND image_name NOT LIKE '%:arcane-rollback-%'")
 }
@@ -852,7 +852,7 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 	}
 	q = pagination.ApplyLikeSearch(q, params.Search, "image_name LIKE ?")
 
-	var scans []vulnerability.VulnerabilityScanRecord
+	var scans []vulnerabilityInternal.VulnerabilityScanRecord
 	paginationResp, err := pagination.PaginateAndSortDB(pagination.QueryParams{ //exhaustruct:enforce
 		SearchQuery: params.SearchQuery,
 		SortParams: pagination.SortParams{ //exhaustruct:enforce
@@ -957,7 +957,7 @@ func (s *Service) latestPatchesByImage(ctx context.Context, envID string, imageI
 	if len(patchedNames) == 0 {
 		return lastPatchByImageID, lastPatchScanByImageID, nil
 	}
-	var patchScans []vulnerability.VulnerabilityScanRecord
+	var patchScans []vulnerabilityInternal.VulnerabilityScanRecord
 	if err := s.db.WithContext(ctx).
 		Select("image_name", "status", "fixable_count", "total_count", "scan_time").
 		Where("image_name IN ?", patchedNames).
@@ -965,14 +965,14 @@ func (s *Service) latestPatchesByImage(ctx context.Context, envID string, imageI
 		Find(&patchScans).Error; err != nil {
 		return nil, nil, fmt.Errorf("failed to load patched image scans: %w", err)
 	}
-	latestScanByName := make(map[string]*vulnerability.VulnerabilityScanRecord, len(patchScans))
+	latestScanByName := make(map[string]*vulnerabilityInternal.VulnerabilityScanRecord, len(patchScans))
 	for i := range patchScans {
 		if _, seen := latestScanByName[patchScans[i].ImageName]; !seen {
 			latestScanByName[patchScans[i].ImageName] = &patchScans[i]
 		}
 	}
 	for imageID, names := range patchedNamesByImageID {
-		var latest *vulnerability.VulnerabilityScanRecord
+		var latest *vulnerabilityInternal.VulnerabilityScanRecord
 		for _, name := range names {
 			if candidate, ok := latestScanByName[name]; ok && (latest == nil || candidate.ScanTime.After(latest.ScanTime)) {
 				latest = candidate
@@ -999,7 +999,7 @@ func (s *Service) Targets(ctx context.Context, envID string) ([]Target, error) {
 	if storeErr := s.requireContainerdImageStore(ctx); storeErr != nil {
 		return nil, storeErr
 	}
-	var scans []vulnerability.VulnerabilityScanRecord
+	var scans []vulnerabilityInternal.VulnerabilityScanRecord
 	if scansErr := s.currentSourceScans(ctx).
 		Where("fixable_count > 0").
 		Find(&scans).Error; scansErr != nil {
@@ -1050,7 +1050,7 @@ func (s *Service) appendPatchActivity(ctx context.Context, activityID string, pr
 	if activityID == "" {
 		return
 	}
-	if _, err := s.activityService.AppendMessage(ctx, activityID, activity.AppendActivityMessageRequest{
+	if _, err := s.activityService.AppendMessage(ctx, activityID, activityInternal.AppendActivityMessageRequest{
 		Level:    types.ActivityMessageLevelInfo,
 		Message:  message,
 		Progress: new(progress),
@@ -1068,7 +1068,7 @@ func (s *Service) completePatchActivity(ctx context.Context, activityID string, 
 		switch {
 		case success:
 			return types.ActivityStatusSuccess, "Image patch completed", nil
-		case errors.Is(context.Cause(ctx), activitylib.ErrCanceled):
+		case errors.Is(context.Cause(ctx), activity.ErrCanceled):
 			return types.ActivityStatusCancelled, "Image patch cancelled", nil
 		default:
 			return types.ActivityStatusFailed, cmp.Or(errMessage, "Image patch failed"), mo.EmptyableToOption(errMessage).ToPointer()

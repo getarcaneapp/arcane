@@ -29,9 +29,9 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	arcaneoidc "getarcane.dev/arcane/v3/pkg/oidc"
 	"getarcane.dev/types/v3"
@@ -39,8 +39,8 @@ import (
 
 type (
 	OidcService struct {
-		authService        *auth.AuthService
-		settingsService    *settings.SettingsService
+		authService        *authInternal.AuthService
+		settingsService    *settingsInternal.SettingsService
 		config             *config.Config
 		httpClient         *http.Client
 		insecureHttpClient *http.Client
@@ -63,8 +63,8 @@ type (
 	OidcServiceParams struct {
 		fx.In
 
-		AuthService     *auth.AuthService
-		SettingsService *settings.SettingsService
+		AuthService     *authInternal.AuthService
+		SettingsService *settingsInternal.SettingsService
 		Config          *config.Config
 		HTTPClient      *http.Client
 		KeySetManager   *arcaneoidc.KeySetManager
@@ -104,7 +104,7 @@ func NewOidcService(p OidcServiceParams) *OidcService {
 	}
 }
 
-func (s *OidcService) effectiveConfig(ctx context.Context) (*settings.OidcConfig, error) {
+func (s *OidcService) effectiveConfig(ctx context.Context) (*settingsInternal.OidcConfig, error) {
 	oidcConfig, err := s.authService.GetOidcConfig(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get OIDC config: %w", err)
@@ -137,7 +137,7 @@ func newInsecureTransport(base http.RoundTripper) *http.Transport {
 }
 
 // requestedScopes returns the configured scopes (defaulting to email and profile), always including openid.
-func requestedScopes(cfg *settings.OidcConfig) []string {
+func requestedScopes(cfg *settingsInternal.OidcConfig) []string {
 	scopes := strings.Fields(cfg.Scopes)
 	if len(scopes) == 0 {
 		scopes = []string{"email", "profile"}
@@ -148,7 +148,7 @@ func requestedScopes(cfg *settings.OidcConfig) []string {
 	return scopes
 }
 
-func (s *OidcService) buildOAuth2Config(cfg *settings.OidcConfig, provider *oidc.Provider, origin, mobileRedirectURI string) (oauth2.Config, error) {
+func (s *OidcService) buildOAuth2Config(cfg *settingsInternal.OidcConfig, provider *oidc.Provider, origin, mobileRedirectURI string) (oauth2.Config, error) {
 	endpoint := oauth2.Endpoint{AuthURL: cfg.AuthorizationEndpoint, TokenURL: cfg.TokenEndpoint}
 	if provider != nil {
 		endpoint = provider.Endpoint()
@@ -168,7 +168,7 @@ func (s *OidcService) buildOAuth2Config(cfg *settings.OidcConfig, provider *oidc
 	}, nil
 }
 
-func configAttributes(cfg *settings.OidcConfig) []attribute.KeyValue {
+func configAttributes(cfg *settingsInternal.OidcConfig) []attribute.KeyValue {
 	return []attribute.KeyValue{
 		attribute.String("arcane.oidc.issuer", cfg.IssuerURL),
 		attribute.Bool("arcane.oidc.skip_tls_verify", cfg.SkipTlsVerify),
@@ -270,7 +270,7 @@ func (s *OidcService) decodeOidcState(ctx context.Context, stored string) (OidcS
 	return stateData, nil
 }
 
-func (s *OidcService) getOrDiscoverProvider(ctx context.Context, cfg *settings.OidcConfig) (*oidc.Provider, error) {
+func (s *OidcService) getOrDiscoverProvider(ctx context.Context, cfg *settingsInternal.OidcConfig) (*oidc.Provider, error) {
 	key := oidcProviderKey{issuer: cfg.IssuerURL, skipTLS: cfg.SkipTlsVerify}
 	provider, found, err := s.providerCache.GetOrLoad(key, func(providerKey oidcProviderKey) (*oidc.Provider, bool, error) {
 		discovered, discoverErr := s.discoverProvider(ctx, providerKey)
@@ -373,7 +373,7 @@ func (s *OidcService) HandleCallback(ctx context.Context, req CallbackRequest) (
 	return s.buildUserInfo(ctx, provider, cfg, token, idToken, rawIDToken)
 }
 
-func (s *OidcService) verifyIDToken(ctx context.Context, provider *oidc.Provider, cfg *settings.OidcConfig, token *oauth2.Token, nonce string) (*oidc.IDToken, string, error) {
+func (s *OidcService) verifyIDToken(ctx context.Context, provider *oidc.Provider, cfg *settingsInternal.OidcConfig, token *oauth2.Token, nonce string) (*oidc.IDToken, string, error) {
 	rawIDToken, _ := token.Extra("id_token").(string)
 	if rawIDToken == "" {
 		slog.WarnContext(ctx, "HandleCallback: no ID token in response (non-compliant OIDC response)")
@@ -430,7 +430,7 @@ func (s *OidcService) verifyIDToken(ctx context.Context, provider *oidc.Provider
 }
 
 func (s *OidcService) buildUserInfo(
-	ctx context.Context, provider *oidc.Provider, cfg *settings.OidcConfig, token *oauth2.Token, idToken *oidc.IDToken, rawIDToken string,
+	ctx context.Context, provider *oidc.Provider, cfg *settingsInternal.OidcConfig, token *oauth2.Token, idToken *oidc.IDToken, rawIDToken string,
 ) (*types.OidcUserInfo, *types.OidcTokenResponse, error) {
 	var claims map[string]any
 	if idToken != nil {

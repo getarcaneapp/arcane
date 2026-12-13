@@ -6,8 +6,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
 )
@@ -15,8 +15,8 @@ import (
 type (
 	Module struct {
 		service                *AuthService
-		user                   *user.UserService
-		settings               *settings.SettingsService
+		user                   *userInternal.UserService
+		settings               *settingsInternal.SettingsService
 		beginMFAAuthentication func(context.Context, string, types.SessionMeta, string) (*types.MFAChallenge, error)
 	}
 )
@@ -25,8 +25,8 @@ var buildableRoutes []func(huma.API, *AuthService)
 
 func New(
 	service *AuthService,
-	userService *user.UserService,
-	settingsService *settings.SettingsService,
+	userService *userInternal.UserService,
+	settingsService *settingsInternal.SettingsService,
 	beginMFAAuthentication func(
 		context.Context,
 		string,
@@ -60,9 +60,9 @@ func (m *Module) RegisterRoutes(api huma.API) {
 
 func RegisterAuth(
 	api huma.API,
-	userService *user.UserService,
+	userService *userInternal.UserService,
 	authService *AuthService,
-	settingsService *settings.SettingsService,
+	settingsService *settingsInternal.SettingsService,
 	beginMFAAuthentication func(
 		context.Context,
 		string,
@@ -212,7 +212,7 @@ func RegisterAuth(
 		Tags:        []string{"Auth"},
 		Security:    handlerutil.DefaultOperationSecurity(),
 		// Headroom over the image limit for the multipart envelope.
-		MaxBodyBytes: user.BackdropMaxBytes + 1<<20,
+		MaxBodyBytes: userInternal.BackdropMaxBytes + 1<<20,
 		RequestBody: &huma.RequestBody{
 			Required: true,
 			Content: map[string]*huma.MediaType{

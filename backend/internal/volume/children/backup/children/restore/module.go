@@ -6,7 +6,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/upload"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -37,6 +37,6 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		Tags:        []string{"Volume Backup"},
 		Security:    handlerutil.DefaultOperationSecurity(),
 		Metadata:    map[string]any{authz.MetaPermissionConditions: authz.VolumeUploadRestoreConditions},
-		Middlewares: upload.LegacyMultipartMiddleware(api, h.uploadService, types.UploadKindVolumeBackup),
+		Middlewares: uploadInternal.LegacyMultipartMiddleware(api, h.uploadService, types.UploadKindVolumeBackup),
 	}, authz.PermVolumesUpload, h.UploadAndRestore)
 }

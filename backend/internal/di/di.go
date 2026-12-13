@@ -10,53 +10,53 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/apikey"
-	"getarcane.dev/arcane/v3/internal/apns"
-	"getarcane.dev/arcane/v3/internal/auth"
-	"getarcane.dev/arcane/v3/internal/backup"
-	"getarcane.dev/arcane/v3/internal/build"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/diagnostics"
+	diagnosticsInternal "getarcane.dev/arcane/v3/internal/diagnostics"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitops"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
-	"getarcane.dev/arcane/v3/internal/health"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
-	"getarcane.dev/arcane/v3/internal/job"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/ldap"
-	"getarcane.dev/arcane/v3/internal/metrics"
-	"getarcane.dev/arcane/v3/internal/network"
-	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/podman"
-	"getarcane.dev/arcane/v3/internal/port"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitopsInternal "getarcane.dev/arcane/v3/internal/gitops"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	healthInternal "getarcane.dev/arcane/v3/internal/health"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	jobInternal "getarcane.dev/arcane/v3/internal/job"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	ldapInternal "getarcane.dev/arcane/v3/internal/ldap"
+	metricsInternal "getarcane.dev/arcane/v3/internal/metrics"
+	networkInternal "getarcane.dev/arcane/v3/internal/network"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
+	portInternal "getarcane.dev/arcane/v3/internal/port"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/role"
-	s3domain "getarcane.dev/arcane/v3/internal/s3"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	"getarcane.dev/arcane/v3/internal/system"
-	"getarcane.dev/arcane/v3/internal/template"
-	"getarcane.dev/arcane/v3/internal/updater"
-	"getarcane.dev/arcane/v3/internal/upload"
-	"getarcane.dev/arcane/v3/internal/user"
-	"getarcane.dev/arcane/v3/internal/variable"
-	"getarcane.dev/arcane/v3/internal/version"
-	"getarcane.dev/arcane/v3/internal/volume"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
-	"getarcane.dev/arcane/v3/internal/webhook"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
+	templateInternal "getarcane.dev/arcane/v3/internal/template"
+	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
+	variableInternal "getarcane.dev/arcane/v3/internal/variable"
+	versionInternal "getarcane.dev/arcane/v3/internal/version"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
+	webhookInternal "getarcane.dev/arcane/v3/internal/webhook"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
-	libpodman "getarcane.dev/arcane/v3/pkg/podman"
+	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/resources"
 	"getarcane.dev/types/v3"
 )
@@ -75,80 +75,80 @@ var (
 			resources.FS,
 		),
 		fx.Provide(
-			fx.Annotate(activity.NewActivityService, fx.As(fx.Self()), fx.As(new(activitylib.Service))),
-			fx.Annotate(event.NewEventService, fx.OnStop(func(ctx context.Context, service *event.EventService) error { return service.Stop(ctx) })),
-			job.NewJobService,
-			fx.Annotate(role.NewRoleService, fx.OnStop((*role.RoleService).Stop)),
-			fx.Annotate(apikey.NewApiKeyService, fx.OnStop((*apikey.ApiKeyService).Stop)),
+			fx.Annotate(activityInternal.NewActivityService, fx.As(fx.Self()), fx.As(new(activity.Service))),
+			fx.Annotate(eventInternal.NewEventService, fx.OnStop(func(ctx context.Context, service *eventInternal.EventService) error { return service.Stop(ctx) })),
+			jobInternal.NewJobService,
+			fx.Annotate(roleInternal.NewRoleService, fx.OnStop((*roleInternal.RoleService).Stop)),
+			fx.Annotate(apikeyInternal.NewApiKeyService, fx.OnStop((*apikeyInternal.ApiKeyService).Stop)),
 			fx.Annotate(
-				func(db *database.DB, roles *role.RoleService, settingsService *settings.SettingsService) *user.UserService {
-					return user.NewUserService(user.UserServiceParams{
+				func(db *database.DB, roles *roleInternal.RoleService, settingsService *settingsInternal.SettingsService) *userInternal.UserService {
+					return userInternal.NewUserService(userInternal.UserServiceParams{
 						DB:                   db,
 						RoleService:          roles,
 						SettingsService:      settingsService,
-						RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+						RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 					})
 				},
-				fx.OnStop((*user.UserService).Stop),
+				fx.OnStop((*userInternal.UserService).Stop),
 			),
-			kv.NewKVService,
-			session.NewSessionService,
-			environment.NewLister,
-			fx.Annotate(environment.NewRemoteTransport, fx.As(fx.Self()), fx.As(new(environment.RemoteProxy))),
-			func(users *user.UserService, roles *role.RoleService, tokens *auth.TokenCache) environment.UserInvalidator {
+			kvInternal.NewKVService,
+			sessionInternal.NewSessionService,
+			environmentInternal.NewLister,
+			fx.Annotate(environmentInternal.NewRemoteTransport, fx.As(fx.Self()), fx.As(new(environmentInternal.RemoteProxy))),
+			func(users *userInternal.UserService, roles *roleInternal.RoleService, tokens *authInternal.TokenCache) environmentInternal.UserInvalidator {
 				return func(userID string) {
 					users.InvalidateUser(userID)
 					roles.InvalidateUser(userID)
 					tokens.InvalidateUser(userID)
 				}
 			},
-			fx.Annotate(environment.NewEnvironmentService,
-				fx.OnStart(func(ctx context.Context, service *environment.EnvironmentService) error {
+			fx.Annotate(environmentInternal.NewEnvironmentService,
+				fx.OnStart(func(ctx context.Context, service *environmentInternal.EnvironmentService) error {
 					return service.LoadAccessTokens(ctx)
 				}),
 			),
-			apns.NewApnsService,
-			notification.NewNotificationService,
-			fx.Annotate(provideWithWorkflows(vulnerability.NewVulnerabilityService), fx.As(fx.Self()), fx.As(new(vulnerability.ImageScanner))),
+			apnsInternal.NewApnsService,
+			notificationInternal.NewNotificationService,
+			fx.Annotate(provideWithWorkflows(vulnerabilityInternal.NewVulnerabilityService), fx.As(fx.Self()), fx.As(new(vulnerabilityInternal.ImageScanner))),
 			provideImageUpdateService,
-			image.NewImageService,
-			build.NewBuildService,
+			imageInternal.NewImageService,
+			buildInternal.NewBuildService,
 			projectInternal.NewLifecycleService,
-			container.NewContainerService,
-			network.NewNetworkService,
-			port.NewPortService,
-			metrics.NewMetricsService,
-			swarm.NewSwarmService,
-			template.NewTemplateService,
-			fx.Annotate(provideSystemService, fx.As(fx.Self()), fx.As(new(updater.SelfUpgrader))),
-			diagnostics.NewDiagnosticsService,
-			provideWithWorkflows(gitops.NewGitOpsSyncService),
-			fx.Annotate(variable.NewVariableService, fx.As(fx.Self()), fx.As(new(environment.VariableSyncer))),
-			backup.NewRecoveryKeyStore,
-			backup.NewPolicies,
-			upload.NewUploadService,
-			health.NewService,
-			fx.Annotate(auth.NewTokenCache, fx.OnStop((*auth.TokenCache).Stop)),
-			auth.NewAuthService,
-			ldap.NewLdapService,
-			settings.NewSettingsSearchService,
-			fx.Annotate(settings.NewSettingsService, fx.OnStop(func(ctx context.Context, service *settings.SettingsService) error { return service.Stop(ctx) })),
+			containerInternal.NewContainerService,
+			networkInternal.NewNetworkService,
+			portInternal.NewPortService,
+			metricsInternal.NewMetricsService,
+			swarmInternal.NewSwarmService,
+			templateInternal.NewTemplateService,
+			fx.Annotate(provideSystemService, fx.As(fx.Self()), fx.As(new(updaterInternal.SelfUpgrader))),
+			diagnosticsInternal.NewDiagnosticsService,
+			provideWithWorkflows(gitopsInternal.NewGitOpsSyncService),
+			fx.Annotate(variableInternal.NewVariableService, fx.As(fx.Self()), fx.As(new(environmentInternal.VariableSyncer))),
+			backupInternal.NewRecoveryKeyStore,
+			backupInternal.NewPolicies,
+			uploadInternal.NewUploadService,
+			healthInternal.NewService,
+			fx.Annotate(authInternal.NewTokenCache, fx.OnStop((*authInternal.TokenCache).Stop)),
+			authInternal.NewAuthService,
+			ldapInternal.NewLdapService,
+			settingsInternal.NewSettingsSearchService,
+			fx.Annotate(settingsInternal.NewSettingsService, fx.OnStop(func(ctx context.Context, service *settingsInternal.SettingsService) error { return service.Stop(ctx) })),
 			provideVolumeService,
-			webhook.NewWebhookService,
+			webhookInternal.NewWebhookService,
 		),
 		fx.Provide(
 			provideDockerClientService,
 			func(
 				db *database.DB,
-				localSettings *settings.SettingsService,
-				localEvent *event.EventService,
-				localImage *image.ImageService,
+				localSettings *settingsInternal.SettingsService,
+				localEvent *eventInternal.EventService,
+				localImage *imageInternal.ImageService,
 				localDocker *dockerInternal.DockerClientService,
-				localBuild *build.BuildService,
+				localBuild *buildInternal.BuildService,
 				lifecycleService *projectInternal.LifecycleService,
-				localKv *kv.KVService,
+				localKv *kvInternal.KVService,
 				localRegistry *registryInternal.ContainerRegistryService,
-				localUploads *upload.UploadService,
+				localUploads *uploadInternal.UploadService,
 				cfg *config.Config,
 			) *projectInternal.ProjectService {
 				return projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
@@ -173,11 +173,11 @@ var (
 				cfg *config.Config,
 				localRegistry *registryInternal.ContainerRegistryService,
 				localDocker *dockerInternal.DockerClientService,
-				eventService *event.EventService,
-				imageUpdate *imageupdate.ImageUpdateService,
-				settingsService *settings.SettingsService,
-			) *version.VersionService {
-				return version.NewVersionService(version.VersionServiceParams{
+				eventService *eventInternal.EventService,
+				imageUpdate *imageupdateInternal.ImageUpdateService,
+				settingsService *settingsInternal.SettingsService,
+			) *versionInternal.VersionService {
+				return versionInternal.NewVersionService(versionInternal.VersionServiceParams{
 					HTTPClient:               httpClient,
 					AppVersion:               config.Version,
 					Revision:                 config.Revision,
@@ -189,14 +189,19 @@ var (
 				})
 			},
 			provideGitRepositoryService,
-			func(db *database.DB, localEnvironment *environment.EnvironmentService) *s3domain.S3DestinationService {
-				return s3domain.NewS3DestinationService(s3domain.S3DestinationServiceParams{
+			func(db *database.DB, localEnvironment *environmentInternal.EnvironmentService) *s3Internal.S3DestinationService {
+				return s3Internal.NewS3DestinationService(s3Internal.S3DestinationServiceParams{
 					DB:                     db,
 					CheckRemoteReferences:  localEnvironment.CheckS3DestinationReferences,
 					ForgetRemoteReferences: localEnvironment.ForgetS3DestinationReferences,
 				})
 			},
-			func(db *database.DB, localDocker *dockerInternal.DockerClientService, kvService *kv.KVService, settingsService *settings.SettingsService) *registryInternal.ContainerRegistryService {
+			func(
+				db *database.DB,
+				localDocker *dockerInternal.DockerClientService,
+				kvService *kvInternal.KVService,
+				settingsService *settingsInternal.SettingsService,
+			) *registryInternal.ContainerRegistryService {
 				return registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
 					DB: db,
 					DockerClient: func(ctx context.Context) (registryInternal.RegistryDaemonClient, error) {
@@ -207,8 +212,8 @@ var (
 					SettingsService: settingsService,
 				})
 			},
-			func(localDocker *dockerInternal.DockerClientService, notificationService *notification.NotificationService) *podman.Service {
-				return podman.NewService(podman.Config{
+			func(localDocker *dockerInternal.DockerClientService, notificationService *notificationInternal.NotificationService) *podmanInternal.Service {
+				return podmanInternal.NewService(podmanInternal.Config{
 					Engine: localDocker.Engine,
 					ContainerLabels: func(ctx context.Context, containerRef string) (map[string]string, error) {
 						inspect, err := localDocker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
@@ -220,10 +225,10 @@ var (
 						return kit.FromPtr(inspect.Container.Config).Labels, nil
 					},
 					Host: localDocker.DockerHost,
-					NewSystemd: func(rootless bool) libpodman.Systemd {
+					NewSystemd: func(rootless bool) podman.Systemd {
 						// Podman detection resolved the host before it asks for systemd.
 						host, _ := localDocker.DockerHost()
-						return libpodman.NewSystemd(libpodman.SystemdConfig{
+						return podman.NewSystemd(podman.SystemdConfig{
 							Getenv:   os.Getenv,
 							Stat:     os.Stat,
 							Host:     host,
@@ -237,25 +242,25 @@ var (
 			provideAuthMiddleware,
 		),
 		fx.Provide(
-			event.New,
-			gitrepo.New,
-			job.New,
-			image.New,
-			container.New,
-			swarm.New,
-			podman.New,
-			system.New,
-			volume.New,
-			updater.New,
-			vulnerability.New,
+			eventInternal.New,
+			gitrepoInternal.New,
+			jobInternal.New,
+			imageInternal.New,
+			containerInternal.New,
+			swarmInternal.New,
+			podmanInternal.New,
+			systemInternal.New,
+			volumeInternal.New,
+			updaterInternal.New,
+			vulnerabilityInternal.New,
 			provideProjectModule,
-			gitops.New,
-			variable.New,
-			upload.New,
-			health.New,
-			metrics.New,
-			func(service *activity.ActivityService, localEnvironment *environment.EnvironmentService, eventService *event.EventService) *activity.Module {
-				return activity.New(service, activity.EnvironmentDependencies{
+			gitopsInternal.New,
+			variableInternal.New,
+			uploadInternal.New,
+			healthInternal.New,
+			metricsInternal.New,
+			func(service *activityInternal.ActivityService, localEnvironment *environmentInternal.EnvironmentService, eventService *eventInternal.EventService) *activityInternal.Module {
+				return activityInternal.New(service, activityInternal.EnvironmentDependencies{
 					ProxyJSONRequest:               localEnvironment.ProxyJSONRequest,
 					ListActiveRemoteEnvironments:   localEnvironment.ListActiveRemoteEnvironments,
 					GetActiveRemoteEnvironment:     localEnvironment.GetActiveRemoteEnvironmentSnapshot,
@@ -265,11 +270,17 @@ var (
 					EnvironmentChanges:             eventService.EnvironmentChanges,
 				})
 			},
-			func(service *imageupdate.ImageUpdateService, imageService *image.ImageService) *imageupdate.Module {
-				return imageupdate.New(service, imageService.GetUpdateInfoByImageRefs)
+			func(service *imageupdateInternal.ImageUpdateService, imageService *imageInternal.ImageService) *imageupdateInternal.Module {
+				return imageupdateInternal.New(service, imageService.GetUpdateInfoByImageRefs)
 			},
-			func(service *settings.SettingsService, search *settings.SettingsSearchService, localEnvironment *environment.EnvironmentService, cfg *config.Config, mtls *agent.MTLS) *settings.Module {
-				return settings.New(settings.ModuleParams{
+			func(
+				service *settingsInternal.SettingsService,
+				search *settingsInternal.SettingsSearchService,
+				localEnvironment *environmentInternal.EnvironmentService,
+				cfg *config.Config,
+				mtls *agent.MTLS,
+			) *settingsInternal.Module {
+				return settingsInternal.New(settingsInternal.ModuleParams{
 					Service:         service,
 					Search:          search,
 					ProxyRemoteJSON: localEnvironment.ProxyJSONRequest,
@@ -277,12 +288,12 @@ var (
 					MTLS:            mtls,
 				})
 			},
-			func(service *s3domain.S3DestinationService, localEnvironment *environment.EnvironmentService) *s3domain.Module {
-				return s3domain.New(service, func(ctx context.Context) {
+			func(service *s3Internal.S3DestinationService, localEnvironment *environmentInternal.EnvironmentService) *s3Internal.Module {
+				return s3Internal.New(service, func(ctx context.Context) {
 					localEnvironment.QueueRemoteSync(ctx, "S3 destinations", localEnvironment.SyncS3DestinationsToEnvironment)
 				})
 			},
-			func(service *registryInternal.ContainerRegistryService, localEnvironment *environment.EnvironmentService) *registryInternal.Module {
+			func(service *registryInternal.ContainerRegistryService, localEnvironment *environmentInternal.EnvironmentService) *registryInternal.Module {
 				return registryInternal.New(service, func(ctx context.Context) {
 					localEnvironment.QueueRemoteSync(ctx, "registries", localEnvironment.SyncRegistriesToEnvironment)
 				})

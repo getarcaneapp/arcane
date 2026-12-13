@@ -31,7 +31,7 @@ import (
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 	certgen "getarcane.dev/cli/v3/pkg/generate"
 )
@@ -170,7 +170,7 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 	req := c.Request()
 	ctx := req.Context()
 
-	conn, err := wshub.Accept(c.Response(), req, nil)
+	conn, err := ws.Accept(c.Response(), req, nil)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to upgrade agent tunnel connection", "error", err)
 		return nil

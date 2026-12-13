@@ -8,7 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -22,7 +22,7 @@ type (
 		service            *Service
 		audit              func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any)
 		mapError           func(err error, fallback string) error
-		environmentService *environment.EnvironmentService
+		environmentService *environmentInternal.EnvironmentService
 		mtls               *agent.MTLS
 	}
 
@@ -30,7 +30,7 @@ type (
 		Service            *Service
 		Audit              func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any)
 		MapError           func(err error, fallback string) error
-		EnvironmentService *environment.EnvironmentService
+		EnvironmentService *environmentInternal.EnvironmentService
 		MTLS               *agent.MTLS
 	}
 
@@ -170,7 +170,7 @@ func (h *Handler) GetNodeAgentDeployment(ctx context.Context, input *GetSwarmNod
 		return nil, err
 	}
 
-	env, err := h.environmentService.EnsureSwarmNodeAgentEnvironment(ctx, environment.SwarmNodeAgentEnvironmentParams{
+	env, err := h.environmentService.EnsureSwarmNodeAgentEnvironment(ctx, environmentInternal.SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID: input.EnvironmentID,
 		NodeID:              input.NodeID,
 		Hostname:            node.Hostname,

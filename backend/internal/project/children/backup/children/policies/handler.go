@@ -5,7 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -56,7 +56,7 @@ func (h *Handler) UpdatePolicies(ctx context.Context, input *UpdatePoliciesInput
 	if err != nil {
 		return nil, err
 	}
-	requester := backup.NewResourceRequester(ctx, *user, input.EnvironmentID, authz.PermProjectsBackup, authz.ResourceTypeProject, input.ProjectID)
+	requester := backupInternal.NewResourceRequester(ctx, *user, input.EnvironmentID, authz.PermProjectsBackup, authz.ResourceTypeProject, input.ProjectID)
 	policies, err := h.service.UpdatePolicies(ctx, requester, input.ProjectID, input.Body.Policies)
 	if err != nil {
 		return nil, handlerutil.APIError(err)
@@ -77,7 +77,7 @@ func (h *Handler) UpdateGlobalPolicies(ctx context.Context, input *UpdateGlobalP
 	if err != nil {
 		return nil, err
 	}
-	policies, err := h.service.UpdateGlobalPolicies(ctx, backup.NewRequester(ctx, *user, "0", authz.PermSystemBackupsUpdate), input.Body.Policies)
+	policies, err := h.service.UpdateGlobalPolicies(ctx, backupInternal.NewRequester(ctx, *user, "0", authz.PermSystemBackupsUpdate), input.Body.Policies)
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}

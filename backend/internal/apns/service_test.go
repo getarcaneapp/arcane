@@ -18,7 +18,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 func TestLegacySigningKeyRotation(t *testing.T) {
@@ -26,7 +26,7 @@ func TestLegacySigningKeyRotation(t *testing.T) {
 	crypto.InitEncryption(crypto.Config{Environment: "development"})
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &Device{}, &OutboxEntry{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &Device{}, &OutboxEntry{}))
 	seed := make([]byte, ed25519.SeedSize)
 	publicKey := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +47,7 @@ func TestLegacySigningKeyRotation(t *testing.T) {
 	}))
 	t.Cleanup(relay.Close)
 	cfg := &config.Config{ApnsRelayUrl: relay.URL}
-	store, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	store, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     &database.DB{DB: db},
 		Config: cfg,

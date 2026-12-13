@@ -16,10 +16,10 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/role"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -28,7 +28,7 @@ import (
 type (
 	Dependencies struct {
 		Config           *config.Config
-		Roles            *role.RoleService
+		Roles            *roleInternal.RoleService
 		AcquireUpdate    func(ctx context.Context, ids []string) (context.Context, func(), error)
 		UpdateBusy       error
 		RunUpdate        func(ctx context.Context, containerID, activityID string) (*types.UpdaterResult, error)
@@ -63,7 +63,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 		Fingerprint: "1b1bad80429a7061e5541b6fa57eb43b187046c3987bec83ea39f0496589ccf8",
 		Concurrency: 4,
 		Timeout:     2 * time.Hour,
-		Activity: activitylib.StartRequest{
+		Activity: activity.StartRequest{
 			Type:          types.ActivityTypeAutoUpdate,
 			EnvironmentID: "0",
 			Queue:         true,
@@ -83,13 +83,13 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 	return err
 }
 
-func (s *Service) Submit(ctx context.Context, containerID string, activity activitylib.StartRequest) (string, error) {
+func (s *Service) Submit(ctx context.Context, containerID string, start activity.StartRequest) (string, error) {
 	user, _ := handlerutil.CurrentUserFromContext(ctx)
 	return s.flow.Submit(ctx, s.workflow, updateInput{
 		ContainerID: containerID,
 		UserID:      kit.FromPtr(user).ID,
 		KeyID:       kit.As(ctx.Value(middleware.ContextKeyApiKeyID), ""),
-	}, activity)
+	}, start)
 }
 
 func (s *Service) update(ctx context.Context, t flow.Task) (any, error) {

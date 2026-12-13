@@ -6,8 +6,8 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/updater"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
 )
 
 const (
@@ -15,7 +15,12 @@ const (
 )
 
 // Interrupted runs that cannot resume fall back to frozen-plan recovery.
-func NewAutoUpdateJob(engine *flow.Engine, updaterService *updater.UpdaterService, settingsService *settings.SettingsService, dockerService *dockerInternal.DockerClientService) *flow.Job {
+func NewAutoUpdateJob(
+	engine *flow.Engine,
+	updaterService *updaterInternal.UpdaterService,
+	settingsService *settingsInternal.SettingsService,
+	dockerService *dockerInternal.DockerClientService,
+) *flow.Job {
 	return &flow.Job{
 		Engine:   engine,
 		Workflow: updaterService.AutoUpdateWorkflow(),
