@@ -8,6 +8,9 @@ import { diskPressure, shouldLoadEnvironment, type DiskPressure } from './overvi
 
 export type EnvironmentLiveStatsState = {
 	stats: SystemStats | null;
+	/** Bytes per second between the last two samples; null until two have arrived. */
+	networkRate: { rx: number; tx: number } | null;
+	sampledAt: number;
 	loading: boolean;
 	failed: boolean;
 	client: ReconnectingWebSocket<SystemStats> | null;
@@ -122,6 +125,8 @@ export class DashboardLiveStats {
 		if (!this.#byEnvironmentId[environment.id]) {
 			this.#byEnvironmentId[environment.id] = {
 				stats: null,
+				networkRate: null,
+				sampledAt: 0,
 				loading: true,
 				failed: false,
 				client: null,
@@ -139,6 +144,17 @@ export class DashboardLiveStats {
 			getEnvId: () => environment.id,
 			onMessage: (stats) => {
 				clearLiveStatsDeadline(liveStatsState);
+				// The stream carries cumulative counters, so the rate comes from consecutive samples.
+				const now = performance.now();
+				const previous = liveStatsState.stats;
+				const seconds = (now - liveStatsState.sampledAt) / 1000;
+				if (previous && seconds > 0) {
+					liveStatsState.networkRate = {
+						rx: Math.max(0, (stats.networkRxBytes - previous.networkRxBytes) / seconds),
+						tx: Math.max(0, (stats.networkTxBytes - previous.networkTxBytes) / seconds)
+					};
+				}
+				liveStatsState.sampledAt = now;
 				liveStatsState.stats = stats;
 				liveStatsState.loading = false;
 				liveStatsState.failed = false;

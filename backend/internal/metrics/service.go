@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -23,7 +24,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/metrics/children/alerts"
 	"getarcane.dev/arcane/v3/internal/notification"
@@ -41,8 +41,9 @@ type (
 		dockerService    *dockerInternal.DockerClientService
 		settingsService  *settings.SettingsService
 		projectService   *project.ProjectService
-		localHostStats   *environment.LocalHostStats
-		alerts           *alerts.Service
+		// Disks from the latest sample, served with the host history.
+		latestDisks atomic.Pointer[[]types.HostDiskUsage]
+		alerts      *alerts.Service
 
 		// Previous cumulative readings, so each sample stores rates rather than counters.
 		host       *hostCounters
@@ -59,7 +60,6 @@ type (
 		DockerService       *dockerInternal.DockerClientService
 		SettingsService     *settings.SettingsService
 		ProjectService      *project.ProjectService
-		LocalHostStats      *environment.LocalHostStats
 		EventService        *event.EventService
 		NotificationService *notification.NotificationService
 	}
@@ -81,7 +81,6 @@ func NewMetricsService(p MetricsServiceParams) *MetricsService {
 		dockerService:    p.DockerService,
 		settingsService:  p.SettingsService,
 		projectService:   p.ProjectService,
-		localHostStats:   p.LocalHostStats,
 		alerts: alerts.NewService(alerts.ServiceParams{
 			SettingsService:     p.SettingsService,
 			EventService:        p.EventService,
@@ -114,6 +113,7 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 		s.alerts.Reset()
 		if !history {
 			s.host = nil
+			s.latestDisks.Store(nil)
 			return nil
 		}
 	}
@@ -128,17 +128,16 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Published and evaluated before the write so the agents list and alerts stay current even if the database is busy.
-	snapshot := hostSnapshot(host, disks)
-	s.localHostStats.Store(snapshot, staleSnapshotIntervals*interval)
+	// Published and evaluated before the write so history disks and alerts stay current even if the database is busy.
+	s.latestDisks.Store(&disks)
 	if checkAlerts {
 		s.alerts.Evaluate(ctx, alerts.Reading{
 			At:     now,
 			MaxGap: staleSnapshotIntervals * interval,
 			Disks:  disks,
-			CPU:    snapshot.CPUPercent,
-			Memory: snapshot.MemoryPercent,
-			Disk:   snapshot.DiskPercent,
+			CPU:    host.CPUPercent,
+			Memory: types.UsagePercent(host.MemoryUsed, host.MemoryTotal),
+			Disk:   types.UsagePercent(host.DiskUsed, host.DiskTotal),
 		})
 	}
 	if !history {
@@ -325,7 +324,7 @@ func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) 
 	//exhaustruct:enforce
 	return types.HostMetricsHistory{
 		MetricsHistory: newHistory(window, s.Enabled(ctx), points),
-		Disks:          kit.FromPtr(s.localHostStats.Load()).Disks,
+		Disks:          kit.FromPtr(s.latestDisks.Load()),
 	}, nil
 }
 
