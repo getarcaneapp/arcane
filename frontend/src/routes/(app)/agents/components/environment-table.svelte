@@ -190,8 +190,6 @@
 			id: 'name',
 			title: m.common_name(),
 			sortable: true,
-			// Takes the spare width, so the other columns keep their content width and the table never overflows.
-			width: 'max',
 			accessorFn: (row) => row.name,
 			cell: EnvironmentCell
 		},
