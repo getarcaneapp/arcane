@@ -643,7 +643,7 @@ func (s *Service) snapshot(ctx context.Context, entry *ProjectBackup, p plan, re
 		return backup.Snapshot{}, err
 	}
 	defer releaseRepository()
-	active, inUse, err := s.containerUse(ctx, cmp.Or(project.ComposeName, entry.ComposeName))
+	active, inUse, err := s.containerUse(ctx, cmp.Or(project.ComposeName, entry.ComposeName), p.volumeNames()...)
 	if err != nil {
 		return backup.Snapshot{}, err
 	}
@@ -708,7 +708,7 @@ func (s *Service) projectFiles(ctx context.Context, dockerClient *mobyClient.Cli
 	return projectSourceMounts(ctx, dockerClient, backup.SourceMountOptions{ContainerPath: project.Path, Target: path.Join(backup.SnapshotRoot, "project")})
 }
 
-func (s *Service) containerUse(ctx context.Context, composeName string) (active []mobyContainer.Summary, inUse map[string]bool, err error) {
+func (s *Service) containerUse(ctx context.Context, composeName string, targets ...string) (active []mobyContainer.Summary, inUse map[string]bool, err error) {
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -718,6 +718,22 @@ func (s *Service) containerUse(ctx context.Context, composeName string) (active 
 		return nil, nil, err
 	}
 	active, inUse = projects.ProjectContainerUse(composeName, running)
+	if !slices.ContainsFunc(targets, path.IsAbs) || len(inUse) == 0 {
+		return active, inUse, nil
+	}
+	// Docker reports a volume name even when the local driver mounts a host directory.
+	local, err := dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{Filters: make(mobyClient.Filters).Add("driver", "local")})
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve bind-backed volumes in use: %w", err)
+	}
+	for _, volume := range local.Items {
+		if !inUse[volume.Name] {
+			continue
+		}
+		if device, ok := projects.BindVolumeDevice(volume.Driver, volume.Options); ok {
+			inUse[path.Clean(device)] = true
+		}
+	}
 	return active, inUse, nil
 }
 
@@ -1750,7 +1766,7 @@ func (s *Service) prepareRestore(ctx context.Context, p restorePlan) (restorePla
 	if checkErr := s.checkInPlace(ctx, project, p.Files); checkErr != nil {
 		return restorePlan{}, checkErr
 	}
-	active, inUse, err := s.containerUse(ctx, composeName)
+	active, inUse, err := s.containerUse(ctx, composeName, p.volumeNames()...)
 	if err != nil {
 		return restorePlan{}, err
 	}
@@ -1900,7 +1916,7 @@ func (s *Service) restoreSteps(input restoreRun, activityID string, p restorePla
 		},
 		Safety: func(ctx context.Context) (string, error) { return s.safetyBackup(ctx, p) },
 		InUse: func(ctx context.Context) error {
-			active, inUse, err := s.containerUse(ctx, p.ComposeName)
+			active, inUse, err := s.containerUse(ctx, p.ComposeName, p.volumeNames()...)
 			switch {
 			case err != nil:
 				return err
