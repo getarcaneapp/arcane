@@ -19,6 +19,7 @@ import (
 	"kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/paths"
 )
 
 // Previous built-in templates; unedited on-disk copies are upgraded to the current defaults.
@@ -129,7 +130,7 @@ func Slugify(in string) string {
 }
 
 func EnsureTemplateDir(ctx context.Context, templatesDir, base string) (dir, composePath, envPath string, err error) {
-	baseDir, derr := GetTemplatesDirectory(ctx, templatesDir)
+	baseDir, derr := paths.GetTemplatesDirectory(ctx, templatesDir)
 	if derr != nil {
 		return "", "", "", fmt.Errorf("ensure templates dir: %w", derr)
 	}
@@ -163,7 +164,7 @@ func WriteTemplateFiles(ctx context.Context, composePath, envPath, composeConten
 }
 
 func EnsureDefaultTemplates(ctx context.Context, configuredTemplatesDir string) error {
-	templatesDir, err := GetTemplatesDirectory(ctx, configuredTemplatesDir)
+	templatesDir, err := paths.GetTemplatesDirectory(ctx, configuredTemplatesDir)
 	if err != nil {
 		return fmt.Errorf("get templates directory: %w", err)
 	}

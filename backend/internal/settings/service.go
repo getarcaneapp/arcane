@@ -39,7 +39,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/search"
 	"getarcane.dev/arcane/v3/pkg/containerlabel"
 	"getarcane.dev/arcane/v3/pkg/httpx"
-	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/validation"
 	"getarcane.dev/types/v3"
 )
@@ -431,11 +431,11 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 	trivyConfigErr := yaml.Unmarshal([]byte(pending["trivyConfig"]), &trivyConfig)
 
 	switch {
-	case projectsDir != "" && !projects.IsWindowsDrivePath(projectsDir) && !strings.HasPrefix(projectsContainerDir, "/"):
+	case projectsDir != "" && !paths.IsWindowsDrivePath(projectsDir) && !strings.HasPrefix(projectsContainerDir, "/"):
 		return fieldErr("projectsDirectory", errors.New(kit.Ternary(projectsDirIsMapping,
 			"projectsDirectory mapping format: container path must be absolute",
 			"projectsDirectory must be an absolute path starting with '/'")))
-	case swarmDir != "" && !projects.IsWindowsDrivePath(swarmDir) && !strings.HasPrefix(swarmDir, "/"):
+	case swarmDir != "" && !paths.IsWindowsDrivePath(swarmDir) && !strings.HasPrefix(swarmDir, "/"):
 		return fieldErr("swarmStackSourcesDirectory", errors.New("swarmStackSourcesDirectory must be an absolute path"))
 	case strings.TrimSpace(pending["trivyConfig"]) != "" && trivyConfigErr != nil:
 		return fieldErr("trivyConfig", fmt.Errorf("trivyConfig must be a YAML mapping: %w", trivyConfigErr))
@@ -450,7 +450,7 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 	}
 
 	if projectsDir != "" {
-		resolved, err := projects.GetProjectsDirectory(ctx, strings.TrimSpace(projectsDir))
+		resolved, err := paths.GetProjectsDirectory(ctx, strings.TrimSpace(projectsDir))
 		if err != nil {
 			return fieldErr("projectsDirectory", fmt.Errorf("cannot use projects directory %q: %w", projectsDir, err))
 		}
@@ -1002,7 +1002,7 @@ func (s *SettingsService) ValidateBuildsDirectory(root string) error {
 		if dataErr != nil {
 			return fmt.Errorf("failed to resolve the Arcane data directory: %w", dataErr)
 		}
-		if projects.IsSafeSubdirectory(resolvedData, resolvedRoot) || projects.IsSafeSubdirectory(resolvedRoot, resolvedData) {
+		if paths.IsSafeSubdirectory(resolvedData, resolvedRoot) || paths.IsSafeSubdirectory(resolvedRoot, resolvedData) {
 			return fmt.Errorf("builds directory %q overlaps the Arcane data directory", root)
 		}
 	}
@@ -1027,7 +1027,7 @@ func (s *SettingsService) normalizeDirectorySetting(ctx context.Context, key str
 	}
 
 	value := strings.TrimSpace(setting.Value)
-	isMapping := strings.Contains(value, ":") && (strings.HasPrefix(value, "/") || projects.IsWindowsDrivePath(value))
+	isMapping := strings.Contains(value, ":") && (strings.HasPrefix(value, "/") || paths.IsWindowsDrivePath(value))
 	if value == "" || filepath.IsAbs(value) || isMapping {
 		slog.DebugContext(ctx, "Directory setting already normalized, custom, or empty, skipping", "key", key, "value", setting.Value)
 		return nil

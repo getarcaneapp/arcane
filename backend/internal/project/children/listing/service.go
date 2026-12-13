@@ -22,7 +22,9 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -234,7 +236,7 @@ func (s *Service) ReconcileStatuses(ctx context.Context, records []types.Project
 }
 
 func RelativePath(projectsDir, projectPath string) string {
-	if strings.TrimSpace(projectsDir) == "" || !projects.IsSafeSubdirectory(projectsDir, projectPath) || filepath.Clean(projectPath) == filepath.Clean(projectsDir) {
+	if strings.TrimSpace(projectsDir) == "" || !paths.IsSafeSubdirectory(projectsDir, projectPath) || filepath.Clean(projectPath) == filepath.Clean(projectsDir) {
 		return ""
 	}
 	relativePath, err := filepath.Rel(projectsDir, filepath.Clean(projectPath))
@@ -244,7 +246,7 @@ func RelativePath(projectsDir, projectPath string) string {
 func ProjectRoot(roots []types.ProjectsDirectoryStatus, projectPath string) mo.Option[types.ProjectsDirectoryStatus] {
 	match, matchLen := mo.None[types.ProjectsDirectoryStatus](), -1
 	for _, root := range roots {
-		if projects.IsSafeSubdirectory(root.ContainerPath, projectPath) && len(root.ContainerPath) > matchLen {
+		if paths.IsSafeSubdirectory(root.ContainerPath, projectPath) && len(root.ContainerPath) > matchLen {
 			match, matchLen = mo.Some(root), len(root.ContainerPath)
 		}
 	}
@@ -278,7 +280,7 @@ func row(roots []types.ProjectsDirectoryStatus, catalog string, p types.ProjectR
 		// Newly discovered projects have no persisted count yet; infer it from live containers so the parent can persist it.
 		ServiceCount:      cmp.Or(p.ServiceCount, len(services)),
 		IsArchived:        p.IsArchived,
-		HasBuildDirective: len(projects.ParseImageRefsJSON(kit.FromPtr(p.BuildImageRefsJSON))) > 0,
+		HasBuildDirective: len(imageref.ParseImageRefsJSON(kit.FromPtr(p.BuildImageRefsJSON))) > 0,
 		RedeployDisabled:  slices.ContainsFunc(services, func(service types.ProjectRuntimeService) bool { return service.RedeployDisabled }),
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/danielgtaylor/huma/v2"
 
 	kit "kit.getarcane.app"
@@ -15,7 +16,6 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	"getarcane.dev/arcane/v3/pkg/projects"
 )
 
 type (
@@ -93,9 +93,11 @@ func AllowedComposeProjects(ctx context.Context, db *database.DB, envID, perm st
 	}
 	allowed := make(map[string]struct{}, len(rows))
 	for _, r := range rows {
+		dirName := strings.TrimSpace(kit.FromPtr(r.DirName))
 		canonical := cmp.Or(
 			strings.TrimSpace(kit.FromPtr(r.ComposeProjectName)),
-			projects.NormalizeProjectName(strings.TrimSpace(kit.FromPtr(r.DirName))),
+			loader.NormalizeProjectName(dirName),
+			dirName,
 			strings.TrimSpace(r.Name),
 		)
 		if name := strings.ToLower(canonical); name != "" {

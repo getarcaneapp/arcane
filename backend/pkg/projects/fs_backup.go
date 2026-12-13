@@ -16,6 +16,8 @@ import (
 	"kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/fs"
 	"kit.getarcane.app/fs/atomic"
+
+	"getarcane.dev/arcane/v3/pkg/paths"
 )
 
 type (
@@ -81,9 +83,9 @@ func BackupProjectUpdateScope(ctx context.Context, projectDir, backupDir string,
 	return backup, nil
 }
 
-func normalizeScopePaths(paths []string) []string {
-	normalized := make([]string, 0, len(paths))
-	for _, p := range paths {
+func normalizeScopePaths(scope []string) []string {
+	normalized := make([]string, 0, len(scope))
+	for _, p := range scope {
 		cleaned := path.Clean(filepath.ToSlash(p))
 		if cleaned == "." || cleaned == "" || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 			continue
@@ -549,7 +551,7 @@ func resolveProjectUnderRoot(projectsDirectory, projectPath string) (projectAbs,
 		return "", "", fmt.Errorf("failed to resolve projects directory: %w", err)
 	}
 	rootAbs = filepath.Clean(rootAbs)
-	if !IsSafeSubdirectory(rootAbs, projectAbs) || projectAbs == rootAbs {
+	if !paths.IsSafeSubdirectory(rootAbs, projectAbs) || projectAbs == rootAbs {
 		return "", "", errors.New("project path is outside projects directory")
 	}
 	return projectAbs, rootAbs, nil

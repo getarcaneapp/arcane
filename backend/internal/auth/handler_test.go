@@ -560,7 +560,9 @@ func setupAuthMiddlewareTestDB(t *testing.T) *database.DB {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &user.User{}, &session.UserSession{}))
-	return &database.DB{DB: db}
+	testDB := &database.DB{DB: db}
+	t.Cleanup(func() { require.NoError(t, testDB.Close()) })
+	return testDB
 }
 
 func mintHumaMiddlewareTestToken(t *testing.T, userSvc *user.UserService, sessionSvc *session.SessionService, signingKey *mldsa.PrivateKey, userID string) string {
@@ -679,7 +681,7 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 		sessionSvc := session.NewSessionService(db)
 		settingsSvc, err := newSettingsServiceForAuthTest(t, ctx, db)
 		require.NoError(t, err)
-		authSvc := newTestAuthService()
+		authSvc := newTestAuthService(t)
 		authSvc.userService = userSvc
 		authSvc.settingsService = settingsSvc
 		authSvc.sessionService = sessionSvc

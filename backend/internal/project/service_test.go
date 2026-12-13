@@ -106,6 +106,7 @@ func newUnreachableDockerService(t *testing.T) *dockerInternal.DockerClientServi
 
 	cli, err := mobyClient.New(mobyClient.WithHost("tcp://127.0.0.1:1"), mobyClient.WithAPIVersion("1.41"))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Close() })
 	return newSettingsDockerService(t, cli)
 }
 
@@ -131,12 +132,19 @@ func loadTestConfig(t testing.TB) *config.Config {
 	return cfg
 }
 
+func openProjectTestDB(t *testing.T, models ...any) *database.DB {
+	t.Helper()
+	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	db := &database.DB{DB: gdb}
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	require.NoError(t, db.AutoMigrate(models...))
+	return db
+}
+
 func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Project{}, &ProjectTag{}, &GitOpsSync{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}, &kv.KVEntry{}))
-	return &database.DB{DB: db}
+	return openProjectTestDB(t, &Project{}, &ProjectTag{}, &GitOpsSync{}, &settings.SettingVariable{}, &imageupdate.ImageUpdateRecord{}, &event.Event{}, &kv.KVEntry{})
 }
 
 func TestUpdateProjectWorkspaceRejectsInvalidManifestBeforeProjectLookup(t *testing.T) {
@@ -347,9 +355,9 @@ func TestProjectService_RefreshProjectImageRefs_PersistsBuildMetadata(t *testing
 
 	var saved Project
 	require.NoError(t, db.First(&saved, "id = ?", proj.ID).Error)
-	assert.ElementsMatch(t, []string{"test2:latest", "postgres:17"}, projects.ParseImageRefsJSON(saved.ImageRefsJSON))
+	assert.ElementsMatch(t, []string{"test2:latest", "postgres:17"}, imageref.ParseImageRefsJSON(saved.ImageRefsJSON))
 	require.NotNil(t, saved.BuildImageRefsJSON)
-	assert.ElementsMatch(t, []string{"test2:latest", "demo-worker"}, projects.ParseImageRefsJSON(*saved.BuildImageRefsJSON))
+	assert.ElementsMatch(t, []string{"test2:latest", "demo-worker"}, imageref.ParseImageRefsJSON(*saved.BuildImageRefsJSON))
 }
 
 func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *testing.T) {
@@ -399,7 +407,7 @@ func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *t
 	var savedValid Project
 	require.NoError(t, db.First(&savedValid, "id = ?", valid.ID).Error)
 	require.NotNil(t, savedValid.BuildImageRefsJSON)
-	assert.Equal(t, []string{"local-app:latest"}, projects.ParseImageRefsJSON(*savedValid.BuildImageRefsJSON))
+	assert.Equal(t, []string{"local-app:latest"}, imageref.ParseImageRefsJSON(*savedValid.BuildImageRefsJSON))
 
 	var savedInvalid Project
 	require.NoError(t, db.First(&savedInvalid, "id = ?", invalid.ID).Error)
@@ -417,7 +425,7 @@ func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *t
 	require.Equal(t, 1, count)
 	require.NoError(t, db.First(&savedValid, "id = ?", valid.ID).Error)
 	require.NotNil(t, savedValid.BuildImageRefsJSON)
-	assert.Equal(t, []string{"local-app:latest"}, projects.ParseImageRefsJSON(*savedValid.BuildImageRefsJSON))
+	assert.Equal(t, []string{"local-app:latest"}, imageref.ParseImageRefsJSON(*savedValid.BuildImageRefsJSON))
 	require.NoError(t, db.First(&savedRegular, "id = ?", regular.ID).Error)
 	require.NotNil(t, savedRegular.BuildImageRefsJSON)
 	assert.Equal(t, "[]", *savedRegular.BuildImageRefsJSON)
@@ -10843,15 +10851,7 @@ func TestProjectTags_FilterUsesExactORNames(t *testing.T) {
 
 func setupLifecycleTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(
-		&settings.SettingVariable{},
-		&Project{},
-		&GitOpsSync{},
-		&event.Event{},
-	))
-	return &database.DB{DB: db}
+	return openProjectTestDB(t, &settings.SettingVariable{}, &Project{}, &GitOpsSync{}, &event.Event{})
 }
 
 func newLifecycleTestService(t *testing.T, db *database.DB) (*LifecycleService, *settings.SettingsService) {
@@ -11348,10 +11348,7 @@ func newProjectTestRegistryService(db *database.DB, dockerService *dockerInterna
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
-	db := &database.DB{DB: gormDB}
+	db := openProjectTestDB(t, &settings.SettingVariable{})
 	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
@@ -11620,12 +11617,9 @@ func TestProjectService_ProjectFoldersIncludeFollowedLinkTargets(t *testing.T) {
 		require.NoError(t, err)
 		return resolved
 	}
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
 	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
 		Ctx:    t.Context(),
-		DB:     &database.DB{DB: db},
+		DB:     openProjectTestDB(t, &settings.SettingVariable{}),
 		Config: &config.Config{},
 		Env: settings.Env{
 			"projectsDirectory":     projectsDirectory,

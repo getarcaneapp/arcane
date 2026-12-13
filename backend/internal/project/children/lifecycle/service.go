@@ -29,7 +29,7 @@ import (
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
@@ -296,7 +296,7 @@ func ValidateScriptPath(ctx context.Context, projectPath, scriptPath string) err
 	if err != nil {
 		return fmt.Errorf("resolve script path: %w", err)
 	}
-	if !projects.IsSafeSubdirectory(absProject, absScript) {
+	if !paths.IsSafeSubdirectory(absProject, absScript) {
 		return fmt.Errorf("script path %q escapes project directory", scriptPath)
 	}
 
