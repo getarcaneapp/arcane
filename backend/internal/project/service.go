@@ -3894,7 +3894,8 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 
 	original := *proj
 	var pending *pendingRevision
-	var envBackup *projects.ProjectUpdateBackup
+	// Only roll back files once their write stage has started.
+	var rollbackFiles *projects.ProjectUpdateBackup
 	revision := revisionRequest{
 		project:   proj,
 		directory: projectsDirectory,
@@ -3916,28 +3917,25 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		EnvContent:          envContent,
 		RestoreOverrideName: restoreOverrideName,
 		BeforeEnvWrite: func(paths ...string) error {
-			envBackup = backup.OnlyTopLevelFiles(paths...)
-			if edit.ExpectedComposeHash == "" {
-				return nil
+			if edit.ExpectedComposeHash != "" {
+				if _, checkErr := s.currentSnapshot(ctx, revisionRequest{project: proj, directory: projectsDirectory, edit: edit}); checkErr != nil {
+					return checkErr
+				}
 			}
-			_, checkErr := s.currentSnapshot(ctx, revisionRequest{project: proj, directory: projectsDirectory, edit: edit})
-			if checkErr != nil {
-				backup = nil
-			}
-			return checkErr
+			rollbackFiles = backup.OnlyTopLevelFiles(paths...)
+			return nil
 		},
 		BeforeComposeWrite: func() error {
 			var captureErr error
 			pending, captureErr = s.captureRevision(ctx, revision)
-			if captureErr != nil {
-				// Compose files are still untouched; never roll back a concurrent host edit.
-				backup = envBackup
+			if captureErr == nil {
+				rollbackFiles = backup
 			}
 			return captureErr
 		},
 	}
 	if updateErr := s.applyProjectUpdate(ctx, proj, newName, files, volumeMigration, renameJournal); updateErr != nil {
-		rollbackErr := s.updates.RollbackFailedUpdate(ctx, projectID, projectRoot, original.Path, proj.Path, backup, renameJournal != nil, updateErr)
+		rollbackErr := s.updates.RollbackFailedUpdate(ctx, projectID, projectRoot, original.Path, proj.Path, rollbackFiles, renameJournal != nil, updateErr)
 		s.finishRevision(ctx, pending, original.Path)
 		return nil, rollbackErr
 	}

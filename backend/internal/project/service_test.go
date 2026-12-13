@@ -10822,6 +10822,21 @@ func TestProjectService_EnvDirectory_EnvSaveFails(t *testing.T) {
 	_, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: new("FOO=bar\n")}, types.Actor{ID: "u1", Username: "tester"})
 	require.ErrorContains(t, err, ".env is a directory")
 	assertEnvDirectoryIntact(t, envDir)
+
+	// The Git compose-path lookup runs after backup, before environment validation.
+	require.NoError(t, svc.db.Model(project).Update("gitops_managed_by", "sync").Error)
+	compose := filepath.Join(project.Path, "compose.yaml")
+	hostEdit := "services:\n  app:\n    image: nginx:1.28\n"
+	require.NoError(t, svc.db.Callback().Query().Before("gorm:query").Register("test:host_edit", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*GitOpsSync); ok {
+			require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
+		}
+	}))
+	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new("services: {}\n"), EnvContent: new("FOO=bar\n")}, types.SystemUser)
+	require.ErrorContains(t, err, ".env is a directory")
+	content, err := os.ReadFile(compose)
+	require.NoError(t, err)
+	require.Equal(t, hostEdit, string(content))
 }
 
 func TestProjectService_OverrideEnvDirectory_EnvSaveFails(t *testing.T) {
