@@ -21,8 +21,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/settings"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -46,15 +46,15 @@ func setupSwarmServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &environmentInternal.Environment{}))
 	return &database.DB{DB: db}
 }
 
-func newSettingsServiceForSwarmTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForSwarmTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	settingsEnv, err := settings.LoadEnv()
+	settingsEnv, err := settingsInternal.LoadEnv()
 	require.NoError(t, err)
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},

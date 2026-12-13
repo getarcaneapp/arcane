@@ -6,12 +6,12 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/upload"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 )
 
-func Register(api huma.API, workspaceService *Service, uploadService *upload.UploadService) {
+func Register(api huma.API, workspaceService *Service, uploadService *uploadInternal.UploadService) {
 	h := &Handler{
 		service:       workspaceService,
 		uploadService: uploadService,

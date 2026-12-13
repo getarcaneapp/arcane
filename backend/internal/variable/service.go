@@ -31,9 +31,9 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/settings"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/variable/children/provider"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/paths"
@@ -44,10 +44,10 @@ import (
 type (
 	VariableService struct {
 		db              *database.DB
-		environments    environment.RemoteProxy
+		environments    environmentInternal.RemoteProxy
 		tunnels         *agent.TunnelRegistry
-		settingsService *settings.SettingsService
-		kvService       *kv.KVService
+		settingsService *settingsInternal.SettingsService
+		kvService       *kvInternal.KVService
 		providers       *provider.Service
 		syncStatus      map[string]types.EnvironmentSyncStatus
 
@@ -64,10 +64,10 @@ type (
 		fx.In
 
 		DB              *database.DB
-		Environments    environment.RemoteProxy
+		Environments    environmentInternal.RemoteProxy
 		Tunnels         *agent.TunnelRegistry
-		SettingsService *settings.SettingsService
-		KVService       *kv.KVService
+		SettingsService *settingsInternal.SettingsService
+		KVService       *kvInternal.KVService
 		DockerService   *dockerInternal.DockerClientService
 	}
 )
@@ -80,7 +80,7 @@ const (
 
 var (
 	errVariableNotFound = common.Classify(common.ErrGlobalVariableNotFound, errors.New("global variable not found"))
-	variableScope       = environment.ScopeTable[GlobalVariable]{
+	variableScope       = environmentInternal.ScopeTable[GlobalVariable]{
 		Table:       "global_variable_environments",
 		OwnerColumn: "global_variable_id",
 	}
@@ -95,7 +95,7 @@ func validateVariableKey(key string) error {
 
 func NewVariableService(p VariableServiceParams) *VariableService {
 	return &VariableService{
-		syncGate:        concurrency.SyncGate{Expiry: environment.SyncDeliveryExpiry},
+		syncGate:        concurrency.SyncGate{Expiry: environmentInternal.SyncDeliveryExpiry},
 		db:              p.DB,
 		environments:    p.Environments,
 		tunnels:         p.Tunnels,
@@ -128,7 +128,7 @@ func (s *VariableService) CreateVariable(ctx context.Context, req types.GlobalVa
 		return nil, validateKeyErr
 	}
 
-	envIDs, err := environment.NormalizeScope(ctx, s.db, environment.Scope{
+	envIDs, err := environmentInternal.NormalizeScope(ctx, s.db, environmentInternal.Scope{
 		AllEnvironments: req.AllEnvironments,
 		EnvironmentIDs:  req.EnvironmentIDs,
 	})
@@ -191,10 +191,10 @@ func (s *VariableService) UpdateVariable(ctx context.Context, id string, req typ
 		return nil, err
 	}
 
-	envIDs, allEnvironments, err := environment.ResolveScope(ctx, s.db, environment.ScopeChange{
+	envIDs, allEnvironments, err := environmentInternal.ResolveScope(ctx, s.db, environmentInternal.ScopeChange{
 		Submitted: submitted,
 		Current:   variable.Environments,
-		Desired: environment.Scope{
+		Desired: environmentInternal.Scope{
 			EnvironmentIDs:  req.EnvironmentIDs,
 			AllEnvironments: req.AllEnvironments,
 		},
@@ -282,7 +282,7 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 
 func explicitVariables(ctx context.Context, variables []GlobalVariable, envID string) (global, scoped []types.EnvVariable) {
 	for _, variable := range variables {
-		if !variable.AllEnvironments && !environment.ContainsID(variable.Environments, envID) {
+		if !variable.AllEnvironments && !environmentInternal.ContainsID(variable.Environments, envID) {
 			continue
 		}
 		value := variable.Value
@@ -351,7 +351,7 @@ func (s *VariableService) ForgetSyncState(envID string) {
 }
 
 func (s *VariableService) syncEnvironment(ctx context.Context, envID string) error {
-	if envID != environment.LocalEnvironmentID {
+	if envID != environmentInternal.LocalEnvironmentID {
 		importCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
 		importErr := s.importRemoteLegacyVarsOnce(importCtx, envID)
 		cancel()
@@ -368,7 +368,7 @@ func (s *VariableService) syncEnvironment(ctx context.Context, envID string) err
 	// Cold provider fetches have their own timeout; give delivery its full budget.
 	ctx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
 	defer cancel()
-	if envID == environment.LocalEnvironmentID {
+	if envID == environmentInternal.LocalEnvironmentID {
 		return s.WriteLocalEnvFile(ctx, vars)
 	}
 
@@ -397,7 +397,7 @@ func (s *VariableService) syncTargets(ctx context.Context) []string {
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to list environments for global variable sync", "error", err)
 	}
-	return append([]string{environment.LocalEnvironmentID}, remoteIDs...)
+	return append([]string{environmentInternal.LocalEnvironmentID}, remoteIDs...)
 }
 
 func (s *VariableService) SyncAll(ctx context.Context) []types.EnvironmentSyncStatus {
@@ -412,12 +412,12 @@ func (s *VariableService) SyncAll(ctx context.Context) []types.EnvironmentSyncSt
 }
 
 func (s *VariableService) SyncAllBackground(ctx context.Context) []types.EnvironmentSyncStatus {
-	if err := s.SyncEnvironment(ctx, environment.LocalEnvironmentID); err != nil {
+	if err := s.SyncEnvironment(ctx, environmentInternal.LocalEnvironmentID); err != nil {
 		slog.WarnContext(ctx, "Failed to sync global variables locally", "error", err)
 	}
 
 	remotes := slices.DeleteFunc(s.syncTargets(ctx), func(target string) bool {
-		return target == environment.LocalEnvironmentID
+		return target == environmentInternal.LocalEnvironmentID
 	})
 	for _, target := range remotes {
 		s.recordSyncPending(target)
@@ -433,7 +433,7 @@ func (s *VariableService) syncEnvironments(ctx context.Context, targets []string
 	var wg sync.WaitGroup
 	for _, target := range targets {
 		wg.Go(func() {
-			if target != environment.LocalEnvironmentID {
+			if target != environmentInternal.LocalEnvironmentID {
 				acquireCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
 				_, err := s.tunnels.Acquire(acquireCtx, target, agent.AcquireOptions{})
 				cancel()
@@ -694,7 +694,7 @@ func (s *VariableService) importVariables(ctx context.Context, vars []types.EnvV
 	covered := make(map[string]bool, len(existing))
 	for _, variable := range existing {
 		if variable.AllEnvironments || scopeEnvID == "" ||
-			environment.ContainsID(variable.Environments, scopeEnvID) {
+			environmentInternal.ContainsID(variable.Environments, scopeEnvID) {
 			covered[variable.Key] = true
 		}
 	}
@@ -761,7 +761,7 @@ func (s *VariableService) validateScopeConflict(tx *gorm.DB, key, excludeID stri
 				),
 			)
 		}
-		otherIDs := environment.IDs(other.Environments)
+		otherIDs := environmentInternal.IDs(other.Environments)
 		for _, id := range envIDs {
 			if slices.Contains(otherIDs, id) {
 				return common.Classify(
@@ -784,10 +784,10 @@ func wrapVariableMutationError(err error) error {
 	return fmt.Errorf("failed to update global variables: %w", err)
 }
 
-func environmentsFromIDs(envIDs []string) []environment.Environment {
-	environments := make([]environment.Environment, 0, len(envIDs))
+func environmentsFromIDs(envIDs []string) []environmentInternal.Environment {
+	environments := make([]environmentInternal.Environment, 0, len(envIDs))
 	for _, id := range envIDs {
-		environments = append(environments, environment.Environment{ID: id})
+		environments = append(environments, environmentInternal.Environment{ID: id})
 	}
 	return environments
 }
@@ -801,7 +801,7 @@ func globalVariableToDTO(variable GlobalVariable) types.GlobalVariable {
 		IsSecret:             variable.IsSecret,
 		AllEnvironments:      variable.AllEnvironments,
 		InjectIntoContainers: variable.InjectIntoContainers,
-		EnvironmentIDs:       environment.IDs(variable.Environments),
+		EnvironmentIDs:       environmentInternal.IDs(variable.Environments),
 		CreatedAt:            variable.CreatedAt,
 		UpdatedAt:            variable.UpdatedAt,
 	}

@@ -6,15 +6,15 @@ import (
 	"time"
 
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	ExpiredSessionsCleanupJob struct {
-		sessionService  *session.SessionService
-		settingsService *settings.SettingsService
+		sessionService  *sessionInternal.SessionService
+		settingsService *settingsInternal.SettingsService
 	}
 )
 
@@ -22,7 +22,7 @@ const (
 	ExpiredSessionsCleanupJobName = "expired-sessions-cleanup"
 )
 
-func NewExpiredSessionsCleanupJob(sessionService *session.SessionService, settingsService *settings.SettingsService) *ExpiredSessionsCleanupJob {
+func NewExpiredSessionsCleanupJob(sessionService *sessionInternal.SessionService, settingsService *settingsInternal.SettingsService) *ExpiredSessionsCleanupJob {
 	return &ExpiredSessionsCleanupJob{
 		sessionService:  sessionService,
 		settingsService: settingsService,

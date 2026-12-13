@@ -5,10 +5,10 @@ import (
 	"log/slog"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/notification"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	scheduleutil "getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/system"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
@@ -16,9 +16,9 @@ import (
 type (
 	ScheduledPruneJob struct {
 		dockerService       *dockerInternal.DockerClientService
-		systemService       *system.SystemService
-		settingsService     *settings.SettingsService
-		notificationService *notification.NotificationService
+		systemService       *systemInternal.SystemService
+		settingsService     *settingsInternal.SettingsService
+		notificationService *notificationInternal.NotificationService
 	}
 )
 
@@ -27,9 +27,9 @@ const (
 )
 
 func NewScheduledPruneJob(
-	systemService *system.SystemService,
-	settingsService *settings.SettingsService,
-	notificationService *notification.NotificationService,
+	systemService *systemInternal.SystemService,
+	settingsService *settingsInternal.SettingsService,
+	notificationService *notificationInternal.NotificationService,
 	dockerService *dockerInternal.DockerClientService,
 ) *ScheduledPruneJob {
 	return &ScheduledPruneJob{
@@ -117,7 +117,7 @@ func (j *ScheduledPruneJob) Run(ctx context.Context) (types.SchedulerOutcome, er
 	return outcome, nil
 }
 
-func buildScheduledPruneRequest(ctx context.Context, settingsService *settings.SettingsService) types.PruneAllRequest {
+func buildScheduledPruneRequest(ctx context.Context, settingsService *settingsInternal.SettingsService) types.PruneAllRequest {
 	return types.PruneAllRequest{
 		Containers: buildScheduledPruneOption(ctx, settingsService, "pruneContainerMode", types.PruneContainerModeNone, func(mode types.PruneContainerMode) *types.PruneContainersOptions {
 			return &types.PruneContainersOptions{Mode: mode, Until: settingsService.GetStringSetting(ctx, "pruneContainerUntil")}
@@ -139,7 +139,7 @@ func buildScheduledPruneRequest(ctx context.Context, settingsService *settings.S
 
 func buildScheduledPruneOption[M ~string, T any](
 	ctx context.Context,
-	settingsService *settings.SettingsService,
+	settingsService *settingsInternal.SettingsService,
 	modeKey string,
 	noneMode M,
 	build func(M) *T,

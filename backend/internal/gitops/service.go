@@ -32,25 +32,25 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
 	gitopssync "getarcane.dev/arcane/v3/internal/gitops/children/sync"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
-	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
+	"getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
@@ -59,11 +59,11 @@ type (
 	GitOpsSyncService struct {
 		db              *database.DB
 		dockerService   *dockerInternal.DockerClientService
-		repoService     *gitrepo.GitRepositoryService
+		repoService     *gitrepoInternal.GitRepositoryService
 		projectService  *projectInternal.ProjectService
-		swarmService    *swarm.SwarmService
-		eventService    *event.EventService
-		settingsService *settings.SettingsService
+		swarmService    *swarmInternal.SwarmService
+		eventService    *eventInternal.EventService
+		settingsService *settingsInternal.SettingsService
 
 		jobs         *entityjobs.Registry
 		engine       *flow.Engine
@@ -98,12 +98,12 @@ type (
 		fx.In
 
 		DB              *database.DB
-		RepoService     *gitrepo.GitRepositoryService
+		RepoService     *gitrepoInternal.GitRepositoryService
 		DockerService   *dockerInternal.DockerClientService
 		ProjectService  *projectInternal.ProjectService
-		SwarmService    *swarm.SwarmService
-		EventService    *event.EventService
-		SettingsService *settings.SettingsService
+		SwarmService    *swarmInternal.SwarmService
+		EventService    *eventInternal.EventService
+		SettingsService *settingsInternal.SettingsService
 		Ctx             context.Context
 		Scheduler       types.DynamicScheduler
 		Admission       *runs.Admission
@@ -155,7 +155,7 @@ func validateSwarmStackName(targetType, stackName string) error {
 	if strings.TrimSpace(targetType) != "swarm_stack" {
 		return nil
 	}
-	if err := libswarm.ValidateStackName(strings.TrimSpace(stackName)); err != nil {
+	if err := swarm.ValidateStackName(strings.TrimSpace(stackName)); err != nil {
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: "name", Err: err})
 	}
 	return nil
@@ -240,9 +240,9 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		backups: &backupRuntime{branches: map[string]*sync.Mutex{}, timers: map[string]*time.Timer{}, debounce: backup.DefaultBackupSaveDebounce},
 	}
 	logError := func(ctx context.Context, syncRecord *projectInternal.GitOpsSync, actor types.Actor, errorMsg string) {
-		_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-			Type:          event.EventTypeGitSyncError,
-			Severity:      event.EventSeverityError,
+		_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+			Type:          eventInternal.EventTypeGitSyncError,
+			Severity:      eventInternal.EventSeverityError,
 			Title:         "Git sync failed",
 			Description:   fmt.Sprintf("Failed to sync '%s': %s", syncRecord.Name, errorMsg),
 			ResourceType:  new("git_sync"),
@@ -414,7 +414,7 @@ func (s *GitOpsSyncService) getEffectiveSyncLimits(ctx context.Context, syncReco
 	}
 	envPinned := func(key string) bool {
 		_, reason := s.settingsService.IsLocked(key)
-		return reason == settings.LockReasonEnv
+		return reason == settingsInternal.LockReasonEnv
 	}
 	return kit.Ternary(envPinned("gitSyncMaxFiles"), maxFiles, syncRecord.MaxSyncFiles),
 		kit.Ternary(envPinned("gitSyncMaxTotalSizeMb"), maxTotalSize, syncRecord.MaxSyncTotalSize),
@@ -684,9 +684,9 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		}
 	}
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeGitSyncCreate,
-		Severity:      event.EventSeveritySuccess,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeGitSyncCreate,
+		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         "Git sync created",
 		Description:   fmt.Sprintf("Created git sync configuration '%s'", syncRecord.Name),
 		ResourceType:  new("git_sync"),
@@ -937,9 +937,9 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		if updateErr := s.db.WithContext(ctx).Model(syncRecord).Omit(clause.Associations).Updates(updates).Error; updateErr != nil {
 			return nil, fmt.Errorf("failed to update sync: %w", updateErr)
 		}
-		_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-			Type:          event.EventTypeGitSyncUpdate,
-			Severity:      event.EventSeveritySuccess,
+		_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+			Type:          eventInternal.EventTypeGitSyncUpdate,
+			Severity:      eventInternal.EventSeveritySuccess,
 			Title:         "Git sync updated",
 			Description:   fmt.Sprintf("Updated git sync configuration '%s'", syncRecord.Name),
 			ResourceType:  new("git_sync"),
@@ -1010,9 +1010,9 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 		return nil
 	}
 
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeGitSyncDelete,
-		Severity:      event.EventSeverityInfo,
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeGitSyncDelete,
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Git sync deleted",
 		Description:   fmt.Sprintf("Deleted git sync configuration '%s'", syncRecord.Name),
 		ResourceType:  new("git_sync"),

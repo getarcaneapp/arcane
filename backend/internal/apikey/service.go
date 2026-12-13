@@ -26,8 +26,8 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/user"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -36,9 +36,9 @@ import (
 type (
 	ApiKeyService struct {
 		db                *database.DB
-		userService       *user.UserService
-		roleService       *role.RoleService
-		argon2Params      *user.Argon2Params
+		userService       *userInternal.UserService
+		roleService       *roleInternal.RoleService
+		argon2Params      *userInternal.Argon2Params
 		validatedKeyCache *cache.Cache[string, ApiKey]
 		rejectedKeyCache  *cache.Cache[string, struct{}]
 		lastUsedWrites    map[string]time.Time
@@ -75,7 +75,7 @@ var (
 	defaultAdminAPIKeyDescription = new("Environment-managed static API key for the built-in admin account")
 )
 
-func NewApiKeyService(db *database.DB, userService *user.UserService, roleService *role.RoleService) *ApiKeyService {
+func NewApiKeyService(db *database.DB, userService *userInternal.UserService, roleService *roleInternal.RoleService) *ApiKeyService {
 	pepper := make([]byte, 32)
 	if _, err := rand.Read(pepper); err != nil {
 		panic(fmt.Errorf("failed to generate API key cache pepper: %w", err))
@@ -85,7 +85,7 @@ func NewApiKeyService(db *database.DB, userService *user.UserService, roleServic
 		db:             db,
 		userService:    userService,
 		roleService:    roleService,
-		argon2Params:   user.DefaultArgon2Params(),
+		argon2Params:   userInternal.DefaultArgon2Params(),
 		validatedKeyCache: &cache.Cache[string, ApiKey]{
 			Capacity:        4096,
 			TTL:             15 * time.Second,
@@ -115,7 +115,7 @@ func (s *ApiKeyService) BackfillApiKeyPermissions(ctx context.Context) error {
 			keyIDs = append(keyIDs, key.ID)
 		}
 		var grantedKeyIDs []string
-		if err := tx.Model(&role.ApiKeyPermission{}).Where("api_key_id IN ?", keyIDs).Distinct().Pluck("api_key_id", &grantedKeyIDs).Error; err != nil {
+		if err := tx.Model(&roleInternal.ApiKeyPermission{}).Where("api_key_id IN ?", keyIDs).Distinct().Pluck("api_key_id", &grantedKeyIDs).Error; err != nil {
 			return fmt.Errorf("failed to count permissions for bootstrap api keys: %w", err)
 		}
 		for _, key := range keys {
@@ -127,7 +127,7 @@ func (s *ApiKeyService) BackfillApiKeyPermissions(ctx context.Context) error {
 				return err
 			}
 			for _, p := range perms {
-				if createKeyPermissionErr := tx.Create(&role.ApiKeyPermission{
+				if createKeyPermissionErr := tx.Create(&roleInternal.ApiKeyPermission{
 					ApiKeyID:      key.ID,
 					Permission:    p,
 					EnvironmentID: key.EnvironmentID,
@@ -145,7 +145,7 @@ func (s *ApiKeyService) backfillPermsForKey(ctx context.Context, tx *gorm.DB, ke
 	if key.UserID == nil {
 		return authz.AllPermissions(), nil
 	}
-	var owner user.User
+	var owner userInternal.User
 	if err := tx.WithContext(ctx).Where("id = ?", *key.UserID).First(&owner).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -373,10 +373,10 @@ func expandApiKeyGrants(grants []types.ApiKeyPermissionGrant) []types.ApiKeyPerm
 	return out
 }
 
-func toApiKeyPermissionRows(apiKeyID string, grants []types.ApiKeyPermissionGrant) []role.ApiKeyPermission {
-	out := make([]role.ApiKeyPermission, len(grants))
+func toApiKeyPermissionRows(apiKeyID string, grants []types.ApiKeyPermissionGrant) []roleInternal.ApiKeyPermission {
+	out := make([]roleInternal.ApiKeyPermission, len(grants))
 	for i, g := range grants {
-		out[i] = role.ApiKeyPermission{
+		out[i] = roleInternal.ApiKeyPermission{
 			ApiKeyID:      apiKeyID,
 			Permission:    g.Permission,
 			EnvironmentID: g.EnvironmentID,
@@ -509,7 +509,7 @@ func (s *ApiKeyService) CreateDefaultAdminAPIKey(ctx context.Context, userID, ra
 	}, new(managedByAdminBootstrap), nil, ApiKeyKindScoped)
 }
 
-func (s *ApiKeyService) getDefaultAdminUser(ctx context.Context, username string) (*user.User, error) {
+func (s *ApiKeyService) getDefaultAdminUser(ctx context.Context, username string) (*userInternal.User, error) {
 	adminUser, err := s.userService.GetUserByUsername(ctx, username)
 	if err != nil {
 		if errors.Is(err, common.ErrUserNotFound) {
@@ -701,9 +701,9 @@ func (s *ApiKeyService) CreateEnvironmentApiKey(ctx context.Context, environment
 		return nil, err
 	}
 	all := authz.AllPermissions()
-	grants := make([]role.ApiKeyPermission, len(all))
+	grants := make([]roleInternal.ApiKeyPermission, len(all))
 	for i, p := range all {
-		grants[i] = role.ApiKeyPermission{
+		grants[i] = roleInternal.ApiKeyPermission{
 			ApiKeyID:      created.ID,
 			Permission:    p,
 			EnvironmentID: &environmentID,
@@ -884,7 +884,7 @@ func (s *ApiKeyService) UpdateApiKey(ctx context.Context, callerPerms *authz.Per
 }
 
 func (s *ApiKeyService) loadKeyGrants(ctx context.Context, apiKeyID string) []types.ApiKeyPermissionGrant {
-	var rows []role.ApiKeyPermission
+	var rows []roleInternal.ApiKeyPermission
 	if err := s.db.WithContext(ctx).Where("api_key_id = ?", apiKeyID).Find(&rows).Error; err != nil {
 		slog.WarnContext(ctx, "failed to load api key permission grants", "apiKeyId", apiKeyID, "error", err)
 		return nil
@@ -929,12 +929,12 @@ func (s *ApiKeyService) Stop() {
 	s.rejectedKeyCache.Close()
 }
 
-func (s *ApiKeyService) ValidateApiKey(ctx context.Context, rawKey string) (*user.User, error) {
+func (s *ApiKeyService) ValidateApiKey(ctx context.Context, rawKey string) (*userInternal.User, error) {
 	localUser, _, err := s.ValidateApiKeyWithID(ctx, rawKey)
 	return localUser, err
 }
 
-func (s *ApiKeyService) ValidateApiKeyWithID(ctx context.Context, rawKey string) (*user.User, *ApiKey, error) {
+func (s *ApiKeyService) ValidateApiKeyWithID(ctx context.Context, rawKey string) (*userInternal.User, *ApiKey, error) {
 	apiKey, err := s.ValidateRawApiKey(ctx, rawKey)
 	if err != nil {
 		return nil, nil, err

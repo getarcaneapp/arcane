@@ -24,26 +24,26 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/sys/crypto"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/di"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitops"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/notification"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitopsInternal "getarcane.dev/arcane/v3/internal/gitops"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	"getarcane.dev/arcane/v3/internal/system"
-	"getarcane.dev/arcane/v3/internal/variable"
-	"getarcane.dev/arcane/v3/internal/volume"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
+	variableInternal "getarcane.dev/arcane/v3/internal/variable"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -63,16 +63,16 @@ type (
 		Config *config.Config
 		DB     *database.DB
 
-		Volume      *volume.VolumeService
-		Settings    *settings.SettingsService
-		Environment *environment.EnvironmentService
-		Activity    *activity.ActivityService
-		Event       *event.EventService
-		GitOpsSync  *gitops.GitOpsSyncService
+		Volume      *volumeInternal.VolumeService
+		Settings    *settingsInternal.SettingsService
+		Environment *environmentInternal.EnvironmentService
+		Activity    *activityInternal.ActivityService
+		Event       *eventInternal.EventService
+		GitOpsSync  *gitopsInternal.GitOpsSyncService
 		Project     *projectInternal.ProjectService
-		Container   *container.ContainerService
-		Image       *image.ImageService
-		KV          *kv.KVService
+		Container   *containerInternal.ContainerService
+		Image       *imageInternal.ImageService
+		KV          *kvInternal.KVService
 		Docker      *dockerInternal.DockerClientService
 	}
 )
@@ -95,7 +95,7 @@ func Bootstrap(ctx context.Context) error {
 	if legacyEnvErr := schema.CheckLegacyEnv(ctx); legacyEnvErr != nil {
 		return legacyEnvErr
 	}
-	settingsEnv, err := settings.LoadEnv()
+	settingsEnv, err := settingsInternal.LoadEnv()
 	if err != nil {
 		return fmt.Errorf("load settings environment: %w", err)
 	}
@@ -112,7 +112,7 @@ func Bootstrap(ctx context.Context) error {
 		return fmt.Errorf("apply runtime identity: %w", err)
 	}
 	cfg.DockerConfig = runtimeIdentityCfg.DockerConfig
-	settingsEnv, err = settings.LoadEnv()
+	settingsEnv, err = settingsInternal.LoadEnv()
 	if err != nil {
 		return fmt.Errorf("reload settings environment: %w", err)
 	}
@@ -125,7 +125,7 @@ func Bootstrap(ctx context.Context) error {
 	slog.InfoContext(ctx, "Arcane Identity Configuration", "puid", os.Getuid(), "pgid", os.Getgid())
 
 	appCtx, cancelApp := context.WithCancelCause(ctx)
-	appCtx = activitylib.WithAppLifecycleContext(appCtx)
+	appCtx = activity.WithAppLifecycleContext(appCtx)
 
 	db, err := database.Initialize(appCtx, cfg.DatabaseURL, database.MigrationOptions{AllowDowngrade: cfg.AllowDowngrade, AgentMode: cfg.AgentEnabled})
 	if err != nil {
@@ -140,7 +140,7 @@ func Bootstrap(ctx context.Context) error {
 		}
 	}()
 
-	encryptionKey, err := settings.ResolveEncryptionKey(appCtx, db, cfg)
+	encryptionKey, err := settingsInternal.ResolveEncryptionKey(appCtx, db, cfg)
 	if err != nil {
 		return fmt.Errorf("resolve encryption key: %w", err)
 	}
@@ -149,7 +149,7 @@ func Bootstrap(ctx context.Context) error {
 		Environment:   string(cfg.Environment),
 	})
 
-	instanceID, err := settings.EnsureInstanceID(appCtx, db)
+	instanceID, err := settingsInternal.EnsureInstanceID(appCtx, db)
 	if err != nil {
 		return err
 	}
@@ -207,7 +207,7 @@ func Bootstrap(ctx context.Context) error {
 func applicationOptions(
 	appCtx context.Context,
 	cfg *config.Config,
-	settingsEnv settings.Env,
+	settingsEnv settingsInternal.Env,
 	db *database.DB,
 	encryptionKey string,
 	cancelApp context.CancelCauseFunc,
@@ -223,7 +223,7 @@ func applicationOptions(
 		),
 		fx.Provide(
 			func() context.Context { return appCtx },
-			func(settingsService *settings.SettingsService) *http.Client {
+			func(settingsService *settingsInternal.SettingsService) *http.Client {
 				return httpx.NewHTTPClient(httpx.ClientConfig{
 					Timeout:             timeouts.GetDuration(settingsService.GetSettingsConfig().HTTPClientTimeout.AsInt(), timeouts.DefaultHTTPClient),
 					MaxIdleConnsPerHost: 32,
@@ -253,8 +253,8 @@ func applicationOptions(
 				lc fx.Lifecycle,
 				router *echo.Echo,
 				dockerService *dockerInternal.DockerClientService,
-				settingsService *settings.SettingsService,
-				systemService *system.SystemService,
+				settingsService *settingsInternal.SettingsService,
+				systemService *systemInternal.SystemService,
 				_ *http.Server,
 			) {
 				if !cfg.AgentEnabled {
@@ -286,7 +286,7 @@ func applicationOptions(
 					},
 				})
 			},
-			func(lc fx.Lifecycle, variables *variable.VariableService, _ *http.Server) {
+			func(lc fx.Lifecycle, variables *variableInternal.VariableService, _ *http.Server) {
 				if cfg.AgentEnabled {
 					return
 				}
@@ -295,7 +295,7 @@ func applicationOptions(
 					return nil
 				}})
 			},
-			func(lc fx.Lifecycle, dockerService *dockerInternal.DockerClientService, swarmService *swarm.SwarmService, _ *http.Server) {
+			func(lc fx.Lifecycle, dockerService *dockerInternal.DockerClientService, swarmService *swarmInternal.SwarmService, _ *http.Server) {
 				if !dockerService.LocalDockerEnabled() {
 					slog.InfoContext(appCtx, "Local Docker is disabled; skipping the Docker connection test and swarm sync")
 					return
@@ -354,7 +354,7 @@ func applicationOptions(
 					},
 				})
 			},
-			func(lc fx.Lifecycle, notificationService *notification.NotificationService, dockerService *dockerInternal.DockerClientService) {
+			func(lc fx.Lifecycle, notificationService *notificationInternal.NotificationService, dockerService *dockerInternal.DockerClientService) {
 				if !dockerService.LocalDockerEnabled() {
 					return
 				}
@@ -377,7 +377,7 @@ func applicationOptions(
 					},
 				})
 			},
-			func(lc fx.Lifecycle, swarmService *swarm.SwarmService) {
+			func(lc fx.Lifecycle, swarmService *swarmInternal.SwarmService) {
 				if err := swarmService.ObserveMetrics(otel.Meter(logging.InstrumentationName)); err != nil {
 					otel.Handle(err)
 				}

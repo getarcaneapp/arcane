@@ -40,8 +40,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/settings"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
@@ -64,7 +64,7 @@ func setupContainerRegistryTestDB(t *testing.T) *database.DB {
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&ContainerRegistry{}, &kv.KVEntry{}, &settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&ContainerRegistry{}, &kvInternal.KVEntry{}, &settingsInternal.SettingVariable{}))
 	require.NoError(t, db.Exec("CREATE TABLE IF NOT EXISTS projects (id text PRIMARY KEY, name text, path text)").Error)
 
 	crypto.InitEncryption(crypto.Config{
@@ -1990,17 +1990,17 @@ func TestClassifyDigestError(t *testing.T) {
 func newRegistryTestService(t *testing.T, db *database.DB, dockerClient registryDaemonGetter, httpClients ...*http.Client) *ContainerRegistryService {
 	t.Helper()
 
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	return NewContainerRegistryService(ContainerRegistryServiceParams{
 		DB:              db,
 		DockerClient:    dockerClient,
-		KVService:       kv.NewKVService(db),
+		KVService:       kvInternal.NewKVService(db),
 		SettingsService: settingsService,
 		HTTPClient:      slices.Concat(httpClients, []*http.Client{nil})[0],
 	})

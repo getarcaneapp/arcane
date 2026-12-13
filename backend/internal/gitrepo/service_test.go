@@ -18,8 +18,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/settings"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
@@ -32,8 +32,8 @@ func setupGitRepositoryServiceTest(t *testing.T, checkRemoteReferences ...func(c
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&GitRepository{},
-		&event.Event{},
-		&settings.SettingVariable{},
+		&eventInternal.Event{},
+		&settingsInternal.SettingVariable{},
 	))
 	// DeleteRepository and SyncRepositories check gitops_syncs rows; the model lives
 	// in the project domain, which this package cannot import from an in-package test.
@@ -54,7 +54,7 @@ func setupGitRepositoryServiceTest(t *testing.T, checkRemoteReferences ...func(c
 	settingsService, err := newSettingsServiceForTest(t, t.Context(), wrappedDB)
 	require.NoError(t, err)
 
-	eventService := event.NewEventService(wrappedDB, &config.Config{}, nil)
+	eventService := eventInternal.NewEventService(wrappedDB, &config.Config{}, nil)
 
 	remoteCheck := func(context.Context, string) error { return nil }
 	if len(checkRemoteReferences) > 0 && checkRemoteReferences[0] != nil {
@@ -70,13 +70,13 @@ func setupGitRepositoryServiceTest(t *testing.T, checkRemoteReferences ...func(c
 	})
 }
 
-func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })

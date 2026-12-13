@@ -26,7 +26,7 @@ import (
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -38,7 +38,7 @@ type (
 	Service struct {
 		registry *registryInternal.ContainerRegistryService
 		docker   *dockerInternal.DockerClientService
-		settings *settings.SettingsService
+		settings *settingsInternal.SettingsService
 		limiter  *registry.RegistryRateLimiter
 	}
 
@@ -58,7 +58,7 @@ type (
 		service         *registryInternal.ContainerRegistryService
 		docker          *dockerInternal.DockerClientService
 		dockerClient    *scanDockerClient
-		settings        *settings.SettingsService
+		settings        *settingsInternal.SettingsService
 		limiter         *registry.RegistryRateLimiter
 		tags            *scanRegistryMemo[[]string]
 		digests         *scanRegistryMemo[string]
@@ -89,7 +89,7 @@ const (
 func NewService(
 	registryService *registryInternal.ContainerRegistryService,
 	dockerService *dockerInternal.DockerClientService,
-	settingsService *settings.SettingsService,
+	settingsService *settingsInternal.SettingsService,
 	limiter *registry.RegistryRateLimiter,
 ) *Service {
 	return &Service{

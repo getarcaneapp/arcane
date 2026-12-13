@@ -24,7 +24,7 @@ import (
 	"kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/normalization"
 
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 type (
@@ -301,7 +301,7 @@ func parseStructEnvFields(filename, structName string, opts envFieldOptions) ([]
 }
 
 func collectSettings() []SettingEntry {
-	settingsType := reflect.TypeFor[settings.Settings]()
+	settingsType := reflect.TypeFor[settingsInternal.Settings]()
 	entries := make([]SettingEntry, 0, settingsType.NumField())
 
 	for field := range settingsType.Fields() {
@@ -317,7 +317,7 @@ func collectSettings() []SettingEntry {
 		isSensitive := slices.Contains(attrs, "sensitive")
 
 		entries = append(entries, SettingEntry{
-			Env:          settings.EnvName(key, field.Tag.Get("env")),
+			Env:          settingsInternal.EnvName(key, field.Tag.Get("env")),
 			Key:          key,
 			Type:         cmp.Or(strings.TrimSpace(meta["type"]), "text"),
 			Default:      kit.Ternary(isSensitive, "", field.Tag.Get("default")),

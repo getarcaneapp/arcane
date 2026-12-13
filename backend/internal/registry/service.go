@@ -57,9 +57,9 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/kv"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/registry/children/browse"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -149,8 +149,8 @@ type (
 		distributionUnsupported *cache.Cache[any, bool]
 		daemonRegistryConfigs   *cache.Cache[any, *mobyRegistry.ServiceConfig]
 		distributionHTTPClient  *http.Client
-		kvService               *kv.KVService
-		settingsService         *settings.SettingsService
+		kvService               *kvInternal.KVService
+		settingsService         *settingsInternal.SettingsService
 		browse                  *browse.Service
 		ecrRefreshGroup         singleflight.Group
 		configVersion           atomic.Uint64
@@ -160,8 +160,8 @@ type (
 		DB              *database.DB
 		DockerClient    registryDaemonGetter
 		Engine          engineCompatibilityGetter
-		KVService       *kv.KVService
-		SettingsService *settings.SettingsService
+		KVService       *kvInternal.KVService
+		SettingsService *settingsInternal.SettingsService
 		HTTPClient      *http.Client
 	}
 )

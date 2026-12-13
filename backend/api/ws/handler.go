@@ -21,19 +21,19 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/container"
-	"getarcane.dev/arcane/v3/internal/diagnostics"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
+	diagnosticsInternal "getarcane.dev/arcane/v3/internal/diagnostics"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/swarm"
-	"getarcane.dev/arcane/v3/internal/system"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/logging"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
@@ -41,13 +41,13 @@ type (
 	WebSocketHandler struct {
 		// ctx ends after open connections were closed with StatusGoingAway on app shutdown.
 		ctx                context.Context
-		authService        *auth.AuthService
+		authService        *authInternal.AuthService
 		projectService     *projectInternal.ProjectService
-		containerService   *container.ContainerService
-		swarmService       *swarm.SwarmService
-		systemService      *system.SystemService
-		settingsService    *settings.SettingsService
-		diagnosticsService *diagnostics.DiagnosticsService
+		containerService   *containerInternal.ContainerService
+		swarmService       *swarmInternal.SwarmService
+		systemService      *systemInternal.SystemService
+		settingsService    *settingsInternal.SettingsService
+		diagnosticsService *diagnosticsInternal.DiagnosticsService
 		checkWSOrigin      func(*http.Request) bool
 		activeConnections  map[string]int
 		logStreams         map[string]*wsLogStream
@@ -79,19 +79,19 @@ type (
 		AppCtx             context.Context
 		Group              *echo.Group
 		ProjectService     *projectInternal.ProjectService
-		ContainerService   *container.ContainerService
-		SwarmService       *swarm.SwarmService
-		SystemService      *system.SystemService
-		DiagnosticsService *diagnostics.DiagnosticsService
-		AuthMiddleware     *auth.AuthMiddleware
-		AuthService        *auth.AuthService
-		SettingsService    *settings.SettingsService
+		ContainerService   *containerInternal.ContainerService
+		SwarmService       *swarmInternal.SwarmService
+		SystemService      *systemInternal.SystemService
+		DiagnosticsService *diagnosticsInternal.DiagnosticsService
+		AuthMiddleware     *authInternal.AuthMiddleware
+		AuthService        *authInternal.AuthService
+		SettingsService    *settingsInternal.SettingsService
 		Config             *config.Config
 	}
 )
 
 var (
-	defaultWebSocketMetrics     = wshub.NewWebSocketMetrics()
+	defaultWebSocketMetrics     = ws.NewWebSocketMetrics()
 	observeWebSocketMetricsOnce sync.Once
 )
 
@@ -136,7 +136,7 @@ func NewWebSocketHandler(p HandlerParams) {
 // The returned unregister func must be called exactly once when the connection ends.
 func (h *WebSocketHandler) acceptWS(c *echo.Context, kind, resourceID string) (*websocket.Conn, func(), bool) {
 	req := c.Request()
-	conn, err := wshub.Accept(c.Response(), req, h.checkWSOrigin)
+	conn, err := ws.Accept(c.Response(), req, h.checkWSOrigin)
 	if err != nil {
 		slog.DebugContext(req.Context(), "websocket accept failed", "kind", kind, "resourceId", resourceID, "error", err)
 		return nil, nil, false
@@ -156,7 +156,7 @@ func (h *WebSocketHandler) acceptWS(c *echo.Context, kind, resourceID string) (*
 	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(req.Context()))
 	// Only session logins are re-checked.
 	if sessionID, _ := c.Get(string(middleware.ContextKeyCurrentSessionID)).(string); sessionID != "" {
-		go wshub.WatchAccess(watchCtx, func() {
+		go ws.WatchAccess(watchCtx, func() {
 			if closeErr := conn.Close(websocket.StatusPolicyViolation, "session ended"); closeErr != nil {
 				slog.DebugContext(watchCtx, "Failed to close websocket after session ended", "error", closeErr)
 			}

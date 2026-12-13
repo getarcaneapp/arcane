@@ -31,7 +31,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/kv"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -42,7 +42,7 @@ import (
 type (
 	// Project rows stay with the parent, which supplies their state through callbacks.
 	Service struct {
-		kv              *kv.KVService
+		kv              *kvInternal.KVService
 		dockerService   *dockerInternal.DockerClientService
 		registryService *registryInternal.ContainerRegistryService
 		projectState    func(ctx context.Context, projectID string) (name, path string, found bool, err error)
@@ -52,7 +52,7 @@ type (
 	}
 
 	Params struct {
-		KVService       *kv.KVService
+		KVService       *kvInternal.KVService
 		DockerService   *dockerInternal.DockerClientService
 		RegistryService *registryInternal.ContainerRegistryService
 		ProjectState    func(ctx context.Context, projectID string) (name, path string, found bool, err error)

@@ -17,24 +17,24 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/settings"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
-func setupAnalyticsStateServices(t *testing.T) (*database.DB, *settings.SettingsService, *kv.KVService) {
+func setupAnalyticsStateServices(t *testing.T) (*database.DB, *settingsInternal.SettingsService, *kvInternal.KVService) {
 	t.Helper()
 	ctx := t.Context()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
-	require.NoError(t, db.AutoMigrate(&kv.KVEntry{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 
 	wrappedDB := &database.DB{DB: db}
 	settingsService, err := newSettingsServiceForTest(t, ctx, wrappedDB)
 	require.NoError(t, err)
 	require.NoError(t, settingsService.UpdateSetting(ctx, "instanceId", "test-instance"))
 
-	return wrappedDB, settingsService, kv.NewKVService(wrappedDB)
+	return wrappedDB, settingsService, kvInternal.NewKVService(wrappedDB)
 }
 
 func newHeartbeatServer(t *testing.T) (*httptest.Server, <-chan []byte, *atomic.Int32) {
@@ -170,7 +170,7 @@ func TestAnalyticsJob_Run_SkipsWithinHeartbeatWindowAfterRestart(t *testing.T) {
 
 	reloadedSettingsService, err := newSettingsServiceForTest(t, ctx, wrappedDB)
 	require.NoError(t, err)
-	restartedJob := NewAnalyticsJob(reloadedSettingsService, kv.NewKVService(wrappedDB), server.Client(), cfg)
+	restartedJob := NewAnalyticsJob(reloadedSettingsService, kvInternal.NewKVService(wrappedDB), server.Client(), cfg)
 	restartedJob.heartbeatURL = server.URL
 	restartedJob.now = func() time.Time { return firstAttemptAt.Add(19 * time.Minute) }
 	if _, runErr := restartedJob.Run(ctx); !assert.NoError(t, runErr) {

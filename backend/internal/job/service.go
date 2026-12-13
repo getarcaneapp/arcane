@@ -24,18 +24,18 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/job/children/remote"
 	"getarcane.dev/arcane/v3/internal/job/children/runtime"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/role"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
@@ -50,13 +50,13 @@ type (
 		runDuration  metric.Float64Histogram
 		activeRuns   metric.Int64UpDownCounter
 
-		activity    *activity.ActivityService
+		activity    *activityInternal.ActivityService
 		runs        *runs.Coordinator
 		remote      *remote.Service
-		environment *environment.EnvironmentService
-		roles       *role.RoleService
+		environment *environmentInternal.EnvironmentService
+		roles       *roleInternal.RoleService
 		db          *database.DB
-		settings    *settings.SettingsService
+		settings    *settingsInternal.SettingsService
 		cfg         *config.Config
 		location    *time.Location
 
@@ -69,12 +69,12 @@ type (
 		fx.In
 
 		DB               *database.DB
-		LocalSettings    *settings.SettingsService
+		LocalSettings    *settingsInternal.SettingsService
 		Config           *config.Config
 		Coordinator      *runs.Coordinator
-		Roles            *role.RoleService
-		LocalEnvironment *environment.EnvironmentService
-		LocalActivity    *activity.ActivityService
+		Roles            *roleInternal.RoleService
+		LocalEnvironment *environmentInternal.EnvironmentService
+		LocalActivity    *activityInternal.ActivityService
 		Ctx              context.Context
 		Scheduler        types.JobController
 	}
@@ -98,7 +98,7 @@ func NewJobService(p JobServiceParams) *JobService {
 		lifecycleCtx: p.Ctx,
 		activity:     p.LocalActivity,
 		runs:         p.Coordinator,
-		remote:       remote.New(p.Coordinator, kv.NewKVService(p.DB), p.LocalEnvironment),
+		remote:       remote.New(p.Coordinator, kvInternal.NewKVService(p.DB), p.LocalEnvironment),
 		environment:  p.LocalEnvironment,
 		roles:        p.Roles,
 		db:           p.DB,
@@ -679,7 +679,7 @@ func (s *JobService) reconcileRun(ctx context.Context, run types.SchedulerRun) (
 			activityIDs = append(activityIDs, target.ActivityID)
 		}
 	}
-	var records []activity.Activity
+	var records []activityInternal.Activity
 	if len(activityIDs) > 0 {
 		if err := s.db.WithContext(ctx).Select("id", "status").Where("id IN ?", activityIDs).Find(&records).Error; err != nil {
 			return types.SchedulerOutcome{Status: types.RunStatusFailed}, err

@@ -16,10 +16,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/validation"
 )
 
@@ -156,8 +156,8 @@ func validatePasswordPair(password, confirmation string, policy validation.Passw
 }
 
 func passwordPolicyFromDB(ctx context.Context, db *database.DB) validation.PasswordPolicy {
-	cfg := settings.DefaultSettingsConfig()
-	var stored []settings.SettingVariable
+	cfg := settingsInternal.DefaultSettingsConfig()
+	var stored []settingsInternal.SettingVariable
 	if err := db.WithContext(ctx).Find(&stored, "key IN ?", passwordPolicySettingKeys).Error; err != nil {
 		slog.WarnContext(ctx, "Failed to read password policy settings; using defaults", "error", err)
 		return cfg.PasswordPolicy()
@@ -183,11 +183,11 @@ func resetPassword(ctx context.Context, db *database.DB, username, password stri
 		return err
 	}
 
-	roleService := role.NewRoleService(db)
-	userService := user.NewUserService(user.UserServiceParams{
+	roleService := roleInternal.NewRoleService(db)
+	userService := userInternal.NewUserService(userInternal.UserServiceParams{
 		DB:                   db,
 		RoleService:          roleService,
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
 	target, err := userService.GetUserByUsername(ctx, username)
 	if err != nil {

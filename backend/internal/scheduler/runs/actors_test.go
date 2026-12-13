@@ -20,7 +20,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/kv"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/types/v3"
 )
@@ -28,12 +28,12 @@ import (
 func TestLegacyImportSurvivesRestartAndDeduplicates(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&kv.KVEntry{}))
+	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	store := kv.NewKVService(&database.DB{DB: db})
+	store := kvInternal.NewKVService(&database.DB{DB: db})
 	legacy := types.SchedulerQueueRecord{
 		JobID:         "legacy",
 		EnvironmentID: "0",

@@ -18,13 +18,13 @@ import (
 
 	"kit.getarcane.app/sys/crypto"
 
-	"getarcane.dev/arcane/v3/internal/apns"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/settings"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/types/v3"
@@ -34,7 +34,7 @@ func setupNotificationTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&NotificationSettings{}, &settings.SettingVariable{}, &environment.Environment{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&NotificationSettings{}, &settingsInternal.SettingVariable{}, &environmentInternal.Environment{}, &eventInternal.Event{}))
 
 	// Initialize crypto for tests (requires 32+ byte key)
 	testCfg := &config.Config{
@@ -61,24 +61,24 @@ func setupNotificationTestService(t *testing.T) (*database.DB, *NotificationServ
 func newNotificationTestService(t *testing.T, db *database.DB, cfg *config.Config) *NotificationService {
 	t.Helper()
 
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: cfg,
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
-	eventService := event.NewEventService(db, cfg, nil)
+	eventService := eventInternal.NewEventService(db, cfg, nil)
 	return NewNotificationService(NotificationServiceParams{
 		DB:     db,
 		Config: cfg,
-		EnvironmentSvc: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		EnvironmentSvc: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 			DB:              db,
 			EventService:    eventService,
 			SettingsService: settingsService,
 		}),
 		EventSvc: eventService,
-		APNSSvc: apns.NewApnsService(apns.ApnsServiceParams{
+		APNSSvc: apnsInternal.NewApnsService(apnsInternal.ApnsServiceParams{
 			LifecycleCtx:    t.Context(),
 			DB:              db,
 			Config:          cfg,
@@ -109,12 +109,12 @@ func TestNotificationService_ResolveNotificationTarget_UsesEnvironmentRecordAndF
 	require.Equal(t, "Local Docker", target.EnvironmentName)
 
 	now := time.Now()
-	require.NoError(t, db.WithContext(ctx).Create(&environment.Environment{
+	require.NoError(t, db.WithContext(ctx).Create(&environmentInternal.Environment{
 		ID: "env-remote", CreatedAt: now, UpdatedAt: &now,
 		Name:    "Remote Alpha",
 		ApiUrl:  "http://remote.example",
 		Enabled: true,
-		Status:  string(environment.EnvironmentStatusOnline),
+		Status:  string(environmentInternal.EnvironmentStatusOnline),
 	}).Error)
 
 	target, err = svc.ResolveNotificationTarget(ctx, "env-remote")
@@ -145,12 +145,12 @@ func TestNotificationService_DispatchNotification_UnsupportedKindReturnsSentinel
 
 	token := "remote-token"
 	now := time.Now()
-	require.NoError(t, db.WithContext(ctx).Create(&environment.Environment{
+	require.NoError(t, db.WithContext(ctx).Create(&environmentInternal.Environment{
 		ID: "env-remote", CreatedAt: now, UpdatedAt: &now,
 		Name:        "Remote Agent",
 		ApiUrl:      "http://remote.example",
 		Enabled:     true,
-		Status:      string(environment.EnvironmentStatusOnline),
+		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		AccessToken: &token,
 	}).Error)
 
@@ -580,13 +580,13 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "notification errors: telegram: telegram bot token not configured")
 
-	var events []event.Event
-	require.NoError(t, db.WithContext(ctx).Where("type = ?", event.EventTypeNotificationSend).Order("created_at").Find(&events).Error)
+	var events []eventInternal.Event
+	require.NoError(t, db.WithContext(ctx).Where("type = ?", eventInternal.EventTypeNotificationSend).Order("created_at").Find(&events).Error)
 	require.Len(t, events, 2)
-	require.Equal(t, event.EventSeveritySuccess, events[0].Severity)
+	require.Equal(t, eventInternal.EventSeveritySuccess, events[0].Severity)
 	require.Equal(t, "Notification sent via generic", events[0].Title)
 	require.Equal(t, "loop-test", events[0].Description)
-	require.Equal(t, event.EventSeverityError, events[1].Severity)
+	require.Equal(t, eventInternal.EventSeverityError, events[1].Severity)
 	require.Equal(t, "Notification failed via telegram", events[1].Title)
 	require.Contains(t, events[1].Description, "telegram bot token not configured")
 
@@ -624,7 +624,7 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	releaseOnce.Do(func() { close(releaseLogging) })
 	require.Eventually(t, func() bool {
 		var count int64
-		return db.WithContext(ctx).Model(&event.Event{}).Where("description LIKE ?", "canceled-loop-test%").Count(&count).Error == nil && count == 2
+		return db.WithContext(ctx).Model(&eventInternal.Event{}).Where("description LIKE ?", "canceled-loop-test%").Count(&count).Error == nil && count == 2
 	}, time.Second, 10*time.Millisecond)
 }
 
@@ -633,7 +633,7 @@ func TestNotificationService_DispatchNotificationForEnvironment_ResolvesTunnelSe
 	db, svc := setupNotificationTestService(t)
 
 	now := time.Now()
-	require.NoError(t, db.WithContext(ctx).Create(&environment.Environment{
+	require.NoError(t, db.WithContext(ctx).Create(&environmentInternal.Environment{
 		ID: "env-agent", CreatedAt: now, UpdatedAt: &now,
 		Name:    "agent-env",
 		ApiUrl:  "http://agent:3553",

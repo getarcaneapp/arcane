@@ -41,16 +41,16 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/role"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/version"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	versionInternal "getarcane.dev/arcane/v3/internal/version"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -67,15 +67,15 @@ type (
 		agentSlotFreed chan struct{}
 		latestJob      atomic.Pointer[types.UpgradeJob]
 		flow           *flow.Engine
-		environments   *environment.EnvironmentService
-		roles          *role.RoleService
+		environments   *environmentInternal.EnvironmentService
+		roles          *roleInternal.RoleService
 		// upgradeJobWorkflow upgrades agents in parallel, then the manager last.
 		upgradeJobWorkflow    *flow.Workflow
 		db                    *database.DB
 		dockerService         *dockerInternal.DockerClientService
-		versionService        *version.VersionService
-		eventService          *event.EventService
-		settingsService       *settings.SettingsService
+		versionService        *versionInternal.VersionService
+		eventService          *eventInternal.EventService
+		settingsService       *settingsInternal.SettingsService
 		projectService        *projectInternal.ProjectService
 		registryService       *registryInternal.ContainerRegistryService
 		resolveRuntimeOptions func(
@@ -127,9 +127,9 @@ type (
 	ServiceParams struct {
 		DB                    *database.DB
 		DockerService         *dockerInternal.DockerClientService
-		VersionService        *version.VersionService
-		EventService          *event.EventService
-		SettingsService       *settings.SettingsService
+		VersionService        *versionInternal.VersionService
+		EventService          *eventInternal.EventService
+		SettingsService       *settingsInternal.SettingsService
 		ProjectService        *projectInternal.ProjectService
 		RegistryService       *registryInternal.ContainerRegistryService
 		ResolveRuntimeOptions func(
@@ -199,7 +199,7 @@ func NewService(p ServiceParams) *Service {
 	}
 }
 
-func (s *Service) RegisterWorkflows(engine *flow.Engine, environments *environment.EnvironmentService, roles *role.RoleService) error {
+func (s *Service) RegisterWorkflows(engine *flow.Engine, environments *environmentInternal.EnvironmentService, roles *roleInternal.RoleService) error {
 	var err error
 	s.flow, s.environments, s.roles = engine, environments, roles
 	s.upgradeJobWorkflow, err = engine.Define(flow.Definition{
@@ -270,7 +270,7 @@ func (s *Service) TriggerUpgradeAsync(ctx context.Context, user types.Actor, tar
 	}
 	localSettings := s.settingsService.GetSettingsConfig()
 	runTimeout := timeouts.GetDuration(localSettings.DockerImagePullTimeout.AsInt(), timeouts.DefaultDockerImagePull) + time.Minute
-	runCtx, cancel := context.WithTimeout(activitylib.ActivityRuntimeContext(ctx, nil), runTimeout)
+	runCtx, cancel := context.WithTimeout(activity.ActivityRuntimeContext(ctx, nil), runTimeout)
 	go func() {
 		defer cancel()
 		_, runPreparedUpgradeErr := s.runPreparedUpgrade(runCtx, prepared)
@@ -280,9 +280,9 @@ func (s *Service) TriggerUpgradeAsync(ctx context.Context, user types.Actor, tar
 		slog.ErrorContext(ctx, "Background self-upgrade failed", "error", runPreparedUpgradeErr, "targetImage", prepared.targetImage)
 		eventCtx, eventCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer eventCancel()
-		if _, createEventErr := s.eventService.CreateEvent(eventCtx, event.CreateEventRequest{
-			Type:        event.EventTypeSystemUpgrade,
-			Severity:    event.EventSeverityError,
+		if _, createEventErr := s.eventService.CreateEvent(eventCtx, eventInternal.CreateEventRequest{
+			Type:        eventInternal.EventTypeSystemUpgrade,
+			Severity:    eventInternal.EventSeverityError,
 			Title:       "Self-upgrade failed",
 			Description: runPreparedUpgradeErr.Error(),
 			UserID:      new(user.ID),
@@ -394,7 +394,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 		"pullImage":     pullImage,
 		"fromVersion":   info.CurrentVersion,
 	}
-	if logUserEventErr := s.eventService.LogUserEvent(ctx, event.EventTypeSystemUpgrade, user.ID, user.Username, metadata); logUserEventErr != nil {
+	if logUserEventErr := s.eventService.LogUserEvent(ctx, eventInternal.EventTypeSystemUpgrade, user.ID, user.Username, metadata); logUserEventErr != nil {
 		slog.WarnContext(ctx, "Failed to log upgrade event", "error", logUserEventErr)
 	}
 
@@ -730,7 +730,7 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 			environmentIDs = agentIDs
 		} else {
 			environmentIDs = slices.DeleteFunc(slices.Clone(environmentIDs), func(id string) bool {
-				return id == environment.LocalEnvironmentID
+				return id == environmentInternal.LocalEnvironmentID
 			})
 		}
 		if len(environmentIDs) == 0 {
@@ -739,8 +739,8 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 	}
 	info := s.versionService.GetAppVersionInfo(ctx)
 	results, err := seedUpgradeResults(environmentIDs, UpgradeJobResult{
-		EnvironmentID:   environment.LocalEnvironmentID,
-		EnvironmentName: s.environments.ResolveEnvironmentName(ctx, environment.LocalEnvironmentID),
+		EnvironmentID:   environmentInternal.LocalEnvironmentID,
+		EnvironmentName: s.environments.ResolveEnvironmentName(ctx, environmentInternal.LocalEnvironmentID),
 		Status:          UpgradeResultStatusPending,
 		FromVersion:     info.CurrentVersion,
 		ToVersion:       cmp.Or(info.NewestVersion, info.NewestDigest, info.CurrentVersion, info.CurrentDigest),
@@ -765,7 +765,7 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 	instanceID, submitErr := s.flow.Submit(ctx, s.upgradeJobWorkflow, upgradeJobInput{
 		JobID: job.ID,
 		KeyID: keyID,
-	}, activitylib.StartRequest{})
+	}, activity.StartRequest{})
 	if submitErr != nil {
 		s.markUpgradeJobFailed(context.WithoutCancel(ctx), job, fmt.Sprintf("failed to start upgrade job: %v", submitErr))
 		return nil, fmt.Errorf("start upgrade job: %w", submitErr)
@@ -818,7 +818,7 @@ func (s *Service) ResumeUpgradeJobOnStartup(ctx context.Context) {
 
 	// The agents ran before the restart; only the manager row is left to settle.
 	if manager := slices.IndexFunc(job.Results, func(r UpgradeJobResult) bool {
-		return r.EnvironmentID == environment.LocalEnvironmentID
+		return r.EnvironmentID == environmentInternal.LocalEnvironmentID
 	}); manager >= 0 {
 		lines, replayErr := readUpgradeLog(ctx, selfcontainer.UpgradeLogDirectory, job.CreatedAt)
 		if replayErr != nil {
@@ -865,7 +865,7 @@ func (s *Service) discoverAgents(ctx context.Context, t flow.Task) (any, error) 
 	}
 	agents := make([]remoteAgent, 0, len(job.Results))
 	for _, row := range job.Results {
-		if row.EnvironmentID != environment.LocalEnvironmentID {
+		if row.EnvironmentID != environmentInternal.LocalEnvironmentID {
 			agents = append(agents, remoteAgent{ID: row.EnvironmentID, Name: row.EnvironmentName})
 		}
 	}
@@ -1092,13 +1092,13 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 		return nil, err
 	}
 	manager := slices.IndexFunc(job.Results, func(r UpgradeJobResult) bool {
-		return r.EnvironmentID == environment.LocalEnvironmentID
+		return r.EnvironmentID == environmentInternal.LocalEnvironmentID
 	})
 	allowed, err := func() (bool, error) {
 		if job.Status != UpgradeJobStatusRunning || manager < 0 {
 			return job.Status == UpgradeJobStatusRunning, nil
 		}
-		return s.authorizeUpgradeJob(ctx, job, input.KeyID, environment.LocalEnvironmentID)
+		return s.authorizeUpgradeJob(ctx, job, input.KeyID, environmentInternal.LocalEnvironmentID)
 	}()
 	if err != nil {
 		return nil, err
@@ -1116,7 +1116,7 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 		results := make(UpgradeJobResults, 0, len(job.Results))
 		for _, row := range job.Results {
 			switch {
-			case row.EnvironmentID == environment.LocalEnvironmentID:
+			case row.EnvironmentID == environmentInternal.LocalEnvironmentID:
 				results = append(results, UpgradeJobResult{ //exhaustruct:enforce
 					EnvironmentID:   row.EnvironmentID,
 					EnvironmentName: row.EnvironmentName,
@@ -1590,9 +1590,9 @@ func (s *Service) markUpgradeJobFailed(ctx context.Context, job *UpgradeJob, rea
 	}
 
 	// LogUserEvent always records an info-severity "completed" event, so create the error event directly.
-	if _, err := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:        event.EventTypeSystemUpgrade,
-		Severity:    event.EventSeverityError,
+	if _, err := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:        eventInternal.EventTypeSystemUpgrade,
+		Severity:    eventInternal.EventSeverityError,
 		Title:       "Upgrade job failed",
 		Description: reason,
 		UserID:      new(job.UserID),
@@ -1615,7 +1615,7 @@ func (s *Service) finalizeUpgradeJob(ctx context.Context, job *UpgradeJob, manag
 	failed := 0
 	for _, row := range job.Results {
 		switch {
-		case row.EnvironmentID == environment.LocalEnvironmentID:
+		case row.EnvironmentID == environmentInternal.LocalEnvironmentID:
 			row = UpgradeJobResult{ //exhaustruct:enforce
 				EnvironmentID:   row.EnvironmentID,
 				EnvironmentName: row.EnvironmentName,
@@ -1673,15 +1673,15 @@ func (s *Service) finalizeUpgradeJob(ctx context.Context, job *UpgradeJob, manag
 		"failed":       failed,
 	}
 	if failed == 0 {
-		if err := s.eventService.LogUserEvent(ctx, event.EventTypeSystemUpgrade, job.UserID, job.Username, metadata); err != nil {
+		if err := s.eventService.LogUserEvent(ctx, eventInternal.EventTypeSystemUpgrade, job.UserID, job.Username, metadata); err != nil {
 			slog.WarnContext(ctx, "Failed to log upgrade job event", "jobId", job.ID, "error", err)
 		}
 		return
 	}
 	// Completed with failures: a warning event keeps them visible in the audit log.
-	if _, err := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:        event.EventTypeSystemUpgrade,
-		Severity:    event.EventSeverityWarning,
+	if _, err := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:        eventInternal.EventTypeSystemUpgrade,
+		Severity:    eventInternal.EventSeverityWarning,
 		Title:       "Upgrade job completed with errors",
 		Description: fmt.Sprintf("%d of %d environments failed to update", failed, len(job.Results)),
 		UserID:      new(job.UserID),

@@ -15,7 +15,7 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
@@ -38,7 +38,7 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	ctx := t.Context()
 	db, err := gorm.Open(sqlite.Open("file:provider-test?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Provider{}, &environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&Provider{}, &environmentInternal.Environment{}))
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
@@ -47,7 +47,7 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 		Environment:   "test",
 	})
 	dbWrap := &database.DB{DB: db}
-	require.NoError(t, dbWrap.Create(&environment.Environment{
+	require.NoError(t, dbWrap.Create(&environmentInternal.Environment{
 		ID:      "1",
 		Name:    "one",
 		ApiUrl:  "http://one",

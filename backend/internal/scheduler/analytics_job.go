@@ -18,15 +18,15 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/settings"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	AnalyticsJob struct {
-		settingsService *settings.SettingsService
-		kvService       *kv.KVService
+		settingsService *settingsInternal.SettingsService
+		kvService       *kvInternal.KVService
 		httpClient      *http.Client
 		cfg             *config.Config
 		now             func() time.Time
@@ -47,8 +47,8 @@ const (
 )
 
 func NewAnalyticsJob(
-	settingsService *settings.SettingsService,
-	kvService *kv.KVService,
+	settingsService *settingsInternal.SettingsService,
+	kvService *kvInternal.KVService,
 	httpClient *http.Client,
 	cfg *config.Config,
 ) *AnalyticsJob {

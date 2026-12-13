@@ -21,14 +21,14 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/cookie"
 	"getarcane.dev/types/v3"
@@ -44,7 +44,7 @@ type (
 	}
 
 	testEnvironmentAccessResolver struct {
-		env *environment.Environment
+		env *environmentInternal.Environment
 	}
 
 	staticPermissionResolver struct {
@@ -56,12 +56,12 @@ type (
 	}
 
 	testEnvironmentTokenResolver struct {
-		env *environment.Environment
+		env *environmentInternal.Environment
 	}
 
 	testApiKeyValidator struct {
-		user *user.User
-		key  *apikey.ApiKey
+		user *userInternal.User
+		key  *apikeyInternal.ApiKey
 	}
 
 	testPermissionResolver struct{}
@@ -88,7 +88,7 @@ func TestNewHumaMiddleware_AcceptsEnvironmentAccessTokenViaAPIKey(t *testing.T) 
 		API:         api,
 		AuthService: &AuthService{},
 		EnvTokenResolver: testEnvironmentAccessResolver{
-			env: &environment.Environment{
+			env: &environmentInternal.Environment{
 				ID:          "env-self",
 				Name:        "Self Target",
 				AccessToken: &token,
@@ -103,7 +103,7 @@ func TestNewHumaMiddleware_AcceptsEnvironmentAccessTokenViaAPIKey(t *testing.T) 
 		Path:        "/secure",
 		Security:    []map[string][]string{{"ApiKeyAuth": {}}},
 	}, func(ctx context.Context, _ *secureInput) (*secureOutput, error) {
-		localUser, ok := user.CurrentUserFromContext(ctx)
+		localUser, ok := userInternal.CurrentUserFromContext(ctx)
 		require.True(t, ok)
 		require.Equal(t, "environment:env-self", localUser.ID)
 		require.Equal(t, "Self Target", localUser.Username)
@@ -132,11 +132,11 @@ func TestNewHumaMiddleware_AcceptsEnvironmentAccessTokenViaAPIKey(t *testing.T) 
 
 func TestNewHumaMiddleware_UsesBearerWhenLoopbackProxySendsEnvironmentAccessToken(t *testing.T) {
 	db := setupAuthMiddlewareTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
+	userSvc := userInternal.NewUserService(userInternal.UserServiceParams{
 		DB:                   db,
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
-	sessionSvc := session.NewSessionService(db)
+	sessionSvc := sessionInternal.NewSessionService(db)
 
 	signingKey := newTestSigningKey()
 	authSvc := NewAuthService(AuthServiceParams{
@@ -166,7 +166,7 @@ func TestNewHumaMiddleware_UsesBearerWhenLoopbackProxySendsEnvironmentAccessToke
 		AuthService:  authSvc,
 		PermResolver: staticPermissionResolver{ps: ps},
 		EnvTokenResolver: testEnvironmentAccessResolver{
-			env: &environment.Environment{
+			env: &environmentInternal.Environment{
 				ID:          "remote-env",
 				Name:        "Remote Env",
 				AccessToken: &envToken,
@@ -189,7 +189,7 @@ func TestNewHumaMiddleware_UsesBearerWhenLoopbackProxySendsEnvironmentAccessToke
 		CID string `path:"cid"`
 	},
 	) (*secureOutput, error) {
-		localUser, ok := user.CurrentUserFromContext(ctx)
+		localUser, ok := userInternal.CurrentUserFromContext(ctx)
 		require.True(t, ok)
 		require.Equal(t, "u-loopback", localUser.ID)
 
@@ -310,11 +310,11 @@ func TestParseSecurityRequirements(t *testing.T) {
 
 func TestNewHumaMiddleware_OpportunisticAuthOnPublicRoute(t *testing.T) {
 	db := setupAuthMiddlewareTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
+	userSvc := userInternal.NewUserService(userInternal.UserServiceParams{
 		DB:                   db,
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
-	sessionSvc := session.NewSessionService(db)
+	sessionSvc := sessionInternal.NewSessionService(db)
 
 	signingKey := newTestSigningKey()
 	cfg := &config.Config{JWTRefreshExpiry: 24 * time.Hour}
@@ -325,7 +325,7 @@ func TestNewHumaMiddleware_OpportunisticAuthOnPublicRoute(t *testing.T) {
 		Config:         cfg,
 	}).WithSigningKey(signingKey)
 
-	_, err := userSvc.CreateUser(t.Context(), &user.User{
+	_, err := userSvc.CreateUser(t.Context(), &userInternal.User{
 		ID:       "u-logout",
 		Username: "logouttest",
 	})
@@ -405,11 +405,11 @@ func TestNewHumaMiddleware_OpportunisticAuthOnPublicRoute(t *testing.T) {
 
 func TestNewHumaMiddleware_VersionMismatchIsRecoverable(t *testing.T) {
 	db := setupAuthMiddlewareTestDB(t)
-	userSvc := user.NewUserService(user.UserServiceParams{
+	userSvc := userInternal.NewUserService(userInternal.UserServiceParams{
 		DB:                   db,
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
-	sessionSvc := session.NewSessionService(db)
+	sessionSvc := sessionInternal.NewSessionService(db)
 
 	signingKey := newTestSigningKey()
 	browserSigningKey := bytes.Repeat([]byte{0x24}, browserSessionSigningKeySize)
@@ -422,7 +422,7 @@ func TestNewHumaMiddleware_VersionMismatchIsRecoverable(t *testing.T) {
 	}).WithSigningKey(signingKey)
 	authSvc.browserSigningKey = browserSigningKey
 
-	_, err := userSvc.CreateUser(t.Context(), &user.User{
+	_, err := userSvc.CreateUser(t.Context(), &userInternal.User{
 		ID:       "u-ver",
 		Username: "vertest",
 	})
@@ -528,7 +528,7 @@ func TestNewHumaMiddleware_AgentAuthAppliesForwardedIconCatalog(t *testing.T) {
 		Path:        "/secure-agent-icon-catalog",
 		Security:    []map[string][]string{{"ApiKeyAuth": {}}},
 	}, func(ctx context.Context, _ *secureInput) (*secureOutput, error) {
-		localUser, ok := user.CurrentUserFromContext(ctx)
+		localUser, ok := userInternal.CurrentUserFromContext(ctx)
 		require.True(t, ok)
 		require.NotNil(t, localUser.Preferences.IconCatalog)
 		require.Equal(t, "dashboard-icons", *localUser.Preferences.IconCatalog)
@@ -548,7 +548,7 @@ func TestNewHumaMiddleware_AgentAuthAppliesForwardedIconCatalog(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
-func (r testEnvironmentAccessResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*environment.Environment, error) {
+func (r testEnvironmentAccessResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*environmentInternal.Environment, error) {
 	if r.env != nil && r.env.AccessToken != nil && *r.env.AccessToken == token {
 		return r.env, nil
 	}
@@ -559,16 +559,16 @@ func setupAuthMiddlewareTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &user.User{}, &session.UserSession{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &userInternal.User{}, &sessionInternal.UserSession{}))
 	testDB := &database.DB{DB: db}
 	t.Cleanup(func() { require.NoError(t, testDB.Close()) })
 	return testDB
 }
 
-func mintHumaMiddlewareTestToken(t *testing.T, userSvc *user.UserService, sessionSvc *session.SessionService, signingKey *mldsa.PrivateKey, userID string) string {
+func mintHumaMiddlewareTestToken(t *testing.T, userSvc *userInternal.UserService, sessionSvc *sessionInternal.SessionService, signingKey *mldsa.PrivateKey, userID string) string {
 	t.Helper()
 
-	_, err := userSvc.CreateUser(t.Context(), &user.User{
+	_, err := userSvc.CreateUser(t.Context(), &userInternal.User{
 		ID:       userID,
 		Username: userID,
 	})
@@ -602,14 +602,14 @@ func (p testOperationProvider) Operation() *huma.Operation {
 	return p.operation
 }
 
-func (r testEnvironmentTokenResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*environment.Environment, error) {
+func (r testEnvironmentTokenResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*environmentInternal.Environment, error) {
 	if r.env != nil && r.env.AccessToken != nil && *r.env.AccessToken == token {
 		return r.env, nil
 	}
 	return nil, ErrInvalidEnvironmentAccessTokenForTest
 }
 
-func (v testApiKeyValidator) ValidateApiKeyWithID(_ context.Context, rawKey string) (*user.User, *apikey.ApiKey, error) {
+func (v testApiKeyValidator) ValidateApiKeyWithID(_ context.Context, rawKey string) (*userInternal.User, *apikeyInternal.ApiKey, error) {
 	if rawKey == "valid-key" {
 		return v.user, v.key, nil
 	}
@@ -630,7 +630,7 @@ func (testPermissionResolver) ResolveApiKeyPermissions(_ context.Context, _ stri
 
 func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 	userID := "key-owner"
-	owner := &user.User{ID: userID, Username: "owner"}
+	owner := &userInternal.User{ID: userID, Username: "owner"}
 
 	cases := []struct {
 		name        string
@@ -638,8 +638,8 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 		wantAllowed string
 		wantDenied  string
 	}{
-		{name: "personal key inherits owner role permissions", kind: apikey.ApiKeyKindPersonal, wantAllowed: "containers:list", wantDenied: "images:list"},
-		{name: "scoped key limited to its own grants", kind: apikey.ApiKeyKindScoped, wantAllowed: "images:list", wantDenied: "containers:list"},
+		{name: "personal key inherits owner role permissions", kind: apikeyInternal.ApiKeyKindPersonal, wantAllowed: "containers:list", wantDenied: "images:list"},
+		{name: "scoped key limited to its own grants", kind: apikeyInternal.ApiKeyKindScoped, wantAllowed: "images:list", wantDenied: "containers:list"},
 	}
 
 	for _, tc := range cases {
@@ -649,7 +649,7 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 				NewAuthMiddleware(nil, &config.Config{}).
 					WithApiKeyValidator(testApiKeyValidator{
 						user: owner,
-						key:  &apikey.ApiKey{ID: "key-1", Kind: tc.kind, UserID: &userID},
+						key:  &apikeyInternal.ApiKey{ID: "key-1", Kind: tc.kind, UserID: &userID},
 					}).
 					WithPermissionResolver(testPermissionResolver{}).
 					Add(),
@@ -674,11 +674,11 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 	t.Run("browser cookie uses owner role permissions", func(t *testing.T) {
 		ctx := t.Context()
 		db := setupAuthMiddlewareTestDB(t)
-		userSvc := user.NewUserService(user.UserServiceParams{
+		userSvc := userInternal.NewUserService(userInternal.UserServiceParams{
 			DB:                   db,
-			RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+			RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 		})
-		sessionSvc := session.NewSessionService(db)
+		sessionSvc := sessionInternal.NewSessionService(db)
 		settingsSvc, err := newSettingsServiceForAuthTest(t, ctx, db)
 		require.NoError(t, err)
 		authSvc := newTestAuthService(t)
@@ -686,7 +686,7 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 		authSvc.settingsService = settingsSvc
 		authSvc.sessionService = sessionSvc
 
-		browserUser := &user.User{ID: "browser-owner", Username: "browser-owner"}
+		browserUser := &userInternal.User{ID: "browser-owner", Username: "browser-owner"}
 		_, err = userSvc.CreateUser(ctx, browserUser)
 		require.NoError(t, err)
 		expiresAt := time.Now().Add(time.Hour)
@@ -741,7 +741,7 @@ func TestAuthMiddleware_ManagerAuthEnvironmentAccessToken(t *testing.T) {
 			authMiddleware := NewAuthMiddleware(nil, &config.Config{}).
 				WithApiKeyValidator(testApiKeyValidator{}).
 				WithEnvironmentAccessTokenResolver(testEnvironmentTokenResolver{
-					env: &environment.Environment{
+					env: &environmentInternal.Environment{
 						ID:          "env-self",
 						Name:        "Self Target",
 						AccessToken: &token,
@@ -757,7 +757,7 @@ func TestAuthMiddleware_ManagerAuthEnvironmentAccessToken(t *testing.T) {
 				currentUser := c.Get("currentUser")
 				require.NotNil(t, currentUser)
 
-				authenticatedUser, ok := currentUser.(*user.User)
+				authenticatedUser, ok := currentUser.(*userInternal.User)
 				require.True(t, ok)
 				require.Equal(t, "environment:env-self", authenticatedUser.ID)
 				require.Equal(t, "Self Target", authenticatedUser.Username)

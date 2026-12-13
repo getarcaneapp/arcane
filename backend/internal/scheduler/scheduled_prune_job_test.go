@@ -8,16 +8,16 @@ import (
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
-func setupScheduledPruneSettingsService(t *testing.T) *settings.SettingsService {
+func setupScheduledPruneSettingsService(t *testing.T) *settingsInternal.SettingsService {
 	t.Helper()
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
 
 	svc, err := newSettingsServiceForTest(t, t.Context(), &database.DB{DB: db})
 	require.NoError(t, err)

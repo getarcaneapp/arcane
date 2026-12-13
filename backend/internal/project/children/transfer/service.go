@@ -22,13 +22,13 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
-	volumeDomain "getarcane.dev/arcane/v3/internal/volume"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -64,12 +64,12 @@ type (
 		Environment      func(environmentID string) Environment
 		RetargetWebhooks func(ctx context.Context, retarget types.ProjectWebhookRetarget) (int64, error)
 		CountWebhooks    func(ctx context.Context, environmentID, projectID string) (int64, error)
-		VolumeSizes      func(ctx context.Context) (map[string]volumeDomain.VolumeSizeData, error)
+		VolumeSizes      func(ctx context.Context) (map[string]volumeInternal.VolumeSizeData, error)
 		BackupStore      func(ctx context.Context) string
 		// Timeout bounds each transfer step.
 		Timeout    func() time.Duration
 		Activities activity.MessageAppender
-		Backups    *backup.Engine
+		Backups    *backupInternal.Engine
 	}
 
 	Options struct {
@@ -265,9 +265,9 @@ func (s *Service) CreateResource(ctx context.Context, opts ResourceOptions) erro
 	request := opts.Request
 	volume := request.Kind == types.ProjectTransferResourceVolume
 	if authErr := s.authorize(ctx, []types.BackupRequester{
-		backup.NewRequester(ctx, opts.User, opts.SourceEnvironmentID, authz.PermProjectsRead),
-		backup.NewRequester(ctx, opts.User, opts.SourceEnvironmentID, kit.Ternary(volume, authz.PermVolumesRead, authz.PermNetworksRead)),
-		backup.NewRequester(ctx, opts.User, request.TargetEnvironmentID, kit.Ternary(volume, authz.PermVolumesCreate, authz.PermNetworksCreate)),
+		backupInternal.NewRequester(ctx, opts.User, opts.SourceEnvironmentID, authz.PermProjectsRead),
+		backupInternal.NewRequester(ctx, opts.User, opts.SourceEnvironmentID, kit.Ternary(volume, authz.PermVolumesRead, authz.PermNetworksRead)),
+		backupInternal.NewRequester(ctx, opts.User, request.TargetEnvironmentID, kit.Ternary(volume, authz.PermVolumesCreate, authz.PermNetworksCreate)),
 	}); authErr != nil {
 		return authErr
 	}
@@ -358,34 +358,34 @@ func (s *Service) authorize(ctx context.Context, required []types.BackupRequeste
 func requesters(ctx context.Context, opts Options, webhooks bool) []types.BackupRequester {
 	source, target, request := opts.SourceEnvironmentID, opts.Request.TargetEnvironmentID, opts.Request
 	required := []types.BackupRequester{
-		backup.NewRequester(ctx, opts.User, source, authz.PermProjectsRead),
-		backup.NewRequester(ctx, opts.User, target, authz.PermProjectsCreate),
-		backup.NewRequester(ctx, opts.User, target, authz.PermProjectsRead),
-		backup.NewRequester(ctx, opts.User, target, authz.PermVolumesRead),
-		backup.NewRequester(ctx, opts.User, target, authz.PermNetworksRead),
-		backup.NewRequester(ctx, opts.User, target, authz.PermContainersList),
+		backupInternal.NewRequester(ctx, opts.User, source, authz.PermProjectsRead),
+		backupInternal.NewRequester(ctx, opts.User, target, authz.PermProjectsCreate),
+		backupInternal.NewRequester(ctx, opts.User, target, authz.PermProjectsRead),
+		backupInternal.NewRequester(ctx, opts.User, target, authz.PermVolumesRead),
+		backupInternal.NewRequester(ctx, opts.User, target, authz.PermNetworksRead),
+		backupInternal.NewRequester(ctx, opts.User, target, authz.PermContainersList),
 	}
 	if request.IncludeVolumes {
 		required = append(required,
-			backup.NewRequester(ctx, opts.User, source, authz.PermVolumesBackup),
-			backup.NewRequester(ctx, opts.User, target, authz.PermVolumesUpload),
-			backup.NewRequester(ctx, opts.User, target, authz.PermVolumesCreate),
+			backupInternal.NewRequester(ctx, opts.User, source, authz.PermVolumesBackup),
+			backupInternal.NewRequester(ctx, opts.User, target, authz.PermVolumesUpload),
+			backupInternal.NewRequester(ctx, opts.User, target, authz.PermVolumesCreate),
 		)
 	}
 	if request.IncludeVolumes || request.Mode == types.ProjectTransferModeMove {
-		required = append(required, backup.NewRequester(ctx, opts.User, source, authz.PermProjectsDown))
+		required = append(required, backupInternal.NewRequester(ctx, opts.User, source, authz.PermProjectsDown))
 	}
 	if webhooks && request.Mode == types.ProjectTransferModeMove {
 		required = append(required,
-			backup.NewRequester(ctx, opts.User, source, authz.PermWebhooksUpdate),
-			backup.NewRequester(ctx, opts.User, target, authz.PermWebhooksCreate),
+			backupInternal.NewRequester(ctx, opts.User, source, authz.PermWebhooksUpdate),
+			backupInternal.NewRequester(ctx, opts.User, target, authz.PermWebhooksCreate),
 		)
 	}
 	if request.IncludeVolumes {
-		required = append(required, backup.NewRequester(ctx, opts.User, source, authz.PermProjectsDeploy))
+		required = append(required, backupInternal.NewRequester(ctx, opts.User, source, authz.PermProjectsDeploy))
 	}
 	if request.Start {
-		required = append(required, backup.NewRequester(ctx, opts.User, target, authz.PermProjectsDeploy))
+		required = append(required, backupInternal.NewRequester(ctx, opts.User, target, authz.PermProjectsDeploy))
 	}
 	return required
 }
@@ -462,7 +462,7 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 		resolved, inspected, err = projects.ResolveProjectVolumes(ctx, projects.ResolveProjectVolumesOptions{
 			Inspect:     source.Volume,
 			Project:     project,
-			BackupStore: kit.Ternary(opts.SourceEnvironmentID == environment.LocalEnvironmentID, s.deps.BackupStore(ctx), ""),
+			BackupStore: kit.Ternary(opts.SourceEnvironmentID == environmentInternal.LocalEnvironmentID, s.deps.BackupStore(ctx), ""),
 		})
 		if err != nil {
 			return fmt.Errorf("inspect source volumes: %w", err)
@@ -591,18 +591,18 @@ func (s *Service) check(ctx context.Context, plan *types.ProjectTransferPrefligh
 func (s *Service) requiredSpace(
 	ctx context.Context, plan *types.ProjectTransferPreflight, projectName, sourceEnvironmentID string, names []string, inspected map[string]types.Volume,
 ) (int64, error) {
-	var sizes map[string]volumeDomain.VolumeSizeData
+	var sizes map[string]volumeInternal.VolumeSizeData
 	unknown := slices.ContainsFunc(names, func(name string) bool {
 		return inspected[name].Size <= 0
 	})
-	if unknown && sourceEnvironmentID != environment.LocalEnvironmentID {
+	if unknown && sourceEnvironmentID != environmentInternal.LocalEnvironmentID {
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferTargetSpace,
 			Severity: types.ProjectTransferSeverityWarning,
 			Message:  fmt.Sprintf("The size of some volumes of project %s could not be measured on the source environment, so free space on the target environment was not verified.", projectName),
 		})
 	}
-	if unknown && sourceEnvironmentID == environment.LocalEnvironmentID {
+	if unknown && sourceEnvironmentID == environmentInternal.LocalEnvironmentID {
 		var err error
 		if sizes, err = s.deps.VolumeSizes(ctx); err != nil {
 			return 0, fmt.Errorf("measure source volumes: %w", err)

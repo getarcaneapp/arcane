@@ -12,7 +12,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/updater/children/patch"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -66,7 +66,7 @@ func (h *UpdaterHandler) RunUpdater(ctx context.Context, input *RunUpdaterInput)
 		}
 		return &handlerutil.Out[*types.UpdaterResult]{Body: body}, nil
 	}
-	out, err := h.updaterService.ApplyPending(activitylib.ActivityRuntimeContext(ctx, h.appCtx), types.UpdaterOptions{
+	out, err := h.updaterService.ApplyPending(activity.ActivityRuntimeContext(ctx, h.appCtx), types.UpdaterOptions{
 		Type:                     kit.FromPtr(input.Body).Type,
 		ResourceIds:              kit.FromPtr(input.Body).ResourceIds,
 		ForceUpdate:              kit.FromPtr(input.Body).ForceUpdate,
@@ -158,7 +158,7 @@ func (h *UpdaterHandler) GetUpdaterOverview(ctx context.Context, input *GetUpdat
 }
 
 func (h *UpdaterHandler) updateContainer(ctx context.Context, input *UpdateContainerInput) (*updateContainerOutput, error) {
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	if input.Async {
 		acceptedActivity, err := h.updaterService.AcceptSingleContainerUpdate(runtimeCtx, input.ContainerID)
 		if err != nil {

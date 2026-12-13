@@ -27,7 +27,7 @@ import (
 	"kit.getarcane.app/docker"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/image"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
@@ -37,7 +37,7 @@ import (
 type (
 	Service struct {
 		dockerService *dockerInternal.DockerClientService
-		imageService  *image.ImageService
+		imageService  *imageInternal.ImageService
 	}
 )
 
@@ -50,7 +50,7 @@ const (
 	LifecycleStatusTimeout      = "timeout"
 )
 
-func New(dockerService *dockerInternal.DockerClientService, imageService *image.ImageService) *Service {
+func New(dockerService *dockerInternal.DockerClientService, imageService *imageInternal.ImageService) *Service {
 	return &Service{
 		dockerService: dockerService,
 		imageService:  imageService,
@@ -138,7 +138,7 @@ func (s *Service) RunScript(
 	if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutProject, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, runnerImage)
 	}); inspectErr != nil {
-		if pullErr := s.imageService.Pull(ctx, image.PullRequest{
+		if pullErr := s.imageService.Pull(ctx, imageInternal.PullRequest{
 			Ref:      runnerImage,
 			Progress: io.Discard,
 			User:     actor,

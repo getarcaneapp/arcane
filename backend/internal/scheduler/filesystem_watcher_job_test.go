@@ -13,7 +13,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/template"
+	templateInternal "getarcane.dev/arcane/v3/internal/template"
 )
 
 func TestFilesystemWatcherJob_ConcurrentProjectRestartsAreSerialized(t *testing.T) {
@@ -77,7 +77,7 @@ func newFilesystemWatcherTestJob(t *testing.T) *FilesystemWatcherJob {
 	t.Helper()
 
 	db, settingsService, kvService := setupAnalyticsStateServices(t)
-	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectTag{}, &template.TemplateRegistry{}, &template.ComposeTemplate{}))
+	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectTag{}, &templateInternal.TemplateRegistry{}, &templateInternal.ComposeTemplate{}))
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "projectsDirectory", t.TempDir()))
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "templatesDirectory", t.TempDir()))
 
@@ -89,7 +89,7 @@ func newFilesystemWatcherTestJob(t *testing.T) *FilesystemWatcherJob {
 			Config:          &config.Config{},
 			KVService:       kvService,
 		}),
-		template.NewTemplateService(t.Context(), db, nil, settingsService),
+		templateInternal.NewTemplateService(t.Context(), db, nil, settingsService),
 		settingsService,
 	)
 	require.NoError(t, err)

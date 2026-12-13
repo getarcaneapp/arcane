@@ -5,56 +5,61 @@ import (
 
 	"go.uber.org/fx"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
-	"getarcane.dev/arcane/v3/internal/apns"
-	"getarcane.dev/arcane/v3/internal/appimages"
-	"getarcane.dev/arcane/v3/internal/auth"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
+	appimagesInternal "getarcane.dev/arcane/v3/internal/appimages"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/enrollment"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/federated"
-	"getarcane.dev/arcane/v3/internal/group"
-	"getarcane.dev/arcane/v3/internal/ldap"
-	"getarcane.dev/arcane/v3/internal/notification"
-	"getarcane.dev/arcane/v3/internal/oidc"
-	"getarcane.dev/arcane/v3/internal/passkey"
-	"getarcane.dev/arcane/v3/internal/role"
+	enrollmentInternal "getarcane.dev/arcane/v3/internal/enrollment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	federatedInternal "getarcane.dev/arcane/v3/internal/federated"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	ldapInternal "getarcane.dev/arcane/v3/internal/ldap"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	oidcInternal "getarcane.dev/arcane/v3/internal/oidc"
+	passkeyInternal "getarcane.dev/arcane/v3/internal/passkey"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/template"
-	"getarcane.dev/arcane/v3/internal/user"
-	"getarcane.dev/arcane/v3/internal/webhook"
-	pkgoidc "getarcane.dev/arcane/v3/pkg/oidc"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	templateInternal "getarcane.dev/arcane/v3/internal/template"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
+	webhookInternal "getarcane.dev/arcane/v3/internal/webhook"
+	"getarcane.dev/arcane/v3/pkg/oidc"
 )
 
 var (
 	managerServiceOptions = fx.Options(
 		fx.Provide(
-			federated.NewFederatedCredentialService,
-			group.NewGroupService,
-			appimages.NewApplicationImagesService,
+			federatedInternal.NewFederatedCredentialService,
+			groupInternal.NewGroupService,
+			appimagesInternal.NewApplicationImagesService,
 			providePasskeyService,
-			enrollment.NewEnrollmentService,
-			oidc.NewOidcService,
+			enrollmentInternal.NewEnrollmentService,
+			oidcInternal.NewOidcService,
 			provideJWKSetManager,
 		),
 		fx.Provide(
-			role.New,
-			group.New,
-			ldap.New,
-			apikey.New,
-			template.New,
-			environment.New,
-			enrollment.New,
-			webhook.New,
-			apns.New,
-			notification.New,
-			func(service *auth.AuthService, userService *user.UserService, settingsService *settings.SettingsService, passkeyService *passkey.PasskeyService) *auth.Module {
-				return auth.New(service, userService, settingsService, passkeyService.BeginMFAAuthentication)
+			roleInternal.New,
+			groupInternal.New,
+			ldapInternal.New,
+			apikeyInternal.New,
+			templateInternal.New,
+			environmentInternal.New,
+			enrollmentInternal.New,
+			webhookInternal.New,
+			apnsInternal.New,
+			notificationInternal.New,
+			func(
+				service *authInternal.AuthService,
+				userService *userInternal.UserService,
+				settingsService *settingsInternal.SettingsService,
+				passkeyService *passkeyInternal.PasskeyService,
+			) *authInternal.Module {
+				return authInternal.New(service, userService, settingsService, passkeyService.BeginMFAAuthentication)
 			},
-			func(service *user.UserService, tokens *auth.TokenCache, settingsService *settings.SettingsService) *user.Module {
-				return user.New(service, tokens.InvalidateUser, settingsService)
+			func(service *userInternal.UserService, tokens *authInternal.TokenCache, settingsService *settingsInternal.SettingsService) *userInternal.Module {
+				return userInternal.New(service, tokens.InvalidateUser, settingsService)
 			},
 		),
 	)
@@ -68,15 +73,15 @@ var (
 	)
 )
 
-func providePasskeyService(db *database.DB, cfg *config.Config, users *user.UserService, tokens *auth.TokenCache) *passkey.PasskeyService {
-	return passkey.NewPasskeyService(db, cfg, func(userID string) {
+func providePasskeyService(db *database.DB, cfg *config.Config, users *userInternal.UserService, tokens *authInternal.TokenCache) *passkeyInternal.PasskeyService {
+	return passkeyInternal.NewPasskeyService(db, cfg, func(userID string) {
 		users.InvalidateUser(userID)
 		tokens.InvalidateUser(userID)
 	})
 }
 
-func provideJWKSetManager(ctx context.Context, lc fx.Lifecycle) *pkgoidc.KeySetManager {
-	manager := pkgoidc.NewKeySetManager(ctx)
+func provideJWKSetManager(ctx context.Context, lc fx.Lifecycle) *oidc.KeySetManager {
+	manager := oidc.NewKeySetManager(ctx)
 	lc.Append(fx.Hook{OnStop: manager.Shutdown})
 	return manager
 }

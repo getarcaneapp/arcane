@@ -21,18 +21,18 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/s3"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -41,12 +41,12 @@ import (
 
 type (
 	Dependencies struct {
-		Engine         *backup.Engine
-		Policies       *backup.Policies
-		S3Destinations *s3.S3DestinationService
-		Settings       *settings.SettingsService
+		Engine         *backupInternal.Engine
+		Policies       *backupInternal.Policies
+		S3Destinations *s3Internal.S3DestinationService
+		Settings       *settingsInternal.SettingsService
 		Config         *config.Config
-		Environments   *environment.EnvironmentService
+		Environments   *environmentInternal.EnvironmentService
 		ProjectName    func(ctx context.Context, projectID string) (string, error)
 		ListProjects   func(ctx context.Context) ([]types.ProjectReference, error)
 		ProjectVolumes func(ctx context.Context, projectID string, keys []string) ([]types.ProjectVolume, error)
@@ -150,7 +150,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 }
 
 func (s *Service) Policies(ctx context.Context, projectID string) (types.ProjectBackupPolicyCollection, error) {
-	policies, err := s.deps.Policies.List(ctx, backup.PolicyProject, projectID)
+	policies, err := s.deps.Policies.List(ctx, backupInternal.PolicyProject, projectID)
 	if err != nil {
 		return types.ProjectBackupPolicyCollection{}, err
 	}
@@ -183,13 +183,13 @@ func (s *Service) UpdatePolicies(ctx context.Context, requester types.BackupRequ
 	if _, err := s.deps.ProjectName(ctx, projectID); err != nil {
 		return types.ProjectBackupPolicyCollection{}, err
 	}
-	reconcile := backup.PolicyReconciliation[types.UpdateProjectBackupPolicy]{
-		Kind:      backup.PolicyProject,
+	reconcile := backupInternal.PolicyReconciliation[types.UpdateProjectBackupPolicy]{
+		Kind:      backupInternal.PolicyProject,
 		SubjectID: projectID,
 		Domain:    "project",
 		UpdateID:  func(update types.UpdateProjectBackupPolicy) string { return update.ID },
-		Build: func(ctx context.Context, policy *backup.Policy, update types.UpdateProjectBackupPolicy) error {
-			normalized, validateErr := backup.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.S3Destinations)
+		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateProjectBackupPolicy) error {
+			normalized, validateErr := backupInternal.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.S3Destinations)
 			if validateErr != nil {
 				return common.Classify(common.ErrValidation, validateErr)
 			}
@@ -206,13 +206,13 @@ func (s *Service) UpdatePolicies(ctx context.Context, requester types.BackupRequ
 					return checkErr
 				}
 			}
-			*policy = backup.Policy{ //exhaustruct:enforce
+			*policy = backupInternal.Policy{ //exhaustruct:enforce
 				BaseModel:       policy.BaseModel,
-				SubjectKind:     backup.PolicyProject,
+				SubjectKind:     backupInternal.PolicyProject,
 				SubjectID:       projectID,
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options: backup.PolicyOptions{
+				Options: backupInternal.PolicyOptions{
 					Volumes:         volumes,
 					SelectionMode:   "",
 					EnvironmentIDs:  nil,
@@ -247,7 +247,7 @@ func (s *Service) RegisterJobsOnStartup(ctx context.Context) {
 	if err := s.removeOrphaned(ctx); err != nil {
 		slog.WarnContext(ctx, "Failed to remove the backup policies of deleted projects", "error", err)
 	}
-	policies, err := s.deps.Policies.AllEnabled(ctx, backup.PolicyProject)
+	policies, err := s.deps.Policies.AllEnabled(ctx, backupInternal.PolicyProject)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to load scheduled project backups", "error", err)
 		return
@@ -259,7 +259,7 @@ func (s *Service) RegisterJobsOnStartup(ctx context.Context) {
 }
 
 func (s *Service) Remove(ctx context.Context, projectID string) {
-	policies, err := s.deps.Policies.Remove(ctx, backup.PolicyProject, projectID)
+	policies, err := s.deps.Policies.Remove(ctx, backupInternal.PolicyProject, projectID)
 	for i := range policies {
 		s.jobs.Unregister(ctx, policies[i].ID)
 	}
@@ -269,7 +269,7 @@ func (s *Service) Remove(ctx context.Context, projectID string) {
 }
 
 func (s *Service) removeOrphaned(ctx context.Context) error {
-	subjects, err := s.deps.Policies.Subjects(ctx, backup.PolicyProject)
+	subjects, err := s.deps.Policies.Subjects(ctx, backupInternal.PolicyProject)
 	if err != nil || len(subjects) == 0 {
 		return err
 	}
@@ -289,11 +289,11 @@ func (s *Service) Managed(ctx context.Context) (map[string]bool, error) {
 	if err := s.removeOrphaned(ctx); err != nil {
 		return nil, err
 	}
-	policyIDs, err := s.deps.Policies.IDs(ctx, backup.PolicyProject)
+	policyIDs, err := s.deps.Policies.IDs(ctx, backupInternal.PolicyProject)
 	if err != nil {
 		return nil, err
 	}
-	globals, err := s.deps.Policies.List(ctx, backup.PolicyProject, "")
+	globals, err := s.deps.Policies.List(ctx, backupInternal.PolicyProject, "")
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +313,7 @@ func (s *Service) Managed(ctx context.Context) (map[string]bool, error) {
 	return managed, nil
 }
 
-func (s *Service) reschedule(ctx context.Context, policy *backup.Policy) {
+func (s *Service) reschedule(ctx context.Context, policy *backupInternal.Policy) {
 	if policy.SubjectID == "" {
 		s.rescheduleGlobal(ctx, policy)
 		return
@@ -383,20 +383,20 @@ func (s *Service) runScheduled(ctx context.Context, t flow.Task) (any, error) {
 	switch {
 	case errors.Is(err, errPolicyGone):
 		return canceled, nil
-	case errors.Is(err, backup.ErrRemoteOnlyDisabled):
-		return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: backup.RemoteDisabledMessage}, nil
+	case errors.Is(err, backupInternal.ErrRemoteOnlyDisabled):
+		return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: backupInternal.RemoteDisabledMessage}, nil
 	case err != nil:
 		slog.ErrorContext(ctx, "Scheduled project backup failed", "projectId", policy.SubjectID, "policyId", policy.ID, "error", err)
 		return nil, err
 	case remoteDisabled:
-		return types.SchedulerOutcome{Status: types.RunStatusPartial, Message: backup.RemoteDisabledMessage}, nil
+		return types.SchedulerOutcome{Status: types.RunStatusPartial, Message: backupInternal.RemoteDisabledMessage}, nil
 	}
 	return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Scheduled project backup created successfully"}, nil
 }
 
 func (s *Service) resumeScheduled(ctx context.Context, previous types.SchedulerRun, policyID string) (types.SchedulerOutcome, bool, error) {
 	index := slices.IndexFunc(previous.Outcome.Targets, func(target types.TargetOutcome) bool {
-		return target.ResourceType == backup.ProjectTargetType && len(target.RecoveryData) > 0
+		return target.ResourceType == backupInternal.ProjectTargetType && len(target.RecoveryData) > 0
 	})
 	if index < 0 {
 		return types.SchedulerOutcome{}, false, nil
@@ -404,12 +404,12 @@ func (s *Service) resumeScheduled(ctx context.Context, previous types.SchedulerR
 	target := previous.Outcome.Targets[index]
 	err := s.deps.Resume(ctx, previous, nil, target.RecoveryData)
 	switch {
-	case errors.Is(err, backup.ErrBackupSettled):
+	case errors.Is(err, backupInternal.ErrBackupSettled):
 		return types.SchedulerOutcome{}, false, nil
 	case err != nil:
 		return types.SchedulerOutcome{}, true, err
 	}
-	s.retain(ctx, &backup.Policy{ID: policyID, SubjectID: target.ID}, target.ID, policyID)
+	s.retain(ctx, &backupInternal.Policy{ID: policyID, SubjectID: target.ID}, target.ID, policyID)
 	return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Scheduled project backup created successfully"}, true, nil
 }
 
@@ -427,22 +427,22 @@ func (s *Service) scheduledPolicy(ctx context.Context, policyID string) (types.C
 	}
 	return types.CreateProjectBackupRequest{
 		StopContainers:  new(policy.StopContainers),
-		Destination:     backup.Destination(backup.DestinationOptions{Local: policy.LocalEnabled, Remote: policy.S3Enabled}),
+		Destination:     backupInternal.Destination(backupInternal.DestinationOptions{Local: policy.LocalEnabled, Remote: policy.S3Enabled}),
 		S3DestinationID: policy.S3DestinationID,
 		Volumes:         policy.Options.Volumes,
 	}, disabled, nil
 }
 
-func (s *Service) checkRemote(ctx context.Context, policy *backup.Policy) (bool, error) {
-	return s.deps.Policies.CheckRemote(ctx, policy, backup.RemoteCheck{
+func (s *Service) checkRemote(ctx context.Context, policy *backupInternal.Policy) (bool, error) {
+	return s.deps.Policies.CheckRemote(ctx, policy, backupInternal.RemoteCheck{
 		S3Destinations: s.deps.S3Destinations,
 		Settings:       s.deps.Settings,
 		Reschedule:     s.reschedule,
 	})
 }
 
-func (s *Service) retain(ctx context.Context, policy *backup.Policy, projectID, seriesID string) {
-	current, err := s.deps.Policies.Get(ctx, backup.PolicyProject, policy.SubjectID, policy.ID)
+func (s *Service) retain(ctx context.Context, policy *backupInternal.Policy, projectID, seriesID string) {
+	current, err := s.deps.Policies.Get(ctx, backupInternal.PolicyProject, policy.SubjectID, policy.ID)
 	if err == nil && current != nil && current.RetentionCount > 0 {
 		err = s.deps.Expire(ctx, seriesID, current.RetentionCount)
 	}
@@ -459,7 +459,7 @@ func (s *Service) localEnvironmentID() string {
 	if s.deps.Config.AgentEnabled {
 		return ""
 	}
-	return environment.LocalEnvironmentID
+	return environmentInternal.LocalEnvironmentID
 }
 
 func parseProjectKey(raw string) (envID, projectID string) {
@@ -469,18 +469,18 @@ func parseProjectKey(raw string) (envID, projectID string) {
 	return "", raw
 }
 
-func matchesProjectSelection(policy backup.Policy, envID, projectID string) bool {
+func matchesProjectSelection(policy backupInternal.Policy, envID, projectID string) bool {
 	listed := slices.ContainsFunc(policy.Options.ProjectIDs, func(entry string) bool {
 		entryEnv, entryID := parseProjectKey(entry)
 		if entryID != projectID {
 			return false
 		}
-		return entryEnv == envID || (entryEnv == "" && (envID == "" || envID == environment.LocalEnvironmentID))
+		return entryEnv == envID || (entryEnv == "" && (envID == "" || envID == environmentInternal.LocalEnvironmentID))
 	})
 	return policy.Options.SelectionMode.Selects(listed)
 }
 
-func selectProjects(policy backup.Policy, envID string, references []types.ProjectReference) []types.ProjectReference {
+func selectProjects(policy backupInternal.Policy, envID string, references []types.ProjectReference) []types.ProjectReference {
 	selected := make([]types.ProjectReference, 0, len(references))
 	for _, project := range references {
 		if matchesProjectSelection(policy, envID, project.ID) {
@@ -512,7 +512,7 @@ func scopeProjectVolumesForEnvironment(volumes []types.GlobalProjectVolume, envI
 }
 
 func (s *Service) GlobalPolicies(ctx context.Context) (types.GlobalProjectBackupPolicyCollection, error) {
-	policies, err := s.deps.Policies.List(ctx, backup.PolicyProject, "")
+	policies, err := s.deps.Policies.List(ctx, backupInternal.PolicyProject, "")
 	if err != nil {
 		return types.GlobalProjectBackupPolicyCollection{}, err
 	}
@@ -544,12 +544,12 @@ func (s *Service) GlobalPolicies(ctx context.Context) (types.GlobalProjectBackup
 }
 
 func (s *Service) UpdateGlobalPolicies(ctx context.Context, requester types.BackupRequester, updates []types.UpdateGlobalProjectBackupPolicy) (types.GlobalProjectBackupPolicyCollection, error) {
-	reconcile := backup.PolicyReconciliation[types.UpdateGlobalProjectBackupPolicy]{
-		Kind:              backup.PolicyProject,
+	reconcile := backupInternal.PolicyReconciliation[types.UpdateGlobalProjectBackupPolicy]{
+		Kind:              backupInternal.PolicyProject,
 		Domain:            "global project",
 		AllowCreateWithID: s.deps.Config.AgentEnabled,
 		UpdateID:          func(update types.UpdateGlobalProjectBackupPolicy) string { return update.ID },
-		Build: func(ctx context.Context, policy *backup.Policy, update types.UpdateGlobalProjectBackupPolicy) error {
+		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateGlobalProjectBackupPolicy) error {
 			if !update.SelectionMode.Valid() {
 				return common.Classify(common.ErrValidation, errors.New("selectionMode must be all, allowlist, or blocklist"))
 			}
@@ -557,7 +557,7 @@ func (s *Service) UpdateGlobalPolicies(ctx context.Context, requester types.Back
 			if !volumeSelection.Valid() {
 				return common.Classify(common.ErrValidation, errors.New("volumeSelectionMode must be all, allowlist, or blocklist"))
 			}
-			normalized, validateErr := backup.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.S3Destinations)
+			normalized, validateErr := backupInternal.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.S3Destinations)
 			if validateErr != nil {
 				return common.Classify(common.ErrValidation, validateErr)
 			}
@@ -572,13 +572,13 @@ func (s *Service) UpdateGlobalPolicies(ctx context.Context, requester types.Back
 			slices.SortFunc(volumes, func(a, b types.GlobalProjectVolume) int {
 				return cmp.Or(cmp.Compare(a.EnvironmentID, b.EnvironmentID), cmp.Compare(a.ProjectID, b.ProjectID), cmp.Compare(a.Key, b.Key))
 			})
-			*policy = backup.Policy{ //exhaustruct:enforce
+			*policy = backupInternal.Policy{ //exhaustruct:enforce
 				BaseModel:       policy.BaseModel,
-				SubjectKind:     backup.PolicyProject,
+				SubjectKind:     backupInternal.PolicyProject,
 				SubjectID:       "",
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options: backup.PolicyOptions{
+				Options: backupInternal.PolicyOptions{
 					Volumes:         nil,
 					SelectionMode:   update.SelectionMode,
 					EnvironmentIDs:  nil,
@@ -616,8 +616,8 @@ func (s *Service) GlobalOptions(ctx context.Context) ([]types.GlobalProjectBacku
 		localTag := types.EnvironmentTag{}
 		if !s.deps.Config.AgentEnabled {
 			localTag = types.EnvironmentTag{
-				EnvironmentID:   environment.LocalEnvironmentID,
-				EnvironmentName: s.deps.Environments.ResolveEnvironmentName(ctx, environment.LocalEnvironmentID),
+				EnvironmentID:   environmentInternal.LocalEnvironmentID,
+				EnvironmentName: s.deps.Environments.ResolveEnvironmentName(ctx, environmentInternal.LocalEnvironmentID),
 			}
 		}
 		localOptions, err := s.localGlobalOptions(ctx, localTag)
@@ -643,7 +643,7 @@ func (s *Service) GlobalOptions(ctx context.Context) ([]types.GlobalProjectBacku
 					}
 					envTag := types.EnvironmentTag{
 						EnvironmentID:   remote.ID,
-						EnvironmentName: environment.DisplayName(remote.ID, remote.Name),
+						EnvironmentName: environmentInternal.DisplayName(remote.ID, remote.Name),
 					}
 					tagged := make([]types.GlobalProjectBackupOption, len(response.Data))
 					for j, option := range response.Data {
@@ -666,7 +666,7 @@ func (s *Service) GlobalOptions(ctx context.Context) ([]types.GlobalProjectBacku
 			}
 		}
 	}
-	policies, err := s.deps.Policies.List(ctx, backup.PolicyProject, "")
+	policies, err := s.deps.Policies.List(ctx, backupInternal.PolicyProject, "")
 	if err != nil {
 		return nil, err
 	}
@@ -675,7 +675,7 @@ func (s *Service) GlobalOptions(ctx context.Context) ([]types.GlobalProjectBacku
 			entryEnv, projectID := parseProjectKey(entry)
 			envID := entryEnv
 			if envID == "" && !s.deps.Config.AgentEnabled {
-				envID = environment.LocalEnvironmentID
+				envID = environmentInternal.LocalEnvironmentID
 			}
 			if !slices.ContainsFunc(options, func(option types.GlobalProjectBackupOption) bool {
 				return option.ID == projectID && (option.EnvironmentID == envID || (option.EnvironmentID == "" && envID == ""))
@@ -731,7 +731,7 @@ func (s *Service) localGlobalOptions(ctx context.Context, envTag types.Environme
 }
 
 func (s *Service) StartGlobal(ctx context.Context, user types.Actor, request types.RunGlobalProjectBackupsRequest) (types.BackupRunAccepted, error) {
-	requester := backup.NewRequester(ctx, user, "0", authz.PermSystemBackupsCreate)
+	requester := backupInternal.NewRequester(ctx, user, "0", authz.PermSystemBackupsCreate)
 	if err := s.deps.Engine.Authorize(ctx, requester); err != nil {
 		return types.BackupRunAccepted{}, err
 	}
@@ -756,7 +756,7 @@ func (s *Service) StartGlobal(ctx context.Context, user types.Actor, request typ
 		if s.deps.Config.AgentEnabled && !s.deps.Config.LocalDockerEnabled {
 			return types.BackupRunAccepted{}, common.ErrLocalDockerDisabled
 		}
-		policy, err := s.deps.Policies.Get(ctx, backup.PolicyProject, "", policyID)
+		policy, err := s.deps.Policies.Get(ctx, backupInternal.PolicyProject, "", policyID)
 		switch {
 		case err != nil:
 			return types.BackupRunAccepted{}, err
@@ -815,7 +815,7 @@ func (s *Service) StartGlobal(ctx context.Context, user types.Actor, request typ
 	return types.BackupRunAccepted{ActivityID: activityID, Status: "running"}, nil
 }
 
-func (s *Service) rescheduleGlobal(ctx context.Context, policy *backup.Policy) {
+func (s *Service) rescheduleGlobal(ctx context.Context, policy *backupInternal.Policy) {
 	if s.deps.Config.AgentEnabled {
 		return
 	}
@@ -850,14 +850,14 @@ func (s *Service) runGlobal(ctx context.Context, t flow.Task) (any, error) {
 	return s.backUpGlobal(ctx, input, previous)
 }
 
-func policyFromGlobalDTO(dto types.GlobalProjectBackupPolicy) *backup.Policy {
-	return &backup.Policy{ //exhaustruct:enforce
+func policyFromGlobalDTO(dto types.GlobalProjectBackupPolicy) *backupInternal.Policy {
+	return &backupInternal.Policy{ //exhaustruct:enforce
 		BaseModel:       database.BaseModel{ID: dto.ID, CreatedAt: time.Time{}, UpdatedAt: nil},
-		SubjectKind:     backup.PolicyProject,
+		SubjectKind:     backupInternal.PolicyProject,
 		SubjectID:       "",
 		Schedule:        dto.Schedule,
 		S3DestinationID: dto.S3DestinationID,
-		Options: backup.PolicyOptions{ //exhaustruct:enforce
+		Options: backupInternal.PolicyOptions{ //exhaustruct:enforce
 			Volumes:         nil,
 			SelectionMode:   cmp.Or(dto.SelectionMode, types.SystemVolumeSelectionAll),
 			EnvironmentIDs:  nil,
@@ -875,7 +875,7 @@ func policyFromGlobalDTO(dto types.GlobalProjectBackupPolicy) *backup.Policy {
 	}
 }
 
-func globalPolicyDTOForEnvironment(policy backup.Policy, envID string) types.GlobalProjectBackupPolicy {
+func globalPolicyDTOForEnvironment(policy backupInternal.Policy, envID string) types.GlobalProjectBackupPolicy {
 	selectionMode := cmp.Or(policy.Options.SelectionMode, types.SystemVolumeSelectionAll)
 	volumeSelection := cmp.Or(policy.Options.VolumeSelection, types.SystemVolumeSelectionAll)
 	return types.GlobalProjectBackupPolicy{ //exhaustruct:enforce
@@ -896,7 +896,7 @@ func globalPolicyDTOForEnvironment(policy backup.Policy, envID string) types.Glo
 	}
 }
 
-func updateGlobalPolicyForEnvironment(policy backup.Policy, envID string) types.UpdateGlobalProjectBackupPolicy {
+func updateGlobalPolicyForEnvironment(policy backupInternal.Policy, envID string) types.UpdateGlobalProjectBackupPolicy {
 	dto := globalPolicyDTOForEnvironment(policy, envID)
 	return types.UpdateGlobalProjectBackupPolicy{ //exhaustruct:enforce
 		StopContainers:  new(dto.StopContainers),
@@ -917,7 +917,7 @@ func updateGlobalPolicyForEnvironment(policy backup.Policy, envID string) types.
 	}
 }
 
-func (s *Service) syncGlobalPoliciesToEnvironment(ctx context.Context, remote environment.Environment, all []backup.Policy) {
+func (s *Service) syncGlobalPoliciesToEnvironment(ctx context.Context, remote environmentInternal.Environment, all []backupInternal.Policy) {
 	updates := make([]types.UpdateGlobalProjectBackupPolicy, 0, len(all))
 	for _, policy := range all {
 		updates = append(updates, updateGlobalPolicyForEnvironment(policy, remote.ID))
@@ -933,7 +933,7 @@ func (s *Service) syncGlobalPoliciesToEnvironment(ctx context.Context, remote en
 }
 
 func (s *Service) syncGlobalPoliciesToRemotes(ctx context.Context) {
-	all, err := s.deps.Policies.List(ctx, backup.PolicyProject, "")
+	all, err := s.deps.Policies.List(ctx, backupInternal.PolicyProject, "")
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to load global project backup policies for remote sync", "error", err)
 		return
@@ -958,7 +958,7 @@ func (s *Service) syncGlobalPoliciesToRemotes(ctx context.Context) {
 	_ = group.Wait()
 }
 
-func (s *Service) retainPolicy(ctx context.Context, policy *backup.Policy, projectID, series string, forwarded bool) {
+func (s *Service) retainPolicy(ctx context.Context, policy *backupInternal.Policy, projectID, series string, forwarded bool) {
 	if !forwarded {
 		s.retain(ctx, policy, projectID, series)
 		return
@@ -970,11 +970,11 @@ func (s *Service) retainPolicy(ctx context.Context, policy *backup.Policy, proje
 	}
 }
 
-func (s *Service) loadGlobalPolicy(ctx context.Context, input globalRun) (*backup.Policy, bool, error) {
+func (s *Service) loadGlobalPolicy(ctx context.Context, input globalRun) (*backupInternal.Policy, bool, error) {
 	if s.deps.Config.AgentEnabled && input.Policy != nil {
 		return policyFromGlobalDTO(*input.Policy), true, nil
 	}
-	policy, err := s.deps.Policies.Get(ctx, backup.PolicyProject, "", input.PolicyID)
+	policy, err := s.deps.Policies.Get(ctx, backupInternal.PolicyProject, "", input.PolicyID)
 	return policy, false, err
 }
 
@@ -1001,7 +1001,7 @@ func (s *Service) backUpGlobal(ctx context.Context, input globalRun, previous ty
 			slog.ErrorContext(ctx, "Global project backup failed", "projectId", projectID, "policyId", input.PolicyID, "error", backupErr)
 			status, message = types.RunStatusFailed, backupErr.Error()
 		}
-		outcome := types.TargetOutcome{ResourceType: backup.ProjectTargetType, ID: projectID, Status: status, Message: message}
+		outcome := types.TargetOutcome{ResourceType: backupInternal.ProjectTargetType, ID: projectID, Status: status, Message: message}
 		finished[projectID] = outcome
 		return jobcontext.Progress(ctx, outcome)
 	}
@@ -1018,7 +1018,7 @@ func (s *Service) backUpGlobal(ctx context.Context, input globalRun, previous ty
 	}
 	// Preserve the manager's policy before local S3 checks run so remote agents keep their own S3 decision.
 	remotePolicy := *policy
-	var remotes []environment.Environment
+	var remotes []environmentInternal.Environment
 	if !s.deps.Config.AgentEnabled {
 		var remotesErr error
 		if remotes, remotesErr = s.deps.Environments.ListActiveRemoteEnvironments(ctx); remotesErr != nil {
@@ -1055,8 +1055,8 @@ func (s *Service) backUpGlobal(ctx context.Context, input globalRun, previous ty
 			switch {
 			case errors.Is(backupErr, errPolicyGone):
 				return canceled, nil
-			case errors.Is(backupErr, backup.ErrRemoteOnlyDisabled) && !sharedPolicy:
-				return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: backup.RemoteDisabledMessage}, nil
+			case errors.Is(backupErr, backupInternal.ErrRemoteOnlyDisabled) && !sharedPolicy:
+				return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: backupInternal.RemoteDisabledMessage}, nil
 			case ctx.Err() != nil:
 				return types.SchedulerOutcome{}, ctx.Err()
 			}
@@ -1079,7 +1079,7 @@ func (s *Service) resumeGlobalTargets(
 ) ([]string, error) {
 	var resumed []string
 	for _, target := range previous.Outcome.Targets {
-		if target.ResourceType != backup.ProjectTargetType {
+		if target.ResourceType != backupInternal.ProjectTargetType {
 			continue
 		}
 		if target.Status == types.RunStatusSucceeded || target.Status == types.RunStatusSkipped {
@@ -1095,7 +1095,7 @@ func (s *Service) resumeGlobalTargets(
 			return nil, ctx.Err()
 		case errors.Is(resumeErr, actor.ErrJobRejected):
 			return nil, resumeErr
-		case errors.Is(resumeErr, backup.ErrBackupSettled):
+		case errors.Is(resumeErr, backupInternal.ErrBackupSettled):
 			continue
 		case resumeErr == nil:
 			resumed = append(resumed, target.ID)
@@ -1108,9 +1108,9 @@ func (s *Service) resumeGlobalTargets(
 }
 
 func (s *Service) backUpRemoteEnvironments(
-	ctx context.Context, requester *types.BackupRequester, policy backup.Policy, remotes []environment.Environment, previous types.SchedulerRun, finished map[string]types.TargetOutcome,
+	ctx context.Context, requester *types.BackupRequester, policy backupInternal.Policy, remotes []environmentInternal.Environment, previous types.SchedulerRun, finished map[string]types.TargetOutcome,
 ) {
-	allPolicies, listPoliciesErr := s.deps.Policies.List(ctx, backup.PolicyProject, "")
+	allPolicies, listPoliciesErr := s.deps.Policies.List(ctx, backupInternal.PolicyProject, "")
 	if listPoliciesErr != nil {
 		slog.WarnContext(ctx, "Failed to load global project backup policies before remote fan-out", "policyId", policy.ID, "error", listPoliciesErr)
 	}
@@ -1156,7 +1156,7 @@ func (s *Service) backUpRemoteEnvironments(
 func (s *Service) backUpRemoteEnvironment(
 	ctx context.Context,
 	requester *types.BackupRequester,
-	remote environment.Environment,
+	remote environmentInternal.Environment,
 	policyID string,
 	scoped types.GlobalProjectBackupPolicy,
 	existing types.TargetOutcome,
@@ -1226,7 +1226,7 @@ func (s *Service) backUpRemoteEnvironment(
 	}
 }
 
-func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote environment.Environment, policyID string, scoped types.GlobalProjectBackupPolicy) (string, error) {
+func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote environmentInternal.Environment, policyID string, scoped types.GlobalProjectBackupPolicy) (string, error) {
 	body, err := json.Marshal(types.RunGlobalProjectBackupsRequest{
 		PolicyID: policyID,
 		Policy:   &scoped,
@@ -1241,7 +1241,7 @@ func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote environmen
 	return accepted.Data.ActivityID, nil
 }
 
-func (s *Service) cancelRemoteActivity(ctx context.Context, remote environment.Environment, activityID string) {
+func (s *Service) cancelRemoteActivity(ctx context.Context, remote environmentInternal.Environment, activityID string) {
 	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	cancelPath := fmt.Sprintf("/api/agents/0/activities/%s?action=cancel", url.PathEscape(activityID))
@@ -1250,7 +1250,7 @@ func (s *Service) cancelRemoteActivity(ctx context.Context, remote environment.E
 	}
 }
 
-func (s *Service) waitForRemoteActivity(ctx context.Context, remote environment.Environment, activityID string) (bool, error) {
+func (s *Service) waitForRemoteActivity(ctx context.Context, remote environmentInternal.Environment, activityID string) (bool, error) {
 	pollInterval := cmp.Or(s.remotePollInterval, defaultRemotePollInterval)
 	activityPath := fmt.Sprintf("/api/agents/0/activities/%s?limit=1", url.PathEscape(activityID))
 	for {
@@ -1293,12 +1293,12 @@ func (s *Service) globalSettings(ctx context.Context, input globalRun, projectID
 		}
 	}
 	forwarded := s.deps.Config.AgentEnabled && input.Policy != nil
-	var policy *backup.Policy
+	var policy *backupInternal.Policy
 	if forwarded {
 		policy = policyFromGlobalDTO(*input.Policy)
 	} else {
 		var err error
-		policy, err = s.deps.Policies.Get(ctx, backup.PolicyProject, "", input.PolicyID)
+		policy, err = s.deps.Policies.Get(ctx, backupInternal.PolicyProject, "", input.PolicyID)
 		if err != nil {
 			return types.CreateProjectBackupRequest{}, false, err
 		}
@@ -1310,7 +1310,7 @@ func (s *Service) globalSettings(ctx context.Context, input globalRun, projectID
 	if !matchesProjectSelection(*policy, envID, projectID) {
 		return types.CreateProjectBackupRequest{}, false, errProjectSkipped
 	}
-	own, err := s.deps.Policies.HasEnabled(ctx, backup.PolicyProject, projectID)
+	own, err := s.deps.Policies.HasEnabled(ctx, backupInternal.PolicyProject, projectID)
 	if err != nil {
 		return types.CreateProjectBackupRequest{}, false, err
 	}
@@ -1323,7 +1323,7 @@ func (s *Service) globalSettings(ctx context.Context, input globalRun, projectID
 	}
 	var disabled bool
 	if forwarded || sharedPolicy {
-		disabled, err = s.deps.Policies.ObserveRemote(ctx, policy, backup.RemoteCheck{
+		disabled, err = s.deps.Policies.ObserveRemote(ctx, policy, backupInternal.RemoteCheck{
 			S3Destinations: s.deps.S3Destinations,
 			Settings:       s.deps.Settings,
 		})
@@ -1335,13 +1335,13 @@ func (s *Service) globalSettings(ctx context.Context, input globalRun, projectID
 	}
 	return types.CreateProjectBackupRequest{
 		StopContainers:  new(policy.StopContainers),
-		Destination:     backup.Destination(backup.DestinationOptions{Local: policy.LocalEnabled, Remote: policy.S3Enabled}),
+		Destination:     backupInternal.Destination(backupInternal.DestinationOptions{Local: policy.LocalEnabled, Remote: policy.S3Enabled}),
 		S3DestinationID: policy.S3DestinationID,
 		Volumes:         volumes,
 	}, disabled, nil
 }
 
-func (s *Service) globalVolumes(ctx context.Context, options backup.PolicyOptions, envID, projectID string) ([]string, error) {
+func (s *Service) globalVolumes(ctx context.Context, options backupInternal.PolicyOptions, envID, projectID string) ([]string, error) {
 	selection := cmp.Or(options.VolumeSelection, types.SystemVolumeSelectionAll)
 	if selection == types.SystemVolumeSelectionAll {
 		return nil, nil
@@ -1356,7 +1356,7 @@ func (s *Service) globalVolumes(ctx context.Context, options backup.PolicyOption
 			if entry.ProjectID != projectID || entry.Key != volume.Key {
 				return false
 			}
-			return entry.EnvironmentID == envID || (entry.EnvironmentID == "" && (envID == "" || envID == environment.LocalEnvironmentID))
+			return entry.EnvironmentID == envID || (entry.EnvironmentID == "" && (envID == "" || envID == environmentInternal.LocalEnvironmentID))
 		})
 		if (volume.Included || (volume.Kind == types.ProjectVolumeBind && selection == types.SystemVolumeSelectionAllowlist)) && selection.Selects(listed) {
 			keys = append(keys, volume.Key)
@@ -1381,7 +1381,7 @@ func globalOutcome(finished map[string]types.TargetOutcome, remoteDisabled bool)
 	return types.SchedulerOutcome{
 		Status: kit.Ternary(len(failures) > 0 || remoteDisabled, types.RunStatusPartial, types.RunStatusSucceeded),
 		Message: cmp.Or(
-			kit.Ternary(remoteDisabled, backup.RemoteDisabledMessage, ""),
+			kit.Ternary(remoteDisabled, backupInternal.RemoteDisabledMessage, ""),
 			kit.Ternary(len(failures) > 0, fmt.Sprintf("%d project backups failed", len(failures)), ""),
 			fmt.Sprintf("Backed up %d projects; %d skipped", succeeded, skipped),
 		),

@@ -21,16 +21,16 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/group"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/oidc"
 	"getarcane.dev/types/v3"
@@ -120,16 +120,16 @@ func setupFederatedCredentialServiceTestDB(t *testing.T) *database.DB {
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&settings.SettingVariable{},
-		&user.User{},
-		&session.UserSession{},
-		&role.Role{},
-		&role.UserRoleAssignment{},
-		&group.GroupMember{},
-		&group.GroupRoleAssignment{},
+		&settingsInternal.SettingVariable{},
+		&userInternal.User{},
+		&sessionInternal.UserSession{},
+		&roleInternal.Role{},
+		&roleInternal.UserRoleAssignment{},
+		&groupInternal.GroupMember{},
+		&groupInternal.GroupRoleAssignment{},
 		&FederatedCredential{},
 		&FederatedTokenReplay{},
-		&event.Event{},
+		&eventInternal.Event{},
 	))
 
 	sqlDB, err := db.DB()
@@ -141,28 +141,28 @@ func setupFederatedCredentialServiceTestDB(t *testing.T) *database.DB {
 	return &database.DB{DB: db}
 }
 
-func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) (*FederatedCredentialService, *auth.AuthService, *database.DB) {
+func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) (*FederatedCredentialService, *authInternal.AuthService, *database.DB) {
 	t.Helper()
 
 	ctx := t.Context()
 	db := setupFederatedCredentialServiceTestDB(t)
-	roleSvc := role.NewRoleService(db)
+	roleSvc := roleInternal.NewRoleService(db)
 	t.Cleanup(roleSvc.Stop)
-	userSvc := user.NewUserService(user.UserServiceParams{
+	userSvc := userInternal.NewUserService(userInternal.UserServiceParams{
 		DB:                   db,
 		RoleService:          roleSvc,
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
 	t.Cleanup(userSvc.Stop)
-	sessionSvc := session.NewSessionService(db)
+	sessionSvc := sessionInternal.NewSessionService(db)
 	settingsSvc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
-	eventSvc := event.NewEventService(db, &config.Config{}, nil)
+	eventSvc := eventInternal.NewEventService(db, &config.Config{}, nil)
 	signingKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	require.NoError(t, err)
-	tokens := auth.NewTokenCache()
+	tokens := authInternal.NewTokenCache()
 	t.Cleanup(tokens.Stop)
-	authSvc := auth.NewAuthService(auth.AuthServiceParams{
+	authSvc := authInternal.NewAuthService(authInternal.AuthServiceParams{
 		UserService:     userSvc,
 		SettingsService: settingsSvc,
 		EventService:    eventSvc,
@@ -192,20 +192,20 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 		RoleService:     roleSvc,
 	})
 
-	viewerRole := role.Role{
+	viewerRole := roleInternal.Role{
 		ID:          "role-federated-viewer",
 		Name:        "Federated Viewer",
 		Permissions: database.StringSlice{authz.PermProjectsList},
 	}
 	require.NoError(t, db.WithContext(ctx).Create(&viewerRole).Error)
 
-	serviceUser := user.User{
+	serviceUser := userInternal.User{
 		ID:               "user-federated-service",
 		Username:         "svc-federated-demo",
 		IsServiceAccount: true,
 	}
 	require.NoError(t, db.WithContext(ctx).Create(&serviceUser).Error)
-	require.NoError(t, db.WithContext(ctx).Create(&role.UserRoleAssignment{
+	require.NoError(t, db.WithContext(ctx).Create(&roleInternal.UserRoleAssignment{
 		UserID: serviceUser.ID,
 		RoleID: viewerRole.ID,
 	}).Error)
@@ -283,11 +283,11 @@ func TestFederatedCredentialServiceExchangeToken(t *testing.T) {
 			localUser, sessionID, sessionSource, err := authSvc.VerifyToken(ctx, resp.AccessToken)
 			require.NoError(t, err)
 			require.Equal(t, "user-federated-service", localUser.ID)
-			require.Equal(t, session.UserSessionSourceFederated, sessionSource)
+			require.Equal(t, sessionInternal.UserSessionSourceFederated, sessionSource)
 
-			var userSession session.UserSession
+			var userSession sessionInternal.UserSession
 			require.NoError(t, db.WithContext(ctx).Where("id = ?", sessionID).First(&userSession).Error)
-			require.Equal(t, session.UserSessionSourceFederated, userSession.Source)
+			require.Equal(t, sessionInternal.UserSessionSourceFederated, userSession.Source)
 			require.NotNil(t, userSession.FederatedCredentialID)
 			require.Equal(t, "cred-github-actions", *userSession.FederatedCredentialID)
 		})
@@ -364,29 +364,29 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	require.NotNil(t, resp)
 
 	// Service accounts cannot mint a local password or log in even with a pre-existing hash.
-	err = authSvc.ChangePassword(ctx, auth.ChangePasswordRequest{
+	err = authSvc.ChangePassword(ctx, authInternal.ChangePasswordRequest{
 		UserID:          "user-federated-service",
 		CurrentPassword: "x",
 		NewPassword:     "Sup3r-secret-password!",
 	})
-	require.ErrorIs(t, err, user.ErrServiceAccountPassword)
+	require.ErrorIs(t, err, userInternal.ErrServiceAccountPassword)
 
 	seededHash, err := service.userService.HashPassword(ctx, "Sup3r-secret-password!")
 	require.NoError(t, err)
-	require.NoError(t, db.WithContext(ctx).Model(&user.User{}).
+	require.NoError(t, db.WithContext(ctx).Model(&userInternal.User{}).
 		Where("id = ?", "user-federated-service").
 		Update("password_hash", seededHash).Error)
 	service.userService.InvalidateUser("user-federated-service")
 
 	_, err = authSvc.AuthenticateLocalPrimary(ctx, "svc-federated-demo", "Sup3r-secret-password!")
-	require.ErrorIs(t, err, auth.ErrInvalidCredentials)
+	require.ErrorIs(t, err, authInternal.ErrInvalidCredentials)
 
 	// Disabling must revoke all sessions for the identity user, even those without federated_credential_id.
-	extraSession := session.UserSession{
+	extraSession := sessionInternal.UserSession{
 		ID:               "sess-non-federated",
 		UserID:           "user-federated-service",
 		RefreshTokenHash: "non-federated-refresh-hash",
-		Source:           session.UserSessionSourceLocal,
+		Source:           sessionInternal.UserSessionSourceLocal,
 		LastUsedAt:       time.Now(),
 		ExpiresAt:        time.Now().Add(time.Hour),
 	}
@@ -402,7 +402,7 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrSessionRevoked, "unexpected error: %v", err)
 
-	var reloaded session.UserSession
+	var reloaded sessionInternal.UserSession
 	require.NoError(t, db.WithContext(ctx).First(&reloaded, "id = ?", extraSession.ID).Error)
 	require.NotNil(t, reloaded.RevokedAt)
 }
@@ -508,13 +508,13 @@ func TestFederatedCredentialServiceValidatesRoleGrantAgainstCaller(t *testing.T)
 	}
 }
 
-func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settings.SettingsService, error) {
+func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*settingsInternal.SettingsService, error) {
 	t.Helper()
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })

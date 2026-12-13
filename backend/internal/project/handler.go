@@ -18,13 +18,13 @@ import (
 	kit "kit.getarcane.app"
 	dockertypes "kit.getarcane.app/docker/types"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/project/children/bundle"
 	"getarcane.dev/arcane/v3/internal/project/children/tags"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -35,7 +35,7 @@ import (
 type (
 	ProjectHandler struct {
 		projectService       *ProjectService
-		activityService      *activity.ActivityService
+		activityService      *activityInternal.ActivityService
 		appCtx               context.Context
 		bundles              *bundle.Service
 		prepareVolumeRemoval func(ctx context.Context, names []string) (func(), error)
@@ -298,8 +298,8 @@ func (h *ProjectHandler) UpdateProjectTag(ctx context.Context, input *UpdateProj
 	}
 
 	var projectTags []types.ProjectTag
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -352,9 +352,9 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 		Body: func(humaCtx huma.Context) {
 			httpx.SetJSONStreamHeaders(humaCtx)
 
-			runtimeCtx := activitylib.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
+			runtimeCtx := activity.ActivityRuntimeContext(humaCtx.Context(), h.appCtx)
 			rawWriter := humaCtx.BodyWriter()
-			activityID, runtimeCtx := activitylib.StartHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+			activityID, runtimeCtx := activity.StartHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 				EnvironmentID: environmentID,
 				Type:          cfg.ActivityType,
 				ResourceType:  "project",
@@ -366,13 +366,13 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 				Metadata:      kit.Ternary(cfg.Metadata == nil, database.JSON{"projectID": projectID}, cfg.Metadata),
 				Queue:         true,
 			})
-			activitylib.WriteStartedLine(rawWriter, activityID)
+			activity.WriteStartedLine(rawWriter, activityID)
 			if f, ok := rawWriter.(http.Flusher); ok {
 				f.Flush()
 			}
-			activitylib.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
+			activity.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
 
-			writer := activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
+			writer := activity.NewWriter(runtimeCtx, activity.WriterOptions{
 				Service:     h.activityService,
 				ActivityID:  activityID,
 				Output:      rawWriter,
@@ -381,15 +381,15 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 
 			opCtx := context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, writer)
 			if err := cfg.Action(opCtx, writer); err != nil {
-				activitylib.FlushWriter(writer)
-				activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", err)
-				activitylib.WriteErrorLine(rawWriter, err)
+				activity.FlushWriter(writer)
+				activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", err)
+				activity.WriteErrorLine(rawWriter, err)
 				return
 			}
 
-			activitylib.FlushWriter(writer)
-			activitylib.WriteDoneLine(rawWriter)
-			activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessMessage, nil)
+			activity.FlushWriter(writer)
+			activity.WriteDoneLine(rawWriter)
+			activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessMessage, nil)
 		},
 	}
 }
@@ -529,8 +529,8 @@ func (h *ProjectHandler) CreateProject(ctx context.Context, input *CreateProject
 	}
 
 	var proj *Project
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -576,11 +576,11 @@ func (h *ProjectHandler) ImportProjectArchive(ctx context.Context, input *Import
 	}
 
 	var proj *Project
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	if input.Attached {
 		runtimeCtx = ctx
 	}
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -624,8 +624,8 @@ func (h *ProjectHandler) RestoreProjectBackupAsNew(ctx context.Context, input *R
 	permissions, _ := middleware.PermissionsFromContext(ctx)
 
 	var proj *Project
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -674,11 +674,11 @@ func (h *ProjectHandler) ExportProjectArchive(ctx context.Context, input *Export
 	}
 
 	var session *types.UploadSession
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	if input.Attached {
 		runtimeCtx = ctx
 	}
-	_, err = activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	_, err = activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -862,8 +862,8 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 		return nil, err
 	}
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
@@ -961,8 +961,8 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 		return nil, err
 	}
 
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, runtimeCtx := activitylib.StartHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, runtimeCtx := activity.StartHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID: environmentID,
 		Type:          cfg.ActivityType,
 		ResourceType:  "project",
@@ -975,21 +975,21 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 		Queue:         cfg.Queue,
 	})
 	if cfg.Queue {
-		activitylib.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
+		activity.AwaitHandlerActivitySlot(runtimeCtx, h.activityService, activityID, environmentID)
 	}
-	activityWriter := activitylib.NewWriter(runtimeCtx, activitylib.WriterOptions{
+	activityWriter := activity.NewWriter(runtimeCtx, activity.WriterOptions{
 		Service:     h.activityService,
 		ActivityID:  activityID,
 		Output:      io.Discard,
 		DefaultStep: cfg.WriterStep,
 	})
 	if actionErr := cfg.Action(context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
-		activitylib.FlushWriter(activityWriter)
-		activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", actionErr)
+		activity.FlushWriter(activityWriter)
+		activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", actionErr)
 		return nil, cfg.Error(actionErr)
 	}
-	activitylib.FlushWriter(activityWriter)
-	activitylib.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessComplete, nil)
+	activity.FlushWriter(activityWriter)
+	activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, cfg.SuccessComplete, nil)
 	return handlerutil.MessageOutput(cfg.SuccessMessage, activityID), nil
 }
 
@@ -1125,8 +1125,8 @@ func (h *ProjectHandler) UpdateProjectWorkspace(ctx context.Context, input *Upda
 	if err != nil {
 		return nil, err
 	}
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID: input.EnvironmentID, Type: types.ActivityTypeResourceAction, ResourceType: "project", ResourceID: input.ProjectID, ResourceName: h.projectActivityName(
 			runtimeCtx,
 			input.ProjectID,

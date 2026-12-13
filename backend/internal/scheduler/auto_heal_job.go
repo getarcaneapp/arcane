@@ -23,13 +23,13 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/notification"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	scheduleutil "getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/updater"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
@@ -53,9 +53,9 @@ type (
 
 	AutoHealJob struct {
 		dockerService       *dockerInternal.DockerClientService
-		settingsService     *settings.SettingsService
-		eventService        *event.EventService
-		notificationService *notification.NotificationService
+		settingsService     *settingsInternal.SettingsService
+		eventService        *eventInternal.EventService
+		notificationService *notificationInternal.NotificationService
 		admissionGate       *runs.Admission
 
 		restarts map[string]*restartRecord
@@ -77,11 +77,11 @@ type (
 		fx.In
 
 		DockerClientService *dockerInternal.DockerClientService
-		SettingsService     *settings.SettingsService
-		EventService        *event.EventService
-		NotificationService *notification.NotificationService
+		SettingsService     *settingsInternal.SettingsService
+		EventService        *eventInternal.EventService
+		NotificationService *notificationInternal.NotificationService
 		AdmissionGate       *runs.Admission
-		UpdaterService      *updater.UpdaterService
+		UpdaterService      *updaterInternal.UpdaterService
 	}
 )
 
@@ -209,7 +209,7 @@ func (j *AutoHealJob) selfContainerID(ctx context.Context) string {
 }
 
 // filterCandidates keeps the containers auto-heal may restart under policy.
-func (j *AutoHealJob) filterCandidates(containers []mobyContainer.Summary, policy settings.ContainerSelection, selfID string) []mobyContainer.Summary {
+func (j *AutoHealJob) filterCandidates(containers []mobyContainer.Summary, policy settingsInternal.ContainerSelection, selfID string) []mobyContainer.Summary {
 	candidates := make([]mobyContainer.Summary, 0, len(containers))
 	for _, c := range containers {
 		if selfID != "" && strings.HasPrefix(strings.ToLower(c.ID), selfID) {
@@ -321,8 +321,8 @@ func (j *AutoHealJob) processCandidate(
 }
 
 func (j *AutoHealJob) postRestartActions(ctx context.Context, containerID, containerName string) {
-	if err := j.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:         event.EventTypeContainerRestart,
+	if err := j.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:         eventInternal.EventTypeContainerRestart,
 		ResourceType: "container",
 		ResourceID:   containerID,
 		ResourceName: containerName,

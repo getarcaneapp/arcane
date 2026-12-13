@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/kv"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/types/v3"
 )
@@ -31,13 +31,13 @@ func newTestCoordinator(t testing.TB) *Coordinator {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&kv.KVEntry{}))
+	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	runtime := francistest.New(t)
-	q := New(kv.NewKVService(&database.DB{DB: db}), runtime.Service(), time.UTC)
+	q := New(kvInternal.NewKVService(&database.DB{DB: db}), runtime.Service(), time.UTC)
 	require.NoError(t, q.Register(runtime))
 	francistest.Start(t, runtime)
 	return q

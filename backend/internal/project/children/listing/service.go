@@ -20,7 +20,7 @@ import (
 	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/updater/labels"
 
-	"getarcane.dev/arcane/v3/internal/image"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -32,7 +32,7 @@ import (
 type (
 	Service struct {
 		containers    func(ctx context.Context) ([]mobyContainer.Summary, error)
-		imageService  *image.ImageService
+		imageService  *imageInternal.ImageService
 		summarizeRuns func(imageRefs []string, services []types.ProjectRuntimeService, scoped map[string]*types.ImageUpdateInfo) *types.ProjectUpdateInfo
 	}
 
@@ -58,7 +58,7 @@ type (
 
 func New(
 	containers func(ctx context.Context) ([]mobyContainer.Summary, error),
-	imageService *image.ImageService,
+	imageService *imageInternal.ImageService,
 	summarizeRuns func(imageRefs []string, services []types.ProjectRuntimeService, scoped map[string]*types.ImageUpdateInfo) *types.ProjectUpdateInfo,
 ) *Service {
 	return &Service{

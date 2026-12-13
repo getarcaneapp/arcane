@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 )
 
@@ -69,7 +69,7 @@ func GetRemoteAddrFromContext(ctx context.Context) string {
 func NewActivityBatchID() func(ctx huma.Context, next func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		if batchID := strings.TrimSpace(ctx.Header(HeaderActivityBatchID)); batchID != "" {
-			ctx = huma.WithContext(ctx, activitylib.WithActivityBatchID(ctx.Context(), batchID))
+			ctx = huma.WithContext(ctx, activity.WithActivityBatchID(ctx.Context(), batchID))
 		}
 		next(ctx)
 	}

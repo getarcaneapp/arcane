@@ -11,7 +11,7 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/backupbrowser"
@@ -22,10 +22,10 @@ import (
 type (
 	Dependencies struct {
 		Docker          *dockerInternal.DockerClientService
-		Engine          *backup.Engine
+		Engine          *backupInternal.Engine
 		Run             func(ctx context.Context, backupID string) (*types.VolumeBackup, error)
-		Repository      func(ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup) (backup.Repository, string, error)
-		Password        func(ctx context.Context, dockerClient *mobyClient.Client, repositories ...backup.Repository) (string, error)
+		Repository      func(ctx context.Context, dockerClient *mobyClient.Client, entry *types.VolumeBackup) (backupInternal.Repository, string, error)
+		Password        func(ctx context.Context, dockerClient *mobyClient.Client, repositories ...backupInternal.Repository) (string, error)
 		SanitizePath    func(input string) (string, error)
 		ArchiveFilename func(backupID string) (string, error)
 		TempContainer   func(ctx context.Context, target string, readOnly bool) (string, func(), error)

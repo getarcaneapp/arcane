@@ -13,7 +13,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -22,7 +22,7 @@ import (
 type (
 	Handler struct {
 		service      *Service
-		eventService *event.EventService
+		eventService *eventInternal.EventService
 	}
 
 	RunPodmanAutoUpdateInput struct {
@@ -71,9 +71,9 @@ func (h *Handler) audit(ctx context.Context, environmentID, action, resourceType
 	meta := database.JSON{"action": action}
 	maps.Copy(meta, metadata)
 
-	if _, err := h.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventType("podman." + action),
-		Severity:      event.EventSeverityInfo,
+	if _, err := h.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventType("podman." + action),
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Podman operation: " + action,
 		Description:   "Podman operation '" + action + "' completed",
 		ResourceType:  new("podman." + resourceType),

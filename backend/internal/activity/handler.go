@@ -21,7 +21,7 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
 
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -39,9 +39,9 @@ type (
 
 	EnvironmentDependencies struct {
 		ProxyJSONRequest               handlerutil.RemoteJSONProxy
-		ListActiveRemoteEnvironments   func(context.Context) ([]environment.Environment, error)
-		GetActiveRemoteEnvironment     func(string) mo.Option[environment.Environment]
-		ProxyJSONRequestForEnvironment func(context.Context, environment.Environment, string, string, []byte, any) error
+		ListActiveRemoteEnvironments   func(context.Context) ([]environmentInternal.Environment, error)
+		GetActiveRemoteEnvironment     func(string) mo.Option[environmentInternal.Environment]
+		ProxyJSONRequestForEnvironment func(context.Context, environmentInternal.Environment, string, string, []byte, any) error
 		ResolveEnvironmentName         func(context.Context, string) string
 		Changes                        *concurrency.Signal[types.EnvironmentChanges]
 		EnvironmentChanges             func(string) types.EnvironmentChanges
@@ -308,8 +308,8 @@ func (h *ActivityHandler) RunLocalStreamProducer(ctx context.Context, limit int,
 }
 
 func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.PermissionSet, limit int, events chan<- types.ActivityStreamEvent) {
-	agg.ReconcilePollersByKey(ctx, agg.PollerConfig[environment.Environment]{
-		List: func(ctx context.Context) ([]environment.Environment, error) {
+	agg.ReconcilePollersByKey(ctx, agg.PollerConfig[environmentInternal.Environment]{
+		List: func(ctx context.Context) ([]environmentInternal.Environment, error) {
 			environments, err := h.environment.ListActiveRemoteEnvironments(ctx)
 			if err != nil {
 				return nil, err
@@ -322,15 +322,15 @@ func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.
 			}
 			return allowed, nil
 		},
-		Key: func(environment environment.Environment) string {
+		Key: func(environment environmentInternal.Environment) string {
 			return environment.ID
 		},
-		Version: environment.ConnectionKey,
-		Run: func(pollCtx context.Context, remoteEnvironment environment.Environment) {
+		Version: environmentInternal.ConnectionKey,
+		Run: func(pollCtx context.Context, remoteEnvironment environmentInternal.Environment) {
 			// One shared poller per environment (and snapshot limit) serves
 			// every connected client; this subscriber only forwards its
 			// events onto this client's stream.
-			key := environment.ConnectionKey(remoteEnvironment) + ":" + strconv.Itoa(min(kit.Ternary(limit <= 0, 50, limit), 100))
+			key := environmentInternal.ConnectionKey(remoteEnvironment) + ":" + strconv.Itoa(min(kit.Ternary(limit <= 0, 50, limit), 100))
 			h.remoteStreamHub.Subscribe(pollCtx, key,
 				func(runCtx context.Context, publish func(types.ActivityStreamEvent)) {
 					h.runRemoteActivityStreamPoller(runCtx, remoteEnvironment, limit, publish)
@@ -344,7 +344,7 @@ func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.
 	})
 }
 
-func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, localEnvironment environment.Environment, limit int, publish func(types.ActivityStreamEvent)) {
+func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, localEnvironment environmentInternal.Environment, limit int, publish func(types.ActivityStreamEvent)) {
 	environmentID := localEnvironment.ID
 	lastFingerprint := ""
 
@@ -375,8 +375,8 @@ func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, loc
 			return true
 		}
 		activities := kit.FromPtr(output).Body.Data
-		sourceID := cmp.Or(currentEnvironment.ID, environment.LocalEnvironmentID)
-		sourceName := environment.DisplayName(sourceID, currentEnvironment.Name)
+		sourceID := cmp.Or(currentEnvironment.ID, environmentInternal.LocalEnvironmentID)
+		sourceName := environmentInternal.DisplayName(sourceID, currentEnvironment.Name)
 		for i := range activities {
 			applyActivitySource(&activities[i], sourceID, sourceName)
 		}
@@ -436,8 +436,8 @@ func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, loc
 }
 
 func (h *ActivityHandler) applyActivitySourceLabels(ctx context.Context, environmentID string, activities []types.Activity) {
-	sourceID := cmp.Or(environmentID, environment.LocalEnvironmentID)
-	sourceName := environment.DisplayName(sourceID, "")
+	sourceID := cmp.Or(environmentID, environmentInternal.LocalEnvironmentID)
+	sourceName := environmentInternal.DisplayName(sourceID, "")
 	if h.environment.ResolveEnvironmentName != nil {
 		sourceName = h.environment.ResolveEnvironmentName(ctx, sourceID)
 	}

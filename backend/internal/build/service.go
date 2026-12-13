@@ -43,12 +43,12 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -60,17 +60,17 @@ import (
 type (
 	BuildService struct {
 		db              *database.DB
-		settings        *settings.SettingsService
+		settings        *settingsInternal.SettingsService
 		dockerService   *dockerInternal.DockerClientService
 		registryService *registryInternal.ContainerRegistryService
-		gitRepository   *gitrepo.GitRepositoryService
-		eventService    *event.EventService
+		gitRepository   *gitrepoInternal.GitRepositoryService
+		eventService    *eventInternal.EventService
 		workspace       *workspace.Service
 		builder         buildtypes.Builder
 		gitProbeFn      func(context.Context, string, git.AuthConfig) error
 		gitCloneFn      func(context.Context, string, string, git.AuthConfig) (string, error)
 		gitCleanupFn    func(string) error
-		vulnerabilities *vulnerability.VulnerabilityService
+		vulnerabilities *vulnerabilityInternal.VulnerabilityService
 		// gated remembers the limits and scan settings each image passed the update gate under.
 		gated *cache.Cache[string, string]
 		// sourceRebuilds serializes source rebuilds per image tag they check or move.
@@ -81,12 +81,12 @@ type (
 		fx.In
 
 		DB                   *database.DB
-		LocalSettings        *settings.SettingsService
+		LocalSettings        *settingsInternal.SettingsService
 		DockerService        *dockerInternal.DockerClientService
 		RegistryService      *registryInternal.ContainerRegistryService
-		GitRepository        *gitrepo.GitRepositoryService
-		EventService         *event.EventService
-		VulnerabilityService *vulnerability.VulnerabilityService
+		GitRepository        *gitrepoInternal.GitRepositoryService
+		EventService         *eventInternal.EventService
+		VulnerabilityService *vulnerabilityInternal.VulnerabilityService
 	}
 
 	SourceRebuildOptions struct {
@@ -268,8 +268,8 @@ func (s *BuildService) logBuildFailureEvent(ctx context.Context, environmentID s
 		metadata["buildRecordId"] = buildRecordID
 	}
 
-	s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeImageError,
+	s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImageError,
 		ResourceType:  "image",
 		ResourceName:  cmp.Or(cmp.Or(kit.TrimNonEmpty(req.Tags)...), strings.TrimSpace(serviceName), sanitizeBuildContextForEvent(req.ContextDir)),
 		UserID:        kit.FromPtr(user).ID,
@@ -595,7 +595,7 @@ func (s *BuildService) RebuildFromSource(
 // image the tag already had is gated when containers created from the tag still run another
 // image, and an image that passed is not scanned again by the update handing it on.
 func (s *BuildService) gateSourceImage(ctx context.Context, imageRef, imageID string, options SourceRebuildOptions, current bool) error {
-	gate := vulnerability.NewUpdateGate(ctx, s.settings)
+	gate := vulnerabilityInternal.NewUpdateGate(ctx, s.settings)
 	if !gate.Enabled {
 		return nil
 	}
@@ -612,7 +612,7 @@ func (s *BuildService) gateSourceImage(ctx context.Context, imageRef, imageID st
 			}), listErr
 		})
 		if err != nil {
-			return fmt.Errorf("%slist containers of %s: %w", vulnerability.UpdateGateScanFailedPrefix, imageRef, err)
+			return fmt.Errorf("%slist containers of %s: %w", vulnerabilityInternal.UpdateGateScanFailedPrefix, imageRef, err)
 		}
 		if !behind {
 			return nil

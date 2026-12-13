@@ -11,19 +11,19 @@ import (
 
 	"go.uber.org/fx"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/apns"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/gitops"
-	"getarcane.dev/arcane/v3/internal/job"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	gitopsInternal "getarcane.dev/arcane/v3/internal/gitops"
+	jobInternal "getarcane.dev/arcane/v3/internal/job"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/system"
-	"getarcane.dev/arcane/v3/internal/volume"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/types/v3"
 )
 
@@ -36,14 +36,14 @@ type (
 		Config    *config.Config
 		Scheduler types.JobScheduler
 
-		Activity    *activity.ActivityService
-		Environment *environment.EnvironmentService
-		JobSchedule *job.JobService
-		Settings    *settings.SettingsService
-		Volume      *volume.VolumeService
-		System      *system.SystemService
+		Activity    *activityInternal.ActivityService
+		Environment *environmentInternal.EnvironmentService
+		JobSchedule *jobInternal.JobService
+		Settings    *settingsInternal.SettingsService
+		Volume      *volumeInternal.VolumeService
+		System      *systemInternal.SystemService
 		Projects    *projectInternal.Module
-		Apns        *apns.ApnsService
+		Apns        *apnsInternal.ApnsService
 
 		AutoUpdate            *flow.Job `name:"auto-update"`
 		ImageUpdateWatcher    *scheduler.ImageUpdateWatcher
@@ -72,8 +72,8 @@ type (
 		AppCtx    context.Context
 		Config    *config.Config
 		Scheduler types.JobScheduler
-		Settings  *settings.SettingsService
-		Apns      *apns.ApnsService
+		Settings  *settingsInternal.SettingsService
+		Apns      *apnsInternal.ApnsService
 
 		ExpiredSessionsCleanup *scheduler.ExpiredSessionsCleanupJob
 		ApnsOutbox             *scheduler.ApnsOutboxJob
@@ -83,10 +83,10 @@ type (
 	dynamicJobsParams struct {
 		AppCtx      context.Context
 		Config      *config.Config
-		Environment *environment.EnvironmentService
-		JobSchedule *job.JobService
-		Volume      *volume.VolumeService
-		System      *system.SystemService
+		Environment *environmentInternal.EnvironmentService
+		JobSchedule *jobInternal.JobService
+		Volume      *volumeInternal.VolumeService
+		System      *systemInternal.SystemService
 		Projects    *projectInternal.Module
 	}
 
@@ -102,10 +102,10 @@ type (
 		ImageUpdateWatcher *scheduler.ImageUpdateWatcher
 		MetricsSampler     *scheduler.MetricsSamplerWatcher
 		Analytics          *scheduler.AnalyticsJob
-		JobSchedule        *job.JobService
-		Volume             *volume.VolumeService
-		System             *system.SystemService
-		GitOpsSync         *gitops.GitOpsSyncService
+		JobSchedule        *jobInternal.JobService
+		Volume             *volumeInternal.VolumeService
+		System             *systemInternal.SystemService
+		GitOpsSync         *gitopsInternal.GitOpsSyncService
 		Projects           *projectInternal.Module
 	}
 
@@ -115,7 +115,7 @@ type (
 		Config       *config.Config
 		Scheduler    settingsEffectsScheduler
 		Settings     settingsChangeSubscriber
-		JobSchedule  *job.JobService
+		JobSchedule  *jobInternal.JobService
 
 		AutoUpdate         *flow.Job
 		ImageUpdateWatcher *scheduler.ImageUpdateWatcher

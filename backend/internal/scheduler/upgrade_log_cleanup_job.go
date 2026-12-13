@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"getarcane.dev/arcane/v3/internal/system"
+	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
@@ -14,7 +14,7 @@ const (
 	UpgradeLogCleanupJobName = "upgrade-log-cleanup"
 )
 
-func NewUpgradeLogCleanupJob(service *system.SystemService) types.SchedulerJob {
+func NewUpgradeLogCleanupJob(service *systemInternal.SystemService) types.SchedulerJob {
 	return &types.GenericJob{
 		JobName:    UpgradeLogCleanupJobName,
 		ScheduleFn: func(context.Context) string { return "15 * * * *" },

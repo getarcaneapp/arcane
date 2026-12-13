@@ -13,11 +13,11 @@ import (
 
 	"kit.getarcane.app/docker/streams/logs"
 
-	"getarcane.dev/arcane/v3/internal/diagnostics"
+	diagnosticsInternal "getarcane.dev/arcane/v3/internal/diagnostics"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/jsonx"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
@@ -32,9 +32,9 @@ const (
 
 var defaultLogBroadcaster = logs.New(logs.Config{Capacity: 1000})
 
-func buildDiagnostics(diag *diagnostics.DiagnosticsService) types.Diagnostics {
+func buildDiagnostics(diag *diagnosticsInternal.DiagnosticsService) types.Diagnostics {
 	runtime, memory, gc := diag.Collect()
-	runtime.WSWorkerGoroutines = int(wshub.WorkerGoroutines.Load())
+	runtime.WSWorkerGoroutines = int(ws.WorkerGoroutines.Load())
 	return types.Diagnostics{
 		Timestamp: time.Now().UTC(),
 		Runtime:   runtime,

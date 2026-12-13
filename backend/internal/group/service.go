@@ -16,7 +16,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/role"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
 	"getarcane.dev/types/v3"
@@ -25,7 +25,7 @@ import (
 type (
 	GroupService struct {
 		db          *database.DB
-		roleService *role.RoleService
+		roleService *roleInternal.RoleService
 	}
 
 	GroupMemberDetail struct {
@@ -54,7 +54,7 @@ type (
 	}
 )
 
-func NewGroupService(db *database.DB, roleService *role.RoleService) *GroupService {
+func NewGroupService(db *database.DB, roleService *roleInternal.RoleService) *GroupService {
 	return &GroupService{
 		db:          db,
 		roleService: roleService,
@@ -367,7 +367,7 @@ func replaceMembersInTx(tx *gorm.DB, groupID, source string, userIDs []string) (
 		deduped = append(deduped, id)
 	}
 
-	if err := role.VerifyIDsExist(tx.Table("users"), seen, "user"); err != nil {
+	if err := roleInternal.VerifyIDsExist(tx.Table("users"), seen, "user"); err != nil {
 		return nil, err
 	}
 	currentIDs, err := lockGroupMemberUserRows(tx, groupID)
@@ -455,7 +455,7 @@ func validateGroupAssignmentsExist(tx *gorm.DB, desired []GroupRoleAssignment) e
 	roleIDSet := make(map[string]struct{}, len(desired))
 	envIDSet := make(map[string]struct{}, len(desired))
 	for _, a := range desired {
-		if err := role.ValidateResourceScope(a.EnvironmentID, a.ResourceType, a.ResourceID); err != nil {
+		if err := roleInternal.ValidateResourceScope(a.EnvironmentID, a.ResourceType, a.ResourceID); err != nil {
 			return err
 		}
 		roleIDSet[a.RoleID] = struct{}{}
@@ -463,7 +463,7 @@ func validateGroupAssignmentsExist(tx *gorm.DB, desired []GroupRoleAssignment) e
 			envIDSet[*a.EnvironmentID] = struct{}{}
 		}
 	}
-	return role.ValidateRoleAndEnvIDsExist(tx, roleIDSet, envIDSet)
+	return roleInternal.ValidateRoleAndEnvIDsExist(tx, roleIDSet, envIDSet)
 }
 
 func (s *GroupService) ListIdpMappings(ctx context.Context, groupID string) ([]GroupIdpMapping, error) {
@@ -489,7 +489,7 @@ func (s *GroupService) CreateIdpMapping(ctx context.Context, claimValue, groupID
 	}
 	var mapping GroupIdpMapping
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := role.VerifyIDsExist(tx.Model(&Group{}), map[string]struct{}{groupID: {}}, "group"); err != nil {
+		if err := roleInternal.VerifyIDsExist(tx.Model(&Group{}), map[string]struct{}{groupID: {}}, "group"); err != nil {
 			return err
 		}
 		mapping = GroupIdpMapping{

@@ -14,8 +14,8 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/gitrepo"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/types/v3"
 )
 
@@ -60,15 +60,15 @@ type (
 	GitOpsSync struct {
 		database.BaseModel
 
-		Environment    *environment.Environment `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
-		Repository     *gitrepo.GitRepository   `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
-		ProjectID      *string                  `json:"projectId,omitempty" sortable:"true"`
-		Project        *Project                 `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
-		SyncedFiles    *string                  `json:"syncedFiles,omitempty" gorm:"column:synced_files"` // JSON array of synced file paths
-		LastSyncAt     *time.Time               `json:"lastSyncAt,omitempty" sortable:"true"`
-		LastSyncStatus *string                  `json:"lastSyncStatus,omitempty" search:"status,success,failed,pending,error"`
-		LastSyncError  *string                  `json:"lastSyncError,omitempty"`
-		LastSyncCommit *string                  `json:"lastSyncCommit,omitempty" search:"commit,hash,sha,revision"`
+		Environment    *environmentInternal.Environment `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
+		Repository     *gitrepoInternal.GitRepository   `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
+		ProjectID      *string                          `json:"projectId,omitempty" sortable:"true"`
+		Project        *Project                         `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
+		SyncedFiles    *string                          `json:"syncedFiles,omitempty" gorm:"column:synced_files"` // JSON array of synced file paths
+		LastSyncAt     *time.Time                       `json:"lastSyncAt,omitempty" sortable:"true"`
+		LastSyncStatus *string                          `json:"lastSyncStatus,omitempty" search:"status,success,failed,pending,error"`
+		LastSyncError  *string                          `json:"lastSyncError,omitempty"`
+		LastSyncCommit *string                          `json:"lastSyncCommit,omitempty" search:"commit,hash,sha,revision"`
 
 		PreDeployScriptPath    *string    `json:"preDeployScriptPath,omitempty" gorm:"column:pre_deploy_script_path" search:"lifecycle,hook,pre-deploy,script,path"`
 		PreDeployRunnerImage   *string    `json:"preDeployRunnerImage,omitempty" gorm:"column:pre_deploy_runner_image"`

@@ -19,26 +19,26 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/image"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/settings"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	ServiceParams struct {
-		KV              *kv.KVService
-		SettingsService *settings.SettingsService
+		KV              *kvInternal.KVService
+		SettingsService *settingsInternal.SettingsService
 		DockerService   *dockerInternal.DockerClientService
-		ImageService    *image.ImageService
+		ImageService    *imageInternal.ImageService
 	}
 
 	Service struct {
-		store    *kv.KVService
-		settings *settings.SettingsService
+		store    *kvInternal.KVService
+		settings *settingsInternal.SettingsService
 		client   *dockerInternal.DockerClientService
-		images   *image.ImageService
+		images   *imageInternal.ImageService
 		mu       sync.Mutex
 	}
 

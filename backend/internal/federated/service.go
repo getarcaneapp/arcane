@@ -26,14 +26,14 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
@@ -47,12 +47,12 @@ type (
 		providerGroup   singleflight.Group
 		exchanges       metric.Int64Counter
 		db              *database.DB
-		authService     *auth.AuthService
-		tokens          *auth.TokenCache
-		userService     *user.UserService
-		settingsService *settings.SettingsService
-		eventService    *event.EventService
-		roleService     *role.RoleService
+		authService     *authInternal.AuthService
+		tokens          *authInternal.TokenCache
+		userService     *userInternal.UserService
+		settingsService *settingsInternal.SettingsService
+		eventService    *eventInternal.EventService
+		roleService     *roleInternal.RoleService
 		httpClient      *http.Client
 		keySetManager   *arcaneoidc.KeySetManager
 		keySets         map[string]oidc.KeySet
@@ -63,14 +63,14 @@ type (
 		fx.In
 
 		DB              *database.DB
-		AuthService     *auth.AuthService
-		TokenCache      *auth.TokenCache
-		UserService     *user.UserService
-		SettingsService *settings.SettingsService
-		EventService    *event.EventService
+		AuthService     *authInternal.AuthService
+		TokenCache      *authInternal.TokenCache
+		UserService     *userInternal.UserService
+		SettingsService *settingsInternal.SettingsService
+		EventService    *eventInternal.EventService
 		HTTPClient      *http.Client
 		KeySetManager   *arcaneoidc.KeySetManager
-		RoleService     *role.RoleService
+		RoleService     *roleInternal.RoleService
 	}
 
 	CredentialUpdate struct {
@@ -129,7 +129,7 @@ func (s *FederatedCredentialService) Create(ctx context.Context, callerPerms *au
 
 	var created FederatedCredential
 	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		serviceUser := user.User{
+		serviceUser := userInternal.User{
 			Username:         "svc_federated_" + strings.ReplaceAll(uuid.New().String(), "-", ""),
 			DisplayName:      mo.EmptyableToOption(strings.TrimSpace("Federated: " + normalized.Name)).ToPointer(),
 			IsServiceAccount: true,
@@ -157,11 +157,11 @@ func (s *FederatedCredentialService) Create(ctx context.Context, callerPerms *au
 			return fmt.Errorf("failed to create federated credential: %w", createCredentialErr)
 		}
 
-		assignment := role.UserRoleAssignment{
+		assignment := roleInternal.UserRoleAssignment{
 			UserID:        serviceUser.ID,
 			RoleID:        normalized.RoleID,
 			EnvironmentID: normalized.EnvironmentID,
-			Source:        role.RoleAssignmentSourceManual,
+			Source:        roleInternal.RoleAssignmentSourceManual,
 		}
 		if createRoleAssignmentErr := tx.Create(&assignment).Error; createRoleAssignmentErr != nil {
 			return fmt.Errorf("failed to create federated role assignment: %w", createRoleAssignmentErr)
@@ -272,22 +272,22 @@ func (s *FederatedCredentialService) Update(ctx context.Context, callerPerms *au
 		}
 		if revokeActiveSessions {
 			now := time.Now()
-			if revokeCredentialSessionsErr := tx.Model(&session.UserSession{}).
+			if revokeCredentialSessionsErr := tx.Model(&sessionInternal.UserSession{}).
 				Where("(user_id = ? OR federated_credential_id = ?) AND revoked_at IS NULL", updated.IdentityUserID, updated.ID).
 				Updates(map[string]any{"revoked_at": now, "updated_at": now}).Error; revokeCredentialSessionsErr != nil {
 				return fmt.Errorf("failed to revoke federated credential sessions: %w", revokeCredentialSessionsErr)
 			}
 		}
 		if roleChanged {
-			if clearRoleAssignmentErr := tx.Where("user_id = ? AND source = ?", updated.IdentityUserID, role.RoleAssignmentSourceManual).
-				Delete(&role.UserRoleAssignment{}).Error; clearRoleAssignmentErr != nil {
+			if clearRoleAssignmentErr := tx.Where("user_id = ? AND source = ?", updated.IdentityUserID, roleInternal.RoleAssignmentSourceManual).
+				Delete(&roleInternal.UserRoleAssignment{}).Error; clearRoleAssignmentErr != nil {
 				return fmt.Errorf("failed to clear federated role assignment: %w", clearRoleAssignmentErr)
 			}
-			assignment := role.UserRoleAssignment{
+			assignment := roleInternal.UserRoleAssignment{
 				UserID:        updated.IdentityUserID,
 				RoleID:        updated.RoleID,
 				EnvironmentID: updated.EnvironmentID,
-				Source:        role.RoleAssignmentSourceManual,
+				Source:        roleInternal.RoleAssignmentSourceManual,
 			}
 			if updateRoleAssignmentErr := tx.Create(&assignment).Error; updateRoleAssignmentErr != nil {
 				return fmt.Errorf("failed to update federated role assignment: %w", updateRoleAssignmentErr)
@@ -317,7 +317,7 @@ func (s *FederatedCredentialService) Delete(ctx context.Context, id string) erro
 		if deleteErr := tx.Delete(&FederatedCredential{}, "id = ?", credential.ID).Error; deleteErr != nil {
 			return fmt.Errorf("failed to delete federated credential: %w", deleteErr)
 		}
-		if deleteErr := tx.Delete(&user.User{}, "id = ?", credential.IdentityUserID).Error; deleteErr != nil {
+		if deleteErr := tx.Delete(&userInternal.User{}, "id = ?", credential.IdentityUserID).Error; deleteErr != nil {
 			return fmt.Errorf("failed to delete federated service user: %w", deleteErr)
 		}
 		return nil
@@ -360,14 +360,14 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 			"audiences", audiences,
 			"credentialId", credentialID,
 		)
-		severity := event.EventSeverityInfo
+		severity := eventInternal.EventSeverityInfo
 		title := "Federated credential token exchange"
 		if logResult != "success" {
-			severity = event.EventSeverityWarning
+			severity = eventInternal.EventSeverityWarning
 			title = "Federated credential token exchange rejected"
 		}
-		eventRequest := event.CreateEventRequest{
-			Type:         event.EventTypeFederatedExchange,
+		eventRequest := eventInternal.CreateEventRequest{
+			Type:         eventInternal.EventTypeFederatedExchange,
 			Severity:     severity,
 			Title:        title,
 			Description:  "Workload identity federation token exchange",

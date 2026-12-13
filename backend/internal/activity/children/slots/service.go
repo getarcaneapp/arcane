@@ -7,12 +7,12 @@ import (
 
 	"github.com/samber/mo"
 
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 type (
 	Service struct {
-		settings *settings.SettingsService
+		settings *settingsInternal.SettingsService
 
 		state    map[string]*environmentSlots
 		releases map[string]func()
@@ -32,7 +32,7 @@ const (
 	slotWaitRecheckInterval           = 2 * time.Second
 )
 
-func NewService(localSettings *settings.SettingsService) *Service {
+func NewService(localSettings *settingsInternal.SettingsService) *Service {
 	return &Service{
 		settings: localSettings,
 		state:    map[string]*environmentSlots{},

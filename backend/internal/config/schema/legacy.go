@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
 
@@ -35,7 +35,7 @@ var (
 
 func RenamedEnv() map[string]string {
 	renamed := map[string]string{}
-	for _, name := range slices.Concat(config.EnvNames(), settings.EnvNames(), []string{"ARCANE_AUTO_LOGIN_USERNAME", "ARCANE_AUTO_LOGIN_PASSWORD"}) {
+	for _, name := range slices.Concat(config.EnvNames(), settingsInternal.EnvNames(), []string{"ARCANE_AUTO_LOGIN_USERNAME", "ARCANE_AUTO_LOGIN_PASSWORD"}) {
 		if name == "ARCANE_AGENT_LISTEN" || name == "ARCANE_AGENT_URL" {
 			continue // Manager-only settings introduced after the v3 rename.
 		}

@@ -25,7 +25,7 @@ import (
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
@@ -33,7 +33,7 @@ import (
 type (
 	UploadService struct {
 		locks           concurrency.KeyedMutex
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 		root            string
 	}
 
@@ -65,7 +65,7 @@ const (
 
 var uploadIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-func NewUploadService(settingsService *settings.SettingsService) *UploadService {
+func NewUploadService(settingsService *settingsInternal.SettingsService) *UploadService {
 	return &UploadService{
 		settingsService: settingsService,
 		root:            filepath.Join(os.TempDir(), "arcane-uploads"),

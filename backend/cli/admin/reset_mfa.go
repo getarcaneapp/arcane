@@ -14,9 +14,9 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/passkey"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/user"
+	passkeyInternal "getarcane.dev/arcane/v3/internal/passkey"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 )
 
 var (
@@ -68,9 +68,9 @@ func runResetMFACommand(cmd *cobra.Command, _ []string) error {
 		}
 	}()
 
-	userService := user.NewUserService(user.UserServiceParams{
+	userService := userInternal.NewUserService(userInternal.UserServiceParams{
 		DB:                   db,
-		RevokeSessionsExcept: session.RevokeAllUserSessionsExceptInDB,
+		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
 	localUser, err := userService.GetUserByUsername(cmd.Context(), username)
 	if err != nil {
@@ -80,7 +80,7 @@ func runResetMFACommand(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("failed to find user: %w", err)
 	}
 
-	passkeyService := passkey.NewPasskeyService(db, cfg, userService.InvalidateUser)
+	passkeyService := passkeyInternal.NewPasskeyService(db, cfg, userService.InvalidateUser)
 	if resetMFAForUserErr := passkeyService.ResetMFAForUser(cmd.Context(), localUser.ID); resetMFAForUserErr != nil {
 		return fmt.Errorf("failed to reset passkey MFA: %w", resetMFAForUserErr)
 	}

@@ -8,11 +8,11 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -21,7 +21,7 @@ import (
 type (
 	Handler struct {
 		service           *Service
-		activityService   *activity.ActivityService
+		activityService   *activityInternal.ActivityService
 		appCtx            context.Context
 		checkVolumeAccess func(ctx context.Context, envID, perm, volumeName string) error
 	}
@@ -45,7 +45,12 @@ type (
 	}
 )
 
-func NewHandler(service *Service, activityService *activity.ActivityService, appCtx context.Context, checkVolumeAccess func(ctx context.Context, envID, perm, volumeName string) error) *Handler {
+func NewHandler(
+	service *Service,
+	activityService *activityInternal.ActivityService,
+	appCtx context.Context,
+	checkVolumeAccess func(ctx context.Context, envID, perm, volumeName string) error,
+) *Handler {
 	return &Handler{service: service, activityService: activityService, appCtx: appCtx, checkVolumeAccess: checkVolumeAccess}
 }
 
@@ -145,8 +150,8 @@ func (h *Handler) UpdateVolumeWorkspace(ctx context.Context, input *UpdateVolume
 	if err != nil {
 		return nil, err
 	}
-	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
-	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
+	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
+	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID: input.EnvironmentID, Type: types.ActivityTypeResourceAction, ResourceType: "volume", ResourceID: input.VolumeName, ResourceName: input.VolumeName, User: user,
 		Step: "Updating volume workspace", Message: "Updating volume workspace", SuccessMessage: "Volume workspace updated successfully",
 		Metadata: database.JSON{"action": "update_volume_workspace", "fileChangeCount": len(manifest.FileChanges)},

@@ -18,14 +18,14 @@ import (
 	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/workspace"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Service struct {
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 	}
 )
 
@@ -33,7 +33,7 @@ const (
 	defaultBuildsDirectory = "/builds"
 )
 
-func NewService(settingsService *settings.SettingsService) *Service {
+func NewService(settingsService *settingsInternal.SettingsService) *Service {
 	return &Service{settingsService: settingsService}
 }
 

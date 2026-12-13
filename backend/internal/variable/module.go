@@ -7,7 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/variable/children/provider"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -17,11 +17,11 @@ import (
 type (
 	Module struct {
 		service      *VariableService
-		environments environment.RemoteProxy
+		environments environmentInternal.RemoteProxy
 	}
 )
 
-func New(service *VariableService, environments environment.RemoteProxy) *Module {
+func New(service *VariableService, environments environmentInternal.RemoteProxy) *Module {
 	return &Module{service: service, environments: environments}
 }
 

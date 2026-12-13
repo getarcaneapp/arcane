@@ -15,10 +15,10 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/backup"
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/s3"
-	"getarcane.dev/arcane/v3/internal/settings"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -27,13 +27,13 @@ import (
 
 type (
 	Dependencies struct {
-		Engine             *backup.Engine
+		Engine             *backupInternal.Engine
 		Docker             *dockerInternal.DockerClientService
-		Repository         *backup.VolumeRepository
-		S3Destinations     *s3.S3DestinationService
-		Settings           *settings.SettingsService
-		RecoveryKeys       *backup.RecoveryKeyStore
-		SystemRepositories func(ctx context.Context, dockerClient *mobyClient.Client) ([]backup.Repository, error)
+		Repository         *backupInternal.VolumeRepository
+		S3Destinations     *s3Internal.S3DestinationService
+		Settings           *settingsInternal.SettingsService
+		RecoveryKeys       *backupInternal.RecoveryKeyStore
+		SystemRepositories func(ctx context.Context, dockerClient *mobyClient.Client) ([]backupInternal.Repository, error)
 		History            func(ctx context.Context, params pagination.QueryParams) ([]types.SystemVolumeBackupHistoryEntry, pagination.Response, error)
 	}
 
@@ -44,7 +44,7 @@ type (
 
 	target struct {
 		password   string
-		repository backup.Repository
+		repository backupInternal.Repository
 		volume     bool
 	}
 )
@@ -159,7 +159,7 @@ func (s *Service) Refresh(ctx context.Context) (types.BackupStorageStats, error)
 	for _, entry := range targets {
 		group.Go(func() error {
 			refreshErr := s.refresh(refreshCtx, dockerClient, entry)
-			if refreshErr == nil || errors.Is(refreshErr, backup.ErrRepositoryMissing) || errors.Is(refreshErr, backup.ErrRepositoryBusy) {
+			if refreshErr == nil || errors.Is(refreshErr, backupInternal.ErrRepositoryMissing) || errors.Is(refreshErr, backupInternal.ErrRepositoryBusy) {
 				return nil
 			}
 			slog.WarnContext(refreshCtx, "Failed to refresh backup repository stats", "repositoryId", entry.repository.ID, "error", refreshErr)
@@ -184,7 +184,7 @@ func (s *Service) refresh(ctx context.Context, dockerClient *mobyClient.Client, 
 	defer release()
 	password := entry.password
 	if entry.volume {
-		password, err = s.deps.Repository.RepositoryPassword(heldCtx, dockerClient, entry.repository, backup.PasswordOptions{ReadOnly: true})
+		password, err = s.deps.Repository.RepositoryPassword(heldCtx, dockerClient, entry.repository, backupInternal.PasswordOptions{ReadOnly: true})
 		if err != nil {
 			return err
 		}
@@ -194,8 +194,8 @@ func (s *Service) refresh(ctx context.Context, dockerClient *mobyClient.Client, 
 
 func (s *Service) targets(ctx context.Context, dockerClient *mobyClient.Client) ([]target, error) {
 	var targets []target
-	systemKey, keyErr := s.deps.RecoveryKeys.Get(ctx, backup.RecoveryKeyConfigID)
-	if keyErr != nil && !errors.Is(keyErr, backup.ErrRecoveryKeyNotConfigured) {
+	systemKey, keyErr := s.deps.RecoveryKeys.Get(ctx, backupInternal.RecoveryKeyConfigID)
+	if keyErr != nil && !errors.Is(keyErr, backupInternal.ErrRecoveryKeyNotConfigured) {
 		return nil, keyErr
 	}
 	if keyErr == nil {
@@ -207,7 +207,7 @@ func (s *Service) targets(ctx context.Context, dockerClient *mobyClient.Client) 
 			targets = append(targets, target{repository: repository, password: systemKey, volume: false})
 		}
 	}
-	volumeRepositories, err := s.deps.Repository.Repositories(ctx, dockerClient, backup.LocalRepositoryOptions{ReadOnly: true})
+	volumeRepositories, err := s.deps.Repository.Repositories(ctx, dockerClient, backupInternal.LocalRepositoryOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

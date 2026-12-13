@@ -12,7 +12,7 @@ import (
 
 	kit "kit.getarcane.app"
 
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 var (
@@ -456,7 +456,7 @@ func sortedCategoryEnvPairs(entries []SettingEntry) []string {
 }
 
 func countDocumentedSettings() int {
-	settingsType := reflect.TypeFor[settings.Settings]()
+	settingsType := reflect.TypeFor[settingsInternal.Settings]()
 	count := 0
 
 	for field := range settingsType.Fields() {

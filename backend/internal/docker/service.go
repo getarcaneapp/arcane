@@ -32,7 +32,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/dhi"
 	"getarcane.dev/arcane/v3/pkg/startup"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -49,7 +49,7 @@ type (
 		*mobyClient.Client
 
 		db              *database.DB
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 		engineClient    *mobyClient.Client
 		eventBus        *bus.DockerEventBus
 		VolumeUsage     *docker.VolumeUsageCache
@@ -103,7 +103,7 @@ const (
 	TimeoutSwarm
 )
 
-func NewDockerClientService(ctx context.Context, db *database.DB, settingsService *settings.SettingsService, opts ClientServiceOptions) *DockerClientService {
+func NewDockerClientService(ctx context.Context, db *database.DB, settingsService *settingsInternal.SettingsService, opts ClientServiceOptions) *DockerClientService {
 	service := &DockerClientService{
 		db:              db,
 		settingsService: settingsService,

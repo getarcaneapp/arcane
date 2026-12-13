@@ -19,8 +19,8 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/settings"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
@@ -35,15 +35,15 @@ type (
 		*git.Client
 
 		db                    *database.DB
-		eventService          *event.EventService
-		settingsService       *settings.SettingsService
+		eventService          *eventInternal.EventService
+		settingsService       *settingsInternal.SettingsService
 		checkRemoteReferences func(ctx context.Context, repositoryID string) error
 	}
 
 	GitRepositoryServiceParams struct {
 		DB                    *database.DB
-		EventService          *event.EventService
-		SettingsService       *settings.SettingsService
+		EventService          *eventInternal.EventService
+		SettingsService       *settingsInternal.SettingsService
 		CheckRemoteReferences func(ctx context.Context, repositoryID string) error
 		WorkDir               string
 	}
@@ -99,11 +99,11 @@ func (s *GitRepositoryService) logRepositoryEvent(
 	ctx context.Context,
 	repository *GitRepository,
 	actor types.Actor,
-	eventType event.EventType,
-	severity event.EventSeverity,
+	eventType eventInternal.EventType,
+	severity eventInternal.EventSeverity,
 	title, description string,
 ) {
-	_, _ = s.eventService.CreateEvent(ctx, event.CreateEventRequest{
+	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
 		Type:         eventType,
 		Severity:     severity,
 		Title:        title,
@@ -213,7 +213,7 @@ func (s *GitRepositoryService) CreateRepository(ctx context.Context, req types.G
 		return nil, fmt.Errorf("failed to create repository: %w", err)
 	}
 
-	s.logRepositoryEvent(ctx, &repository, actor, event.EventTypeGitRepositoryCreate, event.EventSeveritySuccess,
+	s.logRepositoryEvent(ctx, &repository, actor, eventInternal.EventTypeGitRepositoryCreate, eventInternal.EventSeveritySuccess,
 		"Git repository created", fmt.Sprintf("Created git repository '%s' (%s)", repository.Name, repository.URL))
 
 	return &repository, nil
@@ -305,7 +305,7 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 			return nil, fmt.Errorf("failed to update repository: %w", updateRepositoryErr)
 		}
 
-		s.logRepositoryEvent(ctx, repository, change.Actor, event.EventTypeGitRepositoryUpdate, event.EventSeveritySuccess,
+		s.logRepositoryEvent(ctx, repository, change.Actor, eventInternal.EventTypeGitRepositoryUpdate, eventInternal.EventSeveritySuccess,
 			"Git repository updated", fmt.Sprintf("Updated git repository '%s'", repository.Name))
 	}
 
@@ -332,7 +332,7 @@ func (s *GitRepositoryService) DeleteRepository(ctx context.Context, id string, 
 		return common.Classify(common.ErrNotFound, errors.New("repository not found"))
 	}
 
-	s.logRepositoryEvent(ctx, &deleted[0], actor, event.EventTypeGitRepositoryDelete, event.EventSeverityInfo,
+	s.logRepositoryEvent(ctx, &deleted[0], actor, eventInternal.EventTypeGitRepositoryDelete, eventInternal.EventSeverityInfo,
 		"Git repository deleted", fmt.Sprintf("Deleted git repository '%s'", deleted[0].Name))
 
 	return nil
@@ -355,12 +355,12 @@ func (s *GitRepositoryService) TestConnection(ctx context.Context, id, branch st
 
 	err = s.Client.TestConnection(ctx, repository.URL, branch, authConfig)
 	if err != nil {
-		s.logRepositoryEvent(ctx, repository, actor, event.EventTypeGitRepositoryError, event.EventSeverityError,
+		s.logRepositoryEvent(ctx, repository, actor, eventInternal.EventTypeGitRepositoryError, eventInternal.EventSeverityError,
 			"Git repository connection test failed", fmt.Sprintf("Failed to connect to repository '%s': %s", repository.Name, err.Error()))
 		return err
 	}
 
-	s.logRepositoryEvent(ctx, repository, actor, event.EventTypeGitRepositoryTest, event.EventSeveritySuccess,
+	s.logRepositoryEvent(ctx, repository, actor, eventInternal.EventTypeGitRepositoryTest, eventInternal.EventSeveritySuccess,
 		"Git repository connection successful", fmt.Sprintf("Successfully connected to repository '%s'", repository.Name))
 
 	return nil

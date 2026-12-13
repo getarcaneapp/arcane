@@ -33,19 +33,19 @@ import (
 	"kit.getarcane.app/updater/digest"
 	"kit.getarcane.app/updater/refs"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/build"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/imageupdate/children/releasenotes"
 	"getarcane.dev/arcane/v3/internal/imageupdate/children/tags"
-	"getarcane.dev/arcane/v3/internal/notification"
+	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
-	"getarcane.dev/arcane/v3/internal/settings"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/registry"
@@ -56,23 +56,23 @@ import (
 type (
 	ImageUpdateService struct {
 		db                  *database.DB
-		settingsService     *settings.SettingsService
+		settingsService     *settingsInternal.SettingsService
 		registryService     *registryInternal.ContainerRegistryService
 		dockerService       *dockerInternal.DockerClientService
-		eventService        *event.EventService
-		notificationService *notification.NotificationService
+		eventService        *eventInternal.EventService
+		notificationService *notificationInternal.NotificationService
 		registryLimiter     *registry.RegistryRateLimiter
 		tags                *tags.Service
 		releaseNotes        *releasenotes.Service
-		activityService     *activity.ActivityService
-		buildService        *build.BuildService
+		activityService     *activityInternal.ActivityService
+		buildService        *buildInternal.BuildService
 		engine              *flow.Engine
 		checkWorkflow       *flow.Workflow
 		// requestCredentials keeps caller credentials out of the workflow journal; they expire with the check's timeout.
 		requestCredentials *cache.Cache[string, []types.ContainerRegistryCredential]
 		composeBuildRefs   *cache.Cache[string, map[string]struct{}]
 		releaseLinks       *cache.Cache[string, string]
-		activityBatches    map[string][]activity.AppendActivityMessageRequest
+		activityBatches    map[string][]activityInternal.AppendActivityMessageRequest
 		activityTimers     map[string]*time.Timer
 		activityFlushLocks concurrency.KeyedMutex
 		activityFlushWG    sync.WaitGroup
@@ -151,13 +151,13 @@ type (
 		fx.In
 
 		DB                  *database.DB
-		SettingsService     *settings.SettingsService
+		SettingsService     *settingsInternal.SettingsService
 		RegistryService     *registryInternal.ContainerRegistryService
 		DockerService       *dockerInternal.DockerClientService
-		EventService        *event.EventService
-		NotificationService *notification.NotificationService
-		ActivityService     *activity.ActivityService
-		BuildService        *build.BuildService
+		EventService        *eventInternal.EventService
+		NotificationService *notificationInternal.NotificationService
+		ActivityService     *activityInternal.ActivityService
+		BuildService        *buildInternal.BuildService
 	}
 )
 
@@ -208,7 +208,7 @@ func NewImageUpdateService(p ImageUpdateServiceParams) *ImageUpdateService {
 			Capacity: releaseLinkCacheCapacity,
 			TTL:      releaseLinkCacheTTL,
 		},
-		activityBatches: map[string][]activity.AppendActivityMessageRequest{},
+		activityBatches: map[string][]activityInternal.AppendActivityMessageRequest{},
 		activityTimers:  map[string]*time.Timer{},
 	}
 }
@@ -280,7 +280,7 @@ func (s *ImageUpdateService) appendImageUpdateActivityMessage(ctx context.Contex
 	if activityID == "" || strings.TrimSpace(message) == "" {
 		return
 	}
-	if _, err := s.activityService.AppendMessage(ctx, activityID, activity.AppendActivityMessageRequest{
+	if _, err := s.activityService.AppendMessage(ctx, activityID, activityInternal.AppendActivityMessageRequest{
 		Level:    types.ActivityMessageLevelInfo,
 		Message:  message,
 		Progress: progress,
@@ -294,7 +294,7 @@ func (s *ImageUpdateService) queueActivityMessage(ctx context.Context, activityI
 	if activityID == "" {
 		return
 	}
-	req := activity.AppendActivityMessageRequest{
+	req := activityInternal.AppendActivityMessageRequest{
 		Level:   level,
 		Message: message,
 	}
@@ -302,7 +302,7 @@ func (s *ImageUpdateService) queueActivityMessage(ctx context.Context, activityI
 	s.activityBatchMu.Lock()
 	if s.activityStopped {
 		s.activityBatchMu.Unlock()
-		s.writeActivityMessageBatch(ctx, activityID, []activity.AppendActivityMessageRequest{req})
+		s.writeActivityMessageBatch(ctx, activityID, []activityInternal.AppendActivityMessageRequest{req})
 		return
 	}
 	s.activityBatches[activityID] = append(s.activityBatches[activityID], req)
@@ -360,7 +360,7 @@ func (s *ImageUpdateService) flushActivityMessages(ctx context.Context, activity
 	}
 }
 
-func (s *ImageUpdateService) writeActivityMessageBatch(ctx context.Context, activityID string, batch []activity.AppendActivityMessageRequest) {
+func (s *ImageUpdateService) writeActivityMessageBatch(ctx context.Context, activityID string, batch []activityInternal.AppendActivityMessageRequest) {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), activityMessageWriteTimeout)
 	defer cancel()
 	if _, err := s.activityService.AppendMessages(writeCtx, activityID, batch); err != nil {
@@ -390,7 +390,7 @@ func (s *ImageUpdateService) completeImageUpdateActivity(ctx context.Context, ac
 		switch {
 		case success:
 			return types.ActivityStatusSuccess, nil, cmp.Or(message, "Image update check completed")
-		case errors.Is(context.Cause(ctx), activitylib.ErrCanceled):
+		case errors.Is(context.Cause(ctx), activity.ErrCanceled):
 			return types.ActivityStatusCancelled, nil, "Image update check cancelled"
 		default:
 			return types.ActivityStatusFailed, mo.EmptyableToOption(strings.TrimSpace(message)).ToPointer(), cmp.Or(message, "Image update check completed")
@@ -407,7 +407,7 @@ func (s *ImageUpdateService) completeImageUpdateActivity(ctx context.Context, ac
 func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef string) (*types.ImageUpdateResponse, error) {
 	startTime := time.Now()
 	activityID := func() string {
-		localActivity, err := s.activityService.StartActivity(ctx, activity.StartActivityRequest{
+		localActivity, err := s.activityService.StartActivity(ctx, activityInternal.StartActivityRequest{
 			EnvironmentID: "0",
 			Type:          types.ActivityTypeImageUpdateCheck,
 			Queue:         true,
@@ -426,12 +426,12 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		return localActivity.ID
 	}()
 	ctx = s.activityService.Track(ctx, activityID)
-	activitylib.AwaitHandlerActivitySlot(ctx, s.activityService, activityID, "0")
+	activity.AwaitHandlerActivitySlot(ctx, s.activityService, activityID, "0")
 
 	if result, ok := digestPinnedImageUpdateResult(imageRef, activityID, int(time.Since(startTime).Milliseconds())).Get(); ok {
 		s.recordDigestPinnedSkip(ctx, activityID, imageRef, result, new(100))
-		if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageScan,
+		if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageScan,
 			ResourceType:  "image",
 			ResourceName:  imageRef,
 			UserID:        types.SystemUser.ID,
@@ -501,8 +501,8 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 			ResponseTimeMs: int(time.Since(startTime).Milliseconds()),
 			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
 		}
-		if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageScan,
+		if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageScan,
 			ResourceType:  "image",
 			ResourceName:  imageRef,
 			UserID:        types.SystemUser.ID,
@@ -536,8 +536,8 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 	case UpdateTypeSource:
 		s.appendImageUpdateActivityMessage(ctx, activityID, imageRef+" — built from Git, source repository checked", new(100), "Checking source repository")
 	}
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeImageScan,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImageScan,
 		ResourceType:  "image",
 		ResourceName:  imageRef,
 		UserID:        types.SystemUser.ID,
@@ -857,8 +857,8 @@ func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imag
 func (s *ImageUpdateService) CheckImageUpdateByID(ctx context.Context, imageID string) (*types.ImageUpdateResponse, error) {
 	imageRef, err := s.getImageRefByID(ctx, imageID)
 	if err != nil {
-		if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageScan,
+		if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageScan,
 			ResourceType:  "image",
 			ResourceID:    imageID,
 			UserID:        types.SystemUser.ID,
@@ -1567,7 +1567,7 @@ func (s *ImageUpdateService) RegisterWorkflows(engine *flow.Engine) error {
 		Fingerprint: "abcd647b2da905b6969c610b7156d1d2778f1a05b9ceabdc0f188aef36c67363",
 		Concurrency: imageCheckConcurrency,
 		Timeout:     timeouts.DefaultImageUpdateScan,
-		Activity: activity.StartActivityRequest{
+		Activity: activityInternal.StartActivityRequest{
 			Type:          types.ActivityTypeImageUpdateCheck,
 			Queue:         true,
 			ResourceType:  new("images"),
@@ -1609,7 +1609,7 @@ func (s *ImageUpdateService) RegisterWorkflows(engine *flow.Engine) error {
 func (s *ImageUpdateService) CheckWorkflow() *flow.Workflow { return s.checkWorkflow }
 
 func (s *ImageUpdateService) RunImageCheck(ctx context.Context, request types.ImageUpdateCheckRequest) (types.SchedulerOutcome, error) {
-	return s.engine.Run(ctx, s.checkWorkflow, request, activitylib.StartRequest{}, nil)
+	return s.engine.Run(ctx, s.checkWorkflow, request, activity.StartRequest{}, nil)
 }
 
 func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.ImageUpdateCheckRequest, credentials []types.ContainerRegistryCredential) (types.ImageUpdateBatchResponse, error) {
@@ -1631,7 +1631,7 @@ func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.Imag
 		})
 	}
 	var output imageCheckOutput
-	outcome, err := s.engine.Run(ctx, s.checkWorkflow, input, activitylib.StartRequest{}, &output)
+	outcome, err := s.engine.Run(ctx, s.checkWorkflow, input, activity.StartRequest{}, &output)
 	if err != nil {
 		// The workflow outlives a caller that stopped waiting, so finalize releases the credentials.
 		return nil, err

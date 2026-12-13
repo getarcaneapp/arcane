@@ -12,17 +12,17 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/group"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
 
 func TestSessionService_RotateRefreshTokenRequiresCurrentHash(t *testing.T) {
 	ctx := t.Context()
 	db := setupAuthServiceTestDB(t)
-	require.NoError(t, db.Create(&user.User{
+	require.NoError(t, db.Create(&userInternal.User{
 		ID:       "u-session",
 		Username: "session-user",
 	}).Error)
@@ -44,7 +44,7 @@ func TestSessionService_RotateRefreshTokenRequiresCurrentHash(t *testing.T) {
 func TestSessionService_DeleteExpiredSessions(t *testing.T) {
 	ctx := t.Context()
 	db := setupAuthServiceTestDB(t)
-	require.NoError(t, db.Create(&user.User{
+	require.NoError(t, db.Create(&userInternal.User{
 		ID:       "u-cleanup",
 		Username: "cleanup-user",
 	}).Error)
@@ -83,15 +83,15 @@ func setupAuthServiceTestDB(t *testing.T) *database.DB {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&settings.SettingVariable{},
-		&user.User{},
+		&settingsInternal.SettingVariable{},
+		&userInternal.User{},
 		&UserSession{},
-		&role.Role{},
-		&role.UserRoleAssignment{},
-		&group.GroupMember{},
-		&group.GroupRoleAssignment{},
-		&role.ApiKeyPermission{},
-		&role.OidcRoleMapping{},
+		&roleInternal.Role{},
+		&roleInternal.UserRoleAssignment{},
+		&groupInternal.GroupMember{},
+		&groupInternal.GroupRoleAssignment{},
+		&roleInternal.ApiKeyPermission{},
+		&roleInternal.OidcRoleMapping{},
 	))
 	// environments and api_keys live in packages that import this one; the
 	// in-package tests only need the tables to exist.

@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/kv"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/francis"
@@ -38,11 +38,11 @@ func New(t testing.TB, activities flow.Activities, databaseURLs ...string) *Harn
 	}
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if migrateErr := db.AutoMigrate(&kv.KVEntry{}); migrateErr != nil {
+	if migrateErr := db.AutoMigrate(&kvInternal.KVEntry{}); migrateErr != nil {
 		t.Fatal(migrateErr)
 	}
 	runtime := francistest.New(t, databaseURLs...)
-	coordinator := runs.New(kv.NewKVService(&database.DB{DB: db}), runtime.Service(), time.UTC)
+	coordinator := runs.New(kvInternal.NewKVService(&database.DB{DB: db}), runtime.Service(), time.UTC)
 	if registerErr := coordinator.Register(runtime); registerErr != nil {
 		t.Fatal(registerErr)
 	}

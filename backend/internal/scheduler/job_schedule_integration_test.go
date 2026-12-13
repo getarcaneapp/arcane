@@ -10,15 +10,15 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/job"
-	"getarcane.dev/arcane/v3/internal/kv"
-	"getarcane.dev/arcane/v3/internal/role"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	jobInternal "getarcane.dev/arcane/v3/internal/job"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/types/v3"
 )
@@ -33,19 +33,19 @@ func TestDeprecatedImagePollingSchedulePersistsWithoutRuntimeJob(t *testing.T) {
 	jobScheduler := newJobSchedulerForTest(t, lifecycleCtx, appConfig.GetLocation())
 
 	jobRuntime := francistest.New(t)
-	jobCoordinator := runs.New(kv.NewKVService(db), jobRuntime.Service(), appConfig.GetLocation())
+	jobCoordinator := runs.New(kvInternal.NewKVService(db), jobRuntime.Service(), appConfig.GetLocation())
 	require.NoError(t, jobCoordinator.Register(jobRuntime))
 	francistest.Start(t, jobRuntime)
-	jobService := job.NewJobService(job.JobServiceParams{
+	jobService := jobInternal.NewJobService(jobInternal.JobServiceParams{
 		DB:            db,
 		LocalSettings: settingsService,
 		Config:        appConfig,
 		Coordinator:   jobCoordinator,
-		Roles:         role.NewRoleService(db),
-		LocalEnvironment: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		Roles:         roleInternal.NewRoleService(db),
+		LocalEnvironment: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 			DB: db,
 		}),
-		LocalActivity: activity.NewActivityService(db, settingsService),
+		LocalActivity: activityInternal.NewActivityService(db, settingsService),
 		Ctx:           lifecycleCtx,
 		Scheduler:     jobScheduler,
 	})
@@ -62,7 +62,7 @@ func TestDeprecatedImagePollingSchedulePersistsWithoutRuntimeJob(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, requestedSchedule, updatedSchedules.PollingInterval)
 
-	var persisted settings.SettingVariable
+	var persisted settingsInternal.SettingVariable
 	require.NoError(t, db.WithContext(ctx).First(&persisted, "key = ?", "pollingInterval").Error)
 	require.Equal(t, requestedSchedule, persisted.Value)
 	require.Equal(t, requestedSchedule, settingsService.GetStringSetting(ctx, "pollingInterval"))
@@ -87,19 +87,19 @@ func TestDeprecatedImagePollingSchedulePersistsWithoutRuntimeJob(t *testing.T) {
 	restartLifecycleCtx, cancelRestartLifecycle := context.WithCancel(t.Context())
 	restartScheduler := newJobSchedulerForTest(t, restartLifecycleCtx, appConfig.GetLocation())
 	restartRuntime := francistest.New(t)
-	restartCoordinator := runs.New(kv.NewKVService(restartDB), restartRuntime.Service(), appConfig.GetLocation())
+	restartCoordinator := runs.New(kvInternal.NewKVService(restartDB), restartRuntime.Service(), appConfig.GetLocation())
 	require.NoError(t, restartCoordinator.Register(restartRuntime))
 	francistest.Start(t, restartRuntime)
-	restartJobService := job.NewJobService(job.JobServiceParams{
+	restartJobService := jobInternal.NewJobService(jobInternal.JobServiceParams{
 		DB:            restartDB,
 		LocalSettings: restartSettingsService,
 		Config:        appConfig,
 		Coordinator:   restartCoordinator,
-		Roles:         role.NewRoleService(restartDB),
-		LocalEnvironment: environment.NewEnvironmentService(environment.EnvironmentServiceParams{
+		Roles:         roleInternal.NewRoleService(restartDB),
+		LocalEnvironment: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{
 			DB: restartDB,
 		}),
-		LocalActivity: activity.NewActivityService(restartDB, restartSettingsService),
+		LocalActivity: activityInternal.NewActivityService(restartDB, restartSettingsService),
 		Ctx:           restartLifecycleCtx,
 		Scheduler:     restartScheduler,
 	})
@@ -135,12 +135,12 @@ func TestDeprecatedImagePollingSchedulePersistsWithoutRuntimeJob(t *testing.T) {
 	require.Equal(t, disabledSchedule, disabledStatus.Schedule)
 }
 
-func openJobScheduleTestDatabase(t *testing.T, ctx context.Context, databasePath string) (*database.DB, *settings.SettingsService) {
+func openJobScheduleTestDatabase(t *testing.T, ctx context.Context, databasePath string) (*database.DB, *settingsInternal.SettingsService) {
 	t.Helper()
 
 	gormDB, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}, &kv.KVEntry{}))
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}, &kvInternal.KVEntry{}))
 
 	db := &database.DB{DB: gormDB}
 	settingsService, err := newSettingsServiceForTest(t, ctx, db)

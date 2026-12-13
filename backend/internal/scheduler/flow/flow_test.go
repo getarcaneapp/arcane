@@ -19,7 +19,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/types/v3"
 )
 
@@ -173,7 +173,7 @@ func TestActivityCancelInterruptsRunningStep(t *testing.T) {
 	causes := make(chan error, 1)
 	wf, err := engine.Define(flow.Definition{
 		Name: "flow-cancel", Version: 1, Concurrency: 1, Timeout: time.Minute,
-		Activity: activitylib.StartRequest{Type: types.ActivityTypeAutoUpdate},
+		Activity: activity.StartRequest{Type: types.ActivityTypeAutoUpdate},
 		Steps: []workflow.StepSpec{
 			workflow.Step("block", engine.Handler(func(ctx context.Context, t flow.Task) (any, error) {
 				started <- t.ActivityID()
@@ -188,7 +188,7 @@ func TestActivityCancelInterruptsRunningStep(t *testing.T) {
 
 	outcomes := make(chan types.SchedulerOutcome, 1)
 	go func() {
-		outcome, _ := engine.Run(t.Context(), wf, nil, activitylib.StartRequest{}, nil)
+		outcome, _ := engine.Run(t.Context(), wf, nil, activity.StartRequest{}, nil)
 		outcomes <- outcome
 	}()
 	activityID := <-started
@@ -196,7 +196,7 @@ func TestActivityCancelInterruptsRunningStep(t *testing.T) {
 
 	select {
 	case cause := <-causes:
-		require.ErrorIs(t, cause, activitylib.ErrCanceled, "the running step must stop when the user cancels")
+		require.ErrorIs(t, cause, activity.ErrCanceled, "the running step must stop when the user cancels")
 	case <-time.After(10 * time.Second):
 		t.Fatal("the running step was not interrupted")
 	}
@@ -216,7 +216,7 @@ func TestStartFinishesSubmittedInstanceWithItsProgress(t *testing.T) {
 	define := func(harness *flowtest.Harness, work func(context.Context, flow.Task) (any, error)) *flow.Workflow {
 		wf, err := harness.Engine.Define(flow.Definition{
 			Name: "flow-orphan", Version: 1, Concurrency: 1, Timeout: time.Minute,
-			Activity: activitylib.StartRequest{Type: types.ActivityTypeAutoUpdate},
+			Activity: activity.StartRequest{Type: types.ActivityTypeAutoUpdate},
 			Steps:    []workflow.StepSpec{workflow.Step("work", harness.Engine.Handler(work))},
 		})
 		require.NoError(t, err)
@@ -233,7 +233,7 @@ func TestStartFinishesSubmittedInstanceWithItsProgress(t *testing.T) {
 		return nil, ctx.Err()
 	})
 	first.Start(t)
-	activityID, err := first.Engine.Submit(t.Context(), wf, nil, activitylib.StartRequest{})
+	activityID, err := first.Engine.Submit(t.Context(), wf, nil, activity.StartRequest{})
 	require.NoError(t, err)
 	<-started
 	standalone, err := first.Engine.Standalone(t.Context())
@@ -309,7 +309,7 @@ func startHost(
 		Version:     version,
 		Concurrency: 2,
 		Timeout:     time.Minute,
-		Activity:    activitylib.StartRequest{Type: types.ActivityTypeAutoUpdate},
+		Activity:    activity.StartRequest{Type: types.ActivityTypeAutoUpdate},
 		Steps:       steps,
 	})
 	require.NoError(t, err)
@@ -384,7 +384,7 @@ func (f *activitiesFake) status(id string) types.ActivityStatus {
 	return f.statuses[id]
 }
 
-func (f *activitiesFake) StartActivity(_ context.Context, req activitylib.StartRequest) (*types.Activity, error) {
+func (f *activitiesFake) StartActivity(_ context.Context, req activity.StartRequest) (*types.Activity, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.statuses[req.ID]; !ok {
@@ -401,11 +401,11 @@ func (f *activitiesFake) CompleteActivity(_ context.Context, activityID string, 
 	return &types.Activity{ID: activityID, Status: status}, nil
 }
 
-func (f *activitiesFake) AppendMessage(context.Context, string, activitylib.AppendMessageRequest) (*types.ActivityMessage, error) {
+func (f *activitiesFake) AppendMessage(context.Context, string, activity.AppendMessageRequest) (*types.ActivityMessage, error) {
 	return &types.ActivityMessage{}, nil
 }
 
-func (f *activitiesFake) AppendMessages(context.Context, string, []activitylib.AppendMessageRequest) ([]types.ActivityMessage, error) {
+func (f *activitiesFake) AppendMessages(context.Context, string, []activity.AppendMessageRequest) ([]types.ActivityMessage, error) {
 	return nil, nil
 }
 
@@ -421,10 +421,10 @@ func (f *activitiesFake) requestCancel(activityID string) {
 	f.mu.Lock()
 	cancel := f.tracked[activityID]
 	f.mu.Unlock()
-	cancel(activitylib.ErrCanceled)
+	cancel(activity.ErrCanceled)
 }
 
-func (f *activitiesFake) UpdateActivity(_ context.Context, activityID string, _ activitylib.UpdateRequest) (*types.Activity, error) {
+func (f *activitiesFake) UpdateActivity(_ context.Context, activityID string, _ activity.UpdateRequest) (*types.Activity, error) {
 	return &types.Activity{ID: activityID}, nil
 }
 

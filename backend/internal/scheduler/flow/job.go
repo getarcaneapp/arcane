@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/types/v3"
 )
 
@@ -19,7 +19,7 @@ type (
 		FallbackFn      func(ctx context.Context, previous types.SchedulerRun) (types.SchedulerOutcome, error)
 		ValidateRetryFn func(ctx context.Context, run types.SchedulerRun) error
 		JobName         string
-		Activity        activitylib.StartRequest
+		Activity        activity.StartRequest
 	}
 )
 

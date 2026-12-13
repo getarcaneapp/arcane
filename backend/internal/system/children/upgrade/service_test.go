@@ -26,14 +26,14 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
-	"getarcane.dev/arcane/v3/internal/group"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	"getarcane.dev/arcane/v3/internal/role"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
-	"getarcane.dev/arcane/v3/internal/version"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
+	versionInternal "getarcane.dev/arcane/v3/internal/version"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -210,12 +210,12 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 			gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 			require.NoError(t, err)
 			db := &database.DB{DB: gormDB}
-			require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectRevision{}, &settings.SettingVariable{}))
+			require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectRevision{}, &settingsInternal.SettingVariable{}))
 			directory := t.TempDir()
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", directory)
-			settingsEnv, err := settings.LoadEnv()
+			settingsEnv, err := settingsInternal.LoadEnv()
 			require.NoError(t, err)
-			settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+			settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 				Ctx:    t.Context(),
 				DB:     db,
 				Config: &config.Config{},
@@ -381,11 +381,11 @@ func TestUpgradeJobFailedJobMarksUnfinishedResultsFailed(t *testing.T) {
 	require.NoError(t, err)
 
 	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}))
 
 	svc := NewService(ServiceParams{
 		DB:           db,
-		EventService: event.NewEventService(db, &config.Config{}, nil),
+		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 	job := &UpgradeJob{
 		Status:   UpgradeJobStatusRunning,
@@ -430,11 +430,11 @@ func TestUpgradeJobFinalizesUpToDateManagerWithoutRestart(t *testing.T) {
 	require.NoError(t, err)
 
 	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &event.Event{}))
+	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}))
 
 	svc := NewService(ServiceParams{
 		DB:           db,
-		EventService: event.NewEventService(db, &config.Config{}, nil),
+		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 	job := &UpgradeJob{
 		Status:                UpgradeJobStatusPendingRestart,
@@ -605,18 +605,18 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	require.NoError(t, err)
 
 	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &event.Event{}, &settings.SettingVariable{}))
-	versionSettings, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}, &settingsInternal.SettingVariable{}))
+	versionSettings, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, versionSettings.Stop(context.WithoutCancel(t.Context()))) })
 	require.NoError(t, versionSettings.SetBoolSetting(ctx, "updateCheckEnabled", false))
 
-	versionSvc := version.NewVersionService(version.VersionServiceParams{
+	versionSvc := versionInternal.NewVersionService(versionInternal.VersionServiceParams{
 		AppVersion:      "v9.9.9-new",
 		DockerService:   newUnreachableDockerService(t),
 		SettingsService: versionSettings,
@@ -624,7 +624,7 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	svc := NewService(ServiceParams{
 		DB:             db,
 		VersionService: versionSvc,
-		EventService:   event.NewEventService(db, &config.Config{}, nil),
+		EventService:   eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 	harness := flowtest.New(t, nil)
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine, nil, nil))
@@ -828,12 +828,12 @@ func TestAcquireAgentSlotHonorsParallelSetting(t *testing.T) {
 	require.NoError(t, err)
 
 	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}))
-	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
+	settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
@@ -879,13 +879,13 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 
 	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&settings.SettingVariable{}))
+	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
 	db := &database.DB{DB: gormDB}
-	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
@@ -933,33 +933,33 @@ func TestUpgradeJobSkipsUpToDateManager(t *testing.T) {
 	db := &database.DB{DB: gormDB}
 	require.NoError(t, db.AutoMigrate(
 		&UpgradeJob{},
-		&event.Event{},
-		&settings.SettingVariable{},
-		&user.User{},
-		&role.Role{},
-		&role.UserRoleAssignment{},
-		&group.GroupMember{},
-		&group.GroupRoleAssignment{},
+		&eventInternal.Event{},
+		&settingsInternal.SettingVariable{},
+		&userInternal.User{},
+		&roleInternal.Role{},
+		&roleInternal.UserRoleAssignment{},
+		&groupInternal.GroupMember{},
+		&groupInternal.GroupRoleAssignment{},
 	))
 
-	roleSvc := role.NewRoleService(db)
+	roleSvc := roleInternal.NewRoleService(db)
 	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
-	require.NoError(t, db.WithContext(ctx).Create(&user.User{BaseModel: database.BaseModel{ID: "user-1"}, Username: "arcane"}).Error)
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, "user-1", role.RoleAssignmentSourceManual, []role.UserRoleAssignment{
+	require.NoError(t, db.WithContext(ctx).Create(&userInternal.User{BaseModel: database.BaseModel{ID: "user-1"}, Username: "arcane"}).Error)
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, "user-1", roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin},
 	}))
 
-	settingsSvc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsSvc.Stop(context.WithoutCancel(t.Context()))) })
 	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "updateCheckEnabled", true))
 
-	versionSvc := version.NewVersionService(version.VersionServiceParams{
+	versionSvc := versionInternal.NewVersionService(versionInternal.VersionServiceParams{
 		HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
@@ -975,7 +975,7 @@ func TestUpgradeJobSkipsUpToDateManager(t *testing.T) {
 	svc := NewService(ServiceParams{
 		DB:             db,
 		VersionService: versionSvc,
-		EventService:   event.NewEventService(db, &config.Config{}, nil),
+		EventService:   eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
 	harness := flowtest.New(t, nil)
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine, nil, roleSvc))

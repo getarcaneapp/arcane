@@ -9,11 +9,11 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"getarcane.dev/arcane/v3/internal/auth"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/session"
-	"getarcane.dev/arcane/v3/internal/user"
+	sessionInternal "getarcane.dev/arcane/v3/internal/session"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/cookie"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -22,8 +22,8 @@ import (
 type (
 	PasskeyHandler struct {
 		passkeyService *PasskeyService
-		authService    *auth.AuthService
-		userService    *user.UserService
+		authService    *authInternal.AuthService
+		userService    *userInternal.UserService
 	}
 
 	passkeyCredentialBody struct {
@@ -199,7 +199,7 @@ func (h *PasskeyHandler) FinishPasskeyLogin(ctx context.Context, input *PasskeyL
 		return nil, passkeyHTTPError(err)
 	}
 	meta := types.SessionMeta{UserAgent: input.UserAgent, IPAddress: middleware.GetRemoteAddrFromContext(ctx)}
-	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, session.UserSessionSourcePasskey, "")
+	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourcePasskey, "")
 	if err != nil {
 		return nil, huma.Error500InternalServerError("authentication failed")
 	}
@@ -231,7 +231,7 @@ func (h *PasskeyHandler) ExchangeMobilePasskeyLogin(ctx context.Context, input *
 		return nil, passkeyHTTPError(err)
 	}
 	meta := types.SessionMeta{UserAgent: input.UserAgent, IPAddress: middleware.GetRemoteAddrFromContext(ctx)}
-	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, session.UserSessionSourcePasskey, "")
+	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourcePasskey, "")
 	if err != nil {
 		return nil, huma.Error500InternalServerError("authentication failed")
 	}
@@ -420,7 +420,7 @@ func (h *PasskeyHandler) PasswordStepUp(ctx context.Context, input *PasswordStep
 	if err != nil {
 		return nil, err
 	}
-	userModel, exists := user.CurrentUserFromContext(ctx)
+	userModel, exists := userInternal.CurrentUserFromContext(ctx)
 	if !exists || userModel == nil {
 		return nil, huma.Error401Unauthorized("Not authenticated")
 	}
@@ -484,7 +484,7 @@ func (h *PasskeyHandler) RegenerateRecoveryCodes(ctx context.Context, input *MFA
 	return &handlerutil.Out[RecoveryCodesResponse]{Body: types.ApiResponse[RecoveryCodesResponse]{Success: true, Data: RecoveryCodesResponse{Codes: codes}}}, nil
 }
 
-func (h *PasskeyHandler) authenticationResponse(ctx context.Context, userModel *user.User, tokenPair *auth.TokenPair) (*types.AuthenticationResponse, error) {
+func (h *PasskeyHandler) authenticationResponse(ctx context.Context, userModel *userInternal.User, tokenPair *authInternal.TokenPair) (*types.AuthenticationResponse, error) {
 	if userModel == nil || tokenPair == nil {
 		return nil, huma.Error500InternalServerError("authentication failed")
 	}

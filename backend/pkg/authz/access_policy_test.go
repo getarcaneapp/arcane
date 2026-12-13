@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 )
 
@@ -229,7 +229,7 @@ func TestAccessSurfaceRegistryIsDefensiveAndInternallyConsistent(t *testing.T) {
 }
 
 func TestAccessSurfaceCategoryRegistryCoversBackendCategories(t *testing.T) {
-	for _, category := range settings.NewSettingsSearchService().GetSettingsCategories() {
+	for _, category := range settingsInternal.NewSettingsSearchService().GetSettingsCategories() {
 		_, ok := findAccessSurface("settings.category." + category.ID)
 		require.True(t, ok, "settings category %s must have an access surface", category.ID)
 	}

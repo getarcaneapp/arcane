@@ -11,7 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/labstack/echo/v5"
 
-	"getarcane.dev/arcane/v3/internal/diagnostics"
+	diagnosticsInternal "getarcane.dev/arcane/v3/internal/diagnostics"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -20,7 +20,7 @@ import (
 
 type (
 	DiagnosticsHandler struct {
-		diag *diagnostics.DiagnosticsService
+		diag *diagnosticsInternal.DiagnosticsService
 	}
 
 	GetEnvironmentActorDiagnosticsOutput struct {
@@ -34,7 +34,7 @@ type (
 
 const maxProfileSeconds = 120
 
-func RegisterDiagnostics(api huma.API, diag *diagnostics.DiagnosticsService) {
+func RegisterDiagnostics(api huma.API, diag *diagnosticsInternal.DiagnosticsService) {
 	h := &DiagnosticsHandler{diag: diag}
 
 	middleware.RegisterWithPermission(api, huma.Operation{

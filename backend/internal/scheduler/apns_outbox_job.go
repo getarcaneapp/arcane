@@ -3,14 +3,14 @@ package scheduler
 import (
 	"context"
 
-	"getarcane.dev/arcane/v3/internal/apns"
+	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	ApnsOutboxJob struct {
-		service *apns.ApnsService
+		service *apnsInternal.ApnsService
 		config  *config.Config
 	}
 )
@@ -19,7 +19,7 @@ const (
 	ApnsOutboxJobName = "apns-outbox"
 )
 
-func NewApnsOutboxJob(service *apns.ApnsService, cfg *config.Config) *ApnsOutboxJob {
+func NewApnsOutboxJob(service *apnsInternal.ApnsService, cfg *config.Config) *ApnsOutboxJob {
 	return &ApnsOutboxJob{service: service, config: cfg}
 }
 

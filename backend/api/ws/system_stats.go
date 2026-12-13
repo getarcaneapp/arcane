@@ -12,7 +12,7 @@ import (
 	"github.com/shirou/gopsutil/v4/cpu"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
@@ -233,7 +233,7 @@ func (h *WebSocketHandler) SystemStats(c *echo.Context) error {
 			}
 		}
 	}()
-	go wshub.KeepAlive(ctx, cancel, conn)
+	go ws.KeepAlive(ctx, cancel, conn)
 
 	send := func() error {
 		stats, _ := h.systemStatsSampler.latest.Load()

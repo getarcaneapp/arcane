@@ -24,8 +24,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -100,39 +100,39 @@ func TestListPatchTargets_ExcludesUntaggedImages(t *testing.T) {
 		SettingsService: settingsSvc,
 	})
 
-	records := []vulnerability.VulnerabilityScanRecord{
+	records := []vulnerabilityInternal.VulnerabilityScanRecord{
 		{
 			ID:           "sha256:aaa",
 			ImageName:    "nginx:latest",
-			Status:       vulnerability.ScanStatusCompleted,
+			Status:       vulnerabilityInternal.ScanStatusCompleted,
 			ScanTime:     time.Now(),
 			FixableCount: new(3),
 		},
 		{
 			ID:           "sha256:bbb",
 			ImageName:    "sha256:bbb",
-			Status:       vulnerability.ScanStatusCompleted,
+			Status:       vulnerabilityInternal.ScanStatusCompleted,
 			ScanTime:     time.Now(),
 			FixableCount: new(3),
 		},
 		{
 			ID:           "sha256:ccc",
 			ImageName:    "<none>:<none>",
-			Status:       vulnerability.ScanStatusCompleted,
+			Status:       vulnerabilityInternal.ScanStatusCompleted,
 			ScanTime:     time.Now(),
 			FixableCount: new(3),
 		},
 		{
 			ID:           "sha256:ddd",
 			ImageName:    "registry.example.com:5000/team/nginx:arcane-rollback-ddd",
-			Status:       vulnerability.ScanStatusCompleted,
+			Status:       vulnerabilityInternal.ScanStatusCompleted,
 			ScanTime:     time.Now(),
 			FixableCount: new(3),
 		},
 	}
 	for i := range records {
 		require.NoError(t, db.Create(&records[i]).Error)
-		require.NoError(t, db.Create(&vulnerability.VulnerabilityReportRecord{ImageID: records[i].ID, Data: "{}"}).Error)
+		require.NoError(t, db.Create(&vulnerabilityInternal.VulnerabilityReportRecord{ImageID: records[i].ID, Data: "{}"}).Error)
 	}
 
 	targets, _, err := svc.ListPatchTargets(ctx, "0", pagination.QueryParams{Limit: 20})
@@ -141,17 +141,17 @@ func TestListPatchTargets_ExcludesUntaggedImages(t *testing.T) {
 	require.Equal(t, "nginx:latest", targets[0].ImageRef)
 }
 
-func patchFeatureSettings(t *testing.T) (*settings.SettingsService, *database.DB) {
+func patchFeatureSettings(t *testing.T) (*settingsInternal.SettingsService, *database.DB) {
 	t.Helper()
 	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, gdb.AutoMigrate(&settings.SettingVariable{}, &vulnerability.VulnerabilityScanRecord{}, &vulnerability.VulnerabilityReportRecord{}, &ImagePatchRecord{}))
+	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}, &vulnerabilityInternal.VulnerabilityScanRecord{}, &vulnerabilityInternal.VulnerabilityReportRecord{}, &ImagePatchRecord{}))
 	db := &database.DB{DB: gdb}
-	svc, err := settings.NewSettingsService(settings.SettingsServiceParams{
+	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
 		Config: &config.Config{},
-		Env:    settings.Env{},
+		Env:    settingsInternal.Env{},
 	})
 	if err == nil {
 		t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
@@ -234,7 +234,7 @@ func TestDisabledFeatureSkipsPatchVerificationScan(t *testing.T) {
 	svc := NewService(ServiceParams{
 		DockerService:        dockerInternal.NewDockerClientService(t.Context(), nil, settingsSvc, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient),
 		SettingsService:      settingsSvc,
-		VulnerabilityService: &vulnerability.VulnerabilityService{},
+		VulnerabilityService: &vulnerabilityInternal.VulnerabilityService{},
 	})
 	require.NotPanics(t, func() {
 		svc.verifyPatchedImage(t.Context(), &ImagePatchRecord{EnvironmentID: "0", PatchedRef: "test:patched"}, "")

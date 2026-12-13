@@ -4,13 +4,13 @@ import (
 	"context"
 	"log/slog"
 
-	"getarcane.dev/arcane/v3/internal/activity"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	ActivitySweepJob struct {
-		activityService *activity.ActivityService
+		activityService *activityInternal.ActivityService
 	}
 )
 
@@ -18,7 +18,7 @@ const (
 	ActivitySweepJobName = "activity-sweep"
 )
 
-func NewActivitySweepJob(activityService *activity.ActivityService) *ActivitySweepJob {
+func NewActivitySweepJob(activityService *activityInternal.ActivityService) *ActivitySweepJob {
 	return &ActivitySweepJob{activityService: activityService}
 }
 

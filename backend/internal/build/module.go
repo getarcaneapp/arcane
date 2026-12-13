@@ -4,10 +4,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/build/children/workspace"
-	"getarcane.dev/arcane/v3/internal/upload"
+	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
 )
 
-func RegisterBuildWorkspaces(api huma.API, buildService *BuildService, uploadService *upload.UploadService) {
+func RegisterBuildWorkspaces(api huma.API, buildService *BuildService, uploadService *uploadInternal.UploadService) {
 	var workspaceService *workspace.Service
 	if buildService != nil {
 		workspaceService = buildService.workspace

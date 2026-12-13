@@ -14,9 +14,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/labstack/echo/v5"
 
-	"getarcane.dev/arcane/v3/internal/container"
+	containerInternal "getarcane.dev/arcane/v3/internal/container"
 	"getarcane.dev/arcane/v3/pkg/authz"
-	wshub "getarcane.dev/arcane/v3/pkg/ws"
+	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
 
@@ -52,7 +52,7 @@ func (h *WebSocketHandler) ContainerTerminal(c *echo.Context) error {
 	ctx, cancel := context.WithCancelCause(c.Request().Context())
 	defer cancel(nil)
 	started := time.Now()
-	go wshub.KeepAlive(ctx, func() { cancel(errors.New("websocket ping failed")) }, conn)
+	go ws.KeepAlive(ctx, func() { cancel(errors.New("websocket ping failed")) }, conn)
 	session, err := h.openTerminal(ctx, c, containerID)
 	if err != nil {
 		wctx, stop := context.WithTimeout(ctx, 10*time.Second)
@@ -80,13 +80,13 @@ func (h *WebSocketHandler) ContainerTerminal(c *echo.Context) error {
 	return nil
 }
 
-func (h *WebSocketHandler) openTerminal(ctx context.Context, c *echo.Context, containerID string) (*container.TerminalSession, error) {
+func (h *WebSocketHandler) openTerminal(ctx context.Context, c *echo.Context, containerID string) (*containerInternal.TerminalSession, error) {
 	if strings.HasSuffix(c.Path(), "/attach") {
 		return h.containerService.AttachContainer(ctx, containerID)
 	}
 	cols, _ := strconv.ParseUint(c.QueryParam("cols"), 10, 16)
 	rows, _ := strconv.ParseUint(c.QueryParam("rows"), 10, 16)
-	execID, err := h.containerService.CreateExec(ctx, containerID, container.ExecOptions{
+	execID, err := h.containerService.CreateExec(ctx, containerID, containerInternal.ExecOptions{
 		Shell: c.QueryParam("shell"),
 		User:  c.QueryParam("user"),
 		Cols:  uint(cols),
@@ -105,7 +105,7 @@ func closeTerminal(ctx context.Context, conn *websocket.Conn, containerID, execI
 	}
 	switch {
 	case cause == nil:
-	case wshub.IsExpectedClose(cause):
+	case ws.IsExpectedClose(cause):
 		reason, level = "", slog.LevelDebug
 	case errors.Is(cause, context.Canceled):
 		status, reason = websocket.StatusGoingAway, "server shutting down"
@@ -127,7 +127,7 @@ func closeTerminal(ctx context.Context, conn *websocket.Conn, containerID, execI
 	)
 }
 
-func (h *WebSocketHandler) pipeTerminalInput(ctx context.Context, cancel context.CancelCauseFunc, conn *websocket.Conn, session *container.TerminalSession) {
+func (h *WebSocketHandler) pipeTerminalInput(ctx context.Context, cancel context.CancelCauseFunc, conn *websocket.Conn, session *containerInternal.TerminalSession) {
 	for {
 		msgType, data, err := conn.Read(ctx)
 		if err != nil {

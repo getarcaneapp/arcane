@@ -14,7 +14,7 @@ import (
 	"kit.getarcane.app/updater/refs"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/types/v3"
 )
 
@@ -132,7 +132,7 @@ func (s *Service) promote(ctx context.Context, record *ImagePatchRecord, output,
 	if scan.Status != types.VulnerabilityScanStatusCompleted || scan.Summary == nil || scan.ImageID != candidate.ID {
 		return errors.New("incomplete verification scan of staged patch")
 	}
-	if gate := vulnerability.NewUpdateGate(ctx, s.settingsService); gate.Enabled {
+	if gate := vulnerabilityInternal.NewUpdateGate(ctx, s.settingsService); gate.Enabled {
 		if gateErr := gate.Evaluate(*scan.Summary); gateErr != nil {
 			return gateErr
 		}
@@ -159,7 +159,7 @@ func (s *Service) promote(ctx context.Context, record *ImagePatchRecord, output,
 	if candidate.ID == record.OriginalImageID {
 		scanRef = record.OriginalRef
 	}
-	if renameErr := s.db.WithContext(ctx).Model(&vulnerability.VulnerabilityScanRecord{}).
+	if renameErr := s.db.WithContext(ctx).Model(&vulnerabilityInternal.VulnerabilityScanRecord{}).
 		Where("id = ? AND image_name LIKE ?", candidate.ID, "%:arcane-stage-%").UpdateColumn("image_name", scanRef).Error; renameErr != nil {
 		slog.WarnContext(ctx, "failed to update patch verification scan name", "patchId", record.ID, "error", renameErr)
 	}

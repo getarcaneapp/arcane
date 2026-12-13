@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/health"
+	healthInternal "getarcane.dev/arcane/v3/internal/health"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -364,7 +364,7 @@ func TestVariableMaterializationRoutesAreAgentOnly(t *testing.T) {
 		Group:      router.Group("/api"),
 		AppContext: handlerutil.NewActivityAppContext(t.Context()),
 		Config:     &config.Config{AgentEnabled: true},
-		Deps:       HandlerDeps{Health: health.New(&health.Service{})},
+		Deps:       HandlerDeps{Health: healthInternal.New(&healthInternal.Service{})},
 	})
 	require.Nil(t, agentAPI.OpenAPI().Paths["/variables"])
 	materialized := agentAPI.OpenAPI().Paths["/agents/{id}/templates/variables"]

@@ -31,7 +31,7 @@ import (
 	"kit.getarcane.app/mapping"
 	"kit.getarcane.app/normalization"
 
-	"getarcane.dev/arcane/v3/internal/apikey"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -41,13 +41,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/environment/children/proxy"
 	"getarcane.dev/arcane/v3/internal/environment/children/snippets"
 	"getarcane.dev/arcane/v3/internal/environment/children/swarm"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -65,8 +65,8 @@ type (
 		db               *database.DB
 		dockerService    *dockerInternal.DockerClientService
 		tunnels          *agent.TunnelRegistry
-		eventService     *event.EventService
-		settingsService  *settings.SettingsService
+		eventService     *eventInternal.EventService
+		settingsService  *settingsInternal.SettingsService
 		agentTokens      *agentTokenCache
 		remoteEnvs       *remoteEnvSnapshotCache
 		environmentCache *cache.Cache[environmentCacheKey, Environment]
@@ -169,9 +169,9 @@ type (
 
 		DB              *database.DB
 		DockerService   *dockerInternal.DockerClientService
-		EventService    *event.EventService
-		SettingsService *settings.SettingsService
-		APIKeyService   *apikey.ApiKeyService
+		EventService    *eventInternal.EventService
+		SettingsService *settingsInternal.SettingsService
+		APIKeyService   *apikeyInternal.ApiKeyService
 		Lister          *Lister
 		RemoteTransport RemoteTransport
 		VariableSyncer  VariableSyncer
@@ -218,7 +218,7 @@ func (s *EnvironmentService) ForgetSyncState(environmentID string) {
 	s.variableSyncer.ForgetSyncState(environmentID)
 }
 
-func NewRemoteTransport(db *database.DB, settingsService *settings.SettingsService, tunnels *agent.TunnelRegistry) RemoteTransport {
+func NewRemoteTransport(db *database.DB, settingsService *settingsInternal.SettingsService, tunnels *agent.TunnelRegistry) RemoteTransport {
 	return remoteTransport{Service: proxy.New(proxy.Config{
 		DB:              db,
 		Tunnels:         tunnels,
@@ -468,8 +468,8 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *Environ
 		return nil, fmt.Errorf("failed to create environment: %w", err)
 	}
 
-	s.createEnvironmentEvent(ctx, env.ID, env.Name, event.EventTypeEnvironmentCreate,
-		"Environment Created", fmt.Sprintf("Environment '%s' was created", env.Name), event.EventSeveritySuccess, userID, username)
+	s.createEnvironmentEvent(ctx, env.ID, env.Name, eventInternal.EventTypeEnvironmentCreate,
+		"Environment Created", fmt.Sprintf("Environment '%s' was created", env.Name), eventInternal.EventSeveritySuccess, userID, username)
 
 	if env.Enabled {
 		s.registerHealthJob(ctx, env.ID)
@@ -537,8 +537,8 @@ func (s *EnvironmentService) afterEnvironmentUpdate(ctx context.Context, id stri
 	}
 
 	if id != LocalEnvironmentID {
-		s.createEnvironmentEvent(ctx, id, updated.Name, event.EventTypeEnvironmentUpdate,
-			"Environment Updated", fmt.Sprintf("Environment '%s' was updated", updated.Name), event.EventSeverityInfo, userID, username)
+		s.createEnvironmentEvent(ctx, id, updated.Name, eventInternal.EventTypeEnvironmentUpdate,
+			"Environment Updated", fmt.Sprintf("Environment '%s' was updated", updated.Name), eventInternal.EventSeverityInfo, userID, username)
 	}
 
 	return updated, nil
@@ -632,8 +632,8 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 	s.invalidateEnvironmentCache(id)
 	s.NotifyRuntimeStateChanged()
 
-	s.createEnvironmentEvent(ctx, id, env.Name, event.EventTypeEnvironmentDelete,
-		"Environment Deleted", fmt.Sprintf("Environment '%s' was deleted", env.Name), event.EventSeverityWarning, userID, username)
+	s.createEnvironmentEvent(ctx, id, env.Name, eventInternal.EventTypeEnvironmentDelete,
+		"Environment Deleted", fmt.Sprintf("Environment '%s' was deleted", env.Name), eventInternal.EventSeverityWarning, userID, username)
 
 	return nil
 }
@@ -663,14 +663,14 @@ func listEnvScopedRoleUsers(tx *gorm.DB, envID string) ([]string, error) {
 func (s *EnvironmentService) createEnvironmentEvent(
 	ctx context.Context,
 	envID, envName string,
-	eventType event.EventType,
+	eventType eventInternal.EventType,
 	title, description string,
-	severity event.EventSeverity,
+	severity eventInternal.EventSeverity,
 	userID, username *string,
 ) {
 	eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if _, err := s.eventService.CreateEvent(eventCtx, event.CreateEventRequest{
+	if _, err := s.eventService.CreateEvent(eventCtx, eventInternal.CreateEventRequest{
 		Type:          eventType,
 		Severity:      severity,
 		Title:         title,
@@ -745,8 +745,8 @@ func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, n
 	s.remoteEnvs.mu.Unlock()
 	s.tunnels.Unregister(envID)
 
-	s.createEnvironmentEvent(ctx, envID, envName, event.EventTypeEnvironmentApiKeyRegenerated,
-		"API Key Regenerated", "Environment API key was regenerated and status set to pending", event.EventSeverityInfo, new(p.UserID), new(p.Username))
+	s.createEnvironmentEvent(ctx, envID, envName, eventInternal.EventTypeEnvironmentApiKeyRegenerated,
+		"API Key Regenerated", "Environment API key was regenerated and status set to pending", eventInternal.EventSeverityInfo, new(p.UserID), new(p.Username))
 
 	return nil
 }
@@ -1156,8 +1156,8 @@ func (s *EnvironmentService) RestartTunnel(ctx context.Context, id string, userI
 		slog.WarnContext(ctx, "Failed to close agent tunnel", "environmentId", id, "error", closeErr)
 	}
 
-	s.createEnvironmentEvent(ctx, id, envRecord.Name, event.EventTypeEnvironmentTunnelRestarted,
-		"Agent Tunnel Restarted", fmt.Sprintf("Agent tunnel for environment '%s' was restarted", envRecord.Name), event.EventSeverityInfo, userID, username)
+	s.createEnvironmentEvent(ctx, id, envRecord.Name, eventInternal.EventTypeEnvironmentTunnelRestarted,
+		"Agent Tunnel Restarted", fmt.Sprintf("Agent tunnel for environment '%s' was restarted", envRecord.Name), eventInternal.EventSeverityInfo, userID, username)
 
 	replacement, reconnected := s.tunnels.WaitForActive(ctx, id, agent.WaitForActiveOptions{Timeout: tunnelReconnectTimeout}).Get()
 	return types.EnvironmentTunnelRestart{
@@ -1814,9 +1814,9 @@ func (s *EnvironmentService) CreateEnrollmentToken(ctx context.Context, p Create
 	if err != nil {
 		return nil, err
 	}
-	if _, eventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:         event.EventTypeEnrollmentTokenCreate,
-		Severity:     event.EventSeveritySuccess,
+	if _, eventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:         eventInternal.EventTypeEnrollmentTokenCreate,
+		Severity:     eventInternal.EventSeveritySuccess,
 		Title:        "Enrollment token created",
 		Description:  fmt.Sprintf("Created enrollment token '%s'", created.Name),
 		ResourceType: new("enrollment_token"),
@@ -1835,9 +1835,9 @@ func (s *EnvironmentService) DeleteEnrollmentToken(ctx context.Context, id strin
 	if err != nil {
 		return err
 	}
-	if _, eventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeEnrollmentTokenDelete,
-		Severity:      event.EventSeverityWarning,
+	if _, eventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeEnrollmentTokenDelete,
+		Severity:      eventInternal.EventSeverityWarning,
 		Title:         "Enrollment token revoked",
 		Description:   fmt.Sprintf("Revoked enrollment token '%s'", deleted.Name),
 		ResourceType:  new("enrollment_token"),
@@ -1860,9 +1860,9 @@ func (s *EnvironmentService) RevealEnrollmentToken(ctx context.Context, p Reveal
 	if token.EnvironmentID != nil && !p.Permissions.Allows(authz.PermEnvironmentsPair, *token.EnvironmentID) {
 		return nil, ErrEnrollmentTokenRevealForbidden
 	}
-	if _, eventErr := s.eventService.CreateEvent(ctx, event.CreateEventRequest{
-		Type:          event.EventTypeEnrollmentTokenReveal,
-		Severity:      event.EventSeverityInfo,
+	if _, eventErr := s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeEnrollmentTokenReveal,
+		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Enrollment token revealed",
 		Description:   fmt.Sprintf("Revealed enrollment token '%s'", token.Name),
 		ResourceType:  new("enrollment_token"),

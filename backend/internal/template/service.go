@@ -39,7 +39,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -67,7 +67,7 @@ type (
 		httpClient      *http.Client
 		safeHTTPClient  *http.Client
 		lookupIP        httpx.LookupIPFunc
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 
 		remoteCache       *cache.Cache[uint64, []ComposeTemplate]
 		registryFetchMeta map[string]*registryFetchMeta
@@ -93,7 +93,7 @@ const (
 
 var errRemoteCacheInvalidated = errors.New("remote template cache invalidated")
 
-func NewTemplateService(ctx context.Context, db *database.DB, httpClient *http.Client, settingsService *settings.SettingsService) *TemplateService {
+func NewTemplateService(ctx context.Context, db *database.DB, httpClient *http.Client, settingsService *settingsInternal.SettingsService) *TemplateService {
 	revalidationCtx := context.WithoutCancel(ctx)
 	var service *TemplateService
 	service = &TemplateService{

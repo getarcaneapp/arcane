@@ -40,17 +40,17 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/image"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/s3"
+	s3Internal "getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
-	"getarcane.dev/arcane/v3/internal/settings"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/rustic"
-	s3util "getarcane.dev/arcane/v3/pkg/s3"
+	"getarcane.dev/arcane/v3/pkg/s3"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
@@ -127,7 +127,7 @@ type (
 	}
 
 	Engine struct {
-		imageService *image.ImageService
+		imageService *imageInternal.ImageService
 		admission    *runs.Admission
 		db           *database.DB
 		repositories map[string]chan struct{}
@@ -194,8 +194,8 @@ type (
 	}
 
 	RemoteCheck struct {
-		S3Destinations *s3.S3DestinationService
-		Settings       *settings.SettingsService
+		S3Destinations *s3Internal.S3DestinationService
+		Settings       *settingsInternal.SettingsService
 		Reschedule     func(ctx context.Context, policy *Policy)
 		Root           string
 		Tables         []string
@@ -210,8 +210,8 @@ type (
 	VolumeRepositoryDependencies struct {
 		Docker           *dockerInternal.DockerClientService
 		Engine           *Engine
-		Settings         *settings.SettingsService
-		S3Destinations   *s3.S3DestinationService
+		Settings         *settingsInternal.SettingsService
+		S3Destinations   *s3Internal.S3DestinationService
 		RecoveryKeys     *RecoveryKeyStore
 		BackupVolumeName string
 		EncryptionKey    string
@@ -230,7 +230,7 @@ type (
 
 	DestinationRequest struct {
 		Class           error
-		S3Destinations  *s3.S3DestinationService
+		S3Destinations  *s3Internal.S3DestinationService
 		Domain          string
 		Destination     string
 		S3DestinationID string
@@ -356,7 +356,7 @@ func NewResourceRequester(ctx context.Context, requestedBy types.Actor, environm
 	}
 }
 
-func NewEngine(admission *runs.Admission, imageService *image.ImageService, db *database.DB, authorize func(context.Context, types.BackupRequester) error) *Engine {
+func NewEngine(admission *runs.Admission, imageService *imageInternal.ImageService, db *database.DB, authorize func(context.Context, types.BackupRequester) error) *Engine {
 	ctx, cancel := context.WithCancel(context.Background()) //nolint:forbidigo // Queued stats refreshes outlive requests and stop with the engine.
 	return &Engine{
 		imageService: imageService,
@@ -1118,7 +1118,7 @@ func (e *Engine) TryHoldRepository(ctx context.Context, id string) (context.Cont
 	return e.lockRepository(ctx, id, false)
 }
 
-func ValidatePolicyUpdate(ctx context.Context, domain string, update types.UpdateBackupPolicy, s3Service *s3.S3DestinationService) (types.UpdateBackupPolicy, error) {
+func ValidatePolicyUpdate(ctx context.Context, domain string, update types.UpdateBackupPolicy, s3Service *s3Internal.S3DestinationService) (types.UpdateBackupPolicy, error) {
 	normalized, err := schedule.Normalize(update.Schedule, domain+" backup")
 	if err != nil {
 		return update, common.Classify(common.ErrValidation, &types.FieldError{Field: "schedule", Err: err})
@@ -1149,7 +1149,7 @@ func ValidatePolicyUpdate(ctx context.Context, domain string, update types.Updat
 	}, nil
 }
 
-func RemoteSnapshotChecker(ctx context.Context, destinations *s3.S3DestinationService) func(destinationID, root, snapshotID string) *bool {
+func RemoteSnapshotChecker(ctx context.Context, destinations *s3Internal.S3DestinationService) func(destinationID, root, snapshotID string) *bool {
 	checked := make(map[string]*types.BackupRepositoryObservation)
 	deadline := time.Now().Add(10 * time.Second)
 	return func(destinationID, root, snapshotID string) *bool {
@@ -1166,7 +1166,7 @@ func RemoteSnapshotChecker(ctx context.Context, destinations *s3.S3DestinationSe
 			if err != nil {
 				return nil
 			}
-			result, err := s3util.CheckRepository(checkCtx, configuration, root, snapshotID)
+			result, err := s3.CheckRepository(checkCtx, configuration, root, snapshotID)
 			if err != nil {
 				return nil
 			}
@@ -1180,14 +1180,14 @@ func RemoteSnapshotChecker(ctx context.Context, destinations *s3.S3DestinationSe
 	}
 }
 
-func CheckRemoteRepository(ctx context.Context, destinations *s3.S3DestinationService, destinationID, root string) (types.BackupRepositoryObservation, error) {
+func CheckRemoteRepository(ctx context.Context, destinations *s3Internal.S3DestinationService, destinationID, root string) (types.BackupRepositoryObservation, error) {
 	configuration, err := destinations.Configuration(ctx, destinationID)
 	if err != nil {
 		return types.BackupRepositoryObservation{}, err
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return s3util.CheckRepository(checkCtx, configuration, root, "")
+	return s3.CheckRepository(checkCtx, configuration, root, "")
 }
 
 func DisableMissingRemote(remoteErr error, localEnabled bool, s3Enabled, enabled *bool, save func(field string) (bool, error)) (bool, error) {
@@ -1431,12 +1431,12 @@ func (p *Policies) Schedule(policyID, fallback string) func(context.Context) str
 	}
 }
 
-func CheckScheduledRemote(ctx context.Context, db *database.DB, destinations *s3.S3DestinationService, req ScheduledRemoteRequest) error {
+func CheckScheduledRemote(ctx context.Context, db *database.DB, destinations *s3Internal.S3DestinationService, req ScheduledRemoteRequest) error {
 	result, err := CheckRemoteRepository(ctx, destinations, req.DestinationID, req.Root)
 	if err != nil || result.Available {
 		return err
 	}
-	if result.Reason == s3util.RepositoryReasonMissingRepository {
+	if result.Reason == s3.RepositoryReasonMissingRepository {
 		var retained int64
 		for _, table := range req.Tables {
 			var count int64
@@ -1698,7 +1698,12 @@ func (r *VolumeRepository) Remote(ctx context.Context, destinationID, instanceID
 	}, nil
 }
 
-func AllRepositories(ctx context.Context, destinations *s3.S3DestinationService, local Repository, remote func(ctx context.Context, destinationID string) (Repository, error)) ([]Repository, error) {
+func AllRepositories(
+	ctx context.Context,
+	destinations *s3Internal.S3DestinationService,
+	local Repository,
+	remote func(ctx context.Context, destinationID string) (Repository, error),
+) ([]Repository, error) {
 	list, err := destinations.ListAllS3Destinations(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list S3 destinations: %w", err)

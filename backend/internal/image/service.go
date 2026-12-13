@@ -32,28 +32,28 @@ import (
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
 
-	"getarcane.dev/arcane/v3/internal/activity"
-	"getarcane.dev/arcane/v3/internal/build"
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	"getarcane.dev/arcane/v3/internal/event"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/image/children/patch"
-	"getarcane.dev/arcane/v3/internal/imageupdate"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/vulnerability"
-	activitylib "getarcane.dev/arcane/v3/pkg/activity"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/dhi"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
-	arcaneregistry "getarcane.dev/arcane/v3/pkg/registry"
+	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
@@ -68,13 +68,13 @@ type (
 	ImageService struct {
 		db                   *database.DB
 		dockerService        *dockerInternal.DockerClientService
-		imageUpdateService   *imageupdate.ImageUpdateService
+		imageUpdateService   *imageupdateInternal.ImageUpdateService
 		registryService      *registryInternal.ContainerRegistryService
-		vulnerabilityService *vulnerability.VulnerabilityService
-		eventService         *event.EventService
-		buildService         *build.BuildService
+		vulnerabilityService *vulnerabilityInternal.VulnerabilityService
+		eventService         *eventInternal.EventService
+		buildService         *buildInternal.BuildService
 
-		settingsService *settings.SettingsService
+		settingsService *settingsInternal.SettingsService
 		patch           *patch.Service
 		patchWorkflow   *flow.Workflow
 		projectIDCache  *cache.Cache[struct{}, map[string]string]
@@ -97,12 +97,12 @@ type (
 		DB                   *database.DB
 		DockerService        *dockerInternal.DockerClientService
 		RegistryService      *registryInternal.ContainerRegistryService
-		ImageUpdateService   *imageupdate.ImageUpdateService
-		VulnerabilityService *vulnerability.VulnerabilityService
-		EventService         *event.EventService
-		SettingsService      *settings.SettingsService
-		ActivityService      *activity.ActivityService
-		BuildService         *build.BuildService
+		ImageUpdateService   *imageupdateInternal.ImageUpdateService
+		VulnerabilityService *vulnerabilityInternal.VulnerabilityService
+		EventService         *eventInternal.EventService
+		SettingsService      *settingsInternal.SettingsService
+		ActivityService      *activityInternal.ActivityService
+		BuildService         *buildInternal.BuildService
 		Config               *config.Config
 	}
 
@@ -161,7 +161,7 @@ func (s *ImageService) RegisterWorkflows(engine *flow.Engine, deploy func(contex
 		// Copacetic runs one BuildKit patch at a time and mirrors a process-wide logger.
 		Concurrency: 1,
 		Timeout:     12 * time.Hour,
-		Activity: activitylib.StartRequest{
+		Activity: activity.StartRequest{
 			Type:          types.ActivityTypeImagePatch,
 			ResourceType:  new("images"),
 			ResourceName:  new("Scheduled image patch"),
@@ -364,7 +364,7 @@ func (s *ImageService) GetImageDetail(ctx context.Context, id string) (*types.Im
 		return nil, waitErr
 	}
 
-	var updateRecords []imageupdate.ImageUpdateRecord
+	var updateRecords []imageupdateInternal.ImageUpdateRecord
 	if err := s.db.WithContext(ctx).Where("id = ? OR image_id = ?", inspect.ID, inspect.ID).Find(&updateRecords).Error; err != nil {
 		return nil, fmt.Errorf("failed to fetch image update records: %w", err)
 	}
@@ -417,8 +417,8 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, force bool, u
 		})
 	})
 	if err != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
 			ResourceType:  "image",
 			ResourceID:    id,
 			ResourceName:  imageName,
@@ -432,8 +432,8 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, force bool, u
 
 	s.cleanupRemovedImages(ctx, removed.Items, id)
 
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeImageDelete,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImageDelete,
 		ResourceType:  "image",
 		ResourceID:    id,
 		ResourceName:  imageName,
@@ -477,8 +477,8 @@ func (s *ImageService) cleanupRemovedImages(ctx context.Context, deleted []mobyI
 func (s *ImageService) PullImage(ctx context.Context, imageName string, progressWriter io.Writer, user types.Actor, externalCreds []types.ContainerRegistryCredential) error {
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
 			ResourceType:  "image",
 			ResourceName:  imageName,
 			UserID:        user.ID,
@@ -517,8 +517,8 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "Docker ImagePull failed", "image", imageName, "error", err.Error())
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
 			ResourceType:  "image",
 			ResourceName:  imageName,
 			UserID:        user.ID,
@@ -532,8 +532,8 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 	if streamErr != nil {
 		if errors.Is(streamErr, context.Canceled) || strings.Contains(streamErr.Error(), "context canceled") {
 			slog.DebugContext(ctx, "image pull stream canceled", "image", imageName, "err", streamErr)
-			s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-				Type:          event.EventTypeImageError,
+			s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+				Type:          eventInternal.EventTypeImageError,
 				ResourceType:  "image",
 				ResourceName:  imageName,
 				UserID:        user.ID,
@@ -543,8 +543,8 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 			}, streamErr)
 			return fmt.Errorf("image pull stream canceled for %s: %w", imageName, streamErr)
 		}
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
 			ResourceType:  "image",
 			ResourceName:  imageName,
 			UserID:        user.ID,
@@ -557,8 +557,8 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 
 	slog.DebugContext(ctx, "image pull stream completed", "image", imageName)
 
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeImagePull,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImagePull,
 		ResourceType:  "image",
 		ResourceName:  imageName,
 		UserID:        user.ID,
@@ -649,8 +649,8 @@ func (s *ImageService) TagImage(ctx context.Context, source string, req types.Im
 		return dockerClient.ImageTag(ctx, mobyClient.ImageTagOptions{Source: source, Target: target})
 	})
 	if err != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
 			ResourceType:  "image",
 			ResourceName:  source,
 			UserID:        user.ID,
@@ -661,8 +661,8 @@ func (s *ImageService) TagImage(ctx context.Context, source string, req types.Im
 		return fmt.Errorf("failed to tag image: %w", err)
 	}
 
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeImageTag,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImageTag,
 		ResourceType:  "image",
 		ResourceName:  source,
 		UserID:        user.ID,
@@ -757,8 +757,8 @@ func (s *ImageService) LoadImageFromReader(ctx context.Context, reader io.Reader
 
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
 			ResourceType:  "image",
 			ResourceName:  fileName,
 			UserID:        user.ID,
@@ -774,8 +774,8 @@ func (s *ImageService) LoadImageFromReader(ctx context.Context, reader io.Reader
 		if limitedReader.exceeded.Load() {
 			return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("file size exceeds maximum allowed size of %d MB", maxSizeBytes/(1024*1024)))
 		}
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
 			ResourceType:  "image",
 			ResourceName:  fileName,
 			UserID:        user.ID,
@@ -793,8 +793,8 @@ func (s *ImageService) LoadImageFromReader(ctx context.Context, reader io.Reader
 		return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("file size exceeds maximum allowed size of %d MB", maxSizeBytes/(1024*1024)))
 	}
 	if streamErr != nil {
-		s.eventService.LogErrorEvent(ctx, event.ResourceEvent{
-			Type:          event.EventTypeImageError,
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeImageError,
 			ResourceType:  "image",
 			ResourceName:  fileName,
 			UserID:        user.ID,
@@ -809,8 +809,8 @@ func (s *ImageService) LoadImageFromReader(ctx context.Context, reader io.Reader
 		return nil, fmt.Errorf("failed to read load response: %w", streamErr)
 	}
 
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeImageLoad,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImageLoad,
 		ResourceType:  "image",
 		ResourceName:  fileName,
 		UserID:        user.ID,
@@ -879,12 +879,12 @@ func (s *ImageService) PullOptionsWithAuth(ctx context.Context, imageRef string,
 		usableCreds := slices.DeleteFunc(slices.Clone(externalCreds), func(cred types.ContainerRegistryCredential) bool {
 			return !cred.Enabled || cred.Username == "" || cred.Token == ""
 		})
-		matchingCreds, err := arcaneregistry.MatchingForImage(imageRef, usableCreds, func(cred types.ContainerRegistryCredential) string { return cred.URL })
+		matchingCreds, err := registry.MatchingForImage(imageRef, usableCreds, func(cred types.ContainerRegistryCredential) string { return cred.URL })
 		if err != nil {
 			slog.WarnContext(ctx, "Failed to match external credentials for image pull", "image", imageRef, "error", err)
 		}
 		for _, cred := range matchingCreds {
-			authStr, encodeErr := arcaneregistry.EncodeAuthHeader(cred.Username, cred.Token, arcaneregistry.NormalizeRegistryURL(cred.URL))
+			authStr, encodeErr := registry.EncodeAuthHeader(cred.Username, cred.Token, registry.NormalizeRegistryURL(cred.URL))
 			if encodeErr != nil {
 				slog.WarnContext(ctx, "Failed to create auth header for image pull", "image", imageRef, "error", encodeErr)
 				continue
@@ -953,8 +953,8 @@ func (s *ImageService) PruneImages(ctx context.Context, options types.PruneImage
 
 	s.cleanupRemovedImages(ctx, report.Report.ImagesDeleted)
 
-	if logErr := s.eventService.LogResourceEvent(ctx, event.ResourceEvent{
-		Type:          event.EventTypeImageDelete,
+	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
+		Type:          eventInternal.EventTypeImageDelete,
 		ResourceType:  "image",
 		ResourceName:  "bulk_prune",
 		UserID:        types.SystemUser.ID,
@@ -979,7 +979,7 @@ func (s *ImageService) GetUpdateInfoByImageIDs(ctx context.Context, imageIDs []s
 		return make(map[string]*types.ImageUpdateInfo), nil
 	}
 
-	var updateRecords []imageupdate.ImageUpdateRecord
+	var updateRecords []imageupdateInternal.ImageUpdateRecord
 	if err := s.db.WithContext(ctx).Where("container_id = ? AND project_id = ? AND id IN ?", "", "", imageIDs).Find(&updateRecords).Error; err != nil {
 		return nil, fmt.Errorf("failed to fetch update records: %w", err)
 	}
@@ -1023,12 +1023,12 @@ func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers
 		if err != nil {
 			return nil, err
 		}
-		var tagRecords []imageupdate.ImageUpdateRecord
+		var tagRecords []imageupdateInternal.ImageUpdateRecord
 		if fetchErr := s.db.WithContext(ctx).Where("container_id = ? AND project_id = ? AND image_id IN ?", "", "", imageIDs).Find(&tagRecords).Error; fetchErr != nil {
 			return nil, fmt.Errorf("failed to fetch image tag update records: %w", fetchErr)
 		}
 		for containerID, imageID := range digestImageIDs {
-			if index := slices.IndexFunc(tagRecords, func(record imageupdate.ImageUpdateRecord) bool {
+			if index := slices.IndexFunc(tagRecords, func(record imageupdateInternal.ImageUpdateRecord) bool {
 				return record.ImageID == imageID && digestImageRefs[containerID] != "" &&
 					refs.NormalizeImageUpdateRef(record.Repository+":"+record.Tag) == digestImageRefs[containerID]
 			}); index >= 0 {
@@ -1045,7 +1045,7 @@ func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers
 	if len(tagContainerIDs) == 0 {
 		return result, nil
 	}
-	var records []imageupdate.ImageUpdateRecord
+	var records []imageupdateInternal.ImageUpdateRecord
 	if err := s.db.WithContext(ctx).Where("container_id IN ?", tagContainerIDs).Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("failed to fetch container update records: %w", err)
 	}
@@ -1096,7 +1096,7 @@ func (s *ImageService) GetUpdateInfoByImageRefs(ctx context.Context, imageRefs [
 		return result, nil
 	}
 
-	var updateRecords []imageupdate.ImageUpdateRecord
+	var updateRecords []imageupdateInternal.ImageUpdateRecord
 	if err := s.db.WithContext(ctx).
 		Where("container_id = ? AND project_id = ? AND tag IN ? AND repository IN ?", "", "", tags, repositoryCandidates).
 		Order("check_time DESC").
@@ -1164,7 +1164,7 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 	var (
 		dockerImages  []mobyImage.Summary
 		containers    []mobyContainer.Summary
-		updateRecords []imageupdate.ImageUpdateRecord
+		updateRecords []imageupdateInternal.ImageUpdateRecord
 	)
 
 	g, groupCtx := errgroup.WithContext(ctx)
@@ -1397,8 +1397,8 @@ func BuildVolumeUsageMap(containers []mobyContainer.Summary, projectIDByName map
 	return usageMap
 }
 
-func buildUpdateMap(records []imageupdate.ImageUpdateRecord) map[string]*imageupdate.ImageUpdateRecord {
-	updateMap := make(map[string]*imageupdate.ImageUpdateRecord, len(records))
+func buildUpdateMap(records []imageupdateInternal.ImageUpdateRecord) map[string]*imageupdateInternal.ImageUpdateRecord {
+	updateMap := make(map[string]*imageupdateInternal.ImageUpdateRecord, len(records))
 	for i := range records {
 		if records[i].ContainerID == "" {
 			updateMap[records[i].ID] = &records[i]
@@ -1416,7 +1416,7 @@ func buildUpdateMap(records []imageupdate.ImageUpdateRecord) map[string]*imageup
 			continue
 		}
 		// A shared image can have several container policies and target tags.
-		updateMap[record.ImageID] = &imageupdate.ImageUpdateRecord{
+		updateMap[record.ImageID] = &imageupdateInternal.ImageUpdateRecord{
 			ID:            record.ImageID,
 			HasUpdate:     true,
 			BlockedReason: kit.Ternary(unblocked[record.ImageID], nil, record.BlockedReason),
@@ -1476,7 +1476,7 @@ func MapDockerImagesToDTOs(
 	dockerImages []mobyImage.Summary,
 	containers []mobyContainer.Summary,
 	usageMap map[string][]types.ImageUsedBy,
-	updateMap map[string]*imageupdate.ImageUpdateRecord,
+	updateMap map[string]*imageupdateInternal.ImageUpdateRecord,
 	vulnerabilityMap map[string]*types.VulnerabilityScanSummary,
 ) []types.ImageSummary {
 	pinnedRefsByImageID := collectPinnedReferencesByImageID(containers)

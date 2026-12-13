@@ -22,7 +22,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/providers"
@@ -75,7 +75,7 @@ var (
 	ErrDefinitionChangeDenied = common.Classify(common.ErrForbidden, fmt.Errorf("testing a saved provider with changed settings requires %s", authz.PermVariablesProvidersUpdate))
 	ErrUnsavedTestDenied      = common.Classify(common.ErrForbidden, fmt.Errorf("testing an unsaved provider requires %s", authz.PermVariablesProvidersCreate))
 	ErrContainerKindDenied    = common.Classify(common.ErrForbidden, fmt.Errorf("container providers require %s on the local environment", authz.PermContainersCreate))
-	providerScope             = environment.ScopeTable[Provider]{
+	providerScope             = environmentInternal.ScopeTable[Provider]{
 		Table:       "provider_environments",
 		OwnerColumn: "provider_id",
 	}
@@ -140,7 +140,7 @@ func (s *Service) Create(ctx context.Context, req WriteRequest) (types.Provider,
 	if authErr := authorizeContainerKind(config.definition.Kind, req.Permissions); authErr != nil {
 		return types.Provider{}, authErr
 	}
-	envIDs, err := environment.NormalizeScope(ctx, s.db, environment.Scope{
+	envIDs, err := environmentInternal.NormalizeScope(ctx, s.db, environmentInternal.Scope{
 		AllEnvironments: req.Input.AllEnvironments,
 		EnvironmentIDs:  req.Input.EnvironmentIDs,
 	})
@@ -213,10 +213,10 @@ func (s *Service) Update(ctx context.Context, id string, req WriteRequest) (type
 	if name == "" {
 		return types.Provider{}, ErrProviderNameRequired
 	}
-	envIDs, allEnvironments, err := environment.ResolveScope(ctx, s.db, environment.ScopeChange{
+	envIDs, allEnvironments, err := environmentInternal.ResolveScope(ctx, s.db, environmentInternal.ScopeChange{
 		Submitted: req.Submitted,
 		Current:   record.Environments,
-		Desired: environment.Scope{
+		Desired: environmentInternal.Scope{
 			EnvironmentIDs:  req.Input.EnvironmentIDs,
 			AllEnvironments: req.Input.AllEnvironments,
 		},
@@ -351,7 +351,7 @@ func (s *Service) EffectiveLayers(ctx context.Context, envID string) ([][]types.
 
 	var global, scoped [][]types.EnvVariable
 	for _, record := range records {
-		if !record.AllEnvironments && !environment.ContainsID(record.Environments, envID) {
+		if !record.AllEnvironments && !environmentInternal.ContainsID(record.Environments, envID) {
 			continue
 		}
 		entries, allEnvironments, err := s.scopedEntries(ctx, record.ID, envID)
@@ -410,7 +410,7 @@ func (s *Service) scopedEntries(ctx context.Context, id, envID string) ([]types.
 	if err != nil {
 		return nil, false, err
 	}
-	if !current.Enabled || (!current.AllEnvironments && !environment.ContainsID(current.Environments, envID)) {
+	if !current.Enabled || (!current.AllEnvironments && !environmentInternal.ContainsID(current.Environments, envID)) {
 		return nil, false, nil
 	}
 	entries, ok, _ := s.entries.Get(current.ID)
@@ -663,7 +663,7 @@ func toDTO(record Provider) (types.Provider, error) {
 		CredentialKeys:       slices.Sorted(maps.Keys(config.credentials)),
 		Path:                 record.Path,
 		KeyPrefix:            record.KeyPrefix,
-		EnvironmentIDs:       environment.IDs(record.Environments),
+		EnvironmentIDs:       environmentInternal.IDs(record.Environments),
 		LastError:            record.LastError,
 		LastKeys:             record.LastKeys,
 		LastKeyCount:         record.LastKeyCount,

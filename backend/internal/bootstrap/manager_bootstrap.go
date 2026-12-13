@@ -14,17 +14,17 @@ import (
 
 	"getarcane.dev/arcane/v3/api"
 	"getarcane.dev/arcane/v3/api/ws"
-	"getarcane.dev/arcane/v3/internal/apikey"
-	"getarcane.dev/arcane/v3/internal/auth"
+	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
+	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/environment"
-	"getarcane.dev/arcane/v3/internal/event"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	"getarcane.dev/arcane/v3/internal/role"
-	"getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/user"
-	"getarcane.dev/arcane/v3/internal/webhook"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	userInternal "getarcane.dev/arcane/v3/internal/user"
+	webhookInternal "getarcane.dev/arcane/v3/internal/webhook"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/cookie"
@@ -43,7 +43,7 @@ type (
 		Config         *config.Config
 		HandlerDeps    api.HandlerDeps
 		ManagerDeps    api.ManagerHandlerDeps
-		AuthMiddleware *auth.AuthMiddleware
+		AuthMiddleware *authInternal.AuthMiddleware
 		TunnelRegistry *agent.TunnelRegistry
 		TunnelServer   *agent.TunnelServer
 	}
@@ -55,11 +55,11 @@ type (
 		Config *config.Config
 		DB     *database.DB
 
-		Settings    *settings.SettingsService
-		Environment *environment.EnvironmentService
-		Role        *role.RoleService
-		User        *user.UserService
-		ApiKey      *apikey.ApiKeyService
+		Settings    *settingsInternal.SettingsService
+		Environment *environmentInternal.EnvironmentService
+		Role        *roleInternal.RoleService
+		User        *userInternal.UserService
+		ApiKey      *apikeyInternal.ApiKeyService
 	}
 )
 
@@ -70,7 +70,7 @@ func managerOptions(agentEnabled bool) fx.Option {
 	return fx.Invoke(registerWebhookLifecycle, initializeManagerStartupState, registerManagerJobs)
 }
 
-func registerWebhookLifecycle(lc fx.Lifecycle, service *webhook.WebhookService) {
+func registerWebhookLifecycle(lc fx.Lifecycle, service *webhookInternal.WebhookService) {
 	lc.Append(fx.Hook{
 		OnStart: service.LoadTokenHashes,
 		OnStop: func(ctx context.Context) error {
@@ -118,7 +118,7 @@ func createAuthValidator(deps api.HandlerDeps, mgrDeps api.ManagerHandlerDeps) m
 				if userErr != nil || u.Disabled {
 					return nil, nil, nil, false
 				}
-				if key.Kind != apikey.ApiKeyKindPersonal {
+				if key.Kind != apikeyInternal.ApiKeyKindPersonal {
 					return resolveKey(ctx, key.ID), u.Actor(), nil, true
 				}
 				return resolveUser(ctx, u.Actor()), u.Actor(), nil, true
@@ -212,7 +212,7 @@ func newRouter(p RouterParams) *echo.Echo {
 		p.ManagerDeps.Webhook.Service().IsKnownToken,
 	))
 	apiGroup.Use(middleware.PerTokenRateLimitForPaths(
-		[]string{"/api/events"}, 600, 2*event.DaemonEventBatchSize,
+		[]string{"/api/events"}, 600, 2*eventInternal.DaemonEventBatchSize,
 		func(c *echo.Context) string {
 			return strings.TrimSpace(c.Request().Header.Get(middleware.HeaderAgentToken))
 		},
@@ -244,7 +244,7 @@ func newRouter(p RouterParams) *echo.Echo {
 		if err != nil {
 			return types.EnvironmentRef{}, err
 		}
-		return types.EnvironmentRef{ID: id, Name: environment.DisplayName(id, env.Name)}, nil
+		return types.EnvironmentRef{ID: id, Name: environmentInternal.DisplayName(id, env.Name)}, nil
 	}, permissionMatcher, func(ctx context.Context) int {
 		return p.HandlerDeps.Settings.Service().GetIntSetting(ctx, "allEnvironmentsLimit")
 	}))
@@ -313,7 +313,7 @@ func initializeManagerStartupState(p initializeManagerStartupStateParams) error 
 			if p.Config.DefaultAdminDisabled {
 				return nil
 			}
-			return p.User.CreateDefaultAdmin(ctx, user.DefaultAdminOptions{
+			return p.User.CreateDefaultAdmin(ctx, userInternal.DefaultAdminOptions{
 				Username:       p.Config.DefaultAdminUsername,
 				Password:       p.Config.DefaultAdminPassword,
 				PasswordPolicy: p.Settings.GetSettingsConfig().PasswordPolicy(),
