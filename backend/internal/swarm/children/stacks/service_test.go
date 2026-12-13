@@ -12,9 +12,9 @@ import (
 	"testing"
 
 	"github.com/containerd/errdefs"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -150,7 +150,7 @@ func TestService_UpdateAndGetStackSource_UsesStoredFilesWithoutSwarmManager(t *t
 		Submitted: fullStackSourceSubmitted,
 	})
 	require.NoError(t, err)
-	require.NoFileExists(t, filepath.Join(rootDir, "0", "demo-stack", "scripts", "setup.sh"))
+	require.FileNotExists(t, filepath.Join(rootDir, "0", "demo-stack", "scripts", "setup.sh"))
 	source, err = svc.GetStackSource(ctx, "0", "demo-stack")
 	require.NoError(t, err)
 	require.Len(t, source.Files, 1)
@@ -198,7 +198,7 @@ func TestService_UpdateAndGetStackSource_RoundTripsOverride(t *testing.T) {
 		Submitted: fullStackSourceSubmitted,
 	})
 	require.NoError(t, err)
-	require.NoFileExists(t, overridePath)
+	require.FileNotExists(t, overridePath)
 
 	source, err = svc.GetStackSource(ctx, "0", "demo-stack")
 	require.NoError(t, err)

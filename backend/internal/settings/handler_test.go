@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -55,8 +55,8 @@ func TestSettingsHandlerRuntimeSettingsDoesNotGenerateAgentMTLSCA(t *testing.T) 
 	}
 
 	require.False(t, handler.runtimeSettings(t.Context(), true).AgentMTLSManagerCAAvailable)
-	require.NoFileExists(t, filepath.Join(assetsDir, "ca.crt"))
-	require.NoFileExists(t, filepath.Join(assetsDir, "ca.key"))
+	require.FileNotExists(t, filepath.Join(assetsDir, "ca.crt"))
+	require.FileNotExists(t, filepath.Join(assetsDir, "ca.key"))
 }
 
 func TestSettingsHandlerUpdateLocalEnvironmentRejectsUnreadableProjectsDirectory(t *testing.T) {

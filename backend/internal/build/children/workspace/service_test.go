@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -76,15 +76,15 @@ func TestServiceUpdateAppliesChanges(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(root, "app", "Containerfile"))
 	require.NoError(t, err)
 	require.Equal(t, "FROM scratch\n", string(content))
-	require.NoFileExists(t, filepath.Join(root, "app", "Dockerfile"))
-	require.NoFileExists(t, filepath.Join(root, "old.txt"))
+	require.FileNotExists(t, filepath.Join(root, "app", "Dockerfile"))
+	require.FileNotExists(t, filepath.Join(root, "old.txt"))
 
 	_, err = service.Update(t.Context(), types.WorkspaceUpdateManifest{
 		FileTreeRevision: current.FileTreeRevision,
 		FileChanges:      []types.WorkspaceFileChange{{Operation: types.FileOpCreateFolder, RelativePath: "stale"}},
 	}, nil)
 	require.ErrorIs(t, err, common.ErrConflict)
-	require.NoDirExists(t, filepath.Join(root, "stale"))
+	require.DirNotExists(t, filepath.Join(root, "stale"))
 }
 
 func TestServiceRejectsPathEscape(t *testing.T) {
@@ -97,7 +97,7 @@ func TestServiceRejectsPathEscape(t *testing.T) {
 		FileChanges:      []types.WorkspaceFileChange{{Operation: types.FileOpCreateFile, RelativePath: "../escape.txt", UploadIndex: new(0)}},
 	}, map[int][]byte{0: []byte("escape\n")})
 	require.Error(t, err)
-	require.NoFileExists(t, filepath.Join(filepath.Dir(root), "escape.txt"))
+	require.FileNotExists(t, filepath.Join(filepath.Dir(root), "escape.txt"))
 
 	_, err = service.File(t.Context(), "../escape.txt")
 	require.ErrorIs(t, err, common.ErrForbidden)
@@ -130,11 +130,11 @@ func TestServiceUploadRejectsPathEscape(t *testing.T) {
 
 	_, err := service.Upload(t.Context(), "../outside", "escape.txt", strings.NewReader("escape"), 6)
 	require.ErrorIs(t, err, common.ErrForbidden)
-	require.NoFileExists(t, filepath.Join(filepath.Dir(root), "outside", "escape.txt"))
+	require.FileNotExists(t, filepath.Join(filepath.Dir(root), "outside", "escape.txt"))
 
 	_, err = service.Upload(t.Context(), "", "../escape.txt", strings.NewReader("escape"), 6)
 	require.ErrorIs(t, err, common.ErrBadRequest)
-	require.NoFileExists(t, filepath.Join(filepath.Dir(root), "escape.txt"))
+	require.FileNotExists(t, filepath.Join(filepath.Dir(root), "escape.txt"))
 }
 
 func newTestService(t *testing.T) (*Service, string) {

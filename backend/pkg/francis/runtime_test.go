@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/italypaleale/francis/actor"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSQLiteHostRestartPersistence(t *testing.T) {

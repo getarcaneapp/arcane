@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/pressly/goose/v3"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database/migrations"
@@ -79,7 +79,7 @@ func TestInitialize_CreatesSQLiteDirectory(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	require.DirExists(t, filepath.Join(tempDir, "nested"))
-	require.NoDirExists(t, filepath.Join("var", "folders"))
+	require.DirNotExists(t, filepath.Join("var", "folders"))
 }
 
 func TestMigrateDatabase_BlocksDowngradeWithoutFlag(t *testing.T) {

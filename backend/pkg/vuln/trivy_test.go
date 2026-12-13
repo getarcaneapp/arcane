@@ -5,8 +5,8 @@ import (
 	"encoding/json/v2"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
-	"github.com/stretchr/testify/require"
 )
 
 func TestParseVersion(t *testing.T) {

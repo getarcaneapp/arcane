@@ -14,8 +14,8 @@ import (
 	"uuid"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"

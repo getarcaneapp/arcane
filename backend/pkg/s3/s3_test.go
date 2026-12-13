@@ -3,7 +3,7 @@ package s3
 import (
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 )
 
 func TestConfigurationValidateRequiresRegionOnlyForAWS(t *testing.T) {

@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/go-openapi/testify/v2/require"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
-	"github.com/stretchr/testify/require"
 
 	kit "kit.getarcane.app"
 

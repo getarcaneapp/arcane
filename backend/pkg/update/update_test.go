@@ -3,8 +3,8 @@ package update
 import (
 	"testing"
 
+	"github.com/go-openapi/testify/v2/assert"
 	"github.com/samber/mo"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestApplyChanged(t *testing.T) {

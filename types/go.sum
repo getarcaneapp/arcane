@@ -71,7 +71,5 @@ golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
 gotest.tools/v3 v3.5.2 h1:7koQfIKdy+I8UTetycgUqXWSDwpgv193Ka+qRsmBY8Q=
 gotest.tools/v3 v3.5.2/go.mod h1:LtdLGcnqToBH83WByAAi/wiwSFCArdFIUV/xxN4pcjA=
-kit.getarcane.app/builds v0.6.4 h1:NpULdwj30bUDJokGDUYhj8ur+5vg5ORO60ALaMqmU+E=
-kit.getarcane.app/builds v0.6.4/go.mod h1:VCjCdSXZe06xm91SVIJ1+mxxJehUHlXzK7oiuipSCVE=
 kit.getarcane.app/builds v0.6.5 h1:6SBQIkf5Go3YmBfSY5h+JL11k0ZdFTf+fFJfWb26yH8=
 kit.getarcane.app/builds v0.6.5/go.mod h1:VCjCdSXZe06xm91SVIJ1+mxxJehUHlXzK7oiuipSCVE=

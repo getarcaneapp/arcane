@@ -13,11 +13,11 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	humav2 "github.com/danielgtaylor/huma/v2"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	healthInternal "getarcane.dev/arcane/v3/internal/health"

@@ -27,6 +27,8 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyStdCopy "github.com/moby/moby/api/pkg/stdcopy"
@@ -37,8 +39,6 @@ import (
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
 	"github.com/opencontainers/go-digest"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
@@ -573,8 +573,8 @@ func TestProjectService_DestroyProject_PreservesFilesWhenRequested(t *testing.T)
 
 	require.NoError(t, svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{}, types.Actor{}))
 
-	assert.NoDirExists(t, projectPath)
-	assert.NoFileExists(t, projectDataPath)
+	assert.DirNotExists(t, projectPath)
+	assert.FileNotExists(t, projectDataPath)
 
 	entries, err := os.ReadDir(projectsDir)
 	require.NoError(t, err)
@@ -1959,7 +1959,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "target volume already exists")
 	assert.DirExists(t, originalPath)
-	assert.NoDirExists(t, filepath.Join(projectsDir, "bar"))
+	assert.DirNotExists(t, filepath.Join(projectsDir, "bar"))
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -2015,7 +2015,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_AppliesVolumeMigrati
 	assert.False(t, migration.rollbackCalled)
 	assert.Equal(t, "bar", projectForUpdate.Name)
 	assert.DirExists(t, filepath.Join(projectsDir, "bar"))
-	assert.NoDirExists(t, originalPath)
+	assert.DirNotExists(t, originalPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -2183,7 +2183,7 @@ func TestProjectService_UpdateProject_VolumeCopyKeepsDirectoryConsistentAndRolls
 	assert.Equal(t, types.ProjectRenameJournalPhaseTargetsCopied, midCopyPhase.Load())
 
 	assert.DirExists(t, originalPath)
-	assert.NoDirExists(t, targetPath)
+	assert.DirNotExists(t, targetPath)
 
 	mu.Lock()
 	_, sourceStillExists := existingVolumes["foo_data"]
@@ -2434,7 +2434,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_SucceedsCommittedRen
 	require.True(t, migration.applyCalled)
 	require.True(t, migration.commitCalled)
 	require.False(t, migration.rollbackCalled)
-	require.NoDirExists(t, originalPath)
+	require.DirNotExists(t, originalPath)
 	require.DirExists(t, filepath.Join(projectsDir, "bar"))
 
 	var fromDB Project
@@ -2589,7 +2589,7 @@ func TestProjectService_UpdateProject_AllowsRenameAfterJournalRecoveryWithoutDoc
 	require.NoError(t, err)
 	require.NotNil(t, updated)
 	require.Equal(t, "web", updated.Name)
-	require.NoDirExists(t, projectPath)
+	require.DirNotExists(t, projectPath)
 	require.DirExists(t, filepath.Join(projectsDir, "web"))
 
 	_, ok, err := kvService.Get(ctx, types.ProjectRenameJournalKeyPrefix+project.ID)
@@ -2646,7 +2646,7 @@ func TestProjectService_UpdateProject_RenamesDirectoryWhenNameChanges(t *testing
 	assert.Equal(t, expectedPath, updated.Path)
 	require.NotNil(t, updated.DirName)
 	assert.Equal(t, "bar", *updated.DirName)
-	assert.NoDirExists(t, originalPath)
+	assert.DirNotExists(t, originalPath)
 	assert.DirExists(t, expectedPath)
 
 	var fromDB Project
@@ -2761,7 +2761,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenProjectRunning(t *testing.T
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "project must be stopped before renaming (current status: running)")
 	assert.DirExists(t, originalPath)
-	assert.NoDirExists(t, filepath.Join(projectsDir, "bar"))
+	assert.DirNotExists(t, filepath.Join(projectsDir, "bar"))
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -2832,7 +2832,7 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "project must be stopped before renaming (current status: running)")
 	assert.DirExists(t, originalPath)
-	assert.NoDirExists(t, filepath.Join(projectsDir, "bar"))
+	assert.DirNotExists(t, filepath.Join(projectsDir, "bar"))
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -2976,7 +2976,7 @@ func TestProjectService_UpdateProject_RenameResolvesUnknownStoppedStatusBeforeVo
 	assert.Nil(t, updated.StatusReason)
 	assert.Equal(t, 1, updated.ServiceCount)
 	assert.Equal(t, 0, updated.RunningCount)
-	assert.NoDirExists(t, originalPath)
+	assert.DirNotExists(t, originalPath)
 	assert.DirExists(t, expectedPath)
 
 	var fromDB Project
@@ -3053,7 +3053,7 @@ func TestProjectService_UpdateProject_RenameRejectsUnknownWhenRuntimeIsRunning(t
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "project must be stopped before renaming (current status: running)")
 	assert.DirExists(t, originalPath)
-	assert.NoDirExists(t, filepath.Join(projectsDir, "bar"))
+	assert.DirNotExists(t, filepath.Join(projectsDir, "bar"))
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -3172,7 +3172,7 @@ func TestProjectService_UpdateProject_AllowsMissingEnvFileDuringComposeValidatio
 	require.NoError(t, err)
 	require.NotNil(t, updated)
 
-	assert.NoFileExists(t, filepath.Join(projectPath, ".env"))
+	assert.FileNotExists(t, filepath.Join(projectPath, ".env"))
 }
 
 func TestProjectService_UpdateProject_FailedCapturePreservesHostEdit(t *testing.T) {
@@ -3192,7 +3192,7 @@ func TestProjectService_UpdateProject_FailedCapturePreservesHostEdit(t *testing.
 	}))
 	_, err := svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: new("services: {}\n")}, types.SystemUser)
 	require.ErrorContains(t, err, "revision rejected")
-	require.NoFileExists(t, filepath.Join(path, ".env"))
+	require.FileNotExists(t, filepath.Join(path, ".env"))
 	restoredEnv, err := os.ReadFile(env)
 	require.NoError(t, err)
 	require.Equal(t, "PORT=8080\n", string(restoredEnv))
@@ -3212,7 +3212,7 @@ func TestProjectService_UpdateProject_RebuiltEnvSelectsRevisionTarget(t *testing
 	require.NoError(t, err)
 	_, err = svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: &updated, ExpectedComposeHash: details.ComposeHash}, types.SystemUser)
 	require.ErrorIs(t, err, common.ErrConflict)
-	require.NoFileExists(t, filepath.Join(path, ".env"))
+	require.FileNotExists(t, filepath.Join(path, ".env"))
 	require.FileExists(t, filepath.Join(path, "project.env"))
 
 	_, err = svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: &updated}, types.SystemUser)
@@ -3479,7 +3479,7 @@ services:
 	require.NotNil(t, updated)
 
 	includePath := filepath.Join(projectPath, "metadata.yaml")
-	assert.NoFileExists(t, includePath)
+	assert.FileNotExists(t, includePath)
 
 	details, err := svc.GetProjectDetails(ctx, project.ID, types.AllProjectDetails())
 	require.NoError(t, err)
@@ -3653,7 +3653,7 @@ func TestProjectService_CreateProject_CommitsWorkspaceAndConfigurationTogether(t
 	var count int64
 	require.NoError(t, db.WithContext(ctx).Model(&Project{}).Count(&count).Error)
 	require.Equal(t, int64(1), count)
-	require.NoDirExists(t, filepath.Join(projectsDir, "Atomic-Workspace"))
+	require.DirNotExists(t, filepath.Join(projectsDir, "Atomic-Workspace"))
 }
 
 func TestProjectService_CreateProject_RollsBackInvalidWorkspaceManifest(t *testing.T) {
@@ -3689,7 +3689,7 @@ func TestProjectService_CreateProject_RollsBackInvalidWorkspaceManifest(t *testi
 	})
 	require.Error(t, err)
 	require.Nil(t, created)
-	require.NoDirExists(t, filepath.Join(projectsDir, "invalid-workspace"))
+	require.DirNotExists(t, filepath.Join(projectsDir, "invalid-workspace"))
 
 	var count int64
 	require.NoError(t, db.Model(&Project{}).Where("name = ?", "invalid-workspace").Count(&count).Error)
@@ -3775,7 +3775,7 @@ func TestProjectService_CreateProject_ArchiveAppliesRequestedName(t *testing.T) 
 	})
 	require.ErrorIs(t, err, common.ErrValidation)
 	require.ErrorContains(t, err, `Compose project name "app", which could not be changed to the requested name "unsupported-copy"`)
-	require.NoDirExists(t, filepath.Join(projectsDir, "unsupported-copy"))
+	require.DirNotExists(t, filepath.Join(projectsDir, "unsupported-copy"))
 }
 
 func TestProjectService_UpdateProject_UsesExistingEnvFileDuringComposeValidation(t *testing.T) {
@@ -3946,7 +3946,7 @@ func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.
 	restore := types.ProjectEdit{RestoreRevisionID: before.ID, ExpectedComposeHash: details.ComposeHash, RemoveOverride: true}
 	_, err = svc.UpdateProject(ctx, project.ID, restore, types.SystemUser)
 	require.NoError(t, err)
-	require.NoFileExists(t, filepath.Join(projectPath, "compose.override.yaml"))
+	require.FileNotExists(t, filepath.Join(projectPath, "compose.override.yaml"))
 	_, err = svc.UpdateProject(ctx, project.ID, restore, types.SystemUser)
 	require.ErrorIs(t, err, common.ErrConflict)
 	entries, _, err = svc.ListProjectRevisions(ctx, project.ID, pagination.QueryParams{})
@@ -3966,8 +3966,8 @@ func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.
 		EnvContent:          new("COMPOSE_FILE=compose.yaml\n"),
 	}, types.SystemUser)
 	require.ErrorIs(t, err, common.ErrConflict)
-	require.NoFileExists(t, filepath.Join(projectPath, ".env"))
-	require.NoFileExists(t, filepath.Join(projectPath, "compose.override.yaml"))
+	require.FileNotExists(t, filepath.Join(projectPath, ".env"))
+	require.FileNotExists(t, filepath.Join(projectPath, "compose.override.yaml"))
 
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{RestoreRevisionID: undo.ID, ExpectedComposeHash: details.ComposeHash, OverrideContent: undo.OverrideContent}, types.SystemUser)
 	require.NoError(t, err)
@@ -3995,7 +3995,7 @@ func TestProjectService_UpdateProject_PreservesExistingOverrideName(t *testing.T
 	overrideBytes, readErr := os.ReadFile(filepath.Join(projectPath, "docker-compose.override.yml"))
 	require.NoError(t, readErr)
 	assert.Equal(t, override, string(overrideBytes))
-	assert.NoFileExists(t, filepath.Join(projectPath, "compose.override.yaml"))
+	assert.FileNotExists(t, filepath.Join(projectPath, "compose.override.yaml"))
 }
 
 func TestProjectService_UpdateProject_DeletesOverrideOnBlank(t *testing.T) {
@@ -4013,7 +4013,7 @@ func TestProjectService_UpdateProject_DeletesOverrideOnBlank(t *testing.T) {
 
 	require.NoError(t, err)
 
-	assert.NoFileExists(t, overridePath)
+	assert.FileNotExists(t, overridePath)
 }
 
 func TestProjectService_UpdateProject_MergedValidationFailureLeavesDiskUnchanged(t *testing.T) {
@@ -4034,7 +4034,7 @@ func TestProjectService_UpdateProject_MergedValidationFailureLeavesDiskUnchanged
 	baseBytes, readErr := os.ReadFile(filepath.Join(projectPath, "compose.yaml"))
 	require.NoError(t, readErr)
 	assert.Equal(t, baseCompose, string(baseBytes))
-	assert.NoFileExists(t, filepath.Join(projectPath, "compose.override.yaml"))
+	assert.FileNotExists(t, filepath.Join(projectPath, "compose.override.yaml"))
 	require.NoError(t, svc.db.Exec(`CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'write rejected'); END`).Error)
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: &newCompose}, types.SystemUser)
 	require.ErrorContains(t, err, "write rejected")
@@ -7500,7 +7500,7 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackUncommittedDirecto
 	require.NoError(t, svc.RecoverProjectRenameJournals(ctx))
 
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 	_, ok, err := kvService.Get(ctx, types.ProjectRenameJournalKeyPrefix+project.ID)
 	require.NoError(t, err)
 	require.False(t, ok)
@@ -7571,7 +7571,7 @@ func TestProjectService_RecoverProjectRenameJournals_StartedPhaseSkipsVolumeRoll
 	require.NoError(t, svc.RecoverProjectRenameJournals(ctx))
 
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 	_, ok, err := kvService.Get(ctx, types.ProjectRenameJournalKeyPrefix+project.ID)
 	require.NoError(t, err)
 	require.False(t, ok)
@@ -7640,7 +7640,7 @@ func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPath
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 
 	conflictPaths, err := filepath.Glob(filepath.Join(projectsDir, ".web.rename-conflict-*"))
 	require.NoError(t, err)
@@ -7712,8 +7712,8 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsStartedJournalWhenDir
 	_, ok, err := kvService.Get(ctx, types.ProjectRenameJournalKeyPrefix+project.ID)
 	require.NoError(t, err)
 	require.False(t, ok)
-	require.NoDirExists(t, oldPath)
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, oldPath)
+	require.DirNotExists(t, newPath)
 }
 
 func TestProjectService_RecoverProjectRenameJournals_ClearsPreservedTargetJournalWhenPathExists(t *testing.T) {
@@ -8057,7 +8057,7 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 	require.True(t, ok)
 	require.True(t, targetRemoved.Load(), "target volume rollback should still run after directory rollback fails")
 	require.FileExists(t, filepath.Join(newPath, "compose.yaml"), "failed directory rollback leaves the target path for retry")
-	require.NoDirExists(t, oldPath)
+	require.DirNotExists(t, oldPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -8073,7 +8073,7 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 }
 
 func TestProjectService_RecoverProjectRenameJournals_CompletesCommittedVolumeJournalWithoutHelperImage(t *testing.T) {
@@ -8243,7 +8243,7 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackCommittedJournalWh
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.DirExists(t, oldPath)
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -8372,7 +8372,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 	require.NoError(t, err)
 	require.True(t, ok, "target cleanup should keep retry state when removal fails")
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -8522,7 +8522,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalWhenS
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.DirExists(t, newPath)
-	require.NoDirExists(t, oldPath)
+	require.DirNotExists(t, oldPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -8624,7 +8624,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCl
 	require.False(t, ok)
 	require.True(t, cacheSourceRemoved.Load(), "source volume should still be cleaned up when the target exists")
 	require.DirExists(t, newPath)
-	require.NoDirExists(t, oldPath)
+	require.DirNotExists(t, oldPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -8719,7 +8719,7 @@ func TestProjectService_RecoverProjectRenameJournals_MarksSourceCleanupPendingWh
 	require.NoError(t, json.Unmarshal([]byte(raw), &updatedJournal))
 	require.Equal(t, types.ProjectRenameJournalPhaseSourceCleanupPending, updatedJournal.Phase)
 	require.DirExists(t, newPath)
-	require.NoDirExists(t, oldPath)
+	require.DirNotExists(t, oldPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -8807,7 +8807,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsSourceCleanupPendingJ
 	require.False(t, ok)
 	require.True(t, sourceRemoved.Load())
 	require.DirExists(t, newPath)
-	require.NoDirExists(t, oldPath)
+	require.DirNotExists(t, oldPath)
 }
 
 func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendingWhenTargetMissing(t *testing.T) {
@@ -8926,7 +8926,7 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendi
 	require.False(t, dataTargetRemoved.Load(), "missing target should not be removed")
 	require.True(t, cacheTargetRemoved.Load(), "safe target volume should still be cleaned during rollback")
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -9023,7 +9023,7 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsSourceCleanupPendingJo
 	require.NoError(t, json.Unmarshal([]byte(raw), &updatedJournal))
 	require.Equal(t, types.ProjectRenameJournalPhaseSourceCleanupPending, updatedJournal.Phase)
 	require.DirExists(t, newPath)
-	require.NoDirExists(t, oldPath)
+	require.DirNotExists(t, oldPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -9115,8 +9115,8 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsMissingPathJournalWhe
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.False(t, targetRemoved.Load(), "target volume may be the only complete copy and must stay when source restore fails")
-	require.NoDirExists(t, oldPath)
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, oldPath)
+	require.DirNotExists(t, newPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -9200,7 +9200,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackSo
 	require.False(t, ok, "inspect uncertainty should not permanently block future renames")
 	require.False(t, targetRemoved.Load(), "target volume must not be deleted when source inspection is uncertain")
 	require.DirExists(t, oldPath)
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -9289,7 +9289,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackTa
 	require.False(t, ok, "inspect uncertainty should not permanently block future renames")
 	require.False(t, targetRemoved.Load(), "target volume must not be deleted when target inspection is uncertain")
 	require.DirExists(t, oldPath)
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 
 	var fromDB Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -9385,7 +9385,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenTargetPres
 	require.False(t, ok, "preserved target data should not leave the project permanently blocked")
 	require.False(t, targetRemoved.Load(), "target volume may be the only complete copy and must stay when source restore fails")
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
-	require.NoDirExists(t, newPath)
+	require.DirNotExists(t, newPath)
 }
 
 func TestProjectPathMapperUsesCurrentSettings(t *testing.T) {
@@ -10508,9 +10508,9 @@ func TestPrepareProjectBindDirectories(t *testing.T) {
 		info, err := os.Stat(existingDir)
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "existing directory permissions preserved")
-		assert.NoDirExists(t, filepath.Join(outside, "elsewhere"))
-		assert.NoDirExists(t, filepath.Join(projectPath, "manual"), "create_host_path: false is respected")
-		assert.NoDirExists(t, filepath.Join(projectPath, "named"))
+		assert.DirNotExists(t, filepath.Join(outside, "elsewhere"))
+		assert.DirNotExists(t, filepath.Join(projectPath, "manual"), "create_host_path: false is respected")
+		assert.DirNotExists(t, filepath.Join(projectPath, "named"))
 	})
 
 	t.Run("skips sources reached through symlinks escaping the project", func(t *testing.T) {
@@ -10537,8 +10537,8 @@ func TestPrepareProjectBindDirectories(t *testing.T) {
 		info, err := os.Stat(existingExternal)
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "external directory permissions preserved")
-		assert.NoDirExists(t, filepath.Join(outside, "missing"))
-		assert.NoDirExists(t, filepath.Join(outside, "other"))
+		assert.DirNotExists(t, filepath.Join(outside, "missing"))
+		assert.DirNotExists(t, filepath.Join(outside, "other"))
 		assert.DirExists(t, filepath.Join(projectPath, "local", "conf"))
 	})
 
@@ -10555,7 +10555,7 @@ func TestPrepareProjectBindDirectories(t *testing.T) {
 		cancel()
 		err = deployment.PrepareProjectBindDirectories(projectPath)(ctx, newProject(bind(filepath.Join(projectPath, "conf"))))
 		require.ErrorIs(t, err, context.Canceled)
-		assert.NoDirExists(t, filepath.Join(projectPath, "conf"))
+		assert.DirNotExists(t, filepath.Join(projectPath, "conf"))
 	})
 }
 
@@ -11661,7 +11661,7 @@ func TestProjectService_MultipleProjectsDirectories_SyncKeepsUnavailableRootReco
 	var count int64
 	require.NoError(t, db.Model(&Project{}).Where("name = ?", "offline").Count(&count).Error)
 	assert.Equal(t, int64(1), count)
-	assert.NoDirExists(t, missing)
+	assert.DirNotExists(t, missing)
 }
 
 func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
@@ -11742,7 +11742,7 @@ func TestProjectService_CreateProject_ChoosesProjectsDirectory(t *testing.T) {
 			})
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.NoDirExists(t, filepath.Join(disabled, tt.name))
+				assert.DirNotExists(t, filepath.Join(disabled, tt.name))
 				return
 			}
 			require.NoError(t, err)
@@ -11772,7 +11772,7 @@ func TestProjectService_RenameStaysInProjectsDirectory(t *testing.T) {
 
 	assert.Equal(t, filepath.Join(extra, "web"), proj.Path)
 	assert.DirExists(t, filepath.Join(extra, "web"))
-	assert.NoDirExists(t, filepath.Join(primary, "web"))
+	assert.DirNotExists(t, filepath.Join(primary, "web"))
 	var stored Project
 	require.NoError(t, db.First(&stored, "id = ?", proj.ID).Error)
 	assert.Equal(t, filepath.Join(extra, "web"), stored.Path)
@@ -11799,7 +11799,7 @@ func TestProjectService_ListProjectsDirectories(t *testing.T) {
 		{Path: missing, ContainerPath: missing, Error: statuses[2].Error, Enabled: true},
 		{Path: disabled, ContainerPath: disabled, Exists: true},
 	}, statuses)
-	assert.NoDirExists(t, missing)
+	assert.DirNotExists(t, missing)
 
 	enabled, err := svc.EnabledProjectsRoots(t.Context())
 	require.NoError(t, err)

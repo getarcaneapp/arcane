@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/lestrrat-go/httprc/v3"
-	"github.com/stretchr/testify/require"
 
 	arcaneoidc "getarcane.dev/arcane/v3/pkg/oidc"
 )

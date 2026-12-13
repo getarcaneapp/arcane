@@ -17,6 +17,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/docker/go-connections v0.8.2
 	github.com/docker/go-units v0.5.0
+	github.com/go-openapi/testify/v2 v2.8.2
 	github.com/gofrs/flock v0.13.2
 	github.com/mattn/go-runewidth v0.0.33
 	github.com/muesli/cancelreader v0.2.2
@@ -24,7 +25,6 @@ require (
 	github.com/sigstore/sigstore-go v1.4.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
-	github.com/stretchr/testify v1.12.1
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	go.yaml.in/yaml/v4 v4.0.0
 	google.golang.org/protobuf v1.36.12

@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/samber/mo"
-	"github.com/stretchr/testify/require"
 
 	kit "kit.getarcane.app"
 )
@@ -400,8 +400,8 @@ func TestEnsureSQLiteFilesExist(t *testing.T) {
 	require.NoError(t, ensureSQLiteFilesExist(t.Context(), "file:"+dbPath))
 
 	require.FileExists(t, dbPath)
-	require.NoFileExists(t, dbPath+"-wal")
-	require.NoFileExists(t, dbPath+"-shm")
+	require.FileNotExists(t, dbPath+"-wal")
+	require.FileNotExists(t, dbPath+"-shm")
 }
 
 func TestEnsureSQLiteFilesExistInternalCreatesParentDir(t *testing.T) {

@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -1106,7 +1106,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_PartialPullLeavesUnlistedFiles(t
 				assert.Equal(t, content, string(got), name)
 			}
 			for _, name := range test.wantAbsent {
-				assert.NoFileExists(t, filepath.Join(projectPath, name))
+				assert.FileNotExists(t, filepath.Join(projectPath, name))
 			}
 		})
 	}

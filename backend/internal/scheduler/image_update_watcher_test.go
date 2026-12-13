@@ -9,8 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	mobyEvents "github.com/moby/moby/api/types/events"
-	"github.com/stretchr/testify/require"
 
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/bus"

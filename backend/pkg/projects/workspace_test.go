@@ -3,7 +3,7 @@ package projects
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/go-openapi/testify/v2/assert"
 )
 
 func TestProtectedProjectFilePaths_IncludesComposeOverrideCandidates(t *testing.T) {

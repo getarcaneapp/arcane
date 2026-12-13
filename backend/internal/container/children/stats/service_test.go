@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"

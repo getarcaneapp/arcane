@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
@@ -1472,11 +1472,11 @@ func TestSettingsServiceUpdateSettingsValidatesProjectsDirectories(t *testing.T)
 	entries, err := svc.ProjectsDirectories()
 	require.NoError(t, err)
 	require.Equal(t, []types.ProjectsDirectoryEntry{{Path: extra, Enabled: true}}, entries)
-	require.NoDirExists(t, extra)
+	require.DirNotExists(t, extra)
 
 	err = svc.UpdateSettings(ctx, types.SettingsUpdate{"projectsDirectory": filepath.Join(extra, "primary")})
 	require.ErrorIs(t, err, common.ErrValidation)
-	require.NoDirExists(t, extra)
+	require.DirNotExists(t, extra)
 }
 
 func TestSettingsService_AggregateEnvironmentSettingsKeepsEnvironmentBreakdown(t *testing.T) {

@@ -27,8 +27,8 @@ import (
 	"github.com/go-git/go-git/v6/plumbing/protocol/packp"
 	"github.com/go-git/go-git/v6/plumbing/transport"
 	"github.com/go-git/go-git/v6/storage/memory"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
@@ -271,7 +271,7 @@ func TestGetAuthSSHHostKeyAlgorithms(t *testing.T) {
 
 		publicKeys := getSSHAuth(t, SSHHostKeyVerificationSkip)
 		assert.Equal(t, ssh.SupportedAlgorithms().HostKeys, publicKeys.HostKeyAlgorithms)
-		assert.NoFileExists(t, knownHostsPath)
+		assert.FileNotExists(t, knownHostsPath)
 	})
 }
 
@@ -972,7 +972,7 @@ func TestShallowCloneSHA256(t *testing.T) {
 		require.NoError(t, cloneErr)
 		defer client.Discard(t.Context(), fullPath)
 		assert.Equal(t, int32(2), attempts.Load())
-		assert.NoFileExists(t, filepath.Join(fullPath, ".git", "shallow"))
+		assert.FileNotExists(t, filepath.Join(fullPath, ".git", "shallow"))
 		history, historyErr := client.DirectoryHistory(t.Context(), fullPath, "", 2)
 		require.NoError(t, historyErr)
 		require.Len(t, history, 2)

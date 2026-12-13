@@ -5,7 +5,7 @@ import (
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/stretchr/testify/assert"
+	"github.com/go-openapi/testify/v2/assert"
 )
 
 func TestResolveServiceImagePullMode(t *testing.T) {

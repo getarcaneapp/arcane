@@ -3,9 +3,9 @@ package backup
 import (
 	"testing"
 
+	"github.com/go-openapi/testify/v2/require"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
-	"github.com/stretchr/testify/require"
 )
 
 func TestBackupMountWarningFromArcaneMounts(t *testing.T) {

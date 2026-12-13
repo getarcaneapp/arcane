@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/require"
 	mobyEvents "github.com/moby/moby/api/types/events"
-	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/pkg/notifications"
 )

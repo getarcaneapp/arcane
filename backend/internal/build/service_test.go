@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	buildtypes "kit.getarcane.app/builds/types"
@@ -152,7 +152,7 @@ func TestBuildService_ResolveBuildRequest_RejectsNonGitHTTPContextViaProbeFailur
 		gitProbeFn: func(_ context.Context, repositoryURL string, auth git.AuthConfig) error {
 			assert.Equal(t, "https://example.com/archive.tar.gz", repositoryURL)
 			assert.Equal(t, git.AuthConfig{}, auth)
-			return assert.AnError
+			return errors.New("probe failed")
 		},
 		gitCloneFn: func(context.Context, string, string, git.AuthConfig) (string, error) {
 			require.FailNow(t, "git clone should not run when remote probe fails")

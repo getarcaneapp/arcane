@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/stretchr/testify/require"
+	"github.com/go-openapi/testify/v2/require"
 
 	updaterlabels "kit.getarcane.app/updater/labels"
 

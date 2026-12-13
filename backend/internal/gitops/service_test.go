@@ -21,10 +21,10 @@ import (
 	"github.com/go-git/go-git/v6/backend"
 	"github.com/go-git/go-git/v6/plumbing/transport"
 	"github.com/go-git/go-git/v6/storage/memory"
+	"github.com/go-openapi/testify/v2/assert"
+	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
@@ -1503,7 +1503,7 @@ func TestGitOpsBackup_FirstRunPushesSelectedFiles(t *testing.T) {
 	assert.Contains(t, string(composeBytes), "nginx:1.27-alpine")
 	assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "app.conf"))
 
-	assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", backup.LegacyBackupManifestFileName))
+	assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", backup.LegacyBackupManifestFileName))
 
 	snapshot := stored.BackupSnapshot()
 	assert.Len(t, snapshot, 2)
@@ -1563,7 +1563,7 @@ func TestGitOpsBackup_AddsAndRemovesFilesAndKeepsUnrelatedRemoteFiles(t *testing
 	assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "scripts", "run.sh"))
 	assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "app.conf"))
 	assert.FileExists(t, filepath.Join(repoPath, "docs", "readme.md"))
-	assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "extra.conf"))
+	assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", "config", "extra.conf"))
 }
 
 func TestGitOpsBackup_EnvFilesOnlyIncludedWhenListedExplicitly(t *testing.T) {
@@ -1588,12 +1588,12 @@ func TestGitOpsBackup_EnvFilesOnlyIncludedWhenListedExplicitly(t *testing.T) {
 			repoPath := env.checkoutRemote(t)
 			assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "compose.yaml"))
 			assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "app.conf"))
-			assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", "config", ".env"))
-			assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", "config", "staging.env"))
+			assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", "config", ".env"))
+			assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", "config", "staging.env"))
 			if test.wantEnvFile {
 				assert.FileExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
 			} else {
-				assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
+				assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
 			}
 		})
 	}
@@ -2441,7 +2441,7 @@ func assertFileContents(t *testing.T, root string, want map[string]string) {
 	for relative, content := range want {
 		target := filepath.Join(root, filepath.FromSlash(relative))
 		if content == "" {
-			assert.NoFileExists(t, target, relative)
+			assert.FileNotExists(t, target, relative)
 			continue
 		}
 		got, err := os.ReadFile(target)
@@ -2676,9 +2676,9 @@ func TestGitOpsBidirectional_RunMergesPerFile(t *testing.T) {
 
 			repoPath := env.checkoutRemote(t)
 			assertFileContents(t, filepath.Join(repoPath, "backups", "demo"), test.wantRemote)
-			assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", "notes", "local.txt"))
+			assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", "notes", "local.txt"))
 			if test.remote[".env"] == "" {
-				assert.NoFileExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
+				assert.FileNotExists(t, filepath.Join(repoPath, "backups", "demo", ".env"))
 			}
 			assert.Equal(t, test.wantNewHead, env.remoteHead(t) != headBefore)
 			assertExecutableFiles(t, test.wantExecutable, env.projectPath, filepath.Join(repoPath, "backups", "demo"))
