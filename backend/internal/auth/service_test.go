@@ -1249,10 +1249,9 @@ func TestGetSessionBootstrap(t *testing.T) {
 			s := &AuthService{
 				userService: userSvc,
 				environmentLister: environment.NewLister(environment.ListerParams{
-					DB:             db,
-					Tunnels:        agent.NewTunnelRegistry(),
-					Config:         &config.Config{LocalDockerEnabled: true},
-					LocalHostStats: environment.NewLocalHostStats(),
+					DB:      db,
+					Tunnels: agent.NewTunnelRegistry(),
+					Config:  &config.Config{LocalDockerEnabled: true},
 				}),
 				versionService: newBootstrapTestVersionService(t, db),
 			}
@@ -1277,10 +1276,9 @@ func TestGetSessionBootstrap(t *testing.T) {
 			userService: newAuthTestUserService(t, db),
 
 			environmentLister: environment.NewLister(environment.ListerParams{
-				DB:             db,
-				Tunnels:        agent.NewTunnelRegistry(),
-				Config:         &config.Config{LocalDockerEnabled: true},
-				LocalHostStats: environment.NewLocalHostStats(),
+				DB:      db,
+				Tunnels: agent.NewTunnelRegistry(),
+				Config:  &config.Config{LocalDockerEnabled: true},
 			}),
 			versionService: newBootstrapTestVersionService(t, db),
 		}

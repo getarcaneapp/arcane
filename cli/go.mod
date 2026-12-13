@@ -18,7 +18,7 @@ require (
 	github.com/docker/go-connections v0.8.2
 	github.com/docker/go-units v0.5.0
 	github.com/gofrs/flock v0.13.2
-	github.com/mattn/go-runewidth v0.0.32
+	github.com/mattn/go-runewidth v0.0.33
 	github.com/muesli/cancelreader v0.2.2
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sigstore/sigstore-go v1.4.1
@@ -28,10 +28,10 @@ require (
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	go.yaml.in/yaml/v4 v4.0.0
 	google.golang.org/protobuf v1.36.12
-	kit.getarcane.app v0.8.1
-	kit.getarcane.app/acfs v0.10.5
-	kit.getarcane.app/builds v0.6.3
-	kit.getarcane.app/docker v0.3.7
+	kit.getarcane.app v0.8.2
+	kit.getarcane.app/acfs v0.10.6
+	kit.getarcane.app/builds v0.6.4
+	kit.getarcane.app/docker v0.3.8
 )
 
 require (
@@ -45,6 +45,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.1 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.33.30 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.11 // indirect
+	github.com/aws/smithy-go v1.30.0 // indirect
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -54,7 +55,7 @@ require (
 	github.com/charmbracelet/x/windows v0.2.2 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
-	github.com/compose-spec/compose-go/v2 v2.17.0 // indirect
+	github.com/compose-spec/compose-go/v2 v2.18.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
 	github.com/coreos/go-oidc/v3 v3.22.0 // indirect

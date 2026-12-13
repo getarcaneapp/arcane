@@ -255,7 +255,6 @@ func applicationOptions(
 				dockerService *dockerInternal.DockerClientService,
 				settingsService *settings.SettingsService,
 				systemService *system.SystemService,
-				localHostStats *environment.LocalHostStats,
 				_ *http.Server,
 			) {
 				if !cfg.AgentEnabled {
@@ -271,7 +270,6 @@ func applicationOptions(
 								return settingsService.GetSettingsConfig().AgentTunnelStreamWindowMb.AsInt()
 							},
 							ReadinessProbe: systemService.PingDocker,
-							HostStats:      localHostStats.Load,
 						}).Start(appCtx)
 						if err != nil {
 							return fmt.Errorf("failed to start agent tunnel client: %w", err)
