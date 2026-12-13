@@ -101,6 +101,7 @@ const (
 	notificationTestTypePruneReport      = "prune-report"
 	notificationTestTypeAutoHeal         = "auto-heal"
 	notificationTestTypeMetricsAlert     = "metrics-alert"
+	notificationTestTypeContainerEvent   = "container-event"
 )
 
 var (
@@ -134,6 +135,7 @@ var (
 		notificationTestTypePruneReport:      notifications.NotificationEventPruneReport,
 		notificationTestTypeAutoHeal:         notifications.NotificationEventAutoHeal,
 		notificationTestTypeMetricsAlert:     notifications.NotificationEventMetricsAlert,
+		notificationTestTypeContainerEvent:   notifications.NotificationEventContainerDied,
 	}
 
 	ErrUnauthorizedNotificationDispatch = errors.New("unauthorized notification dispatch")
@@ -324,6 +326,12 @@ func (s *NotificationService) deliverForTarget(ctx context.Context, target Notif
 			return 0, common.Classify(common.ErrValidation, errors.New("metrics alert payload is required"))
 		}
 		return s.sendMetricsAlertNotificationForTarget(ctx, target, *payload.MetricsAlert, nil)
+	case types.NotificationDispatchKindContainerEvent:
+		if payload.ContainerEvent == nil {
+			return 0, common.Classify(common.ErrValidation, errors.New("container event payload is required"))
+		}
+		logManagerDispatchNotification(ctx, target, payload.Kind)
+		return s.sendContainerEventNotificationForTarget(ctx, target, *payload.ContainerEvent)
 	default:
 		return 0, fmt.Errorf("%s: %w", payload.Kind, ErrUnsupportedDispatchKind)
 	}
@@ -965,6 +973,43 @@ func (s *NotificationService) SendAutoHealNotification(ctx context.Context, cont
 	return err
 }
 
+func (s *NotificationService) SendContainerEventNotification(ctx context.Context, containerEvent types.NotificationDispatchContainerEvent) error {
+	if s.config.AgentEnabled {
+		_, err := s.dispatchNotificationToManager(ctx, types.NotificationDispatchRequest{
+			Kind:           types.NotificationDispatchKindContainerEvent,
+			ContainerEvent: &containerEvent,
+		})
+		return err
+	}
+
+	target, err := s.ResolveNotificationTarget(ctx, "")
+	if err != nil {
+		return err
+	}
+
+	_, err = s.sendContainerEventNotificationForTarget(ctx, target, containerEvent)
+	return err
+}
+
+func (s *NotificationService) sendContainerEventNotificationForTarget(ctx context.Context, target NotificationTarget, containerEvent types.NotificationDispatchContainerEvent) (int, error) {
+	eventType := notifications.NotificationEventType(containerEvent.EventType)
+	switch eventType {
+	case notifications.NotificationEventContainerOOM, notifications.NotificationEventContainerDied, notifications.NotificationEventContainerUnhealthy:
+	default:
+		return 0, common.Classify(common.ErrValidation, fmt.Errorf("unsupported container event type %q", containerEvent.EventType))
+	}
+	metadata := database.JSON{
+		"containerID": containerEvent.ContainerID,
+		"eventType":   containerEvent.EventType,
+	}
+	if containerEvent.ExitCode != "" {
+		metadata["exitCode"] = containerEvent.ExitCode
+	}
+	content := s.templates.ContainerEvent(target.EnvironmentName, containerEvent.ContainerName, eventType, containerEvent.ExitCode)
+	content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, eventType)
+	return s.notifyEnabledProviders(ctx, target, eventType, containerEvent.ContainerName, metadata, content, nil)
+}
+
 func (s *NotificationService) sendAutoHealNotificationForTarget(ctx context.Context, target NotificationTarget, containerName, containerID string) (int, error) {
 	metadata := database.JSON{
 		"containerID": containerID,
@@ -1065,6 +1110,8 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 			DurationMinutes: 5,
 			Resolved:        false,
 		})
+	case testType == notificationTestTypeContainerEvent:
+		content = s.templates.ContainerEvent(target.EnvironmentName, "test-container", notifications.NotificationEventContainerDied, "1")
 	case testType == notificationTestTypePruneReport:
 		content = s.templates.PruneReport(target.EnvironmentName, &types.PruneAllResult{
 			Success:                  true,
