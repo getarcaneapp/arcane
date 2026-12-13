@@ -104,9 +104,9 @@ func (s *ApnsService) Enabled(ctx context.Context) bool {
 	return !s.config.AgentEnabled && s.settings.GetBoolSetting(ctx, "apnsEnabled")
 }
 
-func (s *ApnsService) signer(ctx context.Context) (*relaySigner, error) {
+func (s *ApnsService) signer(ctx context.Context, channelID string) (*relaySigner, error) {
 	stored := s.settings.GetStringSetting(ctx, "apnsSigningKey")
-	algorithm := "ml-dsa-87"
+	var algorithm string
 	var seed []byte
 	if stored != "" {
 		decrypted, err := crypto.Decrypt(stored)
@@ -122,7 +122,12 @@ func (s *ApnsService) signer(ctx context.Context) (*relaySigner, error) {
 			return nil, fmt.Errorf("failed to decode push signing key: %w", err)
 		}
 		algorithm = alg
-	} else {
+	}
+	if stored == "" && channelID != "" {
+		return nil, errors.New("missing signing key for registered push channel")
+	}
+	if stored == "" || (algorithm == "ed25519" && channelID == "") {
+		algorithm = "ml-dsa-87"
 		seed = make([]byte, 32)
 		if _, err := io.ReadFull(rand.Reader, seed); err != nil {
 			return nil, fmt.Errorf("failed to generate push signing key: %w", err)
@@ -137,8 +142,10 @@ func (s *ApnsService) signer(ctx context.Context) (*relaySigner, error) {
 	}
 
 	switch algorithm {
-	// Stored keys from before ML-DSA-87 keep working until their channel is revoked.
 	case "ed25519":
+		if len(seed) != ed25519.SeedSize {
+			return nil, errors.New("invalid legacy push signing key length")
+		}
 		key := ed25519.NewKeyFromSeed(seed)
 		return &relaySigner{
 			algorithm: algorithm,
@@ -192,11 +199,16 @@ func (s *ApnsService) EnsureChannel(ctx context.Context) (string, *relaySigner, 
 	}
 	s.channelMu.Lock()
 	defer s.channelMu.Unlock()
-	signer, err := s.signer(ctx)
+	channelID := s.settings.GetStringSetting(ctx, "apnsChannelId")
+	signer, err := s.signer(ctx, channelID)
 	if err != nil {
 		return "", nil, err
 	}
-	if channelID := s.settings.GetStringSetting(ctx, "apnsChannelId"); channelID != "" {
+	// Only explicit revocation may use the old key: it clears paired devices and the outbox.
+	if signer.algorithm == "ed25519" {
+		return "", nil, errors.New("legacy push channel requires rotation: disable and re-enable mobile push, then pair devices again")
+	}
+	if channelID != "" {
 		return channelID, signer, nil
 	}
 	body, err := json.Marshal(map[string]string{"algorithm": signer.algorithm, "publicKey": base64.StdEncoding.EncodeToString(signer.publicKey)})
@@ -245,7 +257,7 @@ func (s *ApnsService) RevokeChannel(ctx context.Context) error {
 	defer s.channelMu.Unlock()
 	channelID := s.settings.GetStringSetting(ctx, "apnsChannelId")
 	if channelID != "" {
-		signer, err := s.signer(ctx)
+		signer, err := s.signer(ctx, channelID)
 		if err != nil {
 			return err
 		}

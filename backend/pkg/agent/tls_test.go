@@ -664,6 +664,7 @@ func TestGeneratedMLDSAAssets_HandshakeWithVerifiedClientCertificate(t *testing.
 	result := <-resultCh
 	require.NoError(t, result.err)
 	require.Equal(t, uint16(tls.VersionTLS13), result.state.Version)
+	require.Equal(t, tls.X25519MLKEM768, result.state.CurveID)
 	require.True(t, hasVerifiedPeerCertificate(&result.state))
 	server := NewTunnelServer(TunnelServerOptions{
 		Registry:        tunnels,
