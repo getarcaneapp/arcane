@@ -1857,17 +1857,14 @@ func TestGitOpsBackup_SaveSignalMarksPendingAndRunsAfterDebounce(t *testing.T) {
 	writeBackupProjectFile(t, env.projectPath, "compose.yaml", "services:\n  app:\n    image: nginx:1.29-alpine\n")
 	env.service.projectService.FilesChanged.Publish(env.project.ID)
 
+	// The in-memory Git remote cannot list refs concurrently with a push.
 	require.Eventually(t, func() bool {
-		head, exists, err := env.remote.RemoteBranchHead(t.Context(), env.repoURL, "main", git.AuthConfig{AuthType: "none"})
-		return err == nil && exists && head != firstHead
+		stored := env.reload(t, syncRecord.ID)
+		return kit.FromPtr(stored.LastSyncStatus) == "success" && !stored.BackupPending &&
+			stored.LastSyncCommit != nil && *stored.LastSyncCommit != firstHead
 	}, 5*time.Second, 25*time.Millisecond)
 	require.Positive(t, env.scheduler.submitCount())
 	require.NotEqual(t, firstHead, env.remoteHead(t))
-
-	require.Eventually(t, func() bool {
-		stored := env.reload(t, syncRecord.ID)
-		return stored.LastSyncStatus != nil && *stored.LastSyncStatus == "success" && !stored.BackupPending
-	}, 5*time.Second, 25*time.Millisecond)
 
 	stored := env.reload(t, syncRecord.ID)
 	require.NotNil(t, stored.LastBackupAt)

@@ -1,0 +1,187 @@
+package project
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"strings"
+
+	kit "kit.getarcane.app"
+	"kit.getarcane.app/acfs"
+	"kit.getarcane.app/sys/crypto"
+
+	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/types/v3"
+)
+
+type pendingRevision struct {
+	row       ProjectRevision
+	fileName  string
+	limit     int
+	multiFile bool
+}
+
+func composeSnapshot(file, content, overrideName, override string, multiFile bool) types.ComposeSnapshot {
+	return types.ComposeSnapshot{ //exhaustruct:enforce
+		MultiFile:        multiFile,
+		ComposeFileName:  filepath.Base(file),
+		ComposeContent:   content,
+		OverrideFileName: kit.Ternary(overrideName != "", &overrideName, nil),
+		OverrideContent:  kit.Ternary(overrideName != "", &override, nil),
+	}
+}
+
+func composeHash(snapshot types.ComposeSnapshot) string {
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func readSnapshot(ctx context.Context, path, file string, multiFile bool) (types.ComposeSnapshot, error) {
+	root := acfs.Root{Path: path}
+	logical, err := root.LogicalPath(file)
+	if err != nil {
+		return types.ComposeSnapshot{}, err
+	}
+	content, err := root.ReadFile(ctx, logical)
+	if err != nil {
+		return types.ComposeSnapshot{}, fmt.Errorf("read Compose file for history: %w", err)
+	}
+	var name, override string
+	if overridePath := projects.DetectComposeOverrideFile(ctx, path); overridePath != "" {
+		name = filepath.Base(overridePath)
+		data, readErr := root.ReadFile(ctx, "/"+name)
+		if readErr != nil {
+			return types.ComposeSnapshot{}, fmt.Errorf("read Compose override for history: %w", readErr)
+		}
+		override = string(data)
+	}
+	return composeSnapshot(file, string(content), name, override, multiFile), nil
+}
+
+func (s *ProjectService) currentSnapshot(ctx context.Context, proj *Project, dir string) (types.ComposeSnapshot, error) {
+	file, err := s.ResolveProjectComposeFile(ctx, proj)
+	if err != nil {
+		return types.ComposeSnapshot{}, err
+	}
+	switch filepath.Base(file) {
+	case projects.EffectiveEnvFileName, projects.GitSourceEnvFileName, projects.OverrideEnvFileName, projects.GlobalEnvFileName:
+		return types.ComposeSnapshot{}, common.Classify(common.ErrBadRequest, errors.New("an environment file cannot be used as a Compose history source"))
+	}
+	selection, err := projects.ComposeFileEnvSelection(ctx, dir, proj.Path)
+	if err != nil {
+		return types.ComposeSnapshot{}, err
+	}
+	return readSnapshot(ctx, proj.Path, file, len(selection) > 1)
+}
+
+func (s *ProjectService) checkComposeEdit(ctx context.Context, proj *Project, dir string, edit types.ProjectEdit) (string, error) {
+	if edit.ExpectedComposeHash != "" {
+		current, err := s.currentSnapshot(ctx, proj, dir)
+		if err != nil {
+			return "", err
+		}
+		if composeHash(current) != edit.ExpectedComposeHash {
+			return "", common.Classify(common.ErrConflict, errors.New("the Compose files changed since the editor was opened; refresh before saving"))
+		}
+	}
+	if edit.RestoreRevisionID == "" {
+		return "", nil
+	}
+	revision, err := s.GetProjectRevision(ctx, proj.ID, edit.RestoreRevisionID)
+	if err != nil {
+		return "", err
+	}
+	if !revision.RestoreSupported || edit.ExpectedComposeHash == "" {
+		return "", common.Classify(common.ErrConflict, errors.New("cannot restore this revision to the current Compose file selection"))
+	}
+	if edit.RemoveOverride || edit.OverrideContent == nil || (strings.TrimSpace(*edit.OverrideContent) == "" && kit.FromPtr(revision.OverrideContent) != *edit.OverrideContent) {
+		return "", nil
+	}
+	return kit.FromPtr(revision.OverrideFileName), nil
+}
+
+func (s *ProjectService) captureRevision(ctx context.Context, proj *Project, dir string, edit types.ProjectEdit, actor, source, restoreOverrideName string) (*pendingRevision, error) {
+	limit := s.settingsService.GetIntSetting(ctx, "composeHistoryLimit")
+	if limit == 0 && edit.RestoreRevisionID == "" {
+		return nil, nil
+	}
+	current, err := s.currentSnapshot(ctx, proj, dir)
+	if errors.Is(err, common.ErrProjectComposeFileNotFound) && edit.RestoreRevisionID == "" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if edit.RestoreRevisionID != "" && composeHash(current) != edit.ExpectedComposeHash {
+		return nil, common.Classify(common.ErrConflict, errors.New("the Compose selection changed during restore; refresh before saving"))
+	}
+	composeChanged := edit.ComposeContent != nil && *edit.ComposeContent != current.ComposeContent
+	overrideChanged := false
+	switch {
+	case restoreOverrideName != "":
+		overrideChanged = restoreOverrideName != kit.FromPtr(current.OverrideFileName) || kit.FromPtr(edit.OverrideContent) != kit.FromPtr(current.OverrideContent)
+	case edit.RemoveOverride || (edit.OverrideContent != nil && strings.TrimSpace(*edit.OverrideContent) == ""):
+		overrideChanged = current.OverrideContent != nil
+	case edit.OverrideContent != nil:
+		overrideChanged = *edit.OverrideContent != kit.FromPtr(current.OverrideContent)
+	}
+	if limit == 0 || (!composeChanged && !overrideChanged) {
+		return nil, nil
+	}
+	data, err := json.Marshal(current)
+	if err != nil {
+		return nil, fmt.Errorf("encode Compose revision: %w", err)
+	}
+	encrypted, err := crypto.Encrypt(string(data))
+	if err != nil {
+		return nil, fmt.Errorf("encrypt Compose revision: %w", err)
+	}
+	pending := &pendingRevision{
+		limit:     limit,
+		fileName:  current.ComposeFileName,
+		multiFile: current.MultiFile,
+		row: ProjectRevision{
+			ProjectID:   proj.ID,
+			Content:     encrypted,
+			ContentHash: fmt.Sprintf("%x", sha256.Sum256(data)),
+			CreatedBy:   cmp.Or(actor, "Arcane"),
+			Source:      source,
+		},
+	}
+	if err = s.db.WithContext(ctx).Create(&pending.row).Error; err != nil {
+		return nil, fmt.Errorf("save Compose revision: %w", err)
+	}
+	return pending, nil
+}
+
+func (s *ProjectService) finishRevision(ctx context.Context, pending *pendingRevision, rollbackPath string) {
+	if pending == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	db := s.db.WithContext(ctx)
+	query := db.Where("project_id = ?", pending.row.ProjectID)
+	if rollbackPath != "" {
+		// Keep the recovery copy if the original bytes could not be verified.
+		current, err := readSnapshot(ctx, rollbackPath, filepath.Join(rollbackPath, pending.fileName), pending.multiFile)
+		if err != nil || composeHash(current) != pending.row.ContentHash {
+			return
+		}
+		query = query.Where("id = ?", pending.row.ID)
+	} else {
+		keep := db.Model(&ProjectRevision{}).Select("id").Where("project_id = ?", pending.row.ProjectID).Order("created_at DESC, id DESC").Limit(pending.limit)
+		query = query.Where("id NOT IN (?)", keep)
+	}
+	if err := query.Delete(&ProjectRevision{}).Error; err != nil {
+		slog.WarnContext(ctx, "Failed to clean up Compose revisions", "projectId", pending.row.ProjectID, "error", err)
+	}
+}

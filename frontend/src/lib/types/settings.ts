@@ -37,6 +37,7 @@ export type Settings = {
 	metricsAlertDiskPercent: number;
 	metricsAlertCpuTemperature: number;
 	metricsAlertDurationMinutes: number;
+	composeHistoryLimit: number;
 	defaultDeployPullPolicy: 'missing' | 'always' | 'never';
 	scheduledPruneEnabled?: boolean;
 	scheduledPruneInterval?: number;

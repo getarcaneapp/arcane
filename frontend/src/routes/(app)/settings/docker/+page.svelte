@@ -14,6 +14,7 @@
 		'updateCheckRegistry',
 		'baseServerUrl',
 		'autoInjectEnv',
+		'composeHistoryLimit',
 		'pruneContainerMode',
 		'pruneContainerUntil',
 		'pruneImageMode',

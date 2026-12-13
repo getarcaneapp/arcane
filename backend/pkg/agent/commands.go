@@ -121,6 +121,8 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}", CommandName: "project.inspect"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/metrics", CommandName: "project.metrics"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/compose", CommandName: "project.compose"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/revisions", CommandName: "project.revisions.list"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/revisions/{revisionId}", CommandName: "project.revisions.get"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/workspace", CommandName: "project.workspace.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/runtime", CommandName: "project.runtime"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/projects/{projectId}/updates", CommandName: "project.updates"},

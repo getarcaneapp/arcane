@@ -9,6 +9,8 @@ import type {
 	ProjectBackup,
 	ProjectBackupPolicyCollection,
 	ProjectExportOptions,
+	ProjectRevision,
+	ProjectRevisionDetail,
 	ProjectStatusCounts,
 	ProjectsDirectoryStatus,
 	ProjectTag,
@@ -306,6 +308,17 @@ class ProjectService extends BaseAPIService {
 
 	async getBackupOptions(projectId: string, environmentId: string): Promise<ProjectExportOptions> {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/${projectId}/backup-options`));
+	}
+
+	async listRevisions(environmentId: string, projectId: string, page: number): Promise<Paginated<ProjectRevision>> {
+		const res = await this.api.get<Paginated<ProjectRevision>>(`/agents/${environmentId}/projects/${projectId}/revisions`, {
+			params: transformPaginationParams({ pagination: { page, limit: 10 } })
+		});
+		return res.data;
+	}
+
+	async getRevision(environmentId: string, projectId: string, revisionId: string): Promise<ProjectRevisionDetail> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/projects/${projectId}/revisions/${revisionId}`));
 	}
 
 	async listBackups(

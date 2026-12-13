@@ -334,6 +334,8 @@ func ApplyPresentation(ctx context.Context, projectsDir, catalog string, records
 			DirName:               d.DirName,
 			ComposeContent:        d.ComposeContent,
 			ComposeFileName:       d.ComposeFileName,
+			ComposeHash:           d.ComposeHash,
+			ComposeHistoryLimit:   d.ComposeHistoryLimit,
 			ComposeFiles:          d.ComposeFiles,
 			EnvContent:            d.EnvContent,
 			OverrideContent:       d.OverrideContent,

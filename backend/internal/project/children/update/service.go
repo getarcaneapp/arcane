@@ -644,6 +644,7 @@ func (s *Service) ImageChanges(ctx context.Context, effective *composeTypes.Proj
 
 func (s *Service) ApplyImageChanges(
 	ctx context.Context, projectPath string, effective *composeTypes.Project, changes map[string]updatertypes.ServiceImageChange, pinnedImages map[string]string,
+	beforeComposeWrite func([]byte) error,
 ) ([]string, error) {
 	localPatch := false
 	for name, change := range changes {
@@ -672,6 +673,7 @@ func (s *Service) ApplyImageChanges(
 		return nil, err
 	}
 	services := edits.Services
+	var envContent string
 	if len(edits.Env) > 0 {
 		updated, content, resolveErr := s.resolveEnv(ctx, projectPath, effective, edits.Env)
 		if resolveErr != nil {
@@ -688,7 +690,15 @@ func (s *Service) ApplyImageChanges(
 		if _, sourceErr := checkProjectServiceImagesSource(ctx, projectPath, logical, original); sourceErr != nil {
 			return nil, sourceErr
 		}
-		if persistErr := s.persistEnv(ctx, projectPath, content); persistErr != nil {
+		envContent = content
+	}
+	if !bytes.Equal(original, edits.Compose) {
+		if captureErr := beforeComposeWrite(edits.Compose); captureErr != nil {
+			return nil, captureErr
+		}
+	}
+	if len(edits.Env) > 0 {
+		if persistErr := s.persistEnv(ctx, projectPath, envContent); persistErr != nil {
 			return nil, persistErr
 		}
 	}

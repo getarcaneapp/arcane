@@ -479,6 +479,26 @@ func RegisterProjects(api huma.API, h *ProjectHandler) {
 	}, authz.PermProjectsRead, h.GetProjectCompose)
 
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "list-project-revisions",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/projects/{projectId}/revisions",
+		Summary:     "List project revisions",
+		Description: "List revision metadata newest first, without file contents",
+		Tags:        []string{"Projects"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermProjectsRead, h.ListProjectRevisions)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "get-project-revision",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/projects/{projectId}/revisions/{revisionId}",
+		Summary:     "Get a project revision",
+		Description: "Get a saved Compose snapshot for a project revision",
+		Tags:        []string{"Projects"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermProjectsRead, h.GetProjectRevision)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "get-project-runtime",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/projects/{projectId}/runtime",

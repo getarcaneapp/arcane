@@ -279,6 +279,7 @@ export const queryKeys = {
 			['project', environmentId, projectId, 'workspace', path] as const,
 		workspaceFile: (environmentId: string, projectId: string, relativePath: string) =>
 			['project', environmentId, projectId, 'workspace-file', relativePath] as const,
+		revisions: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'revisions'] as const,
 		backupListPrefix: (environmentId: string, projectId: string) => ['project', environmentId, projectId, 'backups'] as const,
 		backupList: (environmentId: string, projectId: string, options: SearchPaginationSortRequest) =>
 			['project', environmentId, projectId, 'backups', stableSerialize(options)] as const,

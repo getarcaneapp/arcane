@@ -90,6 +90,17 @@ type (
 		ProjectID     string `path:"projectId" doc:"Project ID"`
 	}
 
+	ListProjectRevisionsInput struct {
+		GetProjectInput
+		Start int `query:"start" default:"0" doc:"Start index for pagination"`
+		Limit int `query:"limit" default:"20" doc:"Number of items per page"`
+	}
+
+	GetProjectRevisionInput struct {
+		GetProjectInput
+		RevisionID string `path:"revisionId" doc:"Revision ID"`
+	}
+
 	ExportProjectArchiveInput struct {
 		Body          *types.ExportProjectArchive
 		EnvironmentID string `path:"id" doc:"Environment ID"`
@@ -119,7 +130,7 @@ type (
 	UpdateProjectInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ProjectID     string `path:"projectId" doc:"Project ID"`
-		types.Update[types.Project]
+		Body          types.ProjectEdit
 	}
 
 	RunProjectJobInput struct {
@@ -778,6 +789,29 @@ func (h *ProjectHandler) GetProjectCompose(ctx context.Context, input *GetProjec
 	})
 }
 
+func (h *ProjectHandler) ListProjectRevisions(ctx context.Context, input *ListProjectRevisionsInput) (*handlerutil.Page[types.ProjectRevision], error) {
+	params := handlerutil.PaginationParams(input.Start, input.Limit, "", "", "")
+	revisions, page, err := h.projectService.ListProjectRevisions(ctx, input.ProjectID, params)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return &handlerutil.Page[types.ProjectRevision]{
+		Body: types.Paginated[types.ProjectRevision]{
+			Success:    true,
+			Data:       revisions,
+			Pagination: handlerutil.PaginationResponse(page),
+		},
+	}, nil
+}
+
+func (h *ProjectHandler) GetProjectRevision(ctx context.Context, input *GetProjectRevisionInput) (*handlerutil.Out[types.ProjectRevisionDetail], error) {
+	revision, err := h.projectService.GetProjectRevision(ctx, input.ProjectID, input.RevisionID)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.OK(revision), nil
+}
+
 func (h *ProjectHandler) GetProjectRuntime(ctx context.Context, input *GetProjectInput) (*handlerutil.Out[types.Project], error) {
 	return h.getProjectDetailsWithOptions(ctx, input, types.ProjectDetailsOptions{
 		IncludeRuntimeServices: true,
@@ -826,33 +860,20 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 		return nil, err
 	}
 
-	submitted, err := input.SubmittedFields()
-	if err != nil {
-		return nil, huma.Error400BadRequest("invalid request body", err)
-	}
-
 	runtimeCtx := activitylib.ActivityRuntimeContext(ctx, h.appCtx)
 	activityID, err := activitylib.RunHandlerActivity(runtimeCtx, h.activityService, activitylib.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
 		Type:           types.ActivityTypeResourceAction,
 		ResourceType:   "project",
 		ResourceID:     input.ProjectID,
-		ResourceName:   input.Body.Name,
+		ResourceName:   kit.FromPtr(input.Body.Name),
 		User:           user,
 		Step:           "Updating project",
 		Message:        "Updating project",
 		SuccessMessage: "Project updated successfully",
 		Metadata:       database.JSON{"action": "update_project", "projectID": input.ProjectID},
 	}, func(runtimeCtx context.Context) error {
-		_, updateErr := h.projectService.UpdateProject(
-			runtimeCtx,
-			input.ProjectID,
-			kit.Ternary(submitted["name"], &input.Body.Name, nil),
-			kit.Ternary(submitted["composeContent"], &input.Body.ComposeContent, nil),
-			kit.Ternary(submitted["envContent"], &input.Body.EnvContent, nil),
-			kit.Ternary(submitted["overrideContent"], &input.Body.OverrideContent, nil),
-			*user,
-		)
+		_, updateErr := h.projectService.UpdateProject(runtimeCtx, input.ProjectID, input.Body, *user)
 		return updateErr
 	})
 	if err != nil {
@@ -889,6 +910,8 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 				DirName:               details.DirName,
 				ComposeContent:        details.ComposeContent,
 				ComposeFileName:       details.ComposeFileName,
+				ComposeHash:           details.ComposeHash,
+				ComposeHistoryLimit:   details.ComposeHistoryLimit,
 				ComposeFiles:          details.ComposeFiles,
 				EnvContent:            details.EnvContent,
 				OverrideContent:       details.OverrideContent,

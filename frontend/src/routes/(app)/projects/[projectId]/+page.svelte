@@ -49,6 +49,7 @@
 		AlertIcon,
 		GlobeIcon,
 		CodeIcon,
+		ClockIcon,
 		ArrowsUpDownIcon,
 		ExternalLinkIcon,
 		SearchIcon,
@@ -73,7 +74,7 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
-	import type { Project, ProjectIncludeFile, ProjectTagColor } from '#lib/types/project.js';
+	import type { Project, ProjectIncludeFile, ProjectRevisionDetail, ProjectTagColor } from '#lib/types/project.js';
 	import type { ProjectUpdate, ProjectWritable } from '#lib/types/ui/project.js';
 	import type { ProjectEditorLayout } from '#lib/types/user.js';
 	import type { WorkspaceFileChange, WorkspaceFileContent } from '#lib/types/workspace.js';
@@ -119,6 +120,7 @@
 
 	import EditableName from '../components/editable-name.svelte';
 	import ProjectBackupsPanel from '../components/project-backups-panel.svelte';
+	import ProjectHistorySheet from '../components/project-history-sheet.svelte';
 	import ProjectJobsPanel from '../components/project-jobs-panel.svelte';
 	import ProjectsLogsPanel from '../components/project-logs-panel.svelte';
 	import ProjectServicesPanel from '../components/project-services-panel.svelte';
@@ -232,6 +234,11 @@
 	});
 
 	const initialProjectDetail = queryClient.getQueryData<Project>(queryKeys.projects.detail(envId, projectId)) ?? initialProject;
+	// A background refresh must not advance the hash of an unsaved draft.
+	let expectedComposeHash = $state(initialProjectDetail.composeHash);
+	let historyOpen = $state(false);
+	let restoredRevision = $state<Pick<ProjectRevisionDetail, 'id' | 'overrideFileName'>>();
+	let removeOverride = $state(false);
 	const initialFormData = {
 		name: initialProjectDetail.name ?? '',
 		composeContent: initialProjectDetail.composeContent ?? '',
@@ -346,8 +353,9 @@
 	let composeFiles = $derived(project?.composeFiles ?? []);
 	let overrideEditorRequested = $state(false);
 	let overrideExists = $derived(!!project?.overrideFileName);
-	let overrideFileName = $derived(project?.overrideFileName || 'compose.override.yaml');
-	let overrideActive = $derived(overrideExists || overrideEditorRequested);
+	let overrideFileName = $derived(restoredRevision?.overrideFileName || project?.overrideFileName || 'compose.override.yaml');
+	let overrideActive = $derived((overrideExists && !removeOverride) || overrideEditorRequested);
+	const canRestore = $derived(canEditCompose && !isLoading.saving && !!expectedComposeHash);
 	const gitProjectUrl = $derived(gitOpsProjectUrl(lifecycleSync));
 	const gitComposeEditUrl = $derived(gitOpsComposeEditUrl(lifecycleSync));
 	const gitOverrideEditUrl = $derived(gitOpsFileEditUrl(lifecycleSync, overrideFileName));
@@ -448,6 +456,7 @@
 	let selectedTab = $state<ProjectTab>('compose');
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
+	let composeDiffOpen = $state(false);
 	let envOpen = $state(true);
 	let overrideOpen = $state(false);
 	let overrideOutlineOpen = $state(false);
@@ -545,7 +554,11 @@
 		return null;
 	});
 	let composeHasChanges = $derived(inputs.composeContent.value !== serverComposeContent);
-	let overrideHasChanges = $derived(inputs.overrideContent.value !== serverOverrideContent);
+	let overrideHasChanges = $derived(
+		removeOverride ||
+			inputs.overrideContent.value !== serverOverrideContent ||
+			(overrideActive && !!restoredRevision?.overrideFileName && restoredRevision.overrideFileName !== project?.overrideFileName)
+	);
 	let envHasChanges = $derived(!configurationError && inputs.envContent.value !== serverEnvContent);
 	let changedIncludeFilePaths = $derived.by(() =>
 		Object.keys(includeFilesState).filter((relativePath) => includeFilesState[relativePath] !== serverIncludeFiles[relativePath])
@@ -562,9 +575,11 @@
 	let hasChanges = $derived(nameHasChanges || dirtyFileKeys.size > 0 || projectWorkspaceChanges.length > 0);
 	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
 
+	const validateOverride = $derived(overrideHasChanges && !!inputs.overrideContent.value.trim());
+	const overrideVisible = $derived(layoutMode === 'tree' ? activeTreeTab === 'override' : overrideOpen);
 	let hasAnyErrors = $derived(
 		(composeHasChanges && (!composeValidationReady || composeHasErrors)) ||
-			(overrideHasChanges && (!overrideValidationReady || overrideHasErrors)) ||
+			(validateOverride && (!overrideValidationReady || overrideHasErrors)) ||
 			(envHasChanges && (!envValidationReady || envHasErrors)) ||
 			changedIncludeFilePaths.some(
 				(relativePath) => !includeFilesValidationReady[relativePath] || !!includeFilesHasErrors[relativePath]
@@ -721,6 +736,10 @@
 		const savedProjectWorkspaceContents =
 			options.preserveProjectWorkspaceContents === true ? { ...projectWorkspaceContents } : { ...loadedProjectWorkspaceContents };
 
+		expectedComposeHash = normalizedProject.composeHash;
+		restoredRevision = undefined;
+		removeOverride = false;
+		overrideEditorRequested = false;
 		inputs.name.value = normalizedProject.name || '';
 		inputs.composeContent.value = normalizedProject.composeContent || '';
 		inputs.overrideContent.value = normalizedProject.overrideContent || '';
@@ -765,10 +784,12 @@
 
 		// The save response is slim (no directory walks), so merge it into the
 		// cached detail instead of replacing it wholesale.
-		queryClient.setQueryData(
-			queryKeys.projects.detail(currentEnvId, updatedProject.id),
-			(old: Project | undefined) => ({ ...old, ...updatedProject }) as Project
-		);
+		queryClient.setQueryData(queryKeys.projects.detail(currentEnvId, updatedProject.id), (old: Project | undefined) => ({
+			...old,
+			...updatedProject,
+			overrideFileName: updatedProject.overrideFileName,
+			overrideContent: updatedProject.overrideContent
+		}));
 		await invalidateProjectListQueries(currentEnvId);
 	}
 
@@ -855,12 +876,44 @@
 		});
 	}
 
-	async function saveProjectConfiguration(projectUpdate: Partial<Pick<ProjectUpdate, ProjectWritable>>) {
+	function restoreToEditor(revision: ProjectRevisionDetail) {
+		if (!canRestore || !revision.restoreSupported) return;
+		function applyRevision() {
+			if (!canRestore) return;
+			if (inputs.composeContent.value !== revision.composeContent) composeValidationReady = false;
+			inputs.composeContent.value = revision.composeContent;
+			inputs.overrideContent.value = revision.overrideContent ?? '';
+			removeOverride = overrideExists && revision.overrideFileName === null;
+			overrideEditorRequested = !overrideExists && revision.overrideFileName !== null;
+			restoredRevision = { id: revision.id, overrideFileName: revision.overrideFileName };
+			if (!composeHasChanges && !overrideHasChanges) restoredRevision = undefined;
+			overrideValidationReady = false;
+			treeDiffOpen = false;
+			composeDiffOpen = false;
+			overrideDiffOpen = false;
+			overrideOpen = false;
+			composeOpen = true;
+			openFileTab('compose');
+			historyOpen = false;
+		}
+		if (!composeHasChanges && !overrideHasChanges) {
+			applyRevision();
+			return;
+		}
+		openConfirmDialog({
+			title: m.replace_unsaved_changes(),
+			message: m.replace_compose_changes_description(),
+			confirm: { label: m.restore_to_editor(), button: 'edit', action: applyRevision }
+		});
+	}
+
+	async function saveProjectConfiguration(projectUpdate: ProjectUpdate) {
 		const updatedProject = await projectService.updateProject(projectId, projectUpdate, envId);
 		rebaseEditorDraft(updatedProject, {
 			preserveProjectWorkspaceContents: true
 		});
 		await syncProjectQueries(updatedProject);
+		await queryClient.invalidateQueries({ queryKey: queryKeys.projects.revisions(envId, projectId) });
 		toast.success(m.common_update_success({ resource: m.project() }), activityToastOptions(extractActivityId(updatedProject)));
 	}
 
@@ -892,7 +945,7 @@
 		if (gitOwnsFiles) {
 			editedFields = { envContent };
 		}
-		const projectUpdate = changedFields<ProjectUpdate, ProjectWritable>(
+		const projectUpdate: ProjectUpdate = changedFields<ProjectUpdate, ProjectWritable>(
 			{
 				name: serverName,
 				composeContent: serverComposeContent,
@@ -901,6 +954,19 @@
 			},
 			editedFields
 		);
+		if (!gitOwnsFiles && (composeHasChanges || overrideHasChanges)) {
+			projectUpdate.expectedComposeHash = expectedComposeHash;
+			if (restoredRevision) {
+				projectUpdate.restoreRevisionId = restoredRevision.id;
+				projectUpdate.composeContent = composeContent;
+			}
+			if (removeOverride && expectedComposeHash) {
+				projectUpdate.removeOverride = true;
+				delete projectUpdate.overrideContent;
+			} else if (overrideHasChanges) {
+				projectUpdate.overrideContent = overrideContent;
+			}
+		}
 		if (projectUpdate.name !== undefined && projectHasManagedVolumes) {
 			const confirmed = await confirmProjectVolumeRename(serverName, projectUpdate.name);
 			if (!confirmed) {
@@ -1232,6 +1298,7 @@
 	}
 
 	function handleAddOverride() {
+		removeOverride = false;
 		overrideEditorRequested = true;
 		overrideOpen = true;
 		openFileTab('override');
@@ -1241,6 +1308,7 @@
 		overrideEditorRequested = false;
 		overrideOpen = false;
 		const existed = overrideExists;
+		removeOverride = existed;
 		inputs.overrideContent.value = '';
 		if (existed) {
 			await handleSaveChanges();
@@ -1765,12 +1833,42 @@
 	});
 </script>
 
+{#snippet historyAction()}
+	{#if project?.composeHistoryLimit !== undefined}
+		<ArcaneButton
+			action="base"
+			tone="ghost"
+			size="icon"
+			class={layoutMode === 'tree' ? 'size-6' : undefined}
+			showLabel={false}
+			icon={ClockIcon}
+			customLabel={m.history()}
+			onclick={() => (historyOpen = true)}
+		/>
+	{/if}
+{/snippet}
+
 {#snippet projectComposeTab(project: Project)}
 	<Tabs.Content value="compose" class="h-full min-h-0">
 		<div class="flex h-full min-h-0 flex-col">
 			{@render configurationErrorNotice()}
 			{@render gitSourceNotice()}
 			{@render composeFilesNotice()}
+			{#if removeOverride}
+				<p class="mb-2 text-sm text-warning">{m.override_removal_pending({ filename: overrideFileName })}</p>
+			{/if}
+			{#if restoredRevision && validateOverride && !overrideValidationReady && !overrideVisible}
+				<!-- The inactive override must also pass editor validation before Save. -->
+				<div hidden>
+					<CodePanel
+						{...overridePanelProps()}
+						variant="plain"
+						value={inputs.overrideContent.value}
+						bind:hasErrors={overrideHasErrors}
+						bind:validationReady={overrideValidationReady}
+					/>
+				</div>
+			{/if}
 			{#if lastPrefsProjectId === project.id}
 				<div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
 					<div class="flex items-center gap-2">
@@ -1882,6 +1980,9 @@
 									<!-- fallow-ignore-next-line code-duplication -- compose editor tree panel; per-page bindings/persistKey/file-rendering diverge -->
 									<EditorTabStrip tabs={treeTabs} activeKey={activeTreeTab} onSelect={openFileTab} onClose={closeFileTab}>
 										{#snippet actions()}
+											{#if activeTreeTab === 'compose' || activeTreeTab === 'override'}
+												{@render historyAction()}
+											{/if}
 											<ComposeFileEditorPanel
 												outlineOpen={treeOutlineOpen}
 												outlineLabel={m.compose_editor_toggle_outline()}
@@ -2050,6 +2151,7 @@
 			{/if}
 		</button>
 		{#if overrideExpanded}
+			{@render historyAction()}
 			<ArcaneButton
 				action="base"
 				tone={overrideOutlineOpen ? 'outline-primary' : 'ghost'}
@@ -2448,6 +2550,8 @@
 			<div class="flex min-h-0 flex-1 flex-col">
 				<CodePanel
 					{...composePanelProps()}
+					toolbarActions={historyAction}
+					bind:diffOpen={composeDiffOpen}
 					bind:open={composeOpen}
 					bind:value={inputs.composeContent.value}
 					bind:hasErrors={composeHasErrors}
@@ -2691,5 +2795,8 @@
 	</div>
 {/if}
 
+{#if project && historyOpen}
+	<ProjectHistorySheet bind:open={historyOpen} {project} environmentId={envId} {canRestore} onRestore={restoreToEditor} />
+{/if}
 <ProjectTransferDialog bind:open={transferOpen} {project} environmentId={envId} />
 <ProjectExportDialog bind:open={exportOpen} {project} environmentId={envId} />

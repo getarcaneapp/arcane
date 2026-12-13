@@ -20,14 +20,16 @@ import (
 
 type (
 	ProjectFilesUpdate struct {
-		ComposeContent    *string
-		EnvContent        *string
-		OverrideContent   *string
-		ProjectPath       string
-		ProjectName       string
-		ProjectsDirectory string
-		ProjectRoot       string
-		ComposeFileName   string
+		BeforeComposeWrite  func() error
+		ComposeContent      *string
+		EnvContent          *string
+		OverrideContent     *string
+		ProjectPath         string
+		ProjectName         string
+		ProjectsDirectory   string
+		ProjectRoot         string
+		ComposeFileName     string
+		RestoreOverrideName string
 	}
 
 	GitSyncEnvUpdate struct {
@@ -195,6 +197,11 @@ func PersistUpdatedProjectFiles(ctx context.Context, req ProjectFilesUpdate) err
 			return fmt.Errorf("failed to save project files: %w", ensureErr)
 		}
 	}
+	if req.BeforeComposeWrite != nil {
+		if captureErr := req.BeforeComposeWrite(); captureErr != nil {
+			return captureErr
+		}
+	}
 	if req.ComposeContent != nil {
 		if writeErr := projects.WriteComposeFile(ctx, projects.ComposeFileWrite{
 			ProjectsRoot:       req.ProjectRoot,
@@ -205,6 +212,9 @@ func PersistUpdatedProjectFiles(ctx context.Context, req ProjectFilesUpdate) err
 		}); writeErr != nil {
 			return fmt.Errorf("failed to save project files: %w", writeErr)
 		}
+	}
+	if req.RestoreOverrideName != "" {
+		return projects.WriteComposeOverrideFile(ctx, req.ProjectRoot, req.ProjectPath, req.OverrideContent, req.RestoreOverrideName)
 	}
 	if overrideErr := projects.ApplyOverrideFileChange(ctx, req.ProjectRoot, req.ProjectPath, req.OverrideContent); overrideErr != nil {
 		return fmt.Errorf("failed to save project files: %w", overrideErr)
