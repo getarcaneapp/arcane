@@ -427,6 +427,10 @@ func authorizeWebhookAction(callerPerms *authz.PermissionSet, targetType, action
 	if !ok {
 		return ErrWebhookForbidden
 	}
+	// Provider refresh runs on the manager and syncs across environments.
+	if targetType == WebhookTargetTypeProvider {
+		environmentID = ""
+	}
 	for _, permission := range permissions {
 		if !callerPerms.Allows(permission, environmentID) {
 			return ErrWebhookForbidden

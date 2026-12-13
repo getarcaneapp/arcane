@@ -77,6 +77,7 @@
 	let nameError = $state<string | null>(null);
 	let pathError = $state<string | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
+	let testRun = 0;
 	let testing = $state(false);
 	let testResult = $state<ProviderTestResult | null>(null);
 	let testError = $state<string | null>(null);
@@ -128,6 +129,8 @@
 	}
 
 	function resetTest() {
+		testRun += 1;
+		testing = false;
 		testResult = null;
 		testError = null;
 	}
@@ -171,7 +174,6 @@
 		validating = false;
 		customDefinition = null;
 		definitionError = null;
-		resetTest();
 	}
 
 	function scopeDto(): Pick<ProviderInput, 'allEnvironments' | 'environmentIds'> {
@@ -255,10 +257,12 @@
 
 	async function handleTest() {
 		resetTest();
+		const run = testRun;
 		const definition = await resolveDefinition();
-		if (!definition) return;
+		if (!definition || run !== testRun) return;
 		testing = true;
 		const result = await tryCatch(providerService.test({ ...buildInput(definition), id: providerToEdit?.id }));
+		if (run !== testRun) return;
 		testing = false;
 		if (result.error) {
 			testError = extractApiErrorMessage(result.error);
@@ -302,7 +306,7 @@
 	description={isEditMode ? (providerToEdit?.name ?? '') : m.provider_form_description()}
 	contentClass="sm:max-w-xl"
 >
-	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-5 pt-1 pb-6">
+	<form onsubmit={preventDefault(handleSubmit)} oninput={resetTest} class="grid gap-5 pt-1 pb-6">
 		<div class="grid gap-4">
 			<div>
 				<Label for="provider-name">{m.common_name()}</Label>
@@ -476,7 +480,13 @@
 						<SwitchWithLabel
 							id={`${id}-clear`}
 							label={m.clear_saved_value()}
-							bind:checked={() => clearedCredentials[field.key] ?? false, (value) => (clearedCredentials[field.key] = value)}
+							bind:checked={
+								() => clearedCredentials[field.key] ?? false,
+								(value) => {
+									clearedCredentials[field.key] = value;
+									resetTest();
+								}
+							}
 						/>
 					</div>
 				{/if}

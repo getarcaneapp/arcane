@@ -352,8 +352,11 @@ func (s *VariableService) ForgetSyncState(envID string) {
 
 func (s *VariableService) syncEnvironment(ctx context.Context, envID string) error {
 	if envID != environment.LocalEnvironmentID {
-		if err := s.importRemoteLegacyVarsOnce(ctx, envID); err != nil {
-			return fmt.Errorf("failed to import existing variables from environment %s: %w", envID, err)
+		importCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
+		importErr := s.importRemoteLegacyVarsOnce(importCtx, envID)
+		cancel()
+		if importErr != nil {
+			return fmt.Errorf("failed to import existing variables from environment %s: %w", envID, importErr)
 		}
 	}
 
@@ -362,6 +365,9 @@ func (s *VariableService) syncEnvironment(ctx context.Context, envID string) err
 		return err
 	}
 
+	// Cold provider fetches have their own timeout; give delivery its full budget.
+	ctx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
+	defer cancel()
 	if envID == environment.LocalEnvironmentID {
 		return s.WriteLocalEnvFile(ctx, vars)
 	}
@@ -427,16 +433,17 @@ func (s *VariableService) syncEnvironments(ctx context.Context, targets []string
 	var wg sync.WaitGroup
 	for _, target := range targets {
 		wg.Go(func() {
-			syncCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
-			defer cancel()
 			if target != environment.LocalEnvironmentID {
-				if _, err := s.tunnels.Acquire(syncCtx, target, agent.AcquireOptions{}); err != nil {
+				acquireCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
+				_, err := s.tunnels.Acquire(acquireCtx, target, agent.AcquireOptions{})
+				cancel()
+				if err != nil {
 					s.recordSyncPending(target)
 					return
 				}
 			}
-			if err := s.SyncEnvironment(syncCtx, target); err != nil {
-				slog.WarnContext(syncCtx, "Failed to sync global variables to environment", "environmentId", target, "error", err)
+			if err := s.SyncEnvironment(ctx, target); err != nil {
+				slog.WarnContext(ctx, "Failed to sync global variables to environment", "environmentId", target, "error", err)
 			}
 		})
 	}
