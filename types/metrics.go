@@ -12,6 +12,9 @@ type (
 		Timestamp               time.Time `json:"timestamp"`
 		NetworkRxBytesPerSecond *float64  `json:"networkRxBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
 		NetworkTxBytesPerSecond *float64  `json:"networkTxBytesPerSecond" doc:"Null when no sample in the bucket had a rate"`
+		CPUTemperature          *float64  `json:"cpuTemperature,omitempty"`
+		MemoryTemperature       *float64  `json:"memoryTemperature,omitempty"`
+		DiskTemperature         *float64  `json:"diskTemperature,omitempty"`
 		CPUPercent              float64   `json:"cpuPercent"`
 		MemoryPercent           float64   `json:"memoryPercent"`
 		DiskPercent             float64   `json:"diskPercent"`
@@ -64,9 +67,10 @@ type (
 )
 
 const (
-	MetricsAlertMetricCPU    MetricsAlertMetric = "cpu"
-	MetricsAlertMetricMemory MetricsAlertMetric = "memory"
-	MetricsAlertMetricDisk   MetricsAlertMetric = "disk"
+	MetricsAlertMetricCPU            MetricsAlertMetric = "cpu"
+	MetricsAlertMetricMemory         MetricsAlertMetric = "memory"
+	MetricsAlertMetricDisk           MetricsAlertMetric = "disk"
+	MetricsAlertMetricCPUTemperature MetricsAlertMetric = "cpu_temperature"
 
 	MetricsRange1Hour  MetricsRange = "1h"
 	MetricsRange6Hours MetricsRange = "6h"

@@ -168,6 +168,7 @@ var (
 		"maxConcurrentActivities",
 		"maxImageUploadSize",
 		"metricsAlertCpuPercent",
+		"metricsAlertCpuTemperature",
 		"metricsAlertDiskPercent",
 		"metricsAlertDurationMinutes",
 		"metricsAlertMemoryPercent",

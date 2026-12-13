@@ -309,22 +309,59 @@ func (s *Service) MetricsAlert(environmentName string, alert types.NotificationD
 		NtfyTitle:    kit.Ternary(alert.Resolved, "✅ ", "⚠️ ") + heading,
 		DefaultTitle: defaultTitle,
 		RenderEmail: func() (string, string, error) {
+			unit := kit.Ternary(alert.Metric == types.MetricsAlertMetricCPUTemperature, "°C", "%")
 			htmlBody, err := renderEmail(emailData{
 				Title: heading,
 				Intro: notifications.MetricsAlertStatus(alert),
 				Rows: []emailRow{
 					{Label: "Environment", Value: environmentName},
 					{Label: "Metric", Value: label},
-					{Label: "Value", Value: fmt.Sprintf("%.1f%%", alert.Value)},
-					{Label: "Threshold", Value: fmt.Sprintf("%.0f%%", alert.Threshold)},
+					{Label: "Value", Value: fmt.Sprintf("%.1f%s", alert.Value, unit)},
+					{Label: "Threshold", Value: fmt.Sprintf("%.0f%s", alert.Threshold, unit)},
 				},
 				AppURL: s.appURL(),
 			})
 			if err != nil {
 				return "", "", fmt.Errorf("failed to render email: %w", err)
 			}
-			subject := notifications.BuildEmailSubject(environmentName, fmt.Sprintf("%s: %s %.1f%%", heading, label, alert.Value))
+			subject := notifications.BuildEmailSubject(environmentName, fmt.Sprintf("%s: %s %.1f%s", heading, label, alert.Value, unit))
 			return subject, htmlBody, nil
+		},
+	}
+}
+
+func (s *Service) ContainerEvent(environmentName, containerName string, eventType notifications.NotificationEventType, exitCode string) notifications.Content {
+	var title, ntfyTitle, status string
+	switch eventType {
+	case notifications.NotificationEventContainerOOM:
+		title, ntfyTitle, status = "Container Out of Memory", "💥 Container Out of Memory", "Killed after reaching its memory limit."
+	case notifications.NotificationEventContainerUnhealthy:
+		title, ntfyTitle, status = "Container Unhealthy", "🩺 Container Unhealthy", "Its health check is failing."
+	default:
+		title, ntfyTitle, status = "Container Crashed", "🛑 Container Crashed", fmt.Sprintf("Exited unexpectedly with code %s.", exitCode)
+	}
+	defaultTitle := notifications.BuildEmailSubject(environmentName, title)
+	return notifications.Content{
+		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
+			return notifications.BuildContainerEventNotificationMessage(format, environmentName, containerName, title, status)
+		}),
+		Title:        defaultTitle,
+		NtfyTitle:    ntfyTitle,
+		DefaultTitle: defaultTitle,
+		RenderEmail: func() (string, string, error) {
+			htmlBody, err := renderEmail(emailData{
+				Title: title,
+				Intro: status,
+				Rows: []emailRow{
+					{Label: "Environment", Value: environmentName},
+					{Label: "Container", Value: containerName},
+				},
+				AppURL: s.appURL(),
+			})
+			if err != nil {
+				return "", "", fmt.Errorf("failed to render email: %w", err)
+			}
+			return notifications.BuildEmailSubject(environmentName, fmt.Sprintf("%s: %s", title, containerName)), htmlBody, nil
 		},
 	}
 }

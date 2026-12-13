@@ -3,8 +3,6 @@ package generate
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/x509"
@@ -80,7 +78,7 @@ func newTLSCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "tls",
 		Short: "Generate Arcane HTTPS TLS assets",
-		Long:  `Generate a self-signed Arcane HTTPS server certificate bundle using ECDSA P-384.`,
+		Long:  `Generate a self-signed Arcane HTTPS server certificate bundle using ML-DSA-87. HTTPS clients must support ML-DSA-87 certificates.`,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return generateTLSOutput(cmd, opts.outDir, opts.commonName, opts.hosts, opts.certName, opts.keyName)
@@ -139,7 +137,7 @@ func generateTLSOutput(cmd *cobra.Command, tlsOutDir, tlsCommonName string, tlsH
 	if jsonOutput(cmd) {
 		return printJSON(cmd, paths)
 	}
-	_, _ = fmt.Fprintln(w, "Generated Arcane TLS assets (ECDSA P-384)")
+	_, _ = fmt.Fprintln(w, "Generated Arcane TLS assets (ML-DSA-87)")
 	_, _ = fmt.Fprintf(w, "Server cert: %s\n", paths.CertPath)
 	_, _ = fmt.Fprintf(w, "Server key: %s\n", paths.KeyPath)
 	_, _ = fmt.Fprintln(w)
@@ -220,7 +218,7 @@ func generateServerTLSBundle(ctx context.Context, outDir, commonName string, hos
 		return nil, fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	privateKey, err := GenerateP384PrivateKey()
+	privateKey, err := GenerateMLDSA87PrivateKey()
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate server private key: %w", err)
 	}
@@ -230,7 +228,7 @@ func generateServerTLSBundle(ctx context.Context, outDir, commonName string, hos
 		return nil, err
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	certDER, err := x509.CreateCertificate(rand.Reader, template, template, privateKey.PublicKey(), privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create server certificate: %w", err)
 	}
@@ -243,10 +241,6 @@ func generateServerTLSBundle(ctx context.Context, outDir, commonName string, hos
 		return nil, writeCertificateBundleErr
 	}
 	return paths, nil
-}
-
-func GenerateP384PrivateKey() (*ecdsa.PrivateKey, error) {
-	return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 }
 
 func GenerateMLDSA87PrivateKey() (*mldsa.PrivateKey, error) {

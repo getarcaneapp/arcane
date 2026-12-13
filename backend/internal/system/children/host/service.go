@@ -122,26 +122,30 @@ func (s *Service) Collect(ctx context.Context, cpuUsage float64) types.SystemSta
 
 	loadAvg, _ := load.AvgWithContext(ctx)
 	rxBytes, txBytes := readNetworkCounters(ctx)
+	temps := s.Temperatures(ctx)
 
 	return types.SystemStats{ //exhaustruct:enforce
-		CPUUsage:       cpuUsage,
-		MemoryUsage:    memUsed,
-		MemoryTotal:    memTotal,
-		DiskUsage:      diskUsed,
-		DiskTotal:      diskTotal,
-		Disks:          disks,
-		CPUCount:       cpuCount,
-		Architecture:   runtime.GOARCH,
-		Platform:       runtime.GOOS,
-		Hostname:       s.static.hostname,
-		GPUCount:       len(gpuStats),
-		GPUs:           gpuStats,
-		LoadAverage1:   kit.FromPtr(loadAvg).Load1,
-		LoadAverage5:   kit.FromPtr(loadAvg).Load5,
-		LoadAverage15:  kit.FromPtr(loadAvg).Load15,
-		NetworkRxBytes: rxBytes,
-		NetworkTxBytes: txBytes,
-		SampledAt:      time.Now(),
+		CPUUsage:          cpuUsage,
+		MemoryUsage:       memUsed,
+		MemoryTotal:       memTotal,
+		DiskUsage:         diskUsed,
+		DiskTotal:         diskTotal,
+		Disks:             disks,
+		CPUTemperature:    temps.CPUTemperature,
+		MemoryTemperature: temps.MemoryTemperature,
+		DiskTemperature:   temps.DiskTemperature,
+		CPUCount:          cpuCount,
+		Architecture:      runtime.GOARCH,
+		Platform:          runtime.GOOS,
+		Hostname:          s.static.hostname,
+		GPUCount:          len(gpuStats),
+		GPUs:              gpuStats,
+		LoadAverage1:      kit.FromPtr(loadAvg).Load1,
+		LoadAverage5:      kit.FromPtr(loadAvg).Load5,
+		LoadAverage15:     kit.FromPtr(loadAvg).Load15,
+		NetworkRxBytes:    rxBytes,
+		NetworkTxBytes:    txBytes,
+		SampledAt:         time.Now(),
 	}
 }
 

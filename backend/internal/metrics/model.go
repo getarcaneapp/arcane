@@ -5,8 +5,11 @@ import "getarcane.dev/arcane/v3/internal/database"
 type (
 	// HostMetricSample is one host reading; rates are nil when there was no earlier reading to diff against.
 	HostMetricSample struct {
-		NetRxRate *float64 `gorm:"column:net_rx_rate"`
-		NetTxRate *float64 `gorm:"column:net_tx_rate"`
+		NetRxRate         *float64 `gorm:"column:net_rx_rate"`
+		NetTxRate         *float64 `gorm:"column:net_tx_rate"`
+		CPUTemperature    *float64 `gorm:"column:cpu_temperature"`
+		MemoryTemperature *float64 `gorm:"column:memory_temperature"`
+		DiskTemperature   *float64 `gorm:"column:disk_temperature"`
 		database.BaseModel
 		SampledAt   int64   `gorm:"column:sampled_at;unique"`
 		CPUPercent  float64 `gorm:"column:cpu_percent"`

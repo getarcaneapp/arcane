@@ -1,7 +1,12 @@
 <script lang="ts">
 	import type { ClassValue } from 'svelte/elements';
 
-	import { getUsageTone, metricColorClass, type MetricRingVariant } from '#lib/components/metric-ring.svelte';
+	import {
+		getUsageTone,
+		metricColorClass,
+		type MetricRingTone,
+		type MetricRingVariant
+	} from '#lib/components/metric-ring.svelte';
 	import type { IconType } from '#lib/icons/index.js';
 	import { cn } from '#lib/utils.js';
 
@@ -12,17 +17,18 @@
 		icon: IconType;
 		variant: MetricRingVariant;
 		meterValue?: number | null;
+		tone?: MetricRingTone;
 		labelClass?: ClassValue;
 	}
 
-	let { title, value, label, icon: Icon, variant, meterValue = null, labelClass }: Props = $props();
+	let { title, value, label, icon: Icon, variant, meterValue = null, tone: toneOverride, labelClass }: Props = $props();
 
 	const meterPercent = $derived.by(() => {
 		if (meterValue === null) return 0;
 		return Math.max(0, Math.min(100, meterValue));
 	});
 
-	const tone = $derived(getUsageTone(meterPercent));
+	const tone = $derived(toneOverride ?? getUsageTone(meterPercent));
 </script>
 
 <div class="min-w-0 px-2.5 py-2.5">
