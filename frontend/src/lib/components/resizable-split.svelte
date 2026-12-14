@@ -86,12 +86,12 @@
 	const storedSize = persistedState?.current;
 	if (storedSize !== null && storedSize !== undefined) size = storedSize;
 	const storedCollapsed = persistedCollapsedState?.current;
-	let collapsedByUser: 'first' | 'second' | null =
-		storedCollapsed === 'first' || storedCollapsed === 'second'
-			? storedCollapsed
-			: initialPreferences.allowCollapse && size !== null && size <= initialPreferences.collapseThreshold
-				? 'first'
-				: null;
+	let collapsedByUser: 'first' | 'second' | null = null;
+	if (storedCollapsed === 'first' || storedCollapsed === 'second') {
+		collapsedByUser = storedCollapsed;
+	} else if (initialPreferences.allowCollapse && size !== null && size <= initialPreferences.collapseThreshold) {
+		collapsedByUser = 'first';
+	}
 	let userSized = $state(storedSize !== null && storedSize !== undefined);
 	let resizeStartX = 0;
 	let resizeStartWidth = 0;
