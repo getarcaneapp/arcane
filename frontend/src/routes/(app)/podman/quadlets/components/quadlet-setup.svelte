@@ -38,12 +38,6 @@
 	let restart = $state('on-failure');
 	let boot = $state(true);
 	const rows = $state(emptyContainerFormRows());
-	const volumes = $derived([
-		...new Set([
-			...(resources.data?.resources.Volume ?? []),
-			...rows.volumes.filter((row) => row.kind === 'volume' && row.source).map((row) => row.source)
-		])
-	]);
 
 	function choose(value: string) {
 		template = value;
@@ -66,14 +60,21 @@
 				!containerPort ||
 				[containerPort, hostPort].some((port) => port !== '' && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535))
 		) ||
-			rows.volumes.some((row) => !row.source.trim() || !row.target.startsWith('/')) ||
+			rows.volumes.some(
+				(row) =>
+					!row.source.trim() ||
+					!row.target.startsWith('/') ||
+					(row.kind === 'volume' && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(row.source))
+			) ||
 			rows.env.some((row) => !/^\w+$/.test(row.key.trim()))
 	);
 	const preview = $derived.by(() => {
 		const entries = ['[Container]', `Image=${image.trim()}`];
 		if (name.trim()) entries.push(`ContainerName=${name.trim()}`);
 		for (const { hostIp, hostPort, containerPort, protocol } of rows.ports) {
-			const host = hostIp ? `${hostIp}:${hostPort}:` : hostPort && `${hostPort}:`;
+			const ip = hostIp.trim();
+			const address = ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
+			const host = address ? `${address}:${hostPort}:` : hostPort && `${hostPort}:`;
 			entries.push(`PublishPort=${host}${containerPort}/${protocol}`);
 		}
 		for (const bind of buildBinds(rows)) entries.push(`Volume=${bind}`);
@@ -109,7 +110,11 @@
 			/>
 			<div class="space-y-2"><Label>{m.common_port_mappings()}</Label><PortMappingEditor bind:rows={rows.ports} /></div>
 			<div class="space-y-2">
-				<Label>{m.volume_mounts_title()}</Label><VolumeMountEditor bind:rows={rows.volumes} {volumes} />
+				<Label>{m.volume_mounts_title()}</Label><VolumeMountEditor
+					bind:rows={rows.volumes}
+					volumes={resources.data?.resources.Volume}
+					allowNewVolumes
+				/>
 			</div>
 			<div class="space-y-2"><Label>{m.common_environment_variables()}</Label><KeyValueEditor bind:rows={rows.env} /></div>
 			<SelectWithLabel

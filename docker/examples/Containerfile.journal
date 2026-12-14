@@ -1,0 +1,19 @@
+# Optional journal reader for distroless managers or agents. Run from the repository root:
+# podman build -f docker/examples/Containerfile.journal -t localhost/arcane-journal:latest .
+# For an agent, add --build-arg ARCANE_IMAGE=docker.io/getarcaneapp/agent:latest
+# Use that local image in the example, disable registry auto-update and enable the read-only journal mount.
+# For volatile logging, use /run/log/journal instead of /var/log/journal on the host.
+# The process needs read access to the journal; rootless deployments use the host user's UID.
+ARG ARCANE_IMAGE=docker.io/getarcaneapp/manager:latest
+FROM docker.io/library/debian:trixie-slim AS reader
+RUN apt-get update && apt-get install -y --no-install-recommends systemd patchelf liblz4-1 liblzma5 libzstd1 && \
+    mkdir /reader && cp /usr/bin/journalctl /reader/ && \
+    cp -L "$(patchelf --print-interpreter /usr/bin/journalctl)" /reader/loader && \
+    ldd /usr/bin/journalctl | awk '$2 == "=>" {print $3}' | xargs -r cp -Lt /reader/ && \
+    cp -L /usr/lib/*/liblz4.so.1 /usr/lib/*/liblzma.so.5 /usr/lib/*/libzstd.so.1 /reader/ && \
+    patchelf --set-interpreter /opt/journal/loader --force-rpath --set-rpath /opt/journal /reader/journalctl && \
+    mv /reader /opt/journal && /opt/journal/journalctl --version
+
+FROM ${ARCANE_IMAGE}
+COPY --from=reader /opt/journal /opt/journal
+ENV PATH="/opt/journal:${PATH}"

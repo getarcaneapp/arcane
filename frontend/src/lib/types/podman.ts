@@ -390,6 +390,7 @@ export interface QuadletDetail {
 	app?: string;
 	type: QuadletType;
 	template: boolean;
+	journalAvailable?: boolean;
 	unitStatus?: PodmanUnitStatus;
 	containers?: PodmanContainer[];
 }

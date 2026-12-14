@@ -24,10 +24,12 @@
 	let {
 		rows = $bindable([]),
 		volumes = [],
+		allowNewVolumes = false,
 		disabled = false
 	}: {
 		rows?: VolumeMountRow[];
 		volumes?: string[];
+		allowNewVolumes?: boolean;
 		disabled?: boolean;
 	} = $props();
 
@@ -56,7 +58,14 @@
 					{/if}
 				</Badge>
 				{#if row.kind === 'volume'}
-					<SearchableSelect items={volumeItems} bind:value={row.source} {disabled} class="flex-1" />
+					<SearchableSelect
+						items={volumeItems}
+						bind:value={row.source}
+						allowCustomValue={allowNewVolumes}
+						selectText={allowNewVolumes ? m.select_or_enter_volume_name() : m.common_select_option()}
+						{disabled}
+						class="min-w-0 flex-1"
+					/>
 				{:else}
 					<Input
 						type="text"

@@ -369,14 +369,15 @@ type (
 		UnitStatus *PodmanUnitStatus `json:"unitStatus,omitempty"`
 		EnvironmentTag
 
-		Name       string            `json:"name"`
-		UnitName   string            `json:"unitName"`
-		Path       string            `json:"path"`
-		Status     string            `json:"status"`
-		App        string            `json:"app,omitempty"`
-		Type       QuadletType       `json:"type"`
-		Containers []PodmanContainer `json:"containers,omitempty"`
-		Template   bool              `json:"template"`
+		Name             string            `json:"name"`
+		UnitName         string            `json:"unitName"`
+		Path             string            `json:"path"`
+		Status           string            `json:"status"`
+		App              string            `json:"app,omitempty"`
+		Type             QuadletType       `json:"type"`
+		Containers       []PodmanContainer `json:"containers,omitempty"`
+		Template         bool              `json:"template"`
+		JournalAvailable bool              `json:"journalAvailable"`
 	}
 
 	QuadletPreview struct {

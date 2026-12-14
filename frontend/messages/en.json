@@ -5285,5 +5285,6 @@
   "name_before_install": "Name your Quadlet before installing it.",
   "boot_target": "Startup target",
   "invalid_setup_line": "Check that each port has a number, each volume has a source and an absolute destination, and each variable has a name.",
-  "database_server": "Database server"
+  "database_server": "Database server",
+  "select_or_enter_volume_name": "Select or enter a volume name"
 }

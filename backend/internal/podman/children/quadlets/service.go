@@ -26,6 +26,7 @@ type (
 		Version       string
 		AppsSupported bool
 		Rootless      bool
+		Local         bool
 	}
 
 	Service struct {
@@ -148,15 +149,16 @@ func (s *Service) Get(ctx context.Context, name string) (types.QuadletDetail, er
 	}
 
 	return types.QuadletDetail{
-		Name:       detail.Name,
-		UnitName:   detail.UnitName,
-		Path:       detail.Path,
-		Status:     detail.Status,
-		App:        detail.App,
-		Type:       detail.Type,
-		Template:   detail.Template,
-		UnitStatus: kit.Ternary(unitErr == nil, &unitStatus, nil),
-		Containers: containers,
+		Name:             detail.Name,
+		UnitName:         detail.UnitName,
+		Path:             detail.Path,
+		Status:           detail.Status,
+		App:              detail.App,
+		Type:             detail.Type,
+		Template:         detail.Template,
+		UnitStatus:       kit.Ternary(unitErr == nil, &unitStatus, nil),
+		JournalAvailable: journalArgs(ctx, rt, detail) != nil,
+		Containers:       containers,
 	}, nil
 }
 

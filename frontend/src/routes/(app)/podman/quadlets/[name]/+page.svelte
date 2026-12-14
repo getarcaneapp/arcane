@@ -84,6 +84,7 @@
 		!quadlet.template && quadletActions.some((action) => hasPermission(quadletActionPermissions[action], envId))
 	);
 	const canViewLogs = $derived(hasPermission('containers:logs', envId));
+	const canViewJournal = $derived(canViewLogs && quadlet.journalAvailable === true && !quadlet.template);
 
 	let content = $derived(data.file.content);
 	let savedContent = $derived(data.file.content);
@@ -119,7 +120,7 @@
 				value: 'journal',
 				label: m.systemd_journal(),
 				icon: TerminalIcon,
-				visible: canViewLogs && systemdAvailable && !quadlet.template
+				visible: canViewJournal
 			},
 			{ value: 'logs', label: m.common_logs(), icon: FileTextIcon, visible: canViewLogs && containers.length > 0 }
 		],
@@ -129,7 +130,7 @@
 	const journal = createQuery(() => ({
 		queryKey: [...queryKeys.podman.quadlet(envId, quadlet.name), 'journal'],
 		queryFn: () => podmanService.getQuadletJournal(quadlet.name, envId),
-		enabled: canViewLogs && systemdAvailable && !quadlet.template && urlTab.value === 'journal',
+		enabled: canViewJournal && urlTab.value === 'journal',
 		retry: false,
 		gcTime: 0
 	}));
@@ -347,7 +348,7 @@
 		<Tabs.Content value="inspect" class="h-full">
 			<InspectJsonCard description={quadlet.name} json={JSON.stringify(quadlet, null, 2)} />
 		</Tabs.Content>
-		{#if canViewLogs && systemdAvailable && !quadlet.template}
+		{#if canViewJournal}
 			<Tabs.Content value="journal" class="h-full">
 				<DetailSection title={m.systemd_journal()} icon={TerminalIcon}>
 					<div class="mb-3 flex items-center justify-between gap-3">

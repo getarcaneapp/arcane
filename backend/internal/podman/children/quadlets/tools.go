@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/podman"
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
 
@@ -41,12 +43,20 @@ func (s *Service) Preview(ctx context.Context, req types.QuadletInstallRequest) 
 	if err != nil {
 		return types.QuadletPreview{}, fmt.Errorf("create preview directory: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() {
+		if cleanupErr := os.RemoveAll(dir); cleanupErr != nil {
+			slog.ErrorContext(ctx, "Failed to remove Quadlet preview directory", "path", dir, "error", cleanupErr)
+		}
+	}()
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return types.QuadletPreview{}, fmt.Errorf("open preview directory: %w", err)
 	}
-	defer func() { _ = root.Close() }()
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			slog.WarnContext(ctx, "Failed to close Quadlet preview directory", "path", dir, "error", closeErr)
+		}
+	}()
 	files, err := podman.ValidateQuadletFiles(append([]types.QuadletFile{{Name: name, Content: req.Content}}, req.ExtraFiles...))
 	if err != nil {
 		return types.QuadletPreview{}, err
@@ -79,6 +89,30 @@ func (s *Service) Preview(ctx context.Context, req types.QuadletInstallRequest) 
 	}, nil
 }
 
+// A mounted bus can manage units without providing any access to their journal.
+func journalArgs(ctx context.Context, rt Runtime, detail types.QuadletDetail) []string {
+	if !rt.Local || detail.Template || detail.UnitName == "" || strings.ContainsAny(detail.UnitName, "*?[]") {
+		return nil
+	}
+	args := []string{"--no-pager", "--quiet"}
+	if selfcontainer.RunningInContainer() {
+		args = append(args, "--directory=/run/arcane-journal")
+	}
+	if rt.Rootless {
+		args = append(args, "--user")
+	} else {
+		args = append(args, "--system")
+	}
+	// An unreadable journal can exit successfully with no output. Probe the scope, not a possibly new unit.
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cursor, err := exec.CommandContext(ctx, "journalctl", append(args, "--lines=1", "--output=json", "--output-fields=__CURSOR")...).Output()
+	if err != nil || len(cursor) == 0 {
+		return nil
+	}
+	return append(args, "--lines=100", "--output=short-iso", "--unit="+detail.UnitName)
+}
+
 func (s *Service) Journal(ctx context.Context, name string) (string, error) {
 	rt, err := s.runtime(ctx)
 	if err != nil {
@@ -88,19 +122,16 @@ func (s *Service) Journal(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	unit := describe(entry).UnitName
-	if unit == "" || strings.ContainsAny(unit, "*?[]") || !rt.Systemd.Availability(ctx).Available {
-		return "", common.Classify(common.ErrUnavailable, errors.New("no local systemd unit available for this Quadlet"))
+	detail := describe(entry)
+	args := journalArgs(ctx, rt, detail)
+	if args == nil {
+		return "", common.Classify(common.ErrUnavailable, errors.New("host journal unavailable: check journalctl, the journal mount and read permissions on this agent"))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	args := []string{"--no-pager", "--quiet", "--lines=100", "--output=short-iso", "--unit=" + unit}
-	if rt.Rootless {
-		args = append(args, "--user")
-	}
 	out, runErr := exec.CommandContext(ctx, "journalctl", args...).Output()
 	if runErr != nil {
-		return "", common.Classify(common.ErrUnavailable, fmt.Errorf("read systemd journal for %s: %w", unit, runErr))
+		return "", common.Classify(common.ErrUnavailable, fmt.Errorf("read systemd journal for %s: %w", detail.UnitName, runErr))
 	}
 	return string(out), nil
 }

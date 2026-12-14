@@ -169,7 +169,7 @@
 			<details class="mb-2 max-h-32 overflow-auto rounded-md border px-3 py-2 text-xs" open>
 				<summary class="cursor-pointer font-medium">{m.problems()} ({problems.length})</summary>
 				{#each problems as problem (problem.from + problem.message)}
-					<p class="mt-1" class:text-destructive={problem.severity === 'error'}>
+					<p class={['mt-1', { 'text-destructive': problem.severity === 'error' }]}>
 						{problem.message}
 						{#if problem.actions?.[0]}<span class="font-medium">{problem.actions[0].name}</span>{/if}
 					</p>
@@ -238,7 +238,7 @@
 	{:else if previewError}<p role="alert" class="text-sm text-destructive">{previewError}</p>
 	{:else if preview}
 		<div class="max-h-128 space-y-3 overflow-auto">
-			<p role="status" class="text-sm font-medium" class:text-destructive={!preview.valid}>
+			<p role="status" class={['text-sm font-medium', { 'text-destructive': !preview.valid }]}>
 				{preview.valid ? m.generator_passed() : m.generator_failed()}
 			</p>
 			{#if preview.diagnostics}<pre class="rounded-md bg-muted p-3 text-xs whitespace-pre-wrap">{preview.diagnostics}</pre>{/if}
