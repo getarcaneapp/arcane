@@ -17,6 +17,8 @@ User=0:0
 UserNS=keep-id
 Volume=%t/podman/podman.sock:/var/run/docker.sock
 Volume=%t/bus:%t/bus
+# Optional: exposes host logs to Arcane. See ../Containerfile.journal for the journalctl image.
+# Volume=/var/log/journal:/run/arcane-journal:ro
 Volume=arcane-data:/app/data
 Environment=ARCANE_ENCRYPTION_KEY=replace_me_with_a_random_32_char_value
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus

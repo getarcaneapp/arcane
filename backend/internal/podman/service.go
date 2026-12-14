@@ -391,6 +391,7 @@ func (s *detector) detect(ctx context.Context) (podman.Runtime, error) {
 		Client:   conn.client,
 		Version:  version,
 		Rootless: info.Host.Security.Rootless,
+		Local:    strings.HasPrefix(host, "unix://"),
 		Systemd:  s.config.NewSystemd(info.Host.Security.Rootless),
 	}
 	s.mu.Lock()
@@ -413,5 +414,8 @@ func (s *detector) quadletRuntime(ctx context.Context) (quadlets.Runtime, error)
 		Client:        rt.Client,
 		Systemd:       rt.Systemd,
 		AppsSupported: features.QuadletAppsSupported,
+		Version:       rt.Version.Version,
+		Rootless:      rt.Rootless,
+		Local:         rt.Local,
 	}, nil
 }

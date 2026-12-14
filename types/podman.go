@@ -47,7 +47,7 @@ type (
 	}
 
 	KubeGenerateRequest struct {
-		Type    KubeGenerateType `json:"type,omitempty" enum:"pod,service,deployment,daemonset,job" doc:"Kubernetes kind to generate"`
+		Type    KubeGenerateType `json:"type,omitempty" enum:"pod,deployment,daemonset,job" doc:"Kubernetes kind to generate"`
 		Names   []string         `json:"names" minItems:"1" doc:"Pods, containers, or volumes to include"`
 		Service bool             `json:"service,omitempty" doc:"Also generate a Kubernetes service"`
 	}
@@ -369,14 +369,21 @@ type (
 		UnitStatus *PodmanUnitStatus `json:"unitStatus,omitempty"`
 		EnvironmentTag
 
-		Name       string            `json:"name"`
-		UnitName   string            `json:"unitName"`
-		Path       string            `json:"path"`
-		Status     string            `json:"status"`
-		App        string            `json:"app,omitempty"`
-		Type       QuadletType       `json:"type"`
-		Containers []PodmanContainer `json:"containers,omitempty"`
-		Template   bool              `json:"template"`
+		Name             string            `json:"name"`
+		UnitName         string            `json:"unitName"`
+		Path             string            `json:"path"`
+		Status           string            `json:"status"`
+		App              string            `json:"app,omitempty"`
+		Type             QuadletType       `json:"type"`
+		Containers       []PodmanContainer `json:"containers,omitempty"`
+		Template         bool              `json:"template"`
+		JournalAvailable bool              `json:"journalAvailable"`
+	}
+
+	QuadletPreview struct {
+		Generated   string `json:"generated"`
+		Diagnostics string `json:"diagnostics"`
+		Valid       bool   `json:"valid"`
 	}
 
 	QuadletInstallReport struct {
@@ -630,7 +637,6 @@ const (
 	PodmanAutoUpdateModeUnavailable PodmanAutoUpdateMode = "unavailable"
 
 	KubeGenerateTypePod        KubeGenerateType = "pod"
-	KubeGenerateTypeService    KubeGenerateType = "service"
 	KubeGenerateTypeDeployment KubeGenerateType = "deployment"
 	KubeGenerateTypeDaemonSet  KubeGenerateType = "daemonset"
 	KubeGenerateTypeJob        KubeGenerateType = "job"

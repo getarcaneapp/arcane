@@ -3,7 +3,7 @@ export const PODMAN_SYSTEMD_UNIT_LABEL = 'PODMAN_SYSTEMD_UNIT';
 export type PodmanAutoUpdateMode = 'rest' | 'systemd' | 'unavailable';
 export type PodmanSystemdScope = 'system' | 'user';
 export type QuadletType = 'container' | 'pod' | 'kube' | 'network' | 'volume' | 'image' | 'build' | 'artifact';
-export type KubeGenerateType = 'pod' | 'service' | 'deployment' | 'daemonset' | 'job';
+export type KubeGenerateType = 'pod' | 'deployment' | 'daemonset' | 'job';
 
 export const PODMAN_QUADLET_TYPES: QuadletType[] = [
 	'container',
@@ -15,7 +15,7 @@ export const PODMAN_QUADLET_TYPES: QuadletType[] = [
 	'build',
 	'artifact'
 ];
-export const PODMAN_KUBE_GENERATE_TYPES: KubeGenerateType[] = ['pod', 'service', 'deployment', 'daemonset', 'job'];
+export const PODMAN_KUBE_GENERATE_TYPES: KubeGenerateType[] = ['pod', 'deployment', 'daemonset', 'job'];
 
 export interface PodmanStatus {
 	detected: boolean;
@@ -390,8 +390,15 @@ export interface QuadletDetail {
 	app?: string;
 	type: QuadletType;
 	template: boolean;
+	journalAvailable?: boolean;
 	unitStatus?: PodmanUnitStatus;
 	containers?: PodmanContainer[];
+}
+
+export interface QuadletPreview {
+	generated: string;
+	diagnostics: string;
+	valid: boolean;
 }
 
 export interface QuadletInstallReport {

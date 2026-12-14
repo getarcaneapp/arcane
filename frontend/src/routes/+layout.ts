@@ -246,7 +246,10 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 				)
 			)
 		);
-		const podmanStatusDiscovery = Promise.race([podmanStatusRequest, afterDiscoveryTimeout()]);
+		// Podman lists need discovery before they can distinguish an empty host from a slow one.
+		const podmanStatusDiscovery = url.pathname.startsWith('/podman/')
+			? podmanStatusRequest
+			: Promise.race([podmanStatusRequest, afterDiscoveryTimeout()]);
 		const [loadedSettings, discoveredSwarmStatus, discoveredPodmanStatuses, loadedPermissionsManifest] = await Promise.all([
 			settingsRequest,
 			swarmStatusDiscovery,

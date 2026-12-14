@@ -306,6 +306,8 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/podman/quadlets", CommandName: "podman.quadlet.install"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/podman/quadlets/{name}", CommandName: "podman.quadlet.inspect"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/podman/quadlets/{name}/file", CommandName: "podman.quadlet.file"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/podman/quadlets/{name}/journal", CommandName: "podman.quadlet.journal"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/podman/quadlets/tools/preview", CommandName: "podman.quadlet.preview"},
 		{Method: http.MethodPut, PathPattern: "/api/agents/{id}/podman/quadlets/{name}", CommandName: "podman.quadlet.update"},
 		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/podman/quadlets/{name}", CommandName: "podman.quadlet.delete"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/podman/quadlets/{name}", CommandName: "podman.quadlet.action"},

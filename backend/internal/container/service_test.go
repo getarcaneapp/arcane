@@ -1992,6 +1992,10 @@ func (f *quadletTestSystemd) UnitStatus(_ context.Context, unit string) (types.P
 	}, nil
 }
 
+func (f *quadletTestSystemd) QuadletInvocation(context.Context, types.Quadlet) (string, error) {
+	return "", common.ErrNotFound
+}
+
 func (f *quadletTestSystemd) UnitByPID(context.Context, uint32) (string, error) {
 	return "web.service", nil
 }

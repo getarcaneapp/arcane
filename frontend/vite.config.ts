@@ -63,14 +63,14 @@ export default defineConfig(({ command }) => ({
 							priority: 1
 						},
 						{
-							// Context and state primitives stay in one chunk: split per entry, they can import each other in a cycle and break SSR.
+							// Keep Bits UI and its state primitives together: dialog initialization calls shared helpers at module load.
 							name: 'ui-core',
-							test: /[\\/]node_modules[\\/](?:runed|svelte-toolbelt)[\\/]/,
+							test: /[\\/]node_modules[\\/](?:bits-ui|runed|svelte-toolbelt)[\\/]/,
 							priority: 2
 						},
 						{
 							name: 'ui',
-							test: /[\\/]node_modules[\\/](?:bits-ui|tailwind-variants|tailwind-merge|svelte-sonner|runed|svelte-toolbelt|@floating-ui|tabbable|mode-watcher|clsx)[\\/]/,
+							test: /[\\/]node_modules[\\/](?:tailwind-variants|tailwind-merge|svelte-sonner|@floating-ui|tabbable|mode-watcher|clsx)[\\/]/,
 							priority: 1,
 							entriesAware: true,
 							entriesAwareMergeThreshold: 100000

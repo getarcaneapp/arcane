@@ -5,10 +5,11 @@ import { environmentHref, readableEnvironments } from '#lib/utils/environments.j
 export type PodmanStateVariant = 'green' | 'red' | 'amber' | 'gray';
 
 export function podmanStateVariant(state: string | undefined): PodmanStateVariant {
-	const normalized = (state ?? '').toLowerCase();
+	const normalized = state?.split('/', 1)[0]?.toLowerCase();
 	if (normalized === 'running' || normalized === 'active') return 'green';
-	if (['exited', 'stopped', 'dead', 'failed', 'error', 'inactive'].includes(normalized)) return 'red';
-	if (!normalized || normalized === 'unknown' || normalized.startsWith('not loaded')) return 'gray';
+	if (!normalized || normalized.startsWith('not loaded')) return 'gray';
+	if (['dead', 'failed', 'error'].includes(normalized)) return 'red';
+	if (['exited', 'stopped', 'created', 'paused', 'inactive', 'unknown'].includes(normalized)) return 'gray';
 	return 'amber';
 }
 

@@ -6,6 +6,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/podman"
@@ -37,6 +39,11 @@ type (
 	InstallQuadletInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		Body          types.QuadletInstallRequest
+	}
+
+	PreviewQuadletInput struct {
+		Intent string `query:"intent" required:"true" enum:"create,update"`
+		InstallQuadletInput
 	}
 
 	UpdateQuadletInput struct {
@@ -99,6 +106,27 @@ func (h *Handler) File(ctx context.Context, input *QuadletInput) (*handlerutil.O
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to read quadlet file: "+apiErr.Message)
 	}
 	return &handlerutil.Out[types.QuadletFile]{Body: types.ApiResponse[types.QuadletFile]{Success: true, Data: file}}, nil
+}
+
+func (h *Handler) Preview(ctx context.Context, input *PreviewQuadletInput) (*handlerutil.Out[types.QuadletPreview], error) {
+	preview, err := h.service.Preview(ctx, input.Body)
+	if err != nil {
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+	}
+	return &handlerutil.Out[types.QuadletPreview]{Body: types.ApiResponse[types.QuadletPreview]{Success: true, Data: preview}}, nil
+}
+
+func (h *Handler) Journal(ctx context.Context, input *QuadletInput) (*handlerutil.Out[string], error) {
+	if err := middleware.RequirePermissions(ctx, input.EnvironmentID, []string{authz.PermContainersLogs}); err != nil {
+		return nil, err
+	}
+	journal, err := h.service.Journal(ctx, input.Name)
+	if err != nil {
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+	}
+	return &handlerutil.Out[string]{Body: types.ApiResponse[string]{Success: true, Data: journal}}, nil
 }
 
 func (h *Handler) Install(ctx context.Context, input *InstallQuadletInput) (*handlerutil.Out[types.QuadletInstallReport], error) {

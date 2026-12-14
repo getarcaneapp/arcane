@@ -84,6 +84,10 @@ func (f *fakeSystemd) UnitStatus(_ context.Context, unit string) (types.PodmanUn
 	}, nil
 }
 
+func (f *fakeSystemd) QuadletInvocation(context.Context, types.Quadlet) (string, error) {
+	return "", common.ErrNotFound
+}
+
 func (f *fakeSystemd) UnitByPID(_ context.Context, pid uint32) (string, error) {
 	unit, ok := f.owners[pid]
 	if !ok {

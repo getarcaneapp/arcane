@@ -26,6 +26,7 @@ import type {
 	QuadletFile,
 	QuadletInstallReport,
 	QuadletInstallRequest,
+	QuadletPreview,
 	QuadletRemoveReport,
 	QuadletUpdateRequest
 } from '#lib/types/podman.js';
@@ -102,6 +103,20 @@ class PodmanService extends BaseAPIService {
 
 	async getQuadletFile(name: string, environmentId: string): Promise<QuadletFile> {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}/file`));
+	}
+
+	async previewQuadlet(
+		request: QuadletInstallRequest,
+		environmentId: string,
+		intent: 'create' | 'update'
+	): Promise<QuadletPreview> {
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/podman/quadlets/tools/preview`, request, { params: { intent } })
+		);
+	}
+
+	async getQuadletJournal(name: string, environmentId: string): Promise<string> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/podman/quadlets/${encodeURIComponent(name)}/journal`));
 	}
 
 	async installQuadlet(request: QuadletInstallRequest, environmentId: string): Promise<QuadletInstallReport> {

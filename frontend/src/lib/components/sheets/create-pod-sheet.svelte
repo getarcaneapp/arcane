@@ -38,14 +38,24 @@
 	let pickedEnvironmentId = $state('');
 	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId, 'podman-pods:create', environments));
 
-	const optionalNumber = z.string().refine((value) => value === '' || Number(value) >= 0, m.podman_pod_invalid_number());
+	const optionalNumber = z
+		.string()
+		.trim()
+		.refine((value) => Number.isFinite(Number(value)) && Number(value) >= 0, m.podman_pod_invalid_number());
+	const optionalInteger = z
+		.string()
+		.trim()
+		.refine((value) => Number.isSafeInteger(Number(value)) && Number(value) >= 0, m.non_negative_integer());
 
 	const formSchema = z.object({
-		name: z.string().min(1, m.common_field_required({ field: m.common_name() })),
+		name: z
+			.string()
+			.trim()
+			.min(1, m.common_field_required({ field: m.common_name() })),
 		hostname: z.string(),
 		exitPolicy: z.string(),
 		restartPolicy: z.string(),
-		restartRetries: z.string().refine((value) => value === '' || Number.isInteger(Number(value)), m.podman_pod_invalid_number()),
+		restartRetries: optionalInteger,
 		noInfra: z.boolean(),
 		infraImage: z.string(),
 		infraCommand: z.string(),
@@ -72,7 +82,7 @@
 		hostsFile: z.string(),
 		cgroupParent: z.string(),
 		cpus: optionalNumber,
-		cpuShares: z.string().refine((value) => value === '' || Number.isInteger(Number(value)), m.podman_pod_invalid_number()),
+		cpuShares: optionalInteger,
 		cpusetCpus: z.string(),
 		cpusetMems: z.string(),
 		memory: z.string(),

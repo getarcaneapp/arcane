@@ -31,6 +31,7 @@ type (
 		Client   *Client
 		Version  types.PodmanVersion
 		Rootless bool
+		Local    bool
 	}
 
 	Features struct {

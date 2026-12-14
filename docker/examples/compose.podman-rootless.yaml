@@ -14,6 +14,8 @@ services:
     volumes:
       - /run/user/1000/podman/podman.sock:/var/run/docker.sock
       - /run/user/1000/bus:/run/user/1000/bus
+      # Optional: exposes host logs to Arcane. See Containerfile.journal for the journalctl image.
+      # - /var/log/journal:/run/arcane-journal:ro
       - arcane-data:/app/data
     environment:
       - ARCANE_ENCRYPTION_KEY=replace_me_with_a_random_32_char_value

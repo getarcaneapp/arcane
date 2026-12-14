@@ -7,6 +7,21 @@ import type { PodmanQuadletAction } from '#lib/types/ui/podman.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
+export function quadletStatusLabel(status: string) {
+	switch (status.toLowerCase().split('/')[0]) {
+		case 'active':
+			return status.endsWith('/running') ? m.common_running() : m.common_active();
+		case 'inactive':
+			return m.common_stopped();
+		case 'failed':
+			return m.common_failed();
+		case 'activating':
+			return m.jobs_status_starting();
+		default:
+			return status || m.common_unknown();
+	}
+}
+
 export const quadletActionLabels: Record<PodmanQuadletAction, () => string> = {
 	start: m.common_start,
 	stop: m.common_stop,

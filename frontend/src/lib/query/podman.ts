@@ -1,12 +1,15 @@
 import { queryOptions } from '@tanstack/svelte-query';
 
 import { m } from '#lib/paraglide/messages.js';
+import { imageListQuery } from '#lib/query/images.js';
+import { networkListForEnvironmentQuery } from '#lib/query/networks.js';
 import { queryKeys } from '#lib/query/query-keys.js';
+import { volumeListForEnvironmentQuery } from '#lib/query/volumes.js';
 import { containerService } from '#lib/services/container-service.js';
 import { networkService } from '#lib/services/network-service.js';
 import { podmanService } from '#lib/services/podman-service.js';
 import { volumeService } from '#lib/services/volume-service.js';
-import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { PodmanStatus } from '#lib/types/podman.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { hasPermission } from '#lib/utils/auth.js';
@@ -110,6 +113,40 @@ export function podmanKubeNetworksQuery(environmentId: string) {
 	});
 }
 
+export function quadletResourcesQuery(environmentId: string) {
+	return queryOptions({
+		queryKey: [...queryKeys.podman.environment(environmentId), 'quadlet-resources'],
+		queryFn: async ({ client }) => {
+			const env = environmentStore.shown.filter((item) => item.id === environmentId);
+			const [networks, volumes, images, secrets, units] = await Promise.all([
+				hasPermission('networks:list', environmentId)
+					? client.query(networkListForEnvironmentQuery(environmentId, LIST_ALL))
+					: { data: [] },
+				hasPermission('volumes:list', environmentId)
+					? client.query(volumeListForEnvironmentQuery(environmentId, LIST_ALL))
+					: { data: [] },
+				hasPermission('images:list', environmentId) ? client.query(imageListQuery(environmentId, env, LIST_ALL)) : { data: [] },
+				hasPermission('podman-secrets:list', environmentId)
+					? client.query(podmanSecretListQuery(environmentId, env, LIST_ALL))
+					: { data: [] },
+				hasPermission('podman-quadlets:list', environmentId)
+					? client.query(podmanQuadletListQuery(environmentId, env, LIST_ALL))
+					: { data: [] }
+			]);
+			return {
+				files: units.data.map((unit) => unit.name),
+				resources: {
+					Network: networks.data.map((n) => n.name),
+					Volume: volumes.data.map((v) => v.name),
+					Image: images.data.flatMap((image) => image.repoTags ?? []),
+					Secret: secrets.data.map((s) => s.spec.name)
+				}
+			};
+		},
+		staleTime: 30_000
+	});
+}
+
 export function podmanKubeGenerateSourcesQuery(environmentId: string) {
 	return queryOptions({
 		queryKey: queryKeys.podman.kubeGenerateSources(environmentId),
@@ -121,12 +158,17 @@ export function podmanKubeGenerateSourcesQuery(environmentId: string) {
 				canListContainers ? containerService.getContainersForEnvironment(environmentId, LIST_ALL) : { data: [] },
 				canListVolumes ? volumeService.getVolumesForEnvironment(environmentId, LIST_ALL) : { data: [] }
 			]);
+			const infraIds = new Set(pods.data.map((pod) => pod.infraId));
 			return [
-				...pods.data.map((pod) => ({ value: pod.name, label: pod.name, hint: m.podman_pod() })),
-				...containers.data.map((container) => {
-					const name = container.names[0] ?? container.id;
-					return { value: name, label: name, hint: m.resource_container() };
-				}),
+				...pods.data
+					.filter((pod) => pod.containers?.some((member) => member.id !== pod.infraId))
+					.map((pod) => ({ value: pod.name, label: pod.name, hint: m.podman_pod() })),
+				...containers.data
+					.filter((container) => !infraIds.has(container.id))
+					.map((container) => {
+						const name = container.names[0] ?? container.id;
+						return { value: name, label: name, hint: m.resource_container() };
+					}),
 				...volumes.data.map((volume) => ({ value: volume.name, label: volume.name, hint: m.resource_volume() }))
 			].filter((item, index, all) => all.findIndex((other) => other.value === item.value) === index);
 		}
