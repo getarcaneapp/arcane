@@ -55,7 +55,7 @@
 				<span class="flex items-center gap-2 font-medium">
 					{option.label}
 					{#if option.badge}
-						<Badge variant="purple" size="xs" class="relative -top-px">{option.badge}</Badge>
+						<Badge variant="purple" size="xs">{option.badge}</Badge>
 					{/if}
 				</span>
 				{#if option.description}
@@ -94,7 +94,7 @@
 			<span class="flex items-center gap-2">
 				{selected?.label ?? placeholder}
 				{#if selected?.badge}
-					<Badge variant="purple" size="xs" class="relative -top-px">{selected.badge}</Badge>
+					<Badge variant="purple" size="xs">{selected.badge}</Badge>
 				{/if}
 			</span>
 		</Select.Trigger>

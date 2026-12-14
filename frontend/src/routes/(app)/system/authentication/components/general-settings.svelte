@@ -85,6 +85,7 @@
 	<SettingsRow
 		for="authSessionTimeout"
 		label={m.security_session_timeout_label()}
+		layout="switch"
 		description={m.security_session_timeout_description()}
 		error={formInputs.authSessionTimeout.error}
 	>
@@ -116,6 +117,7 @@
 	<SettingsRow
 		for="authPasswordMinLength"
 		label={m.minimum_length()}
+		layout="switch"
 		description={m.minimum_length_description()}
 		error={formInputs.authPasswordMinLength.error}
 		lock={settingsStore.lock('authPasswordMinLength')}

@@ -185,6 +185,9 @@ export type Settings = {
 	agentTunnelStreamWindowMb?: number;
 	buildProvider: 'local' | 'depot';
 	buildsDirectory: string;
+	buildDefaultPlatforms?: string;
+	buildDefaultPull?: boolean;
+	buildDefaultNoCache?: boolean;
 	buildTimeout: number;
 	// Missing on agents that predate the setting.
 	buildHistoryRetentionDays?: number;

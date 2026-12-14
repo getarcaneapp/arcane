@@ -79,8 +79,8 @@
 	const canEditWorkspace = $derived(hasPermission('images:build', buildEnvironmentId));
 
 	const providerOptions = $derived<BuildProviderOption[]>([
-		{ label: m.local_docker(), value: 'local', description: m.local_docker_description() },
-		...(depotAvailable ? [{ label: m.depot(), value: 'depot' as const, description: m.depot_description() }] : [])
+		{ label: m.local_docker(), value: 'local' },
+		...(depotAvailable ? [{ label: m.depot(), value: 'depot' as const }] : [])
 	]);
 
 	const workspaceQuery = createQuery(() => ({
@@ -155,11 +155,25 @@
 		platforms: '',
 		noCache: false,
 		pull: false,
-		provider: (buildSettingsQuery.data?.values.buildProvider as 'local' | 'depot' | undefined) ?? 'local',
+		provider: 'local',
 		push: false,
 		load: true
 	});
 	let inputs = $derived(form.inputs);
+
+	// Apply once per destination, never on background settings refreshes.
+	let initializedFor = '';
+	$effect(() => {
+		const defaults = buildSettingsQuery.data?.values;
+		if (!defaults || initializedFor === buildEnvironmentId) return;
+		initializedFor = buildEnvironmentId;
+		form.setValue('provider', defaults.buildProvider ?? 'local');
+		form.setValue('platforms', defaults.buildDefaultPlatforms ?? '');
+		form.setValue('pull', defaults.buildDefaultPull ?? false);
+		form.setValue('noCache', defaults.buildDefaultNoCache ?? false);
+		if (defaults.buildDefaultPlatforms) showBuildOptions = true;
+		if (defaults.buildDefaultPull) showRuntimeOptions = true;
+	});
 
 	const resolvedProvider = $derived(depotAvailable ? inputs.provider.value : 'local');
 	const isPushMode = $derived(resolvedProvider === 'depot' ? true : inputs.push.value);
@@ -249,6 +263,7 @@
 			toast.error(m.common_load_failed({ resource: m.settings() }), { description: extractApiErrorMessage(settings.error) });
 			return;
 		}
+		initializedFor = environmentId;
 		selectEnvironment(environmentId);
 		for (const key of ['dockerfile', 'target', 'network', 'isolation'] as const) form.setValue(key, build[key] ?? '');
 		for (const key of ['privileged', 'noCache', 'pull', 'push'] as const) form.setValue(key, build[key] ?? false);

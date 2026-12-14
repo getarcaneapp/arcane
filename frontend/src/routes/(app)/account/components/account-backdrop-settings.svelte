@@ -170,50 +170,50 @@
 	</SettingsRow>
 {/if}
 
-<SettingsRow label={m.background_blur()} description={m.background_blur_description()}>
-	{#snippet children({ describedBy })}
-		<div class="flex items-center gap-4">
-			<Slider
-				type="single"
-				value={blur}
-				min={0}
-				max={100}
-				step={5}
-				disabled={selected === BACKDROP_NONE}
-				onValueChange={(value) => (blurDraft = value)}
-				onValueCommit={(value) => {
-					void saveUserPreferences({ backdropBlur: value });
-					blurDraft = null;
-				}}
-				aria-label={m.background_blur()}
-				aria-describedby={describedBy}
-				class="max-w-64"
-			/>
-			<span class="w-10 text-right text-xs text-muted-foreground tabular-nums">{blur}%</span>
-		</div>
-	{/snippet}
-</SettingsRow>
+{#if selected !== BACKDROP_NONE}
+	<SettingsRow label={m.background_blur()} description={m.background_blur_description()}>
+		{#snippet children({ describedBy })}
+			<div class="flex items-center gap-4">
+				<Slider
+					type="single"
+					value={blur}
+					min={0}
+					max={100}
+					step={5}
+					onValueChange={(value) => (blurDraft = value)}
+					onValueCommit={(value) => {
+						void saveUserPreferences({ backdropBlur: value });
+						blurDraft = null;
+					}}
+					aria-label={m.background_blur()}
+					aria-describedby={describedBy}
+					class="max-w-64"
+				/>
+				<span class="w-10 text-right text-xs text-muted-foreground tabular-nums">{blur}%</span>
+			</div>
+		{/snippet}
+	</SettingsRow>
 
-<SettingsRow label={m.background_dim()} description={m.background_dim_description()}>
-	{#snippet children({ describedBy })}
-		<div class="flex items-center gap-4">
-			<Slider
-				type="single"
-				value={dim}
-				min={0}
-				max={80}
-				step={5}
-				disabled={selected === BACKDROP_NONE}
-				onValueChange={(value) => (dimDraft = value)}
-				onValueCommit={(value) => {
-					void saveUserPreferences({ backdropDim: value });
-					dimDraft = null;
-				}}
-				aria-label={m.background_dim()}
-				aria-describedby={describedBy}
-				class="max-w-64"
-			/>
-			<span class="w-10 text-right text-xs text-muted-foreground tabular-nums">{dim}%</span>
-		</div>
-	{/snippet}
-</SettingsRow>
+	<SettingsRow label={m.background_dim()} description={m.background_dim_description()}>
+		{#snippet children({ describedBy })}
+			<div class="flex items-center gap-4">
+				<Slider
+					type="single"
+					value={dim}
+					min={0}
+					max={80}
+					step={5}
+					onValueChange={(value) => (dimDraft = value)}
+					onValueCommit={(value) => {
+						void saveUserPreferences({ backdropDim: value });
+						dimDraft = null;
+					}}
+					aria-label={m.background_dim()}
+					aria-describedby={describedBy}
+					class="max-w-64"
+				/>
+				<span class="w-10 text-right text-xs text-muted-foreground tabular-nums">{dim}%</span>
+			</div>
+		{/snippet}
+	</SettingsRow>
+{/if}

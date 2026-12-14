@@ -19,6 +19,7 @@
 		label: string;
 		description?: string;
 		info?: string;
+		infoExtra?: Snippet;
 		helpText?: string | Snippet;
 		warningText?: string;
 		error?: string | null;
@@ -37,6 +38,7 @@
 		label,
 		description,
 		info,
+		infoExtra,
 		helpText,
 		warningText,
 		error,
@@ -78,11 +80,12 @@
 	{/if}
 {/snippet}
 
-<div class={cn('flex flex-col gap-4 px-5 py-4', className)}>
+<div class={cn('flex flex-col gap-4 px-5 py-4', info && !description && 'py-3', className)}>
 	<div
 		class={cn(
 			'grid gap-x-8 gap-y-2',
-			layout === 'default' && 'md:grid-cols-settings-row md:items-start',
+			layout === 'default' && 'md:grid-cols-settings-row',
+			layout === 'default' && (description ? 'md:items-start' : 'md:items-center'),
 			layout === 'switch' && 'grid-cols-content-action items-center'
 		)}
 	>
@@ -100,6 +103,7 @@
 						</Popover.Trigger>
 						<Popover.Content aria-label={label}>
 							<p class="text-sm leading-5 whitespace-pre-line">{info}</p>
+							{@render infoExtra?.()}
 						</Popover.Content>
 					</Popover.Root>
 				{/if}

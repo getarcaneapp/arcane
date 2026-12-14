@@ -7,7 +7,17 @@
 <EnvironmentSettingsPage
 	title={m.builds()}
 	description={m.build_settings_page_description()}
-	keys={['buildProvider', 'buildsDirectory', 'buildTimeout', 'buildHistoryRetentionDays', 'depotProjectId', 'depotToken']}
+	keys={[
+		'buildProvider',
+		'buildsDirectory',
+		'buildDefaultPlatforms',
+		'buildDefaultPull',
+		'buildDefaultNoCache',
+		'buildTimeout',
+		'buildHistoryRetentionDays',
+		'depotProjectId',
+		'depotToken'
+	]}
 >
 	{#snippet content({ formInputs, mixed, lock, settings })}
 		<BuildsTab {formInputs} {mixed} {lock} {settings} />

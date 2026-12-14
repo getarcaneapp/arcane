@@ -1077,7 +1077,7 @@
 
 <ProviderFormWrapper
 	id={provider}
-	title={selectedMeta.label()}
+	title={m.common_enabled()}
 	description={selectedMeta.description()}
 	bind:enabled={values.enabled}
 	{disabled}
@@ -1089,19 +1089,13 @@
 	{/if}
 
 	<EventSubscriptions
-		providerId={provider}
-		bind:eventImageUpdate={values.eventImageUpdate}
-		bind:eventContainerUpdate={values.eventContainerUpdate}
-		bind:eventVulnerabilityFound={values.eventVulnerabilityFound}
-		bind:eventPruneReport={values.eventPruneReport}
-		bind:eventAutoHeal={values.eventAutoHeal}
-		bind:eventMetricsAlert={values.eventMetricsAlert}
-		bind:eventContainerOom={values.eventContainerOom}
-		bind:eventContainerDied={values.eventContainerDied}
-		bind:eventContainerUnhealthy={values.eventContainerUnhealthy}
-		bind:eventDeploymentSuccessful={values.eventDeploymentSuccessful}
-		bind:eventDeploymentFailed={values.eventDeploymentFailed}
+		{values}
 		{disabled}
+		onApply={(selected) => {
+			for (const key of Object.keys(eventSubscriptionSchemaFields) as (keyof typeof eventSubscriptionSchemaFields)[]) {
+				values[key] = selected.has(key);
+			}
+		}}
 	/>
 
 	<NotificationProviderTestMenu {disabled} {isTesting} {onTest} options={testOptions} />

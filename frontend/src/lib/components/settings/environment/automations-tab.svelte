@@ -26,6 +26,7 @@
 	import { AUTO_HEAL_LABEL, isContainerLabelDisabled, isContainerLabelEnabled } from '#lib/utils/container-labels.js';
 	import { actAcrossEnvironments, listScopes } from '#lib/utils/environments.js';
 
+	import SettingsSidebar, { sidebarItem } from '../settings-sidebar.svelte';
 	import AutomationScope from './automation-scope.svelte';
 	import type { AutomationsTabProps } from './tab-props';
 
@@ -741,39 +742,33 @@
 	</SettingsRow>
 {/snippet}
 
-<div class="flex max-w-6xl flex-col gap-6 xl:flex-row xl:items-start">
-	<SettingsSection class="xl:w-72 xl:shrink-0">
-		<nav aria-label={m.jobs()} class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-1">
-			{#each visibleJobs as job (job.key)}
-				{@const values = scheduleValues(job.schedule)}
-				{@const enabled = formInputs[job.key].value}
-				<a
-					href={`#${job.id}`}
-					aria-current={job === selected ? 'location' : undefined}
-					class="flex min-w-0 flex-col gap-1 border-l-2 border-transparent px-3 py-2 hover:bg-muted/50 aria-[current=location]:border-primary aria-[current=location]:bg-primary/10 xl:px-4 xl:py-3"
-				>
-					<span class="text-sm font-semibold">{job.label}</span>
-					<span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-						{#if mixed(job.key)}
-							{m.enabled_on_some_agents()}
-						{:else}
-							<span
-								class={enabled
-									? 'size-2 shrink-0 rounded-full bg-primary'
-									: 'size-2 shrink-0 rounded-full border border-muted-foreground'}
-							></span>
-							{enabled ? m.on() : m.off()}
-						{/if}
-						{#if values[0]}
-							<span aria-hidden="true" class="hidden sm:inline">·</span>
-							<span class="hidden truncate sm:inline">{values.length > 1 ? m.varies_by_agent() : scheduleLabel(values[0])}</span>
-						{/if}
-					</span>
-					{#if job.error}<span class="text-xs text-destructive">{job.error}</span>{/if}
-				</a>
-			{/each}
-		</nav>
-	</SettingsSection>
+<div class="flex w-full flex-col gap-6 xl:flex-row xl:items-start">
+	<SettingsSidebar label={m.jobs()}>
+		{#each visibleJobs as job (job.key)}
+			{@const values = scheduleValues(job.schedule)}
+			{@const enabled = formInputs[job.key].value}
+			<a href={`#${job.id}`} aria-current={job === selected ? 'location' : undefined} class={sidebarItem}>
+				<span class="text-sm font-semibold">{job.label}</span>
+				<span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+					{#if mixed(job.key)}
+						{m.enabled_on_some_agents()}
+					{:else}
+						<span
+							class={enabled
+								? 'size-2 shrink-0 rounded-full bg-primary'
+								: 'size-2 shrink-0 rounded-full border border-muted-foreground'}
+						></span>
+						{enabled ? m.on() : m.off()}
+					{/if}
+					{#if values[0]}
+						<span aria-hidden="true" class="hidden sm:inline">·</span>
+						<span class="hidden truncate sm:inline">{values.length > 1 ? m.varies_by_agent() : scheduleLabel(values[0])}</span>
+					{/if}
+				</span>
+				{#if job.error}<span class="text-xs text-destructive">{job.error}</span>{/if}
+			</a>
+		{/each}
+	</SettingsSidebar>
 	{#if selected}
 		{@const { key, id, label, description, schedule, options } = selected}
 		{#key key}
