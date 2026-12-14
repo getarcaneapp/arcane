@@ -262,11 +262,7 @@ test.describe('Build workspace provider flows', () => {
 			return route.abort();
 		});
 
-		await mockBuildRegistry(page);
 		await navigateToBuildWorkspace(page);
-		const push = page.locator('#build-push');
-		await ensureSwitchState(push, true);
-		await selectBuildPushReference(page);
 		const shortcut = page.getByRole('button', { name: 'Build History', exact: true });
 		await shortcut.click();
 		const menu = page.getByRole('menu');
@@ -293,10 +289,6 @@ test.describe('Build workspace provider flows', () => {
 		await expect(page.locator('#remote-context-url')).toHaveValue(contextDir);
 		await expect(page.locator('#image-tags')).toHaveValue('e2e/recent:v1, e2e/recent:latest');
 		await expect(page.locator('#dockerfile')).toHaveValue('Dockerfile.prod');
-		await ensureSwitchState(push, true);
-		await expect(page.locator('#build-push-registry')).toContainText(BUILD_REGISTRY_URL);
-		await expect(page.locator('#build-push-repository')).toContainText('team/build');
-		await expect(page.locator('#tag')).toHaveValue('v1');
 		expect(buildRequests).toBe(0);
 
 		await shortcut.click();

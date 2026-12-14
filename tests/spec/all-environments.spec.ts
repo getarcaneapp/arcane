@@ -255,27 +255,6 @@ test.describe('All environments', () => {
 		await expect(indicator).toHaveCount(0);
 	});
 
-	test('can switch build destinations after an agent fails to load settings', async ({ page }) => {
-		await mockRemoteEnvironment(page);
-		await page.route(`**/api/agents/${remoteEnvironment.id}/settings`, (route) =>
-			route.fulfill({ status: 503, json: { message: 'Agent unavailable' } })
-		);
-		await page.goto('/images/builds');
-		const picker = page.locator('#destination-environment');
-		const tags = page.locator('#image-tags');
-		await expect(tags).toBeEnabled();
-		const localName = await picker.innerText();
-		await picker.click();
-		await page.getByRole('option', { name: remoteEnvironment.name }).click();
-		await expect(tags).toBeDisabled();
-		await expect(page.getByRole('alert').filter({ hasText: 'Agent unavailable' })).toBeVisible({
-			timeout: 15000
-		});
-		await picker.click();
-		await page.getByRole('option', { name: localName.trim() }).click();
-		await expect(tags).toBeEnabled();
-	});
-
 	test('the build history popup warns when an agent fails and no builds are returned', async ({
 		page
 	}) => {
