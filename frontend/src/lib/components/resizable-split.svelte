@@ -59,6 +59,8 @@
 	let containerWidth = $state(0);
 	let isResizing = false;
 	let lastSize = 0;
+	let collapsedByUser: 'first' | 'second' | null = null;
+	let hasMeasured = false;
 	const initialPreferences = untrack(() => ({ key: persistKey, size, storage: persistStorage }));
 	let persistedState: PreferenceState<number | null> | null = null;
 	if (initialPreferences.key) {
@@ -130,32 +132,46 @@
 		const safeMin = Math.min(minSize, maxNormal);
 
 		if (allowAutoCollapse && allowCollapse && nextSize <= collapseThreshold) {
+			collapsedByUser = 'first';
 			size = 0;
 			if (persist) commitSize();
 			return;
 		}
 		if (allowAutoCollapse && allowCollapse && maxSize === undefined && nextSize >= available - collapseThreshold) {
+			collapsedByUser = 'second';
 			size = available;
 			if (persist) commitSize();
 			return;
 		}
 
+		collapsedByUser = null;
 		const clamped = clampSize(nextSize, safeMin, maxNormal);
 		size = clamped;
 		lastSize = clamped;
 		if (persist) commitSize();
 	};
 
-	const syncSizeToContainer = (wasCollapsedSide: 'first' | 'second' | null) => {
+	const syncSizeToContainer = () => {
+		const available = getAvailableWidth();
+		if (!hasMeasured && available > 0) {
+			hasMeasured = true;
+			if (allowCollapse && size !== null) {
+				if (size <= collapseThreshold) {
+					collapsedByUser = 'first';
+				} else if (maxSize === undefined && Math.abs(size - available) <= 2) {
+					collapsedByUser = 'second';
+				}
+			}
+		}
 		if (isResizing || isStacked) return;
 		ensureInitialSize();
 		if (size === null) return;
-		if (wasCollapsedSide === 'first') {
+		if (allowCollapse && (collapsedByUser === 'first' || size <= collapseThreshold)) {
+			collapsedByUser = 'first';
 			size = 0;
 			return;
 		}
-		if (wasCollapsedSide === 'second') {
-			const available = getAvailableWidth();
+		if (allowCollapse && maxSize === undefined && collapsedByUser === 'second') {
 			if (available > 0) size = available;
 			return;
 		}
@@ -180,12 +196,11 @@
 		containerRef = node;
 		untrack(() => {
 			containerWidth = node.getBoundingClientRect().width;
-			syncSizeToContainer(allowCollapse && size !== null && size <= collapseThreshold ? 'first' : null);
+			syncSizeToContainer();
 		});
 		const observer = new ResizeObserver(() => {
-			const wasCollapsedSide = collapsedSide;
 			containerWidth = node.getBoundingClientRect().width;
-			syncSizeToContainer(wasCollapsedSide);
+			syncSizeToContainer();
 		});
 		observer.observe(node);
 		return () => {
@@ -242,6 +257,7 @@
 
 	function restoreCollapsed() {
 		userSized = true;
+		collapsedByUser = null;
 		const maxNormal = getMaxNormalSize();
 		const safeMin = Math.min(minSize, maxNormal);
 		const restored = clampSize(lastSize || safeMin, safeMin, maxNormal);
