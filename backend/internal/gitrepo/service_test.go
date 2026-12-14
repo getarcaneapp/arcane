@@ -390,4 +390,21 @@ func TestGitRepositoryService_PreservesReferencedRepositoriesOnSyncAndDelete(t *
 	require.NoError(t, svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{}))
 	_, err = svc.GetRepositoryByID(ctx, "repo-in-use")
 	require.ErrorIs(t, err, common.ErrNotFound)
+
+	// A replacement credential may reuse the name of one this agent never saw unlinked.
+	for _, credentialID := range []string{"cred-old", "cred-new"} {
+		require.NoError(t, svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{
+			Credentials: map[string]types.GitCredentialInput{
+				credentialID: {Name: "shared", Host: "git.example.com", AuthType: "http", Token: credentialID},
+			},
+			Repositories: []types.GitRepositorySync{
+				{ID: "repo-shared", Name: "shared", URL: "https://git.example.com/a.git", AuthType: "http", CredentialID: &credentialID, Enabled: true},
+			},
+		}))
+	}
+	repo, err := svc.GetRepositoryByID(ctx, "repo-shared")
+	require.NoError(t, err)
+	auth, err := svc.GetAuthConfig(ctx, repo)
+	require.NoError(t, err)
+	assert.Equal(t, "cred-new", auth.Token)
 }

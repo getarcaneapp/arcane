@@ -580,6 +580,9 @@ func (s *GitRepositoryService) SyncRepositories(ctx context.Context, request typ
 	if err := normalization.Normalize(&request.Repositories); err != nil {
 		return err
 	}
+	if err := s.syncCredentials(ctx, request); err != nil {
+		return err
+	}
 	var existing []GitRepository
 	db := s.db.WithContext(ctx)
 	if err := db.Find(&existing).Error; err != nil {
@@ -588,9 +591,6 @@ func (s *GitRepositoryService) SyncRepositories(ctx context.Context, request typ
 	remaining := make(map[string]*GitRepository, len(existing))
 	for i := range existing {
 		remaining[existing[i].ID] = &existing[i]
-	}
-	if err := s.syncCredentials(ctx, request); err != nil {
-		return err
 	}
 	for _, item := range request.Repositories {
 		repo := remaining[item.ID]
@@ -606,7 +606,7 @@ func (s *GitRepositoryService) SyncRepositories(ctx context.Context, request typ
 	if len(kept) > 0 {
 		return common.Classify(common.ErrConflict, fmt.Errorf("repositories %v are used by sync configuration(s) and were not deleted", kept))
 	}
-	return db.Where("managed = ? AND NOT EXISTS (SELECT 1 FROM git_repositories WHERE credential_id = git_credentials.id)", true).Delete(&GitCredential{}).Error
+	return nil
 }
 
 func syncRepository(db *gorm.DB, item types.GitRepositorySync, existing *GitRepository) error {

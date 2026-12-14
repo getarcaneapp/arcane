@@ -83,13 +83,26 @@ func (source *preparedSyncSource) deployment(sync *projectInternal.GitOpsSync, r
 		case sync.Repository.Provider == "bitbucket" || u.Hostname() == "bitbucket.org":
 			route = "commits"
 		}
-		web := url.URL{Scheme: kit.Ternary(u.Scheme == "http", "http", "https"), Host: u.Host, Path: strings.TrimSuffix(u.Path, ".git")}
+		web := url.URL{
+			Scheme: kit.Ternary(u.Scheme == "http", "http", "https"),
+			Host:   u.Host,
+			Path:   strings.TrimSuffix(u.Path, ".git"),
+		}
 		link = web.JoinPath(route, source.commitHash).String()
 	}
 	return &types.NotificationDispatchDeployment{ //exhaustruct:enforce
-		Project: result.Project, Source: "Git Sync", ChangedServices: result.ChangedServices, Elapsed: result.Elapsed, Failure: result.Failure,
+		Project:         result.Project,
+		Source:          "Git Sync",
+		ChangedServices: result.ChangedServices,
+		Elapsed:         result.Elapsed,
+		Failure:         result.Failure,
 		Revision: &types.DeploymentRevision{ //exhaustruct:enforce
-			Repository: sync.Repository.Name, Branch: sync.Branch, PreviousCommit: kit.FromPtr(sync.LastSyncCommit), Commit: source.commitHash, Message: source.commitMessage, Link: link,
+			Repository:     sync.Repository.Name,
+			Branch:         sync.Branch,
+			PreviousCommit: kit.FromPtr(sync.LastSyncCommit),
+			Commit:         source.commitHash,
+			Message:        source.commitMessage,
+			Link:           link,
 		},
 	}
 }

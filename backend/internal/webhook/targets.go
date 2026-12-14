@@ -24,69 +24,82 @@ var errTargetScope = common.Classify(common.ErrValidation, errors.New("invalid w
 
 func normalizeTargets(input types.Webhook) (string, types.WebhookTargets, error) {
 	id := strings.TrimSpace(input.TargetID)
-	cfg := input.WebhookTargets
-	cfg.Branch = strings.TrimSpace(cfg.Branch)
-	cfg.RepositoryID = strings.TrimSpace(cfg.RepositoryID)
-	if input.TargetType != WebhookTargetTypeGitOps && (cfg.RepositoryID != "" || cfg.Branch != "" || cfg.SkipDisabled || cfg.ChangedFilesOnly) {
-		return "", cfg, errTargetScope
+	branch, repositoryID := strings.TrimSpace(input.Branch), strings.TrimSpace(input.RepositoryID)
+	if input.TargetType != WebhookTargetTypeGitOps && (repositoryID != "" || branch != "" || input.SkipDisabled || input.ChangedFilesOnly) {
+		return "", types.WebhookTargets{}, errTargetScope
 	}
 	if input.TargetType != WebhookTargetTypeProject && input.TargetType != WebhookTargetTypeGitOps {
-		if cfg.TargetMode != "" || len(cfg.ResourceIDs) != 0 {
-			return "", cfg, errTargetScope
+		if input.TargetMode != "" || len(input.ResourceIDs) != 0 {
+			return "", types.WebhookTargets{}, errTargetScope
 		}
 		if input.TargetType == WebhookTargetTypeUpdater {
-			return "", cfg, nil
+			return "", types.WebhookTargets{}, nil
 		}
 		if id == "" {
-			return "", cfg, ErrWebhookMissingTarget
+			return "", types.WebhookTargets{}, ErrWebhookMissingTarget
 		}
-		return id, cfg, nil
+		return id, types.WebhookTargets{}, nil
 	}
-	cfg.TargetMode = cmp.Or(cfg.TargetMode, targetSelected)
-	if (cfg.TargetMode == targetRepository) != (cfg.RepositoryID != "") {
-		return "", cfg, errTargetScope
+	mode := cmp.Or(input.TargetMode, targetSelected)
+	if (mode == targetRepository) != (repositoryID != "") {
+		return "", types.WebhookTargets{}, errTargetScope
 	}
-	switch cfg.TargetMode {
+	var ids []string
+	switch mode {
 	case targetAll, targetRepository:
-		if id != "" || len(cfg.ResourceIDs) > 0 {
-			return "", cfg, errTargetScope
+		if id != "" || len(input.ResourceIDs) > 0 {
+			return "", types.WebhookTargets{}, errTargetScope
 		}
 	case targetSelected:
-		if len(cfg.ResourceIDs) == 0 {
+		if len(input.ResourceIDs) == 0 {
 			if id == "" {
-				return "", cfg, ErrWebhookMissingTarget
+				return "", types.WebhookTargets{}, ErrWebhookMissingTarget
 			}
-			cfg.ResourceIDs = []string{id}
+			ids = []string{id}
+		} else {
+			ids = slices.Clone(input.ResourceIDs)
 		}
-		for i, raw := range cfg.ResourceIDs {
+		for i, raw := range ids {
 			value := strings.TrimSpace(raw)
 			if value == "" || value == "." || value == ".." || strings.ContainsAny(value, "/\\") {
-				return "", cfg, errTargetScope
+				return "", types.WebhookTargets{}, errTargetScope
 			}
-			cfg.ResourceIDs[i] = value
+			ids[i] = value
 		}
-		slices.Sort(cfg.ResourceIDs)
-		cfg.ResourceIDs = slices.Compact(cfg.ResourceIDs)
-		if id != "" && (len(cfg.ResourceIDs) != 1 || cfg.ResourceIDs[0] != id) {
-			return "", cfg, errTargetScope
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+		if id != "" && (len(ids) != 1 || ids[0] != id) {
+			return "", types.WebhookTargets{}, errTargetScope
 		}
-		if len(cfg.ResourceIDs) == 1 {
-			// Project transfer retargets the single ID without rewriting the selector.
-			id, cfg.ResourceIDs = cfg.ResourceIDs[0], nil
+		// Project transfer retargets the single ID without rewriting the selector.
+		if len(ids) == 1 {
+			id, ids = ids[0], nil
 		}
 	default:
-		return "", cfg, errTargetScope
+		return "", types.WebhookTargets{}, errTargetScope
 	}
-	return id, cfg, nil
+	return id, types.WebhookTargets{ //exhaustruct:enforce
+		TargetMode:       mode,
+		ResourceIDs:      ids,
+		RepositoryID:     repositoryID,
+		Branch:           branch,
+		SkipDisabled:     input.SkipDisabled,
+		ChangedFilesOnly: input.ChangedFilesOnly,
+	}, nil
 }
 
 func (wh *Webhook) targetConfig() types.WebhookTargets {
-	cfg := wh.Targets
-	if wh.TargetID != "" && (wh.TargetType == WebhookTargetTypeProject || wh.TargetType == WebhookTargetTypeGitOps) {
-		cfg.TargetMode = targetSelected
-		cfg.ResourceIDs = []string{wh.TargetID}
+	if wh.TargetID == "" || (wh.TargetType != WebhookTargetTypeProject && wh.TargetType != WebhookTargetTypeGitOps) {
+		return wh.Targets
 	}
-	return cfg
+	return types.WebhookTargets{ //exhaustruct:enforce
+		TargetMode:       targetSelected,
+		ResourceIDs:      []string{wh.TargetID},
+		RepositoryID:     wh.Targets.RepositoryID,
+		Branch:           wh.Targets.Branch,
+		SkipDisabled:     wh.Targets.SkipDisabled,
+		ChangedFilesOnly: wh.Targets.ChangedFilesOnly,
+	}
 }
 
 func (s *WebhookService) authorizeTargets(ctx context.Context, ps *authz.PermissionSet, wh *Webhook) error {

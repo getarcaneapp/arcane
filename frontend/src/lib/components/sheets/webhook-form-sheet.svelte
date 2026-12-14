@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { z } from 'zod/v4';
 
@@ -22,7 +23,6 @@
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { destinationEnvironmentId, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	type WebhookFormProps = {
 		open: boolean;
@@ -101,7 +101,7 @@
 	const environmentId = $derived(existing?.environmentId ?? destinationEnvironmentId(pickedEnvironmentId, 'webhooks:create'));
 	let selectedTargetType = $state<WebhookTargetType>(initial?.targetType ?? 'container');
 	let selectedActionType = $state<WebhookActionType>(initial?.actionType ?? 'update');
-	let selectedTargetId = $state('');
+	let pickedTargetId = $state('');
 	let targetMode = $state<WebhookTargetMode>(initial?.targetMode || 'selected');
 	let resourceIds = $state<string[]>(
 		initial?.resourceIds?.length ? [...initial.resourceIds] : [initial?.targetId ?? ''].filter(Boolean)
@@ -116,9 +116,20 @@
 		{ value: 'all', label: m.all_on_this_agent() },
 		...(selectedTargetType === 'gitops' ? [{ value: 'repository', label: m.resource_repository_cap() }] : [])
 	]);
-	let targetOptions = $state<{ label: string; value: string }[]>([]);
-	let targetOptionsLoading = $state(false);
-	let loadError = $state('');
+	const targetQuery = createQuery(() => ({
+		queryKey: ['webhook-target-options', selectedTargetType, environmentId, targetMode],
+		queryFn: () => fetchTargetOptions(selectedTargetType, environmentId, targetMode),
+		enabled: open && selectedTargetType !== 'updater' && targetMode !== 'all'
+	}));
+	const targetOptions = $derived(targetQuery.data ?? []);
+	const targetOptionsLoading = $derived(targetQuery.isLoading);
+	const loadError = $derived(targetQuery.error ? extractApiErrorMessage(targetQuery.error) : '');
+	// A single-target webhook defaults to the first resource until the user picks one.
+	const selectedTargetId = $derived.by(() => {
+		if (multiTarget) return '';
+		if (targetOptions.some((option) => option.value === pickedTargetId)) return pickedTargetId;
+		return targetOptions[0]?.value ?? '';
+	});
 	const resourceOptions = $derived(targetOptions.map((option) => ({ ...option, selected: resourceIds.includes(option.value) })));
 	const selectedNames = $derived(resourceIds.map((id) => targetOptions.find((option) => option.value === id)?.label ?? id));
 	const hasTarget = $derived.by(() => {
@@ -167,29 +178,6 @@
 		}
 		return [];
 	}
-
-	$effect(() => {
-		targetOptions = [];
-		selectedTargetId = '';
-		loadError = '';
-		if (!open || selectedTargetType === 'updater' || targetMode === 'all') return;
-
-		let cancelled = false;
-		targetOptionsLoading = true;
-		void tryCatch(fetchTargetOptions(selectedTargetType, environmentId, targetMode)).then((options) => {
-			if (cancelled) return;
-			targetOptionsLoading = false;
-			if (options.error !== null) {
-				loadError = extractApiErrorMessage(options.error);
-				return;
-			}
-			targetOptions = options.data;
-			if (!multiTarget) selectedTargetId = options.data[0]?.value ?? '';
-		});
-		return () => {
-			cancelled = true;
-		};
-	});
 
 	function handleTargetTypeChange(value: string) {
 		selectedTargetType = value as WebhookTargetType;
@@ -312,7 +300,8 @@
 				id="webhook-target-id"
 				label={targetLabel}
 				description={m.webhook_target_resource_description()}
-				bind:value={selectedTargetId}
+				value={selectedTargetId}
+				onValueChange={(value) => (pickedTargetId = value)}
 				options={targetOptions}
 				disabled={targetOptionsLoading || targetOptions.length === 0}
 				placeholder={targetOptionsLoading ? m.webhook_target_resource_loading() : m.webhook_target_resource_placeholder()}

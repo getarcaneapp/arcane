@@ -746,15 +746,28 @@ func (s *Service) managedHashes(ctx context.Context, project *projectInternal.Pr
 			hashes[source.overrideFileName] = kit.SHA256Hex([]byte(kit.FromPtr(source.overrideContent)))
 		}
 	}
-	for _, file := range files {
-		if !slices.Contains(projects.ReservedRootEnvFiles, file.RelativePath) {
-			hashes[file.RelativePath] = kit.SHA256Hex(file.Content)
+	// A previously managed file may now be a directory containing delivered files.
+	if len(files) > 0 {
+		for name := range previous {
+			hashes[name] = ""
 		}
 	}
-	// Only previously managed paths can be unexpected; leave unrelated local files alone.
-	for path := range previous {
-		if _, exists := hashes[path]; !exists && len(files) > 0 {
-			hashes[path] = ""
+	for _, file := range files {
+		if slices.Contains(projects.ReservedRootEnvFiles, file.RelativePath) {
+			continue
+		}
+		for dir := path.Dir(file.RelativePath); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			delete(hashes, dir)
+		}
+		hashes[file.RelativePath] = kit.SHA256Hex(file.Content)
+	}
+	// The reverse: a previously managed directory may now be a delivered file.
+	for name, hash := range hashes {
+		for dir := path.Dir(name); hash == "" && dir != "." && dir != "/"; dir = path.Dir(dir) {
+			if hashes[dir] != "" {
+				delete(hashes, name)
+				break
+			}
 		}
 	}
 	encoded, err := json.Marshal(hashes)

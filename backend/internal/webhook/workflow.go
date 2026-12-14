@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/italypaleale/francis/actor"
 	"github.com/italypaleale/francis/builtin/workflow"
 
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
@@ -126,7 +127,12 @@ func (s *WebhookService) runTarget(ctx context.Context, t flow.Task) (any, error
 		return types.RunStatusSkipped, nil
 	}
 	wh.TargetID = id
-	return s.executeWebhookAction(ctx, wh, t.Attempt())
+	status, err := s.executeWebhookAction(ctx, wh, t.Attempt())
+	// A remote action may still be running after the proxy gives up, so a retry could run it twice.
+	if err != nil && wh.EnvironmentID != "" && wh.EnvironmentID != types.LocalDockerEnvironmentID {
+		return nil, fmt.Errorf("%w: %w", actor.ErrJobPermanentFailure, err)
+	}
+	return status, err
 }
 
 func (s *WebhookService) finishTargets(ctx context.Context, t flow.Task) (any, error) {

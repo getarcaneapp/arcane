@@ -804,7 +804,11 @@ func (s *WebhookService) executeWebhookAction(ctx context.Context, wh *Webhook, 
 	var err error
 	switch {
 	case wh.EnvironmentID != "" && wh.EnvironmentID != types.LocalDockerEnvironmentID:
-		result, err = s.executeRemoteWebhookAction(ctx, wh, wh.ActionType)
+		var skipped bool
+		result, skipped, err = s.executeRemoteWebhookAction(ctx, wh, wh.ActionType)
+		if err == nil && skipped {
+			return types.RunStatusSkipped, nil
+		}
 	case wh.TargetType == WebhookTargetTypeContainer:
 		result, err = s.executeContainerWebhookAction(ctx, wh, wh.ActionType)
 	case wh.TargetType == WebhookTargetTypeProject:
@@ -897,40 +901,47 @@ func remoteWebhookRequest(wh *Webhook, actionType string) ([]remoteWebhookCall, 
 	}
 }
 
-func (s *WebhookService) executeRemoteWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {
+func (s *WebhookService) executeRemoteWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, bool, error) {
 	calls, err := remoteWebhookRequest(wh, actionType)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	var result *types.UpdaterResult
 	var checkErr error
+	skipped := false
 	for _, call := range calls {
 		switch {
 		case call.WantResult:
 			var out types.ApiResponse[*types.UpdaterResult]
 			if proxyJSONRequestErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxyJSONRequestErr != nil {
-				return nil, errors.Join(checkErr, proxyJSONRequestErr)
+				return nil, false, errors.Join(checkErr, proxyJSONRequestErr)
 			}
 			result = out.Data
 		case call.WantCheck:
 			var out types.ApiResponse[*types.ProjectUpdateInfo]
 			if proxyCheckErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxyCheckErr != nil {
-				return nil, proxyCheckErr
+				return nil, false, proxyCheckErr
 			}
 			checkErr = projectCheckError(out.Data)
+		case wh.TargetType == WebhookTargetTypeGitOps:
+			var out types.ApiResponse[types.GitOpsSyncResult]
+			if proxySyncErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxySyncErr != nil {
+				return nil, false, proxySyncErr
+			}
+			skipped = out.Data.Skipped
 		default:
 			var out types.ApiResponse[any]
 			if proxyServiceActionErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxyServiceActionErr != nil {
-				return nil, proxyServiceActionErr
+				return nil, false, proxyServiceActionErr
 			}
 		}
 	}
 	if checkErr != nil {
-		return nil, errors.Join(checkErr, failedUpdateError(result))
+		return nil, false, errors.Join(checkErr, failedUpdateError(result))
 	}
 
-	return result, nil
+	return result, skipped, nil
 }
 
 func webhookHandlerOptions(

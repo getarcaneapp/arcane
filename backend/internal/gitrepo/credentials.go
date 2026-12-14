@@ -5,7 +5,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,6 +39,23 @@ func (s *GitRepositoryService) syncCredentials(ctx context.Context, request type
 		}
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Credentials the manager no longer sends go first, so a replacement can reuse their name.
+		obsolete := tx.Model(&GitCredential{}).Where("managed = ?", true)
+		if len(request.Credentials) > 0 {
+			obsolete = obsolete.Where("id NOT IN ?", slices.Collect(maps.Keys(request.Credentials)))
+		}
+		var obsoleteIDs []string
+		if err := obsolete.Pluck("id", &obsoleteIDs).Error; err != nil {
+			return fmt.Errorf("failed to list obsolete git credentials: %w", err)
+		}
+		if len(obsoleteIDs) > 0 {
+			if err := tx.Model(&GitRepository{}).Where("credential_id IN ?", obsoleteIDs).Update("credential_id", nil).Error; err != nil {
+				return fmt.Errorf("failed to unlink obsolete git credentials: %w", err)
+			}
+			if err := tx.Where("id IN ?", obsoleteIDs).Delete(&GitCredential{}).Error; err != nil {
+				return fmt.Errorf("failed to delete obsolete git credentials: %w", err)
+			}
+		}
 		for id, input := range request.Credentials {
 			secret, err := encryptCredential(input)
 			if err != nil {

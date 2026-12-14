@@ -2201,20 +2201,31 @@ func (s *ProjectService) soleDirectory(ctx context.Context, project types.Projec
 }
 
 func changedServices(before, after []mobyContainer.Summary) []string {
-	previous := make(map[string]string)
+	previous := make(map[string]mobyContainer.Summary)
 	for _, c := range before {
-		previous[docker.ComposeServiceLabel(c.Labels)] = c.Image
+		if name := docker.ComposeServiceLabel(c.Labels); name != "" {
+			previous[name] = c
+		}
 	}
 	var changes []string
+	seen := make(map[string]bool)
 	for _, c := range after {
 		name := docker.ComposeServiceLabel(c.Labels)
-		if name == "" {
+		if name == "" || seen[name] {
 			continue
 		}
-		if old := previous[name]; old != c.Image {
-			changes = append(changes, fmt.Sprintf("%s: %s → %s", name, cmp.Or(old, "—"), c.Image))
+		seen[name] = true
+		old, exists := previous[name]
+		delete(previous, name)
+		switch {
+		case !exists || old.Image != c.Image:
+			changes = append(changes, fmt.Sprintf("%s: %s → %s", name, cmp.Or(old.Image, "—"), c.Image))
+		case old.ImageID != "" && c.ImageID != "" && old.ImageID != c.ImageID:
+			changes = append(changes, fmt.Sprintf("%s: %s (%.12s → %.12s)", name, c.Image, strings.TrimPrefix(old.ImageID, "sha256:"), strings.TrimPrefix(c.ImageID, "sha256:")))
 		}
-		previous[name] = c.Image
+	}
+	for name, old := range previous {
+		changes = append(changes, fmt.Sprintf("%s: %s → removed", name, old.Image))
 	}
 	slices.Sort(changes)
 	return changes
