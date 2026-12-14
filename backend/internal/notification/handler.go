@@ -57,6 +57,10 @@ type (
 		Body   types.NotificationDispatchRequest
 		APIKey string `header:"X-API-Key" doc:"Remote environment access token"`
 	}
+
+	PreviewEmailTemplateInput struct {
+		Body types.EmailTemplatePreviewRequest
+	}
 )
 
 func (h *NotificationHandler) rejectOnAgent() error {
@@ -178,6 +182,38 @@ func (h *NotificationHandler) TestNotification(ctx context.Context, input *Notif
 				Message: "Test notification sent successfully",
 				Warning: warning,
 			},
+		},
+	}, nil
+}
+
+func (h *NotificationHandler) GetDefaultEmailTemplate(_ context.Context, _ *struct{}) (*handlerutil.Out[types.EmailTemplate], error) {
+	if err := h.rejectOnAgent(); err != nil {
+		return nil, err
+	}
+	defaults := h.notificationService.DefaultEmailTemplate()
+	return &handlerutil.Out[types.EmailTemplate]{
+		Body: types.ApiResponse[types.EmailTemplate]{
+			Success: true,
+			//exhaustruct:enforce
+			Data: types.EmailTemplate{SubjectTemplate: defaults.Subject, BodyTemplate: defaults.Body},
+		},
+	}, nil
+}
+
+func (h *NotificationHandler) PreviewEmailTemplate(ctx context.Context, input *PreviewEmailTemplateInput) (*handlerutil.Out[types.EmailTemplatePreview], error) {
+	if err := h.rejectOnAgent(); err != nil {
+		return nil, err
+	}
+	custom := notifications.EmailTemplate{Subject: input.Body.SubjectTemplate, Body: input.Body.BodyTemplate}
+	subject, html, err := h.notificationService.PreviewEmailTemplate(ctx, custom, input.Body.Type)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return &handlerutil.Out[types.EmailTemplatePreview]{
+		Body: types.ApiResponse[types.EmailTemplatePreview]{
+			Success: true,
+			//exhaustruct:enforce
+			Data: types.EmailTemplatePreview{Subject: subject, HTML: html},
 		},
 	}, nil
 }

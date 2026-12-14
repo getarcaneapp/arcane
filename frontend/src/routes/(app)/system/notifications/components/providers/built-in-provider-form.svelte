@@ -6,6 +6,7 @@
 	import { getNotificationProviderDefinition } from '#lib/utils/notification-providers.js';
 
 	import DynamicProviderFormBuilder from './dynamic-provider-form-builder.svelte';
+	import EmailTemplateEditor from './email-template-editor.svelte';
 	import EventSubscriptions from './event-subscriptions.svelte';
 	import NotificationProviderTestMenu, {
 		type NotificationProviderTestOption,
@@ -103,6 +104,8 @@
 				toAddresses: z.string(),
 				tlsMode: z.enum(['none', 'starttls', 'ssl']),
 				authMode: z.enum(['none', 'auto', 'plain', 'login', 'crammd5']),
+				subjectTemplate: z.string(),
+				bodyTemplate: z.string(),
 				...eventSubscriptionSchemaFields
 			})
 			.superRefine((d, ctx) => {
@@ -1086,6 +1089,10 @@
 
 	{#if provider === 'telegram' && 'destinations' in values}
 		<TelegramDestinationsEditor bind:destinations={values.destinations} errors={fieldErrors} {disabled} />
+	{/if}
+
+	{#if provider === 'email' && 'bodyTemplate' in values}
+		<EmailTemplateEditor bind:subjectTemplate={values.subjectTemplate} bind:bodyTemplate={values.bodyTemplate} {disabled} />
 	{/if}
 
 	<EventSubscriptions

@@ -79,6 +79,24 @@ func RegisterNotifications(api huma.API, notificationSvc *NotificationService, c
 		Security:    handlerutil.DefaultOperationSecurity(),
 	}, authz.PermNotificationsDelete, h.DeleteNotificationSettings)
 
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "get-default-email-template",
+		Method:      http.MethodGet,
+		Path:        "/notifications/email/template/default",
+		Summary:     "Get Arcane's default email subject and layout",
+		Tags:        []string{"Notifications"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermNotificationsRead, h.GetDefaultEmailTemplate)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "preview-email-template",
+		Method:      http.MethodPost,
+		Path:        "/notifications/email/template/preview",
+		Summary:     "Render a sample email with a custom template",
+		Tags:        []string{"Notifications"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermNotificationsUpdate, h.PreviewEmailTemplate)
+
 	middleware.RegisterWithActionPermissions(api, huma.Operation{
 		OperationID: "notification-settings-action",
 		Method:      http.MethodPost,

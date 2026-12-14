@@ -58,6 +58,10 @@ export interface EmailFormValues extends BaseProviderFormValues {
 	toAddresses: string;
 	tlsMode: EmailTLSMode;
 	authMode: EmailAuthMode;
+	/** Empty keeps Arcane's default subject. */
+	subjectTemplate: string;
+	/** Empty keeps Arcane's default HTML layout. */
+	bodyTemplate: string;
 }
 
 export interface TelegramDestination {
@@ -296,6 +300,8 @@ export function emailSettingsToFormValues(settings?: NotificationSettings): Emai
 		toAddresses: getStringArray(cfg, 'toAddresses').join(', '),
 		tlsMode: getString(cfg, 'tlsMode', 'starttls') as EmailTLSMode,
 		authMode: getString(cfg, 'authMode', 'auto') as EmailAuthMode,
+		subjectTemplate: getString(cfg, 'subjectTemplate'),
+		bodyTemplate: getString(cfg, 'bodyTemplate'),
 		...eventFlagsToFormValues(events)
 	};
 }
@@ -394,6 +400,8 @@ export function emailFormValuesToSettings(values: EmailFormValues): Notification
 				.filter((addr) => addr.length > 0),
 			tlsMode: values.tlsMode,
 			authMode: values.authMode,
+			subjectTemplate: values.subjectTemplate.trim(),
+			bodyTemplate: values.bodyTemplate.trim(),
 			events: formValuesToEventFlags(values)
 		}
 	};

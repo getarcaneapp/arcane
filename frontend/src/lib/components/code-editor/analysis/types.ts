@@ -10,6 +10,7 @@ export type CodeLanguage =
 	| 'javascript'
 	| 'typescript'
 	| 'markdown'
+	| 'html'
 	| 'systemd'
 	| 'plaintext';
 export type CodeValidationMode = 'compose' | 'env' | 'quadlet' | 'none';

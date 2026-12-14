@@ -16,7 +16,8 @@ type (
 	Content struct {
 		Text map[MessageFormat]string
 
-		RenderEmail func() (subject, html string, err error)
+		// RenderEmail falls back to the default subject and layout for any part of custom that is empty or fails.
+		RenderEmail func(ctx context.Context, custom EmailTemplate) (subject, html string, err error)
 
 		Vars      map[string]string
 		Title     string
@@ -117,7 +118,7 @@ func deliverEmail(ctx context.Context, config database.JSON, c Content) error {
 	if c.RenderEmail == nil {
 		return errors.New("email rendering not configured for this notification")
 	}
-	subject, htmlBody, err := c.RenderEmail()
+	subject, htmlBody, err := c.RenderEmail(ctx, EmailTemplate{Subject: emailConfig.SubjectTemplate, Body: emailConfig.BodyTemplate})
 	if err != nil {
 		return err
 	}

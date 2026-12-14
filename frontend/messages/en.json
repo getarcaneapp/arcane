@@ -5318,5 +5318,17 @@
   "https": "HTTPS",
   "ssh": "SSH",
   "no_saved_credentials": "No saved credentials yet.",
-  "credential_rotation_notice": "Changes apply to all {count} linked repositories. Leave secret fields blank to keep their current values."
+  "credential_rotation_notice": "Changes apply to all {count} linked repositories. Leave secret fields blank to keep their current values.",
+  "email_template": "Email Template",
+  "email_template_description": "Customize the subject and HTML body of every email. Leave both empty to use Arcane's default design. A template that fails when sending falls back to the default.",
+  "subject_template": "Subject Template",
+  "subject_template_help": "Go text/template syntax. Leave empty to keep Arcane's own subject, which the Subject variable holds so a template can reuse it.",
+  "html_body_template": "HTML Body Template",
+  "html_body_template_placeholder": "Empty uses Arcane's default layout",
+  "available_variables": "Available variables:",
+  "load_default_template": "Load Default Template",
+  "load_default_template_failed": "Failed to load the default template",
+  "replace_template_confirm": "This replaces your current subject and body templates with Arcane's default. Continue?",
+  "email_preview_failed": "Failed to render the email preview",
+  "subject": "Subject:"
 }

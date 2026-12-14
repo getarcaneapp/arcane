@@ -22,3 +22,14 @@ export interface NotificationTestResponse {
 	message: string;
 	warning?: string;
 }
+
+/** The email provider's custom subject and HTML body; empty parts use Arcane's own. */
+export interface EmailTemplate {
+	subjectTemplate: string;
+	bodyTemplate: string;
+}
+
+export interface EmailTemplatePreview {
+	subject: string;
+	html: string;
+}

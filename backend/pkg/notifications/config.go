@@ -25,8 +25,17 @@ type (
 		FromAddress  string                         `json:"fromAddress"`
 		TLSMode      EmailTLSMode                   `json:"tlsMode"`
 		AuthMode     EmailAuthMode                  `json:"authMode,omitempty"`
-		ToAddresses  []string                       `json:"toAddresses"`
-		SMTPPort     int                            `json:"smtpPort"`
+		// Empty templates keep Arcane's default subject and layout.
+		SubjectTemplate string   `json:"subjectTemplate,omitempty"`
+		BodyTemplate    string   `json:"bodyTemplate,omitempty"`
+		ToAddresses     []string `json:"toAddresses"`
+		SMTPPort        int      `json:"smtpPort"`
+	}
+
+	// EmailTemplate is a provider's custom subject (text/template) and HTML body (html/template).
+	EmailTemplate struct {
+		Subject string
+		Body    string
 	}
 
 	TelegramConfig struct {
