@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/containerd/errdefs"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
@@ -215,7 +216,7 @@ func (s *Service) Aggregate(ctx context.Context, params pagination.QueryParams) 
 	}, nil
 }
 
-func (s *Service) DeployStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+func (s *Service) DeployStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*composeTypes.Project, error) {
 	if err := s.ensureManager(ctx); err != nil {
 		return nil, err
 	}
@@ -255,7 +256,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		dockerClient,
 	)
 
-	if deployStackErr := swarm.DeployStack(ctx, dockerClient, swarm.StackDeployOptions{
+	model, deployStackErr := swarm.DeployStack(ctx, dockerClient, swarm.StackDeployOptions{
 		Name:                 stackName,
 		ComposeContent:       req.ComposeContent,
 		OverrideContent:      overrideContent,
@@ -267,11 +268,12 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		WorkingDir:           workingDir,
 		PathMapper:           pm,
 		ProjectsDirectory:    s.projectsDirectory(ctx),
-	}); deployStackErr != nil {
+	})
+	if deployStackErr != nil {
 		return nil, classifySwarmStackError(deployStackErr)
 	}
 
-	return &types.SwarmStackDeployResponse{Name: stackName}, nil
+	return model, nil
 }
 
 func (s *Service) GetStack(ctx context.Context, environmentID, stackName string) (*types.SwarmStackInspect, error) {
@@ -757,6 +759,15 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 		Configs:         result.Configs,
 		Secrets:         result.Secrets,
 	}, nil
+}
+
+func (s *Service) StackState(ctx context.Context, environmentID, stackName string) (string, []mobySwarm.Service, error) {
+	_, dir, err := s.resolveSwarmStackSourceDir(ctx, environmentID, stackName)
+	if err != nil {
+		return "", nil, err
+	}
+	services, err := s.listStackServicesRaw(ctx, stackName)
+	return dir, services, err
 }
 
 func (s *Service) listStackServicesRaw(ctx context.Context, stackName string) ([]mobySwarm.Service, error) {

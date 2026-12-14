@@ -30,11 +30,13 @@
 	let {
 		webhooks,
 		requestOptions = $bindable(),
-		onRetry
+		onRetry,
+		onEdit
 	}: {
 		webhooks: EnvironmentPage<Paginated<Webhook>>;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
+		onEdit: (item: WebhookRow) => void;
 	} = $props();
 
 	const queryClient = useQueryClient();
@@ -92,7 +94,20 @@
 	}
 
 	function targetNameLabel(webhook: Webhook): string {
-		return webhook.targetName?.trim() || '-';
+		let target = webhook.targetName?.trim() || webhook.targetId || '-';
+		if (webhook.targetMode === 'all') target = m.all_on_this_agent();
+		else if (webhook.targetMode === 'repository')
+			target = `${m.resource_repository_cap()}: ${webhook.targetName || webhook.repositoryId}`;
+		else if (webhook.resourceIds && webhook.resourceIds.length > 1)
+			target = m.selected_count({ count: webhook.resourceIds.length });
+		return [
+			target,
+			webhook.branch,
+			webhook.changedFilesOnly && m.changed_managed_files_only(),
+			webhook.skipDisabled && m.skip_disabled_syncs()
+		]
+			.filter(Boolean)
+			.join(' · ');
 	}
 
 	function webhookStatusLabel(webhook: Webhook): string {
@@ -207,7 +222,9 @@
 {/snippet}
 
 {#snippet TargetNameCell({ item }: { item: WebhookRow })}
-	<span class="text-muted-foreground">{targetNameLabel(item)}</span>
+	<span class="block max-w-xs text-wrap wrap-anywhere text-muted-foreground" title={item.resourceIds?.join(', ')}
+		>{targetNameLabel(item)}</span
+	>
 {/snippet}
 
 {#snippet LastTriggeredCell({ item }: { item: WebhookRow })}
@@ -287,6 +304,9 @@
 {#snippet RowActions({ item }: { item: WebhookRow })}
 	<RowActionsMenu name={item.name}>
 		<IfPermitted perm="webhooks:update" envId={item.environmentId}>
+			{#if item.targetType === 'project' || item.targetType === 'gitops'}
+				<DropdownMenu.Item onclick={() => onEdit(item)}>{m.edit_webhook_targets()}</DropdownMenu.Item>
+			{/if}
 			<DropdownMenu.Item onclick={() => handleToggleWebhook(item)} disabled={isLoading.toggling}>
 				{item.enabled ? m.common_disable() : m.common_enable()}
 			</DropdownMenu.Item>

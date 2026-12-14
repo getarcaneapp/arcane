@@ -56,7 +56,9 @@
 		eventMetricsAlert: z.boolean(),
 		eventContainerOom: z.boolean(),
 		eventContainerDied: z.boolean(),
-		eventContainerUnhealthy: z.boolean()
+		eventContainerUnhealthy: z.boolean(),
+		eventDeploymentSuccessful: z.boolean(),
+		eventDeploymentFailed: z.boolean()
 	};
 
 	function addCustomFieldIssue(ctx: z.RefinementCtx, path: string, message: string) {
@@ -1097,6 +1099,8 @@
 		bind:eventContainerOom={values.eventContainerOom}
 		bind:eventContainerDied={values.eventContainerDied}
 		bind:eventContainerUnhealthy={values.eventContainerUnhealthy}
+		bind:eventDeploymentSuccessful={values.eventDeploymentSuccessful}
+		bind:eventDeploymentFailed={values.eventDeploymentFailed}
 		{disabled}
 	/>
 

@@ -14,6 +14,8 @@
 		eventContainerOom: boolean;
 		eventContainerDied: boolean;
 		eventContainerUnhealthy: boolean;
+		eventDeploymentSuccessful: boolean;
+		eventDeploymentFailed: boolean;
 		disabled?: boolean;
 	}
 
@@ -28,6 +30,8 @@
 		eventContainerOom = $bindable(),
 		eventContainerDied = $bindable(),
 		eventContainerUnhealthy = $bindable(),
+		eventDeploymentSuccessful = $bindable(),
+		eventDeploymentFailed = $bindable(),
 		disabled = false
 	}: Props = $props();
 </script>
@@ -53,6 +57,36 @@
 		<Switch
 			id="{providerId}-event-container-update"
 			bind:checked={eventContainerUpdate}
+			{disabled}
+			aria-describedby={describedBy}
+		/>
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-deployment-successful"
+	label={m.deployment_successful()}
+	description={m.deployment_successful_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch
+			id="{providerId}-event-deployment-successful"
+			bind:checked={eventDeploymentSuccessful}
+			{disabled}
+			aria-describedby={describedBy}
+		/>
+	{/snippet}
+</SettingsRow>
+<SettingsRow
+	for="{providerId}-event-deployment-failed"
+	label={m.progress_deploy_failed()}
+	description={m.deployment_failed_description()}
+	layout="switch"
+>
+	{#snippet children({ describedBy })}
+		<Switch
+			id="{providerId}-event-deployment-failed"
+			bind:checked={eventDeploymentFailed}
 			{disabled}
 			aria-describedby={describedBy}
 		/>

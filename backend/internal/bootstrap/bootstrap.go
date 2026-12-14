@@ -354,7 +354,10 @@ func applicationOptions(
 					},
 				})
 			},
-			func(lc fx.Lifecycle, notificationService *notificationInternal.NotificationService, dockerService *dockerInternal.DockerClientService) {
+			func(lc fx.Lifecycle, notificationService *notificationInternal.NotificationService, dockerService *dockerInternal.DockerClientService, projectService *projectInternal.ProjectService) {
+				projectService.Deployments.Subscribe(func(report types.NotificationDispatchDeployment) {
+					go notificationService.SendDeploymentNotification(appCtx, report)
+				})
 				if !dockerService.LocalDockerEnabled() {
 					return
 				}
@@ -377,8 +380,12 @@ func applicationOptions(
 					},
 				})
 			},
-			func(lc fx.Lifecycle, swarmService *swarmInternal.SwarmService) {
-				if err := swarmService.ObserveMetrics(otel.Meter(logging.InstrumentationName)); err != nil {
+			func(lc fx.Lifecycle, swarmService *swarmInternal.SwarmService, syncService *gitopsInternal.GitOpsSyncService) {
+				meter := otel.Meter(logging.InstrumentationName)
+				if err := syncService.ObserveMetrics(meter); err != nil {
+					otel.Handle(err)
+				}
+				if err := swarmService.ObserveMetrics(meter); err != nil {
 					otel.Handle(err)
 				}
 				if providers.meterProvider != nil {

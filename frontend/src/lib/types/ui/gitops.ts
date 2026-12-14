@@ -5,6 +5,7 @@ export type GitRepositoryWritable =
 	| 'name'
 	| 'url'
 	| 'provider'
+	| 'credentialId'
 	| 'authType'
 	| 'username'
 	| 'sshHostKeyVerification'

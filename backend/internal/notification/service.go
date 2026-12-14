@@ -93,15 +93,17 @@ type (
 )
 
 const (
-	notificationDispatchConcurrency      = 4
-	notificationTestTypeSimple           = "simple"
-	notificationTestTypeImageUpdate      = "image-update"
-	notificationTestTypeBatchImageUpdate = "batch-image-update"
-	notificationTestTypeVulnerability    = "vulnerability-found"
-	notificationTestTypePruneReport      = "prune-report"
-	notificationTestTypeAutoHeal         = "auto-heal"
-	notificationTestTypeMetricsAlert     = "metrics-alert"
-	notificationTestTypeContainerEvent   = "container-event"
+	notificationDispatchConcurrency          = 4
+	notificationTestTypeSimple               = "simple"
+	notificationTestTypeImageUpdate          = "image-update"
+	notificationTestTypeBatchImageUpdate     = "batch-image-update"
+	notificationTestTypeVulnerability        = "vulnerability-found"
+	notificationTestTypePruneReport          = "prune-report"
+	notificationTestTypeAutoHeal             = "auto-heal"
+	notificationTestTypeMetricsAlert         = "metrics-alert"
+	notificationTestTypeContainerEvent       = "container-event"
+	notificationTestTypeDeploymentSuccessful = "deployment-successful"
+	notificationTestTypeDeploymentFailed     = "deployment-failed"
 )
 
 var (
@@ -128,14 +130,16 @@ var (
 	}
 
 	notificationTestEventTypes = map[string]notifications.NotificationEventType{
-		notificationTestTypeSimple:           "",
-		notificationTestTypeImageUpdate:      notifications.NotificationEventImageUpdate,
-		notificationTestTypeBatchImageUpdate: notifications.NotificationEventImageUpdate,
-		notificationTestTypeVulnerability:    notifications.NotificationEventVulnerabilityFound,
-		notificationTestTypePruneReport:      notifications.NotificationEventPruneReport,
-		notificationTestTypeAutoHeal:         notifications.NotificationEventAutoHeal,
-		notificationTestTypeMetricsAlert:     notifications.NotificationEventMetricsAlert,
-		notificationTestTypeContainerEvent:   notifications.NotificationEventContainerDied,
+		notificationTestTypeSimple:               "",
+		notificationTestTypeImageUpdate:          notifications.NotificationEventImageUpdate,
+		notificationTestTypeBatchImageUpdate:     notifications.NotificationEventImageUpdate,
+		notificationTestTypeVulnerability:        notifications.NotificationEventVulnerabilityFound,
+		notificationTestTypePruneReport:          notifications.NotificationEventPruneReport,
+		notificationTestTypeAutoHeal:             notifications.NotificationEventAutoHeal,
+		notificationTestTypeMetricsAlert:         notifications.NotificationEventMetricsAlert,
+		notificationTestTypeContainerEvent:       notifications.NotificationEventContainerDied,
+		notificationTestTypeDeploymentSuccessful: notifications.NotificationEventDeploymentSuccessful,
+		notificationTestTypeDeploymentFailed:     notifications.NotificationEventDeploymentFailed,
 	}
 
 	ErrUnauthorizedNotificationDispatch = errors.New("unauthorized notification dispatch")
@@ -326,6 +330,16 @@ func (s *NotificationService) deliverForTarget(ctx context.Context, target Notif
 			return 0, common.Classify(common.ErrValidation, errors.New("metrics alert payload is required"))
 		}
 		return s.sendMetricsAlertNotificationForTarget(ctx, target, *payload.MetricsAlert, nil)
+	case types.NotificationDispatchKindDeployment:
+		deployment := payload.Deployment
+		if deployment == nil || strings.TrimSpace(deployment.Project) == "" || strings.TrimSpace(deployment.Source) == "" {
+			return 0, common.Classify(common.ErrValidation, errors.New("deployment project and source are required"))
+		}
+		eventType := kit.Ternary(deployment.Failure == "", notifications.NotificationEventDeploymentSuccessful, notifications.NotificationEventDeploymentFailed)
+		content := s.templates.Deployment(target.EnvironmentName, *deployment)
+		content.Vars = notifications.EventVars(target.EnvironmentName, target.EnvironmentID, eventType)
+		metadata := database.JSON{"eventType": string(eventType), "source": deployment.Source, "elapsed": deployment.Elapsed}
+		return s.notifyEnabledProviders(ctx, target, eventType, deployment.Project, metadata, content, nil)
 	case types.NotificationDispatchKindContainerEvent:
 		if payload.ContainerEvent == nil {
 			return 0, common.Classify(common.ErrValidation, errors.New("container event payload is required"))
@@ -519,14 +533,13 @@ func (s *NotificationService) DeleteSettings(ctx context.Context, provider notif
 	return nil
 }
 
-// isEventEnabled defaults to enabled when the config has no entry for eventType.
 func (s *NotificationService) isEventEnabled(localConfig database.JSON, eventType notifications.NotificationEventType) bool {
-	events, ok := localConfig["events"].(map[string]any)
-	if !ok {
-		return true
-	}
+	events, _ := localConfig["events"].(map[string]any)
 	enabled, ok := events[string(eventType)].(bool)
-	return !ok || enabled
+	if !ok {
+		return eventType.EnabledByDefault()
+	}
+	return enabled
 }
 
 func (s *NotificationService) send(
@@ -973,6 +986,21 @@ func (s *NotificationService) SendAutoHealNotification(ctx context.Context, cont
 	return err
 }
 
+func (s *NotificationService) SendDeploymentNotification(ctx context.Context, deployment types.NotificationDispatchDeployment) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	payload := types.NotificationDispatchRequest{Kind: types.NotificationDispatchKindDeployment, Deployment: &deployment}
+	var err error
+	if s.config.AgentEnabled {
+		_, err = s.dispatchNotificationToManager(ctx, payload)
+	} else {
+		_, err = s.DispatchNotificationForEnvironment(ctx, "0", payload)
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "Deployment notification failed", "project", deployment.Project, "error", err)
+	}
+}
+
 func (s *NotificationService) SendContainerEventNotification(ctx context.Context, containerEvent types.NotificationDispatchContainerEvent) error {
 	if s.config.AgentEnabled {
 		_, err := s.dispatchNotificationToManager(ctx, types.NotificationDispatchRequest{
@@ -1109,6 +1137,15 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 			Threshold:       90,
 			DurationMinutes: 5,
 			Resolved:        false,
+		})
+	case testType == notificationTestTypeDeploymentSuccessful || testType == notificationTestTypeDeploymentFailed:
+		content = s.templates.Deployment(target.EnvironmentName, types.NotificationDispatchDeployment{
+			Project:         "test-project",
+			Source:          "GitOps",
+			Revision:        &types.DeploymentRevision{Repository: "example/app", Branch: "main", PreviousCommit: "a1b2c3d", Commit: "d4e5f6a", Message: "Update web service"},
+			ChangedServices: []string{"web: nginx:1.27 → nginx:1.28"},
+			Elapsed:         "12s",
+			Failure:         kit.Ternary(testType == notificationTestTypeDeploymentFailed, "Web service failed its health check", ""),
 		})
 	case testType == notificationTestTypeContainerEvent:
 		content = s.templates.ContainerEvent(target.EnvironmentName, "test-container", notifications.NotificationEventContainerDied, "1")

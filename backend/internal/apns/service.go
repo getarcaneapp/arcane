@@ -361,7 +361,7 @@ func (s *ApnsService) RegisterDevice(ctx context.Context, userID string, req typ
 	if events == nil {
 		events = map[string]bool{}
 		for _, t := range notifications.AllNotificationEventTypes {
-			events[string(t)] = true
+			events[string(t)] = t.EnabledByDefault()
 		}
 	}
 	environmentIDs := database.StringSlice(req.EnvironmentIDs)
@@ -535,6 +535,12 @@ func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentNam
 		if containerID, _ := metadata["containerID"].(string); containerID != "" {
 			route = types.ApnsRoute{Kind: "container", EnvironmentID: environmentID, ID: containerID}
 		}
+	case notifications.NotificationEventDeploymentSuccessful, notifications.NotificationEventDeploymentFailed:
+		title = "Deployment successful"
+		if eventType == notifications.NotificationEventDeploymentFailed {
+			title, severity = "Deployment failed", "warning"
+		}
+		body = fmt.Sprintf("%s in %s (%v, %v)", subject, environmentName, metadata["source"], metadata["elapsed"])
 	case notifications.NotificationEventMetricsAlert:
 		resolved, _ := metadata["resolved"].(bool)
 		title, severity = kit.Ternary(resolved, "Metrics recovered", "Metrics alert"), kit.Ternary(resolved, "info", "warning")
@@ -593,7 +599,11 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 			ps = resolved
 			permissions[d.UserID] = ps
 		}
-		if !ps.Allows(authz.PermContainersList, environmentID) {
+		permission := authz.PermContainersList
+		if eventType == notifications.NotificationEventDeploymentSuccessful || eventType == notifications.NotificationEventDeploymentFailed {
+			permission = authz.PermProjectsList
+		}
+		if !ps.Allows(permission, environmentID) {
 			continue
 		}
 		recipients = append(recipients, d.RecipientID)

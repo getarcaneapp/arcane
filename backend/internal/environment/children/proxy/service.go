@@ -315,6 +315,7 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 	if targetErr != nil {
 		return targetErr
 	}
+	credentials := make(map[string]types.GitCredentialInput)
 	return s.fanOutSyncToEnvironment(ctx, target, "git repositories", "/api/git/repositories/sync",
 		func(repo gitrepoInternal.GitRepository) (types.GitRepositorySync, bool, error) {
 			decrypt := func(value, what string) (string, error) {
@@ -326,6 +327,20 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 					return "", fmt.Errorf("failed to decrypt %s for repository %s for sync: %w", what, repo.ID, err)
 				}
 				return plain, nil
+			}
+			if repo.CredentialID != nil {
+				id := *repo.CredentialID
+				if _, ok := credentials[id]; !ok {
+					var credential gitrepoInternal.GitCredential
+					if err := s.db.WithContext(ctx).First(&credential, "id = ?", id).Error; err != nil {
+						return types.GitRepositorySync{}, false, fmt.Errorf("failed to load git credential for sync: %w", err)
+					}
+					input, err := credential.Decrypt()
+					if err != nil {
+						return types.GitRepositorySync{}, false, err
+					}
+					credentials[id] = input
+				}
 			}
 			token, err := decrypt(repo.Token, "token")
 			if err != nil {
@@ -345,6 +360,7 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 			}
 
 			return types.GitRepositorySync{
+				CredentialID:           repo.CredentialID,
 				ID:                     repo.ID,
 				Name:                   repo.Name,
 				URL:                    repo.URL,
@@ -365,7 +381,10 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 			}, true, nil
 		},
 		func(items []types.GitRepositorySync) types.GitRepositorySyncRequest {
-			return types.GitRepositorySyncRequest{Repositories: items}
+			return types.GitRepositorySyncRequest{
+				Repositories: items,
+				Credentials:  credentials,
+			}
 		},
 	)
 }

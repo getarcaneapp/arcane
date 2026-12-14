@@ -7,6 +7,7 @@
 
 	import ActionButtonGroup from '#lib/components/action-button-group/action-button-group.svelte';
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
+	import { confirmProjectRedeploy } from '#lib/components/deploy-split-button/confirm-redeploy.js';
 	import DeployOptionsMenuItems from '#lib/components/deploy-split-button/deploy-options-menu-items.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
@@ -353,22 +354,7 @@
 			});
 			return;
 		}
-		const pullPolicy = deployOptionsStore.pullPolicy;
-		const policyLabels = {
-			missing: m.deploy_pull_policy_missing(),
-			always: m.deploy_pull_policy_always(),
-			never: m.deploy_pull_policy_never()
-		};
-		openConfirmDialog({
-			title: m.common_confirm_redeploy_title(),
-			message: m.confirm_redeploy_project_message({ policy: policyLabels[pullPolicy] }),
-			confirm: {
-				label: m.common_redeploy(),
-				action: (checkboxStates) => handleRedeploy(watch, target, checkboxStates['pullLatest'] === true ? 'always' : pullPolicy)
-			},
-			// Already pulling everything under "always", so the one-run override would be a no-op.
-			checkboxes: pullPolicy === 'always' ? undefined : [{ id: 'pullLatest', label: m.pull_latest_images_this_redeploy() }]
-		});
+		confirmProjectRedeploy((policy) => handleRedeploy(watch, target, policy));
 	}
 
 	async function handleRedeploy(watch: boolean, target: ActionTarget, pullPolicy?: ProjectDeployOptions['pullPolicy']) {

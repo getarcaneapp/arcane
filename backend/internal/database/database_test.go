@@ -2044,6 +2044,28 @@ func TestMigration135_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	assert.Zero(t, webhooks)
 }
 
+func TestMigration00138_GitCredentialsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-git-credentials.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 137))
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO git_repositories (id,name,url,auth_type) VALUES ('repo','repo','https://example.org/repo','http')`)
+	require.NoError(t, err)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 138))
+	_, err = rawDB.ExecContext(ctx, `PRAGMA foreign_keys=ON;
+		INSERT INTO git_credentials (id,name,host,auth_type,secret) VALUES ('c','test','example.org','http','encrypted');
+		UPDATE git_repositories SET credential_id='c'`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `DELETE FROM git_credentials`)
+	require.ErrorContains(t, err, "FOREIGN KEY")
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 137))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM git_repositories WHERE id='repo'`).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('git_repositories') WHERE name='credential_id'`).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00134_HostTemperaturesUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-host-temperatures-migration.db")
@@ -2060,5 +2082,36 @@ func TestMigration00134_HostTemperaturesUpDown(t *testing.T) {
 
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 133))
 	require.NoError(t, rawDB.QueryRowContext(ctx, countCols).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestMigration00140_GitOpsDriftUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-gitops-drift.db")
+	rawDB.SetMaxOpenConns(1)
+	const columns = `SELECT COUNT(*) FROM pragma_table_info('gitops_syncs') WHERE name IN ('managed_hashes', 'deployed_services', 'drift')`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 140))
+	require.NoError(t, rawDB.QueryRowContext(ctx, columns).Scan(&count))
+	assert.Equal(t, 3, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 139))
+	require.NoError(t, rawDB.QueryRowContext(ctx, columns).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestMigration00139_WebhookTargetsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "webhook-targets.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 137))
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO webhooks (id, name, token_hash, token_prefix, target_type, target_id) VALUES ('w', 'old', 'hash', 'prefix', 'project', 'p')`)
+	require.NoError(t, err)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 139))
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM webhooks WHERE token_hash = 'hash' AND target_id = 'p'
+		AND targets = '{"targetMode":"selected"}' AND user_id = '' AND api_key_id = ''`).Scan(&count))
+	require.Equal(t, 1, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 137))
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('webhooks') WHERE name IN ('targets', 'user_id', 'api_key_id')`).Scan(&count))
 	assert.Zero(t, count)
 }

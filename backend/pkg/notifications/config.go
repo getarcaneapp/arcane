@@ -133,34 +133,36 @@ type (
 )
 
 const (
-	NotificationProviderDiscord         NotificationProvider  = "discord"
-	NotificationProviderEmail           NotificationProvider  = "email"
-	NotificationProviderTelegram        NotificationProvider  = "telegram"
-	NotificationProviderSignal          NotificationProvider  = "signal"
-	NotificationProviderSlack           NotificationProvider  = "slack"
-	NotificationProviderNtfy            NotificationProvider  = "ntfy"
-	NotificationProviderPushover        NotificationProvider  = "pushover"
-	NotificationProviderGotify          NotificationProvider  = "gotify"
-	NotificationProviderMatrix          NotificationProvider  = "matrix"
-	NotificationProviderGoogleChat      NotificationProvider  = "googlechat"
-	NotificationProviderGeneric         NotificationProvider  = "generic"
-	NotificationEventImageUpdate        NotificationEventType = "image_update"
-	NotificationEventContainerUpdate    NotificationEventType = "container_update"
-	NotificationEventVulnerabilityFound NotificationEventType = "vulnerability_found"
-	NotificationEventPruneReport        NotificationEventType = "prune_report"
-	NotificationEventAutoHeal           NotificationEventType = "auto_heal"
-	NotificationEventMetricsAlert       NotificationEventType = "metrics_alert"
-	NotificationEventContainerOOM       NotificationEventType = "container_oom"
-	NotificationEventContainerDied      NotificationEventType = "container_died"
-	NotificationEventContainerUnhealthy NotificationEventType = "container_unhealthy"
-	EmailTLSModeNone                    EmailTLSMode          = "none"
-	EmailTLSModeStartTLS                EmailTLSMode          = "starttls"
-	EmailTLSModeSSL                     EmailTLSMode          = "ssl"
-	EmailAuthModeNone                   EmailAuthMode         = "none"
-	EmailAuthModeAuto                   EmailAuthMode         = "auto"
-	EmailAuthModePlain                  EmailAuthMode         = "plain"
-	EmailAuthModeLogin                  EmailAuthMode         = "login"
-	EmailAuthModeCRAMMD5                EmailAuthMode         = "crammd5"
+	NotificationProviderDiscord           NotificationProvider  = "discord"
+	NotificationProviderEmail             NotificationProvider  = "email"
+	NotificationProviderTelegram          NotificationProvider  = "telegram"
+	NotificationProviderSignal            NotificationProvider  = "signal"
+	NotificationProviderSlack             NotificationProvider  = "slack"
+	NotificationProviderNtfy              NotificationProvider  = "ntfy"
+	NotificationProviderPushover          NotificationProvider  = "pushover"
+	NotificationProviderGotify            NotificationProvider  = "gotify"
+	NotificationProviderMatrix            NotificationProvider  = "matrix"
+	NotificationProviderGoogleChat        NotificationProvider  = "googlechat"
+	NotificationProviderGeneric           NotificationProvider  = "generic"
+	NotificationEventImageUpdate          NotificationEventType = "image_update"
+	NotificationEventContainerUpdate      NotificationEventType = "container_update"
+	NotificationEventVulnerabilityFound   NotificationEventType = "vulnerability_found"
+	NotificationEventPruneReport          NotificationEventType = "prune_report"
+	NotificationEventAutoHeal             NotificationEventType = "auto_heal"
+	NotificationEventMetricsAlert         NotificationEventType = "metrics_alert"
+	NotificationEventContainerOOM         NotificationEventType = "container_oom"
+	NotificationEventContainerDied        NotificationEventType = "container_died"
+	NotificationEventContainerUnhealthy   NotificationEventType = "container_unhealthy"
+	NotificationEventDeploymentSuccessful NotificationEventType = "deployment_successful"
+	NotificationEventDeploymentFailed     NotificationEventType = "deployment_failed"
+	EmailTLSModeNone                      EmailTLSMode          = "none"
+	EmailTLSModeStartTLS                  EmailTLSMode          = "starttls"
+	EmailTLSModeSSL                       EmailTLSMode          = "ssl"
+	EmailAuthModeNone                     EmailAuthMode         = "none"
+	EmailAuthModeAuto                     EmailAuthMode         = "auto"
+	EmailAuthModePlain                    EmailAuthMode         = "plain"
+	EmailAuthModeLogin                    EmailAuthMode         = "login"
+	EmailAuthModeCRAMMD5                  EmailAuthMode         = "crammd5"
 )
 
 var (
@@ -188,8 +190,14 @@ var (
 		NotificationEventContainerOOM,
 		NotificationEventContainerDied,
 		NotificationEventContainerUnhealthy,
+		NotificationEventDeploymentSuccessful,
+		NotificationEventDeploymentFailed,
 	}
 )
+
+func (event NotificationEventType) EnabledByDefault() bool {
+	return event != NotificationEventDeploymentSuccessful && event != NotificationEventDeploymentFailed
+}
 
 func IsValidNotificationProvider(provider NotificationProvider) bool {
 	_, ok := validNotificationProviders[provider]

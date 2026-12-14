@@ -12,6 +12,7 @@
 	import BackupHistoryDialog from '#lib/components/gitops/backup-history-dialog.svelte';
 	import BackupResolveDialog from '#lib/components/gitops/backup-resolve-dialog.svelte';
 	import BackupStateBadge from '#lib/components/gitops/backup-state-badge.svelte';
+	import DriftBadge from '#lib/components/gitops/drift-badge.svelte';
 	import { LifecycleIndicator } from '#lib/components/lifecycle-indicator/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -279,6 +280,11 @@
 			cell: StatusCell
 		},
 		{
+			accessorKey: 'drift',
+			title: m.drift(),
+			cell: DriftCell
+		},
+		{
 			accessorKey: 'lastSyncCommit',
 			title: m.commit(),
 			sortable: true,
@@ -300,6 +306,7 @@
 		{ id: 'composePath', label: m.repository_path(), defaultVisible: true },
 		{ id: 'autoSync', label: m.git_sync_auto_sync(), defaultVisible: true },
 		{ id: 'lastSyncStatus', label: m.git_sync_status(), defaultVisible: true },
+		{ id: 'drift', label: m.drift(), defaultVisible: true },
 		{ id: 'backupState', label: m.backup_state(), defaultVisible: true },
 		{ id: 'lastSyncCommit', label: m.commit(), defaultVisible: false },
 		{ id: 'lastSyncAt', label: m.git_sync_last_sync(), defaultVisible: true }
@@ -394,6 +401,19 @@
 	{/if}
 {/snippet}
 
+{#snippet DriftField(item: SyncRow)}
+	{@const allowed = hasPermission('gitops:sync', item.environmentId) && (!pushesToGit(item) || canRunPush(item))}
+	<DriftBadge
+		sync={item}
+		onRefresh={invalidateSyncs}
+		onSync={allowed && !isLoading.syncing ? () => handlePerformSync(item) : undefined}
+	/>
+{/snippet}
+
+{#snippet DriftCell({ item }: { item: SyncRow })}
+	{#if isBackup(item)}{m.common_na()}{:else}{@render DriftField(item)}{/if}
+{/snippet}
+
 {#snippet CommitCell({ item }: { item: SyncRow })}
 	{#if item.lastSyncCommit}
 		{@const commitUrl = item.repository?.url
@@ -480,6 +500,15 @@
 				icon: FolderIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['composePath'] ?? true
+			},
+			{
+				label: m.drift(),
+				getValue: (item: SyncRow) => item,
+				type: 'component' as const,
+				component: DriftField,
+				icon: AlertIcon,
+				iconVariant: 'gray' as const,
+				show: !isBackup(item) && (mobileFieldVisibility['drift'] ?? true)
 			},
 			{
 				label: item.mode === 'bidirectional' ? m.git_sync_status() : m.backup_state(),

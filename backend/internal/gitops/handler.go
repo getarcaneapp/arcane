@@ -62,14 +62,16 @@ type (
 	}
 
 	GitOpsSyncActionInput struct {
-		EnvironmentID string `path:"id" doc:"Environment ID"`
-		SyncID        string `path:"syncId" doc:"Sync ID"`
-		Action        string `query:"action" required:"true" enum:"sync" doc:"Sync action"`
+		EnvironmentID    string `path:"id" doc:"Environment ID"`
+		SyncID           string `path:"syncId" doc:"Sync ID"`
+		Action           string `query:"action" required:"true" enum:"sync" doc:"Sync action"`
+		ChangedFilesOnly bool   `query:"changedFilesOnly" doc:"Skip a revision with no managed file changes"`
 	}
 
 	GetSyncStatusInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		SyncID        string `path:"syncId" doc:"Sync ID"`
+		CheckDrift    bool   `query:"checkDrift" doc:"Inspect managed files and containers before returning status"`
 	}
 
 	BrowseSyncFilesInput struct {
@@ -338,9 +340,10 @@ func (h *GitOpsSyncHandler) PerformSync(ctx context.Context, input *GitOpsSyncAc
 	actor := handlerutil.CurrentActor(ctx)
 
 	result, err := h.syncService.PerformSync(ctx, SyncRequest{
-		EnvironmentID: input.EnvironmentID,
-		SyncID:        input.SyncID,
-		Actor:         actor,
+		ChangedFilesOnly: input.ChangedFilesOnly,
+		EnvironmentID:    input.EnvironmentID,
+		SyncID:           input.SyncID,
+		Actor:            actor,
 	})
 	if err != nil {
 		apiErr := common.ToAPIError(err)
@@ -359,7 +362,7 @@ func (h *GitOpsSyncHandler) GetStatus(ctx context.Context, input *GetSyncStatusI
 	if err := h.requireSyncAccess(ctx, input.EnvironmentID, authz.PermGitOpsRead, input.SyncID); err != nil {
 		return nil, err
 	}
-	status, err := h.syncService.GetSyncStatus(ctx, input.EnvironmentID, input.SyncID)
+	status, err := h.syncService.GetSyncStatus(ctx, *input)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to get GitOps sync status")
