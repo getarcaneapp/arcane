@@ -59,10 +59,15 @@
 	let containerWidth = $state(0);
 	let isResizing = false;
 	let lastSize = 0;
-	let collapsedByUser: 'first' | 'second' | null = null;
-	let hasMeasured = false;
-	const initialPreferences = untrack(() => ({ key: persistKey, size, storage: persistStorage }));
+	const initialPreferences = untrack(() => ({
+		key: persistKey,
+		size,
+		storage: persistStorage,
+		allowCollapse,
+		collapseThreshold
+	}));
 	let persistedState: PreferenceState<number | null> | null = null;
+	let persistedCollapsedState: PreferenceState<'first' | 'second' | null> | null = null;
 	if (initialPreferences.key) {
 		persistedState =
 			initialPreferences.storage === 'local'
@@ -71,9 +76,18 @@
 						storage: initialPreferences.storage,
 						syncTabs: false
 					});
+		if (initialPreferences.storage === 'session') {
+			persistedCollapsedState = new PersistedState<'first' | 'second' | null>(`${initialPreferences.key}:collapsed`, null, {
+				storage: 'session',
+				syncTabs: false
+			});
+		}
 	}
 	const storedSize = persistedState?.current;
 	if (storedSize !== null && storedSize !== undefined) size = storedSize;
+	let collapsedByUser: 'first' | 'second' | null =
+		persistedCollapsedState?.current ??
+		(initialPreferences.allowCollapse && size !== null && size <= initialPreferences.collapseThreshold ? 'first' : null);
 	let userSized = $state(storedSize !== null && storedSize !== undefined);
 	let resizeStartX = 0;
 	let resizeStartWidth = 0;
@@ -121,6 +135,9 @@
 	};
 
 	const commitSize = () => {
+		if (persistedCollapsedState) {
+			persistedCollapsedState.current = collapsedByUser;
+		}
 		if (!persistedState || size === null) return;
 		persistedState.current = size;
 	};
@@ -152,17 +169,6 @@
 	};
 
 	const syncSizeToContainer = () => {
-		const available = getAvailableWidth();
-		if (!hasMeasured && available > 0) {
-			hasMeasured = true;
-			if (allowCollapse && size !== null) {
-				if (size <= collapseThreshold) {
-					collapsedByUser = 'first';
-				} else if (maxSize === undefined && Math.abs(size - available) <= 2) {
-					collapsedByUser = 'second';
-				}
-			}
-		}
 		if (isResizing || isStacked) return;
 		ensureInitialSize();
 		if (size === null) return;
@@ -172,6 +178,7 @@
 			return;
 		}
 		if (allowCollapse && maxSize === undefined && collapsedByUser === 'second') {
+			const available = getAvailableWidth();
 			if (available > 0) size = available;
 			return;
 		}
