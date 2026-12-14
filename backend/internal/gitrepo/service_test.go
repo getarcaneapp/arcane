@@ -354,10 +354,34 @@ func TestGitRepositoryService_PreservesReferencedRepositoriesOnSyncAndDelete(t *
 	})
 	ctx := t.Context()
 
-	require.NoError(t, svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{Repositories: []types.GitRepositorySync{
-		{ID: "repo-in-use", Name: "in-use", URL: "https://git.example.com/a.git", AuthType: "none", Enabled: true},
-		{ID: "repo-unused", Name: "unused", URL: "https://git.example.com/b.git", AuthType: "none", Enabled: true},
-	}}))
+	require.NoError(t, svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{
+		Credentials: map[string]types.GitCredentialInput{
+			"cred-retained": {
+				Name:     "shared",
+				Host:     "git.example.com",
+				AuthType: "http",
+				Token:    "retained-token",
+			},
+		},
+		Repositories: []types.GitRepositorySync{
+			{
+				ID:           "repo-in-use",
+				Name:         "in-use",
+				URL:          "https://git.example.com/a.git",
+				AuthType:     "http",
+				CredentialID: new("cred-retained"),
+				Enabled:      true,
+			},
+			{
+				ID:           "repo-unused",
+				Name:         "unused",
+				URL:          "https://git.example.com/b.git",
+				AuthType:     "http",
+				CredentialID: new("cred-retained"),
+				Enabled:      true,
+			},
+		},
+	}))
 	require.NoError(t, svc.db.WithContext(ctx).Exec("INSERT INTO gitops_syncs (id, repository_id) VALUES (?, ?)", "sync-1", "repo-in-use").Error)
 
 	// Removing both from the manager payload deletes the unused repo, keeps the referenced repo + sync, and reports conflict.
@@ -365,8 +389,12 @@ func TestGitRepositoryService_PreservesReferencedRepositoriesOnSyncAndDelete(t *
 	require.ErrorIs(t, err, common.ErrConflict)
 	assert.Contains(t, err.Error(), "repo-in-use")
 
-	_, err = svc.GetRepositoryByID(ctx, "repo-in-use")
+	retained, err := svc.GetRepositoryByID(ctx, "repo-in-use")
 	require.NoError(t, err)
+	require.Equal(t, new("cred-retained"), retained.CredentialID)
+	retainedAuth, err := svc.GetAuthConfig(ctx, retained)
+	require.NoError(t, err)
+	assert.Equal(t, "retained-token", retainedAuth.Token)
 	_, err = svc.GetRepositoryByID(ctx, "repo-unused")
 	require.ErrorIs(t, err, common.ErrNotFound)
 

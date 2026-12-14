@@ -26,7 +26,9 @@ import (
 )
 
 func (s *GitRepositoryService) syncCredentials(ctx context.Context, request types.GitRepositorySyncRequest) error {
-	for _, repo := range request.Repositories {
+	repositoryIDs := make([]string, len(request.Repositories))
+	for i, repo := range request.Repositories {
+		repositoryIDs[i] = repo.ID
 		if repo.CredentialID == nil {
 			continue
 		}
@@ -39,8 +41,14 @@ func (s *GitRepositoryService) syncCredentials(ctx context.Context, request type
 		}
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Credentials the manager no longer sends go first, so a replacement can reuse their name.
-		obsolete := tx.Model(&GitCredential{}).Where("managed = ?", true)
+		// Omitted repositories still used by local syncs must keep their credentials.
+		retained := tx.Model(&GitRepository{}).Select("credential_id").
+			Where("credential_id IS NOT NULL AND id IN (?)", tx.Table("gitops_syncs").Select("repository_id"))
+		if len(repositoryIDs) > 0 {
+			retained = retained.Where("id NOT IN ?", repositoryIDs)
+		}
+		// Remove obsolete credentials first so replacements can reuse their names.
+		obsolete := tx.Model(&GitCredential{}).Where("managed = ? AND id NOT IN (?)", true, retained)
 		if len(request.Credentials) > 0 {
 			obsolete = obsolete.Where("id NOT IN ?", slices.Collect(maps.Keys(request.Credentials)))
 		}
@@ -61,7 +69,14 @@ func (s *GitRepositoryService) syncCredentials(ctx context.Context, request type
 			if err != nil {
 				return err
 			}
-			credential := GitCredential{BaseModel: database.BaseModel{ID: id}, Name: input.Name, Host: input.Host, AuthType: input.AuthType, Secret: secret, Managed: true}
+			credential := GitCredential{
+				ID:       id,
+				Name:     input.Name,
+				Host:     input.Host,
+				AuthType: input.AuthType,
+				Secret:   secret,
+				Managed:  true,
+			}
 			result := tx.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "id"}},
 				DoUpdates: clause.AssignmentColumns([]string{"name", "secret", "updated_at"}),
