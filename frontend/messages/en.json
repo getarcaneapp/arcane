@@ -5245,7 +5245,7 @@
   "dependencies": "Dependencies",
   "no_dependencies": "No explicit dependencies in this file.",
   "systemd_journal": "Systemd journal",
-  "journal_hint": "Last 100 entries for {unit}. Refresh to check for new events.",
+  "journal_hint": "Last 100 entries from the current run of {unit}. Refresh to check for new events.",
   "guided_setup": "Guided setup",
   "guided_setup_description": "Start with a template or enter your own settings. Review the generated file before installing it.",
   "install_and_start": "Install and start",

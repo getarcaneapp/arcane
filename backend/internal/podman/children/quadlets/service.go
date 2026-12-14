@@ -157,7 +157,7 @@ func (s *Service) Get(ctx context.Context, name string) (types.QuadletDetail, er
 		Type:             detail.Type,
 		Template:         detail.Template,
 		UnitStatus:       kit.Ternary(unitErr == nil, &unitStatus, nil),
-		JournalAvailable: journalArgs(ctx, rt, detail) != nil,
+		JournalAvailable: journalArgs(ctx, rt, entry) != nil,
 		Containers:       containers,
 	}, nil
 }
