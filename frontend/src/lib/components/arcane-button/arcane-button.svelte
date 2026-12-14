@@ -151,6 +151,8 @@
 				if (isSoftDisabled) {
 					e.preventDefault();
 					e.stopPropagation();
+					// Touch has no hover, so a tap shows why the button is unavailable.
+					buttonTooltip.open(props['id'] as string);
 					return;
 				}
 				// Closes the tooltip on Enter or Space; a pointer press already closed it.
