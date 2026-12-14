@@ -198,6 +198,7 @@
 					<p class="p-4 text-sm text-muted-foreground">{m.common_loading()}</p>
 				{:then { default: CodeEditor }}
 					<CodeEditor
+						aria-label={title}
 						bind:value
 						{language}
 						{validationMode}
@@ -262,6 +263,7 @@
 						showLabel={false}
 						icon={FileTextIcon}
 						customLabel={m.compose_editor_toggle_outline()}
+						aria-pressed={outlineOpen}
 						onclick={() => (outlineOpen = !outlineOpen)}
 					/>
 					{#if enableDiff && originalValue !== undefined}
@@ -272,6 +274,7 @@
 							showLabel={false}
 							icon={ArrowsUpDownIcon}
 							customLabel={m.compose_editor_toggle_diff()}
+							aria-pressed={diffOpen}
 							onclick={() => (diffOpen = !diffOpen)}
 						/>
 					{/if}

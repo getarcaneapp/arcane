@@ -789,7 +789,7 @@
 		{#if view === 'grid'}
 			<ClockIcon class="size-3.5 shrink-0" />
 		{:else if health}
-			<HealthIcon class="size-4 shrink-0 {health.class}" aria-label={health.label()} />
+			<HealthIcon class="size-4 shrink-0 {health.class}" aria-hidden={false} aria-label={health.label()} />
 		{/if}
 		<span class="truncate">{item.status?.replace(HEALTH_SUFFIX, '')}</span>
 	</span>

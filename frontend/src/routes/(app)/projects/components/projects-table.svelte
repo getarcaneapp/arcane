@@ -407,7 +407,7 @@
 				<span class="inline-flex items-center gap-1.5">
 					<Badge variant={getStatusVariant(item.status)} minWidth="20">{capitalizeFirstLetter(item.status)}</Badge>
 					{#if item.configurationError}
-						<AlertIcon class="size-4 text-warning" aria-label={m.env_file_unreadable_title()} />
+						<AlertIcon class="size-4 text-warning" aria-hidden={false} aria-label={m.env_file_unreadable_title()} />
 					{/if}
 				</span>
 			</ArcaneTooltip.Trigger>

@@ -1654,7 +1654,7 @@ test.describe('Project Detail Page', () => {
 				await expect(logViewer).toContainText(marker, { timeout: 20000 });
 				await expect(logViewer.getByText(marker).filter({ visible: true })).toHaveCount(1);
 
-				await page.getByTitle('Refresh').click();
+				await page.getByRole('button', { name: 'Refresh logs', exact: true }).click();
 				await expect(logViewer).toContainText(marker, { timeout: 20000 });
 				await expect(logViewer.getByText(marker).filter({ visible: true })).toHaveCount(1);
 

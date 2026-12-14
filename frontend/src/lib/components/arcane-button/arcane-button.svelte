@@ -44,6 +44,7 @@
 </script>
 
 <script lang="ts">
+	import { mergeProps, Tooltip } from 'bits-ui';
 	import type { Attachment } from 'svelte/attachments';
 	import { on } from 'svelte/events';
 
@@ -53,6 +54,7 @@
 	import { cn } from '#lib/utils.js';
 	import { matchesShortcutEvent } from '#lib/utils/navigation.js';
 
+	import { buttonTooltip } from './button-tooltip.svelte';
 	import { arcaneButtonVariants, actionConfigs } from './variants';
 
 	void arcaneButtonVariants;
@@ -77,6 +79,7 @@
 		onClickPromise,
 		class: className,
 		role,
+		title,
 		'aria-label': ariaLabel,
 		children,
 		...rest
@@ -86,6 +89,22 @@
 	let displayLabel = $derived(customLabel ?? config.defaultLabel);
 	let displayLoadingLabel = $derived(loadingLabel ?? config.loadingLabel ?? m.common_processing());
 	let isIconOnlyButton = $derived(size === 'icon' || !showLabel);
+
+	let accessibleName = $derived.by(() => {
+		if (ariaLabel !== undefined || !isIconOnlyButton) return ariaLabel;
+		return (!children && displayLabel) || title || undefined;
+	});
+
+	// Icon-only buttons show their name; `title` overrides it. A button already wrapped in a tooltip keeps that one.
+	let hasOwnTooltip = $derived('data-tooltip-trigger' in rest);
+	let tooltipText = $derived.by(() => {
+		if (hasOwnTooltip) return undefined;
+		return title ?? (isIconOnlyButton ? accessibleName : undefined);
+	});
+
+	// Native `disabled` blocks hover and focus, which would hide the tooltip. Submit and menu triggers rely on it, so they keep it.
+	let isDisabled = $derived(!!disabled || loading);
+	let isSoftDisabled = $derived(isDisabled && !!tooltipText && !href && type !== 'submit' && !rest['aria-haspopup']);
 
 	let IconComponent = $derived(icon === null ? null : (icon ?? config.IconComponent));
 
@@ -101,45 +120,66 @@
 	}
 </script>
 
-<svelte:element
-	this={href ? 'a' : 'button'}
-	{...rest}
-	data-slot="arcane-button"
-	data-action={action}
-	type={href ? undefined : type}
-	href={href && !disabled ? href : undefined}
-	disabled={href ? undefined : disabled || loading}
-	aria-disabled={href ? disabled : undefined}
-	role={href && disabled ? 'link' : role}
-	tabindex={href && disabled ? -1 : tabindex}
-	class={cn('relative', arcaneButtonVariants({ tone: tone ?? config.tone, size, hoverEffect }), className)}
-	aria-label={ariaLabel ?? (!children && isIconOnlyButton ? displayLabel : undefined)}
-	bind:this={ref}
-	{@attach shortcut && clickOnShortcut(shortcut)}
-	onclick={async (e: MouseEvent & { currentTarget: EventTarget & HTMLElement }) => {
-		(onclick as MouseEventHandler<HTMLElement> | null | undefined)?.(e);
-		if (type === undefined) return;
-		if (onClickPromise) {
-			loading = true;
-			await onClickPromise(e as MouseEvent & { currentTarget: EventTarget & HTMLButtonElement });
-			loading = false;
-		}
-	}}
->
-	{#if type !== undefined && loading}
-		<div class="absolute inset-0 flex items-center justify-center rounded-inherit bg-background/80" aria-hidden="true">
-			<Spinner class="size-4" />
-		</div>
-		<span class="sr-only">{m.common_loading_label({ label: displayLoadingLabel })}</span>
-	{/if}
+<Tooltip.Trigger tether={buttonTooltip} payload={tooltipText ?? ''} disabled={!tooltipText} id={rest.id ?? undefined}>
+	{#snippet child({ props })}
+		<svelte:element
+			this={href ? 'a' : 'button'}
+			{...mergeProps(props, rest as Record<string, unknown>)}
+			data-disabled={rest['data-disabled']}
+			title={hasOwnTooltip ? title : undefined}
+			aria-describedby={[rest['aria-describedby'], tooltipText !== accessibleName && props['aria-describedby']]
+				.filter(Boolean)
+				.join(' ') || undefined}
+			data-slot="arcane-button"
+			data-action={action}
+			type={href ? undefined : type}
+			href={href && !disabled ? href : undefined}
+			disabled={href ? undefined : isDisabled && !isSoftDisabled}
+			aria-disabled={href ? disabled : isSoftDisabled || undefined}
+			role={href && disabled ? 'link' : role}
+			tabindex={href && disabled ? -1 : tabindex}
+			class={cn(
+				'relative',
+				arcaneButtonVariants({ tone: tone ?? config.tone, size, hoverEffect }),
+				isSoftDisabled && 'aria-disabled:pointer-events-auto aria-disabled:cursor-not-allowed aria-disabled:active:scale-100',
+				className
+			)}
+			aria-label={accessibleName}
+			bind:this={ref}
+			{@attach shortcut && clickOnShortcut(shortcut)}
+			onclick={async (e: MouseEvent & { currentTarget: EventTarget & HTMLElement }) => {
+				if (isSoftDisabled) {
+					e.preventDefault();
+					e.stopPropagation();
+					return;
+				}
+				// Closes the tooltip on Enter or Space; a pointer press already closed it.
+				(props['onclick'] as MouseEventHandler<HTMLElement>)(e);
+				(onclick as MouseEventHandler<HTMLElement> | null | undefined)?.(e);
+				if (type === undefined) return;
+				if (onClickPromise) {
+					loading = true;
+					await onClickPromise(e as MouseEvent & { currentTarget: EventTarget & HTMLButtonElement });
+					loading = false;
+				}
+			}}
+		>
+			{#if type !== undefined && loading}
+				<div class="absolute inset-0 flex items-center justify-center rounded-inherit bg-background/80" aria-hidden="true">
+					<Spinner class="size-4" />
+				</div>
+				<span class="sr-only">{m.common_loading_label({ label: displayLoadingLabel })}</span>
+			{/if}
 
-	<span class={cn('flex items-center gap-2 transition-opacity duration-150', loading && 'opacity-0')}>
-		{#if IconComponent}
-			<IconComponent class="size-4" />
-		{/if}
-		{#if !isIconOnlyButton && displayLabel}
-			{displayLabel}
-		{/if}
-		{@render children?.()}
-	</span>
-</svelte:element>
+			<span class={cn('flex items-center gap-2 transition-opacity duration-150', loading && 'opacity-0')}>
+				{#if IconComponent}
+					<IconComponent class="size-4" />
+				{/if}
+				{#if !isIconOnlyButton && displayLabel}
+					{displayLabel}
+				{/if}
+				{@render children?.()}
+			</span>
+		</svelte:element>
+	{/snippet}
+</Tooltip.Trigger>

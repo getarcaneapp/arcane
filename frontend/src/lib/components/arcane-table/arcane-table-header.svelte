@@ -42,8 +42,7 @@
 		<ArcaneButton
 			action="base"
 			tone="ghost"
-			customLabel={title}
-			showLabel={align !== 'right'}
+			customLabel={align === 'right' ? undefined : title}
 			aria-label={`${m.common_sort_by()} ${title}`}
 			onclick={() => column.toggleSorting()}
 			class={cn(

@@ -35,6 +35,7 @@
 	showLabel={false}
 	icon={FileTextIcon}
 	customLabel={outlineLabel}
+	aria-pressed={outlineOpen}
 	onclick={onToggleOutline}
 />
 {#if showDiff}
@@ -46,6 +47,7 @@
 		showLabel={false}
 		icon={ArrowsUpDownIcon}
 		customLabel={diffLabel}
+		aria-pressed={diffOpen}
 		onclick={onToggleDiff}
 	/>
 {/if}
