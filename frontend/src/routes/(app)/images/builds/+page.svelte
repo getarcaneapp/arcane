@@ -4,6 +4,7 @@
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
+	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { ClockIcon, FolderOpenIcon, HammerIcon } from '#lib/icons/index.js';
@@ -242,6 +243,8 @@
 			toast.error(m.common_load_failed({ resource: m.settings() }), { description: extractApiErrorMessage(settings.error) });
 			return;
 		}
+		// History doesn't contain the user's push destination.
+		draft = form.data();
 		restoredFor = environmentId;
 		pickedEnvironmentId = environmentId;
 		for (const key of ['dockerfile', 'target', 'network', 'isolation'] as const) form.setValue(key, build[key] ?? '');
@@ -358,44 +361,52 @@
 			</div>
 		{:else}
 			<div class="grid items-start gap-4 lg:grid-cols-build-form">
-				{#if !buildSettingsQuery.data}
-					{#if buildSettingsQuery.error}
-						<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(buildSettingsQuery.error)}</p>
-					{:else}
-						<p role="status" class="text-sm text-muted-foreground">{m.common_loading()}</p>
-					{/if}
-				{:else}
-					<BuildConfigPanel
-						bind:environmentId={() => buildEnvironmentId, selectEnvironment}
+				<div class="min-w-0 space-y-6">
+					<EnvironmentDestinationSelect
+						bind:value={() => buildEnvironmentId, selectEnvironment}
 						environments={buildEnvironments}
-						bind:inputs
-						provider={resolvedProvider}
-						bind:showBuildOptions
-						bind:showRuntimeOptions
-						{isPushMode}
-						{registryOptions}
-						{repositoryOptions}
-						{fullImageReference}
-						registryLoadFailed={Boolean(registriesQuery.error)}
-						onSubmit={handleSubmit}
-					>
-						{#snippet source()}
-							<BuildSourceSection
-								{workspace}
-								{contextDir}
-								{buildsRoot}
-								loading={workspaceQuery.isPending}
-								bind:contextMode
-								bind:remoteContext={remoteContextSource}
-								onEditFiles={() => mainUrlTab.select('files')}
-							>
-								{#snippet history()}
-									<RecentBuildsMenu onApplyBuild={applyBuildConfig} onOpenHistory={() => mainUrlTab.select('history')} />
-								{/snippet}
-							</BuildSourceSection>
-						{/snippet}
-					</BuildConfigPanel>
-				{/if}
+						permission="images:build"
+						variant="field"
+					/>
+					{#if !buildSettingsQuery.data}
+						{#if buildSettingsQuery.error}
+							<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(buildSettingsQuery.error)}</p>
+						{:else}
+							<p role="status" class="text-sm text-muted-foreground">{m.common_loading()}</p>
+						{/if}
+					{/if}
+					<fieldset disabled={!buildSettingsQuery.data} inert={!buildSettingsQuery.data} class="min-w-0 disabled:opacity-50">
+						<BuildConfigPanel
+							environmentId={buildEnvironmentId}
+							bind:inputs
+							provider={resolvedProvider}
+							bind:showBuildOptions
+							bind:showRuntimeOptions
+							{isPushMode}
+							{registryOptions}
+							{repositoryOptions}
+							{fullImageReference}
+							registryLoadFailed={Boolean(registriesQuery.error)}
+							onSubmit={handleSubmit}
+						>
+							{#snippet source()}
+								<BuildSourceSection
+									{workspace}
+									{contextDir}
+									{buildsRoot}
+									loading={workspaceQuery.isPending}
+									bind:contextMode
+									bind:remoteContext={remoteContextSource}
+									onEditFiles={() => mainUrlTab.select('files')}
+								>
+									{#snippet history()}
+										<RecentBuildsMenu onApplyBuild={applyBuildConfig} onOpenHistory={() => mainUrlTab.select('history')} />
+									{/snippet}
+								</BuildSourceSection>
+							{/snippet}
+						</BuildConfigPanel>
+					</fieldset>
+				</div>
 				<div class="h-128 lg:sticky lg:top-0 lg:h-screen-inset-15">
 					<BuildOutputPanel {run} />
 				</div>

@@ -1,21 +1,18 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import { preventDefault } from '#lib/utils/settings.svelte.js';
 
 	import BuildConfigSection from './build-config-section.svelte';
 	import type { BuildFormInputs, SelectOption } from './build-form.types';
 
 	let {
-		environmentId = $bindable(),
-		environments,
+		environmentId,
 		inputs = $bindable(),
 		provider,
 		showBuildOptions = $bindable(false),
@@ -29,7 +26,6 @@
 		source
 	}: {
 		environmentId: string;
-		environments: EnvironmentRef[];
 		inputs: BuildFormInputs;
 		provider: 'local' | 'depot';
 		showBuildOptions?: boolean;
@@ -52,7 +48,6 @@
 
 	<section class="space-y-4">
 		<h2 class="text-sm font-semibold">{m.common_image()}</h2>
-		<EnvironmentDestinationSelect bind:value={environmentId} {environments} permission="images:build" variant="field" />
 		{#if isPushMode}
 			<SelectWithLabel
 				id="build-push-registry"
