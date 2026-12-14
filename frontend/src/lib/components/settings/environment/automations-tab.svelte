@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import type { Snippet } from 'svelte';
 
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import JobScheduleDialog from '#lib/components/job-card/job-schedule-dialog.svelte';
@@ -36,6 +38,23 @@
 		| 'imageAutoPatchInterval'
 		| 'autoHealInterval'
 	>;
+
+	type Automation = {
+		key:
+			| 'pollingEnabled'
+			| 'autoUpdate'
+			| 'scheduledPruneEnabled'
+			| 'vulnerabilityScanEnabled'
+			| 'imageAutoPatchEnabled'
+			| 'autoHealEnabled';
+		schedule: ScheduleKey;
+		id: string;
+		label: string;
+		description: string;
+		options?: Snippet;
+		visible?: boolean;
+		error?: string | null;
+	};
 
 	type ContainerListKey = 'autoUpdateExcludedContainers' | 'autoHealExcludedContainers';
 	type ContainerModeKey = 'autoUpdateMode' | 'autoHealMode';
@@ -91,6 +110,61 @@
 		{ value: 'approval', label: m.require_approval(), description: m.require_patch_approval_description() },
 		{ value: 'automatic', label: m.deploy_automatically(), description: m.deploy_patched_images_description() }
 	];
+	const jobs = $derived<Automation[]>([
+		{
+			key: 'pollingEnabled',
+			id: 'image-update-watcher',
+			label: m.image_update_watcher(),
+			description: m.image_update_watcher_description(),
+			schedule: 'pollingInterval',
+			options: pollingOptions,
+			error: formInputs.githubToken.error
+		},
+		{
+			key: 'autoUpdate',
+			id: 'auto-update',
+			label: m.auto_update(),
+			description: m.auto_update_description(),
+			schedule: 'autoUpdateInterval',
+			options: autoUpdateOptions,
+			error: formInputs.autoUpdateDelay.error
+		},
+		{
+			key: 'scheduledPruneEnabled',
+			id: 'scheduled-prune',
+			label: m.scheduled_prune(),
+			description: m.scheduled_prune_description(),
+			schedule: 'scheduledPruneInterval'
+		},
+		{
+			key: 'vulnerabilityScanEnabled',
+			id: 'vulnerability-scan',
+			label: m.activity_type_vulnerability_scan(),
+			description: m.vulnerability_scan_description(),
+			schedule: 'vulnerabilityScanInterval',
+			visible: vulnerabilityManagementEnabled
+		},
+		{
+			key: 'imageAutoPatchEnabled',
+			id: 'image-patching',
+			label: m.security_image_auto_patch_enabled_label(),
+			description: m.security_image_auto_patch_enabled_description(),
+			schedule: 'imageAutoPatchInterval',
+			visible: vulnerabilityManagementEnabled && !!formInputs.imageAutoPatchEnabled,
+			options: patchOptions
+		},
+		{
+			key: 'autoHealEnabled',
+			id: 'auto-heal',
+			label: m.notifications_test_auto_heal_notification(),
+			description: m.auto_heal_description(),
+			schedule: 'autoHealInterval',
+			options: autoHealOptions,
+			error: formInputs.autoHealMaxRestarts.error || formInputs.autoHealRestartWindow.error
+		}
+	]);
+	const visibleJobs = $derived(jobs.filter((job) => job.visible !== false));
+	const selected = $derived(visibleJobs.find((job) => page.url.hash === `#${job.id}`) ?? visibleJobs[0]);
 	let updateOpen = $state(false);
 	let healOpen = $state(false);
 	const containersQuery = createQuery(() => ({
@@ -132,16 +206,18 @@
 	// mode change, so the mode stays as it is until the list can change too.
 	const autoUpdateModeBlocked = $derived(modeBlocked('autoUpdateExcludedContainers'));
 	const autoHealModeBlocked = $derived(modeBlocked('autoHealExcludedContainers'));
-	// Standalone containers that are not included are not restarted when a container they depend on is updated.
-	const autoUpdateListHelp = $derived(
+	const autoUpdateListInfo = $derived(
 		[
 			m.auto_update_check_label_hint({ label: `${UPDATE_CHECK_LABEL}=false` }),
-			autoUpdateIncludeMode ? m.dependent_containers_restart_hint() : '',
-			clearedHint('autoUpdateExcludedContainers', autoUpdateMode?.value),
-			autoUpdateModeMixed ? m.mixed_modes_list_hint() : ''
+			autoUpdateIncludeMode ? m.dependent_containers_restart_hint() : ''
 		]
 			.filter(Boolean)
-			.join(' ')
+			.join('\n\n')
+	);
+	const autoUpdateListHelp = $derived(
+		[clearedHint('autoUpdateExcludedContainers', autoUpdateMode?.value), autoUpdateModeMixed ? m.mixed_modes_list_hint() : '']
+			.filter(Boolean)
+			.join(' ') || undefined
 	);
 	const autoHealListHelp = $derived(
 		[clearedHint('autoHealExcludedContainers', autoHealMode?.value), autoHealModeMixed ? m.mixed_modes_list_hint() : '']
@@ -217,6 +293,19 @@
 		listInput.value = '';
 	}
 
+	function scheduleLabel(value: string): string {
+		if (value === '0 * * * *') return m.jobs_cron_example_hourly();
+		if (value === '0 */6 * * *') return m.jobs_cron_example_every_6hours();
+		if (value === '0 0 * * *') return m.jobs_cron_example_daily();
+		const minutes = Number(/^\*\/(\d+) \* \* \* \*$/.exec(value)?.[1]);
+		if (minutes > 1 && minutes < 60 && 60 % minutes === 0) {
+			return m.every_n_minutes({ count: minutes });
+		}
+		const daily = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$/.exec(value);
+		if (daily?.[1] && daily[2]) return m.daily_at_time({ time: `${daily[2].padStart(2, '0')}:${daily[1].padStart(2, '0')}` });
+		return value;
+	}
+
 	function scheduleValues(key: ScheduleKey): string[] {
 		return [...new Set(environments.flatMap((environment) => schedulesByEnvironment.get(environment.id)?.[key] ?? []))];
 	}
@@ -230,7 +319,7 @@
 			(entry) => entry.value
 		);
 		return [...groups].map(([value, entries]) => ({
-			label: value,
+			label: scheduleLabel(value),
 			environments: entries.map((entry) => entry.name),
 			apply: () => openSchedule(key, name, value)
 		}));
@@ -254,14 +343,14 @@
 {#snippet scheduleControl(key: ScheduleKey, name: string)}
 	{@const values = scheduleValues(key)}
 	{#if values.length > 1}
-		<span class="mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+		<span class="inline-flex items-center gap-1.5 text-xs-plus text-muted-foreground">
 			<ClockIcon class="size-3.5" />
-			{m.jobs_schedule()}:
+			<span class="sr-only">{m.jobs_schedule()}:</span>
 			<MixedValuesPopover
 				values={mixedSchedules(key, name)}
-				class="rounded-sm font-mono transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+				class="rounded-sm transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 			>
-				{m.mixed()}
+				{m.varies_by_agent()}
 			</MixedValuesPopover>
 			{#if canEditSchedules}
 				<button
@@ -274,20 +363,23 @@
 				</button>
 			{/if}
 		</span>
-	{:else if values.length > 0}
+	{:else if values[0]}
 		<button
 			type="button"
-			class="mt-1.5 inline-flex items-center gap-1.5 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+			title={values[0]}
+			class="inline-flex min-w-0 items-center gap-1.5 rounded-sm text-xs-plus text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 			disabled={!canEditSchedules}
 			onclick={() => openSchedule(key, name)}
 		>
 			<ClockIcon class="size-3.5" />
-			{m.jobs_schedule()}:
-			<span class="font-mono">{values[0]}</span>
+			<span class="sr-only">{m.jobs_schedule()}:</span>
+			<span class="truncate">{scheduleLabel(values[0])}</span>
 			{#if canEditSchedules}
 				<EditIcon class="size-3" />
 			{/if}
 		</button>
+	{:else}
+		<span class="text-sm text-muted-foreground">{scheduleQuery.isLoading ? m.common_loading() : m.common_unavailable()}</span>
 	{/if}
 {/snippet}
 
@@ -320,7 +412,8 @@
 		<SettingsRow
 			for="auto-update-mode"
 			label={m.containers_to_update()}
-			description={m.containers_to_update_description({ label: `${AUTO_UPDATE_LABEL}=true` })}
+			description={m.choose_update_scope()}
+			info={autoUpdateIncludeMode ? m.containers_to_update_description({ label: `${AUTO_UPDATE_LABEL}=true` }) : undefined}
 			class="p-0"
 			helpText={autoUpdateModeBlocked ? m.mode_change_blocked_hint() : undefined}
 			lock={lock('autoUpdateMode')}
@@ -345,7 +438,8 @@
 	<SettingsRow
 		for="auto-update-delay"
 		label={m.auto_update_delay_label()}
-		description={m.auto_update_delay_description({ label: `${UPDATE_DELAY_LABEL}=<hours>` })}
+		description={m.update_delay_summary()}
+		info={m.auto_update_delay_description({ label: `${UPDATE_DELAY_LABEL}=<hours>` })}
 		error={formInputs.autoUpdateDelay.error}
 		class="p-0"
 		lock={lock('autoUpdateDelay')}
@@ -368,6 +462,7 @@
 	<SettingsRow
 		label={autoUpdateIncludeMode ? m.included_containers() : m.excluded_containers()}
 		description={autoUpdateIncludeMode ? m.choose_containers_to_update() : m.auto_update_exclude_description()}
+		info={autoUpdateListInfo}
 		helpText={autoUpdateListHelp}
 		class="p-0"
 		lock={lock('autoUpdateExcludedContainers')}
@@ -398,7 +493,8 @@
 		<SettingsRow
 			for="auto-heal-mode"
 			label={m.containers_to_heal()}
-			description={m.containers_to_heal_description({ label: `${AUTO_HEAL_LABEL}=true` })}
+			description={m.choose_heal_scope()}
+			info={autoHealIncludeMode ? m.containers_to_heal_description({ label: `${AUTO_HEAL_LABEL}=true` }) : undefined}
 			class="p-0"
 			helpText={autoHealModeBlocked ? m.mode_change_blocked_hint() : undefined}
 			lock={lock('autoHealMode')}
@@ -599,190 +695,124 @@
 	{/if}
 {/snippet}
 
-<div class="space-y-8">
-	<SettingsSection title={m.updates()}>
+{#snippet pruneAfterUpdate()}
+	{#if formInputs.pruneAfterUpdating}
 		<SettingsRow
-			for="polling-enabled"
-			label={m.image_update_watcher()}
-			description={m.image_update_watcher_description()}
+			for="prune-after-updating"
+			label={m.prune_after_updating()}
+			description={m.prune_after_updating_description()}
 			layout="switch"
-			lock={lock('pollingEnabled')}
-			mixed={mixed('pollingEnabled')}
-			expanded={formInputs.pollingEnabled.value ? pollingOptions : undefined}
+			lock={lock('pruneAfterUpdating')}
+			mixed={mixed('pruneAfterUpdating')}
 		>
 			{#snippet children({ describedBy })}
 				<Switch
-					id="polling-enabled"
-					bind:checked={formInputs.pollingEnabled.value}
-					data-mixed={!!mixed('pollingEnabled') || undefined}
+					id="prune-after-updating"
+					bind:checked={formInputs.pruneAfterUpdating.value}
+					data-mixed={!!mixed('pruneAfterUpdating') || undefined}
 					aria-describedby={describedBy}
 				/>
 			{/snippet}
-			{#snippet labelExtra()}
-				{@render scheduleControl('pollingInterval', m.image_update_watcher())}
-			{/snippet}
 		</SettingsRow>
+	{/if}
+{/snippet}
 
-		<SettingsRow
-			for="auto-update-enabled"
-			label={m.auto_update()}
-			description={m.auto_update_description()}
-			layout="switch"
-			lock={lock('autoUpdate')}
-			mixed={mixed('autoUpdate')}
-			expanded={formInputs.autoUpdate.value ? autoUpdateOptions : undefined}
-		>
-			{#snippet children({ describedBy })}
-				<Switch
-					id="auto-update-enabled"
-					bind:checked={formInputs.autoUpdate.value}
-					disabled={!formInputs.pollingEnabled.value}
-					data-mixed={!!mixed('autoUpdate') || undefined}
-					aria-describedby={describedBy}
-				/>
-			{/snippet}
-			{#snippet labelExtra()}
-				{@render scheduleControl('autoUpdateInterval', m.auto_update())}
-			{/snippet}
-		</SettingsRow>
+{#snippet githubToken()}
+	<SettingsRow
+		for="github-token"
+		label={m.github_token()}
+		description={m.github_token_description()}
+		error={formInputs.githubToken.error}
+		lock={lock('githubToken')}
+		mixed={mixed('githubToken')}
+	>
+		{#snippet children({ describedBy, errorId })}
+			<Input
+				id="github-token"
+				type="password"
+				autocomplete="new-password"
+				bind:value={formInputs.githubToken.value}
+				aria-invalid={!!formInputs.githubToken.error}
+				placeholder={mixed('githubToken') ? m.mixed() : undefined}
+				aria-describedby={describedBy}
+				aria-errormessage={errorId}
+			/>
+		{/snippet}
+	</SettingsRow>
+{/snippet}
 
-		{#if formInputs.pruneAfterUpdating}
-			<SettingsRow
-				for="prune-after-updating"
-				label={m.prune_after_updating()}
-				description={m.prune_after_updating_description()}
-				layout="switch"
-				lock={lock('pruneAfterUpdating')}
-				mixed={mixed('pruneAfterUpdating')}
-			>
-				{#snippet children({ describedBy })}
-					<Switch
-						id="prune-after-updating"
-						bind:checked={formInputs.pruneAfterUpdating.value}
-						data-mixed={!!mixed('pruneAfterUpdating') || undefined}
-						aria-describedby={describedBy}
-					/>
-				{/snippet}
-			</SettingsRow>
-		{/if}
-
-		<SettingsRow
-			for="github-token"
-			label={m.github_token()}
-			description={m.github_token_description()}
-			error={formInputs.githubToken.error}
-			lock={lock('githubToken')}
-			mixed={mixed('githubToken')}
-		>
-			{#snippet children({ describedBy, errorId })}
-				<Input
-					id="github-token"
-					type="password"
-					autocomplete="new-password"
-					bind:value={formInputs.githubToken.value}
-					aria-invalid={!!formInputs.githubToken.error}
-					placeholder={mixed('githubToken') ? m.mixed() : undefined}
-					aria-describedby={describedBy}
-					aria-errormessage={errorId}
-				/>
-			{/snippet}
-		</SettingsRow>
+<div class="flex max-w-6xl flex-col gap-6 xl:flex-row xl:items-start">
+	<SettingsSection class="xl:w-72 xl:shrink-0">
+		<nav aria-label={m.jobs()} class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-1">
+			{#each visibleJobs as job (job.key)}
+				{@const values = scheduleValues(job.schedule)}
+				{@const enabled = formInputs[job.key].value}
+				<a
+					href={`#${job.id}`}
+					aria-current={job === selected ? 'location' : undefined}
+					class="flex min-w-0 flex-col gap-1 border-l-2 border-transparent px-3 py-2 hover:bg-muted/50 aria-[current=location]:border-primary aria-[current=location]:bg-primary/10 xl:px-4 xl:py-3"
+				>
+					<span class="text-sm font-semibold">{job.label}</span>
+					<span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+						{#if mixed(job.key)}
+							{m.enabled_on_some_agents()}
+						{:else}
+							<span
+								class={enabled
+									? 'size-2 shrink-0 rounded-full bg-primary'
+									: 'size-2 shrink-0 rounded-full border border-muted-foreground'}
+							></span>
+							{enabled ? m.on() : m.off()}
+						{/if}
+						{#if values[0]}
+							<span aria-hidden="true" class="hidden sm:inline">·</span>
+							<span class="hidden truncate sm:inline">{values.length > 1 ? m.varies_by_agent() : scheduleLabel(values[0])}</span>
+						{/if}
+					</span>
+					{#if job.error}<span class="text-xs text-destructive">{job.error}</span>{/if}
+				</a>
+			{/each}
+		</nav>
 	</SettingsSection>
-
-	<SettingsSection title={m.maintenance()}>
-		<SettingsRow
-			for="scheduled-prune-enabled"
-			label={m.scheduled_prune()}
-			description={m.scheduled_prune_description()}
-			layout="switch"
-			lock={lock('scheduledPruneEnabled')}
-			mixed={mixed('scheduledPruneEnabled')}
-		>
-			{#snippet children({ describedBy })}
-				<Switch
-					id="scheduled-prune-enabled"
-					bind:checked={formInputs.scheduledPruneEnabled.value}
-					data-mixed={!!mixed('scheduledPruneEnabled') || undefined}
-					aria-describedby={describedBy}
-				/>
-			{/snippet}
-			{#snippet labelExtra()}
-				{@render scheduleControl('scheduledPruneInterval', m.scheduled_prune())}
-			{/snippet}
-		</SettingsRow>
-	</SettingsSection>
-
-	{#if vulnerabilityManagementEnabled}
-		<SettingsSection id="image-patching" title={m.security()}>
-			<SettingsRow
-				for="vulnerability-scan-enabled"
-				label={m.activity_type_vulnerability_scan()}
-				description={m.vulnerability_scan_description()}
-				layout="switch"
-				lock={lock('vulnerabilityScanEnabled')}
-				mixed={mixed('vulnerabilityScanEnabled')}
-			>
-				{#snippet children({ describedBy })}
-					<Switch
-						id="vulnerability-scan-enabled"
-						bind:checked={formInputs.vulnerabilityScanEnabled.value}
-						data-mixed={!!mixed('vulnerabilityScanEnabled') || undefined}
-						aria-describedby={describedBy}
-					/>
-				{/snippet}
-				{#snippet labelExtra()}
-					{@render scheduleControl('vulnerabilityScanInterval', m.activity_type_vulnerability_scan())}
-				{/snippet}
-			</SettingsRow>
-			{#if formInputs.imageAutoPatchEnabled}
+	{#if selected}
+		{@const { key, id, label, description, schedule, options } = selected}
+		{#key key}
+			<h2 class="sr-only">{label}</h2>
+			<SettingsSection class="min-w-0 xl:flex-1">
 				<SettingsRow
-					for="image-auto-patch-enabled"
-					label={m.security_image_auto_patch_enabled_label()}
-					description={m.security_image_auto_patch_enabled_description()}
+					for="{id}-enabled"
+					label={m.common_enabled()}
+					{description}
 					layout="switch"
-					lock={lock('imageAutoPatchEnabled')}
-					mixed={mixed('imageAutoPatchEnabled')}
-					expanded={formInputs.imageAutoPatchEnabled.value ? patchOptions : undefined}
+					lock={lock(key)}
+					mixed={mixed(key)}
+					helpText={key === 'autoUpdate' && !formInputs.pollingEnabled.value ? m.auto_update_requires_watcher() : undefined}
 				>
 					{#snippet children({ describedBy })}
 						<Switch
-							id="image-auto-patch-enabled"
-							bind:checked={formInputs.imageAutoPatchEnabled.value}
-							data-mixed={!!mixed('imageAutoPatchEnabled') || undefined}
+							id="{id}-enabled"
+							aria-label={label}
+							bind:checked={formInputs[key].value}
+							disabled={key === 'autoUpdate' && !formInputs.pollingEnabled.value}
+							data-mixed={!!mixed(key) || undefined}
 							aria-describedby={describedBy}
 						/>
 					{/snippet}
-					{#snippet labelExtra()}
-						{@render scheduleControl('imageAutoPatchInterval', m.security_image_auto_patch_enabled_label())}
-					{/snippet}
 				</SettingsRow>
-			{/if}
-		</SettingsSection>
+				<SettingsRow label={m.jobs_schedule()} layout="switch">
+					{#snippet children()}{@render scheduleControl(schedule, label)}{/snippet}
+				</SettingsRow>
+				{#if options}
+					<div class="flex flex-col gap-5 px-5 py-4">{@render options()}</div>
+				{/if}
+				{#if key === 'pollingEnabled'}
+					{@render githubToken()}
+				{:else if key === 'autoUpdate'}
+					{@render pruneAfterUpdate()}
+				{/if}
+			</SettingsSection>
+		{/key}
 	{/if}
-
-	<SettingsSection title={m.jobs_monitoring_heading()}>
-		<SettingsRow
-			for="auto-heal-enabled"
-			label={m.notifications_test_auto_heal_notification()}
-			description={m.auto_heal_description()}
-			layout="switch"
-			lock={lock('autoHealEnabled')}
-			mixed={mixed('autoHealEnabled')}
-			expanded={formInputs.autoHealEnabled.value ? autoHealOptions : undefined}
-		>
-			{#snippet children({ describedBy })}
-				<Switch
-					id="auto-heal-enabled"
-					bind:checked={formInputs.autoHealEnabled.value}
-					data-mixed={!!mixed('autoHealEnabled') || undefined}
-					aria-describedby={describedBy}
-				/>
-			{/snippet}
-			{#snippet labelExtra()}
-				{@render scheduleControl('autoHealInterval', m.notifications_test_auto_heal_notification())}
-			{/snippet}
-		</SettingsRow>
-	</SettingsSection>
 </div>
 
 {#if scheduleTarget}

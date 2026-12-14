@@ -5,7 +5,8 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { AlertIcon, LayersIcon } from '#lib/icons/index.js';
+	import * as Popover from '#lib/components/ui/popover/index.js';
+	import { AlertIcon, InfoIcon, LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SettingState } from '#lib/types/settings.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
@@ -16,6 +17,7 @@
 	interface Props {
 		label: string;
 		description?: string;
+		info?: string;
 		helpText?: string | Snippet;
 		warningText?: string;
 		error?: string | null;
@@ -33,6 +35,7 @@
 	let {
 		label,
 		description,
+		info,
 		helpText,
 		warningText,
 		error,
@@ -84,6 +87,20 @@
 		<div class="min-w-0">
 			<div class="flex flex-wrap items-center gap-2">
 				<Label for={htmlFor} weight="semibold" leading="snug">{label}</Label>
+				{#if info}
+					<Popover.Root>
+						<Popover.Trigger
+							type="button"
+							aria-label={m.more_about({ label })}
+							class="-m-1 inline-flex size-6 items-center justify-center"
+						>
+							<InfoIcon class="size-4 text-muted-foreground" />
+						</Popover.Trigger>
+						<Popover.Content aria-label={label}>
+							<p class="text-sm leading-5 whitespace-pre-line">{info}</p>
+						</Popover.Content>
+					</Popover.Root>
+				{/if}
 				{#if lock?.locked}
 					<SettingLock {lock} />
 				{/if}
