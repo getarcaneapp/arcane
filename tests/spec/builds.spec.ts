@@ -62,7 +62,7 @@ async function selectBuildProvider(page: Page, provider: 'local' | 'depot') {
 		await providerTrigger.click({ timeout: 2_000 });
 	}).toPass({ timeout: 15_000 });
 
-	const providerLabel = provider === 'depot' ? 'Depot' : 'Local Docker';
+	const providerLabel = provider === 'depot' ? 'Depot' : 'BuildKit';
 	await page
 		.locator('[data-slot="select-item"]')
 		.filter({ hasText: providerLabel })

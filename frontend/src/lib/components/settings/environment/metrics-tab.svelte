@@ -5,6 +5,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
+	import SettingsPanels from '../settings-panels.svelte';
 	import type { LockableFormTabProps } from './tab-props';
 
 	let { formInputs = $bindable(), lock, mixed }: LockableFormTabProps = $props();
@@ -29,10 +30,19 @@
 {/snippet}
 
 {#snippet numberRow(key: MetricsNumberKey, id: string, label: string, description: string, min: number, max: number)}
-	<SettingsRow for={id} {label} {description} error={formInputs[key].error} lock={lock(key)} mixed={mixed(key)}>
+	<SettingsRow
+		for={id}
+		{label}
+		layout="switch"
+		info={description}
+		error={formInputs[key].error}
+		lock={lock(key)}
+		mixed={mixed(key)}
+	>
 		{#snippet children({ describedBy, errorId })}
 			<Input
 				{id}
+				class="w-28"
 				type="number"
 				{min}
 				{max}
@@ -46,11 +56,11 @@
 	</SettingsRow>
 {/snippet}
 
-<div class="space-y-8">
+{#snippet history()}
 	<!-- Agents on older versions do not report these settings. -->
 	{#if formInputs.metricsEnabled}
-		<SettingsSection title={m.metrics_history()}>
-			{@render switchRow('metricsEnabled', 'metrics-enabled', m.metrics_history(), m.metrics_history_description())}
+		<SettingsSection>
+			{@render switchRow('metricsEnabled', 'metrics-enabled', m.common_enabled(), m.metrics_history_description())}
 			{@render numberRow(
 				'metricsSampleInterval',
 				'metrics-sample-interval',
@@ -69,9 +79,16 @@
 			)}
 		</SettingsSection>
 	{/if}
+{/snippet}
+{#snippet alerts()}
 	{#if formInputs.metricsAlertsEnabled}
-		<SettingsSection title={m.metrics_alerts()}>
-			{@render switchRow('metricsAlertsEnabled', 'metrics-alerts-enabled', m.metrics_alerts(), m.metrics_alerts_description())}
+		<SettingsSection>
+			{@render switchRow(
+				'metricsAlertsEnabled',
+				'metrics-alerts-enabled',
+				m.common_enabled(),
+				`${m.metrics_alerts_description()} ${m.threshold_zero_hint()}`
+			)}
 			{@render numberRow(
 				'metricsAlertCpuPercent',
 				'metrics-alert-cpu-percent',
@@ -116,4 +133,18 @@
 			)}
 		</SettingsSection>
 	{/if}
-</div>
+{/snippet}
+<SettingsPanels
+	panels={[
+		{
+			title: m.metrics_history(),
+			content: history,
+			available: !!formInputs.metricsEnabled
+		},
+		{
+			title: m.metrics_alerts(),
+			content: alerts,
+			available: !!formInputs.metricsAlertsEnabled
+		}
+	]}
+/>

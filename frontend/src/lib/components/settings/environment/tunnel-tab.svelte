@@ -18,7 +18,8 @@
 			<SettingsRow
 				for="http2-receive-window"
 				label={m.http2_receive_window()}
-				description={m.http2_receive_window_description()}
+				layout="switch"
+				info={m.http2_receive_window_description()}
 				helpText={m.value_in_mib({ range: '1-256' })}
 				warningText={m.http2_receive_window_restart()}
 				error={formInputs.http2ReceiveWindowMb.error}
@@ -42,7 +43,8 @@
 			<SettingsRow
 				for="agent-tunnel-stream-window"
 				label={m.agent_tunnel_stream_window()}
-				description={m.agent_tunnel_stream_window_description()}
+				layout="switch"
+				info={m.agent_tunnel_stream_window_description()}
 				helpText={m.value_in_mib({ range: '1-64' })}
 				warningText={m.agent_tunnel_stream_window_reconnect()}
 				error={formInputs.agentTunnelStreamWindowMb.error}

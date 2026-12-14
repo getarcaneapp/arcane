@@ -85,13 +85,16 @@
 				/>
 			</div>
 			{#if trivyEnvironmentId}
+				{#snippet updateGate()}
+					<VulnerabilityUpdateGateSettings {formInputs} {mixed} />
+				{/snippet}
 				<Tabs.Content value="trivy">
-					<div class="space-y-8">
-						<TrivySecuritySettings {formInputs} {mixed} environmentId={trivyEnvironmentId} />
-						{#if settings.values.vulnerabilityUpdateGateEnabled !== undefined}
-							<VulnerabilityUpdateGateSettings {formInputs} {mixed} />
-						{/if}
-					</div>
+					<TrivySecuritySettings
+						{formInputs}
+						{mixed}
+						environmentId={trivyEnvironmentId}
+						updateGate={settings.values.vulnerabilityUpdateGateEnabled !== undefined ? updateGate : undefined}
+					/>
 				</Tabs.Content>
 			{/if}
 			<Tabs.Content value="patching">

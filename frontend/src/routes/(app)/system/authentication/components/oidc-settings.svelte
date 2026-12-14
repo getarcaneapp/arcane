@@ -144,48 +144,54 @@
 		</SettingsRow>
 	{/if}
 	<SettingsTextRows fields={providerFields} {formInputs} />
-	<SettingsRow
-		for="oidcMergeAccountsSwitch"
-		label={m.security_oidc_merge_accounts_label()}
-		description={m.security_oidc_merge_accounts_description()}
-		layout="switch"
-		lock={settingsStore.lock('oidcMergeAccounts')}
+	<details
+		class="group"
+		open={formInputs.oidcMergeAccounts.value || formInputs.oidcSkipTlsVerify.value || formInputs.oidcAutoRedirectToProvider.value}
 	>
-		{#snippet children({ describedBy })}
-			<Switch
-				id="oidcMergeAccountsSwitch"
-				bind:checked={formInputs.oidcMergeAccounts.value}
-				onCheckedChange={handleMergeAccountsChange}
-				aria-describedby={describedBy}
-			/>
-		{/snippet}
-	</SettingsRow>
-	<SettingsRow
-		for="oidcSkipTlsVerifySwitch"
-		label={m.oidc_skip_tls_verify_label()}
-		description={m.oidc_skip_tls_verify_description()}
-		layout="switch"
-		lock={settingsStore.lock('oidcSkipTlsVerify')}
-	>
-		{#snippet children({ describedBy })}
-			<Switch id="oidcSkipTlsVerifySwitch" bind:checked={formInputs.oidcSkipTlsVerify.value} aria-describedby={describedBy} />
-		{/snippet}
-	</SettingsRow>
-	<SettingsRow
-		for="oidcAutoRedirectSwitch"
-		label={m.oidc_auto_redirect_label()}
-		description={m.oidc_auto_redirect_description()}
-		layout="switch"
-		lock={settingsStore.lock('oidcAutoRedirectToProvider')}
-	>
-		{#snippet children({ describedBy })}
-			<Switch
-				id="oidcAutoRedirectSwitch"
-				bind:checked={formInputs.oidcAutoRedirectToProvider.value}
-				aria-describedby={describedBy}
-			/>
-		{/snippet}
-	</SettingsRow>
+		<summary class="cursor-pointer px-5 py-4 text-sm font-semibold">{m.common_advanced()}</summary>
+		<SettingsRow
+			for="oidcMergeAccountsSwitch"
+			label={m.security_oidc_merge_accounts_label()}
+			description={m.security_oidc_merge_accounts_description()}
+			layout="switch"
+			lock={settingsStore.lock('oidcMergeAccounts')}
+		>
+			{#snippet children({ describedBy })}
+				<Switch
+					id="oidcMergeAccountsSwitch"
+					bind:checked={formInputs.oidcMergeAccounts.value}
+					onCheckedChange={handleMergeAccountsChange}
+					aria-describedby={describedBy}
+				/>
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
+			for="oidcSkipTlsVerifySwitch"
+			label={m.oidc_skip_tls_verify_label()}
+			description={m.oidc_skip_tls_verify_description()}
+			layout="switch"
+			lock={settingsStore.lock('oidcSkipTlsVerify')}
+		>
+			{#snippet children({ describedBy })}
+				<Switch id="oidcSkipTlsVerifySwitch" bind:checked={formInputs.oidcSkipTlsVerify.value} aria-describedby={describedBy} />
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
+			for="oidcAutoRedirectSwitch"
+			label={m.oidc_auto_redirect_label()}
+			description={m.oidc_auto_redirect_description()}
+			layout="switch"
+			lock={settingsStore.lock('oidcAutoRedirectToProvider')}
+		>
+			{#snippet children({ describedBy })}
+				<Switch
+					id="oidcAutoRedirectSwitch"
+					bind:checked={formInputs.oidcAutoRedirectToProvider.value}
+					aria-describedby={describedBy}
+				/>
+			{/snippet}
+		</SettingsRow>
+	</details>
 	<SettingsRow label={m.oidc_redirect_uri_title()} description={m.oidc_redirect_uri_description()} layout="wide">
 		<div class="flex items-center gap-2">
 			<code class="flex-1 rounded-md bg-muted/60 p-2 font-mono text-xs break-all">{redirectUri}</code>

@@ -181,6 +181,10 @@ test.describe('All environments', () => {
 		);
 
 		await page.goto('/account?tab=preferences');
+		const agents = page
+			.getByRole('navigation', { name: 'Settings', exact: true })
+			.getByRole('button', { name: 'Agents', exact: true });
+		await agents.click();
 		const labelStyle = page.locator('#account-environment-label-style');
 		await expect(labelStyle).toContainText('Name');
 
@@ -189,7 +193,8 @@ test.describe('All environments', () => {
 		await expect.poll(() => saved.environmentLabelStyle).toBe('dot');
 
 		await page.reload();
-		await expect(page.locator('#account-environment-label-style')).toContainText('Color dot');
+		await agents.click();
+		await expect(labelStyle).toContainText('Color dot');
 	});
 
 	test('lists rows from every environment and links details to their environment', async ({

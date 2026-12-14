@@ -1,8 +1,10 @@
 <script lang="ts">
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import SettingsPanels from '#lib/components/settings/settings-panels.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import type { BuildsTabProps } from './tab-props';
@@ -10,62 +12,20 @@
 	let { formInputs = $bindable(), settings, lock, mixed }: BuildsTabProps = $props();
 
 	const supportsBuildHistoryRetention = $derived(settings.values.buildHistoryRetentionDays !== undefined);
-	const existingDepotProjectId = $derived((settings.values.depotProjectId ?? '').trim());
-	const existingDepotToken = $derived((settings.values.depotToken ?? '').trim());
-	const depotConfigured = $derived(Boolean(settings.runtime.depotConfigured));
-
-	const depotCredentialsPresent = $derived.by(() => {
-		const projectId = (formInputs.depotProjectId.value ?? '').trim() || existingDepotProjectId;
-		const token = (formInputs.depotToken.value ?? '').trim() || existingDepotToken;
-		return (Boolean(projectId) && Boolean(token)) || depotConfigured;
-	});
-
-	const providerOptions = $derived.by(() => {
-		const options = [{ label: m.local_docker(), value: 'local', description: m.local_docker_description() }];
-		if (depotCredentialsPresent) {
-			options.push({ label: m.depot(), value: 'depot', description: m.depot_description() });
-		}
-		return options;
-	});
-
-	const resolvedProvider = $derived.by(() => {
-		if (!depotCredentialsPresent) return 'local';
-		return formInputs.buildProvider.value;
-	});
+	const providerOptions = $derived([
+		{ label: m.local_docker(), value: 'local' },
+		{ label: m.depot(), value: 'depot' }
+	]);
 </script>
 
-<div class="space-y-8">
-	<SettingsSection title={m.build_workspace()}>
-		<SettingsRow
-			for="builds-directory"
-			label={m.build_settings_directory_label()}
-			description={m.build_settings_directory_description()}
-			helpText={m.build_settings_directory_help()}
-			error={formInputs.buildsDirectory.error}
-			lock={lock('buildsDirectory')}
-			mixed={mixed('buildsDirectory')}
-		>
-			{#snippet children({ describedBy, errorId })}
-				<Input
-					id="builds-directory"
-					placeholder={mixed('buildsDirectory') ? m.mixed() : m.build_settings_directory_placeholder()}
-					bind:value={formInputs.buildsDirectory.value}
-					aria-invalid={!!formInputs.buildsDirectory.error}
-					aria-describedby={describedBy}
-					aria-errormessage={errorId}
-				/>
-			{/snippet}
-		</SettingsRow>
-	</SettingsSection>
-
-	<SettingsSection title={m.build_provider()}>
+{#snippet providerPanel()}
+	<SettingsSection title={m.common_general()}>
 		<SettingsRow
 			for="build-provider"
 			label={m.build_settings_default_provider_label()}
-			description={m.build_settings_default_provider_description()}
+			info={m.build_settings_default_provider_description()}
 			error={formInputs.buildProvider.error}
 			lock={lock('buildProvider')}
-			helpText={!depotCredentialsPresent && !depotConfigured ? m.build_settings_depot_enable_hint() : undefined}
 			mixed={mixed('buildProvider')}
 		>
 			{#snippet children({ describedBy, errorId })}
@@ -73,13 +33,7 @@
 					id="build-provider"
 					name="buildProvider"
 					hideLabel
-					bind:value={
-						() => resolvedProvider,
-						(value) => {
-							if (value === 'depot' && depotCredentialsPresent) formInputs.buildProvider.value = 'depot';
-							else formInputs.buildProvider.value = 'local';
-						}
-					}
+					bind:value={formInputs.buildProvider.value}
 					label={m.build_settings_default_provider_label()}
 					options={providerOptions}
 					placeholder={mixed('buildProvider') ? m.mixed() : undefined}
@@ -88,10 +42,13 @@
 				/>
 			{/snippet}
 		</SettingsRow>
+		{#if formInputs.buildProvider.value === 'depot'}
+			{@render depotCredentials()}
+		{/if}
 		<SettingsRow
 			for="build-timeout"
 			label={m.build_settings_timeout_label()}
-			description={m.build_settings_timeout_description()}
+			info={m.build_settings_timeout_description()}
 			helpText={m.build_settings_timeout_help()}
 			error={formInputs.buildTimeout.error}
 			lock={lock('buildTimeout')}
@@ -133,60 +90,113 @@
 			</SettingsRow>
 		{/if}
 	</SettingsSection>
-
-	<SettingsSection title={m.depot()}>
+{/snippet}
+{#snippet workspacePanel()}
+	<SettingsSection title={m.build_workspace()}>
 		<SettingsRow
-			for="depot-project-id"
-			label={m.build_settings_depot_project_id_label()}
-			description={m.build_settings_depot_project_id_description()}
-			error={formInputs.depotProjectId.error}
-			lock={lock('depotProjectId')}
-			mixed={mixed('depotProjectId')}
+			for="builds-directory"
+			label={m.build_settings_directory_label()}
+			info={m.build_settings_directory_description()}
+			helpText={m.build_settings_directory_help()}
+			error={formInputs.buildsDirectory.error}
+			lock={lock('buildsDirectory')}
+			mixed={mixed('buildsDirectory')}
 		>
 			{#snippet children({ describedBy, errorId })}
 				<Input
-					id="depot-project-id"
-					placeholder={mixed('depotProjectId') ? m.mixed() : m.build_settings_depot_project_id_placeholder()}
-					autocomplete="off"
-					bind:value={
-						() => formInputs.depotProjectId.value,
-						(value) => {
-							formInputs.depotProjectId.value = value;
-							if (!depotCredentialsPresent) formInputs.buildProvider.value = 'local';
-						}
-					}
-					aria-invalid={!!formInputs.depotProjectId.error}
+					id="builds-directory"
+					placeholder={mixed('buildsDirectory') ? m.mixed() : m.build_settings_directory_placeholder()}
+					bind:value={formInputs.buildsDirectory.value}
+					aria-invalid={!!formInputs.buildsDirectory.error}
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>
 			{/snippet}
 		</SettingsRow>
-		<SettingsRow
-			for="depot-token"
-			label={m.build_settings_depot_token_label()}
-			description={m.build_settings_depot_token_description()}
-			error={formInputs.depotToken.error}
-			lock={lock('depotToken')}
-			mixed={mixed('depotToken')}
-		>
-			{#snippet children({ describedBy, errorId })}
-				<Input
-					id="depot-token"
-					type="password"
-					autocomplete="new-password"
-					placeholder={mixed('depotToken') ? m.mixed() : m.build_settings_depot_token_placeholder()}
-					bind:value={
-						() => formInputs.depotToken.value,
-						(value) => {
-							formInputs.depotToken.value = value;
-							if (!depotCredentialsPresent) formInputs.buildProvider.value = 'local';
-						}
-					}
-					aria-invalid={!!formInputs.depotToken.error}
-					aria-describedby={describedBy}
-					aria-errormessage={errorId}
-				/>
-			{/snippet}
-		</SettingsRow>
+		{#if formInputs.buildDefaultPlatforms}
+			<SettingsRow
+				for="build-default-platforms"
+				label={m.platforms_label()}
+				description={m.manual_build_defaults()}
+				info={m.platforms_description()}
+				lock={lock('buildDefaultPlatforms')}
+				mixed={mixed('buildDefaultPlatforms')}
+				error={formInputs.buildDefaultPlatforms.error}
+			>
+				{#snippet children({ describedBy, errorId })}
+					<Input
+						id="build-default-platforms"
+						placeholder={mixed('buildDefaultPlatforms') ? m.mixed() : m.platforms_placeholder()}
+						bind:value={formInputs.buildDefaultPlatforms.value}
+						aria-describedby={describedBy}
+						aria-invalid={!!formInputs.buildDefaultPlatforms.error}
+						aria-errormessage={errorId}
+					/>
+				{/snippet}
+			</SettingsRow>
+		{/if}
+		{#each ['buildDefaultPull', 'buildDefaultNoCache'] as const as key (key)}
+			{#if formInputs[key]}
+				<SettingsRow
+					for={key}
+					layout="switch"
+					label={key === 'buildDefaultPull' ? m.build_pull_base_images_label() : m.build_no_cache_label()}
+					info={key === 'buildDefaultPull' ? m.build_pull_base_images_description() : m.build_no_cache_description()}
+					lock={lock(key)}
+					mixed={mixed(key)}
+				>
+					<Switch id={key} bind:checked={formInputs[key].value} data-mixed={!!mixed(key) || undefined} />
+				</SettingsRow>
+			{/if}
+		{/each}
 	</SettingsSection>
-</div>
+{/snippet}
+{#snippet depotCredentials()}
+	<SettingsRow
+		for="depot-project-id"
+		label={m.build_settings_depot_project_id_label()}
+		info={m.build_settings_depot_project_id_description()}
+		error={formInputs.depotProjectId.error}
+		lock={lock('depotProjectId')}
+		mixed={mixed('depotProjectId')}
+	>
+		{#snippet children({ describedBy, errorId })}
+			<Input
+				id="depot-project-id"
+				placeholder={mixed('depotProjectId') ? m.mixed() : m.build_settings_depot_project_id_placeholder()}
+				autocomplete="off"
+				bind:value={formInputs.depotProjectId.value}
+				aria-invalid={!!formInputs.depotProjectId.error}
+				aria-describedby={describedBy}
+				aria-errormessage={errorId}
+			/>
+		{/snippet}
+	</SettingsRow>
+	<SettingsRow
+		for="depot-token"
+		label={m.build_settings_depot_token_label()}
+		description={m.build_settings_depot_token_description()}
+		error={formInputs.depotToken.error}
+		lock={lock('depotToken')}
+		mixed={mixed('depotToken')}
+	>
+		{#snippet children({ describedBy, errorId })}
+			<Input
+				id="depot-token"
+				type="password"
+				autocomplete="new-password"
+				placeholder={mixed('depotToken') ? m.mixed() : m.build_settings_depot_token_placeholder()}
+				bind:value={formInputs.depotToken.value}
+				aria-invalid={!!formInputs.depotToken.error}
+				aria-describedby={describedBy}
+				aria-errormessage={errorId}
+			/>
+		{/snippet}
+	</SettingsRow>
+{/snippet}
+<SettingsPanels
+	panels={[
+		{ title: m.common_general(), content: providerPanel },
+		{ title: m.build_workspace(), content: workspacePanel }
+	]}
+/>

@@ -18,10 +18,13 @@
 
 <section {id} class={cn('flex flex-col gap-3', className)}>
 	{#if title || actions}
-		<div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+		<div
+			data-section-title={!description && !actions ? '' : undefined}
+			class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2"
+		>
 			<div class="min-w-0">
 				{#if title}
-					<h2 class="text-base font-semibold">{title}</h2>
+					<h2 data-section-title class="text-base font-semibold">{title}</h2>
 				{/if}
 				{#if description}
 					<p class="text-xs-plus leading-5 text-muted-foreground">{description}</p>
