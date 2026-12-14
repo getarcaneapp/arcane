@@ -94,10 +94,10 @@
 		return base;
 	};
 
-	const layout = $derived.by(() => {
+	const layout = $derived.by((): { size: number; collapsedSide: 'first' | 'second' | null } => {
 		const available = getAvailableWidth();
 		const requested = size ?? Math.round(available * defaultRatio);
-		if (available <= 0) return { size: 0, collapsedSide: null };
+		if (isStacked || available <= 0) return { size: 0, collapsedSide: null };
 		if (allowCollapse && requested <= collapseThreshold) return { size: 0, collapsedSide: 'first' };
 		if (allowCollapse && maxSize === undefined && requested >= available - collapseThreshold) {
 			return { size: available, collapsedSide: 'second' };
@@ -123,18 +123,18 @@
 		persistedState.current = size;
 	};
 
-	const applySize = (nextSize: number, persist = false) => {
+	const applySize = (nextSize: number, persist = false, allowAutoCollapse = true) => {
 		const available = getAvailableWidth();
 		if (available <= 0) return;
 		const maxNormal = getMaxNormalSize();
 		const safeMin = Math.min(minSize, maxNormal);
 
-		if (allowCollapse && nextSize <= collapseThreshold) {
+		if (allowAutoCollapse && allowCollapse && nextSize <= collapseThreshold) {
 			size = 0;
 			if (persist) commitSize();
 			return;
 		}
-		if (allowCollapse && maxSize === undefined && nextSize >= available - collapseThreshold) {
+		if (allowAutoCollapse && allowCollapse && maxSize === undefined && nextSize >= available - collapseThreshold) {
 			size = available;
 			if (persist) commitSize();
 			return;
@@ -144,6 +144,22 @@
 		size = clamped;
 		lastSize = clamped;
 		if (persist) commitSize();
+	};
+
+	const syncSizeToContainer = (wasCollapsedSide: 'first' | 'second' | null) => {
+		if (isResizing || isStacked) return;
+		ensureInitialSize();
+		if (size === null) return;
+		if (wasCollapsedSide === 'first') {
+			size = 0;
+			return;
+		}
+		if (wasCollapsedSide === 'second') {
+			const available = getAvailableWidth();
+			if (available > 0) size = available;
+			return;
+		}
+		applySize(size, false, false);
 	};
 
 	const handleMove = (event: PointerEvent) => {
@@ -162,12 +178,14 @@
 
 	function measureContainer(node: HTMLDivElement) {
 		containerRef = node;
-		containerWidth = node.getBoundingClientRect().width;
-		const observer = new ResizeObserver(() => {
+		untrack(() => {
 			containerWidth = node.getBoundingClientRect().width;
-			if (isResizing || isStacked) return;
-			ensureInitialSize();
-			if (size !== null) applySize(size);
+			syncSizeToContainer(allowCollapse && size !== null && size <= collapseThreshold ? 'first' : null);
+		});
+		const observer = new ResizeObserver(() => {
+			const wasCollapsedSide = collapsedSide;
+			containerWidth = node.getBoundingClientRect().width;
+			syncSizeToContainer(wasCollapsedSide);
 		});
 		observer.observe(node);
 		return () => {
@@ -188,7 +206,7 @@
 			node.style.width = 'max-content';
 			const contentWidth = Math.ceil(node.getBoundingClientRect().width);
 			node.style.width = previousWidth;
-			applySize(contentWidth);
+			applySize(contentWidth, false, false);
 		};
 		let frame = 0;
 		const scheduleFit = () => {
