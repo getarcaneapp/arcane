@@ -60,15 +60,7 @@
 	import { browser } from '$app/env';
 	import { autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
 	import { foldAll, unfoldAll, foldKeymap, indentUnit } from '@codemirror/language';
-	import {
-		linter,
-		lintGutter,
-		forEachDiagnostic,
-		nextDiagnostic,
-		previousDiagnostic,
-		type Diagnostic,
-		type LintSource
-	} from '@codemirror/lint';
+	import { linter, lintGutter, nextDiagnostic, previousDiagnostic, type Diagnostic, type LintSource } from '@codemirror/lint';
 	import { EditorState } from '@codemirror/state';
 	import { keymap, hoverTooltip, EditorView, ViewPlugin, closeHoverTooltips, hasHoverTooltips } from '@codemirror/view';
 	import { mode } from 'mode-watcher';
@@ -85,6 +77,7 @@
 	import type { YamlPositionContext } from './analysis/compose-analysis';
 	import type { ComposeSchemaContext } from './analysis/compose-schema';
 	import { analyzeEnvContent } from './analysis/env-analysis';
+	import { quadletCompletions, quadletHover } from './analysis/quadlet';
 	import type { DiagnosticSummary, EditorContext, OutlineItem } from './analysis/types';
 	import { createDefaultSummary, ENV_SNIPPETS, YAML_SNIPPETS } from './editor-constants';
 	import { createEnterIndentKeymap } from './enter-indentation';
@@ -808,6 +801,28 @@
 					}
 				}
 				break;
+			case 'systemd':
+				if (!readOnly && !lightweight && effectiveValidationMode === 'quadlet') {
+					extensions.push(
+						lintGutter(),
+						linter(
+							() => {
+								const analysis = editorContext.quadlet?.analysis;
+								if (!analysis) return [];
+								activeOutlineItems = analysis.outlineItems;
+								updateSummaryFromDiagnostics(analysis.diagnostics, analysis.summaryPatch);
+								return analysis.diagnostics;
+							},
+							{ delay: 140 }
+						),
+						autocompletion({
+							activateOnTyping: popups,
+							override: [(context) => (editorContext.quadlet ? quadletCompletions(context, editorContext.quadlet) : null)]
+						})
+					);
+					if (popups) extensions.push(quadletHover(() => editorContext.quadlet, isSchemaHoverSuppressed));
+				}
+				break;
 			case 'env':
 				if (!readOnly && !lightweight && effectiveValidationMode === 'env') {
 					extensions.push(
@@ -915,20 +930,15 @@
 		}
 	}
 
-	function countCurrentDiagnostics(): number {
-		if (!activeView) return 0;
-		let count = 0;
-		forEachDiagnostic(activeView.state, () => {
-			count += 1;
-		});
-		return count;
-	}
+	const diagnosticCount = $derived(
+		diagnosticSummary.errors + diagnosticSummary.warnings + diagnosticSummary.infos + diagnosticSummary.hints
+	);
 
 	onMount(() => {
 		if (!statusHost) return;
 		const readStatus = () => ({
 			...diagnosticSummary,
-			diagnostics: countCurrentDiagnostics(),
+			diagnostics: diagnosticCount,
 			validating: !validationReady
 		});
 		statusHost.current = readStatus;
@@ -1010,11 +1020,11 @@
 
 	{#if statusBar && !statusHost}
 		<div class="editor-status">
-			<span>{diagnosticSummary.errors} {m.editor_errors()}</span>
-			<span>{diagnosticSummary.warnings} {m.editor_warnings()}</span>
+			<span>{diagnosticSummary.errors} {diagnosticSummary.errors === 1 ? m.common_error() : m.editor_errors()}</span>
+			<span>{diagnosticSummary.warnings} {diagnosticSummary.warnings === 1 ? m.warning() : m.editor_warnings()}</span>
 			<span>{m.editor_schema()}: {diagnosticSummary.schemaStatus}</span>
 			<span>{m.editor_line()} {diagnosticSummary.cursorLine}, {m.editor_column()} {diagnosticSummary.cursorCol}</span>
-			<span>{m.diagnostics()}: {countCurrentDiagnostics()}</span>
+			<span>{m.diagnostics()}: {diagnosticCount}</span>
 			{#if !validationReady}
 				<span class="status-muted">{m.editor_validating()}</span>
 			{/if}

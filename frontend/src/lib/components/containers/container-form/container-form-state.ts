@@ -191,7 +191,7 @@ export function formValuesFromEditConfig(cfg: ContainerEditConfig): ContainerFor
 	};
 }
 
-function parseBindString(bind: string): VolumeMountRow {
+export function parseBindString(bind: string): VolumeMountRow {
 	const parts = bind.split(':');
 	const source = parts[0] ?? '';
 	const target = parts[1] ?? '';
@@ -286,7 +286,7 @@ function buildHealthcheck(values: ContainerFormValues): ContainerHealthcheckCrea
 	};
 }
 
-function buildEnv(rows: ContainerFormRows): string[] {
+export function buildEnv(rows: ContainerFormRows): string[] {
 	return rows.env.filter((row) => row.key.trim()).map((row) => `${row.key.trim()}=${row.value}`);
 }
 
@@ -310,7 +310,7 @@ function buildPortBindings(rows: ContainerFormRows): Record<string, ContainerPor
 	return bindings;
 }
 
-function buildBinds(rows: ContainerFormRows): string[] {
+export function buildBinds(rows: ContainerFormRows): string[] {
 	return rows.volumes.filter((row) => row.kind !== 'mount' && row.source.trim() && row.target.trim()).map(serializeBindRow);
 }
 

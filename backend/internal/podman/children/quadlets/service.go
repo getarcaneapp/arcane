@@ -23,7 +23,9 @@ type (
 	Runtime struct {
 		Client        *podman.Client
 		Systemd       podman.Systemd
+		Version       string
 		AppsSupported bool
+		Rootless      bool
 	}
 
 	Service struct {
@@ -171,16 +173,24 @@ func (s *Service) File(ctx context.Context, name string) (types.QuadletFile, err
 	return types.QuadletFile{Name: name, Content: content}, nil
 }
 
+func quadletFileName(raw string) (string, error) {
+	name, err := kit.ValidateFileName(raw)
+	ext := path.Ext(name)
+	if err != nil || name == ext || !slices.Contains(installableTypes, types.QuadletType(strings.TrimPrefix(ext, "."))) {
+		return "", common.Classify(common.ErrBadRequest, fmt.Errorf("unsupported quadlet file %q", raw))
+	}
+	return name, nil
+}
+
 func (s *Service) Install(ctx context.Context, req types.QuadletInstallRequest) (types.QuadletInstallReport, error) {
 	rt, err := s.runtime(ctx)
 	if err != nil {
 		return types.QuadletInstallReport{}, err
 	}
 
-	name := strings.TrimSpace(req.Name)
-	quadletType := types.QuadletType(strings.TrimPrefix(path.Ext(name), "."))
-	if strings.TrimSuffix(name, path.Ext(name)) == "" || !slices.Contains(installableTypes, quadletType) {
-		return types.QuadletInstallReport{}, common.Classify(common.ErrBadRequest, fmt.Errorf("unsupported quadlet file %q", name))
+	name, nameErr := quadletFileName(req.Name)
+	if nameErr != nil {
+		return types.QuadletInstallReport{}, nameErr
 	}
 	if req.App != "" && !rt.AppsSupported {
 		return types.QuadletInstallReport{}, common.Classify(common.ErrBadRequest, errors.New("quadlet applications require Podman 6.1 or later"))

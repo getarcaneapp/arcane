@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 
 	import PodmanSecretFormSheet from '#lib/components/sheets/podman-secret-form-sheet.svelte';
+	import { EmptyState } from '#lib/components/states/index.js';
 	import SwarmKvTable from '#lib/components/swarm/swarm-kv-table.svelte';
 	import { LockIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
@@ -119,7 +120,11 @@
 					bind:requestOptions={pageState.requestOptions}
 					onRetry={() => secretsQuery.refetch()}
 					onEdit={openEditSheet}
-				/>
+				>
+					{#snippet emptyState()}
+						<EmptyState icon={LockIcon} title={m.no_secrets_yet()} description={m.podman_secrets_subtitle()} />
+					{/snippet}
+				</SwarmKvTable>
 			{/key}
 		{/if}
 	{/snippet}

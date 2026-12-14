@@ -413,5 +413,7 @@ func (s *detector) quadletRuntime(ctx context.Context) (quadlets.Runtime, error)
 		Client:        rt.Client,
 		Systemd:       rt.Systemd,
 		AppsSupported: features.QuadletAppsSupported,
+		Version:       rt.Version.Version,
+		Rootless:      rt.Rootless,
 	}, nil
 }

@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends { id: string; createdAt: string; updatedAt: string }">
 	import { useQueryClient } from '@tanstack/svelte-query';
+	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
@@ -27,8 +28,10 @@
 		scope,
 		requestOptions = $bindable(),
 		onRetry,
-		onEdit
+		onEdit,
+		emptyState
 	}: {
+		emptyState?: Snippet;
 		resource: KvTableResource<T>;
 		items: KvPage;
 		scope: string;
@@ -175,6 +178,7 @@
 
 <ArcaneTable
 	persistKey={resource.persistKey}
+	{emptyState}
 	{items}
 	bind:requestOptions
 	bind:mobileFieldVisibility

@@ -193,7 +193,6 @@ func newKubeGenerateCmd() *cobra.Command {
 	}
 	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.kind, "type", "", types.KubeGenerateTypePod, "Kubernetes kind to generate",
 		types.KubeGenerateTypePod,
-		types.KubeGenerateTypeService,
 		types.KubeGenerateTypeDeployment,
 		types.KubeGenerateTypeDaemonSet,
 		types.KubeGenerateTypeJob,

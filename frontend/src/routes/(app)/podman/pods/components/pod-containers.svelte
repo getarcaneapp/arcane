@@ -9,7 +9,8 @@
 	import { ContainersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PodInspect } from '#lib/types/podman.js';
-	import { podmanStateVariant } from '#lib/utils/podman.js';
+
+	import { getContainerStatusLabel, getStateBadgeVariant } from '../../../containers/container-table.helpers';
 
 	interface Props {
 		pod: PodInspect;
@@ -19,6 +20,7 @@
 	let { pod, envId }: Props = $props();
 
 	const members = $derived(pod.containers ?? []);
+	const hasStatus = $derived(members.some((member) => member.status));
 </script>
 
 <Card.Root>
@@ -37,7 +39,7 @@
 						<Table.Head scope="col">{m.common_name()}</Table.Head>
 						<Table.Head scope="col">{m.common_image()}</Table.Head>
 						<Table.Head scope="col">{m.common_state()}</Table.Head>
-						<Table.Head scope="col">{m.common_status()}</Table.Head>
+						{#if hasStatus}<Table.Head scope="col">{m.common_status()}</Table.Head>{/if}
 						<Table.Head scope="col">{m.common_ports()}</Table.Head>
 					</Table.Row>
 				</Table.Header>
@@ -56,11 +58,11 @@
 									{/if}
 								</div>
 							</Table.Cell>
-							<Table.Cell><span class="font-mono text-xs break-all">{member.image ?? ''}</span></Table.Cell>
+							<Table.Cell><span class="font-mono text-xs break-all">{member.image || '—'}</span></Table.Cell>
 							<Table.Cell>
-								<Badge variant={podmanStateVariant(member.state)} size="sm">{member.state}</Badge>
+								<Badge variant={getStateBadgeVariant(member.state)} minWidth="20">{getContainerStatusLabel(member.state)}</Badge>
 							</Table.Cell>
-							<Table.Cell><span class="text-muted-foreground">{member.status ?? ''}</span></Table.Cell>
+							{#if hasStatus}<Table.Cell><span class="text-muted-foreground">{member.status || '—'}</span></Table.Cell>{/if}
 							<Table.Cell>
 								<PortBadge
 									environmentId={envId}
