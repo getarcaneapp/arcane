@@ -19,13 +19,14 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
-	"gorm.io/gorm"
 
-	acfstypes "kit.getarcane.app/acfs/types"
+	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -428,7 +429,7 @@ func TestVolumeWorkspaceWritesUseRuntimeIdentity(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	dockerClient := newVolumeWorkspaceTestDockerClient(t, server)
-	applyResponse, err := json.Marshal(acfstypes.ApplyResponse{Version: acfstypes.ProtocolVersion, Applied: 1})
+	applyResponse, err := json.Marshal(acfs.ApplyResponse{Version: acfs.ProtocolVersion, Applied: 1})
 	require.NoError(t, err)
 	service := NewService(Dependencies{
 		Docker: newVolumeTestDockerService(t, dockerClient),

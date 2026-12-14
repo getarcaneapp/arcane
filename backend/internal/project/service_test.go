@@ -30,6 +30,9 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
+	"github.com/opencontainers/go-digest"
+	"gorm.io/gorm"
+
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyStdCopy "github.com/moby/moby/api/pkg/stdcopy"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -38,15 +41,13 @@ import (
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/opencontainers/go-digest"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	buildtypes "kit.getarcane.app/builds/types"
+	buildapi "kit.getarcane.app/builds/api"
 	"kit.getarcane.app/sys/crypto"
+	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
@@ -111,15 +112,15 @@ func newUnreachableDockerService(t *testing.T) *dockerInternal.DockerClientServi
 	return newSettingsDockerService(t, cli)
 }
 
-func (b testBuildBuilder) BuildImage(_ context.Context, _ string, _ buildtypes.BuildRequest, _ io.Writer, _ string, _ *types.Actor) (*buildtypes.BuildResult, error) {
+func (b testBuildBuilder) BuildImage(_ context.Context, _ string, _ types.BuildRequest, _ io.Writer, _ string, _ *types.Actor) (*buildapi.BuildResult, error) {
 	if b.err != nil {
 		return nil, b.err
 	}
-	return &buildtypes.BuildResult{Provider: "local"}, nil
+	return &buildapi.BuildResult{Provider: "local"}, nil
 }
 
-func (testBuildBuilder) BuildSettings() buildtypes.BuildSettings {
-	return buildtypes.BuildSettings{}
+func (testBuildBuilder) BuildSettings() buildapi.BuildSettings {
+	return buildapi.BuildSettings{}
 }
 
 func (testBuildBuilder) RebuildFromSource(context.Context, string, buildInternal.SourceRebuildOptions) (bool, error) {
@@ -9468,7 +9469,7 @@ func TestPrepareProjectServiceImages(t *testing.T) {
 			},
 		},
 	}
-	edits, err := update.PrepareProjectServiceImages(source, effective, map[string]updatertypes.ServiceImageChange{
+	edits, err := update.PrepareProjectServiceImages(source, effective, map[string]updater.ServiceImageChange{
 		"web":       {ExpectedRef: "docker.io/library/app:1.2.0", TargetRef: "app:1.3.0"},
 		"worker":    {ExpectedRef: "app:1.2.0", TargetRef: "docker.io/library/app:1.3.0"},
 		"tagged":    {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"},
@@ -9499,7 +9500,7 @@ func TestPrepareProjectServiceImagesRejectsUnsupportedSource(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			effective := &composeTypes.Project{Services: composeTypes.Services{"web": {Image: "app:1.2.0"}}}
-			edits, err := update.PrepareProjectServiceImages([]byte(tt.source), effective, map[string]updatertypes.ServiceImageChange{"web": {ExpectedRef: tt.expected, TargetRef: "app:1.3.0"}})
+			edits, err := update.PrepareProjectServiceImages([]byte(tt.source), effective, map[string]updater.ServiceImageChange{"web": {ExpectedRef: tt.expected, TargetRef: "app:1.3.0"}})
 			require.Error(t, err)
 			require.Nil(t, edits.Compose)
 		})
@@ -9576,7 +9577,7 @@ func TestUpdateProjectServiceImagesRejectsManagedOrArchived(t *testing.T) {
 				BuildService:  testBuildBuilder{},
 				KVService:     kvInternal.NewKVService(db),
 			})
-			err := service.UpdateProjectServiceImages(t.Context(), proj.ID, map[string]updatertypes.ServiceImageChange{"web": {ExpectedRef: "app:1.0.0", TargetRef: "app:1.1.0"}}, ServiceUpdateOptions{})
+			err := service.UpdateProjectServiceImages(t.Context(), proj.ID, map[string]updater.ServiceImageChange{"web": {ExpectedRef: "app:1.0.0", TargetRef: "app:1.1.0"}}, ServiceUpdateOptions{})
 			require.Error(t, err)
 			if name == "archived" {
 				require.ErrorIs(t, err, common.ErrProjectArchived)
@@ -9642,7 +9643,7 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 		KVService:                kvInternal.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
-	changes := map[string]updatertypes.ServiceImageChange{"app": {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"}}
+	changes := map[string]updater.ServiceImageChange{"app": {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"}}
 	for range 2 {
 		updateProjectServiceImagesErr := service.UpdateProjectServiceImages(ctx, proj.ID, changes, ServiceUpdateOptions{User: types.SystemUser})
 		require.ErrorIs(t, updateProjectServiceImagesErr, deploymentError)
@@ -9696,7 +9697,7 @@ func TestUpdateProjectServiceImagesRejectsOverrideBeforeWriting(t *testing.T) {
 	err = service.UpdateProjectServiceImages(
 		ctx,
 		proj.ID,
-		map[string]updatertypes.ServiceImageChange{"app": {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"}},
+		map[string]updater.ServiceImageChange{"app": {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"}},
 		ServiceUpdateOptions{User: types.SystemUser},
 	)
 	require.ErrorContains(t, err, "overrides")
@@ -10180,7 +10181,7 @@ func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
 				require.ErrorContains(t, err, "source repository")
 				require.Equal(t, source, string(content))
 				require.Empty(t, published)
-				_, saveErr := service.SaveProjectServiceImages(ctx, proj.ID, map[string]updatertypes.ServiceImageChange{
+				_, saveErr := service.SaveProjectServiceImages(ctx, proj.ID, map[string]updater.ServiceImageChange{
 					"app": {ExpectedRef: "app:1.2.0", TargetRef: "app:1.3.0"},
 				})
 				require.ErrorContains(t, saveErr, "source repository")

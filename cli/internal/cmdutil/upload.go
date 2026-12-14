@@ -15,7 +15,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/output"
@@ -153,7 +152,7 @@ func DownloadUploadSession(ctx context.Context, c *client.Client, session types.
 		}()
 		return copyUploadSession(ctx, file, resp.Body, session, opts.ShowProgress)
 	}
-	if entry, statErr := (acfs.Host{}).Stat(ctx, absPath, acfstypes.StatOptions{FollowFinal: true}); statErr == nil {
+	if entry, statErr := (acfs.Host{}).Stat(ctx, absPath, acfs.StatOptions{FollowFinal: true}); statErr == nil {
 		absPath = entry.Path
 	}
 	file, tempPath, err := acfs.Host{}.CreateTemp(ctx, filepath.Dir(absPath), "."+filepath.Base(absPath)+".*.part")

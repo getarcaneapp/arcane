@@ -13,6 +13,7 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 

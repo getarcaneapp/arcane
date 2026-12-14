@@ -8,6 +8,7 @@ import (
 	clitypes "github.com/docker/cli/cli/config/types"
 	"github.com/docker/cli/cli/flags"
 	"github.com/go-openapi/testify/v2/require"
+
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
 )

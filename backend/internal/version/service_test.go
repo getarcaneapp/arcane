@@ -21,11 +21,12 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/libtnb/sqlite"
+	"github.com/opencontainers/go-digest"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/opencontainers/go-digest"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/updater/labels"
 

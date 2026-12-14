@@ -16,10 +16,10 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	dockeropts "github.com/docker/cli/opts"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 )
@@ -639,16 +639,16 @@ func parseIPList(values []string) []netip.Addr {
 	return out
 }
 
-func parseAddr(value string) mo.Option[netip.Addr] {
+func parseAddr(value string) kit.Option[netip.Addr] {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return mo.None[netip.Addr]()
+		return kit.None[netip.Addr]()
 	}
 	addr, err := netip.ParseAddr(value)
 	if err != nil {
-		return mo.None[netip.Addr]()
+		return kit.None[netip.Addr]()
 	}
-	return mo.Some(addr)
+	return kit.Some(addr)
 }
 
 func parsePrefix(value string) netip.Prefix {

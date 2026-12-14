@@ -10,6 +10,7 @@ import (
 	"github.com/containerd/platforms"
 	"github.com/distribution/reference"
 	composeapi "github.com/docker/compose/v5/pkg/api"
+
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyClient "github.com/moby/moby/client"
 

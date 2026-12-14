@@ -18,7 +18,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/types/v3"
 )
@@ -33,7 +32,7 @@ type (
 	}
 
 	swapPlacement struct {
-		folder  *acfstypes.Entry
+		folder  *acfs.Entry
 		path    string
 		replace bool
 	}
@@ -73,7 +72,7 @@ func PlanSwap(ctx context.Context, swap types.RecoveryRestoreSwap) (SwapPlan, er
 		staging: SwapStagingPrefix + swap.ID,
 		trash:   SwapTrashPrefix + swap.ID + "-" + uuid.New().String(),
 	}
-	staged, err := plan.root.Stat(ctx, "/"+plan.staging, acfstypes.StatOptions{})
+	staged, err := plan.root.Stat(ctx, "/"+plan.staging, acfs.StatOptions{})
 	if err != nil {
 		return SwapPlan{}, fmt.Errorf("open the staged restore: %w", err)
 	}
@@ -100,7 +99,7 @@ func PlanSwap(ctx context.Context, swap types.RecoveryRestoreSwap) (SwapPlan, er
 	})
 	for _, parent := range slices.Sorted(maps.Keys(parents)) {
 		for _, logical := range []string{"/" + parent, "/" + path.Join(plan.staging, parent)} {
-			entry, statErr := plan.root.Stat(ctx, logical, acfstypes.StatOptions{})
+			entry, statErr := plan.root.Stat(ctx, logical, acfs.StatOptions{})
 			if errors.Is(statErr, fs.ErrNotExist) {
 				continue
 			}
@@ -160,7 +159,7 @@ func (p *SwapPlan) visit(ctx context.Context, relative string, preserved, parent
 	return nil
 }
 
-func (p *SwapPlan) children(ctx context.Context, relative string) (map[string]acfstypes.Entry, error) {
+func (p *SwapPlan) children(ctx context.Context, relative string) (map[string]acfs.Entry, error) {
 	entries, err := p.root.List(ctx, "/"+relative)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -168,7 +167,7 @@ func (p *SwapPlan) children(ctx context.Context, relative string) (map[string]ac
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", cmp.Or(relative, "the data folder"), err)
 	}
-	children := make(map[string]acfstypes.Entry, len(entries))
+	children := make(map[string]acfs.Entry, len(entries))
 	for _, entry := range entries {
 		children[entry.Name] = entry
 	}

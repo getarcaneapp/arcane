@@ -223,6 +223,32 @@ type (
 		Credentials []ContainerRegistryCredential `json:"credentials,omitempty"`
 	}
 
+	// BuildRequest mirrors the builder input without importing the build engine into clients.
+	BuildRequest struct {
+		BuildArgs        map[string]string `json:"buildArgs,omitempty" doc:"Build arguments"`
+		Labels           map[string]string `json:"labels,omitempty" doc:"Build labels"`
+		Ulimits          map[string]string `json:"ulimits,omitempty" doc:"Build ulimits"`
+		Network          string            `json:"network,omitempty" doc:"Build network mode"`
+		Dockerfile       string            `json:"dockerfile,omitempty" doc:"Dockerfile path"`
+		DockerfileInline string            `json:"dockerfileInline,omitempty" doc:"Inline Dockerfile content"`
+		Provider         string            `json:"provider,omitempty" doc:"Build provider override"`
+		Target           string            `json:"target,omitempty" doc:"Target stage"`
+		ContextDir       string            `json:"contextDir" minLength:"1" doc:"Build context directory"`
+		Isolation        string            `json:"isolation,omitempty" doc:"Build isolation mode"`
+		Entitlements     []string          `json:"entitlements,omitempty" doc:"Build entitlements"`
+		CacheTo          []string          `json:"cacheTo,omitempty" doc:"Build cache targets"`
+		CacheFrom        []string          `json:"cacheFrom,omitempty" doc:"Build cache sources"`
+		ExtraHosts       []string          `json:"extraHosts,omitempty" doc:"Build extra host mappings"`
+		Platforms        []string          `json:"platforms,omitempty" doc:"Target platforms"`
+		Tags             []string          `json:"tags,omitempty" doc:"Image tags"`
+		ShmSize          int64             `json:"shmSize,omitempty" doc:"Build shared memory size in bytes"`
+		Pull             bool              `json:"pull,omitempty" doc:"Always pull referenced base images"`
+		NoCache          bool              `json:"noCache,omitempty" doc:"Disable build cache"`
+		Privileged       bool              `json:"privileged,omitempty" doc:"Enable privileged build"`
+		Push             bool              `json:"push,omitempty" doc:"Push image"`
+		Load             bool              `json:"load,omitempty" doc:"Load image into local Docker"`
+	}
+
 	//nolint:recvcheck // Rows read the environment by value and set it through a pointer.
 	ImageBuildRecord struct {
 		CreatedAt       time.Time         `json:"createdAt" sortable:"true"`

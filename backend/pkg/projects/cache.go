@@ -12,7 +12,6 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/cache"
 
 	"getarcane.dev/types/v3"
@@ -77,7 +76,7 @@ func (c *composeCache[T]) Set(ctx context.Context, projectID, fingerprint, proje
 		if path == "" {
 			continue
 		}
-		entry, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+		entry, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 		if err != nil {
 			return fmt.Errorf("stat compose file %s: %w", path, err)
 		}
@@ -95,7 +94,7 @@ func (c *composeCache[T]) Set(ctx context.Context, projectID, fingerprint, proje
 		dependencies = append(dependencies, filepath.Join(filepath.Dir(composePath), name))
 	}
 	for _, path := range dependencies {
-		entry, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+		entry, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 		if err == nil {
 			if !time.Unix(0, entry.ModTimeUnixNano).Before(loadedAt) {
 				return nil
@@ -128,7 +127,7 @@ func (c *composeCache[T]) Invalidate(projectID string) {
 
 func validComposeCacheEntry(ctx context.Context, stamps map[string]composeCacheStamp) bool {
 	for path, stamp := range stamps {
-		entry, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+		entry, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) || !stamp.modTime.IsZero() {
 				return false

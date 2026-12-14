@@ -36,7 +36,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -273,7 +272,7 @@ func (c *Client) getSSHHostKeyCallback(ctx context.Context, mode string) (ssh.Ho
 		return nil, fmt.Errorf("failed to create known_hosts directory: %w", mkdirErr)
 	}
 
-	if _, statErr := (acfs.Host{}).Stat(ctx, knownHostsPath, acfstypes.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
+	if _, statErr := (acfs.Host{}).Stat(ctx, knownHostsPath, acfs.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
 		file, openFileErr := acfs.Host{}.OpenFile(ctx, knownHostsPath, acfs.OpenOptions{
 			Mode:   0o600,
 			Write:  true,
@@ -797,7 +796,7 @@ func (c *Client) BrowseTree(ctx context.Context, repoPath, targetPath string) ([
 	}
 
 	logicalPath := path.Join("/", filepath.ToSlash(targetPath))
-	entry, err := acfs.Root{Path: repoPath}.Stat(ctx, logicalPath, acfstypes.StatOptions{FollowFinal: true})
+	entry, err := acfs.Root{Path: repoPath}.Stat(ctx, logicalPath, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		return nil, fmt.Errorf("path not found: %w", err)
 	}
@@ -917,8 +916,8 @@ func (c *Client) WalkDirectory(ctx context.Context, repoPath, composePath string
 	_, err := acfs.Root{Path: syncDir}.Walk(
 		ctx,
 		"/",
-		acfstypes.WalkOptions{},
-		func(entry acfstypes.Entry) error {
+		acfs.WalkOptions{},
+		func(entry acfs.Entry) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

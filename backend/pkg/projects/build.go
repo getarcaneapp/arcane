@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,9 +12,9 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/builds/pkg/contextsource"
-	buildtypes "kit.getarcane.app/builds/types"
 
 	"getarcane.dev/arcane/v3/pkg/imageref"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
 
@@ -26,8 +25,8 @@ func ResolveBuildContext(workingDir string, svc composeTypes.ServiceConfig, serv
 		contextDir = workingDir
 	} else if _, isGitContext, err := contextsource.ParseGitBuildContextSource(contextDir); err != nil {
 		return "", fmt.Errorf("invalid build context for service %s: %w", serviceName, err)
-	} else if !isGitContext && !filepath.IsAbs(contextDir) {
-		contextDir = filepath.Join(workingDir, contextDir)
+	} else if !isGitContext {
+		contextDir = paths.ResolveRelative(workingDir, contextDir)
 	}
 
 	if contextDir == "" {
@@ -140,30 +139,30 @@ func PrepareServiceBuildRequest(
 	svc composeTypes.ServiceConfig,
 	options types.ProjectBuildOptions,
 	defaultProvider string,
-) (buildtypes.BuildRequest, composeTypes.ServiceConfig, bool, error) {
+) (types.BuildRequest, composeTypes.ServiceConfig, bool, error) {
 	if project == nil || svc.Build == nil {
-		return buildtypes.BuildRequest{}, svc, false, errors.New("compose project and service build configuration are required")
+		return types.BuildRequest{}, svc, false, errors.New("compose project and service build configuration are required")
 	}
 	imageName, updatedSvc, updated := EnsureServiceImage(projectID, project.Name, serviceName, svc)
 	effectiveProvider := resolveEffectiveBuildProvider(options.Provider, defaultProvider)
 
 	if updated && effectiveProvider == "depot" {
-		return buildtypes.BuildRequest{}, updatedSvc, updated, fmt.Errorf("service %s must define an image when using depot build provider", serviceName)
+		return types.BuildRequest{}, updatedSvc, updated, fmt.Errorf("service %s must define an image when using depot build provider", serviceName)
 	}
 	if updated && kit.FromPtr(options.Push) {
-		return buildtypes.BuildRequest{}, updatedSvc, updated, fmt.Errorf("service %s must define an image when push is enabled", serviceName)
+		return types.BuildRequest{}, updatedSvc, updated, fmt.Errorf("service %s must define an image when push is enabled", serviceName)
 	}
 
 	// Build providers read the context from Arcane's filesystem, so keep
 	// container paths here; only Docker bind sources use host paths.
 	contextDir, err := ResolveBuildContext(project.WorkingDir, updatedSvc, serviceName)
 	if err != nil {
-		return buildtypes.BuildRequest{}, updatedSvc, updated, err
+		return types.BuildRequest{}, updatedSvc, updated, err
 	}
 
 	dockerfileInline := updatedSvc.Build.DockerfileInline
 	if strings.TrimSpace(updatedSvc.Build.Dockerfile) != "" && strings.TrimSpace(dockerfileInline) != "" {
-		return buildtypes.BuildRequest{}, updatedSvc, updated, fmt.Errorf("service %s cannot define both dockerfile and dockerfile_inline", serviceName)
+		return types.BuildRequest{}, updatedSvc, updated, fmt.Errorf("service %s cannot define both dockerfile and dockerfile_inline", serviceName)
 	}
 
 	dockerfilePath := ""
@@ -171,7 +170,7 @@ func PrepareServiceBuildRequest(
 		dockerfilePath = cmp.Or(strings.TrimSpace(updatedSvc.Build.Dockerfile), "Dockerfile")
 	}
 
-	buildReq := buildtypes.BuildRequest{
+	buildReq := types.BuildRequest{
 		ContextDir:       contextDir,
 		Dockerfile:       dockerfilePath,
 		DockerfileInline: dockerfileInline,

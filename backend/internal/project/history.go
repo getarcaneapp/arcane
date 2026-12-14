@@ -14,7 +14,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -225,7 +224,7 @@ func (s *ProjectService) finishRevision(ctx context.Context, pending *pendingRev
 	if rollbackPath != "" {
 		// Keep the recovery copy unless rollback restored both file contents and absence.
 		if pending.createdOverride != "" {
-			_, statErr := acfs.Root{Path: rollbackPath}.Stat(ctx, "/"+pending.createdOverride, acfstypes.StatOptions{})
+			_, statErr := acfs.Root{Path: rollbackPath}.Stat(ctx, "/"+pending.createdOverride, acfs.StatOptions{})
 			if !errors.Is(statErr, fs.ErrNotExist) {
 				return
 			}

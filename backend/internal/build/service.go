@@ -19,17 +19,16 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
+
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/builds/api"
 	"kit.getarcane.app/builds/pkg/contextsource"
-	buildtypes "kit.getarcane.app/builds/types"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/capture"
 	"kit.getarcane.app/concurrency"
@@ -37,7 +36,6 @@ import (
 	gitkit "kit.getarcane.app/git"
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/refs"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	"getarcane.dev/arcane/v3/internal/build/children/workspace"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -66,7 +64,7 @@ type (
 		gitRepository   *gitrepoInternal.GitRepositoryService
 		eventService    *eventInternal.EventService
 		workspace       *workspace.Service
-		builder         buildtypes.Builder
+		builder         api.Builder
 		gitProbeFn      func(context.Context, string, git.AuthConfig) error
 		gitCloneFn      func(context.Context, string, string, git.AuthConfig) (string, error)
 		gitCleanupFn    func(string) error
@@ -129,7 +127,7 @@ func NewBuildService(p BuildServiceParams) (*BuildService, error) {
 		workspace:       workspace.NewService(p.LocalSettings),
 	}
 
-	// registry.ContainerRegistryService already implements buildtypes.RegistryAuthProvider,
+	// registry.ContainerRegistryService already implements api.RegistryAuthProvider,
 	// so the builder consumes it directly instead of through forwarding methods on BuildService.
 	builder, err := api.NewService(api.Config{
 		SettingsProvider:     svc,
@@ -144,9 +142,9 @@ func NewBuildService(p BuildServiceParams) (*BuildService, error) {
 	return svc, nil
 }
 
-func (s *BuildService) BuildSettings() buildtypes.BuildSettings {
+func (s *BuildService) BuildSettings() api.BuildSettings {
 	localSettings := s.settings.GetSettingsConfig()
-	return buildtypes.BuildSettings{
+	return api.BuildSettings{
 		DepotProjectID:   localSettings.DepotProjectId.Value,
 		DepotToken:       localSettings.DepotToken.Value,
 		BuildProvider:    localSettings.BuildProvider.Value,
@@ -159,12 +157,12 @@ func (
 ) BuildImage(
 	ctx context.Context,
 	environmentID string,
-	req buildtypes.BuildRequest,
+	req types.BuildRequest,
 	progressWriter io.Writer,
 	serviceName string,
 	user *types.Actor,
 ) (
-	*buildtypes.BuildResult,
+	*api.BuildResult,
 	error,
 ) {
 	permissions, _ := middleware.PermissionsFromContext(ctx)
@@ -201,7 +199,7 @@ func (
 		}
 	}()
 	var (
-		result *buildtypes.BuildResult
+		result *api.BuildResult
 		err    error
 	)
 
@@ -209,7 +207,7 @@ func (
 		err = resolveErr
 	} else {
 		cleanupResolvedContext = cleanupFn
-		result, err = s.builder.BuildImage(ctx, resolvedReq, writer, serviceName)
+		result, err = s.builder.BuildImage(ctx, api.BuildRequest(resolvedReq), writer, serviceName)
 	}
 
 	completedAt := time.Now()
@@ -249,7 +247,7 @@ func (
 	return result, err
 }
 
-func (s *BuildService) logBuildFailureEvent(ctx context.Context, environmentID string, req buildtypes.BuildRequest, serviceName, buildRecordID string, err error, user *types.Actor) {
+func (s *BuildService) logBuildFailureEvent(ctx context.Context, environmentID string, req types.BuildRequest, serviceName, buildRecordID string, err error, user *types.Actor) {
 	if err == nil {
 		return
 	}
@@ -311,18 +309,18 @@ func (s *BuildService) effectiveBuildProvider(provider string) string {
 
 func (s *BuildService) resolveBuildRequest(
 	ctx context.Context,
-	req buildtypes.BuildRequest,
+	req types.BuildRequest,
 	progressWriter io.Writer,
 	serviceName string,
 	buildRecordID string,
-) (buildtypes.BuildRequest, func() error, error) {
+) (types.BuildRequest, func() error, error) {
 	source, ok, err := contextsource.ParseGitBuildContextSource(req.ContextDir)
 	if err != nil {
-		return buildtypes.BuildRequest{}, func() error { return nil }, err
+		return types.BuildRequest{}, func() error { return nil }, err
 	}
 	if !ok || source == nil {
 		if gitkit.IsSupportedRepositoryURL(req.ContextDir) {
-			return buildtypes.BuildRequest{}, func() error { return nil }, fmt.Errorf("unsupported remote build context source %q: only git repository URLs are supported", req.ContextDir)
+			return types.BuildRequest{}, func() error { return nil }, fmt.Errorf("unsupported remote build context source %q: only git repository URLs are supported", req.ContextDir)
 		}
 		return req, func() error { return nil }, nil
 	}
@@ -331,7 +329,7 @@ func (s *BuildService) resolveBuildRequest(
 
 	authConfig, matchedRepository, err := s.resolveGitBuildAuth(ctx, source.RepositoryURL)
 	if err != nil {
-		return buildtypes.BuildRequest{}, func() error { return nil }, err
+		return types.BuildRequest{}, func() error { return nil }, err
 	}
 	if matchedRepository {
 		writeBuildProgressStatus(ctx, progressWriter, serviceName, "using saved git credentials for "+source.RepositoryURL)
@@ -339,32 +337,32 @@ func (s *BuildService) resolveBuildRequest(
 	if gitkit.RequiresRemoteProbe(source.RepositoryURL) {
 		writeBuildProgressStatus(ctx, progressWriter, serviceName, "verifying remote git repository "+source.RepositoryURL)
 		if probeGitContextErr := s.gitProbeFn(ctx, source.RepositoryURL, authConfig); probeGitContextErr != nil {
-			return buildtypes.BuildRequest{}, func() error { return nil }, fmt.Errorf("failed to verify remote git repository %q: %w", source.RepositoryURL, probeGitContextErr)
+			return types.BuildRequest{}, func() error { return nil }, fmt.Errorf("failed to verify remote git repository %q: %w", source.RepositoryURL, probeGitContextErr)
 		}
 	}
 
 	repoPath, err := s.gitCloneFn(ctx, source.RepositoryURL, source.Ref, authConfig)
 	if err != nil {
-		return buildtypes.BuildRequest{}, func() error { return nil }, err
+		return types.BuildRequest{}, func() error { return nil }, err
 	}
 
 	contextDir := repoPath
 	if source.Subdir != "" {
 		if validatePathErr := git.ValidatePath(repoPath, filepath.FromSlash(source.Subdir)); validatePathErr != nil {
 			_ = s.cleanupGitContext(repoPath)
-			return buildtypes.BuildRequest{}, func() error { return nil }, fmt.Errorf("invalid git build context subdir: %w", validatePathErr)
+			return types.BuildRequest{}, func() error { return nil }, fmt.Errorf("invalid git build context subdir: %w", validatePathErr)
 		}
 		contextDir = filepath.Join(repoPath, filepath.FromSlash(source.Subdir))
 	}
 
-	entry, err := acfs.Root{Path: repoPath}.Stat(ctx, path.Join("/", source.Subdir), acfstypes.StatOptions{FollowFinal: true})
+	entry, err := acfs.Root{Path: repoPath}.Stat(ctx, path.Join("/", source.Subdir), acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		_ = s.cleanupGitContext(repoPath)
-		return buildtypes.BuildRequest{}, func() error { return nil }, fmt.Errorf("failed to stat resolved git build context: %w", err)
+		return types.BuildRequest{}, func() error { return nil }, fmt.Errorf("failed to stat resolved git build context: %w", err)
 	}
 	if !entry.IsDirectory {
 		_ = s.cleanupGitContext(repoPath)
-		return buildtypes.BuildRequest{}, func() error { return nil }, errors.New("resolved git build context is not a directory")
+		return types.BuildRequest{}, func() error { return nil }, errors.New("resolved git build context is not a directory")
 	}
 
 	writeBuildProgressStatus(ctx, progressWriter, serviceName, "using remote build context "+source.Raw)
@@ -383,7 +381,7 @@ func (s *BuildService) resolveBuildRequest(
 		labels[imageref.SourceBuildLabel] = buildRecordID
 	}
 
-	return buildtypes.BuildRequest{ //exhaustruct:enforce
+	return types.BuildRequest{ //exhaustruct:enforce
 		BuildArgs:        req.BuildArgs,
 		Labels:           labels,
 		Ulimits:          req.Ulimits,
@@ -447,9 +445,9 @@ func (s *BuildService) SourceBuild(ctx context.Context, imageRef string, labels 
 
 // TagPolicy returns the update selection policy of a container running imageRef. A tag of a
 // Git build recorded here updates by rebuilding from its source, so it keeps digest selection.
-func (s *BuildService) TagPolicy(ctx context.Context, imageRef string, labels map[string]string) updatertypes.Policy {
+func (s *BuildService) TagPolicy(ctx context.Context, imageRef string, labels map[string]string) updater.Policy {
 	policy := updater.DefaultLabelPolicy().TagPolicy(labels)
-	if labels[imageref.SourceBuildLabel] == "" || policy == (updatertypes.Policy{}) {
+	if labels[imageref.SourceBuildLabel] == "" || policy == (updater.Policy{}) {
 		return policy
 	}
 	_, found, err := s.SourceBuild(ctx, imageRef, labels)
@@ -459,7 +457,7 @@ func (s *BuildService) TagPolicy(ctx context.Context, imageRef string, labels ma
 	if !found {
 		return policy
 	}
-	return updatertypes.Policy{Strategy: "digest", Constraint: "", TagPattern: ""}
+	return updater.Policy{Strategy: "digest", Constraint: "", TagPattern: ""}
 }
 
 func (s *BuildService) CheckSource(ctx context.Context, imageRef string, labels map[string]string) (SourceCheck, error) {
@@ -546,7 +544,7 @@ func (s *BuildService) RebuildFromSource(
 		})
 	})
 	defer s.holdReplacedImage(ctx, imageRef, replaced.ID)()
-	result, err := s.BuildImage(ctx, build.EnvironmentID, buildtypes.BuildRequest{ //exhaustruct:enforce
+	result, err := s.BuildImage(ctx, build.EnvironmentID, types.BuildRequest{ //exhaustruct:enforce
 		BuildArgs:        build.BuildArgs.ToStringMap(),
 		Labels:           build.Labels.ToStringMap(),
 		Ulimits:          build.Ulimits.ToStringMap(),
@@ -777,7 +775,7 @@ func (s *BuildService) GetImageBuildByID(ctx context.Context, environmentID, bui
 	return new(buildToRecord(build, true)), nil
 }
 
-func (s *BuildService) createBuildRecord(ctx context.Context, environmentID string, req buildtypes.BuildRequest, user *types.Actor) (*ImageBuild, error) {
+func (s *BuildService) createBuildRecord(ctx context.Context, environmentID string, req types.BuildRequest, user *types.Actor) (*ImageBuild, error) {
 	buildArgs := database.JSONFromMap(req.BuildArgs)
 	labels := database.JSONFromMap(req.Labels)
 	ulimits := database.JSONFromMap(req.Ulimits)

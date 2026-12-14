@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/tripwire"
 
@@ -120,7 +119,7 @@ func (j *FilesystemWatcherJob) RestartProjectsWatcher(ctx context.Context) error
 	}
 	roots := slices.Clip(enabledRoots[:1])
 	for _, root := range enabledRoots[1:] {
-		if _, statErr := (acfs.Host{}).Stat(ctx, root, types.StatOptions{FollowFinal: true}); statErr != nil {
+		if _, statErr := (acfs.Host{}).Stat(ctx, root, acfs.StatOptions{FollowFinal: true}); statErr != nil {
 			slog.WarnContext(ctx, "Skipping projects filesystem watcher for unavailable projects directory", "path", root, "error", statErr)
 			continue
 		}

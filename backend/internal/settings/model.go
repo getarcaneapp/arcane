@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/normalization"
@@ -41,8 +40,8 @@ type (
 		valueType           string
 		scope               SettingScope
 		values              []string
-		min                 mo.Option[float64]
-		max                 mo.Option[float64]
+		min                 kit.Option[float64]
+		max                 kit.Option[float64]
 		index               int
 		position            int
 		isPublic            bool
@@ -355,8 +354,8 @@ func buildSettingsFieldCache() {
 			envName:             EnvName(key, field.Tag.Get("env")),
 			defaultValue:        field.Tag.Get("default"),
 			valueType:           cmp.Or(metaTag["type"], "text"),
-			min:                 kit.Ternary(minErr == nil, mo.Some(minValue), mo.None[float64]()),
-			max:                 kit.Ternary(maxErr == nil, mo.Some(maxValue), mo.None[float64]()),
+			min:                 kit.Ternary(minErr == nil, kit.Some(minValue), kit.None[float64]()),
+			max:                 kit.Ternary(maxErr == nil, kit.Some(maxValue), kit.None[float64]()),
 			values:              kit.TrimNonEmpty(strings.Split(metaTag["values"], "|")),
 			isPublic:            slices.Contains(attrList, "public"),
 			isVisibleToNonAdmin: slices.Contains(attrList, "public") || slices.Contains(attrList, "authrequired"),

@@ -22,7 +22,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -536,7 +535,7 @@ func pullCollisions(ctx context.Context, projectPath string, plan *PullPlan) ([]
 		blocked := false
 		for depth := 1; depth < len(segments) && !blocked; depth++ {
 			dir := strings.Join(segments[:depth], "/")
-			entry, err := acfs.Root{Path: projectPath}.Stat(ctx, "/"+dir, acfstypes.StatOptions{})
+			entry, err := acfs.Root{Path: projectPath}.Stat(ctx, "/"+dir, acfs.StatOptions{})
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
 				blocked = true
@@ -564,7 +563,7 @@ func pullCollisions(ctx context.Context, projectPath string, plan *PullPlan) ([]
 }
 
 func localFilesOutside(ctx context.Context, projectPath, directory string, removed []string) (bool, error) {
-	entry, err := acfs.Root{Path: projectPath}.Stat(ctx, "/"+directory, acfstypes.StatOptions{})
+	entry, err := acfs.Root{Path: projectPath}.Stat(ctx, "/"+directory, acfs.StatOptions{})
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return false, nil
@@ -574,11 +573,11 @@ func localFilesOutside(ctx context.Context, projectPath, directory string, remov
 		return false, nil
 	}
 	occupied := false
-	visit := func(child acfstypes.Entry) error {
+	visit := func(child acfs.Entry) error {
 		occupied = occupied || !child.IsDirectory && !slices.Contains(removed, strings.TrimPrefix(child.Path, "/"))
 		return nil
 	}
-	if _, walkErr := (acfs.Root{Path: projectPath}).Walk(ctx, "/"+directory, acfstypes.WalkOptions{}, visit); walkErr != nil {
+	if _, walkErr := (acfs.Root{Path: projectPath}).Walk(ctx, "/"+directory, acfs.WalkOptions{}, visit); walkErr != nil {
 		return false, fmt.Errorf("cannot inspect %s: %w", directory, walkErr)
 	}
 	return occupied, nil
@@ -594,7 +593,7 @@ func (s *Service) readRemoteBackup(ctx context.Context, localSync *projectIntern
 	if executableErr != nil {
 		return nil, executableErr
 	}
-	_, err := acfs.Root{Path: repoPath}.Walk(ctx, root, acfstypes.WalkOptions{}, func(entry acfstypes.Entry) error {
+	_, err := acfs.Root{Path: repoPath}.Walk(ctx, root, acfs.WalkOptions{}, func(entry acfs.Entry) error {
 		relative := strings.TrimPrefix(entry.Path, prefix)
 		switch {
 		case entry.IsDirectory && (entry.Name == ".git" || projects.IsInternalScratchDirName(entry.Name)):

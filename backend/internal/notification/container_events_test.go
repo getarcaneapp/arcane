@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
+
 	mobyEvents "github.com/moby/moby/api/types/events"
 
 	"getarcane.dev/arcane/v3/pkg/notifications"

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	ref "github.com/distribution/reference"
+
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 

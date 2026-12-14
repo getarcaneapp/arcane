@@ -18,8 +18,9 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyEvents "github.com/moby/moby/api/types/events"
 	"gorm.io/gorm"
+
+	mobyEvents "github.com/moby/moby/api/types/events"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/streams/bus"

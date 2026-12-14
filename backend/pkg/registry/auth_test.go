@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
+
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 )
 

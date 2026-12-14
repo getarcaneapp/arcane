@@ -15,7 +15,6 @@ import (
 	"uuid"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/samber/mo"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -131,7 +130,7 @@ func (s *FederatedCredentialService) Create(ctx context.Context, callerPerms *au
 	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		serviceUser := userInternal.User{
 			Username:         "svc_federated_" + strings.ReplaceAll(uuid.New().String(), "-", ""),
-			DisplayName:      mo.EmptyableToOption(strings.TrimSpace("Federated: " + normalized.Name)).ToPointer(),
+			DisplayName:      kit.NonZeroPtr(strings.TrimSpace("Federated: " + normalized.Name)),
 			IsServiceAccount: true,
 		}
 		if createServiceUserErr := tx.Create(&serviceUser).Error; createServiceUserErr != nil {
@@ -372,10 +371,10 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 			Title:        title,
 			Description:  "Workload identity federation token exchange",
 			ResourceType: new("federated_credential"),
-			ResourceID:   mo.EmptyableToOption(strings.TrimSpace(credentialID)).ToPointer(),
-			ResourceName: mo.EmptyableToOption(strings.TrimSpace(credentialName)).ToPointer(),
-			UserID:       mo.EmptyableToOption(strings.TrimSpace(userID)).ToPointer(),
-			Username:     mo.EmptyableToOption(strings.TrimSpace(username)).ToPointer(),
+			ResourceID:   kit.NonZeroPtr(strings.TrimSpace(credentialID)),
+			ResourceName: kit.NonZeroPtr(strings.TrimSpace(credentialName)),
+			UserID:       kit.NonZeroPtr(strings.TrimSpace(userID)),
+			Username:     kit.NonZeroPtr(strings.TrimSpace(username)),
 			Metadata: database.JSON{
 				"action":       "federated_token_exchange",
 				"result":       logResult,

@@ -16,12 +16,12 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/containerd/errdefs"
+
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -356,8 +356,8 @@ func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName s
 	_, err = acfs.Root{Path: stackSourceDir}.Walk(
 		ctx,
 		"/",
-		acfstypes.WalkOptions{},
-		func(entry acfstypes.Entry) error {
+		acfs.WalkOptions{},
+		func(entry acfs.Entry) error {
 			if entry.IsDirectory || entry.IsSymlink {
 				return nil
 			}
@@ -511,7 +511,7 @@ func (s *Service) getPersistedStackSourceSummary(ctx context.Context, environmen
 }
 
 func (s *Service) buildPersistedStackSourceSummary(ctx context.Context, stackSourceDir, stackName string) (*types.SwarmStackSummary, error) {
-	composeEntry, err := acfs.Root{Path: stackSourceDir}.Stat(ctx, "/"+swarmStackComposeFilename, acfstypes.StatOptions{FollowFinal: true})
+	composeEntry, err := acfs.Root{Path: stackSourceDir}.Stat(ctx, "/"+swarmStackComposeFilename, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, errdefs.ErrNotFound
@@ -522,7 +522,7 @@ func (s *Service) buildPersistedStackSourceSummary(ctx context.Context, stackSou
 	createdAt := composeEntry.ModTime
 	updatedAt := composeEntry.ModTime
 
-	envEntry, err := acfs.Root{Path: stackSourceDir}.Stat(ctx, "/"+swarmStackEnvFilename, acfstypes.StatOptions{FollowFinal: true})
+	envEntry, err := acfs.Root{Path: stackSourceDir}.Stat(ctx, "/"+swarmStackEnvFilename, acfs.StatOptions{FollowFinal: true})
 	if err == nil {
 		if envEntry.ModTime.Before(createdAt) {
 			createdAt = envEntry.ModTime
@@ -892,8 +892,8 @@ func (s *Service) upsertStackSource(ctx context.Context, environmentID, stackNam
 	if _, walkErr := (acfs.Root{Path: stackSourceDir}).Walk(
 		ctx,
 		"/",
-		acfstypes.WalkOptions{},
-		func(entry acfstypes.Entry) error {
+		acfs.WalkOptions{},
+		func(entry acfs.Entry) error {
 			if entry.IsDirectory || entry.IsSymlink {
 				return nil
 			}

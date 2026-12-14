@@ -12,11 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/samber/mo"
 	"github.com/shirou/gopsutil/v4/disk"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
 )
 
@@ -46,7 +45,7 @@ func ResolveConfiguredContainerDirectory(ctx context.Context, configuredPath, de
 func GetProjectsDirectory(ctx context.Context, projectsDir string) (string, error) {
 	projectsDirectory := ResolveConfiguredContainerDirectory(ctx, projectsDir, "/app/data/projects")
 
-	if _, statErr := (acfs.Host{}).Stat(ctx, projectsDirectory, types.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
+	if _, statErr := (acfs.Host{}).Stat(ctx, projectsDirectory, acfs.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
 		if mkdirAllErr := (acfs.Host{}).MkdirAll(ctx, projectsDirectory, kitfs.DirPerm); mkdirAllErr != nil {
 			return "", mkdirAllErr
 		}
@@ -58,7 +57,7 @@ func GetProjectsDirectory(ctx context.Context, projectsDir string) (string, erro
 
 func GetTemplatesDirectory(ctx context.Context, templatesDir string) (string, error) {
 	resolved := ResolveConfiguredContainerDirectory(ctx, templatesDir, "/app/data/templates")
-	if _, statErr := (acfs.Host{}).Stat(ctx, resolved, types.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
+	if _, statErr := (acfs.Host{}).Stat(ctx, resolved, acfs.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
 		if mkdirAllErr := (acfs.Host{}).MkdirAll(ctx, resolved, kitfs.DirPerm); mkdirAllErr != nil {
 			return "", mkdirAllErr
 		}
@@ -84,10 +83,10 @@ func resolveProjectsDirectoryPath(ctx context.Context, projectsDirectory string)
 	return filepath.Clean(projectsDirectory)
 }
 
-func findBackendModuleRoot(ctx context.Context) mo.Option[string] {
+func findBackendModuleRoot(ctx context.Context) kit.Option[string] {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
 
 	candidates := []string{
@@ -97,16 +96,16 @@ func findBackendModuleRoot(ctx context.Context) mo.Option[string] {
 
 	for _, candidate := range candidates {
 		if isBackendModuleRoot(ctx, candidate) {
-			return mo.Some(candidate)
+			return kit.Some(candidate)
 		}
 	}
 
-	return mo.None[string]()
+	return kit.None[string]()
 }
 
 func isBackendModuleRoot(ctx context.Context, root string) bool {
 	for _, name := range []string{"go.mod", "internal", "pkg"} {
-		if _, err := (acfs.Host{}).Stat(ctx, filepath.Join(root, name), types.StatOptions{FollowFinal: true}); err != nil {
+		if _, err := (acfs.Host{}).Stat(ctx, filepath.Join(root, name), acfs.StatOptions{FollowFinal: true}); err != nil {
 			return false
 		}
 	}
@@ -123,17 +122,21 @@ func IsSafeSubdirectory(baseDir, subdir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+// ResolveRelative joins a relative filesystem path to baseDir without enforcing containment.
+func ResolveRelative[P ~string](baseDir string, candidate P) P {
+	if filepath.IsAbs(string(candidate)) {
+		return candidate
+	}
+	return P(filepath.Join(baseDir, string(candidate)))
+}
+
 func ResolvePathWithinDir(baseDir, candidate string) (string, error) {
 	resolvedBase, err := filepath.Abs(filepath.Clean(baseDir))
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve base directory %q: %w", baseDir, err)
 	}
 
-	resolvedPath := candidate
-	if !filepath.IsAbs(resolvedPath) {
-		resolvedPath = filepath.Join(resolvedBase, resolvedPath)
-	}
-	resolvedPath, err = filepath.Abs(filepath.Clean(resolvedPath))
+	resolvedPath, err := filepath.Abs(ResolveRelative(resolvedBase, candidate))
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve path %q: %w", candidate, err)
 	}

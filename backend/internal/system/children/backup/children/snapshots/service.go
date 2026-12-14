@@ -16,14 +16,14 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/docker"
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
@@ -37,6 +37,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/francis"
 	git "getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/volumes"
@@ -446,14 +447,14 @@ func (session systemBackupSnapshotSession) openSafetySnapshot(
 	if err != nil {
 		return systemBackupSafetySnapshot{}, fmt.Errorf("open pre-restore system backup: %w", err)
 	}
-	paths := make(map[string]struct{}, len(snapshot.entries))
+	snapshotPaths := make(map[string]struct{}, len(snapshot.entries))
 	for _, entry := range snapshot.entries {
-		paths[entry.Path] = struct{}{}
+		snapshotPaths[entry.Path] = struct{}{}
 	}
 	return systemBackupSafetySnapshot{
 		systemBackupSnapshotLocation: location,
 		layout:                       snapshot.layout,
-		paths:                        paths,
+		paths:                        snapshotPaths,
 	}, nil
 }
 
@@ -1494,7 +1495,7 @@ func (s *Service) Create(
 	return confirmed, nil
 }
 
-func sourceFilesUnchanged(ctx context.Context, layout backupSourceLayout, files map[string]acfstypes.Entry) error {
+func sourceFilesUnchanged(ctx context.Context, layout backupSourceLayout, files map[string]acfs.Entry) error {
 	after, err := snapshotSourceFiles(ctx, layout)
 	if err != nil {
 		return err
@@ -1517,23 +1518,23 @@ func sourceFilesUnchanged(ctx context.Context, layout backupSourceLayout, files 
 	return nil
 }
 
-func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[string]acfstypes.Entry, error) {
-	var projectRoots []acfstypes.Entry
+func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[string]acfs.Entry, error) {
+	var projectRoots []acfs.Entry
 	for _, root := range append([]string{layout.projectsDirectory}, layout.excludedRoots...) {
 		if root == "" {
 			continue
 		}
-		if entry, statErr := (acfs.Host{}).Stat(ctx, kit.Ternary(filepath.IsAbs(root), root, filepath.Join(layout.dataDirectory, root)), acfstypes.StatOptions{FollowFinal: true}); statErr == nil {
+		if entry, statErr := (acfs.Host{}).Stat(ctx, paths.ResolveRelative(layout.dataDirectory, root), acfs.StatOptions{FollowFinal: true}); statErr == nil {
 			projectRoots = append(projectRoots, entry)
 		}
 	}
-	dataEntry, err := acfs.Host{}.Stat(ctx, layout.dataDirectory, acfstypes.StatOptions{})
+	dataEntry, err := acfs.Host{}.Stat(ctx, layout.dataDirectory, acfs.StatOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("inspect system backup sources: %w", err)
 	}
 	actorDatabase := francis.StorePath(layout.databaseName)
-	files := map[string]acfstypes.Entry{layout.dataDirectory: dataEntry}
-	visit := func(entry acfstypes.Entry) error {
+	files := map[string]acfs.Entry{layout.dataDirectory: dataEntry}
+	visit := func(entry acfs.Entry) error {
 		relative := strings.TrimPrefix(entry.Path, "/")
 		if relative == layout.databaseName || relative == actorDatabase {
 			return nil
@@ -1551,7 +1552,7 @@ func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[st
 			}
 			return nil
 		}
-		if entry.IsDirectory && slices.ContainsFunc(projectRoots, func(root acfstypes.Entry) bool {
+		if entry.IsDirectory && slices.ContainsFunc(projectRoots, func(root acfs.Entry) bool {
 			return entry.Device == root.Device && entry.Inode == root.Inode
 		}) {
 			return fs.SkipDir
@@ -1559,14 +1560,14 @@ func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[st
 		files[filepath.Join(layout.dataDirectory, entry.Path)] = entry
 		return nil
 	}
-	if _, err = (acfs.Root{Path: layout.dataDirectory}).Walk(ctx, "/", acfstypes.WalkOptions{}, visit); err != nil {
+	if _, err = (acfs.Root{Path: layout.dataDirectory}).Walk(ctx, "/", acfs.WalkOptions{}, visit); err != nil {
 		return nil, fmt.Errorf("inspect system backup sources: %w", err)
 	}
 	return files, nil
 }
 
 func stageDatabase(ctx context.Context, db *sql.DB, databasePath, stagedDatabase string) error {
-	entry, err := acfs.Host{}.Stat(ctx, databasePath, acfstypes.StatOptions{FollowFinal: true})
+	entry, err := acfs.Host{}.Stat(ctx, databasePath, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		return err
 	}

@@ -9,11 +9,11 @@ import (
 	"sync"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	buildtypes "kit.getarcane.app/builds/types"
+	kit "kit.getarcane.app"
+	"kit.getarcane.app/builds/api"
 
 	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
@@ -24,8 +24,8 @@ import (
 
 type (
 	builder interface {
-		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
-		BuildSettings() buildtypes.BuildSettings
+		BuildImage(ctx context.Context, environmentID string, req types.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*api.BuildResult, error)
+		BuildSettings() api.BuildSettings
 		RebuildFromSource(ctx context.Context, imageRef string, options buildInternal.SourceRebuildOptions) (bool, error)
 	}
 
@@ -75,16 +75,16 @@ func (env *projectMetadataEnv) composeFile(projectID string, resolve func() (str
 	return path, nil
 }
 
-func (c *composeNameCache) projectID(normalizedName string) mo.Option[string] {
+func (c *composeNameCache) projectID(normalizedName string) kit.Option[string] {
 	if normalizedName == "" {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
 
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	projectID, ok := c.byName[normalizedName]
-	return mo.TupleToOption(projectID, ok)
+	return kit.TupleToOption(projectID, ok)
 }
 
 func (c *composeNameCache) put(normalizedName, projectID string) {

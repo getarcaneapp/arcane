@@ -24,7 +24,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -962,7 +961,7 @@ func prepareStageFromProject(ctx context.Context, projectsDir string, stage *sta
 
 func (s *Service) seedStageEnvFromCandidateDir(ctx context.Context, sync *projectInternal.GitOpsSync, projectsDir, stagePath string) error {
 	candidatePath := filepath.Join(projectsDir, projects.SanitizeProjectName(sync.ProjectName))
-	entry, err := (acfs.Host{}).Stat(ctx, candidatePath, acfstypes.StatOptions{FollowFinal: true})
+	entry, err := (acfs.Host{}).Stat(ctx, candidatePath, acfs.StatOptions{FollowFinal: true})
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -1056,7 +1055,7 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectInternal.GitO
 			continue
 		}
 		candidatePath := filepath.Join(projectsDir, entry.Name)
-		composeEntry, statErr := acfs.Root{Path: projectsDir}.Stat(ctx, path.Join(entry.Path, composeFileName), acfstypes.StatOptions{FollowFinal: true})
+		composeEntry, statErr := acfs.Root{Path: projectsDir}.Stat(ctx, path.Join(entry.Path, composeFileName), acfs.StatOptions{FollowFinal: true})
 		switch {
 		case statErr == nil && !composeEntry.IsDirectory:
 			matches = append(matches, candidatePath)
@@ -1191,7 +1190,7 @@ func (s *Service) applyDirectorySync(ctx context.Context, targetPath string, sta
 			if slices.Contains(stage.syncedFiles, removed) {
 				continue
 			}
-			if _, statErr := (acfs.Root{Path: targetPath}).Stat(ctx, "/"+removed, acfstypes.StatOptions{}); statErr == nil {
+			if _, statErr := (acfs.Root{Path: targetPath}).Stat(ctx, "/"+removed, acfs.StatOptions{}); statErr == nil {
 				return "", "", fmt.Errorf("failed to remove %s from the project", removed)
 			}
 		}
@@ -1293,7 +1292,7 @@ func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectI
 		}
 	}
 
-	if entry, err := (acfs.Host{}).Stat(ctx, projectPath, acfstypes.StatOptions{FollowFinal: true}); err == nil {
+	if entry, err := (acfs.Host{}).Stat(ctx, projectPath, acfs.StatOptions{FollowFinal: true}); err == nil {
 		if !entry.IsDirectory {
 			return nil, fmt.Errorf("project path is not a directory: %s", projectPath)
 		}
@@ -1364,7 +1363,7 @@ func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectI
 func verifyPullExpectations(ctx context.Context, projectPath string, expected map[string]string) error {
 	var changed []string
 	root := acfs.Root{Path: projectPath}
-	visit := func(child acfstypes.Entry) error {
+	visit := func(child acfs.Entry) error {
 		if _, planned := expected[strings.TrimPrefix(child.Path, "/")]; !child.IsDirectory && !planned {
 			changed = append(changed, strings.TrimPrefix(child.Path, "/"))
 		}
@@ -1374,7 +1373,7 @@ func verifyPullExpectations(ctx context.Context, projectPath string, expected ma
 		content, err := root.ReadFile(ctx, "/"+file)
 		switch {
 		case errors.Is(err, acfs.ErrIsDirectory):
-			if _, walkErr := root.Walk(ctx, "/"+file, acfstypes.WalkOptions{}, visit); walkErr != nil {
+			if _, walkErr := root.Walk(ctx, "/"+file, acfs.WalkOptions{}, visit); walkErr != nil {
 				return fmt.Errorf("failed to inspect %s before pulling: %w", file, walkErr)
 			}
 		case errors.Is(err, syscall.ENOTDIR):

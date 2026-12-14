@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/samber/mo"
+	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
@@ -67,9 +67,9 @@ func StartHandlerActivity(ctx context.Context, activityService Service, opts Han
 		EnvironmentID: opts.EnvironmentID,
 		Type:          opts.Type,
 		Queue:         opts.Queue,
-		ResourceType:  mo.EmptyableToOption(strings.TrimSpace(opts.ResourceType)).ToPointer(),
-		ResourceID:    mo.EmptyableToOption(strings.TrimSpace(opts.ResourceID)).ToPointer(),
-		ResourceName:  mo.EmptyableToOption(strings.TrimSpace(opts.ResourceName)).ToPointer(),
+		ResourceType:  kit.NonZeroPtr(strings.TrimSpace(opts.ResourceType)),
+		ResourceID:    kit.NonZeroPtr(strings.TrimSpace(opts.ResourceID)),
+		ResourceName:  kit.NonZeroPtr(strings.TrimSpace(opts.ResourceName)),
 		StartedBy:     opts.User,
 		Step:          opts.Step,
 		LatestMessage: opts.Message,

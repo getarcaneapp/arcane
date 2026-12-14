@@ -8,8 +8,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/samber/mo"
-
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/normalization"
 
@@ -37,7 +35,7 @@ func normalizeFederatedCredential(req types.FederatedCredential) (types.Federate
 			types.FederatedMatchTypeExact,
 		),
 		RoleID:          strings.TrimSpace(req.RoleID),
-		EnvironmentID:   mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(req.EnvironmentID))).ToPointer(),
+		EnvironmentID:   kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(req.EnvironmentID))),
 		TokenTTLSeconds: authInternal.ClampFederatedTokenTTLSeconds(req.TokenTTLSeconds),
 		ExpiresAt:       req.ExpiresAt,
 	}

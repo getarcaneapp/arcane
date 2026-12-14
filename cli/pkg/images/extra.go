@@ -21,7 +21,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	buildtypes "kit.getarcane.app/builds/types"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -368,7 +367,7 @@ func newBuildCmd() *cobra.Command {
 			// Builds can take a long time
 			c.SetTimeout(30 * time.Minute)
 
-			requestBody := buildtypes.BuildRequest{
+			requestBody := types.BuildRequest{
 				ContextDir: args[0], Dockerfile: opts.dockerfile,
 				Tags: opts.tags, Target: opts.target,
 				Platforms: opts.platforms, Network: opts.network,

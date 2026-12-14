@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -155,15 +154,15 @@ func (s *ActivityService) StartActivity(ctx context.Context, req StartActivityRe
 	model := &Activity{
 		ID:                   req.ID,
 		EnvironmentID:        environmentID,
-		BatchID:              kit.Ternary(req.BatchID != nil, mo.PointerToOption(req.BatchID).ToPointer(), mo.EmptyableToOption(activity.ActivityBatchIDFromContext(ctx)).ToPointer()),
+		BatchID:              kit.Ternary(req.BatchID != nil, kit.PointerToOption(req.BatchID).ToPointer(), kit.NonZeroPtr(activity.ActivityBatchIDFromContext(ctx))),
 		Type:                 cmp.Or(req.Type, types.ActivityTypeAutoUpdate),
 		Status:               status,
-		ResourceType:         mo.PointerToOption(req.ResourceType).ToPointer(),
-		ResourceID:           mo.PointerToOption(req.ResourceID).ToPointer(),
-		ResourceName:         mo.PointerToOption(req.ResourceName).ToPointer(),
-		StartedByUserID:      mo.EmptyableToOption(strings.TrimSpace(startedBy.ID)).ToPointer(),
-		StartedByUsername:    mo.EmptyableToOption(strings.TrimSpace(startedBy.Username)).ToPointer(),
-		StartedByDisplayName: mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(startedBy.DisplayName))).ToPointer(),
+		ResourceType:         kit.PointerToOption(req.ResourceType).ToPointer(),
+		ResourceID:           kit.PointerToOption(req.ResourceID).ToPointer(),
+		ResourceName:         kit.PointerToOption(req.ResourceName).ToPointer(),
+		StartedByUserID:      kit.NonZeroPtr(strings.TrimSpace(startedBy.ID)),
+		StartedByUsername:    kit.NonZeroPtr(strings.TrimSpace(startedBy.Username)),
+		StartedByDisplayName: kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(startedBy.DisplayName))),
 		Progress:             clampProgressPtr(req.Progress),
 		Step:                 strings.TrimSpace(req.Step),
 		LatestMessage:        strings.TrimSpace(req.LatestMessage),
@@ -938,12 +937,12 @@ func activityToDTO(model *Activity) types.Activity {
 		ID:                  model.ID,
 		EnvironmentID:       model.EnvironmentID,
 		SourceEnvironmentID: model.EnvironmentID,
-		BatchID:             mo.PointerToOption(model.BatchID).ToPointer(),
+		BatchID:             kit.PointerToOption(model.BatchID).ToPointer(),
 		Type:                model.Type,
 		Status:              model.Status,
-		ResourceType:        mo.PointerToOption(model.ResourceType).ToPointer(),
-		ResourceID:          mo.PointerToOption(model.ResourceID).ToPointer(),
-		ResourceName:        mo.PointerToOption(model.ResourceName).ToPointer(),
+		ResourceType:        kit.PointerToOption(model.ResourceType).ToPointer(),
+		ResourceID:          kit.PointerToOption(model.ResourceID).ToPointer(),
+		ResourceName:        kit.PointerToOption(model.ResourceName).ToPointer(),
 		Progress:            clampProgressPtr(model.Progress),
 		Step:                model.Step,
 		LatestMessage:       model.LatestMessage,
@@ -959,12 +958,12 @@ func activityToDTO(model *Activity) types.Activity {
 			}
 		}(),
 		StartedAt:  model.StartedAt,
-		EndedAt:    mo.PointerToOption(model.EndedAt).ToPointer(),
-		DurationMs: mo.PointerToOption(model.DurationMs).ToPointer(),
-		Error:      mo.PointerToOption(model.Error).ToPointer(),
+		EndedAt:    kit.PointerToOption(model.EndedAt).ToPointer(),
+		DurationMs: kit.PointerToOption(model.DurationMs).ToPointer(),
+		Error:      kit.PointerToOption(model.Error).ToPointer(),
 		Metadata:   database.JSONFromMap(model.Metadata),
 		CreatedAt:  model.CreatedAt,
-		UpdatedAt:  mo.PointerToOption(model.UpdatedAt).ToPointer(),
+		UpdatedAt:  kit.PointerToOption(model.UpdatedAt).ToPointer(),
 	}
 }
 
@@ -1171,8 +1170,8 @@ func jobActivity(run types.SchedulerRun, name string) Activity {
 		ResourceType:      new("job"),
 		ResourceID:        new(run.JobID),
 		ResourceName:      new(name),
-		StartedByUserID:   mo.EmptyableToOption(run.RequestedBy).ToPointer(),
-		StartedByUsername: mo.EmptyableToOption(run.RequestedBy).ToPointer(),
+		StartedByUserID:   kit.NonZeroPtr(run.RequestedBy),
+		StartedByUsername: kit.NonZeroPtr(run.RequestedBy),
 		StartedAt:         run.CreatedAt,
 		Step:              string(run.Status),
 		LatestMessage:     message,

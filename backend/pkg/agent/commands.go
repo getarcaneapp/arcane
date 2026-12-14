@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/samber/mo"
-
 	kit "kit.getarcane.app"
 )
 
@@ -334,14 +332,14 @@ var (
 	commandRoutesIndex = buildCommandRouteIndex(commandRoutes)
 )
 
-func ResolveCommandName(method, requestPath string, stream bool) mo.Option[string] {
+func ResolveCommandName(method, requestPath string, stream bool) kit.Option[string] {
 	requestPath, _, _ = strings.Cut(strings.TrimSpace(requestPath), "?")
 	root := commandRoutesIndex[commandRouteKey{Method: kit.Ternary(stream, "", strings.ToUpper(strings.TrimSpace(method))), Stream: stream}]
 	route := root.match(strings.Split(strings.Trim(requestPath, "/"), "/"))
 	if route == nil {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
-	return mo.Some(route.CommandName)
+	return kit.Some(route.CommandName)
 }
 
 func (n *commandRouteNode) match(parts []string) *CommandRoute {

@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v5"
-	mobySwarm "github.com/moby/moby/api/types/swarm"
-	mobyClient "github.com/moby/moby/client"
 	"github.com/subosito/gotenv"
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
+
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"

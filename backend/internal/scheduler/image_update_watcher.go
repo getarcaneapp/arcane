@@ -9,9 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	mobyEvents "github.com/moby/moby/api/types/events"
 	"github.com/robfig/cron/v3"
 	"go.uber.org/fx"
+
+	mobyEvents "github.com/moby/moby/api/types/events"
 
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/bus"

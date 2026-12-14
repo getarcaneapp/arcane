@@ -15,7 +15,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -122,21 +121,21 @@ func (s *Service) options(ctx context.Context, expectedRevision string) workspac
 	}
 }
 
-func (s *Service) resolveFile(ctx context.Context, relativePath string) (string, string, acfstypes.Entry, error) {
+func (s *Service) resolveFile(ctx context.Context, relativePath string) (string, string, acfs.Entry, error) {
 	root, err := s.resolveRoot(ctx)
 	if err != nil {
-		return "", "", acfstypes.Entry{}, err
+		return "", "", acfs.Entry{}, err
 	}
 	rel, err := kit.NormalizeRelativePath(relativePath)
 	if err != nil {
-		return "", "", acfstypes.Entry{}, common.Classify(common.ErrForbidden, fmt.Errorf("invalid build workspace path: %w", err))
+		return "", "", acfs.Entry{}, common.Classify(common.ErrForbidden, fmt.Errorf("invalid build workspace path: %w", err))
 	}
-	entry, err := acfs.Root{Path: root}.Stat(ctx, "/"+rel, acfstypes.StatOptions{})
+	entry, err := acfs.Root{Path: root}.Stat(ctx, "/"+rel, acfs.StatOptions{})
 	if err != nil {
-		return "", "", acfstypes.Entry{}, classifyWorkspaceError(fmt.Errorf("inspect build workspace file: %w", err))
+		return "", "", acfs.Entry{}, classifyWorkspaceError(fmt.Errorf("inspect build workspace file: %w", err))
 	}
 	if entry.IsDirectory {
-		return "", "", acfstypes.Entry{}, common.Classify(common.ErrBadRequest, errors.New("workspace path is a directory"))
+		return "", "", acfs.Entry{}, common.Classify(common.ErrBadRequest, errors.New("workspace path is a directory"))
 	}
 	return root, rel, entry, nil
 }

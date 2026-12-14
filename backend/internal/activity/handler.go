@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
@@ -40,7 +39,7 @@ type (
 	EnvironmentDependencies struct {
 		ProxyJSONRequest               handlerutil.RemoteJSONProxy
 		ListActiveRemoteEnvironments   func(context.Context) ([]environmentInternal.Environment, error)
-		GetActiveRemoteEnvironment     func(string) mo.Option[environmentInternal.Environment]
+		GetActiveRemoteEnvironment     func(string) kit.Option[environmentInternal.Environment]
 		ProxyJSONRequestForEnvironment func(context.Context, environmentInternal.Environment, string, string, []byte, any) error
 		ResolveEnvironmentName         func(context.Context, string) string
 		Changes                        *concurrency.Signal[types.EnvironmentChanges]

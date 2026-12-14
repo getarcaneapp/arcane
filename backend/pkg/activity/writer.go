@@ -12,8 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/samber/mo"
-
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/database"
@@ -147,14 +145,14 @@ func (w *Writer) Flush() {
 	}
 }
 
-func (w *Writer) processLine(line string) mo.Option[writerAppendMessage] {
+func (w *Writer) processLine(line string) kit.Option[writerAppendMessage] {
 	if line == "" || w.activityID == "" {
-		return mo.None[writerAppendMessage]()
+		return kit.None[writerAppendMessage]()
 	}
 
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(line), &payload); err != nil {
-		return mo.Some(writerAppendMessage{
+		return kit.Some(writerAppendMessage{
 			level:   types.ActivityMessageLevelInfo,
 			message: line,
 			step:    w.defaultStep,
@@ -162,7 +160,7 @@ func (w *Writer) processLine(line string) mo.Option[writerAppendMessage] {
 	}
 
 	if errorValue, ok := payload["error"]; ok && errorValue != nil {
-		return mo.Some(writerAppendMessage{
+		return kit.Some(writerAppendMessage{
 			level:   types.ActivityMessageLevelError,
 			message: kit.ToString(errorValue),
 			payload: payload,
@@ -173,16 +171,16 @@ func (w *Writer) processLine(line string) mo.Option[writerAppendMessage] {
 	if logValue, ok := payload["log"]; ok {
 		message := kit.ToString(logValue)
 		if strings.TrimSpace(message) == "" {
-			return mo.None[writerAppendMessage]()
+			return kit.None[writerAppendMessage]()
 		}
-		return mo.Some(writerAppendMessage{
+		return kit.Some(writerAppendMessage{
 			level:   types.ActivityMessageLevelInfo,
 			message: message,
 			step:    w.defaultStep,
 		})
 	}
 
-	return mo.Some(writerAppendMessage{
+	return kit.Some(writerAppendMessage{
 		level:   types.ActivityMessageLevelInfo,
 		message: line,
 		payload: payload,

@@ -21,7 +21,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/samber/mo"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -30,7 +29,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/fs"
@@ -411,7 +409,7 @@ func (s *TemplateService) importedTemplateFolder(ctx context.Context, tpl *Compo
 		return "", "", "", fmt.Errorf("failed to get templates directory: %w", err)
 	}
 
-	entry, statErr := acfs.Root{Path: baseDir}.Stat(ctx, "/"+tpl.Name, acfstypes.StatOptions{})
+	entry, statErr := acfs.Root{Path: baseDir}.Stat(ctx, "/"+tpl.Name, acfs.StatOptions{})
 	if statErr != nil || !entry.IsDirectory {
 		return baseDir, "", "", nil
 	}
@@ -425,9 +423,9 @@ func (s *TemplateService) importedTemplateFolder(ctx context.Context, tpl *Compo
 // restore puts back every file it changed and is set even when err is.
 func writeImportedTemplateFiles(ctx context.Context, folderPath, composePath, content, envContent string) (restore func() error, err error) {
 	envPath := filepath.Join(folderPath, ".env.example")
-	if _, statErr := (acfs.Host{}).Stat(ctx, envPath, acfstypes.StatOptions{FollowFinal: true}); statErr != nil {
+	if _, statErr := (acfs.Host{}).Stat(ctx, envPath, acfs.StatOptions{FollowFinal: true}); statErr != nil {
 		dotEnvPath := filepath.Join(folderPath, ".env")
-		if _, dotEnvErr := (acfs.Host{}).Stat(ctx, dotEnvPath, acfstypes.StatOptions{FollowFinal: true}); dotEnvErr == nil {
+		if _, dotEnvErr := (acfs.Host{}).Stat(ctx, dotEnvPath, acfs.StatOptions{FollowFinal: true}); dotEnvErr == nil {
 			envPath = dotEnvPath
 		} else if strings.TrimSpace(envContent) == "" {
 			envPath = ""
@@ -456,7 +454,7 @@ func writeImportedTemplateFiles(ctx context.Context, folderPath, composePath, co
 			continue
 		}
 		prev := templateFileSnapshot{path: file.path, perm: fs.FilePerm}
-		entry, statErr := (acfs.Host{}).Stat(ctx, file.path, acfstypes.StatOptions{FollowFinal: true})
+		entry, statErr := (acfs.Host{}).Stat(ctx, file.path, acfs.StatOptions{FollowFinal: true})
 		switch {
 		case statErr == nil:
 			data, readErr := acfs.Host{}.ReadFile(ctx, entry.Path)
@@ -726,7 +724,7 @@ func (s *TemplateService) loadRemoteTemplates(ctx context.Context, generation ui
 			successfulRegistries++
 			for _, template := range remoteTemplates {
 				template.Registry = new(reg)
-				template.RegistryID = mo.EmptyableToOption(strings.TrimSpace(reg.ID)).ToPointer()
+				template.RegistryID = kit.NonZeroPtr(strings.TrimSpace(reg.ID))
 				templates = append(templates, template)
 			}
 			return nil
@@ -843,17 +841,17 @@ func (s *TemplateService) fetchRegistryTemplates(ctx context.Context, reg *Templ
 			Name:        remote.Name,
 			Description: remote.Description,
 			IsRemote:    true,
-			RegistryID:  mo.EmptyableToOption(strings.TrimSpace(reg.ID)).ToPointer(),
-			Registry:    mo.PointerToOption(reg).ToPointer(),
+			RegistryID:  kit.NonZeroPtr(strings.TrimSpace(reg.ID)),
+			Registry:    kit.PointerToOption(reg).ToPointer(),
 			Metadata: &ComposeTemplateMetadata{
-				Version:          mo.EmptyableToOption(strings.TrimSpace(remote.Version)).ToPointer(),
-				Author:           mo.EmptyableToOption(strings.TrimSpace(remote.Author)).ToPointer(),
+				Version:          kit.NonZeroPtr(strings.TrimSpace(remote.Version)),
+				Author:           kit.NonZeroPtr(strings.TrimSpace(remote.Author)),
 				Tags:             remote.Tags,
-				RemoteURL:        mo.EmptyableToOption(strings.TrimSpace(remote.ComposeURL)).ToPointer(),
-				EnvURL:           mo.EmptyableToOption(strings.TrimSpace(remote.EnvURL)).ToPointer(),
-				DocumentationURL: mo.EmptyableToOption(strings.TrimSpace(remote.DocumentationURL)).ToPointer(),
-				IconURL:          mo.EmptyableToOption(strings.TrimSpace(remote.IconURL)).ToPointer(),
-				RegistryIconURL:  mo.EmptyableToOption(strings.TrimSpace(remote.IconURL)).ToPointer(),
+				RemoteURL:        kit.NonZeroPtr(strings.TrimSpace(remote.ComposeURL)),
+				EnvURL:           kit.NonZeroPtr(strings.TrimSpace(remote.EnvURL)),
+				DocumentationURL: kit.NonZeroPtr(strings.TrimSpace(remote.DocumentationURL)),
+				IconURL:          kit.NonZeroPtr(strings.TrimSpace(remote.IconURL)),
+				RegistryIconURL:  kit.NonZeroPtr(strings.TrimSpace(remote.IconURL)),
 			},
 		})
 	}
@@ -1076,14 +1074,14 @@ func cloneTemplateMetadata(meta *ComposeTemplateMetadata) *ComposeTemplateMetada
 		return nil
 	}
 	return &ComposeTemplateMetadata{
-		Version:          mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(meta.Version))).ToPointer(),
-		Author:           mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(meta.Author))).ToPointer(),
+		Version:          kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.Version))),
+		Author:           kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.Author))),
 		Tags:             slices.Clone(meta.Tags),
-		RemoteURL:        mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(meta.RemoteURL))).ToPointer(),
-		EnvURL:           mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(meta.EnvURL))).ToPointer(),
-		DocumentationURL: mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(meta.DocumentationURL))).ToPointer(),
-		IconURL:          mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(meta.IconURL))).ToPointer(),
-		RegistryIconURL:  mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(meta.RegistryIconURL))).ToPointer(),
+		RemoteURL:        kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.RemoteURL))),
+		EnvURL:           kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.EnvURL))),
+		DocumentationURL: kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.DocumentationURL))),
+		IconURL:          kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.IconURL))),
+		RegistryIconURL:  kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.RegistryIconURL))),
 	}
 }
 
@@ -1095,8 +1093,8 @@ func cloneRemoteTemplates(items []ComposeTemplate) []ComposeTemplate {
 	cloned := make([]ComposeTemplate, len(items))
 	for i := range items {
 		cloned[i] = items[i]
-		cloned[i].RegistryID = mo.EmptyableToOption(strings.TrimSpace(kit.FromPtr(items[i].RegistryID))).ToPointer()
-		cloned[i].Registry = mo.PointerToOption(items[i].Registry).ToPointer()
+		cloned[i].RegistryID = kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(items[i].RegistryID)))
+		cloned[i].Registry = kit.PointerToOption(items[i].Registry).ToPointer()
 		cloned[i].Metadata = cloneTemplateMetadata(items[i].Metadata)
 	}
 	return cloned

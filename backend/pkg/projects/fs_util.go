@@ -15,7 +15,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 )
@@ -64,7 +63,7 @@ func HasComposeRootKeysInFile(ctx context.Context, path string) (bool, error) {
 
 func syncedProjectFileMatches(ctx context.Context, projectPath string, file SyncFile) (bool, error) {
 	logicalPath := "/" + filepath.ToSlash(file.RelativePath)
-	entry, err := acfs.Root{Path: projectPath}.Stat(ctx, logicalPath, types.StatOptions{})
+	entry, err := acfs.Root{Path: projectPath}.Stat(ctx, logicalPath, acfs.StatOptions{})
 	if err != nil {
 		return false, kit.Ternary(errors.Is(err, fs.ErrNotExist), nil, err)
 	}
@@ -81,7 +80,7 @@ func syncedProjectFileMatches(ctx context.Context, projectPath string, file Sync
 }
 
 func DirectorySyncContentsChanged(ctx context.Context, projectPath string, syncFiles []SyncFile, oldSyncedFiles []string, composeFileName string) (bool, error) {
-	if entry, err := (acfs.Host{}).Stat(ctx, projectPath, types.StatOptions{FollowFinal: true}); err != nil {
+	if entry, err := (acfs.Host{}).Stat(ctx, projectPath, acfs.StatOptions{FollowFinal: true}); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return true, nil
 		}
@@ -212,7 +211,7 @@ func CreateUniqueDir(ctx context.Context, projectsRoot, basePath, name string, p
 		}
 
 		if candidate == basePath {
-			entry, statErr := acfs.Root{Path: projectsRoot}.Stat(ctx, logicalPath, types.StatOptions{})
+			entry, statErr := acfs.Root{Path: projectsRoot}.Stat(ctx, logicalPath, acfs.StatOptions{})
 			if statErr != nil {
 				return "", "", false, fmt.Errorf("inspect existing project directory: %w", statErr)
 			}

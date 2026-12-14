@@ -15,14 +15,14 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
+	"go.uber.org/fx"
+	"golang.org/x/sync/singleflight"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
-	"go.uber.org/fx"
-	"golang.org/x/sync/singleflight"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -426,7 +426,7 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 	if err != nil {
 		return nil, fmt.Errorf("volume not found: %w", err)
 	}
-	usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
+	usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (kit.Option[[]mobyVolume.Volume], error) {
 		return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
 	})
 	v := types.NewVolume(enrichVolumesWithUsageData([]mobyVolume.Volume{volResult.Volume}, usage.OrEmpty())[0])
@@ -956,7 +956,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	// background so this list request never waits for Docker's DiskUsage call.
 	var usageVolumes []mobyVolume.Volume
 	if params.Sort == "size" {
-		usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mo.Option[[]mobyVolume.Volume], error) {
+		usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (kit.Option[[]mobyVolume.Volume], error) {
 			return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
 		})
 		if uv, found := usage.Get(); found && (len(uv) > 0 || len(volResult.volumes) == 0) {

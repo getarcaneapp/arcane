@@ -12,11 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	mobyContainer "github.com/moby/moby/api/types/container"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"

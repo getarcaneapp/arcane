@@ -23,19 +23,19 @@ import (
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/italypaleale/francis/builtin/workflow"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/refs"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
@@ -90,7 +90,7 @@ type (
 	fakeProjectUpdater struct {
 		projects     map[string]updater.ComposeProject
 		updateErrs   map[string]error
-		imageChanges map[string]map[string]updatertypes.ServiceImageChange
+		imageChanges map[string]map[string]updater.ServiceImageChange
 		calls        []string
 	}
 
@@ -175,9 +175,9 @@ func (f *fakeProjectUpdater) UpdateServices(_ context.Context, projectID string,
 	return f.updateErrs[projectID]
 }
 
-func (f *fakeProjectUpdater) UpdateServiceImages(_ context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) error {
+func (f *fakeProjectUpdater) UpdateServiceImages(_ context.Context, projectID string, changes map[string]updater.ServiceImageChange) error {
 	if f.imageChanges == nil {
-		f.imageChanges = map[string]map[string]updatertypes.ServiceImageChange{}
+		f.imageChanges = map[string]map[string]updater.ServiceImageChange{}
 	}
 	f.imageChanges[projectID] = changes
 	services := slices.Sorted(maps.Keys(changes))
@@ -1344,7 +1344,7 @@ func TestUpdaterService_ApplyPending_ProjectFailureDoesNotBlockOtherProjects(t *
 	assert.ElementsMatch(t, []string{newRefFailed, newRefUpdated}, puller.pulled)
 	assert.ElementsMatch(t, []string{"project-fail:app", "project-success:app"}, projectUpdater.calls)
 
-	assert.Equal(t, updatertypes.ServiceImageChange{ExpectedRef: oldRefUpdated, TargetRef: newRefUpdated}, projectUpdater.imageChanges["project-success"]["app"])
+	assert.Equal(t, updater.ServiceImageChange{ExpectedRef: oldRefUpdated, TargetRef: newRefUpdated}, projectUpdater.imageChanges["project-success"]["app"])
 	statusByResource := map[string]string{}
 	errorByResource := map[string]string{}
 	for _, item := range result.Items {
