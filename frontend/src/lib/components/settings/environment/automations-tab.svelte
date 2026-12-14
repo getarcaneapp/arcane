@@ -646,6 +646,26 @@
 			{/snippet}
 		</SettingsRow>
 
+		{#if formInputs.pruneAfterUpdating}
+			<SettingsRow
+				for="prune-after-updating"
+				label={m.prune_after_updating()}
+				description={m.prune_after_updating_description()}
+				layout="switch"
+				lock={lock('pruneAfterUpdating')}
+				mixed={mixed('pruneAfterUpdating')}
+			>
+				{#snippet children({ describedBy })}
+					<Switch
+						id="prune-after-updating"
+						bind:checked={formInputs.pruneAfterUpdating.value}
+						data-mixed={!!mixed('pruneAfterUpdating') || undefined}
+						aria-describedby={describedBy}
+					/>
+				{/snippet}
+			</SettingsRow>
+		{/if}
+
 		<SettingsRow
 			for="github-token"
 			label={m.github_token()}

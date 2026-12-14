@@ -191,6 +191,8 @@ type (
 		User         types.Actor
 		Services     []string
 		DiscoverTags bool
+		// The updater verifies each replacement after Compose returns.
+		DeferPrune bool
 		// KeepLocalImages continues with the local image when a pull fails.
 		KeepLocalImages bool
 	}
@@ -1403,6 +1405,10 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	if authErr != nil {
 		slog.WarnContext(ctx, "failed to load registry auth for compose pulls", "error", authErr)
 	}
+	var previous map[string]string
+	if !options.DeferPrune {
+		previous = s.imagesBeforeUpdate(ctx, proj, slices.Concat(options.Services, dependents))
+	}
 	if updateServicesErr := s.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
 		Project: compProj, DockerHost: dockerHost, Services: options.Services, Dependents: dependents, StoppedDependents: stoppedDependents,
 		Images: s.deployment.ImageOperations(&options.User, nil, options.PinnedImages), Progress: progressWriter,
@@ -1433,6 +1439,9 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 	s.logProjectEvent(ctx, eventInternal.EventTypeProjectUpdate, projectID, proj.Name, options.User, metadata, "could not log project service update action")
 
+	if len(previous) > 0 {
+		s.imageService.PruneAfterUpdate(ctx, previous, options.User)
+	}
 	return tagsSaved, nil
 }
 
@@ -1549,6 +1558,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		slog.WarnContext(ctx, "failed to load registry auth for compose pulls", "error", authErr)
 	}
 	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
+	previous := s.imagesBeforeUpdate(ctx, projectFromDb, nil)
 	projectModel, err := s.composeCoordinator.Deploy(ctx, types.ComposeDeployment{
 		ProjectID: projectID, ProjectPath: projectFromDb.Path, DockerHost: dockerHost, Options: options,
 		DefaultPullPolicy: s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy"),
@@ -1594,6 +1604,9 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 
 	if statusErr := s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, kit.Some(ProjectStatusRunning)); statusErr != nil {
 		slog.ErrorContext(ctx, "failed to update project status and counts after deploy", "projectId", projectID, "error", statusErr)
+	}
+	if len(previous) > 0 {
+		s.imageService.PruneAfterUpdate(ctx, previous, user)
 	}
 	return nil
 }
@@ -2149,6 +2162,25 @@ func (s *ProjectService) projectContainers(ctx context.Context, project types.Pr
 		return nil, err
 	}
 	return listing.IndexComposeContainers(containers).ProjectContainers(project), nil
+}
+
+func (s *ProjectService) imagesBeforeUpdate(ctx context.Context, project *Project, services []string) map[string]string {
+	if !s.settingsService.GetBoolSetting(ctx, "pruneAfterUpdating") {
+		return nil
+	}
+	containers, err := s.projectContainers(ctx, projectRecord(*project))
+	if err != nil {
+		slog.WarnContext(ctx, "could not collect project images before update", "projectId", project.ID, "error", err)
+		return nil
+	}
+	previous := make(map[string]string, len(containers))
+	for _, c := range containers {
+		service := docker.ComposeServiceLabel(c.Labels)
+		if service != "" && (len(services) == 0 || slices.Contains(services, service)) {
+			previous[docker.ContainerNameFromNames(c.Names)] = c.ImageID
+		}
+	}
+	return previous
 }
 
 func runsArcane(containers []mobyContainer.Summary) bool {
@@ -4422,6 +4454,7 @@ func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, project
 	_, err = s.updateProjectServices(ctx, projectID, ServiceUpdateOptions{
 		PatchTargets: options.PatchTargets,
 		PinnedImages: options.PinnedImages,
+		DeferPrune:   options.DeferPrune,
 		User:         options.User,
 		Services:     services,
 	})

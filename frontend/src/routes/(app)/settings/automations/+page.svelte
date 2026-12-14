@@ -12,6 +12,7 @@
 		'pollingEnabled',
 		'imageEventWatcherEnabled',
 		'autoUpdate',
+		'pruneAfterUpdating',
 		'autoUpdateDelay',
 		'autoUpdateMode',
 		'autoUpdateExcludedContainers',

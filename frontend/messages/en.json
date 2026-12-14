@@ -5319,6 +5319,8 @@
   "ssh": "SSH",
   "no_saved_credentials": "No saved credentials yet.",
   "credential_rotation_notice": "Changes apply to all {count} linked repositories. Leave secret fields blank to keep their current values.",
+  "prune_after_updating": "Prune after updating",
+  "prune_after_updating_description": "Remove the old image after a successful update if nothing else uses it.",
   "email_template": "Email Template",
   "email_template_description": "Customize the subject and HTML body of every email. Leave both empty to use Arcane's default design. A template that fails when sending falls back to the default.",
   "subject_template": "Subject Template",
