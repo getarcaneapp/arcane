@@ -14,12 +14,13 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/libtnb/sqlite"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	mobyClient "github.com/moby/moby/client"
 	"github.com/spf13/cobra"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -44,10 +45,6 @@ type arcaneContainer struct {
 	stop  func(ctx context.Context) error
 	start func(ctx context.Context) error
 }
-
-const (
-	rusticImage = rustic.DefaultImage
-)
 
 var (
 	requestPath string
@@ -94,8 +91,8 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("inspect Arcane container: %w", err)
 	}
-	if _, imageInspectErr := dockerClient.ImageInspect(ctx, rusticImage); imageInspectErr != nil {
-		reader, pullErr := dockerClient.ImagePull(ctx, rusticImage, mobyClient.ImagePullOptions{})
+	if _, imageInspectErr := dockerClient.ImageInspect(ctx, rustic.DefaultImage); imageInspectErr != nil {
+		reader, pullErr := dockerClient.ImagePull(ctx, rustic.DefaultImage, mobyClient.ImagePullOptions{})
 		if pullErr != nil {
 			return fmt.Errorf("pull Arcane tools image for Rustic: %w", pullErr)
 		}

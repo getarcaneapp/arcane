@@ -9,8 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
-
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/types/v3"
@@ -102,12 +101,12 @@ func (sub *subscriber) dropOldestMessageLocked() {
 	}
 }
 
-func (sub *subscriber) next() mo.Option[types.ActivityStreamEvent] {
+func (sub *subscriber) next() kit.Option[types.ActivityStreamEvent] {
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
 
 	if len(sub.queue) == 0 {
-		return mo.None[types.ActivityStreamEvent]()
+		return kit.None[types.ActivityStreamEvent]()
 	}
 	entry := sub.queue[0]
 	sub.queue = sub.queue[1:]
@@ -119,7 +118,7 @@ func (sub *subscriber) next() mo.Option[types.ActivityStreamEvent] {
 	} else {
 		sub.messageCount--
 	}
-	return mo.Some(event)
+	return kit.Some(event)
 }
 
 func (sub *subscriber) pump() {

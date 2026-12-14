@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
+
 	mobyEvents "github.com/moby/moby/api/types/events"
 
 	"kit.getarcane.app/concurrency"

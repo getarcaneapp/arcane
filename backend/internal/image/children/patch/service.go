@@ -22,15 +22,15 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	mobyBuildkitProgressUI "github.com/moby/buildkit/util/progress/progressui"
-	mobyClient "github.com/moby/moby/client"
 	"github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/samber/mo"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
+
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -304,7 +304,7 @@ func (s *Service) startPatch(
 				PatchedRef:      patchedRef,
 				Mode:            string(mode),
 				Status:          string(types.PatchStatusPatching),
-				ActivityID:      mo.EmptyableToOption(activityID).ToPointer(),
+				ActivityID:      kit.NonZeroPtr(activityID),
 			}
 			return created, s.db.WithContext(ctx).Create(created).Error
 		}
@@ -321,7 +321,7 @@ func (s *Service) startPatch(
 			Status:          string(types.PatchStatusPatching),
 			PackagesUpdated: existing.PackagesUpdated,
 			Error:           nil,
-			ActivityID:      mo.EmptyableToOption(activityID).ToPointer(),
+			ActivityID:      kit.NonZeroPtr(activityID),
 			DurationMs:      existing.DurationMs,
 		}
 		return retried, s.db.WithContext(ctx).Model(retried).Select("status", "error", "activity_id").Updates(retried).Error
@@ -1071,7 +1071,7 @@ func (s *Service) completePatchActivity(ctx context.Context, activityID string, 
 		case errors.Is(context.Cause(ctx), activity.ErrCanceled):
 			return types.ActivityStatusCancelled, "Image patch cancelled", nil
 		default:
-			return types.ActivityStatusFailed, cmp.Or(errMessage, "Image patch failed"), mo.EmptyableToOption(errMessage).ToPointer()
+			return types.ActivityStatusFailed, cmp.Or(errMessage, "Image patch failed"), kit.NonZeroPtr(errMessage)
 		}
 	}()
 

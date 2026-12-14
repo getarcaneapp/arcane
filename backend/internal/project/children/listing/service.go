@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/docker/compose/v5/pkg/api"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
@@ -243,11 +243,11 @@ func RelativePath(projectsDir, projectPath string) string {
 	return kit.Ternary(err == nil, filepath.ToSlash(relativePath), "")
 }
 
-func ProjectRoot(roots []types.ProjectsDirectoryStatus, projectPath string) mo.Option[types.ProjectsDirectoryStatus] {
-	match, matchLen := mo.None[types.ProjectsDirectoryStatus](), -1
+func ProjectRoot(roots []types.ProjectsDirectoryStatus, projectPath string) kit.Option[types.ProjectsDirectoryStatus] {
+	match, matchLen := kit.None[types.ProjectsDirectoryStatus](), -1
 	for _, root := range roots {
 		if paths.IsSafeSubdirectory(root.ContainerPath, projectPath) && len(root.ContainerPath) > matchLen {
-			match, matchLen = mo.Some(root), len(root.ContainerPath)
+			match, matchLen = kit.Some(root), len(root.ContainerPath)
 		}
 	}
 	return match

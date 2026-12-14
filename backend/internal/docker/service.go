@@ -17,12 +17,13 @@ import (
 
 	"github.com/cenkalti/backoff/v5"
 	"github.com/containerd/errdefs"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
-	"golang.org/x/sync/errgroup"
-	"golang.org/x/sync/singleflight"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"

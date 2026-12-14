@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
+
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 
 	kit "kit.getarcane.app"

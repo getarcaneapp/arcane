@@ -17,13 +17,13 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/italypaleale/francis/builtin/workflow"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -35,7 +35,6 @@ import (
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	buildInternal "getarcane.dev/arcane/v3/internal/build"
@@ -314,7 +313,7 @@ func (s *UpdaterService) ApplyPending(ctx context.Context, options types.Updater
 		// keep: stamps the named result on every return path
 		out.Duration = cmp.Or(out.Duration, time.Since(start).String())
 		// keep: stamps the named result on every return path
-		out.ActivityID = mo.EmptyableToOption(activityID).ToPointer()
+		out.ActivityID = kit.NonZeroPtr(activityID)
 		err = progress.completeBatch(ctx, options, out, batchCompleted, err)
 		s.completeAutoUpdateActivity(ctx, activityID, "Auto-update run completed", func() string {
 			switch {
@@ -835,7 +834,7 @@ func (s *UpdaterService) runSingleContainerUpdate(ctx context.Context, container
 		// keep: stamps the named result on every return path
 		out.Duration = cmp.Or(out.Duration, time.Since(start).String())
 		// keep: stamps the named result on every return path
-		out.ActivityID = mo.EmptyableToOption(activityID).ToPointer()
+		out.ActivityID = kit.NonZeroPtr(activityID)
 	}()
 	ctx = contextWithActivityID(ctx, activityID)
 	if activityID != "" {
@@ -1803,7 +1802,7 @@ func (s *UpdaterService) singleContainerActivityRequest(ctx context.Context, con
 			return &types.Actor{
 				ID:          initiator.UserID,
 				Username:    initiator.Username,
-				DisplayName: mo.EmptyableToOption(initiator.DisplayName).ToPointer(),
+				DisplayName: kit.NonZeroPtr(initiator.DisplayName),
 			}
 		}(),
 		Step:          "Updating container",
@@ -2158,7 +2157,7 @@ func (s *UpdaterService) RecordUpdateRun(ctx context.Context, result updater.Res
 		UpdateApplied:    result.UpdateApplied,
 		OldImageVersions: kit.Ternary(result.OldImage != "", database.JSON{"main": result.OldImage}, nil),
 		NewImageVersions: kit.Ternary(result.NewImage != "", database.JSON{"main": result.NewImage}, nil),
-		Error:            mo.EmptyableToOption(errorText).ToPointer(),
+		Error:            kit.NonZeroPtr(errorText),
 		Details:          kit.Ternary(len(result.Details) > 0, maps.Clone(result.Details), nil),
 	}).Error
 	name := cmp.Or(strings.TrimSpace(result.ResourceName), result.ResourceID)
@@ -2340,7 +2339,7 @@ func (s *UpdaterService) ListTags(ctx context.Context, imageRef string) ([]strin
 	return s.deps.RegistryDigestResolver.ListImageTags(ctx, imageRef, nil)
 }
 
-func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updatertypes.TagCandidate) (bool, error) {
+func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updater.TagCandidate) (bool, error) {
 	dockerClient, err := s.DockerClient(ctx)
 	if err != nil {
 		return false, err
@@ -2352,7 +2351,7 @@ func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updatertypes.T
 	return s.deps.RegistryDigestResolver.HasImagePlatform(ctx, candidate.TargetRef, platform, nil)
 }
 
-func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) error {
+func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange) error {
 	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Updating Compose image references", "Persisting image updates", 50)
 	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
 	return s.deps.Projects.UpdateProjectServiceImages(ctx, projectID, changes, projectInternal.ServiceUpdateOptions{
@@ -2393,14 +2392,14 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 
 	type cachedCheck struct {
 		err    error
-		result updatertypes.CheckResult
+		result updater.CheckResult
 	}
 	var (
 		flight singleflight.Group
 		mu     sync.Mutex
 		memo   = make(map[string]cachedCheck)
 	)
-	checkImage := func(checkCtx context.Context, registryHost, cacheKey string, req updatertypes.CheckRequest) (updatertypes.CheckResult, error) {
+	checkImage := func(checkCtx context.Context, registryHost, cacheKey string, req updater.CheckRequest) (updater.CheckResult, error) {
 		mu.Lock()
 		cached, ok := memo[cacheKey]
 		mu.Unlock()
@@ -2493,7 +2492,7 @@ func (s *UpdaterService) checkProjectService(
 	projectID string,
 	service composeTypes.ServiceConfig,
 	runtime []types.ProjectRuntimeService,
-	checkImage func(context.Context, string, string, updatertypes.CheckRequest) (updatertypes.CheckResult, error),
+	checkImage func(context.Context, string, string, updater.CheckRequest) (updater.CheckResult, error),
 ) imageupdateInternal.ImageUpdateRecord {
 	checkTime := time.Now().UTC()
 	policyKey := imageref.UpdatePolicyKey(service.Image, service.Labels)
@@ -2526,7 +2525,7 @@ func (s *UpdaterService) checkProjectService(
 				ServiceName:   service.Name,
 				PolicyKey:     policyKey,
 				CheckTime:     checkTime,
-				LatestVersion: mo.EmptyableToOption(source.Latest).ToPointer(),
+				LatestVersion: kit.NonZeroPtr(source.Latest),
 				LastError: func() *string {
 					if sourceErr == nil {
 						return nil
@@ -2543,23 +2542,23 @@ func (s *UpdaterService) checkProjectService(
 		}
 	}
 	policy := updater.DefaultLabelPolicy().TagPolicy(service.Labels)
-	runCheck := func(cacheSuffix string, req updatertypes.CheckRequest) (updatertypes.CheckResult, error) {
+	runCheck := func(cacheSuffix string, req updater.CheckRequest) (updater.CheckResult, error) {
 		if checkImage != nil {
 			return checkImage(ctx, parsed.RegistryHost, parsed.NormalizedRef+"\x00"+policyKey+cacheSuffix, req)
 		}
 		result, resultErr := s.engine.CheckImageUpdate(ctx, req)
 		if resultErr != nil {
-			return updatertypes.CheckResult{}, resultErr
+			return updater.CheckResult{}, resultErr
 		}
 		return result, nil
 	}
-	check, checkErr := func() (updatertypes.CheckResult, error) {
+	check, checkErr := func() (updater.CheckResult, error) {
 		// Disabling automatic installation keeps the preview check; only the
 		// update-check label opts a service out of monitoring.
 		if service.Build != nil || parsed.RegistryHost == imageref.PodmanLocalRegistry || imageref.IsUpdateCheckDisabled(service.Labels) {
-			return updatertypes.CheckResult{}, nil
+			return updater.CheckResult{}, nil
 		}
-		return runCheck("", updatertypes.CheckRequest{
+		return runCheck("", updater.CheckRequest{
 			ImageRef: service.Image,
 			Policy:   policy,
 		})
@@ -2584,7 +2583,7 @@ func (s *UpdaterService) checkProjectService(
 		if _, normErr := updaterdigest.Normalize(probeDigest); normErr != nil {
 			probeDigest = "sha256:" + strings.Repeat("0", 64)
 		}
-		check, checkErr = runCheck("\x00running", updatertypes.CheckRequest{
+		check, checkErr = runCheck("\x00running", updater.CheckRequest{
 			ImageRef:      service.Image,
 			Policy:        policy,
 			CurrentDigest: probeDigest,
@@ -2619,8 +2618,8 @@ func (s *UpdaterService) checkProjectService(
 		PolicyKey:     policyKey,
 		CheckTime:     checkTime,
 		LatestVersion: latestVersion,
-		CurrentDigest: mo.EmptyableToOption(cmp.Or(staleDigest, check.CurrentDigest)).ToPointer(),
-		LatestDigest:  mo.EmptyableToOption(check.TargetDigest).ToPointer(),
+		CurrentDigest: kit.NonZeroPtr(cmp.Or(staleDigest, check.CurrentDigest)),
+		LatestDigest:  kit.NonZeroPtr(check.TargetDigest),
 		LastError: func() *string {
 			switch {
 			case checkErr != nil && !errdefs.IsNotFound(checkErr):

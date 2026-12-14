@@ -21,7 +21,6 @@ import (
 	"github.com/docker/go-units"
 
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -530,7 +529,7 @@ func (s *UploadService) PurgeExpiredSessions(ctx context.Context, maxAge time.Du
 		unlock := s.locks.Lock(entry.Name)
 		lastActivity := entry.ModTime
 		for _, filename := range []string{sessionDataFilename, sessionMetaFilename} {
-			if info, statErr := (acfs.Root{Path: s.root}).Stat(ctx, path.Join("/", entry.Name, filename), acfstypes.StatOptions{FollowFinal: true}); statErr == nil && info.ModTime.After(lastActivity) {
+			if info, statErr := (acfs.Root{Path: s.root}).Stat(ctx, path.Join("/", entry.Name, filename), acfs.StatOptions{FollowFinal: true}); statErr == nil && info.ModTime.After(lastActivity) {
 				lastActivity = info.ModTime
 			}
 		}

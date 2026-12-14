@@ -13,10 +13,9 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/go-units"
+
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
-
-	buildtypes "kit.getarcane.app/builds/types"
 )
 
 type (
@@ -581,7 +580,7 @@ type (
 		Exists        func(context.Context, string) (bool, error)
 		LastTagged    func(context.Context, string) (time.Time, error)
 		Pull          func(context.Context, string, io.Writer) error
-		Build         func(context.Context, buildtypes.BuildRequest, io.Writer, string) error
+		Build         func(context.Context, BuildRequest, io.Writer, string) error
 		BuildProvider string
 	}
 

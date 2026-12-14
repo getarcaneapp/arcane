@@ -15,8 +15,9 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyClient "github.com/moby/moby/client"
 	"gorm.io/gorm"
+
+	mobyClient "github.com/moby/moby/client"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"

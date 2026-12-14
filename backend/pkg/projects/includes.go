@@ -10,11 +10,12 @@ import (
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/template"
-	"github.com/samber/mo"
 	"go.yaml.in/yaml/v4"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
+
+	"getarcane.dev/arcane/v3/pkg/paths"
 )
 
 type (
@@ -82,19 +83,19 @@ func (l *MissingIncludeStubLoader) Dir(localPath string) string {
 	return filepath.Dir(localPath)
 }
 
-func (l *MissingIncludeStubLoader) resolveMissingInclude(localPath string) mo.Option[string] {
+func (l *MissingIncludeStubLoader) resolveMissingInclude(localPath string) kit.Option[string] {
 	validatedPath, err := ValidateIncludePathForWrite(l.projectPath, localPath)
 	if err != nil {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
 
-	if _, statErr := (acfs.Host{}).Stat(l.ctx, validatedPath, types.StatOptions{FollowFinal: true}); statErr == nil {
-		return mo.None[string]()
+	if _, statErr := (acfs.Host{}).Stat(l.ctx, validatedPath, acfs.StatOptions{FollowFinal: true}); statErr == nil {
+		return kit.None[string]()
 	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
 
-	return mo.Some(validatedPath)
+	return kit.Some(validatedPath)
 }
 
 func (l *MissingIncludeStubLoader) Cleanup() {
@@ -186,15 +187,15 @@ func extractIncludePathsFromMap(v map[string]any) ([]string, error) {
 		return []string{p}, nil
 	case []any:
 		// Docker Compose allows `path: [./base.yaml, ./override.yaml]` for multi-file overrides.
-		paths := make([]string, 0, len(p))
+		includePaths := make([]string, 0, len(p))
 		for _, entry := range p {
 			s, ok := entry.(string)
 			if !ok {
 				return nil, fmt.Errorf("invalid include path entry: expected string, got %T", entry)
 			}
-			paths = append(paths, s)
+			includePaths = append(includePaths, s)
 		}
-		return paths, nil
+		return includePaths, nil
 	default:
 		return nil, fmt.Errorf("invalid include path type: %T", v["path"])
 	}
@@ -215,11 +216,7 @@ func resolveIncludeFile(ctx context.Context, includePath, baseDir string, envMap
 	}
 	includePath = expanded
 
-	fullPath := includePath
-	if !filepath.IsAbs(includePath) {
-		fullPath = filepath.Join(baseDir, includePath)
-	}
-	fullPath = filepath.Clean(fullPath)
+	fullPath := filepath.Clean(paths.ResolveRelative(baseDir, includePath))
 
 	content, err := readIncludeContent(ctx, fullPath, includePath, includeContent)
 	if err != nil {
@@ -273,12 +270,7 @@ func ValidateIncludePathForWrite(projectDir, includePath string) (string, error)
 		absProjectDir = evalProjectDir
 	}
 
-	fullPath := includePath
-	if !filepath.IsAbs(includePath) {
-		fullPath = filepath.Join(absProjectDir, includePath)
-	}
-
-	absFullPath, err := filepath.Abs(fullPath)
+	absFullPath, err := filepath.Abs(paths.ResolveRelative(absProjectDir, includePath))
 	if err != nil {
 		return "", fmt.Errorf("invalid include path: %w", err)
 	}

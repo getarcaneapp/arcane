@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
+	kit "kit.getarcane.app"
 
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
@@ -49,17 +49,17 @@ func (s *Service) stateLocked(environmentID string) *environmentSlots {
 	return slots
 }
 
-func (s *Service) TryAcquire(ctx context.Context, environmentID string) mo.Option[func()] {
+func (s *Service) TryAcquire(ctx context.Context, environmentID string) kit.Option[func()] {
 	limit := s.settings.GetIntSetting(ctx, maxConcurrentActivitiesSettingKey)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	slots := s.stateLocked(environmentID)
 	if limit > 0 && slots.held >= limit {
-		return mo.None[func()]()
+		return kit.None[func()]()
 	}
 	slots.held++
-	return mo.Some(s.releaser(environmentID))
+	return kit.Some(s.releaser(environmentID))
 }
 
 func (s *Service) Await(ctx context.Context, activityID, environmentID string) (bool, error) {

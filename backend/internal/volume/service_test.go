@@ -19,12 +19,12 @@ import (
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyVolume "github.com/moby/moby/api/types/volume"
-	mobyClient "github.com/moby/moby/client"
 	"gorm.io/gorm"
 
+	mobyVolume "github.com/moby/moby/api/types/volume"
+	mobyClient "github.com/moby/moby/client"
+
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -289,7 +289,7 @@ func TestDownloadVolumeWorkspaceFileHoldsReadLockUntilClosed(t *testing.T) {
 		Config:        &config.Config{},
 		DockerService: dockerService,
 	})
-	service.helperByVolume["workspace-volume"] = &volumeHelper{id: "helper", lastUsedAt: time.Now(), protocol: acfstypes.ProtocolVersion}
+	service.helperByVolume["workspace-volume"] = &volumeHelper{id: "helper", lastUsedAt: time.Now(), protocol: acfs.ProtocolVersion}
 	reader, size, err := service.workspace.DownloadVolumeWorkspaceFile(t.Context(), "workspace-volume", "file.txt")
 	require.NoError(t, err)
 	require.EqualValues(t, 7, size)
@@ -371,7 +371,7 @@ func TestGetVolumeWorkspaceListsRequestedFolderUpToEntryLimit(t *testing.T) {
 		DockerService:   newVolumeTestDockerService(t, newVolumeWorkspaceTestDockerClient(t, server)),
 		SettingsService: settingsService,
 	})
-	service.helperByVolume["workspace-volume"] = &volumeHelper{id: "helper", lastUsedAt: time.Now(), protocol: acfstypes.ProtocolVersion}
+	service.helperByVolume["workspace-volume"] = &volumeHelper{id: "helper", lastUsedAt: time.Now(), protocol: acfs.ProtocolVersion}
 
 	folder, err := service.workspace.GetVolumeWorkspace(t.Context(), "workspace-volume", "config/")
 	require.NoError(t, err)

@@ -12,10 +12,11 @@ import (
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	mobyEvents "github.com/moby/moby/api/types/events"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 	"gorm.io/gorm"
+
+	mobyEvents "github.com/moby/moby/api/types/events"
 
 	"kit.getarcane.app/sys/crypto"
 

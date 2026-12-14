@@ -60,7 +60,6 @@ require (
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/robfig/cron/v3 v3.0.1
-	github.com/samber/mo v1.17.0
 	github.com/samber/slog-echo/v2 v2.2.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/sirupsen/logrus v1.10.2
@@ -92,14 +91,14 @@ require (
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
 	gorm.io/plugin/opentelemetry v0.1.16
-	kit.getarcane.app v0.8.2
-	kit.getarcane.app/acfs v0.10.6
-	kit.getarcane.app/builds v0.6.5
-	kit.getarcane.app/docker v0.3.8
-	kit.getarcane.app/docker/convert v0.4.7
-	kit.getarcane.app/sys/cgroup v0.4.2
+	kit.getarcane.app v0.9.0
+	kit.getarcane.app/acfs v0.11.0
+	kit.getarcane.app/builds v0.7.1
+	kit.getarcane.app/docker v0.4.1
+	kit.getarcane.app/docker/convert v0.5.0
+	kit.getarcane.app/sys/cgroup v0.4.3
 	kit.getarcane.app/tripwire v0.2.5
-	kit.getarcane.app/updater v0.14.7
+	kit.getarcane.app/updater v0.15.1
 	modernc.org/sqlite v1.64.0
 )
 

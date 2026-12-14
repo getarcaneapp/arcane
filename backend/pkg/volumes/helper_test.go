@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"

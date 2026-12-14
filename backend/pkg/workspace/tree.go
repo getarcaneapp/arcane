@@ -21,7 +21,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
 
 	"getarcane.dev/types/v3"
@@ -95,7 +94,7 @@ func ListFolder(ctx context.Context, rootPath, relativePath string, opts Options
 	files := make([]types.WorkspaceFileEntry, 0, min(opts.MaxEntries, 256))
 	truncated := false
 	// Skipped and protected names are filtered out below, so the limit leaves room for them.
-	result, err := acfs.Root{Path: rootPath}.ListEach(ctx, "/"+relativePath, acfstypes.ListOptions{MaxEntries: opts.MaxEntries + len(skipDirs) + len(protected)}, func(entry acfstypes.Entry) error {
+	result, err := acfs.Root{Path: rootPath}.ListEach(ctx, "/"+relativePath, acfs.ListOptions{MaxEntries: opts.MaxEntries + len(skipDirs) + len(protected)}, func(entry acfs.Entry) error {
 		switch {
 		case entry.IsDirectory && skipDirs[entry.Name], relativePath == "" && protected[entry.Name]:
 			return nil
@@ -141,7 +140,7 @@ func (w *treeWalker) walk() error {
 	return nil
 }
 
-func (w *treeWalker) visit(rel string, entry acfstypes.Entry) bool {
+func (w *treeWalker) visit(rel string, entry acfs.Entry) bool {
 	// Entries are visited in a fixed level-by-level, name-sorted order, so
 	// cutting off after maxEntries still yields a stable revision as long as
 	// the concurrency compare walk uses the same cap.
@@ -264,7 +263,7 @@ func Apply(ctx context.Context, rootPath string, changes []types.WorkspaceFileCh
 func ProtectedPaths(ctx context.Context, rootPath string, files map[string]bool) map[string]bool {
 	protected := maps.Clone(files)
 	for name := range protected {
-		if entry, err := (acfs.Root{Path: rootPath}).Stat(ctx, "/"+name, acfstypes.StatOptions{}); err == nil && entry.IsDirectory {
+		if entry, err := (acfs.Root{Path: rootPath}).Stat(ctx, "/"+name, acfs.StatOptions{}); err == nil && entry.IsDirectory {
 			delete(protected, name)
 		}
 	}
@@ -363,7 +362,7 @@ func createFolder(ctx context.Context, root acfs.Root, protected map[string]bool
 		return err
 	}
 
-	if _, err := root.Stat(ctx, "/"+rel, acfstypes.StatOptions{}); err == nil {
+	if _, err := root.Stat(ctx, "/"+rel, acfs.StatOptions{}); err == nil {
 		return fmt.Errorf("workspace folder already exists: %s: %w", rel, acfs.ErrAlreadyExists)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect workspace folder: %w", err)
@@ -385,7 +384,7 @@ func updateFile(ctx context.Context, root acfs.Root, protected map[string]bool, 
 		return err
 	}
 
-	entry, err := root.Stat(ctx, "/"+rel, acfstypes.StatOptions{})
+	entry, err := root.Stat(ctx, "/"+rel, acfs.StatOptions{})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("workspace file not found: %s", rel)
@@ -439,7 +438,7 @@ func renamePath(ctx context.Context, root acfs.Root, protected map[string]bool, 
 		return err
 	}
 
-	entry, err := root.Stat(ctx, "/"+rel, acfstypes.StatOptions{})
+	entry, err := root.Stat(ctx, "/"+rel, acfs.StatOptions{})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("workspace path not found: %s", rel)
@@ -457,7 +456,7 @@ func renamePath(ctx context.Context, root acfs.Root, protected map[string]bool, 
 	if symlinkErr := ensureNoSymlink(ctx, root, path.Dir(targetRel)); symlinkErr != nil {
 		return symlinkErr
 	}
-	if _, lstatErr := root.Stat(ctx, "/"+targetRel, acfstypes.StatOptions{}); lstatErr == nil {
+	if _, lstatErr := root.Stat(ctx, "/"+targetRel, acfs.StatOptions{}); lstatErr == nil {
 		return fmt.Errorf("workspace path already exists: %s", targetRel)
 	} else if !errors.Is(lstatErr, os.ErrNotExist) {
 		return fmt.Errorf("inspect workspace path: %w", lstatErr)
@@ -494,7 +493,7 @@ func movePath(ctx context.Context, root acfs.Root, protected map[string]bool, re
 		}
 	}
 
-	source, err := root.Stat(ctx, "/"+rel, acfstypes.StatOptions{})
+	source, err := root.Stat(ctx, "/"+rel, acfs.StatOptions{})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("workspace path not found: %s", rel)
@@ -525,7 +524,7 @@ func movePath(ctx context.Context, root acfs.Root, protected map[string]bool, re
 	if symlinkErr := ensureNoSymlink(ctx, root, path.Dir(targetRel)); symlinkErr != nil {
 		return symlinkErr
 	}
-	if _, lstatErr := root.Stat(ctx, "/"+targetRel, acfstypes.StatOptions{}); lstatErr == nil {
+	if _, lstatErr := root.Stat(ctx, "/"+targetRel, acfs.StatOptions{}); lstatErr == nil {
 		return fmt.Errorf("workspace path already exists: %s", targetRel)
 	} else if !errors.Is(lstatErr, os.ErrNotExist) {
 		return fmt.Errorf("inspect workspace path: %w", lstatErr)
@@ -545,7 +544,7 @@ func validateMoveParent(ctx context.Context, root acfs.Root, parentRel string) e
 		return err
 	}
 
-	parent, err := root.Stat(ctx, "/"+parentRel, acfstypes.StatOptions{})
+	parent, err := root.Stat(ctx, "/"+parentRel, acfs.StatOptions{})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("destination folder not found: %s", parentRel)
@@ -569,7 +568,7 @@ func deletePath(ctx context.Context, root acfs.Root, protected map[string]bool, 
 		return err
 	}
 
-	entry, err := root.Stat(ctx, "/"+rel, acfstypes.StatOptions{})
+	entry, err := root.Stat(ctx, "/"+rel, acfs.StatOptions{})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("workspace path not found: %s", rel)
@@ -615,7 +614,7 @@ func ensureNoSymlink(ctx context.Context, root acfs.Root, rel string) error {
 			current = path.Join(current, segment)
 		}
 
-		entry, err := root.Stat(ctx, "/"+current, acfstypes.StatOptions{})
+		entry, err := root.Stat(ctx, "/"+current, acfs.StatOptions{})
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil

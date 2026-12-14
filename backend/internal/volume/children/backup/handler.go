@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 
@@ -283,7 +282,7 @@ func (h *Handler) UploadBackup(ctx context.Context, input *UploadBackupInput) (*
 	if err != nil {
 		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
 	}
-	uploaded.ActivityID = mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer()
+	uploaded.ActivityID = kit.NonZeroPtr(strings.TrimSpace(activityID))
 	return &handlerutil.Out[*types.VolumeBackup]{Body: types.ApiResponse[*types.VolumeBackup]{Success: true, Data: uploaded}}, nil
 }
 

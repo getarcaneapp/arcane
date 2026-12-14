@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/containerd/errdefs"
+
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/updater/refs"

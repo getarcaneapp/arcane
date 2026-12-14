@@ -12,11 +12,10 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
-	dockertypes "kit.getarcane.app/docker/types"
+	"kit.getarcane.app/docker"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -334,7 +333,7 @@ func (h *ProjectHandler) UpdateProjectTag(ctx context.Context, input *UpdateProj
 		Success: true,
 		Data: types.UpdateProjectTagResponse{
 			Tags:       projectTags,
-			ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID: kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		},
 	}}, nil
 }
@@ -379,7 +378,7 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 				DefaultStep: cfg.WriterStep,
 			})
 
-			opCtx := context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, writer)
+			opCtx := context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, writer)
 			if err := cfg.Action(opCtx, writer); err != nil {
 				activity.FlushWriter(writer)
 				activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", err)
@@ -749,7 +748,7 @@ func (h *ProjectHandler) createProjectResponse(ctx context.Context, proj *Projec
 				ArchivedAt:      proj.ArchivedAt,
 				CreatedAt:       proj.CreatedAt.Format(time.RFC3339),
 				UpdatedAt:       proj.UpdatedAt.Format(time.RFC3339),
-				ActivityID:      mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:      kit.NonZeroPtr(strings.TrimSpace(activityID)),
 				Tags:            projectTags,
 			},
 		},
@@ -836,13 +835,13 @@ func (h *ProjectHandler) DestroyProject(ctx context.Context, input *DestroyProje
 		SuccessMessage:  "Project destroyed successfully",
 		Metadata: database.JSON{
 			"projectID":     input.ProjectID,
-			"removeFiles":   mo.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
+			"removeFiles":   kit.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
 			"removeVolumes": kit.FromPtr(input.Body).RemoveVolumes,
 		},
 		Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
 			return h.projectService.DestroyProject(runtimeCtx, projectID, types.ProjectDestroyOptions{
 				PrepareVolumeRemoval: h.prepareVolumeRemoval,
-				RemoveFiles:          mo.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
+				RemoveFiles:          kit.PointerToOption(kit.FromPtr(input.Body).RemoveFiles).OrElse(true),
 				RemoveVolumes:        kit.FromPtr(input.Body).RemoveVolumes,
 			}, user)
 		},
@@ -903,7 +902,7 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 				EnvironmentTag:        details.EnvironmentTag,
 				Tags:                  details.Tags,
 				StatusReason:          details.StatusReason,
-				ActivityID:            mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:            kit.NonZeroPtr(strings.TrimSpace(activityID)),
 				LastSyncCommit:        details.LastSyncCommit,
 				GitOpsManagedBy:       details.GitOpsManagedBy,
 				UpdateInfo:            details.UpdateInfo,
@@ -983,7 +982,7 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 		Output:      io.Discard,
 		DefaultStep: cfg.WriterStep,
 	})
-	if actionErr := cfg.Action(context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
+	if actionErr := cfg.Action(context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
 		activity.FlushWriter(activityWriter)
 		activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", actionErr)
 		return nil, cfg.Error(actionErr)

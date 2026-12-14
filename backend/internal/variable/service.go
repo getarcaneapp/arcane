@@ -23,7 +23,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/sys/crypto"
@@ -625,7 +624,7 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.En
 	}
 
 	mode := kitfs.FilePerm
-	if entry, statErr := envRoot.Stat(ctx, "/"+projects.GlobalEnvFileName, acfstypes.StatOptions{}); statErr == nil {
+	if entry, statErr := envRoot.Stat(ctx, "/"+projects.GlobalEnvFileName, acfs.StatOptions{}); statErr == nil {
 		mode = os.FileMode(entry.UnixMode).Perm()
 	}
 	writeErr := envRoot.Write(ctx, "/"+projects.GlobalEnvFileName, []byte(builder.String()), acfs.WriteOptions{Mode: mode})

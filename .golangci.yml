@@ -27,6 +27,7 @@ formatters:
       sections:
         - standard
         - default
+        - prefix(github.com/moby/moby)
         - prefix(kit.getarcane.app)
         - prefix(getarcane.dev)
       custom-order: true

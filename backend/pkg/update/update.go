@@ -3,12 +3,11 @@ package update
 import (
 	"fmt"
 
-	"github.com/samber/mo"
-
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 )
 
-func ApplyChanged[T comparable](target *T, value mo.Option[T]) bool {
+func ApplyChanged[T comparable](target *T, value kit.Option[T]) bool {
 	next, ok := value.Get()
 	if !ok || *target == next {
 		return false
@@ -18,8 +17,8 @@ func ApplyChanged[T comparable](target *T, value mo.Option[T]) bool {
 	return true
 }
 
-func ApplyNullable[T comparable](target **T, value mo.Option[T]) bool {
-	if mo.PointerToOption(*target) == value {
+func ApplyNullable[T comparable](target **T, value kit.Option[T]) bool {
+	if kit.PointerToOption(*target) == value {
 		return false
 	}
 

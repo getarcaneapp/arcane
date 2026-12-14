@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
+
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 )
 

@@ -17,11 +17,12 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/compose/v5/pkg/api"
+	"github.com/opencontainers/go-digest"
+	"go.yaml.in/yaml/v4"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/opencontainers/go-digest"
-	"go.yaml.in/yaml/v4"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"

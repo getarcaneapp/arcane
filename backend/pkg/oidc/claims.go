@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/lestrrat-go/jwx/v4/jwt"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 )
@@ -73,22 +72,22 @@ func ParseJWTClaims(idToken string) map[string]any {
 	return claims
 }
 
-func GetByPath(m map[string]any, path string) mo.Option[any] {
+func GetByPath(m map[string]any, path string) kit.Option[any] {
 	if m == nil {
-		return mo.None[any]()
+		return kit.None[any]()
 	}
 	keys := strings.Split(path, ".")
 	var cur any = m
 	for _, k := range keys {
 		obj, ok := cur.(map[string]any)
 		if !ok {
-			return mo.None[any]()
+			return kit.None[any]()
 		}
 		v, ok := obj[k]
 		if !ok {
-			return mo.None[any]()
+			return kit.None[any]()
 		}
 		cur = v
 	}
-	return mo.Some(cur)
+	return kit.Some(cur)
 }

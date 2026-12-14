@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/pkg/paths"
 )
@@ -42,7 +41,7 @@ func describeLifecyclePathAccess(ctx context.Context, projectPath, resolvedScrip
 		}
 		return ancestors
 	}() {
-		entry, err := acfs.Host{}.Stat(ctx, candidate, types.StatOptions{})
+		entry, err := acfs.Host{}.Stat(ctx, candidate, acfs.StatOptions{})
 		if err != nil {
 			lines = append(lines, fmt.Sprintf("  %q: %v", candidate, err))
 			break

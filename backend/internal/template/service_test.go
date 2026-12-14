@@ -15,9 +15,9 @@ import (
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -206,12 +206,12 @@ func TestDownloadTemplate_PreservesIconURL(t *testing.T) {
 		Description: "Remote template",
 		IsRemote:    true,
 		IsCustom:    false,
-		RegistryID:  mo.EmptyableToOption(strings.TrimSpace("reg-1")).ToPointer(),
+		RegistryID:  kit.NonZeroPtr(strings.TrimSpace("reg-1")),
 		Metadata: &ComposeTemplateMetadata{
-			RemoteURL:       mo.EmptyableToOption(strings.TrimSpace(baseURL + "/compose.yaml")).ToPointer(),
-			EnvURL:          mo.EmptyableToOption(strings.TrimSpace(baseURL + "/template.env")).ToPointer(),
-			IconURL:         mo.EmptyableToOption(strings.TrimSpace("https://cdn.example/download.png")).ToPointer(),
-			RegistryIconURL: mo.EmptyableToOption(strings.TrimSpace("https://cdn.example/download.png")).ToPointer(),
+			RemoteURL:       kit.NonZeroPtr(strings.TrimSpace(baseURL + "/compose.yaml")),
+			EnvURL:          kit.NonZeroPtr(strings.TrimSpace(baseURL + "/template.env")),
+			IconURL:         kit.NonZeroPtr(strings.TrimSpace("https://cdn.example/download.png")),
+			RegistryIconURL: kit.NonZeroPtr(strings.TrimSpace("https://cdn.example/download.png")),
 		},
 	}
 
@@ -366,7 +366,7 @@ func TestGetAllTemplatesPaginated_FiltersByType(t *testing.T) {
 				Description: "Remote template",
 				Content:     "services: {}",
 				IsRemote:    true,
-				RegistryID:  mo.EmptyableToOption(strings.TrimSpace("registry-one")).ToPointer(),
+				RegistryID:  kit.NonZeroPtr(strings.TrimSpace("registry-one")),
 			},
 		},
 	})
