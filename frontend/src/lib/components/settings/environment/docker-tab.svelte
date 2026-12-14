@@ -272,69 +272,72 @@
 	</SettingsSection>
 {/snippet}
 {#snippet prunePanel()}
-	<SettingsSection title={m.prune_options_title()} description={m.prune_options_description()}>
-		<SettingsRow
-			label={m.containers()}
-			info={m.scheduled_prune_containers_description()}
-			layout="default"
-			mixed={mixed('pruneContainerMode') || mixed('pruneContainerUntil')}
-		>
-			<PruneModePicker
-				modeOptions={pruneContainerModes}
-				bind:value={formInputs.pruneContainerMode.value}
-				bind:untilValue={formInputs.pruneContainerUntil.value}
-			/>
-		</SettingsRow>
-		<SettingsRow
-			label={m.images()}
-			info={m.scheduled_prune_images_description()}
-			layout="default"
-			mixed={mixed('pruneImageMode') || mixed('pruneImageUntil')}
-		>
-			<PruneModePicker
-				modeOptions={pruneImageModes}
-				bind:value={formInputs.pruneImageMode.value}
-				bind:untilValue={formInputs.pruneImageUntil.value}
-			/>
-		</SettingsRow>
-		<SettingsRow
-			label={m.resource_volumes_cap()}
-			info={m.scheduled_prune_volumes_description()}
-			layout="default"
-			mixed={mixed('pruneVolumeMode')}
-		>
-			<PruneModePicker
-				modeOptions={pruneVolumeModes}
-				bind:value={formInputs.pruneVolumeMode.value}
-				warningTitle={m.prune_volumes_warning_title()}
-				warningDescription={m.scheduled_prune_volumes_warning()}
-			/>
-		</SettingsRow>
-		<SettingsRow
-			label={m.resource_networks_cap()}
-			info={m.scheduled_prune_networks_description()}
-			layout="default"
-			mixed={mixed('pruneNetworkMode') || mixed('pruneNetworkUntil')}
-		>
-			<PruneModePicker
-				modeOptions={pruneNetworkModes}
-				bind:value={formInputs.pruneNetworkMode.value}
-				bind:untilValue={formInputs.pruneNetworkUntil.value}
-			/>
-		</SettingsRow>
-		<SettingsRow
-			label={m.build_cache()}
-			info={m.scheduled_prune_build_cache_description()}
-			layout="default"
-			mixed={mixed('pruneBuildCacheMode') || mixed('pruneBuildCacheUntil')}
-		>
-			<PruneModePicker
-				modeOptions={pruneBuildCacheModes}
-				bind:value={formInputs.pruneBuildCacheMode.value}
-				bind:untilValue={formInputs.pruneBuildCacheUntil.value}
-			/>
-		</SettingsRow>
-	</SettingsSection>
+	<!-- Reset replaces the form inputs. Discard the pickers' temporary age values with them. -->
+	{#key formInputs.pruneContainerMode}
+		<SettingsSection title={m.prune_options_title()} description={m.prune_options_description()}>
+			<SettingsRow
+				label={m.containers()}
+				info={m.scheduled_prune_containers_description()}
+				layout="default"
+				mixed={mixed('pruneContainerMode') || mixed('pruneContainerUntil')}
+			>
+				<PruneModePicker
+					modeOptions={pruneContainerModes}
+					bind:value={formInputs.pruneContainerMode.value}
+					bind:untilValue={formInputs.pruneContainerUntil.value}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={m.images()}
+				info={m.scheduled_prune_images_description()}
+				layout="default"
+				mixed={mixed('pruneImageMode') || mixed('pruneImageUntil')}
+			>
+				<PruneModePicker
+					modeOptions={pruneImageModes}
+					bind:value={formInputs.pruneImageMode.value}
+					bind:untilValue={formInputs.pruneImageUntil.value}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={m.resource_volumes_cap()}
+				info={m.scheduled_prune_volumes_description()}
+				layout="default"
+				mixed={mixed('pruneVolumeMode')}
+			>
+				<PruneModePicker
+					modeOptions={pruneVolumeModes}
+					bind:value={formInputs.pruneVolumeMode.value}
+					warningTitle={m.prune_volumes_warning_title()}
+					warningDescription={m.scheduled_prune_volumes_warning()}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={m.resource_networks_cap()}
+				info={m.scheduled_prune_networks_description()}
+				layout="default"
+				mixed={mixed('pruneNetworkMode') || mixed('pruneNetworkUntil')}
+			>
+				<PruneModePicker
+					modeOptions={pruneNetworkModes}
+					bind:value={formInputs.pruneNetworkMode.value}
+					bind:untilValue={formInputs.pruneNetworkUntil.value}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={m.build_cache()}
+				info={m.scheduled_prune_build_cache_description()}
+				layout="default"
+				mixed={mixed('pruneBuildCacheMode') || mixed('pruneBuildCacheUntil')}
+			>
+				<PruneModePicker
+					modeOptions={pruneBuildCacheModes}
+					bind:value={formInputs.pruneBuildCacheMode.value}
+					bind:untilValue={formInputs.pruneBuildCacheUntil.value}
+				/>
+			</SettingsRow>
+		</SettingsSection>
+	{/key}
 {/snippet}
 <SettingsPanels
 	panels={[

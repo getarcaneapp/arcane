@@ -99,8 +99,12 @@
 
 	let contextMode = $state<'workspace' | 'remote'>('workspace');
 	let remoteContextSource = $state('');
-	let showBuildOptions = $state(false);
-	let showRuntimeOptions = $state(false);
+	// Snapshot defaults once per destination. A background refetch must not replace edits.
+	let restoredFor = $state('');
+	const defaultsFor = $derived(restoredFor !== buildEnvironmentId && buildSettingsQuery.data ? buildEnvironmentId : undefined);
+	const defaults = $derived(defaultsFor ? untrack(() => buildSettingsQuery.data?.values) : undefined);
+	let showBuildOptions = $derived(Boolean(defaults?.buildDefaultPlatforms));
+	let showRuntimeOptions = $derived(Boolean(defaults?.buildDefaultPull));
 
 	const contextDir = $derived.by(() => {
 		if (contextMode === 'remote') return remoteContextSource.trim();
@@ -134,46 +138,17 @@
 		load: z.boolean().default(true)
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, {
-		dockerfile: '',
-		tags: '',
-		registryId: '',
-		repositoryName: '',
-		pushTag: '',
-		target: '',
-		buildArgs: '',
-		labels: '',
-		cacheFrom: '',
-		cacheTo: '',
-		network: '',
-		isolation: '',
-		shmSize: '',
-		ulimits: '',
-		entitlements: '',
-		privileged: false,
-		extraHosts: '',
-		platforms: '',
-		noCache: false,
-		pull: false,
-		provider: 'local',
-		push: false,
-		load: true
-	});
+	let draft = $state.raw(formSchema.parse({}));
+	const form = $derived(
+		createForm<typeof formSchema>(formSchema, {
+			...draft,
+			platforms: defaults?.buildDefaultPlatforms ?? '',
+			noCache: defaults?.buildDefaultNoCache ?? false,
+			pull: defaults?.buildDefaultPull ?? false,
+			provider: defaults?.buildProvider ?? 'local'
+		})
+	);
 	let inputs = $derived(form.inputs);
-
-	// Apply once per destination, never on background settings refreshes.
-	let initializedFor = '';
-	$effect(() => {
-		const defaults = buildSettingsQuery.data?.values;
-		if (!defaults || initializedFor === buildEnvironmentId) return;
-		initializedFor = buildEnvironmentId;
-		form.setValue('provider', defaults.buildProvider ?? 'local');
-		form.setValue('platforms', defaults.buildDefaultPlatforms ?? '');
-		form.setValue('pull', defaults.buildDefaultPull ?? false);
-		form.setValue('noCache', defaults.buildDefaultNoCache ?? false);
-		if (defaults.buildDefaultPlatforms) showBuildOptions = true;
-		if (defaults.buildDefaultPull) showRuntimeOptions = true;
-	});
 
 	const resolvedProvider = $derived(depotAvailable ? inputs.provider.value : 'local');
 	const isPushMode = $derived(resolvedProvider === 'depot' ? true : inputs.push.value);
@@ -250,6 +225,10 @@
 	}));
 
 	function selectEnvironment(environmentId: string) {
+		if (environmentId === buildEnvironmentId) return;
+		latestApply++;
+		draft = form.data();
+		restoredFor = '';
 		pickedEnvironmentId = environmentId;
 	}
 
@@ -263,8 +242,8 @@
 			toast.error(m.common_load_failed({ resource: m.settings() }), { description: extractApiErrorMessage(settings.error) });
 			return;
 		}
-		initializedFor = environmentId;
-		selectEnvironment(environmentId);
+		restoredFor = environmentId;
+		pickedEnvironmentId = environmentId;
 		for (const key of ['dockerfile', 'target', 'network', 'isolation'] as const) form.setValue(key, build[key] ?? '');
 		for (const key of ['privileged', 'noCache', 'pull', 'push'] as const) form.setValue(key, build[key] ?? false);
 		form.setValue('tags', build.tags?.join(', ') ?? '');
@@ -349,14 +328,16 @@
 	{/snippet}
 
 	{#snippet headerActions()}
-		<BuildControls
-			bind:inputs
-			provider={resolvedProvider}
-			{providerOptions}
-			environmentId={buildEnvironmentId}
-			isBuilding={run.isBuilding || workspace.saving}
-			onBuild={handleSubmit}
-		/>
+		{#if buildSettingsQuery.data}
+			<BuildControls
+				bind:inputs
+				provider={resolvedProvider}
+				{providerOptions}
+				environmentId={buildEnvironmentId}
+				isBuilding={run.isBuilding || workspace.saving}
+				onBuild={handleSubmit}
+			/>
+		{/if}
 	{/snippet}
 
 	{#snippet tabContent(tab)}
@@ -377,36 +358,44 @@
 			</div>
 		{:else}
 			<div class="grid items-start gap-4 lg:grid-cols-build-form">
-				<BuildConfigPanel
-					bind:environmentId={() => buildEnvironmentId, selectEnvironment}
-					environments={buildEnvironments}
-					bind:inputs
-					provider={resolvedProvider}
-					bind:showBuildOptions
-					bind:showRuntimeOptions
-					{isPushMode}
-					{registryOptions}
-					{repositoryOptions}
-					{fullImageReference}
-					registryLoadFailed={Boolean(registriesQuery.error)}
-					onSubmit={handleSubmit}
-				>
-					{#snippet source()}
-						<BuildSourceSection
-							{workspace}
-							{contextDir}
-							{buildsRoot}
-							loading={workspaceQuery.isPending}
-							bind:contextMode
-							bind:remoteContext={remoteContextSource}
-							onEditFiles={() => mainUrlTab.select('files')}
-						>
-							{#snippet history()}
-								<RecentBuildsMenu onApplyBuild={applyBuildConfig} onOpenHistory={() => mainUrlTab.select('history')} />
-							{/snippet}
-						</BuildSourceSection>
-					{/snippet}
-				</BuildConfigPanel>
+				{#if !buildSettingsQuery.data}
+					{#if buildSettingsQuery.error}
+						<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(buildSettingsQuery.error)}</p>
+					{:else}
+						<p role="status" class="text-sm text-muted-foreground">{m.common_loading()}</p>
+					{/if}
+				{:else}
+					<BuildConfigPanel
+						bind:environmentId={() => buildEnvironmentId, selectEnvironment}
+						environments={buildEnvironments}
+						bind:inputs
+						provider={resolvedProvider}
+						bind:showBuildOptions
+						bind:showRuntimeOptions
+						{isPushMode}
+						{registryOptions}
+						{repositoryOptions}
+						{fullImageReference}
+						registryLoadFailed={Boolean(registriesQuery.error)}
+						onSubmit={handleSubmit}
+					>
+						{#snippet source()}
+							<BuildSourceSection
+								{workspace}
+								{contextDir}
+								{buildsRoot}
+								loading={workspaceQuery.isPending}
+								bind:contextMode
+								bind:remoteContext={remoteContextSource}
+								onEditFiles={() => mainUrlTab.select('files')}
+							>
+								{#snippet history()}
+									<RecentBuildsMenu onApplyBuild={applyBuildConfig} onOpenHistory={() => mainUrlTab.select('history')} />
+								{/snippet}
+							</BuildSourceSection>
+						{/snippet}
+					</BuildConfigPanel>
+				{/if}
 				<div class="h-128 lg:sticky lg:top-0 lg:h-screen-inset-15">
 					<BuildOutputPanel {run} />
 				</div>

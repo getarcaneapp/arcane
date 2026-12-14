@@ -79,7 +79,7 @@
 							open = true;
 						}}>{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}</Button
 					>
-					{#each formInputs.projectsDirectories.value as directory, i (i)}
+					{#each formInputs.projectsDirectories.value as directory (directory)}
 						{@const path = directory.path.trim()}
 						{#if readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)}
 							<p class="mt-1 text-xs break-all text-muted-foreground">

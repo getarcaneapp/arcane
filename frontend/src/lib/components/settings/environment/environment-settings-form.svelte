@@ -75,7 +75,10 @@
 				mixedKeys.includes('depotProjectId') && scope.entries.every((entry) => entry.settings.values.depotProjectId?.trim());
 			if (!(typeof projectId === 'string' && projectId.trim()) && !keepProjects)
 				ctx.addIssue({ code: 'custom', path: ['depotProjectId'], message: m.common_required() });
-			if (!(typeof token === 'string' && token.trim()) && !scope.entries.every((entry) => entry.settings.runtime.depotConfigured))
+			if (
+				!(typeof token === 'string' && token.trim()) &&
+				!scope.entries.every(({ settings }) => settings.values.depotToken?.trim())
+			)
 				ctx.addIssue({ code: 'custom', path: ['depotToken'], message: m.common_required() });
 		}) as unknown as typeof environmentSettingsSchema;
 
