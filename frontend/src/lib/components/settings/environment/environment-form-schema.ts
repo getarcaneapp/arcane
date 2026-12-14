@@ -6,6 +6,7 @@ export const environmentSettingsSchema = z.object({
 	pollingEnabled: z.boolean(),
 	imageEventWatcherEnabled: z.boolean(),
 	autoUpdate: z.boolean(),
+	pruneAfterUpdating: z.boolean(),
 	autoInjectEnv: z.boolean(),
 	followProjectSymlinks: z.boolean(),
 	composeHistoryLimit: z.coerce.number().int().min(0).max(100),

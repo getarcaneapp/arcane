@@ -325,7 +325,7 @@ func (h *ImageHandler) RemoveImage(ctx context.Context, input *RemoveImageInput)
 		return nil, err
 	}
 
-	if removeImageErr := h.imageService.RemoveImage(ctx, input.ImageID, input.Force, *user); removeImageErr != nil {
+	if removeImageErr := h.imageService.RemoveImage(ctx, input.ImageID, RemoveOptions{Force: input.Force}, *user); removeImageErr != nil {
 		switch {
 		case errdefs.IsConflict(removeImageErr):
 			return nil, huma.Error409Conflict(removeImageErr.Error())

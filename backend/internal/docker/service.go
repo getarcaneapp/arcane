@@ -689,7 +689,7 @@ func (s *DockerClientService) GetAllImages(ctx context.Context) ([]mobyImage.Sum
 	return images, CountImageUsage(images, containers, time.Now()), nil
 }
 
-func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summary, now time.Time) types.ImageUsageCounts {
+func InUseImageIDs(containers []mobyContainer.Summary) map[string]struct{} {
 	inUseImageIDs := make(map[string]struct{}, len(containers))
 	for _, c := range containers {
 		if c.ImageID == "" {
@@ -698,6 +698,11 @@ func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summ
 		inUseImageIDs[c.ImageID] = struct{}{}
 	}
 
+	return inUseImageIDs
+}
+
+func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summary, now time.Time) types.ImageUsageCounts {
+	inUseImageIDs := InUseImageIDs(containers)
 	var counts types.ImageUsageCounts
 	for _, img := range images {
 		counts.Total++

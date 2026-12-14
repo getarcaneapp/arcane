@@ -327,14 +327,11 @@ func (s *ContainerService) RecoverInterruptedRedeploys(ctx context.Context) erro
 		replacement, exists := byName[cmp.Or(journal.NewName, journal.OriginalName)]
 		switch {
 		case exists && replacement.State == mobyContainer.StateRunning:
-			if _, removeErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
-				return dockerClient.ContainerRemove(ctx, backup.ID, mobyClient.ContainerRemoveOptions{Force: true})
-			}); removeErr != nil {
+			if removeErr := s.finishRedeploy(ctx, backup.ID, false); removeErr != nil {
 				slog.WarnContext(ctx, "Failed to remove leftover redeploy backup", "container", journal.BackupName, "error", removeErr)
 				firstErr = cmp.Or(firstErr, fmt.Errorf("remove redeploy backup %s: %w", journal.BackupName, removeErr))
 				continue
 			}
-			s.clearRedeployJournal(ctx, journal.OriginalID)
 			removed++
 		case exists:
 			slog.WarnContext(ctx, "Leaving redeploy backup in place: replacement exists but is not running",
@@ -361,6 +358,19 @@ func (s *ContainerService) RecoverInterruptedRedeploys(ctx context.Context) erro
 		slog.InfoContext(ctx, "Recovered interrupted container redeploys", "removed", removed, "restored", restored, "skipped", skipped)
 	}
 	return firstErr
+}
+
+// Keep the journal on failure so startup recovery removes the backup.
+func (s *ContainerService) finishRedeploy(ctx context.Context, originalID string, autoRemoved bool) error {
+	if !autoRemoved {
+		if _, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			return dockerClient.ContainerRemove(ctx, originalID, mobyClient.ContainerRemoveOptions{Force: true})
+		}); err != nil {
+			return err
+		}
+	}
+	s.clearRedeployJournal(ctx, originalID)
+	return nil
 }
 
 func (s *ContainerService) clearRedeployJournal(ctx context.Context, originalID string) {
@@ -1157,25 +1167,14 @@ func (s *ContainerService) recreateContainer(
 		"image", newConfig.Image,
 	)
 
-	// After a deferred stop the daemon has already auto-removed the original. A failed removal
-	// keeps the journal so startup recovery removes the backup.
-	if stopAfterCreate {
-		s.clearRedeployJournal(ctx, containerInfo.ID)
-	} else if _, containerRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
-		return dockerClient.ContainerRemove(ctx, containerInfo.ID, mobyClient.ContainerRemoveOptions{
-			Force:         true,
-			RemoveVolumes: false,
-			RemoveLinks:   false,
-		})
-	}); containerRemoveErr != nil {
+	// After a deferred stop the daemon has already auto-removed the original.
+	if containerRemoveErr := s.finishRedeploy(ctx, containerInfo.ID, stopAfterCreate); containerRemoveErr != nil {
 		slog.WarnContext(
 			ctx, "failed to remove old container after successful recreate",
 			"containerId", containerInfo.ID,
 			"backupName", backupName,
 			"error", containerRemoveErr,
 		)
-	} else {
-		s.clearRedeployJournal(ctx, containerInfo.ID)
 	}
 
 	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
@@ -1196,6 +1195,9 @@ func (s *ContainerService) recreateContainer(
 		slog.WarnContext(ctx, "failed to log recreate event", "err", logErr)
 	}
 
+	if wasRunning && containerInfo.Image != "" && s.settingsService.GetBoolSetting(ctx, "pruneAfterUpdating") {
+		s.imageService.PruneAfterUpdate(ctx, map[string]string{newName: containerInfo.Image}, user)
+	}
 	return createResp.ID, nil
 }
 

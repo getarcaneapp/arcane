@@ -341,6 +341,36 @@ func (s *UpdaterService) ApplyPending(ctx context.Context, options types.Updater
 	return out, nil
 }
 
+// Kit's batch results may refer to the old tag, which already points at the new image after a pull.
+func (s *UpdaterService) imagesBeforeUpdate(ctx context.Context) map[string]string {
+	if !s.deps.Settings.GetBoolSetting(ctx, "pruneAfterUpdating") {
+		return nil
+	}
+	containers, err := s.deps.Docker.ListContainers(ctx, true)
+	if err != nil {
+		slog.WarnContext(ctx, "could not collect container images before update", "error", err)
+		return nil
+	}
+	previous := make(map[string]string, len(containers))
+	for _, c := range containers {
+		previous[c.ID] = c.ImageID
+	}
+	return previous
+}
+
+func (s *UpdaterService) pruneUpdatedImages(ctx context.Context, previous map[string]string, items []types.UpdaterResourceResult) {
+	if len(previous) == 0 {
+		return
+	}
+	updated := make(map[string]string)
+	for _, item := range items {
+		if item.ResourceType == "container" && item.Status == types.UpdaterStatusUpdated && item.UpdateApplied && previous[item.ResourceID] != "" {
+			updated[strings.TrimPrefix(item.ResourceName, "/")] = previous[item.ResourceID]
+		}
+	}
+	s.deps.ImagePuller.PruneAfterUpdate(ctx, updated, s.deps.SystemUser)
+}
+
 func (s *UpdaterService) applyBatch(ctx context.Context, options types.UpdaterOptions, out *types.UpdaterResult) error {
 	batch := &containerUpdateBatch{}
 	ctx = context.WithValue(context.WithValue(ctx, containerUpdateBatchContextKey{}, batch), ignoreSettingsExclusionsKey{}, options.IgnoreSettingsExclusions)
@@ -376,6 +406,10 @@ func (s *UpdaterService) applyBatch(ctx context.Context, options types.UpdaterOp
 	})
 	s.appendAutoUpdateActivityMessage(ctx, activityID, "Planning pending updates", "Planning updates", 5)
 
+	var previous map[string]string
+	if !options.DryRun {
+		previous = s.imagesBeforeUpdate(runCtx)
+	}
 	if len(options.ResourceIds) > 0 {
 		if applyErr := s.applyScopedUpdates(runCtx, options, out); applyErr != nil {
 			return applyErr
@@ -397,6 +431,7 @@ func (s *UpdaterService) applyBatch(ctx context.Context, options types.UpdaterOp
 	}
 
 	if !options.DryRun {
+		s.pruneUpdatedImages(runCtx, previous, out.Items)
 		s.appendAutoUpdateActivityMessage(ctx, activityID, "Cleaning up update records", "Cleaning up", 95)
 		if cleanupErr := s.deps.ImageUpdates.CleanupOrphanedRecords(runCtx); cleanupErr != nil {
 			slog.WarnContext(ctx, "cleanup orphaned update records failed", "error", cleanupErr)
@@ -813,12 +848,16 @@ func (s *UpdaterService) runSingleContainerUpdate(ctx context.Context, container
 		return out, ctxErr
 	}
 
+	previous := s.imagesBeforeUpdate(ctx)
 	// The caller picked this container, so the autoUpdateExcludedContainers setting and the
 	// updater opt-out label do not apply here; immutable references still do.
 	moduleResult, err := s.engine.UpdateContainer(ctx, containerID, updater.Options{IgnoreSettingsExclusions: true})
 	if moduleResult != nil {
 		out = resultFromModule(moduleResult)
 		s.logResultItems(ctx, out)
+		if err == nil {
+			s.pruneUpdatedImages(ctx, previous, out.Items)
+		}
 	}
 	if errors.Is(err, updater.ErrContainerNotFound) {
 		err = common.Classify(common.ErrNotFound, err)
@@ -1073,6 +1112,7 @@ func (s *UpdaterService) restartPatches(ctx context.Context, plan patch.Plan) ([
 		approved.refs[refs.NormalizeImageUpdateRef(ref)] = id
 	}
 	runCtx = context.WithValue(runCtx, patchTargetsKey{}, plan.Containers)
+	// Patch deployments retain the previous image for rollback; this path also runs the rollback itself.
 	// Only selected IDs are eligible. A clean patch can change the tag without changing the image ID.
 	results, err := s.engine.RestartContainersUsingOldImages(runCtx, updater.RestartTargets{ByOldRef: plan.Targets, Force: true})
 	return resultFromModule(&updater.Result{Items: results}).Items, err
@@ -1227,7 +1267,7 @@ func (s *UpdaterService) scanBeforeUpdate(ctx context.Context, pulledRef string,
 		return digestRef, nil
 	}
 	if absentErr != nil {
-		if removeErr := s.deps.ImagePuller.RemoveImage(context.WithoutCancel(ctx), digestRef, false, s.deps.SystemUser); removeErr != nil {
+		if removeErr := s.deps.ImagePuller.RemoveImage(context.WithoutCancel(ctx), digestRef, imageInternal.RemoveOptions{}, s.deps.SystemUser); removeErr != nil {
 			slog.WarnContext(ctx, "failed to remove image blocked by vulnerability gate", "image", digestRef, "error", removeErr)
 		}
 	}
@@ -1567,6 +1607,7 @@ func (s *UpdaterService) UpdateServices(ctx context.Context, projectID string, s
 		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
 		User:         s.deps.SystemUser,
+		DeferPrune:   true,
 		Services:     services,
 	})
 }
@@ -2318,6 +2359,7 @@ func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID stri
 		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
 		User:         s.deps.SystemUser,
+		DeferPrune:   true,
 	})
 }
 

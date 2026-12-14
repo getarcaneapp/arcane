@@ -106,6 +106,11 @@ type (
 		Config               *config.Config
 	}
 
+	RemoveOptions struct {
+		Force       bool
+		AfterUpdate bool
+	}
+
 	PullRequest struct {
 		Ref string
 		// Tag, when set, is the reference Ref is tagged as after the pull; it is the one reconciled.
@@ -386,10 +391,49 @@ func (s *ImageService) GetImageDetail(ctx context.Context, id string) (*types.Im
 	return &out, nil
 }
 
-func (s *ImageService) RemoveImage(ctx context.Context, id string, force bool, user types.Actor) error {
+// PruneAfterUpdate matches replacements by container name, never by a mutable image tag.
+func (s *ImageService) PruneAfterUpdate(ctx context.Context, previousByName map[string]string, user types.Actor) {
+	if len(previousByName) == 0 {
+		return
+	}
+	containers, err := s.dockerService.ListContainers(ctx, true)
+	if err != nil {
+		slog.WarnContext(ctx, "could not check image usage after update", "error", err)
+		return
+	}
+	inUse := dockerInternal.InUseImageIDs(containers)
+	candidates := make(map[string]struct{})
+	for _, c := range containers {
+		oldID := previousByName[docker.ContainerNameFromNames(c.Names)]
+		if oldID == "" || c.State != mobyContainer.StateRunning || c.ImageID == "" || c.ImageID == oldID {
+			continue
+		}
+		if _, used := inUse[oldID]; !used {
+			candidates[oldID] = struct{}{}
+		}
+	}
+	for id := range candidates {
+		if removeErr := s.RemoveImage(ctx, id, RemoveOptions{AfterUpdate: true}, user); removeErr != nil {
+			slog.WarnContext(ctx, "could not remove unused image after update", "imageId", id, "error", removeErr)
+		}
+	}
+}
+
+func (s *ImageService) RemoveImage(ctx context.Context, id string, options RemoveOptions, user types.Actor) error {
 	imageDetails, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, id)
 	})
+	if options.AfterUpdate {
+		if inspectErr != nil {
+			return fmt.Errorf("inspect previous image: %w", inspectErr)
+		}
+		if slices.ContainsFunc(imageDetails.RepoTags, func(tag string) bool {
+			return strings.Contains(tag, ":arcane-rollback-") || strings.HasPrefix(tag, "arcane-rebuild-hold:")
+		}) {
+			return nil
+		}
+	}
+	force := options.Force && !options.AfterUpdate
 	imageName := func() string {
 		if inspectErr == nil && len(imageDetails.RepoTags) > 0 {
 			return imageDetails.RepoTags[0]
@@ -413,7 +457,7 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, force bool, u
 	removed, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageRemoveResult, error) {
 		return dockerClient.ImageRemove(ctx, id, mobyClient.ImageRemoveOptions{
 			Force:         force,
-			PruneChildren: true,
+			PruneChildren: !options.AfterUpdate,
 		})
 	})
 	if err != nil {

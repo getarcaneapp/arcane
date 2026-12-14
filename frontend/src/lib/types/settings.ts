@@ -13,6 +13,7 @@ export type Settings = {
 	swarmStackSourcesDirectory: string;
 	diskUsagePath: string;
 	autoUpdate: boolean;
+	pruneAfterUpdating?: boolean;
 	autoUpdateInterval: number;
 	autoUpdateDelay?: number;
 	autoUpdateMode?: 'exclude' | 'include';

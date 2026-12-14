@@ -1287,6 +1287,7 @@ func TestUpdaterService_ApplyPending_ProjectFailureDoesNotBlockOtherProjects(t *
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
 		ActivityService: newTestActivityService(t, db),
+		SettingsService: newTestSettingsService(t, db),
 		ImageUpdateService: imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 			DB:              db,
 			ActivityService: newTestActivityService(t, db),
@@ -1435,6 +1436,7 @@ func TestUpdaterService_ApplyPending_RoutesLegacyArcaneServerThroughSelfUpgrade(
 	svc, svcErr := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
 		ActivityService: newTestActivityService(t, db),
+		SettingsService: newTestSettingsService(t, db),
 		DockerService:   newSettingsDockerService(t, newTestDockerClient(t, server)),
 		ImageUpdateService: imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 			DB:              db,
@@ -2160,20 +2162,10 @@ func TestAggregateHistoryMergesNewestFirst(t *testing.T) {
 func newTestActivityService(t *testing.T, db *database.DB) *activityInternal.ActivityService {
 	t.Helper()
 	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
-	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
-		Ctx:    t.Context(),
-		DB:     db,
-		Config: &config.Config{},
-		Env:    settingsInternal.Env{},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context())))
-	})
-	return activityInternal.NewActivityService(db, settingsService)
+	return activityInternal.NewActivityService(db, newTestSettingsService(t, db))
 }
 
-func newTestNotificationService(t *testing.T, db *database.DB) *notificationInternal.NotificationService {
+func newTestSettingsService(t *testing.T, db *database.DB) *settingsInternal.SettingsService {
 	t.Helper()
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
@@ -2185,6 +2177,12 @@ func newTestNotificationService(t *testing.T, db *database.DB) *notificationInte
 	t.Cleanup(func() {
 		require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context())))
 	})
+	return settingsService
+}
+
+func newTestNotificationService(t *testing.T, db *database.DB) *notificationInternal.NotificationService {
+	t.Helper()
+	settingsService := newTestSettingsService(t, db)
 	require.NoError(t, db.AutoMigrate(&eventInternal.Event{}, &environmentInternal.Environment{}, &notificationInternal.NotificationSettings{}))
 	cfg := &config.Config{}
 	eventService := eventInternal.NewEventService(db, cfg, nil)
