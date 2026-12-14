@@ -363,7 +363,10 @@ func (s *UpdaterService) pruneUpdatedImages(ctx context.Context, previous map[st
 	}
 	updated := make(map[string]string)
 	for _, item := range items {
-		if item.ResourceType == "container" && item.Status == types.UpdaterStatusUpdated && item.UpdateApplied && previous[item.ResourceID] != "" {
+		if item.ResourceType != "container" || !item.UpdateApplied || previous[item.ResourceID] == "" {
+			continue
+		}
+		if item.Status == types.UpdaterStatusUpdated || item.Status == types.UpdaterStatusRestarted {
 			updated[strings.TrimPrefix(item.ResourceName, "/")] = previous[item.ResourceID]
 		}
 	}
@@ -409,10 +412,9 @@ func (s *UpdaterService) applyBatch(ctx context.Context, options types.UpdaterOp
 	if !options.DryRun {
 		previous = s.imagesBeforeUpdate(runCtx)
 	}
+	var applyErr error
 	if len(options.ResourceIds) > 0 {
-		if applyErr := s.applyScopedUpdates(runCtx, options, out); applyErr != nil {
-			return applyErr
-		}
+		applyErr = s.applyScopedUpdates(runCtx, options, out)
 	} else {
 		moduleResult, engineErr := s.engine.ApplyPending(runCtx, updater.Options{
 			Force:                    options.ForceUpdate,
@@ -424,13 +426,15 @@ func (s *UpdaterService) applyBatch(ctx context.Context, options types.UpdaterOp
 		}
 		*out = *resultFromModule(moduleResult)
 		s.logResultItems(ctx, out)
-		if engineErr != nil {
-			return engineErr
-		}
+		applyErr = engineErr
 	}
 
+	// The engine can report a bookkeeping error after applying individual updates.
+	s.pruneUpdatedImages(runCtx, previous, out.Items)
+	if applyErr != nil {
+		return applyErr
+	}
 	if !options.DryRun {
-		s.pruneUpdatedImages(runCtx, previous, out.Items)
 		s.appendAutoUpdateActivityMessage(ctx, activityID, "Cleaning up update records", "Cleaning up", 95)
 		if cleanupErr := s.deps.ImageUpdates.CleanupOrphanedRecords(runCtx); cleanupErr != nil {
 			slog.WarnContext(ctx, "cleanup orphaned update records failed", "error", cleanupErr)

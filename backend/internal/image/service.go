@@ -397,6 +397,9 @@ func (s *ImageService) PruneAfterUpdate(ctx context.Context, previousByName map[
 	if len(previousByName) == 0 {
 		return
 	}
+	if _, ok := middleware.PermissionsFromContext(ctx); !ok && (user.ID != "" || user.Username != types.SystemUser.Username) {
+		return
+	}
 	containers, err := s.dockerService.ListContainers(ctx, true)
 	if err != nil {
 		slog.WarnContext(ctx, "could not check image usage after update", "error", err)
@@ -414,6 +417,9 @@ func (s *ImageService) PruneAfterUpdate(ctx context.Context, previousByName map[
 		}
 	}
 	for id := range candidates {
+		if accessErr := s.CheckImageAccess(ctx, types.LocalDockerEnvironmentID, authz.PermImagesDelete, id); accessErr != nil {
+			continue
+		}
 		if removeErr := s.RemoveImage(ctx, id, RemoveOptions{AfterUpdate: true}, user); removeErr != nil {
 			slog.WarnContext(ctx, "could not remove unused image after update", "imageId", id, "error", removeErr)
 		}

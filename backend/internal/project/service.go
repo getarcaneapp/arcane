@@ -1407,7 +1407,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 	var previous map[string]string
 	if !options.DeferPrune {
-		previous = s.imagesBeforeUpdate(ctx, proj, options.Services)
+		previous = s.imagesBeforeUpdate(ctx, proj, slices.Concat(options.Services, dependents))
 	}
 	if updateServicesErr := s.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
 		Project: compProj, DockerHost: dockerHost, Services: options.Services, Dependents: dependents, StoppedDependents: stoppedDependents,
