@@ -5318,5 +5318,7 @@
   "https": "HTTPS",
   "ssh": "SSH",
   "no_saved_credentials": "No saved credentials yet.",
-  "credential_rotation_notice": "Changes apply to all {count} linked repositories. Leave secret fields blank to keep their current values."
+  "credential_rotation_notice": "Changes apply to all {count} linked repositories. Leave secret fields blank to keep their current values.",
+  "prune_after_updating": "Prune after updating",
+  "prune_after_updating_description": "Remove the old image after a successful update if nothing else uses it."
 }

@@ -46,9 +46,10 @@ type (
 	}
 
 	updateInput struct {
-		ContainerID string `json:"containerId"`
-		UserID      string `json:"userId,omitempty"`
-		KeyID       string `json:"keyId,omitempty"`
+		AgentPermissions *authz.ForwardedPermissions `json:"agentPermissions,omitempty"`
+		ContainerID      string                      `json:"containerId"`
+		UserID           string                      `json:"userId,omitempty"`
+		KeyID            string                      `json:"keyId,omitempty"`
 	}
 )
 
@@ -85,10 +86,20 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 
 func (s *Service) Submit(ctx context.Context, containerID string, start activity.StartRequest) (string, error) {
 	user, _ := handlerutil.CurrentUserFromContext(ctx)
+	var forwarded *authz.ForwardedPermissions
+	if kit.FromPtr(user).ID == "agent" && s.deps.Config.AgentEnabled {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if permissions.IsGlobalAdmin() {
+			forwarded = &authz.ForwardedPermissions{GlobalAdmin: true}
+		} else {
+			forwarded = new(permissions.ForwardedPermissions(types.LocalDockerEnvironmentID))
+		}
+	}
 	return s.flow.Submit(ctx, s.workflow, updateInput{
-		ContainerID: containerID,
-		UserID:      kit.FromPtr(user).ID,
-		KeyID:       kit.As(ctx.Value(middleware.ContextKeyApiKeyID), ""),
+		AgentPermissions: forwarded,
+		ContainerID:      containerID,
+		UserID:           kit.FromPtr(user).ID,
+		KeyID:            kit.As(ctx.Value(middleware.ContextKeyApiKeyID), ""),
 	}, start)
 }
 
@@ -109,11 +120,15 @@ func (s *Service) update(ctx context.Context, t flow.Task) (any, error) {
 	failed := func(reason string) types.SchedulerOutcome {
 		return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: reason}
 	}
-	if input.UserID != "" && (!s.deps.Config.AgentEnabled || input.UserID != "agent" || input.KeyID != "") {
+	if input.UserID == "agent" && s.deps.Config.AgentEnabled && input.KeyID == "" {
+		permissions := kit.FromPtr(input.AgentPermissions).PermissionSet(types.LocalDockerEnvironmentID)
+		ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, permissions)
+	} else if input.UserID != "" {
 		permissions, permissionsErr := s.deps.Roles.ResolveExecutionPermissions(ctx, input.UserID, input.KeyID)
 		if permissionsErr != nil || !permissions.Allows(authz.PermImageUpdatesApply, "0") {
 			return failed("requesting user no longer has permission to update containers"), nil
 		}
+		ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, permissions)
 	}
 
 	var target types.FrozenUpdateTarget

@@ -213,6 +213,7 @@ var (
 		"projectsDirectories",
 		"projectsDirectory",
 		"proxyRequestTimeout",
+		"pruneAfterUpdating",
 		"pruneBuildCacheMode",
 		"pruneBuildCacheUntil",
 		"pruneContainerMode",
