@@ -7,9 +7,10 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/samber/mo"
+
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 
 	"kit.getarcane.app/updater/labels"
 

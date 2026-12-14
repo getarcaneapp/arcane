@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
-	dockertypes "kit.getarcane.app/docker/types"
+	"kit.getarcane.app/docker"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -379,7 +379,7 @@ func (h *ProjectHandler) streamProjectOperation(environmentID, projectID string,
 				DefaultStep: cfg.WriterStep,
 			})
 
-			opCtx := context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, writer)
+			opCtx := context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, writer)
 			if err := cfg.Action(opCtx, writer); err != nil {
 				activity.FlushWriter(writer)
 				activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", err)
@@ -983,7 +983,7 @@ func (h *ProjectHandler) runProjectActivityAction(ctx context.Context, environme
 		Output:      io.Discard,
 		DefaultStep: cfg.WriterStep,
 	})
-	if actionErr := cfg.Action(context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
+	if actionErr := cfg.Action(context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, activityWriter), projectID, *user); actionErr != nil {
 		activity.FlushWriter(activityWriter)
 		activity.CompleteHandlerActivity(runtimeCtx, h.activityService, activityID, "", actionErr)
 		return nil, cfg.Error(actionErr)

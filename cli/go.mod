@@ -28,10 +28,9 @@ require (
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	go.yaml.in/yaml/v4 v4.0.0
 	google.golang.org/protobuf v1.36.12
-	kit.getarcane.app v0.8.2
-	kit.getarcane.app/acfs v0.10.6
-	kit.getarcane.app/builds v0.6.5
-	kit.getarcane.app/docker v0.3.8
+	kit.getarcane.app v0.8.3
+	kit.getarcane.app/acfs v0.11.0
+	kit.getarcane.app/docker v0.4.0
 )
 
 require (

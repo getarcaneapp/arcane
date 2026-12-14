@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/docker/compose/v5/pkg/api"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"

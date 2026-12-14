@@ -16,7 +16,7 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 
 	"kit.getarcane.app/acfs"
-	buildtypes "kit.getarcane.app/builds/types"
+	buildapi "kit.getarcane.app/builds/api"
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/updater/refs"
 
@@ -29,8 +29,8 @@ import (
 
 type (
 	Builder interface {
-		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
-		BuildSettings() buildtypes.BuildSettings
+		BuildImage(ctx context.Context, environmentID string, req types.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildapi.BuildResult, error)
+		BuildSettings() buildapi.BuildSettings
 		RebuildFromSource(ctx context.Context, imageRef string, options buildInternal.SourceRebuildOptions) (bool, error)
 	}
 
@@ -132,7 +132,7 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 			}
 			return nil
 		},
-		Build: func(ctx context.Context, request buildtypes.BuildRequest, progress io.Writer, service string) error {
+		Build: func(ctx context.Context, request types.BuildRequest, progress io.Writer, service string) error {
 			_, err := s.buildService.BuildImage(ctx, types.LocalDockerEnvironmentID, request, progress, service, user)
 			return err
 		},

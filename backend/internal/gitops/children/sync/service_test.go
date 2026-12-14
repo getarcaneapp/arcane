@@ -15,9 +15,10 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
+
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"

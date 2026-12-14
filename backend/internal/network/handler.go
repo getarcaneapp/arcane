@@ -7,9 +7,10 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/samber/mo"
+
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/mapping"

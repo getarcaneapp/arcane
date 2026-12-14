@@ -10,8 +10,9 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	mobyClient "github.com/moby/moby/client"
 	"github.com/samber/mo"
+
+	mobyClient "github.com/moby/moby/client"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"

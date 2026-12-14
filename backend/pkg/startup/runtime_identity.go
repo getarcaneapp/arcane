@@ -15,7 +15,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/fs"
 )
 
@@ -287,7 +286,7 @@ func prepareWritablePathsWithRoots(ctx context.Context, uid, gid int, mountpoint
 		return nil
 	}
 
-	if _, statErr := (acfs.Host{}).Stat(ctx, buildsDirectory, types.StatOptions{FollowFinal: true}); statErr != nil {
+	if _, statErr := (acfs.Host{}).Stat(ctx, buildsDirectory, acfs.StatOptions{FollowFinal: true}); statErr != nil {
 		if !errors.Is(statErr, os.ErrNotExist) {
 			return fmt.Errorf("stat builds directory: %w", statErr)
 		}
@@ -355,7 +354,7 @@ func sqliteDatabasePath(databaseURL string) (string, bool, error) {
 }
 
 func chownRecursive(ctx context.Context, path string, uid, gid int, mountpoints map[string]struct{}, projectsDir string) error {
-	entry, err := acfs.Host{}.Stat(ctx, path, types.StatOptions{})
+	entry, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{})
 	if err != nil {
 		return err
 	}
@@ -366,7 +365,7 @@ func chownRecursive(ctx context.Context, path string, uid, gid int, mountpoints 
 		return nil
 	}
 
-	_, err = acfs.Root{Path: path}.Walk(ctx, "/", types.WalkOptions{}, func(child types.Entry) error {
+	_, err = acfs.Root{Path: path}.Walk(ctx, "/", acfs.WalkOptions{}, func(child acfs.Entry) error {
 		currentPath := filepath.Join(path, filepath.FromSlash(child.Path))
 		if _, mounted := mountpoints[currentPath]; mounted {
 			return filepath.SkipDir

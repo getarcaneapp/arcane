@@ -9,12 +9,13 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	mobyNetwork "github.com/moby/moby/api/types/network"
 	"github.com/samber/mo"
 
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyNetwork "github.com/moby/moby/api/types/network"
+
 	kit "kit.getarcane.app"
-	dockertypes "kit.getarcane.app/docker/types"
+	"kit.getarcane.app/docker"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -620,7 +621,7 @@ func (h *ContainerHandler) RedeployContainer(ctx context.Context, input *GetCont
 		Output:      io.Discard,
 		DefaultStep: "Redeploying container",
 	})
-	redeployCtx := context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, activityWriter)
+	redeployCtx := context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, activityWriter)
 	newContainerID, err := h.containerService.RedeployContainer(redeployCtx, input.ContainerID, *user)
 	if err != nil {
 		activity.FlushWriter(activityWriter)
@@ -733,7 +734,7 @@ func (h *ContainerHandler) EditContainer(ctx context.Context, input *EditContain
 		Output:      io.Discard,
 		DefaultStep: "Editing container",
 	})
-	editCtx := context.WithValue(runtimeCtx, dockertypes.ProgressWriterKey{}, activityWriter)
+	editCtx := context.WithValue(runtimeCtx, docker.ProgressWriterKey{}, activityWriter)
 	newContainerID, err := h.containerService.EditContainer(editCtx, input.ContainerID, input.Body, *user)
 	if err != nil {
 		activity.FlushWriter(activityWriter)

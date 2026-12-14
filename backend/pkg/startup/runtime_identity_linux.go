@@ -13,7 +13,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 )
 
 func dropRuntimeIdentity(ctx context.Context, req runtimeIdentityRequest) error {
@@ -44,7 +43,7 @@ func dropRuntimeIdentity(ctx context.Context, req runtimeIdentityRequest) error 
 }
 
 func resolveSocketGroup(ctx context.Context, socketPath string) mo.Option[uint32] {
-	entry, err := acfs.Host{}.Stat(ctx, socketPath, types.StatOptions{FollowFinal: true})
+	entry, err := acfs.Host{}.Stat(ctx, socketPath, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		return mo.None[uint32]()
 	}

@@ -10,13 +10,12 @@ import (
 	"strings"
 
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
 
 	"getarcane.dev/types/v3"
 )
 
-func ReadFile(ctx context.Context, rootPath, rel string, entry acfstypes.Entry, maxFileSizeBytes int64) (types.WorkspaceFileContent, error) {
+func ReadFile(ctx context.Context, rootPath, rel string, entry acfs.Entry, maxFileSizeBytes int64) (types.WorkspaceFileContent, error) {
 	response := types.WorkspaceFileContent{
 		Path:         filepath.Join(rootPath, filepath.FromSlash(rel)),
 		RelativePath: rel,

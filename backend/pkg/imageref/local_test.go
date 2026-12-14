@@ -3,8 +3,9 @@ package imageref
 import (
 	"testing"
 
-	mobyImage "github.com/moby/moby/api/types/image"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+
+	mobyImage "github.com/moby/moby/api/types/image"
 )
 
 func TestIsLocalImage(t *testing.T) {

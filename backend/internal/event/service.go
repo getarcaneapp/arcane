@@ -19,12 +19,13 @@ import (
 	"time"
 	"uuid"
 
-	mobyEvents "github.com/moby/moby/api/types/events"
 	"golang.org/x/sync/semaphore"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	mobyEvents "github.com/moby/moby/api/types/events"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"

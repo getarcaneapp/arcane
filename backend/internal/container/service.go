@@ -22,20 +22,20 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/docker/compose/v5/pkg/api"
+	"github.com/samber/mo"
+	"go.uber.org/fx"
+	"golang.org/x/sync/errgroup"
+
 	mobyStdCopy "github.com/moby/moby/api/pkg/stdcopy"
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
-	"go.uber.org/fx"
-	"golang.org/x/sync/errgroup"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
-	dockertypes "kit.getarcane.app/docker/types"
 	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
@@ -254,7 +254,7 @@ func (s *ContainerService) pullRedeployImage(
 	credentials []types.ContainerRegistryCredential,
 	user types.Actor,
 ) error {
-	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
+	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
 	pullErr := s.imageService.Pull(ctx, imageInternal.PullRequest{
 		Ref:         imageName,
 		Progress:    progressWriter,

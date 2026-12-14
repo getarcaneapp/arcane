@@ -18,7 +18,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
 	"kit.getarcane.app/fs/atomic"
 )
@@ -80,13 +79,13 @@ func WriteComposeFile(ctx context.Context, write ComposeFileWrite) error {
 	}
 	if write.FileName != "" {
 		selected, _ := ComposeFileEnvSelection(ctx, cmp.Or(write.GlobalEnvDirectory, write.ProjectsRoot), dirPath)
-		if entry, statErr := (acfs.Root{Path: dirPath}).Stat(ctx, "/"+write.FileName, types.StatOptions{}); len(selected) == 0 && statErr == nil && !entry.IsDirectory {
+		if entry, statErr := (acfs.Root{Path: dirPath}).Stat(ctx, "/"+write.FileName, acfs.StatOptions{}); len(selected) == 0 && statErr == nil && !entry.IsDirectory {
 			composeFileName = write.FileName
 		}
 	}
 	logicalPath := "/" + composeFileName
 	mode := kitfs.FilePerm
-	if entry, statErr := (acfs.Root{Path: dirPath}).Stat(ctx, logicalPath, types.StatOptions{}); statErr == nil {
+	if entry, statErr := (acfs.Root{Path: dirPath}).Stat(ctx, logicalPath, acfs.StatOptions{}); statErr == nil {
 		mode = os.FileMode(entry.UnixMode).Perm()
 		// Symlinks and directories fall through so Write keeps rejecting them.
 		if !entry.IsSymlink && !entry.IsDirectory {
@@ -137,7 +136,7 @@ func WriteProjectFile(ctx context.Context, projectsRoot, dirPath, fileName, cont
 	}
 
 	logicalPath := "/" + fileName
-	entry, statErr := acfs.Root{Path: dirPath}.Stat(ctx, logicalPath, types.StatOptions{})
+	entry, statErr := acfs.Root{Path: dirPath}.Stat(ctx, logicalPath, acfs.StatOptions{})
 	switch {
 	case statErr == nil && entry.IsSymlink:
 		// Only .env is written through a symlink (handled above); every other
@@ -186,7 +185,7 @@ func writeEnvThroughSymlink(ctx context.Context, envPath, content string) (bool,
 }
 
 func resolveEnvFileWriteTarget(ctx context.Context, envPath string) (writePath string, perm os.FileMode, isSymlink bool, err error) {
-	entry, err := acfs.Host{}.Stat(ctx, envPath, types.StatOptions{})
+	entry, err := acfs.Host{}.Stat(ctx, envPath, acfs.StatOptions{})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return envPath, kitfs.FilePerm, false, nil
@@ -201,7 +200,7 @@ func resolveEnvFileWriteTarget(ctx context.Context, envPath string) (writePath s
 	if err != nil {
 		return "", 0, false, fmt.Errorf("resolve env file symlink: %w", err)
 	}
-	target, err := acfs.Host{}.Stat(ctx, resolvedPath, types.StatOptions{FollowFinal: true})
+	target, err := acfs.Host{}.Stat(ctx, resolvedPath, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
 		return "", 0, false, fmt.Errorf("inspect env file symlink target: %w", err)
 	}
@@ -342,7 +341,7 @@ func WriteSyncedDirectory(ctx context.Context, projectsRoot, projectPath string,
 			return nil, fmt.Errorf("failed to create directory for %s: %w", file.RelativePath, mkdirAllErr)
 		}
 
-		entry, statErr := acfs.Root{Path: projectPath}.Stat(ctx, logicalPath, types.StatOptions{})
+		entry, statErr := acfs.Root{Path: projectPath}.Stat(ctx, logicalPath, acfs.StatOptions{})
 		switch {
 		case statErr == nil && entry.IsDirectory:
 			if removeAllErr := (acfs.Root{Path: projectPath}).RemoveAll(ctx, logicalPath); removeAllErr != nil {
@@ -432,7 +431,7 @@ func warnOnMultipleComposeOverrides(found []string) {
 
 func DetectComposeOverrideFile(ctx context.Context, dir string) string {
 	found := findComposeOverrideCandidates(func(name string) bool {
-		entry, err := acfs.Host{}.Stat(ctx, filepath.Join(dir, name), types.StatOptions{FollowFinal: true})
+		entry, err := acfs.Host{}.Stat(ctx, filepath.Join(dir, name), acfs.StatOptions{FollowFinal: true})
 		return err == nil && !entry.IsDirectory
 	})
 	if len(found) == 0 {

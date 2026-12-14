@@ -21,10 +21,11 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/distribution/reference"
 	"github.com/italypaleale/francis/builtin/workflow"
+	"github.com/opencontainers/go-digest"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/opencontainers/go-digest"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -36,7 +37,6 @@ import (
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/refs"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -634,7 +634,7 @@ func (s *Service) configuredTargetImage(ctx context.Context, current mobyContain
 	if normalizedCompose != refs.NormalizeImageUpdateRef(runtimeRef) {
 		return "", nil, fmt.Errorf("compose service %s/%s image %s does not match running image %s", projectName, serviceName, composeRef, runtimeRef)
 	}
-	changes := map[string]updatertypes.ServiceImageChange{serviceName: {ExpectedRef: runtimeRef, TargetRef: selected}}
+	changes := map[string]updater.ServiceImageChange{serviceName: {ExpectedRef: runtimeRef, TargetRef: selected}}
 	return selected, func(ctx context.Context) {
 		if _, saveErr := s.projectService.SaveProjectServiceImages(ctx, projectID, changes); saveErr != nil {
 			slog.WarnContext(ctx, "Compose image not updated for self-upgrade; update it manually", "project", projectName, "service", serviceName, "image", selected, "error", saveErr)

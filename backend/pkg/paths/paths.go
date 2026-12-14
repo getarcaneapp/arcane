@@ -16,7 +16,6 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/acfs/types"
 	kitfs "kit.getarcane.app/fs"
 )
 
@@ -46,7 +45,7 @@ func ResolveConfiguredContainerDirectory(ctx context.Context, configuredPath, de
 func GetProjectsDirectory(ctx context.Context, projectsDir string) (string, error) {
 	projectsDirectory := ResolveConfiguredContainerDirectory(ctx, projectsDir, "/app/data/projects")
 
-	if _, statErr := (acfs.Host{}).Stat(ctx, projectsDirectory, types.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
+	if _, statErr := (acfs.Host{}).Stat(ctx, projectsDirectory, acfs.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
 		if mkdirAllErr := (acfs.Host{}).MkdirAll(ctx, projectsDirectory, kitfs.DirPerm); mkdirAllErr != nil {
 			return "", mkdirAllErr
 		}
@@ -58,7 +57,7 @@ func GetProjectsDirectory(ctx context.Context, projectsDir string) (string, erro
 
 func GetTemplatesDirectory(ctx context.Context, templatesDir string) (string, error) {
 	resolved := ResolveConfiguredContainerDirectory(ctx, templatesDir, "/app/data/templates")
-	if _, statErr := (acfs.Host{}).Stat(ctx, resolved, types.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
+	if _, statErr := (acfs.Host{}).Stat(ctx, resolved, acfs.StatOptions{FollowFinal: true}); errors.Is(statErr, fs.ErrNotExist) {
 		if mkdirAllErr := (acfs.Host{}).MkdirAll(ctx, resolved, kitfs.DirPerm); mkdirAllErr != nil {
 			return "", mkdirAllErr
 		}
@@ -106,7 +105,7 @@ func findBackendModuleRoot(ctx context.Context) mo.Option[string] {
 
 func isBackendModuleRoot(ctx context.Context, root string) bool {
 	for _, name := range []string{"go.mod", "internal", "pkg"} {
-		if _, err := (acfs.Host{}).Stat(ctx, filepath.Join(root, name), types.StatOptions{FollowFinal: true}); err != nil {
+		if _, err := (acfs.Host{}).Stat(ctx, filepath.Join(root, name), acfs.StatOptions{FollowFinal: true}); err != nil {
 			return false
 		}
 	}

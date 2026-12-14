@@ -6,6 +6,7 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
+
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"

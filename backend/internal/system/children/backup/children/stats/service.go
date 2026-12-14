@@ -10,8 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	mobyClient "github.com/moby/moby/client"
 	"golang.org/x/sync/errgroup"
+
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 

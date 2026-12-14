@@ -30,7 +30,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/fs"
@@ -411,7 +410,7 @@ func (s *TemplateService) importedTemplateFolder(ctx context.Context, tpl *Compo
 		return "", "", "", fmt.Errorf("failed to get templates directory: %w", err)
 	}
 
-	entry, statErr := acfs.Root{Path: baseDir}.Stat(ctx, "/"+tpl.Name, acfstypes.StatOptions{})
+	entry, statErr := acfs.Root{Path: baseDir}.Stat(ctx, "/"+tpl.Name, acfs.StatOptions{})
 	if statErr != nil || !entry.IsDirectory {
 		return baseDir, "", "", nil
 	}
@@ -425,9 +424,9 @@ func (s *TemplateService) importedTemplateFolder(ctx context.Context, tpl *Compo
 // restore puts back every file it changed and is set even when err is.
 func writeImportedTemplateFiles(ctx context.Context, folderPath, composePath, content, envContent string) (restore func() error, err error) {
 	envPath := filepath.Join(folderPath, ".env.example")
-	if _, statErr := (acfs.Host{}).Stat(ctx, envPath, acfstypes.StatOptions{FollowFinal: true}); statErr != nil {
+	if _, statErr := (acfs.Host{}).Stat(ctx, envPath, acfs.StatOptions{FollowFinal: true}); statErr != nil {
 		dotEnvPath := filepath.Join(folderPath, ".env")
-		if _, dotEnvErr := (acfs.Host{}).Stat(ctx, dotEnvPath, acfstypes.StatOptions{FollowFinal: true}); dotEnvErr == nil {
+		if _, dotEnvErr := (acfs.Host{}).Stat(ctx, dotEnvPath, acfs.StatOptions{FollowFinal: true}); dotEnvErr == nil {
 			envPath = dotEnvPath
 		} else if strings.TrimSpace(envContent) == "" {
 			envPath = ""
@@ -456,7 +455,7 @@ func writeImportedTemplateFiles(ctx context.Context, folderPath, composePath, co
 			continue
 		}
 		prev := templateFileSnapshot{path: file.path, perm: fs.FilePerm}
-		entry, statErr := (acfs.Host{}).Stat(ctx, file.path, acfstypes.StatOptions{FollowFinal: true})
+		entry, statErr := (acfs.Host{}).Stat(ctx, file.path, acfs.StatOptions{FollowFinal: true})
 		switch {
 		case statErr == nil:
 			data, readErr := acfs.Host{}.ReadFile(ctx, entry.Path)

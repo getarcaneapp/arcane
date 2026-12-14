@@ -20,26 +20,24 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/containerd/errdefs"
 	composeapi "github.com/docker/compose/v5/pkg/api"
-	mobyContainer "github.com/moby/moby/api/types/container"
 	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	mobyContainer "github.com/moby/moby/api/types/container"
+
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
-	dockertypes "kit.getarcane.app/docker/types"
 	"kit.getarcane.app/fs"
 	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -982,7 +980,7 @@ func (s *ProjectService) resolveProjectComposeFile(ctx context.Context, proj *Pr
 			return "", err
 		}
 		if composeFileName := strings.TrimSpace(filepath.Base(composePath)); composeFileName != "" && composeFileName != "." {
-			entry, statErr := (acfs.Host{}).Stat(ctx, filepath.Join(proj.Path, composeFileName), acfstypes.StatOptions{FollowFinal: true})
+			entry, statErr := (acfs.Host{}).Stat(ctx, filepath.Join(proj.Path, composeFileName), acfs.StatOptions{FollowFinal: true})
 			if statErr == nil && !entry.IsDirectory {
 				return filepath.Join(proj.Path, composeFileName), nil
 			}
@@ -1396,7 +1394,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		}
 	}
 
-	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
+	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
 	// Build services are skipped by the image pull, so Git-built ones are rebuilt here.
 	if rebuildErr := s.deployment.RebuildSourceServices(ctx, compProj, options.Services, progressWriter, &options.User); rebuildErr != nil {
 		restoreStatus(context.WithoutCancel(ctx))
@@ -1551,7 +1549,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 	if authErr != nil {
 		slog.WarnContext(ctx, "failed to load registry auth for compose pulls", "error", authErr)
 	}
-	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
+	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
 	projectModel, err := s.composeCoordinator.Deploy(ctx, types.ComposeDeployment{
 		ProjectID: projectID, ProjectPath: projectFromDb.Path, DockerHost: dockerHost, Options: options,
 		DefaultPullPolicy: s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy"),
@@ -1717,7 +1715,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 		}
 		var absentPaths []string
 		for _, target := range targets {
-			entry, statErr := acfs.Root{Path: projectPath}.Stat(ctx, "/"+target, acfstypes.StatOptions{})
+			entry, statErr := acfs.Root{Path: projectPath}.Stat(ctx, "/"+target, acfs.StatOptions{})
 			switch {
 			case errors.Is(statErr, os.ErrNotExist):
 				absentPaths = append(absentPaths, target)
@@ -2256,7 +2254,7 @@ func (s *ProjectService) RedeployProject(ctx context.Context, req RedeployReques
 		return common.ErrSelfRedeployBlocked
 	}
 	defaultPullPolicy := s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy")
-	progressWriter, _ := ctx.Value(dockertypes.ProgressWriterKey{}).(io.Writer)
+	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
 	if pullErr := s.pullProjectImages(ctx, proj, cmp.Or(progressWriter, io.Discard), req.Actor, nil, func(model *composeTypes.Project) []string {
 		return projects.RedeployPullImageRefs(model, kit.FromPtr(req.Options).PullPolicy, defaultPullPolicy)
 	}); pullErr != nil {
@@ -4346,7 +4344,7 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 			}
 		}()
 
-		if _, copyDirErr := (acfs.Root{Path: proj.Path}).CopyTo(ctx, acfs.Root{Path: previewPath}, acfstypes.CopyOptions{}); copyDirErr != nil {
+		if _, copyDirErr := (acfs.Root{Path: proj.Path}).CopyTo(ctx, acfs.Root{Path: previewPath}, acfs.CopyOptions{}); copyDirErr != nil {
 			return nil, fmt.Errorf("failed to prepare project update preview: %w", copyDirErr)
 		}
 		previewProject := Project{ //exhaustruct:enforce
@@ -4407,7 +4405,7 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 	})
 }
 
-func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange, options ServiceUpdateOptions) error {
+func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange, options ServiceUpdateOptions) error {
 	unlock, err := s.LockProject(ctx, "update project service images", projectID)
 	if err != nil {
 		return err
@@ -4431,7 +4429,7 @@ func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, project
 	return err
 }
 
-func (s *ProjectService) SaveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) ([]string, error) {
+func (s *ProjectService) SaveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange) ([]string, error) {
 	unlock, err := s.LockProject(ctx, "save project service images", projectID)
 	if err != nil {
 		return nil, err
@@ -4444,7 +4442,7 @@ func (s *ProjectService) SaveProjectServiceImages(ctx context.Context, projectID
 	return services, err
 }
 
-func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange, options ServiceUpdateOptions) ([]string, error) {
+func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange, options ServiceUpdateOptions) ([]string, error) {
 	if len(changes) == 0 {
 		return nil, errors.New("service image changes are required")
 	}

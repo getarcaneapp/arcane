@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	buildtypes "kit.getarcane.app/builds/types"
+	"kit.getarcane.app/builds/api"
 
 	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
@@ -24,8 +24,8 @@ import (
 
 type (
 	builder interface {
-		BuildImage(ctx context.Context, environmentID string, req buildtypes.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*buildtypes.BuildResult, error)
-		BuildSettings() buildtypes.BuildSettings
+		BuildImage(ctx context.Context, environmentID string, req types.BuildRequest, progressWriter io.Writer, serviceName string, user *types.Actor) (*api.BuildResult, error)
+		BuildSettings() api.BuildSettings
 		RebuildFromSource(ctx context.Context, imageRef string, options buildInternal.SourceRebuildOptions) (bool, error)
 	}
 

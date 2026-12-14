@@ -16,7 +16,6 @@ import (
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
-	buildtypes "kit.getarcane.app/builds/types"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	buildInternal "getarcane.dev/arcane/v3/internal/build"
@@ -113,7 +112,7 @@ type (
 
 	BuildImageInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		Body          buildtypes.BuildRequest
+		Body          types.BuildRequest
 	}
 
 	ListImageBuildsInput struct {

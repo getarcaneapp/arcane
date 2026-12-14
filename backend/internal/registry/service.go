@@ -33,8 +33,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
-	mobyRegistry "github.com/moby/moby/api/types/registry"
-	mobyClient "github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/samber/mo"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -44,16 +42,19 @@ import (
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 
+	mobyRegistry "github.com/moby/moby/api/types/registry"
+	mobyClient "github.com/moby/moby/client"
+
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/normalization"
 	kitregistry "kit.getarcane.app/registry"
 	"kit.getarcane.app/sys/crypto"
+	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/digest"
 	"kit.getarcane.app/updater/refs"
 	"kit.getarcane.app/updater/registry"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -1868,7 +1869,7 @@ func (s *ContainerRegistryService) ImageConfig(ctx context.Context, imageRef str
 	return cfg, nil
 }
 
-func ImagePlatform(ctx context.Context, dockerClient *mobyClient.Client, candidate updatertypes.TagCandidate) (ocispec.Platform, error) {
+func ImagePlatform(ctx context.Context, dockerClient *mobyClient.Client, candidate updater.TagCandidate) (ocispec.Platform, error) {
 	inspected, inspectErr := dockerClient.ImageInspect(ctx, cmp.Or(candidate.ImageID, candidate.CurrentRef))
 	if inspectErr == nil && inspected.Os != "" && inspected.Architecture != "" {
 		return ocispec.Platform{

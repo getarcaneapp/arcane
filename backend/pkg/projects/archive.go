@@ -20,7 +20,6 @@ import (
 	"github.com/docker/go-units"
 
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
@@ -58,7 +57,7 @@ func PackProjectDirectory(ctx context.Context, projectPath string, w io.Writer) 
 	root := acfs.Root{Path: projectPath}
 	gzipWriter := gzip.NewWriter(w)
 	tarWriter := tar.NewWriter(gzipWriter)
-	visit := func(entry acfstypes.Entry) error {
+	visit := func(entry acfs.Entry) error {
 		relativePath := strings.TrimPrefix(entry.Path, "/")
 		mode := os.FileMode(entry.UnixMode)
 		switch {
@@ -129,7 +128,7 @@ func PackProjectDirectory(ctx context.Context, projectPath string, w io.Writer) 
 		_, err = io.CopyN(tarWriter, reader, entry.Size)
 		return err
 	}
-	if _, walkErr := root.Walk(ctx, "/", acfstypes.WalkOptions{}, visit); walkErr != nil {
+	if _, walkErr := root.Walk(ctx, "/", acfs.WalkOptions{}, visit); walkErr != nil {
 		return fmt.Errorf("pack project directory: %w", walkErr)
 	}
 	if closeErr := tarWriter.Close(); closeErr != nil {

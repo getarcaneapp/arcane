@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
+
 	mobyClient "github.com/moby/moby/client"
 )
 

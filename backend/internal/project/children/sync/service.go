@@ -12,7 +12,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -55,7 +54,7 @@ func persistEffectiveEnvContent(ctx context.Context, req ProjectFilesUpdate) err
 		[]string{projects.EffectiveEnvFileName, projects.OverrideEnvFileName},
 		[]string{projects.EffectiveEnvFileName},
 	) {
-		if entry, statErr := (acfs.Host{}).Stat(ctx, filepath.Join(projectPath, name), acfstypes.StatOptions{FollowFinal: true}); statErr == nil && entry.IsDirectory {
+		if entry, statErr := (acfs.Host{}).Stat(ctx, filepath.Join(projectPath, name), acfs.StatOptions{FollowFinal: true}); statErr == nil && entry.IsDirectory {
 			return fmt.Errorf("cannot save environment: %s is a directory", name)
 		}
 	}

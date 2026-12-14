@@ -12,17 +12,17 @@ import (
 	"time"
 
 	"github.com/containerd/platforms"
-	mobyContainer "github.com/moby/moby/api/types/container"
-	mobyClient "github.com/moby/moby/client"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
+
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
-	updatertypes "kit.getarcane.app/updater/types"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
@@ -47,7 +47,7 @@ type (
 		Wanted             map[string]bool
 		SeedDigests        map[string]string
 		ClearDigestTracked func(context.Context, []string) error
-		TagPolicy          func(context.Context, string, map[string]string) updatertypes.Policy
+		TagPolicy          func(context.Context, string, map[string]string) updater.Policy
 		Save               func(context.Context, mobyContainer.Summary, *types.ImageUpdateResponse) error
 		Listed             []mobyContainer.Summary
 		Credentials        []types.ContainerRegistryCredential
@@ -291,7 +291,7 @@ func (r tagRegistry) ImageDigest(ctx context.Context, imageRef string) (string, 
 	return r.digests.do(parsed.NormalizedRef, fetch)
 }
 
-func (r tagRegistry) AcceptTag(ctx context.Context, candidate updatertypes.TagCandidate) (bool, error) {
+func (r tagRegistry) AcceptTag(ctx context.Context, candidate updater.TagCandidate) (bool, error) {
 	parsed, err := refs.NormalizeReference(candidate.TargetRef)
 	if err != nil {
 		return false, err

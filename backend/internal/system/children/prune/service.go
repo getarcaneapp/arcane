@@ -14,9 +14,10 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	mobyClient "github.com/moby/moby/client"
 	"github.com/samber/mo"
 	"golang.org/x/sync/errgroup"
+
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"

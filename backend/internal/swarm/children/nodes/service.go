@@ -14,10 +14,11 @@ import (
 	"sync"
 	"time"
 
-	mobySwarm "github.com/moby/moby/api/types/swarm"
-	mobyClient "github.com/moby/moby/client"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
+
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"

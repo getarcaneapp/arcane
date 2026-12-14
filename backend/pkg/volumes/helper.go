@@ -12,10 +12,11 @@ import (
 	"sync/atomic"
 
 	ref "github.com/distribution/reference"
+	"github.com/samber/mo"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
@@ -76,7 +77,10 @@ func IsOwned(labels map[string]string) bool {
 }
 
 func RemoveOptions() mobyClient.ContainerRemoveOptions {
-	return mobyClient.ContainerRemoveOptions{Force: true, RemoveVolumes: true}
+	return mobyClient.ContainerRemoveOptions{
+		Force:         true,
+		RemoveVolumes: true,
+	}
 }
 
 func IsHelperContainer(c mobyContainer.Summary) bool {

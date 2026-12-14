@@ -16,8 +16,9 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/libtnb/sqlite"
-	mobyClient "github.com/moby/moby/client"
 	"gorm.io/gorm"
+
+	mobyClient "github.com/moby/moby/client"
 
 	"getarcane.dev/arcane/v3/buildables"
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"

@@ -27,7 +27,6 @@ import (
 	"github.com/samber/mo"
 
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -113,7 +112,7 @@ func DetectComposeFile(ctx context.Context, projectsDir, dir string) (string, er
 
 	for _, filename := range ComposeFileCandidates {
 		composePath := filepath.Join(dir, filename)
-		if entry, err := (acfs.Host{}).Stat(ctx, composePath, acfstypes.StatOptions{FollowFinal: true}); err == nil && !entry.IsDirectory {
+		if entry, err := (acfs.Host{}).Stat(ctx, composePath, acfs.StatOptions{FollowFinal: true}); err == nil && !entry.IsDirectory {
 			return composePath, envErr
 		}
 	}

@@ -14,10 +14,11 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v5"
-	mobyClient "github.com/moby/moby/client"
 	"github.com/pires/go-proxyproto"
 	"go.uber.org/fx"
 	"google.golang.org/grpc"
+
+	mobyClient "github.com/moby/moby/client"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"

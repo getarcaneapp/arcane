@@ -13,7 +13,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -168,22 +167,22 @@ func resolveFolder(ctx context.Context, projectPath, composeFileName, folderPath
 	return rel, nil
 }
 
-func resolvePath(ctx context.Context, projectPath, composeFileName, relativePath string) (string, acfstypes.Entry, error) {
+func resolvePath(ctx context.Context, projectPath, composeFileName, relativePath string) (string, acfs.Entry, error) {
 	rel, err := kit.NormalizeRelativePath(relativePath)
 	if err != nil {
-		return "", acfstypes.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, fmt.Errorf("invalid project workspace path: %w", err))
+		return "", acfs.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, fmt.Errorf("invalid project workspace path: %w", err))
 	}
 	rootName, _, _ := strings.Cut(rel, "/")
 	protected := workspace.ProtectedPaths(ctx, projectPath, projects.ProtectedProjectFilePaths(composeFileName))
 	if protected[rel] || protected[rootName] {
-		return "", acfstypes.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, errors.New("project configuration is not part of the workspace"))
+		return "", acfs.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, errors.New("project configuration is not part of the workspace"))
 	}
-	entry, err := acfs.Root{Path: projectPath}.Stat(ctx, "/"+rel, acfstypes.StatOptions{})
+	entry, err := acfs.Root{Path: projectPath}.Stat(ctx, "/"+rel, acfs.StatOptions{})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", acfstypes.Entry{}, common.Classify(common.ErrProjectWorkspaceNotFound, errors.New("project workspace file not found"))
+			return "", acfs.Entry{}, common.Classify(common.ErrProjectWorkspaceNotFound, errors.New("project workspace file not found"))
 		}
-		return "", acfstypes.Entry{}, classifyACFSError(err, "inspect project workspace file")
+		return "", acfs.Entry{}, classifyACFSError(err, "inspect project workspace file")
 	}
 	return rel, entry, nil
 }

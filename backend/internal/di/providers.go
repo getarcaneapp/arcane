@@ -10,9 +10,10 @@ import (
 	"time"
 	"uuid"
 
+	"go.uber.org/fx"
+
 	mobyEvents "github.com/moby/moby/api/types/events"
 	mobyClient "github.com/moby/moby/client"
-	"go.uber.org/fx"
 
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/bus"

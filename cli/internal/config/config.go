@@ -16,7 +16,6 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/fs/atomic"
 
@@ -173,7 +172,7 @@ func InitDefaultFile(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	info, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+	info, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 	switch {
 	case err == nil:
 		if info.IsDirectory {
@@ -368,7 +367,7 @@ func BackupAuthFile(ctx context.Context) (backupPath string, moved bool, err err
 func moveToBackup(ctx context.Context, path, kind string) (backupPath string, moved bool, err error) {
 	backupPath = path + ".bak"
 
-	info, err := acfs.Host{}.Stat(ctx, path, acfstypes.StatOptions{FollowFinal: true})
+	info, err := acfs.Host{}.Stat(ctx, path, acfs.StatOptions{FollowFinal: true})
 	switch {
 	case err == nil:
 		if info.IsDirectory {
@@ -380,7 +379,7 @@ func moveToBackup(ctx context.Context, path, kind string) (backupPath string, mo
 		return "", false, fmt.Errorf("failed to stat %s path: %w", kind, err)
 	}
 
-	if existingBackup, backupErr := (acfs.Host{}).Stat(ctx, backupPath, acfstypes.StatOptions{FollowFinal: true}); backupErr == nil {
+	if existingBackup, backupErr := (acfs.Host{}).Stat(ctx, backupPath, acfs.StatOptions{FollowFinal: true}); backupErr == nil {
 		if existingBackup.IsDirectory {
 			return "", false, fmt.Errorf("backup path is a directory: %s", backupPath)
 		}

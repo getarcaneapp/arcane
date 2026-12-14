@@ -16,13 +16,14 @@ import (
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	mobySwarm "github.com/moby/moby/api/types/swarm"
-	mobySystem "github.com/moby/moby/api/types/system"
-	mobyClient "github.com/moby/moby/client"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
+
+	mobySwarm "github.com/moby/moby/api/types/swarm"
+	mobySystem "github.com/moby/moby/api/types/system"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"

@@ -26,14 +26,14 @@ import (
 	"uuid"
 
 	"github.com/italypaleale/francis/actor"
+	"gorm.io/gorm"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	acfstypes "kit.getarcane.app/acfs/types"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/sys/crypto"
 
@@ -85,16 +85,12 @@ type (
 	}
 
 	RestoreOptions struct {
-		// SourcePath restores only this path inside the snapshot when non-empty.
-		SourcePath string
-		// DestinationPath overrides the restore target path inside the helper
-		// container; the target mount's path is used when empty.
+		SourcePath      string
 		DestinationPath string
-		// ExtraMounts are attached alongside the target, e.g. mounts nested inside it.
-		ExtraMounts   []mobyMount.Mount
-		Globs         []string
-		DeleteExtra   bool
-		TrustExisting bool
+		ExtraMounts     []mobyMount.Mount
+		Globs           []string
+		DeleteExtra     bool
+		TrustExisting   bool
 	}
 
 	SourceMountOptions struct {
@@ -1679,7 +1675,13 @@ func (r *VolumeRepository) LocalInitialized(ctx context.Context, dockerClient *m
 	if err != nil || docker.MountForDestination(inspect.Mounts, "/backups", "/backups") == nil {
 		return true
 	}
-	_, err = acfs.Host{}.Stat(ctx, path.Join("/backups", path.Base(volumeRepositoryPath), "config"), acfstypes.StatOptions{FollowFinal: true})
+	_, err = acfs.Host{}.Stat(
+		ctx,
+		path.Join("/backups", path.Base(volumeRepositoryPath), "config"),
+		acfs.StatOptions{
+			FollowFinal: true,
+		},
+	)
 	return !errors.Is(err, fs.ErrNotExist)
 }
 

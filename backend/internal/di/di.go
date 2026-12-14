@@ -5,8 +5,9 @@ import (
 	"net/http"
 	"os"
 
-	mobyClient "github.com/moby/moby/client"
 	"go.uber.org/fx"
+
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 

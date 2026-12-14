@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobyClient "github.com/moby/moby/client"
 
@@ -28,10 +29,9 @@ type (
 		EnvContent           string
 		ResolveImage         string
 		WorkingDir           string
-		// ProjectsDirectory holds the environment's global variables, loaded as for projects.
-		ProjectsDirectory string
-		WithRegistryAuth  bool
-		Prune             bool
+		ProjectsDirectory    string
+		WithRegistryAuth     bool
+		Prune                bool
 	}
 )
 

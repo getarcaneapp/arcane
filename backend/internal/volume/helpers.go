@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	"github.com/samber/mo"
+
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
-	acfstypes "kit.getarcane.app/acfs/types"
+	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/semver"
@@ -48,7 +49,7 @@ const secretsVolumeMinAge = time.Hour
 func (s *VolumeService) requireVolumeHelperACFS(ctx context.Context, volumeName, containerID string) (bool, error) {
 	s.helperMu.Lock()
 	helper := s.helperByVolume[volumeName]
-	if helper != nil && helper.id == containerID && helper.protocol >= acfstypes.ProtocolVersion {
+	if helper != nil && helper.id == containerID && helper.protocol >= acfs.ProtocolVersion {
 		listLimit := helper.listLimit
 		s.helperMu.Unlock()
 		return listLimit, nil
@@ -59,12 +60,12 @@ func (s *VolumeService) requireVolumeHelperACFS(ctx context.Context, volumeName,
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", "volume workspace requires an ACFS-capable tools image: "+strings.TrimSpace(stderr), err)
 	}
-	var response acfstypes.VersionResponse
+	var response acfs.VersionResponse
 	if unmarshalErr := json.Unmarshal([]byte(stdout), &response); unmarshalErr != nil {
 		return false, fmt.Errorf("parse ACFS tools-image capability: %w", unmarshalErr)
 	}
-	if response.Protocol < acfstypes.ProtocolVersion {
-		return false, fmt.Errorf("volume workspace requires ACFS protocol %d, tools image provides protocol %d", acfstypes.ProtocolVersion, response.Protocol)
+	if response.Protocol < acfs.ProtocolVersion {
+		return false, fmt.Errorf("volume workspace requires ACFS protocol %d, tools image provides protocol %d", acfs.ProtocolVersion, response.Protocol)
 	}
 	listLimit := semver.Compare(strings.TrimSpace(response.Version), "0.9.0") >= 0
 
