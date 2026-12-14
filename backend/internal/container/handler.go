@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyNetwork "github.com/moby/moby/api/types/network"
@@ -301,10 +300,10 @@ func (h *ContainerHandler) CreateContainer(ctx context.Context, input *CreateCon
 				Name:              mobyContainer.RestartPolicyMode(kit.Ternary(hostConfig.RestartPolicy != nil, kit.FromPtr(hostConfig.RestartPolicy).Name, input.Body.RestartPolicy)),
 				MaximumRetryCount: kit.FromPtr(hostConfig.RestartPolicy).MaximumRetryCount,
 			},
-			AutoRemove:      mo.PointerToOption(hostConfig.AutoRemove).OrElse(input.Body.AutoRemove),
+			AutoRemove:      kit.PointerToOption(hostConfig.AutoRemove).OrElse(input.Body.AutoRemove),
 			CapAdd:          kit.Ternary(len(hostConfig.CapAdd) > 0, hostConfig.CapAdd, nil),
 			CapDrop:         kit.Ternary(len(hostConfig.CapDrop) > 0, hostConfig.CapDrop, nil),
-			Privileged:      mo.PointerToOption(hostConfig.Privileged).OrElse(input.Body.Privileged),
+			Privileged:      kit.PointerToOption(hostConfig.Privileged).OrElse(input.Body.Privileged),
 			PublishAllPorts: kit.FromPtr(hostConfig.PublishAllPorts),
 			ReadonlyRootfs:  kit.FromPtr(hostConfig.ReadonlyRootfs),
 			Memory:          kit.Ternary(input.Body.Memory > 0, input.Body.Memory, max(hostConfig.Memory, 0)),
@@ -636,7 +635,7 @@ func (h *ContainerHandler) RedeployContainer(ctx context.Context, input *GetCont
 }
 
 func (h *ContainerHandler) recreatedContainerOutput(ctx context.Context, containerID, activityID string) *handlerutil.Out[types.ContainerDetails] {
-	trimmedActivityID := mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer()
+	trimmedActivityID := kit.NonZeroPtr(strings.TrimSpace(activityID))
 	details, inspectErr := h.containerService.GetContainerDetails(ctx, containerID)
 	if inspectErr != nil {
 		// Container was recreated successfully, but we couldn't fetch full details.

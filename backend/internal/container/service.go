@@ -22,7 +22,6 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/docker/compose/v5/pkg/api"
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 
@@ -1321,7 +1320,7 @@ func applyEditToContainerConfig(cfg mobyContainer.Config, previousBindings mobyN
 	return mobyContainer.Config{ //exhaustruct:enforce
 		Hostname:        kit.Ternary(req.Hostname != nil, strings.TrimSpace(kit.FromPtr(req.Hostname)), cfg.Hostname),
 		Domainname:      cfg.Domainname,
-		User:            mo.PointerToOption(req.User).OrElse(cfg.User),
+		User:            kit.PointerToOption(req.User).OrElse(cfg.User),
 		AttachStdin:     cfg.AttachStdin,
 		AttachStdout:    cfg.AttachStdout,
 		AttachStderr:    cfg.AttachStderr,
@@ -1335,7 +1334,7 @@ func applyEditToContainerConfig(cfg mobyContainer.Config, previousBindings mobyN
 		ArgsEscaped:     cfg.ArgsEscaped,
 		Image:           cmp.Or(strings.TrimSpace(kit.FromPtr(req.Image)), cfg.Image),
 		Volumes:         cfg.Volumes,
-		WorkingDir:      mo.PointerToOption(req.WorkingDir).OrElse(cfg.WorkingDir),
+		WorkingDir:      kit.PointerToOption(req.WorkingDir).OrElse(cfg.WorkingDir),
 		Entrypoint:      kit.Ternary(req.Entrypoint != nil, append([]string{}, kit.FromPtr(req.Entrypoint)...), cfg.Entrypoint),
 		NetworkDisabled: cfg.NetworkDisabled,
 		OnBuild:         cfg.OnBuild,
@@ -1365,15 +1364,15 @@ func applyEditToHostConfig(hc *mobyContainer.HostConfig, req types.ContainerEdit
 	hc.Binds = kit.Ternary(req.HostConfig.Binds != nil, append([]string{}, kit.FromPtr(req.HostConfig.Binds)...), hc.Binds)          // keep: ~70-field HostConfig
 	hc.Mounts = kit.Ternary(req.HostConfig.Mounts != nil, mergeEditMounts(hc.Mounts, kit.FromPtr(req.HostConfig.Mounts)), hc.Mounts) // keep: ~70-field HostConfig
 	hc.PortBindings = kit.Ternary(req.HostConfig.PortBindings != nil, newBindings, hc.PortBindings)                                  // keep: ~70-field HostConfig
-	hc.Privileged = mo.PointerToOption(req.HostConfig.Privileged).OrElse(hc.Privileged)                                              // keep: ~70-field HostConfig
+	hc.Privileged = kit.PointerToOption(req.HostConfig.Privileged).OrElse(hc.Privileged)                                             // keep: ~70-field HostConfig
 	hc.CapAdd = kit.Ternary(req.HostConfig.CapAdd != nil, append([]string{}, kit.FromPtr(req.HostConfig.CapAdd)...), hc.CapAdd)      // keep: ~70-field HostConfig
 	hc.CapDrop = kit.Ternary(req.HostConfig.CapDrop != nil, append([]string{}, kit.FromPtr(req.HostConfig.CapDrop)...), hc.CapDrop)  // keep: ~70-field HostConfig
-	hc.AutoRemove = mo.PointerToOption(req.HostConfig.AutoRemove).OrElse(hc.AutoRemove)                                              // keep: ~70-field HostConfig
-	hc.ReadonlyRootfs = mo.PointerToOption(req.HostConfig.ReadonlyRootfs).OrElse(hc.ReadonlyRootfs)                                  // keep: ~70-field HostConfig
-	hc.Memory = mo.PointerToOption(req.HostConfig.Memory).OrElse(hc.Memory)                                                          // keep: ~70-field HostConfig
-	hc.MemorySwap = mo.PointerToOption(req.HostConfig.MemorySwap).OrElse(hc.MemorySwap)                                              // keep: ~70-field HostConfig
-	hc.NanoCPUs = mo.PointerToOption(req.HostConfig.NanoCPUs).OrElse(hc.NanoCPUs)                                                    // keep: ~70-field HostConfig
-	hc.CPUShares = mo.PointerToOption(req.HostConfig.CPUShares).OrElse(hc.CPUShares)                                                 // keep: ~70-field HostConfig
+	hc.AutoRemove = kit.PointerToOption(req.HostConfig.AutoRemove).OrElse(hc.AutoRemove)                                             // keep: ~70-field HostConfig
+	hc.ReadonlyRootfs = kit.PointerToOption(req.HostConfig.ReadonlyRootfs).OrElse(hc.ReadonlyRootfs)                                 // keep: ~70-field HostConfig
+	hc.Memory = kit.PointerToOption(req.HostConfig.Memory).OrElse(hc.Memory)                                                         // keep: ~70-field HostConfig
+	hc.MemorySwap = kit.PointerToOption(req.HostConfig.MemorySwap).OrElse(hc.MemorySwap)                                             // keep: ~70-field HostConfig
+	hc.NanoCPUs = kit.PointerToOption(req.HostConfig.NanoCPUs).OrElse(hc.NanoCPUs)                                                   // keep: ~70-field HostConfig
+	hc.CPUShares = kit.PointerToOption(req.HostConfig.CPUShares).OrElse(hc.CPUShares)                                                // keep: ~70-field HostConfig
 
 	return nil
 }

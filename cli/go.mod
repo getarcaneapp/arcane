@@ -28,9 +28,9 @@ require (
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	go.yaml.in/yaml/v4 v4.0.0
 	google.golang.org/protobuf v1.36.12
-	kit.getarcane.app v0.8.3
+	kit.getarcane.app v0.9.0
 	kit.getarcane.app/acfs v0.11.0
-	kit.getarcane.app/docker v0.4.0
+	kit.getarcane.app/docker v0.4.1
 )
 
 require (
@@ -113,7 +113,6 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/sahilm/fuzzy v0.1.3 // indirect
-	github.com/samber/mo v1.17.0 // indirect
 	github.com/secure-systems-lab/go-securesystemslib v0.11.1 // indirect
 	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/shibumi/go-pathspec v1.3.0 // indirect

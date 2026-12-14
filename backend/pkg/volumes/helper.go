@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 
 	ref "github.com/distribution/reference"
-	"github.com/samber/mo"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -149,7 +148,7 @@ func ResolveHelperImage(ctx context.Context, dockerClient *mobyClient.Client, to
 	return "", fmt.Errorf("failed to resolve helper image: tools image unavailable and arcane fallback not found: %w", pullErr)
 }
 
-func ResolveArcaneRuntimeImage(ctx context.Context, dockerClient *mobyClient.Client) mo.Option[RuntimeImage] {
+func ResolveArcaneRuntimeImage(ctx context.Context, dockerClient *mobyClient.Client) kit.Option[RuntimeImage] {
 	hostname, _ := os.Hostname()
 	if hostname != "" {
 		if inspect,
@@ -157,7 +156,7 @@ func ResolveArcaneRuntimeImage(ctx context.Context, dockerClient *mobyClient.Cli
 			dockerClient,
 			hostname,
 			mobyClient.ContainerInspectOptions{}); err == nil && inspect.Container.Config != nil && strings.TrimSpace(inspect.Container.Config.Image) != "" {
-			return mo.Some(buildRuntimeImage(inspect.Container.Config.Image, inspect.Container.Config.Entrypoint, inspect.Container.Config.Cmd, "hostname"))
+			return kit.Some(buildRuntimeImage(inspect.Container.Config.Image, inspect.Container.Config.Entrypoint, inspect.Container.Config.Cmd, "hostname"))
 		}
 	}
 
@@ -171,17 +170,17 @@ func ResolveArcaneRuntimeImage(ctx context.Context, dockerClient *mobyClient.Cli
 		}
 
 		if resolved, ok := resolveRuntimeImageFromContainers(ctx, dockerClient, containers.Items, label, true).Get(); ok {
-			return mo.Some(resolved)
+			return kit.Some(resolved)
 		}
 		if resolved, ok := resolveRuntimeImageFromContainers(ctx, dockerClient, containers.Items, label, false).Get(); ok {
-			return mo.Some(resolved)
+			return kit.Some(resolved)
 		}
 	}
 
-	return mo.None[RuntimeImage]()
+	return kit.None[RuntimeImage]()
 }
 
-func resolveRuntimeImageFromContainers(ctx context.Context, dockerClient *mobyClient.Client, containers []mobyContainer.Summary, label string, runningOnly bool) mo.Option[RuntimeImage] {
+func resolveRuntimeImageFromContainers(ctx context.Context, dockerClient *mobyClient.Client, containers []mobyContainer.Summary, label string, runningOnly bool) kit.Option[RuntimeImage] {
 	source := kit.Ternary(strings.Contains(label, ".agent="), "arcane-agent-label", "arcane-label")
 
 	for _, c := range containers {
@@ -193,14 +192,14 @@ func resolveRuntimeImageFromContainers(ctx context.Context, dockerClient *mobyCl
 		}
 		inspect, err := compat.ContainerInspectWithCompatibility(ctx, dockerClient, c.ID, mobyClient.ContainerInspectOptions{})
 		if err == nil && inspect.Container.Config != nil && strings.TrimSpace(inspect.Container.Config.Image) != "" {
-			return mo.Some(buildRuntimeImage(inspect.Container.Config.Image, inspect.Container.Config.Entrypoint, inspect.Container.Config.Cmd, source))
+			return kit.Some(buildRuntimeImage(inspect.Container.Config.Image, inspect.Container.Config.Entrypoint, inspect.Container.Config.Cmd, source))
 		}
 		if strings.TrimSpace(c.Image) != "" {
-			return mo.Some(buildRuntimeImage(c.Image, nil, nil, source))
+			return kit.Some(buildRuntimeImage(c.Image, nil, nil, source))
 		}
 	}
 
-	return mo.None[RuntimeImage]()
+	return kit.None[RuntimeImage]()
 }
 
 func buildRuntimeImage(image string, entrypoint, command []string, source string) RuntimeImage {

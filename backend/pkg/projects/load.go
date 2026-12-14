@@ -18,18 +18,18 @@ import (
 	"github.com/compose-spec/compose-go/v2/consts"
 	interp "github.com/compose-spec/compose-go/v2/interpolation"
 	"github.com/compose-spec/compose-go/v2/loader"
-	"github.com/compose-spec/compose-go/v2/paths"
+	composePaths "github.com/compose-spec/compose-go/v2/paths"
 	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/compose-spec/compose-go/v2/tree"
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/docker/go-units"
-	"github.com/samber/mo"
 
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
 
@@ -662,42 +662,33 @@ func ResolveRelativeProjectPaths(project *composeTypes.Project, workdir string) 
 		return
 	}
 
-	for name, service := range project.Services {
-		modified := false
+	// Compose files can reference Windows hosts even when Arcane runs on Linux.
+	resolve := func(candidate string) string {
+		if candidate == "" || composePaths.IsWindowsAbs(candidate) {
+			return candidate
+		}
+		return paths.ResolveRelative(workdir, candidate)
+	}
+
+	for _, service := range project.Services {
 		for i := range service.Volumes {
 			v := &service.Volumes[i]
 			if v.Type == composeTypes.VolumeTypeBind {
-				if resolved, ok := resolvePathRelative(workdir, v.Source).Get(); ok {
-					v.Source = resolved
-					modified = true
-				}
+				v.Source = resolve(v.Source)
 			}
 		}
-		if modified {
-			project.Services[name] = service
-		}
 	}
 
-	for name, secret := range project.Secrets {
-		if resolved, ok := resolvePathRelative(workdir, secret.File).Get(); ok {
-			secret.File = resolved
-			project.Secrets[name] = secret
-		}
-	}
-
-	for name, config := range project.Configs {
-		if resolved, ok := resolvePathRelative(workdir, config.File).Get(); ok {
-			config.File = resolved
-			project.Configs[name] = config
-		}
-	}
+	resolveFilePaths(project.Secrets, resolve)
+	resolveFilePaths(project.Configs, resolve)
 }
 
-func resolvePathRelative(workdir, candidate string) mo.Option[string] {
-	if candidate == "" || filepath.IsAbs(candidate) || paths.IsWindowsAbs(candidate) || workdir == "" {
-		return mo.None[string]()
+func resolveFilePaths[T composeTypes.SecretConfig | composeTypes.ConfigObjConfig](objects map[string]T, resolve func(string) string) {
+	for name, object := range objects {
+		file := composeTypes.FileObjectConfig(object)
+		file.File = resolve(file.File)
+		objects[name] = T(file)
 	}
-	return mo.Some(filepath.Clean(filepath.Join(workdir, candidate)))
 }
 
 func recordComposeDependencies(project *composeTypes.Project, dependencies *types.ComposeDependencies) {

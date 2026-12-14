@@ -12,9 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/samber/mo"
 	"github.com/shirou/gopsutil/v4/disk"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	kitfs "kit.getarcane.app/fs"
 )
@@ -83,10 +83,10 @@ func resolveProjectsDirectoryPath(ctx context.Context, projectsDirectory string)
 	return filepath.Clean(projectsDirectory)
 }
 
-func findBackendModuleRoot(ctx context.Context) mo.Option[string] {
+func findBackendModuleRoot(ctx context.Context) kit.Option[string] {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
 
 	candidates := []string{
@@ -96,11 +96,11 @@ func findBackendModuleRoot(ctx context.Context) mo.Option[string] {
 
 	for _, candidate := range candidates {
 		if isBackendModuleRoot(ctx, candidate) {
-			return mo.Some(candidate)
+			return kit.Some(candidate)
 		}
 	}
 
-	return mo.None[string]()
+	return kit.None[string]()
 }
 
 func isBackendModuleRoot(ctx context.Context, root string) bool {
@@ -122,17 +122,21 @@ func IsSafeSubdirectory(baseDir, subdir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+// ResolveRelative joins a relative filesystem path to baseDir without enforcing containment.
+func ResolveRelative[P ~string](baseDir string, candidate P) P {
+	if filepath.IsAbs(string(candidate)) {
+		return candidate
+	}
+	return P(filepath.Join(baseDir, string(candidate)))
+}
+
 func ResolvePathWithinDir(baseDir, candidate string) (string, error) {
 	resolvedBase, err := filepath.Abs(filepath.Clean(baseDir))
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve base directory %q: %w", baseDir, err)
 	}
 
-	resolvedPath := candidate
-	if !filepath.IsAbs(resolvedPath) {
-		resolvedPath = filepath.Join(resolvedBase, resolvedPath)
-	}
-	resolvedPath, err = filepath.Abs(filepath.Clean(resolvedPath))
+	resolvedPath, err := filepath.Abs(ResolveRelative(resolvedBase, candidate))
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve path %q: %w", candidate, err)
 	}

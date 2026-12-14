@@ -7,11 +7,10 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/samber/mo"
-
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/pkg/paths"
@@ -32,7 +31,7 @@ type (
 // A running container's mounts never change, so the first successful inspect per client is reused.
 var currentMountsCache atomic.Pointer[currentMounts]
 
-func ResolveHostPath(mounts []HostMount, containerPath string) mo.Option[string] {
+func ResolveHostPath(mounts []HostMount, containerPath string) kit.Option[string] {
 	cleaned := filepath.Clean(containerPath)
 
 	var (
@@ -53,14 +52,14 @@ func ResolveHostPath(mounts []HostMount, containerPath string) mo.Option[string]
 		}
 	}
 	if bestLen < 0 {
-		return mo.None[string]()
+		return kit.None[string]()
 	}
 
 	host := bestSource
 	if bestRel != "." {
 		host = paths.JoinHostRelativePath(host, bestRel)
 	}
-	return mo.Some(host)
+	return kit.Some(host)
 }
 
 func GetCurrentContainerMounts(ctx context.Context, dockerCli *mobyClient.Client) ([]HostMount, error) {

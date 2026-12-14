@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
@@ -348,7 +347,7 @@ func (s *SystemService) performBatchContainerAction(ctx context.Context, environ
 		Stopped:    kit.Ternary(opts.ActionName == "start", nil, processed),
 		Failed:     failed,
 		Errors:     errs,
-		ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+		ActivityID: kit.NonZeroPtr(strings.TrimSpace(activityID)),
 	}
 	if activityID != "" {
 		_, completeErr := s.activityService.CompleteActivity(

@@ -19,7 +19,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/labstack/echo/v5"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 
@@ -1116,13 +1115,13 @@ func (m *AuthMiddleware) resolvePermissionsOrDeny(ctx context.Context, authentic
 	return ps
 }
 
-func (m *AuthMiddleware) resolveEnvironmentAccessToken(ctx context.Context, token string) mo.Option[*environmentInternal.Environment] {
+func (m *AuthMiddleware) resolveEnvironmentAccessToken(ctx context.Context, token string) kit.Option[*environmentInternal.Environment] {
 	env, err := m.envTokenResolver.ResolveEnvironmentByAccessToken(ctx, token)
 	if err != nil || env == nil {
-		return mo.None[*environmentInternal.Environment]()
+		return kit.None[*environmentInternal.Environment]()
 	}
 
-	return mo.Some(env)
+	return kit.Some(env)
 }
 
 func setAgentUser(c *echo.Context, ps *authz.PermissionSet) {

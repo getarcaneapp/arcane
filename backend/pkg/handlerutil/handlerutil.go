@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/mapping"
@@ -67,7 +66,7 @@ func OK[T any](data T) *Out[T] {
 func MessageOutput(message, activityID string) *Out[types.MessageResponse] {
 	return OK(types.MessageResponse{
 		Message:    message,
-		ActivityID: mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+		ActivityID: kit.NonZeroPtr(strings.TrimSpace(activityID)),
 	})
 }
 

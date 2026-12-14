@@ -18,7 +18,6 @@ import (
 	"github.com/distribution/reference"
 	"github.com/google/go-containerregistry/pkg/v1"
 	"github.com/italypaleale/francis/builtin/workflow"
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
@@ -394,7 +393,7 @@ func (s *ImageUpdateService) completeImageUpdateActivity(ctx context.Context, ac
 		case errors.Is(context.Cause(ctx), activity.ErrCanceled):
 			return types.ActivityStatusCancelled, nil, "Image update check cancelled"
 		default:
-			return types.ActivityStatusFailed, mo.EmptyableToOption(strings.TrimSpace(message)).ToPointer(), cmp.Or(message, "Image update check completed")
+			return types.ActivityStatusFailed, kit.NonZeroPtr(strings.TrimSpace(message)), cmp.Or(message, "Image update check completed")
 		}
 	}()
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -413,7 +412,7 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 			Type:          types.ActivityTypeImageUpdateCheck,
 			Queue:         true,
 			ResourceType:  new("image"),
-			ResourceName:  mo.EmptyableToOption(strings.TrimSpace(imageRef)).ToPointer(),
+			ResourceName:  kit.NonZeroPtr(strings.TrimSpace(imageRef)),
 			Step:          "Checking image updates",
 			LatestMessage: "Image update check started",
 			Metadata: database.JSON{
@@ -463,7 +462,7 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 			Error:          "Invalid image reference format",
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(startTime).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}
 		s.completeImageUpdateActivity(ctx, activityID, false, result.Error)
 		return result, nil
@@ -500,7 +499,7 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 			Error:          err.Error(),
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(startTime).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}
 		if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 			Type:          eventInternal.EventTypeImageScan,
@@ -570,10 +569,10 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 	return result, nil
 }
 
-func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs int) mo.Option[*types.ImageUpdateResponse] {
+func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs int) kit.Option[*types.ImageUpdateResponse] {
 	pinnedDigest, ok := digest.FromReferenceSuffix(strings.TrimSpace(imageRef))
 	if !ok {
-		return mo.None[*types.ImageUpdateResponse]()
+		return kit.None[*types.ImageUpdateResponse]()
 	}
 
 	tag := func() string {
@@ -585,7 +584,7 @@ func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs i
 		return "latest"
 	}()
 
-	return mo.Some(&types.ImageUpdateResponse{
+	return kit.Some(&types.ImageUpdateResponse{
 		UpdateType:     UpdateTypeDigest,
 		CurrentVersion: tag,
 		LatestVersion:  tag,
@@ -593,7 +592,7 @@ func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs i
 		LatestDigest:   pinnedDigest,
 		CheckTime:      time.Now(),
 		ResponseTimeMs: responseTimeMs,
-		ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+		ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 	})
 }
 
@@ -1027,19 +1026,19 @@ func buildImageUpdateRecord(imageID, repo, tag string, result *types.ImageUpdate
 		CheckTime:    result.CheckTime,
 		LatestSeenAt: latestSeenAt,
 		LatestVersion: cmp.Or(
-			mo.EmptyableToOption(result.LatestVersion).ToPointer(),
+			kit.NonZeroPtr(result.LatestVersion),
 			kit.Ternary(sameCarriedDigest, kit.FromPtr(carried).LatestVersion, nil),
 		),
-		CurrentDigest:    mo.EmptyableToOption(result.CurrentDigest).ToPointer(),
-		LatestDigest:     cmp.Or(mo.EmptyableToOption(result.LatestDigest).ToPointer(), kit.FromPtr(carried).LatestDigest),
+		CurrentDigest:    kit.NonZeroPtr(result.CurrentDigest),
+		LatestDigest:     cmp.Or(kit.NonZeroPtr(result.LatestDigest), kit.FromPtr(carried).LatestDigest),
 		CurrentCreated:   cmp.Or(result.CurrentCreated, kit.FromPtr(carried).CurrentCreated),
 		LatestCreated:    cmp.Or(result.LatestCreated, kit.Ternary(sameCarriedDigest, kit.FromPtr(carried).LatestCreated, nil)),
-		LastError:        mo.EmptyableToOption(result.Error).ToPointer(),
+		LastError:        kit.NonZeroPtr(result.Error),
 		BlockedReason:    kit.FromPtr(blocked).BlockedReason,
 		BlockedPolicy:    kit.FromPtr(blocked).BlockedPolicy,
-		AuthMethod:       mo.EmptyableToOption(result.AuthMethod).ToPointer(),
-		AuthUsername:     mo.EmptyableToOption(result.AuthUsername).ToPointer(),
-		AuthRegistry:     mo.EmptyableToOption(result.AuthRegistry).ToPointer(),
+		AuthMethod:       kit.NonZeroPtr(result.AuthMethod),
+		AuthUsername:     kit.NonZeroPtr(result.AuthUsername),
+		AuthRegistry:     kit.NonZeroPtr(result.AuthRegistry),
 		ID:               imageID,
 		Repository:       repo,
 		Tag:              tag,
@@ -1215,8 +1214,8 @@ func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, 
 					"latest_version":  cmp.Or(snapshot.Version, tag),
 					"current_digest":  pulledDigest,
 					"latest_digest":   pulledDigest,
-					"current_created": mo.EmptyableToOption(snapshot.Created).ToPointer(),
-					"latest_created":  mo.EmptyableToOption(snapshot.Created).ToPointer(),
+					"current_created": kit.NonZeroPtr(snapshot.Created),
+					"latest_created":  kit.NonZeroPtr(snapshot.Created),
 					"check_time":      checkTime,
 				}).Error; refreshProjectChecksErr != nil {
 				return fmt.Errorf("refresh project update checks: %w", refreshProjectChecksErr)
@@ -1229,8 +1228,8 @@ func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, 
 			LatestVersion:  cmp.Or(snapshot.Version, snapshot.Tag),
 			CurrentDigest:  snapshot.PrimaryDigest,
 			LatestDigest:   snapshot.PrimaryDigest,
-			CurrentCreated: mo.EmptyableToOption(snapshot.Created).ToPointer(),
-			LatestCreated:  mo.EmptyableToOption(snapshot.Created).ToPointer(),
+			CurrentCreated: kit.NonZeroPtr(snapshot.Created),
+			LatestCreated:  kit.NonZeroPtr(snapshot.Created),
 			CheckTime:      checkTime,
 		}); savePreparedUpdateResultWithTxErr != nil {
 			return fmt.Errorf("save pulled image update state: %w", savePreparedUpdateResultWithTxErr)
@@ -1406,7 +1405,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 				}(),
 				CheckTime:      time.Now(),
 				ResponseTimeMs: int(time.Since(start).Milliseconds()),
-				ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 				HasUpdate:      source.HasUpdate,
 			}, snapshot, sourceErr
 		}
@@ -1421,7 +1420,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 			CurrentDigest:  snapshot.PrimaryDigest,
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(start).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}, snapshot, nil
 	}
 	// A missing compose build image has no registry to check.
@@ -1431,7 +1430,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 			CurrentVersion: parts.Tag,
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(start).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}, nil, nil
 	}
 
@@ -1440,7 +1439,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 			Error:          acquireErr.Error(),
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(start).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		}, nil, acquireErr
 	}
 	registryCtx, registryCancel := context.WithTimeout(ctx, timeouts.GetDuration(s.settingsService.GetSettingsConfig().RegistryTimeout.AsInt(), timeouts.DefaultRegistry))
@@ -1452,7 +1451,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 			Error:          digestErr.Error(),
 			CheckTime:      time.Now(),
 			ResponseTimeMs: int(time.Since(start).Milliseconds()),
-			ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+			ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 			AuthMethod:     kit.FromPtr(digestResult).AuthMethod,
 			AuthUsername:   kit.FromPtr(digestResult).AuthUsername,
 			AuthRegistry:   kit.FromPtr(digestResult).AuthRegistry,
@@ -1470,7 +1469,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 					LatestDigest:   digestResult.Digest,
 					CheckTime:      time.Now(),
 					ResponseTimeMs: int(time.Since(start).Milliseconds()),
-					ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+					ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 					AuthMethod:     digestResult.AuthMethod,
 					AuthUsername:   digestResult.AuthUsername,
 					AuthRegistry:   digestResult.AuthRegistry,
@@ -1481,7 +1480,7 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 				Error:          ldErr.Error(),
 				CheckTime:      time.Now(),
 				ResponseTimeMs: int(time.Since(start).Milliseconds()),
-				ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+				ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 				AuthMethod:     digestResult.AuthMethod,
 				AuthUsername:   digestResult.AuthUsername,
 				AuthRegistry:   digestResult.AuthRegistry,
@@ -1526,11 +1525,11 @@ func (s *ImageUpdateService) checkSingleImageInBatch(
 		LatestVersion:  strings.TrimSpace(kit.FromPtr(latestConfig).Config.Labels[registryInternal.OCIImageVersionLabel]),
 		CurrentDigest:  kit.Ternary(slices.Contains(snapshot.AllDigests, digestResult.Digest), digestResult.Digest, snapshot.PrimaryDigest),
 		LatestDigest:   digestResult.Digest,
-		CurrentCreated: mo.EmptyableToOption(snapshot.Created).ToPointer(),
-		LatestCreated:  mo.EmptyableToOption(kit.FromPtr(latestConfig).Created.UTC()).ToPointer(),
+		CurrentCreated: kit.NonZeroPtr(snapshot.Created),
+		LatestCreated:  kit.NonZeroPtr(kit.FromPtr(latestConfig).Created.UTC()),
 		CheckTime:      time.Now(),
 		ResponseTimeMs: int(time.Since(start).Milliseconds()),
-		ActivityID:     mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+		ActivityID:     kit.NonZeroPtr(strings.TrimSpace(activityID)),
 		AuthMethod:     digestResult.AuthMethod,
 		AuthUsername:   digestResult.AuthUsername,
 		AuthRegistry:   digestResult.AuthRegistry,
@@ -1656,7 +1655,7 @@ func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.Imag
 			ImageRef:         result.ImageRef,
 			ContainerUpdates: result.ContainerUpdates,
 			CheckTime:        result.CheckTime,
-			ActivityID:       mo.EmptyableToOption(outcome.ActivityID).ToPointer(),
+			ActivityID:       kit.NonZeroPtr(outcome.ActivityID),
 			UpdateType:       result.UpdateType,
 			CurrentVersion:   result.CurrentVersion,
 			LatestVersion:    result.LatestVersion,

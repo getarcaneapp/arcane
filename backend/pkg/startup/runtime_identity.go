@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/samber/mo"
-
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/fs"
@@ -225,7 +223,7 @@ func configureRuntimeDockerConfigEnv(cfg *RuntimeIdentityConfig, setenv func(str
 	return configDir, nil
 }
 
-func runtimeIdentitySupplementaryGroups(ctx context.Context, dockerHost string, socketGroup func(context.Context, string) mo.Option[uint32]) []uint32 {
+func runtimeIdentitySupplementaryGroups(ctx context.Context, dockerHost string, socketGroup func(context.Context, string) kit.Option[uint32]) []uint32 {
 	socketPath := defaultDockerSocketPath
 	if value := strings.TrimSpace(dockerHost); value != "" {
 		parsed, err := url.Parse(value)

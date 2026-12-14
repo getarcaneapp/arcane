@@ -37,6 +37,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/francis"
 	git "getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/volumes"
@@ -446,14 +447,14 @@ func (session systemBackupSnapshotSession) openSafetySnapshot(
 	if err != nil {
 		return systemBackupSafetySnapshot{}, fmt.Errorf("open pre-restore system backup: %w", err)
 	}
-	paths := make(map[string]struct{}, len(snapshot.entries))
+	snapshotPaths := make(map[string]struct{}, len(snapshot.entries))
 	for _, entry := range snapshot.entries {
-		paths[entry.Path] = struct{}{}
+		snapshotPaths[entry.Path] = struct{}{}
 	}
 	return systemBackupSafetySnapshot{
 		systemBackupSnapshotLocation: location,
 		layout:                       snapshot.layout,
-		paths:                        paths,
+		paths:                        snapshotPaths,
 	}, nil
 }
 
@@ -1523,7 +1524,7 @@ func snapshotSourceFiles(ctx context.Context, layout backupSourceLayout) (map[st
 		if root == "" {
 			continue
 		}
-		if entry, statErr := (acfs.Host{}).Stat(ctx, kit.Ternary(filepath.IsAbs(root), root, filepath.Join(layout.dataDirectory, root)), acfs.StatOptions{FollowFinal: true}); statErr == nil {
+		if entry, statErr := (acfs.Host{}).Stat(ctx, paths.ResolveRelative(layout.dataDirectory, root), acfs.StatOptions{FollowFinal: true}); statErr == nil {
 			projectRoots = append(projectRoots, entry)
 		}
 	}

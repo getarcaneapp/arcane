@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/samber/mo"
 	"golang.org/x/sync/errgroup"
 
 	mobyClient "github.com/moby/moby/client"
@@ -64,7 +63,7 @@ type (
 
 	systemPruneBeginResult struct {
 		activityID string
-		started    mo.Option[struct{}]
+		started    kit.Option[struct{}]
 	}
 
 	pruneResource struct {
@@ -108,7 +107,7 @@ func (s *Service) PruneAll(ctx context.Context, environmentID string, req types.
 		slog.InfoContext(ctx, "System prune already running", "environmentId", environmentID, "activityId", prune.activityID)
 		return &types.PruneAllResult{
 			Success:    true,
-			ActivityID: mo.EmptyableToOption(strings.TrimSpace(prune.activityID)).ToPointer(),
+			ActivityID: kit.NonZeroPtr(strings.TrimSpace(prune.activityID)),
 		}, false, nil
 	}
 
@@ -123,7 +122,7 @@ func (s *Service) PruneAll(ctx context.Context, environmentID string, req types.
 		result := &types.PruneAllResult{
 			Success:    false,
 			Errors:     []string{err.Error()},
-			ActivityID: mo.EmptyableToOption(strings.TrimSpace(prune.activityID)).ToPointer(),
+			ActivityID: kit.NonZeroPtr(strings.TrimSpace(prune.activityID)),
 		}
 		s.completeSystemPruneActivity(ctx, prune.activityID, result)
 		return result, true, err
@@ -137,7 +136,7 @@ func (s *Service) StartPruneAll(ctx context.Context, environmentID string, req t
 		slog.InfoContext(ctx, "System prune already running", "environmentId", environmentID, "activityId", prune.activityID)
 		return &types.PruneAllResult{
 			Success:    true,
-			ActivityID: mo.EmptyableToOption(strings.TrimSpace(prune.activityID)).ToPointer(),
+			ActivityID: kit.NonZeroPtr(strings.TrimSpace(prune.activityID)),
 		}
 	}
 
@@ -149,7 +148,7 @@ func (s *Service) StartPruneAll(ctx context.Context, environmentID string, req t
 
 	return &types.PruneAllResult{
 		Success:    true,
-		ActivityID: mo.EmptyableToOption(strings.TrimSpace(prune.activityID)).ToPointer(),
+		ActivityID: kit.NonZeroPtr(strings.TrimSpace(prune.activityID)),
 	}
 }
 
@@ -158,7 +157,7 @@ func (s *Service) beginSystemPrune(ctx context.Context, environmentID string, re
 	defer s.pruneMu.Unlock()
 
 	if activityID, ok := s.runningPrunes[environmentID]; ok {
-		return systemPruneBeginResult{activityID: activityID, started: mo.None[struct{}]()}
+		return systemPruneBeginResult{activityID: activityID, started: kit.None[struct{}]()}
 	}
 
 	localActivity, err := s.activityService.StartActivity(ctx, activityInternal.StartActivityRequest{
@@ -181,7 +180,7 @@ func (s *Service) beginSystemPrune(ctx context.Context, environmentID string, re
 	}
 	activityID := kit.Ternary(err != nil, "", kit.FromPtr(localActivity).ID)
 	s.runningPrunes[environmentID] = activityID
-	return systemPruneBeginResult{activityID: activityID, started: mo.Some(struct{}{})}
+	return systemPruneBeginResult{activityID: activityID, started: kit.Some(struct{}{})}
 }
 
 func (s *Service) finishSystemPrune(environmentID string) {
@@ -293,7 +292,7 @@ func (s *Service) runSystemPrune(ctx context.Context, req types.PruneAllRequest,
 		BuildCacheSpaceReclaimed: buildCache.BuildCacheSpaceReclaimed,
 		Success:                  len(errs) == 0,
 		Errors:                   errs,
-		ActivityID:               mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer(),
+		ActivityID:               kit.NonZeroPtr(strings.TrimSpace(activityID)),
 	}
 	slog.InfoContext(
 		ctx,
@@ -542,7 +541,7 @@ func (s *Service) PruneScheduled(ctx context.Context, environmentID string, req 
 	if prune.started.IsAbsent() {
 		return &types.PruneAllResult{
 			Success:    true,
-			ActivityID: mo.EmptyableToOption(prune.activityID).ToPointer(),
+			ActivityID: kit.NonZeroPtr(prune.activityID),
 		}, false, nil
 	}
 	defer s.finishSystemPrune(environmentID)
@@ -550,7 +549,7 @@ func (s *Service) PruneScheduled(ctx context.Context, environmentID string, req 
 		result := &types.PruneAllResult{
 			Success:    false,
 			Errors:     []string{err.Error()},
-			ActivityID: mo.EmptyableToOption(prune.activityID).ToPointer(),
+			ActivityID: kit.NonZeroPtr(prune.activityID),
 		}
 		s.completeSystemPruneActivity(ctx, prune.activityID, result)
 		return result, true, err
@@ -948,7 +947,7 @@ func (s *Service) executePrunePlan(
 			BuildCacheSpaceReclaimed: buildCacheSpace,
 			Success:                  len(errs) == 0,
 			Errors:                   errs,
-			ActivityID:               mo.EmptyableToOption(activityID).ToPointer(),
+			ActivityID:               kit.NonZeroPtr(activityID),
 		}, err
 	}
 	for _, resource := range plan.Resources {

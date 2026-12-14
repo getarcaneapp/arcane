@@ -34,7 +34,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/samber/mo"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -1558,7 +1557,7 @@ func (s *ContainerRegistryService) SyncRegistries(ctx context.Context, syncItems
 				existing.AWSAccessKeyID == item.AWSAccessKeyID && existing.AWSRegion == item.AWSRegion,
 			) &&
 			existing.URL == item.URL &&
-			mo.PointerToOption(existing.Description) == mo.PointerToOption(item.Description) &&
+			kit.PointerToOption(existing.Description) == kit.PointerToOption(item.Description) &&
 			existing.Insecure == item.Insecure &&
 			existing.Enabled == item.Enabled &&
 			slices.Equal(existing.RepositoryNames, repositoryNames) {

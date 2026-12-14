@@ -23,7 +23,6 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -504,7 +503,7 @@ func (s *PasskeyService) FinishRegistration(ctx context.Context, req FinishRegis
 	if err != nil {
 		return nil, err
 	}
-	if mo.PointerToOption(ceremony.UserID) != mo.Some(req.UserID) || mo.PointerToOption(ceremony.SessionID) != mo.Some(req.SessionID) {
+	if kit.PointerToOption(ceremony.UserID) != kit.Some(req.UserID) || kit.PointerToOption(ceremony.SessionID) != kit.Some(req.SessionID) {
 		return nil, ErrPasskeyCeremony
 	}
 
@@ -767,7 +766,7 @@ func (s *PasskeyService) FinishStepUp(ctx context.Context, transactionID, sessio
 	if err != nil {
 		return nil, err
 	}
-	if mo.PointerToOption(transaction.SessionID) != mo.Some(sessionID) {
+	if kit.PointerToOption(transaction.SessionID) != kit.Some(sessionID) {
 		return nil, ErrPasskeyTransaction
 	}
 	if ensureActiveSessionErr := s.ensureActiveSession(ctx, transaction.UserID, sessionID); ensureActiveSessionErr != nil {
@@ -1172,7 +1171,7 @@ func (s *PasskeyService) finishKnownUserAssertion(ctx context.Context, transacti
 	if err != nil {
 		return nil, err
 	}
-	if kit.FromPtr(ceremony.AuthTransactionID) != transaction.ID || mo.PointerToOption(ceremony.UserID) != mo.Some(transaction.UserID) {
+	if kit.FromPtr(ceremony.AuthTransactionID) != transaction.ID || kit.PointerToOption(ceremony.UserID) != kit.Some(transaction.UserID) {
 		return nil, ErrPasskeyCeremony
 	}
 	var localSession webauthn.SessionData
@@ -1388,8 +1387,8 @@ func newAuthTransaction(userID, kind, source string, meta types.SessionMeta, ses
 		UserID:     userID,
 		SessionID:  sessionID,
 		Source:     cmp.Or(strings.TrimSpace(source), sessionInternal.UserSessionSourceLocal),
-		UserAgent:  mo.EmptyableToOption(strings.TrimSpace(meta.UserAgent)).ToPointer(),
-		IPAddress:  mo.EmptyableToOption(strings.TrimSpace(meta.IPAddress)).ToPointer(),
+		UserAgent:  kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent)),
+		IPAddress:  kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
 		Status:     authTransactionPending,
 		SecretHash: secretHash,
 		ExpiresAt:  time.Now().Add(passkeyStepUpTTL),
@@ -1520,7 +1519,7 @@ func normalizePasskeyAssertionExtensions(sessionExtensions protocol.SessionExten
 	if assertion == nil {
 		return
 	}
-	if mo.PointerToOption(assertion.ClientExtensionResults.AppID) != mo.Some(false) {
+	if kit.PointerToOption(assertion.ClientExtensionResults.AppID) != kit.Some(false) {
 		return
 	}
 	if sessionExtensions.AppID != "" || slices.Contains(sessionExtensions.Requested, protocol.ExtensionAppID) {

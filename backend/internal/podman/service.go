@@ -12,8 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samber/mo"
-
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/compat"
 
@@ -144,15 +142,15 @@ func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.C
 	return rt.Client.ContainerTop(ctx, containerID)
 }
 
-func (s *Service) PodCount(ctx context.Context) mo.Option[int] {
+func (s *Service) PodCount(ctx context.Context) kit.Option[int] {
 	items, err := s.pods.List(ctx)
 	if err != nil {
 		if !errors.Is(err, common.ErrPodmanNotDetected) {
 			slog.DebugContext(ctx, "Skipping Podman pod count", "error", err)
 		}
-		return mo.None[int]()
+		return kit.None[int]()
 	}
-	return mo.Some(len(items))
+	return kit.Some(len(items))
 }
 
 func (s *Service) ContainerUnitAction(ctx context.Context, containerRef string, action func(podman.Systemd, context.Context, string) error) (bool, error) {

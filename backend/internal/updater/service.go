@@ -17,7 +17,6 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/italypaleale/francis/builtin/workflow"
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
@@ -314,7 +313,7 @@ func (s *UpdaterService) ApplyPending(ctx context.Context, options types.Updater
 		// keep: stamps the named result on every return path
 		out.Duration = cmp.Or(out.Duration, time.Since(start).String())
 		// keep: stamps the named result on every return path
-		out.ActivityID = mo.EmptyableToOption(activityID).ToPointer()
+		out.ActivityID = kit.NonZeroPtr(activityID)
 		err = progress.completeBatch(ctx, options, out, batchCompleted, err)
 		s.completeAutoUpdateActivity(ctx, activityID, "Auto-update run completed", func() string {
 			switch {
@@ -800,7 +799,7 @@ func (s *UpdaterService) runSingleContainerUpdate(ctx context.Context, container
 		// keep: stamps the named result on every return path
 		out.Duration = cmp.Or(out.Duration, time.Since(start).String())
 		// keep: stamps the named result on every return path
-		out.ActivityID = mo.EmptyableToOption(activityID).ToPointer()
+		out.ActivityID = kit.NonZeroPtr(activityID)
 	}()
 	ctx = contextWithActivityID(ctx, activityID)
 	if activityID != "" {
@@ -1762,7 +1761,7 @@ func (s *UpdaterService) singleContainerActivityRequest(ctx context.Context, con
 			return &types.Actor{
 				ID:          initiator.UserID,
 				Username:    initiator.Username,
-				DisplayName: mo.EmptyableToOption(initiator.DisplayName).ToPointer(),
+				DisplayName: kit.NonZeroPtr(initiator.DisplayName),
 			}
 		}(),
 		Step:          "Updating container",
@@ -2117,7 +2116,7 @@ func (s *UpdaterService) RecordUpdateRun(ctx context.Context, result updater.Res
 		UpdateApplied:    result.UpdateApplied,
 		OldImageVersions: kit.Ternary(result.OldImage != "", database.JSON{"main": result.OldImage}, nil),
 		NewImageVersions: kit.Ternary(result.NewImage != "", database.JSON{"main": result.NewImage}, nil),
-		Error:            mo.EmptyableToOption(errorText).ToPointer(),
+		Error:            kit.NonZeroPtr(errorText),
 		Details:          kit.Ternary(len(result.Details) > 0, maps.Clone(result.Details), nil),
 	}).Error
 	name := cmp.Or(strings.TrimSpace(result.ResourceName), result.ResourceID)
@@ -2484,7 +2483,7 @@ func (s *UpdaterService) checkProjectService(
 				ServiceName:   service.Name,
 				PolicyKey:     policyKey,
 				CheckTime:     checkTime,
-				LatestVersion: mo.EmptyableToOption(source.Latest).ToPointer(),
+				LatestVersion: kit.NonZeroPtr(source.Latest),
 				LastError: func() *string {
 					if sourceErr == nil {
 						return nil
@@ -2577,8 +2576,8 @@ func (s *UpdaterService) checkProjectService(
 		PolicyKey:     policyKey,
 		CheckTime:     checkTime,
 		LatestVersion: latestVersion,
-		CurrentDigest: mo.EmptyableToOption(cmp.Or(staleDigest, check.CurrentDigest)).ToPointer(),
-		LatestDigest:  mo.EmptyableToOption(check.TargetDigest).ToPointer(),
+		CurrentDigest: kit.NonZeroPtr(cmp.Or(staleDigest, check.CurrentDigest)),
+		LatestDigest:  kit.NonZeroPtr(check.TargetDigest),
 		LastError: func() *string {
 			switch {
 			case checkErr != nil && !errdefs.IsNotFound(checkErr):

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/samber/mo"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyVolume "github.com/moby/moby/api/types/volume"
@@ -237,19 +236,19 @@ func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName str
 	return resp.ID, cleanup, nil
 }
 
-func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName string) (mo.Option[string], error) {
+func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName string) (kit.Option[string], error) {
 	s.helperMu.Lock()
 	helper := s.helperByVolume[volumeName]
 	s.helperMu.Unlock()
 	if helper == nil || helper.id == "" {
-		return mo.None[string](), nil
+		return kit.None[string](), nil
 	}
 
 	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, helper.id, mobyClient.ContainerInspectOptions{})
 	})
 	if err != nil && !errdefs.IsNotFound(err) {
-		return mo.None[string](), fmt.Errorf("failed to inspect volume helper container: %w", err)
+		return kit.None[string](), fmt.Errorf("failed to inspect volume helper container: %w", err)
 	}
 	running := err == nil && kit.FromPtr(inspect.Container.State).Running
 	if err == nil && !running {
@@ -257,7 +256,7 @@ func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName string
 			return dockerClient.ContainerRemove(ctx, helper.id, volumes.RemoveOptions())
 		})
 		if removeErr != nil && !errdefs.IsNotFound(removeErr) {
-			return mo.None[string](), fmt.Errorf("failed to remove stopped volume helper container: %w", removeErr)
+			return kit.None[string](), fmt.Errorf("failed to remove stopped volume helper container: %w", removeErr)
 		}
 	}
 	if !running {
@@ -266,12 +265,12 @@ func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName string
 			delete(s.helperByVolume, volumeName)
 		}
 		s.helperMu.Unlock()
-		return mo.None[string](), nil
+		return kit.None[string](), nil
 	}
 
 	s.touchHelper(volumeName)
 
-	return mo.Some(helper.id), nil
+	return kit.Some(helper.id), nil
 }
 
 func (s *VolumeService) touchHelper(volumeName string) {

@@ -10,7 +10,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/samber/mo"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
@@ -39,10 +38,10 @@ func (s *SessionService) CreateSession(ctx context.Context, userID string, expir
 	session := &UserSession{
 		UserID:           userID,
 		RefreshTokenHash: refreshHash,
-		UserAgent:        mo.EmptyableToOption(strings.TrimSpace(meta.UserAgent)).ToPointer(),
-		IPAddress:        mo.EmptyableToOption(strings.TrimSpace(meta.IPAddress)).ToPointer(),
+		UserAgent:        kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent)),
+		IPAddress:        kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
 		Source:           source,
-		MFAMethod:        mo.EmptyableToOption(strings.TrimSpace(meta.MFAMethod)).ToPointer(),
+		MFAMethod:        kit.NonZeroPtr(strings.TrimSpace(meta.MFAMethod)),
 		MFAVerifiedAt:    meta.MFAVerifiedAt,
 		LastUsedAt:       now,
 		ExpiresAt:        expiresAt,
@@ -61,7 +60,7 @@ func (s *SessionService) CreateFederatedSession(ctx context.Context, userID stri
 		UserID:                userID,
 		RefreshTokenHash:      refreshHash,
 		Source:                UserSessionSourceFederated,
-		FederatedCredentialID: mo.EmptyableToOption(strings.TrimSpace(credentialID)).ToPointer(),
+		FederatedCredentialID: kit.NonZeroPtr(strings.TrimSpace(credentialID)),
 		LastUsedAt:            now,
 		ExpiresAt:             expiresAt,
 	}
@@ -116,8 +115,8 @@ func (s *SessionService) RotateRefreshToken(ctx context.Context, sessionID, refr
 			"refresh_token_hash": newHash,
 			"last_used_at":       now,
 			"updated_at":         now,
-			"user_agent":         mo.EmptyableToOption(strings.TrimSpace(meta.UserAgent)).ToPointer(),
-			"ip_address":         mo.EmptyableToOption(strings.TrimSpace(meta.IPAddress)).ToPointer(),
+			"user_agent":         kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent)),
+			"ip_address":         kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
 		}
 		result := tx.Model(&UserSession{}).
 			Where("id = ? AND refresh_token_hash = ? AND revoked_at IS NULL", session.ID, session.RefreshTokenHash).
@@ -138,8 +137,8 @@ func (s *SessionService) RotateRefreshToken(ctx context.Context, sessionID, refr
 	rotated.RefreshTokenHash = newHash
 	rotated.LastUsedAt = now
 	rotated.UpdatedAt = &now
-	rotated.UserAgent = mo.EmptyableToOption(strings.TrimSpace(meta.UserAgent)).ToPointer()
-	rotated.IPAddress = mo.EmptyableToOption(strings.TrimSpace(meta.IPAddress)).ToPointer()
+	rotated.UserAgent = kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent))
+	rotated.IPAddress = kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress))
 
 	return &rotated, newRefreshJTI, nil
 }

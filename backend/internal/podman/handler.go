@@ -7,7 +7,6 @@ import (
 	"maps"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 
 	kit "kit.getarcane.app"
 
@@ -77,10 +76,10 @@ func (h *Handler) audit(ctx context.Context, environmentID, action, resourceType
 		Title:         "Podman operation: " + action,
 		Description:   "Podman operation '" + action + "' completed",
 		ResourceType:  new("podman." + resourceType),
-		ResourceID:    mo.EmptyableToOption(resourceName).ToPointer(),
-		ResourceName:  mo.EmptyableToOption(resourceName).ToPointer(),
-		UserID:        mo.EmptyableToOption(actor.ID).ToPointer(),
-		Username:      mo.EmptyableToOption(actor.Username).ToPointer(),
+		ResourceID:    kit.NonZeroPtr(resourceName),
+		ResourceName:  kit.NonZeroPtr(resourceName),
+		UserID:        kit.NonZeroPtr(actor.ID),
+		Username:      kit.NonZeroPtr(actor.Username),
 		EnvironmentID: new(cmp.Or(environmentID, "0")),
 		Metadata:      meta,
 	}); err != nil {

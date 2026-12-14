@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 	"kit.getarcane.app/builds/pkg/contextsource"
 
 	"getarcane.dev/arcane/v3/pkg/imageref"
+	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/types/v3"
 )
 
@@ -25,8 +25,8 @@ func ResolveBuildContext(workingDir string, svc composeTypes.ServiceConfig, serv
 		contextDir = workingDir
 	} else if _, isGitContext, err := contextsource.ParseGitBuildContextSource(contextDir); err != nil {
 		return "", fmt.Errorf("invalid build context for service %s: %w", serviceName, err)
-	} else if !isGitContext && !filepath.IsAbs(contextDir) {
-		contextDir = filepath.Join(workingDir, contextDir)
+	} else if !isGitContext {
+		contextDir = paths.ResolveRelative(workingDir, contextDir)
 	}
 
 	if contextDir == "" {

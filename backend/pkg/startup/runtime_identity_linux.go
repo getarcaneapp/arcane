@@ -9,9 +9,9 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/samber/mo"
 	"golang.org/x/sys/unix"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 )
 
@@ -42,11 +42,11 @@ func dropRuntimeIdentity(ctx context.Context, req runtimeIdentityRequest) error 
 	return nil
 }
 
-func resolveSocketGroup(ctx context.Context, socketPath string) mo.Option[uint32] {
+func resolveSocketGroup(ctx context.Context, socketPath string) kit.Option[uint32] {
 	entry, err := acfs.Host{}.Stat(ctx, socketPath, acfs.StatOptions{FollowFinal: true})
 	if err != nil {
-		return mo.None[uint32]()
+		return kit.None[uint32]()
 	}
 
-	return mo.Some(uint32(entry.GID))
+	return kit.Some(uint32(entry.GID))
 }

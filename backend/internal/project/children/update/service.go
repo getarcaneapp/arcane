@@ -17,7 +17,6 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/template"
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"github.com/samber/mo"
 	"go.yaml.in/yaml/v4"
 
 	mobyClient "github.com/moby/moby/client"
@@ -153,7 +152,7 @@ func (s *Service) Prepare(req RenameRequest) *types.ProjectRenameJournal {
 		NewName:    newName,
 		OldPath:    filepath.Clean(req.OldPath),
 		NewPath:    filepath.Clean(filepath.Join(req.ProjectsDirectory, newDirName)),
-		OldDirName: mo.PointerToOption(req.OldDirName).ToPointer(),
+		OldDirName: kit.PointerToOption(req.OldDirName).ToPointer(),
 		NewDirName: newDirName,
 		Phase:      types.ProjectRenameJournalPhaseStarted,
 		Volumes: func() []types.VolumeJournalVolume {

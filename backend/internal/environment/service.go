@@ -20,7 +20,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/samber/mo"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 
@@ -867,14 +866,14 @@ func DisplayName(environmentID, storedName string) string {
 	return kit.Ternary(id == "" || id == LocalEnvironmentID, localEnvironmentFallbackName, id)
 }
 
-func (s *EnvironmentService) GetActiveRemoteEnvironmentSnapshot(environmentID string) mo.Option[Environment] {
+func (s *EnvironmentService) GetActiveRemoteEnvironmentSnapshot(environmentID string) kit.Option[Environment] {
 	s.remoteEnvs.mu.RLock()
 	envRecord, ok := s.remoteEnvs.envs[environmentID]
 	s.remoteEnvs.mu.RUnlock()
 	if !ok || envRecord.ID == "" || envRecord.ID == "0" || !envRecord.Enabled || envRecord.Hidden {
-		return mo.None[Environment]()
+		return kit.None[Environment]()
 	}
-	return mo.Some(envRecord)
+	return kit.Some(envRecord)
 }
 
 func (s *EnvironmentService) ListActiveRemoteEnvironments(ctx context.Context) ([]Environment, error) {
@@ -1269,7 +1268,7 @@ func agentHostInfo(runtimeState *agent.TunnelRuntimeState) *types.AgentHostInfo 
 	}
 }
 
-func agentTunnelStats(runtimeState *agent.TunnelRuntimeState, history mo.Option[agent.TunnelHistory]) *types.AgentTunnelStats {
+func agentTunnelStats(runtimeState *agent.TunnelRuntimeState, history kit.Option[agent.TunnelHistory]) *types.AgentTunnelStats {
 	record, hasHistory := history.Get()
 	if runtimeState == nil && !hasHistory {
 		return nil
@@ -1782,16 +1781,16 @@ func (s *EnvironmentService) EnrollAgentEnvironment(ctx context.Context, p Enrol
 	}, nil
 }
 
-func (s *EnvironmentService) FindEnrollmentRequestEnvironment(ctx context.Context, requestHash string) (mo.Option[Environment], error) {
+func (s *EnvironmentService) FindEnrollmentRequestEnvironment(ctx context.Context, requestHash string) (kit.Option[Environment], error) {
 	var env Environment
 	err := s.db.WithContext(ctx).Where("enrollment_request_hash = ?", requestHash).First(&env).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		return mo.None[Environment](), nil
+		return kit.None[Environment](), nil
 	case err != nil:
-		return mo.None[Environment](), fmt.Errorf("failed to find the environment of an enrollment request: %w", err)
+		return kit.None[Environment](), fmt.Errorf("failed to find the environment of an enrollment request: %w", err)
 	}
-	return mo.Some(env), nil
+	return kit.Some(env), nil
 }
 
 func (s *EnvironmentService) ClearEnrollmentRequestHash(ctx context.Context, envID string) error {

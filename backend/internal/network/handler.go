@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/samber/mo"
 
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
@@ -189,7 +188,7 @@ func (h *NetworkHandler) CreateNetwork(ctx context.Context, input *CreateNetwork
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to map network: " + err.Error())
 	}
-	out.ActivityID = mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer() // keep: enriches the mapped DTO
+	out.ActivityID = kit.NonZeroPtr(strings.TrimSpace(activityID)) // keep: enriches the mapped DTO
 
 	return &handlerutil.Out[types.NetworkCreateResponse]{
 		Body: types.ApiResponse[types.NetworkCreateResponse]{
@@ -404,7 +403,7 @@ func (h *NetworkHandler) PruneNetworks(ctx context.Context, input *types.Environ
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to map network: " + err.Error())
 	}
-	out.ActivityID = mo.EmptyableToOption(strings.TrimSpace(activityID)).ToPointer() // keep: enriches the mapped DTO
+	out.ActivityID = kit.NonZeroPtr(strings.TrimSpace(activityID)) // keep: enriches the mapped DTO
 
 	return &handlerutil.Out[types.NetworkPruneReport]{
 		Body: types.ApiResponse[types.NetworkPruneReport]{
