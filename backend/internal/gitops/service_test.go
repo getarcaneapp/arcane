@@ -373,7 +373,7 @@ func TestGitOpsSyncService_AlwaysRedeploysUnchangedProjectOnExplicitSync(t *test
 	require.NotNil(t, record.Drift)
 	require.NotNil(t, record.Project)
 	require.NotEmpty(t, record.ManagedHashes)
-	changes, known := managedFileChanges(ctx, record)
+	changes, known := managedFileChanges(ctx, record.Project.Path, record.ManagedHashes)
 	require.True(t, known)
 	require.Empty(t, changes)
 	require.Equal(t, "in_sync", record.Drift.Status)

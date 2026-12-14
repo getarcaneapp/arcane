@@ -23,34 +23,38 @@ func (s *ProjectService) recordGitOpsDeployment(ctx context.Context, project *Pr
 	if id == "" {
 		return
 	}
+	if err := s.db.WithContext(ctx).Model(&GitOpsSync{}).Where("id = ? AND project_id = ?", id, project.ID).
+		Select("DeployedServices", "Drift").Updates(GitOpsSync{DeployedServices: NewGitOpsDeployment(model)}).Error; err != nil {
+		slog.WarnContext(ctx, "Failed to record GitOps deployment", "syncId", id, "error", err)
+	}
+}
+
+func NewGitOpsDeployment(model *composeTypes.Project) *GitOpsDeployment {
 	// An explicit down leaves no expected services until the next deployment.
-	deployment := &GitOpsDeployment{}
-	if model != nil {
-		jobs := make(map[string]bool)
-		for _, service := range model.Services {
-			for dependency, condition := range service.DependsOn {
-				if condition.Condition == composeTypes.ServiceConditionCompletedSuccessfully {
-					jobs[dependency] = true
-				}
+	if model == nil {
+		return &GitOpsDeployment{}
+	}
+	jobs := make(map[string]bool)
+	for _, service := range model.Services {
+		for dependency, condition := range service.DependsOn {
+			if condition.Condition == composeTypes.ServiceConditionCompletedSuccessfully {
+				jobs[dependency] = true
 			}
-		}
-		services := make(map[string]GitOpsService, len(model.Services))
-		for name, service := range model.Services {
-			services[name] = GitOpsService{ //exhaustruct:enforce
-				Image:    service.Image,
-				Replicas: service.GetScale(),
-				Job:      jobs[name],
-			}
-		}
-		deployment = &GitOpsDeployment{ //exhaustruct:enforce
-			Name:     model.Name,
-			Services: services,
-			Disabled: model.DisabledServiceNames(),
 		}
 	}
-	if err := s.db.WithContext(ctx).Model(&GitOpsSync{}).Where("id = ? AND project_id = ?", id, project.ID).
-		Select("DeployedServices", "Drift").Updates(GitOpsSync{DeployedServices: deployment}).Error; err != nil {
-		slog.WarnContext(ctx, "Failed to record GitOps deployment", "syncId", id, "error", err)
+	services := make(map[string]GitOpsService, len(model.Services))
+	for name, service := range model.Services {
+		services[name] = GitOpsService{ //exhaustruct:enforce
+			Image:    service.Image,
+			Mode:     kit.FromPtr(service.Deploy).Mode,
+			Replicas: service.GetScale(),
+			Job:      jobs[name],
+		}
+	}
+	return &GitOpsDeployment{ //exhaustruct:enforce
+		Name:     model.Name,
+		Services: services,
+		Disabled: model.DisabledServiceNames(),
 	}
 }
 

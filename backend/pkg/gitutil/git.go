@@ -178,18 +178,18 @@ func (auth AuthConfig) SSHSigner() (ssh.Signer, error) {
 	return ssh.ParsePrivateKey([]byte(auth.SSHKey))
 }
 
-func (c *Client) clientOptions(auth AuthConfig, rawURL string) ([]client.Option, error) {
+func (c *Client) clientOptions(ctx context.Context, auth AuthConfig, rawURL string) ([]client.Option, error) {
 	if err := auth.ValidateTarget(rawURL); err != nil {
 		return nil, err
 	}
 	opts := []client.Option{
 		client.WithLoader(transport.MapLoader{}), // No local file transport.
-		client.WithDialer(func(ctx context.Context, network, address string) (net.Conn, error) {
-			conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
+		client.WithDialer(func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(dialCtx, network, address)
 			if err != nil {
 				return nil, err
 			}
-			// Interrupt blocked Git and SSH handshakes on cancellation.
+			// go-git cancels dialCtx after the SSH handshake, before the transfer.
 			context.AfterFunc(ctx, func() { _ = conn.Close() })
 			return conn, nil
 		}),
@@ -437,7 +437,7 @@ func (c *Client) prepareClone(ctx context.Context, rawURL string, auth AuthConfi
 		return preparedClone{}, err
 	}
 	span.SetAttributes(RepositoryAttribute(url))
-	options, err := c.clientOptions(auth, url)
+	options, err := c.clientOptions(ctx, auth, url)
 	if err != nil {
 		return preparedClone{}, err
 	}
@@ -760,13 +760,12 @@ func (c *Client) listRemoteReferences(ctx context.Context, url string, auth Auth
 		return nil, err
 	}
 	span.SetAttributes(RepositoryAttribute(url))
-	options, err := c.clientOptions(auth, url)
+	listCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	options, err := c.clientOptions(listCtx, auth, url)
 	if err != nil {
 		return nil, err
 	}
-
-	listCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
 
 	rem := git.NewRemote(nil, &config.RemoteConfig{Name: "origin", URLs: []string{url}})
 	refs, err = rem.ListContext(listCtx, &git.ListOptions{ClientOptions: options, PeelingOption: git.AppendPeeled})

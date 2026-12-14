@@ -65,6 +65,7 @@ type (
 
 	GitOpsService struct {
 		Image    string
+		Mode     string `json:",omitempty"`
 		Replicas int
 		Job      bool
 	}
