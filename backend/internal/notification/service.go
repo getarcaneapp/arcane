@@ -1154,7 +1154,13 @@ func (s *NotificationService) PreviewEmailTemplate(ctx context.Context, custom n
 	if err != nil {
 		return "", "", err
 	}
-	return s.testContent(target.EnvironmentName, notifications.NotificationProviderEmail, testType).RenderEmail(ctx, custom)
+	// Strict, so a template that only fails for this test type shows its error rather than the default layout.
+	custom.Strict = true
+	subject, html, err := s.testContent(target.EnvironmentName, notifications.NotificationProviderEmail, testType).RenderEmail(ctx, custom)
+	if err != nil {
+		return "", "", common.Classify(common.ErrInvalidNotificationEmailTemplate, err)
+	}
+	return subject, html, nil
 }
 
 // testContent builds the sample notification each test type sends, also used to preview email templates.

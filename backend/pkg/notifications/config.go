@@ -36,6 +36,8 @@ type (
 	EmailTemplate struct {
 		Subject string
 		Body    string
+		// Strict reports a failing custom part instead of falling back to the default, for previews.
+		Strict bool
 	}
 
 	TelegramConfig struct {

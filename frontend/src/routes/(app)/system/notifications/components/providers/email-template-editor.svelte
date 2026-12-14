@@ -31,8 +31,11 @@
 	let preview = $state<EmailTemplatePreview | null>(null);
 	let isPreviewing = $state(false);
 	let isLoadingDefault = $state(false);
+	// Only the latest preview request may show its result, so a slow older one cannot replace a newer pick.
+	let previewRequest = 0;
 
 	async function loadDefault() {
+		isLoadingDefault = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(notificationService.getDefaultEmailTemplate()),
 			message: m.load_default_template_failed(),
@@ -63,8 +66,14 @@
 	}
 
 	async function showPreview(testType?: string) {
+		const request = ++previewRequest;
+		isPreviewing = true;
+		const result = await tryCatch(
+			notificationService.previewEmailTemplate({ subjectTemplate, bodyTemplate }, testType ?? 'simple')
+		);
+		if (request !== previewRequest) return;
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(notificationService.previewEmailTemplate({ subjectTemplate, bodyTemplate }, testType ?? 'simple')),
+			result,
 			message: m.email_preview_failed(),
 			setLoadingState: (value) => (isPreviewing = value),
 			onSuccess: (rendered) => {
@@ -134,14 +143,15 @@
 					onclick={resetTemplate}
 				/>
 				<DropdownMenu.Root>
-					<DropdownMenu.Trigger>
+					<!-- Previewing needs notifications:update, which the form's disabled state reflects. -->
+					<DropdownMenu.Trigger disabled={disabled || isPreviewing}>
 						<ArcaneButton
 							action="base"
 							tone="outline"
 							icon={EyeOnIcon}
 							customLabel={m.preview()}
 							loading={isPreviewing}
-							disabled={isPreviewing}
+							disabled={disabled || isPreviewing}
 						>
 							<ArrowDownIcon class="ml-2 size-4" />
 						</ArcaneButton>

@@ -80,16 +80,22 @@ func renderEmail(ctx context.Context, data emailData, custom notifications.Email
 	subject := data.Subject
 	if strings.TrimSpace(custom.Subject) != "" {
 		rendered, err := renderSubject(custom.Subject, data)
-		if err != nil {
-			slog.WarnContext(ctx, "Custom email subject template failed; using the default subject", "event", data.Event, "error", err)
-		} else {
+		switch {
+		case err == nil:
 			subject = rendered
+		case custom.Strict:
+			return "", "", err
+		default:
+			slog.WarnContext(ctx, "Custom email subject template failed; using the default subject", "event", data.Event, "error", err)
 		}
 	}
 	if strings.TrimSpace(custom.Body) != "" {
 		rendered, err := renderBody(custom.Body, data)
 		if err == nil {
 			return subject, rendered, nil
+		}
+		if custom.Strict {
+			return "", "", err
 		}
 		slog.WarnContext(ctx, "Custom email body template failed; using the default layout", "event", data.Event, "error", err)
 	}
@@ -132,6 +138,10 @@ func renderBody(source string, data emailData) (string, error) {
 	var buf bytes.Buffer
 	if execErr := tmpl.Execute(&buf, data); execErr != nil {
 		return "", fmt.Errorf("body template failed: %w", execErr)
+	}
+	// A body that only renders for some events would otherwise send those others blank.
+	if strings.TrimSpace(buf.String()) == "" {
+		return "", errors.New("body template rendered an empty email")
 	}
 	return buf.String(), nil
 }
