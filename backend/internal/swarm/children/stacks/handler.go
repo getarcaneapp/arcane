@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"context"
+	"strings"
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
@@ -105,14 +106,17 @@ func (h *Handler) ListStacks(ctx context.Context, input *ListSwarmStacksInput) (
 }
 
 func (h *Handler) DeployStack(ctx context.Context, input *DeploySwarmStackInput) (*handlerutil.Out[types.SwarmStackDeployResponse], error) {
-	resp, err := h.service.DeployStack(ctx, input.EnvironmentID, input.Body)
+	_, err := h.service.DeployStack(ctx, input.EnvironmentID, input.Body)
 	if err != nil {
 		return nil, h.mapError(err, "Failed to deploy swarm stack: "+err.Error())
 	}
 
 	h.audit(ctx, input.EnvironmentID, "stack.deploy", "swarm_stack", input.Body.Name, input.Body.Name, map[string]any{"stack": input.Body.Name})
 
-	return &handlerutil.Out[types.SwarmStackDeployResponse]{Body: types.ApiResponse[types.SwarmStackDeployResponse]{Success: true, Data: *resp}}, nil
+	return &handlerutil.Out[types.SwarmStackDeployResponse]{Body: types.ApiResponse[types.SwarmStackDeployResponse]{
+		Success: true,
+		Data:    types.SwarmStackDeployResponse{Name: strings.TrimSpace(input.Body.Name)},
+	}}, nil
 }
 
 func (h *Handler) GetStack(ctx context.Context, input *GetSwarmStackInput) (*handlerutil.Out[types.SwarmStackInspect], error) {

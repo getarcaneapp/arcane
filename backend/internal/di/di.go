@@ -134,7 +134,7 @@ var (
 			settingsInternal.NewSettingsSearchService,
 			fx.Annotate(settingsInternal.NewSettingsService, fx.OnStop(func(ctx context.Context, service *settingsInternal.SettingsService) error { return service.Stop(ctx) })),
 			provideVolumeService,
-			webhookInternal.NewWebhookService,
+			provideWithWorkflows(webhookInternal.NewWebhookService),
 		),
 		fx.Provide(
 			provideDockerClientService,

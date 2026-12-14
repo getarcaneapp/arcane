@@ -14,9 +14,9 @@
 	import { webhookListQuery } from '#lib/query/webhooks.js';
 	import { webhookService } from '#lib/services/webhook-service.js';
 	import type { WebhookCreate } from '#lib/types/ui/webhook.js';
-	import type { WebhookCreated } from '#lib/types/webhook.js';
+	import type { Webhook, WebhookCreated } from '#lib/types/webhook.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { hasShownPermission, readableEnvironments } from '#lib/utils/environments.js';
+	import { type EnvironmentRow, hasShownPermission, readableEnvironments } from '#lib/utils/environments.js';
 	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -38,13 +38,14 @@
 	const webhooks = $derived(webhooksQuery.data?.value ?? data.webhooks);
 
 	const isDialogOpen = $state({
-		create: false,
+		form: false,
 		showToken: false
 	});
 
 	let newlyCreatedWebhook = $state<WebhookCreated | null>(null);
 
-	const isLoading = $state({ creating: false });
+	let editing = $state<EnvironmentRow<Webhook>>();
+	let saving = $state(false);
 
 	let newlyCreatedWebhookUrl = $derived.by(() => {
 		if (!newlyCreatedWebhook?.token) {
@@ -55,17 +56,31 @@
 		return `${origin}/api/webhooks/trigger/${encodeURIComponent(newlyCreatedWebhook.token)}`;
 	});
 
-	async function handleCreateWebhook(webhook: WebhookCreate, environmentId: string) {
-		isLoading.creating = true;
+	async function handleSaveWebhook(webhook: WebhookCreate, environmentId: string) {
+		saving = true;
+		if (editing) {
+			const { name, targetType, actionType, ...targets } = webhook;
+			await handleApiResultWithCallbacks({
+				result: await tryCatch(webhookService.update(editing.id, targets, environmentId)),
+				message: m.common_update_failed({ resource: name }),
+				setLoadingState: (value) => (saving = value),
+				onSuccess: async () => {
+					toast.success(m.common_update_success({ resource: name }));
+					isDialogOpen.form = false;
+					await queryClient.invalidateQueries({ queryKey: queryKeys.webhooks.all });
+				}
+			});
+			return;
+		}
 		const result = await tryCatch(webhookService.create(webhook, environmentId));
 		await handleApiResultWithCallbacks({
 			result,
 			message: m.webhook_create_failed({ name: webhook.name }),
-			setLoadingState: (value) => (isLoading.creating = value),
+			setLoadingState: (value) => (saving = value),
 			onSuccess: async (created) => {
 				toast.success(m.webhook_create_success({ name: webhook.name }));
 				await queryClient.invalidateQueries({ queryKey: queryKeys.webhooks.all });
-				isDialogOpen.create = false;
+				isDialogOpen.form = false;
 				newlyCreatedWebhook = created as WebhookCreated;
 				isDialogOpen.showToken = true;
 			}
@@ -80,9 +95,12 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.create_webhook(),
-				onclick: () => (isDialogOpen.create = true),
-				loading: isLoading.creating,
-				disabled: isLoading.creating
+				onclick: () => {
+					editing = undefined;
+					isDialogOpen.form = true;
+				},
+				loading: saving,
+				disabled: saving
 			}
 		];
 	});
@@ -97,13 +115,23 @@
 	{#snippet mainContent()}
 		{#if resourcesReady}
 			{#key pageState.scope}
-				<WebhookTable {webhooks} bind:requestOptions={pageState.requestOptions} onRetry={() => webhooksQuery.refetch()} />
+				<WebhookTable
+					{webhooks}
+					bind:requestOptions={pageState.requestOptions}
+					onRetry={() => webhooksQuery.refetch()}
+					onEdit={(item) => {
+						editing = item;
+						isDialogOpen.form = true;
+					}}
+				/>
 			{/key}
 		{/if}
 	{/snippet}
 
 	{#snippet additionalContent()}
-		<WebhookFormSheet bind:open={isDialogOpen.create} onSubmit={handleCreateWebhook} isLoading={isLoading.creating} />
+		{#if isDialogOpen.form}
+			<WebhookFormSheet bind:open={isDialogOpen.form} existing={editing} onSubmit={handleSaveWebhook} isLoading={saving} />
+		{/if}
 
 		<ResponsiveDialog.Root
 			bind:open={isDialogOpen.showToken}

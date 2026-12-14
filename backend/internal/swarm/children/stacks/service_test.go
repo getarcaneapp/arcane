@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/containerd/errdefs"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
@@ -71,10 +72,10 @@ func stubStackSourceUpdateDeploy(t *testing.T) *stackSourceDeployRecorder {
 	original := deployStackAfterSourceUpdate
 	t.Cleanup(func() { deployStackAfterSourceUpdate = original })
 	rec := &stackSourceDeployRecorder{}
-	deployStackAfterSourceUpdate = func(_ *Service, _ context.Context, _ string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+	deployStackAfterSourceUpdate = func(_ *Service, _ context.Context, _ string, req types.SwarmStackDeployRequest) (*composeTypes.Project, error) {
 		rec.calls++
 		rec.lastReq = req
-		return &types.SwarmStackDeployResponse{Name: req.Name}, nil
+		return &composeTypes.Project{Name: req.Name}, nil
 	}
 	return rec
 }
@@ -222,12 +223,12 @@ func TestService_UpdateStackSource_PrunesAndRestoresOnDeployFailure(t *testing.T
 	t.Cleanup(func() { deployStackAfterSourceUpdate = original })
 	var lastReq types.SwarmStackDeployRequest
 	var deployErr error
-	deployStackAfterSourceUpdate = func(_ *Service, _ context.Context, _ string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+	deployStackAfterSourceUpdate = func(_ *Service, _ context.Context, _ string, req types.SwarmStackDeployRequest) (*composeTypes.Project, error) {
 		lastReq = req
 		if deployErr != nil {
 			return nil, deployErr
 		}
-		return &types.SwarmStackDeployResponse{Name: req.Name}, nil
+		return &composeTypes.Project{Name: req.Name}, nil
 	}
 
 	firstCompose := "services:\n  web:\n    image: nginx:alpine\n"

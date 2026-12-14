@@ -3,10 +3,20 @@ package gitrepo
 import "getarcane.dev/arcane/v3/internal/database"
 
 type (
+	GitCredential struct {
+		database.BaseModel
+		Name     string `gorm:"unique"`
+		Host     string
+		AuthType string
+		Secret   string `json:"-"`
+		Managed  bool
+	}
+
 	GitRepository struct {
 		database.BaseModel
 
-		Description *string `json:"description,omitempty" sortable:"true"`
+		CredentialID *string `json:"credentialId,omitempty"`
+		Description  *string `json:"description,omitempty" sortable:"true"`
 
 		Name                   string `json:"name" sortable:"true" search:"git,repository,repo,source,version,control,github,gitlab,bitbucket"`
 		URL                    string `json:"url" sortable:"true" search:"url,git,clone,remote,https,ssh"`

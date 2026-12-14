@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	mobySwarm "github.com/moby/moby/api/types/swarm"
 	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
@@ -146,8 +147,21 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 	return s
 }
 
-func (s *SwarmService) DeployStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+func (s *SwarmService) DeployStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*composeTypes.Project, error) {
 	return s.stacks.DeployStack(ctx, environmentID, req)
+}
+
+func (s *SwarmService) GitOpsStackState(ctx context.Context, environmentID, stackName string) (string, map[string]types.SwarmServiceSummary, error) {
+	dir, stackServices, err := s.stacks.StackState(ctx, environmentID, stackName)
+	if err != nil {
+		return dir, nil, err
+	}
+	byName := make(map[string]types.SwarmServiceSummary, len(stackServices))
+	for _, service := range stackServices {
+		name := strings.TrimPrefix(service.Spec.Name, stackName+"_")
+		byName[name] = types.NewSwarmServiceSummary(service, nil, nil)
+	}
+	return dir, byName, nil
 }
 
 func (s *SwarmService) RemoveStack(ctx context.Context, environmentID, stackName string) error {

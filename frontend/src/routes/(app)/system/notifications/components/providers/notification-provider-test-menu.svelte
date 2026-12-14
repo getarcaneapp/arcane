@@ -15,7 +15,9 @@
 			{ label: m.notifications_test_prune_report_notification(), testType: 'prune-report' },
 			{ label: m.notifications_test_auto_heal_notification(), testType: 'auto-heal' },
 			{ label: m.notifications_test_metrics_alert_notification(), testType: 'metrics-alert' },
-			{ label: m.notifications_test_container_event_notification(), testType: 'container-event' }
+			{ label: m.notifications_test_container_event_notification(), testType: 'container-event' },
+			{ label: m.deployment_successful(), testType: 'deployment-successful' },
+			{ label: m.progress_deploy_failed(), testType: 'deployment-failed' }
 		];
 	}
 </script>

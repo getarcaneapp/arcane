@@ -121,10 +121,12 @@ type (
 	}
 
 	SyncRequest struct {
-		EnvironmentID string
-		SyncID        string
-		Actor         types.Actor
-		Resolve       string
+		Actor            types.Actor
+		EnvironmentID    string
+		SyncID           string
+		Resolve          string
+		Attempt          int
+		ChangedFilesOnly bool
 	}
 )
 
@@ -311,6 +313,7 @@ func (s *GitOpsSyncService) RegisterWorkflows(engine *flow.Engine) error {
 					return nil, runningErr
 				}
 				result, err := s.PerformSync(ctx, SyncRequest{
+					Attempt:       t.Attempt(),
 					EnvironmentID: target.EnvironmentID,
 					SyncID:        target.SyncID,
 					Actor:         types.SystemUser,
@@ -366,6 +369,9 @@ func (s *GitOpsSyncService) registerSyncJob(ctx context.Context, syncID, environ
 			}
 			if !s.sync.Unchanged(runCtx, syncRecord) {
 				return ""
+			}
+			if _, driftErr := s.checkDrift(runCtx, syncRecord); driftErr != nil {
+				slog.WarnContext(runCtx, "Failed to check GitOps drift", "syncId", syncID, "error", driftErr)
 			}
 			return "Branch " + syncRecord.Branch + " is unchanged at " + kit.FromPtr(syncRecord.LastSyncCommit)
 		},
@@ -1085,11 +1091,22 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 		pushed, backupErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{Adopt: req.Resolve == types.GitOpsBackupConflictUseArcane})
 		return pushed.Result, backupErr
 	}
+	syncRecord.ChangedFilesOnly = req.ChangedFilesOnly
 	if syncRecord.Mode == types.GitOpsSyncModeBidirectional && kit.FromPtr(syncRecord.ProjectID) != "" {
-		return s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
+		syncResult, syncErr = s.performBidirectional(ctx, syncCtx, syncRecord, req, result)
+	} else {
+		syncResult, syncErr = s.sync.Run(ctx, syncTimeout, syncRecord, req.Actor, result)
 	}
-
-	return s.sync.Run(ctx, syncTimeout, syncRecord, req.Actor, result)
+	if report := syncRecord.Deployment; report != nil && ctx.Err() == nil {
+		retrying := req.Attempt > 0 && req.Attempt < 3 && flow.Retryable(syncErr)
+		if report.Failure == "" || !retrying {
+			s.projectService.Deployments.Publish(*report)
+		}
+	}
+	if _, driftErr := s.GetSyncStatus(syncCtx, GetSyncStatusInput{EnvironmentID: req.EnvironmentID, SyncID: req.SyncID, CheckDrift: true}); driftErr != nil {
+		slog.WarnContext(syncCtx, "Failed to check GitOps drift", "syncId", syncRecord.ID, "error", driftErr)
+	}
+	return syncResult, syncErr
 }
 
 func (s *GitOpsSyncService) performBidirectional(
@@ -1167,13 +1184,21 @@ func (s *GitOpsSyncService) performBidirectional(
 	return pulled.Result, pullErr
 }
 
-func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, environmentID, id string) (*types.GitOpsSyncStatus, error) {
-	syncRecord, err := s.GetSyncByID(ctx, environmentID, id)
+func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, input GetSyncStatusInput) (*types.GitOpsSyncStatus, error) {
+	syncRecord, err := s.GetSyncByID(ctx, input.EnvironmentID, input.SyncID)
 	if err != nil {
 		return nil, err
 	}
+	drift := syncRecord.Drift
+	if input.CheckDrift && syncRecord.Mode != types.GitOpsSyncModeBackup {
+		drift, err = s.checkDrift(ctx, syncRecord)
+		if err != nil {
+			return nil, err
+		}
+	}
 
-	return &types.GitOpsSyncStatus{
+	return &types.GitOpsSyncStatus{ //exhaustruct:enforce
+		Drift:               drift,
 		ID:                  syncRecord.ID,
 		AutoSync:            syncRecord.AutoSync,
 		LastSyncAt:          syncRecord.LastSyncAt,
@@ -1192,6 +1217,31 @@ func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, environmentID, id
 			return new(syncRecord.LastSyncAt.Add(time.Duration(syncRecord.SyncInterval) * time.Minute))
 		}(),
 	}, nil
+}
+
+// ObserveMetrics reports the last check without touching project files or Docker during collection.
+func (s *GitOpsSyncService) ObserveMetrics(meter metric.Meter) error {
+	_, err := meter.Int64ObservableGauge("arcane.gitops.drift",
+		metric.WithDescription("GitOps syncs by last observed drift state"), metric.WithUnit("{sync}"),
+		metric.WithInt64Callback(func(ctx context.Context, observer metric.Int64Observer) error {
+			var records []projectInternal.GitOpsSync
+			if queryErr := s.db.WithContext(ctx).Select("drift").Where("mode <> ?", types.GitOpsSyncModeBackup).Find(&records).Error; queryErr != nil {
+				return queryErr
+			}
+			counts := map[string]int64{"unknown": 0, "in_sync": 0, "configuration": 0, "runtime": 0, "both": 0}
+			for _, record := range records {
+				status := kit.FromPtr(record.Drift).Status
+				if _, known := counts[status]; !known {
+					status = "unknown"
+				}
+				counts[status]++
+			}
+			for status, count := range counts {
+				observer.Observe(count, metric.WithAttributes(attribute.String("status", status)))
+			}
+			return nil
+		}))
+	return err
 }
 
 func (s *GitOpsSyncService) CleanupLeakedScratchDirsOnStartup(ctx context.Context) error {

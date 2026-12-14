@@ -38,6 +38,8 @@ export interface BaseProviderFormValues {
 	eventContainerOom: boolean;
 	eventContainerDied: boolean;
 	eventContainerUnhealthy: boolean;
+	eventDeploymentSuccessful: boolean;
+	eventDeploymentFailed: boolean;
 }
 
 export interface DiscordFormValues extends BaseProviderFormValues {
@@ -178,7 +180,9 @@ type ProviderEvents = Partial<
 		| 'metrics_alert'
 		| 'container_oom'
 		| 'container_died'
-		| 'container_unhealthy',
+		| 'container_unhealthy'
+		| 'deployment_successful'
+		| 'deployment_failed',
 		boolean
 	>
 >;
@@ -232,6 +236,8 @@ function eventFlagsToFormValues(
 	| 'eventContainerOom'
 	| 'eventContainerDied'
 	| 'eventContainerUnhealthy'
+	| 'eventDeploymentSuccessful'
+	| 'eventDeploymentFailed'
 > {
 	return {
 		eventImageUpdate: events['image_update'] ?? true,
@@ -242,7 +248,9 @@ function eventFlagsToFormValues(
 		eventMetricsAlert: events['metrics_alert'] ?? true,
 		eventContainerOom: events['container_oom'] ?? true,
 		eventContainerDied: events['container_died'] ?? true,
-		eventContainerUnhealthy: events['container_unhealthy'] ?? true
+		eventContainerUnhealthy: events['container_unhealthy'] ?? true,
+		eventDeploymentSuccessful: events['deployment_successful'] ?? false,
+		eventDeploymentFailed: events['deployment_failed'] ?? false
 	};
 }
 
@@ -256,7 +264,9 @@ function formValuesToEventFlags(values: BaseProviderFormValues): ProviderEvents 
 		metrics_alert: values.eventMetricsAlert,
 		container_oom: values.eventContainerOom,
 		container_died: values.eventContainerDied,
-		container_unhealthy: values.eventContainerUnhealthy
+		container_unhealthy: values.eventContainerUnhealthy,
+		deployment_successful: values.eventDeploymentSuccessful,
+		deployment_failed: values.eventDeploymentFailed
 	};
 }
 

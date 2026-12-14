@@ -370,6 +370,19 @@ func TestGitOpsSyncService_AlwaysRedeploysUnchangedProjectOnExplicitSync(t *test
 	}})
 	require.NoError(t, err)
 	require.Equal(t, "success", kit.FromPtr(record.LastSyncStatus))
+	require.NotNil(t, record.Drift)
+	require.NotNil(t, record.Project)
+	require.NotEmpty(t, record.ManagedHashes)
+	changes, known := managedFileChanges(ctx, record.Project.Path, record.ManagedHashes)
+	require.True(t, known)
+	require.Empty(t, changes)
+	require.Equal(t, "in_sync", record.Drift.Status)
+	var reports []types.NotificationDispatchDeployment
+	svc.projectService.Deployments.Subscribe(func(report types.NotificationDispatchDeployment) { reports = append(reports, report) })
+	compose, err := svc.projectService.ResolveProjectComposeFile(ctx, record.Project)
+	require.NoError(t, err)
+	local := []byte("services:\n  app:\n    image: nginx:local\n")
+	require.NoError(t, os.WriteFile(compose, local, 0o600))
 	require.NoError(t, db.Model(record).Updates(map[string]any{
 		"redeploy_policy":       types.GitOpsRedeployPolicyAlways,
 		"pull_image_after_sync": true,
@@ -381,13 +394,32 @@ func TestGitOpsSyncService_AlwaysRedeploysUnchangedProjectOnExplicitSync(t *test
 	require.NoError(t, err)
 	require.Equal(t, types.RunStatusSkipped, outcome.Status)
 	require.Contains(t, outcome.Message, "is unchanged")
+	status, err := svc.GetSyncStatus(ctx, GetSyncStatusInput{EnvironmentID: "0", SyncID: record.ID})
+	require.NoError(t, err)
+	require.NotNil(t, status.Drift)
+	assert.Equal(t, "configuration", status.Drift.Status)
+	assert.Equal(t, []string{"Modified: " + filepath.Base(compose)}, status.Drift.Configuration)
+	pushRemoteCommit(t, svc.repoService.Client, record.Repository.URL, "other project", map[string]string{"other/compose.yaml": "services: {}\n"})
+	filtered, err := svc.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: record.ID, Actor: types.SystemUser, ChangedFilesOnly: true})
+	require.NoError(t, err)
+	assert.Equal(t, "No managed files changed", filtered.Message)
+	got, err := os.ReadFile(compose)
+	require.NoError(t, err)
+	assert.Equal(t, local, got)
+	assert.Empty(t, reports)
 
 	// Manual and webhook syncs share this path. The test Docker endpoint rejects the redeploy.
 	_, err = svc.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: record.ID, Actor: types.SystemUser})
 	require.ErrorIs(t, err, common.ErrRedeployAfterSyncFailed)
+	require.Len(t, reports, 1)
+	assert.Equal(t, "Git Sync", reports[0].Source)
+	assert.NotEmpty(t, reports[0].Failure)
 	stored, err := svc.GetSyncByID(ctx, "0", record.ID)
 	require.NoError(t, err)
-	assert.Equal(t, record.LastSyncCommit, stored.LastSyncCommit)
+	require.NotNil(t, reports[0].Revision)
+	assert.Equal(t, kit.FromPtr(record.LastSyncCommit), reports[0].Revision.PreviousCommit)
+	assert.Equal(t, kit.FromPtr(stored.LastSyncCommit), reports[0].Revision.Commit)
+	assert.Equal(t, "other project", reports[0].Revision.Message)
 	assert.True(t, stored.PendingRedeploy)
 }
 

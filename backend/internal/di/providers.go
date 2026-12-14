@@ -246,6 +246,9 @@ func provideGitRepositoryService(p gitRepositoryServiceParams) *gitrepoInternal.
 		EventService:          p.EventService,
 		SettingsService:       p.SettingsService,
 		CheckRemoteReferences: p.LocalEnvironment.CheckGitRepositoryReferences,
+		QueueSync: func(ctx context.Context) {
+			p.LocalEnvironment.QueueRemoteSync(ctx, "git repositories", p.LocalEnvironment.SyncRepositoriesToEnvironment)
+		},
 	})
 }
 

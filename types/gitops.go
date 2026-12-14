@@ -5,7 +5,27 @@ import (
 )
 
 type (
+	GitCredential struct {
+		UpdatedAt       time.Time `json:"updatedAt"`
+		ID              string    `json:"id"`
+		Name            string    `json:"name"`
+		Host            string    `json:"host"`
+		AuthType        string    `json:"authType"`
+		RepositoryCount int64     `json:"repositoryCount"`
+	}
+
+	GitCredentialInput struct {
+		Name             string `json:"name,omitempty" trim:"true" unorm:"nfc"`
+		Host             string `json:"host,omitempty" trim:"true" doc:"Exact Git host with optional port, immutable"`
+		AuthType         string `json:"authType,omitempty" enum:"http,ssh" doc:"HTTPS or SSH, immutable"`
+		Username         string `json:"username,omitempty" writeOnly:"true"`
+		Token            string `json:"token,omitempty" writeOnly:"true"`
+		SSHKey           string `json:"sshKey,omitempty" writeOnly:"true"`
+		SSHKeyPassphrase string `json:"sshKeyPassphrase,omitempty" writeOnly:"true"`
+	}
+
 	GitRepository struct {
+		CredentialID           *string   `json:"credentialId,omitempty" nullable:"true" doc:"Saved credential ID instead of inline authentication; null or empty to detach"`
 		CreatedAt              time.Time `json:"createdAt" readOnly:"true"`
 		UpdatedAt              time.Time `json:"updatedAt" readOnly:"true"`
 		Description            *string   `json:"description,omitempty" unorm:"nfc" trim:"true"`
@@ -13,7 +33,7 @@ type (
 		Name                   string    `json:"name" required:"false" unorm:"nfc" trim:"true" doc:"Display name of the repository; required on create"`
 		URL                    string    `json:"url" required:"false" doc:"http, https, ssh or git URL, or scp-like user@host:path (https if no scheme); a change needs a stored token or sshKey resent"`
 		Provider               string    `json:"provider,omitempty" doc:"Forge used to build web links; empty detects it from the URL host" enum:",github,gitlab,gitea,bitbucket"`
-		AuthType               string    `json:"authType" required:"false" enum:"none,http,ssh" doc:"Authentication method: none, http or ssh; required on create"`
+		AuthType               string    `json:"authType,omitempty" required:"false" enum:"none,http,ssh" doc:"Authentication method: none, http or ssh; inferred for a saved credential"`
 		Username               string    `json:"username,omitempty" doc:"Username for http authentication, sent with the token"`
 		SSHHostKeyVerification string    `json:"sshHostKeyVerification,omitempty" enum:",strict,accept_new,skip" doc:"strict (known_hosts only), accept_new (trust on first use; default) or skip"`
 		CommitAuthorName       string    `json:"commitAuthorName,omitempty" unorm:"nfc" trim:"true" doc:"Author name on commits Arcane pushes; defaults to Arcane"`
@@ -29,9 +49,17 @@ type (
 		Enabled              bool   `json:"enabled" required:"false" doc:"Defaults to true"`
 	}
 
+	GitOpsDrift struct {
+		CheckedAt     time.Time `json:"checkedAt"`
+		Status        string    `json:"status" enum:"unknown,in_sync,configuration,runtime,both"`
+		Configuration []string  `json:"configuration"`
+		Runtime       []string  `json:"runtime"`
+	}
+
 	GitOpsSync struct {
-		CreatedAt time.Time `json:"createdAt" readOnly:"true"`
-		UpdatedAt time.Time `json:"updatedAt" readOnly:"true"`
+		Drift     *GitOpsDrift `json:"drift,omitempty" readOnly:"true"`
+		CreatedAt time.Time    `json:"createdAt" readOnly:"true"`
+		UpdatedAt time.Time    `json:"updatedAt" readOnly:"true"`
 
 		PreDeployEnv           *string        `json:"preDeployEnv,omitempty" doc:"KEY=VALUE lines in .env format, passed to the pre-deploy script as environment variables"`
 		EnvContent             *string        `json:"envContent,omitempty" doc:"KEY=VALUE lines merged over the repository .env on every deploy sync"`
@@ -119,6 +147,7 @@ type (
 		Error    *string   `json:"error,omitempty"`
 		Message  string    `json:"message"`
 		Success  bool      `json:"success"`
+		Skipped  bool      `json:"skipped,omitzero" required:"false"`
 	}
 
 	FileTreeNodeType string
@@ -147,6 +176,7 @@ type (
 	}
 
 	GitRepositorySync struct {
+		CredentialID           *string   `json:"credentialId,omitempty"`
 		CreatedAt              time.Time `json:"createdAt"`
 		UpdatedAt              time.Time `json:"updatedAt"`
 		Description            *string   `json:"description,omitempty" unorm:"nfc" trim:"true"`
@@ -167,22 +197,24 @@ type (
 	}
 
 	GitRepositorySyncRequest struct {
-		Repositories []GitRepositorySync `json:"repositories" binding:"required"`
+		Credentials  map[string]GitCredentialInput `json:"credentials,omitempty"`
+		Repositories []GitRepositorySync           `json:"repositories" binding:"required"`
 	}
 
 	GitOpsSyncStatus struct {
-		NextSyncAt          *time.Time `json:"nextSyncAt,omitempty"`
-		LastSyncAt          *time.Time `json:"lastSyncAt,omitempty"`
-		LastSyncStatus      *string    `json:"lastSyncStatus,omitempty"`
-		LastSyncError       *string    `json:"lastSyncError,omitempty"`
-		LastSyncCommit      *string    `json:"lastSyncCommit,omitempty"`
-		BackupFailureReason *string    `json:"backupFailureReason,omitempty"`
-		LastBackupAt        *time.Time `json:"lastBackupAt,omitempty"`
-		ID                  string     `json:"id"`
-		Mode                string     `json:"mode"`
-		BackupState         string     `json:"backupState,omitempty"`
-		AutoSync            bool       `json:"autoSync"`
-		BackupPending       bool       `json:"backupPending"`
+		Drift               *GitOpsDrift `json:"drift,omitempty"`
+		NextSyncAt          *time.Time   `json:"nextSyncAt,omitempty"`
+		LastSyncAt          *time.Time   `json:"lastSyncAt,omitempty"`
+		LastSyncStatus      *string      `json:"lastSyncStatus,omitempty"`
+		LastSyncError       *string      `json:"lastSyncError,omitempty"`
+		LastSyncCommit      *string      `json:"lastSyncCommit,omitempty"`
+		BackupFailureReason *string      `json:"backupFailureReason,omitempty"`
+		LastBackupAt        *time.Time   `json:"lastBackupAt,omitempty"`
+		ID                  string       `json:"id"`
+		Mode                string       `json:"mode"`
+		BackupState         string       `json:"backupState,omitempty"`
+		AutoSync            bool         `json:"autoSync"`
+		BackupPending       bool         `json:"backupPending"`
 	}
 
 	ImportGitOpsSyncRequest struct {
