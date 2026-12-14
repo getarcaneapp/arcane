@@ -6,6 +6,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
+	import { getSettingsReadOnly, hasSettingsReadOnly } from '#lib/hooks/settings-form-context.js';
 	import { AlertIcon, InfoIcon, LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SettingState } from '#lib/types/settings.js';
@@ -51,6 +52,7 @@
 	}: Props = $props();
 
 	const uid = $props.id();
+	const isReadOnly = hasSettingsReadOnly() ? getSettingsReadOnly() : undefined;
 	const describedBy = $derived(
 		[description && `${uid}-description`, helpText && `${uid}-help`, error && `${uid}-error`].filter(Boolean).join(' ') ||
 			undefined
@@ -106,6 +108,7 @@
 				{/if}
 				{#if mixed}
 					<MixedValuesPopover
+						disabled={isReadOnly?.()}
 						values={mixed}
 						class="rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					>
@@ -129,7 +132,7 @@
 			{/if}
 		</div>
 		<div class={cn('min-w-0', layout === 'switch' && 'flex justify-end', contentClass)}>
-			<fieldset disabled={lock?.locked} class="contents">
+			<fieldset disabled={isReadOnly?.() || lock?.locked} class="contents">
 				{@render children({ describedBy, errorId: error ? `${uid}-error` : undefined })}
 			</fieldset>
 			{#if layout !== 'switch'}
