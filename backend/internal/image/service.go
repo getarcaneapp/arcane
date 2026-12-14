@@ -428,7 +428,7 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, options Remov
 			return fmt.Errorf("inspect previous image: %w", inspectErr)
 		}
 		if slices.ContainsFunc(imageDetails.RepoTags, func(tag string) bool {
-			return strings.Contains(tag, ":arcane-rollback-") || strings.HasPrefix(tag, "arcane-rebuild-hold:")
+			return strings.Contains(tag, ":arcane-rollback-") || strings.HasPrefix(tag, "arcane-rollback:") || strings.HasPrefix(tag, "arcane-rebuild-hold:")
 		}) {
 			return nil
 		}
