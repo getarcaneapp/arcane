@@ -220,6 +220,22 @@ func (s *Service) Update(ctx context.Context, name string, req types.QuadletUpda
 		return types.QuadletInstallReport{}, err
 	}
 
+	// Podman replaces only <install dir>[/<app> on 6.1+]/<name>; anywhere else it would write a second copy.
+	dir := path.Dir(entry.Path)
+	if rt.AppsSupported && entry.App != "" && path.Base(dir) == entry.App {
+		dir = path.Dir(dir)
+	}
+	inInstallDir := dir == "/etc/containers/systemd"
+	if rt.Rootless {
+		inInstallDir = strings.HasSuffix(dir, "/containers/systemd") && !strings.HasPrefix(dir, "/run/")
+	}
+	if !inInstallDir {
+		return types.QuadletInstallReport{}, common.Classify(common.ErrConflict, fmt.Errorf(
+			"quadlet %s is stored at %s, outside the Podman quadlet install directory, and Podman can only save edits there; edit the file on the host and run systemctl daemon-reload instead",
+			name, entry.Path,
+		))
+	}
+
 	return rt.Client.QuadletInstall(ctx, podman.QuadletInstallOptions{
 		File: types.QuadletFile{
 			Name:    entry.Name,
