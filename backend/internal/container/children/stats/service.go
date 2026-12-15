@@ -47,10 +47,15 @@ type (
 	}
 
 	cachedStats struct {
+		network   *networkRate
 		fetchedAt time.Time
 		stats     mobyContainer.StatsResponse
 		// baseline reports that stats carries a previous CPU sample, without which CPU usage cannot be computed.
 		baseline bool
+	}
+
+	networkRate struct {
+		rx, tx float64
 	}
 
 	ioBytes struct {
@@ -156,9 +161,11 @@ func (s *Service) Stream(ctx context.Context, containerID string, statsChan chan
 			}),
 		}
 		if historySent && statsData.PreCPUStats.SystemUsage != 0 {
+			key := dockerHost + "\x00" + containerID
+			previous, _, _ := s.cache.Get(key)
 			s.cache.Set(cache.Entry[string, cachedStats]{
-				Key:   dockerHost + "\x00" + containerID,
-				Value: cachedStats{stats: statsData, fetchedAt: time.Now(), baseline: true},
+				Key:   key,
+				Value: cachedStats{stats: statsData, fetchedAt: time.Now(), baseline: true, network: networkRateSince(previous.stats, statsData)},
 			})
 		}
 		historySent = true
@@ -186,20 +193,25 @@ func (s *Service) Collect(ctx context.Context, items []types.ContainerSummary, m
 		statsData := sample.stats
 		built := stats.BuildSample(statsData)
 		totals := ioTotals(statsData)
-		var cpuPercent *float64
+		var cpuPercent, rxRate, txRate *float64
 		if sample.baseline {
 			cpuPercent = new(float64(built.CPUTenths) / 10)
 		}
-		samples[id] = &types.ContainerResourceSample{
-			CPUPercent:       cpuPercent,
-			MemoryUsageBytes: built.MemoryUsageBytes,
-			MemoryLimitBytes: statsData.MemoryStats.Limit,
-			SampleTime:       statsData.Read,
-			BlockReadBytes:   totals.read,
-			BlockWriteBytes:  totals.write,
-			NetworkRxBytes:   totals.rx,
-			NetworkTxBytes:   totals.tx,
-			PIDs:             statsData.PidsStats.Current,
+		if sample.network != nil {
+			rxRate, txRate = new(sample.network.rx), new(sample.network.tx)
+		}
+		samples[id] = &types.ContainerResourceSample{ //exhaustruct:enforce
+			CPUPercent:              cpuPercent,
+			MemoryUsageBytes:        built.MemoryUsageBytes,
+			MemoryLimitBytes:        statsData.MemoryStats.Limit,
+			SampleTime:              statsData.Read,
+			BlockReadBytes:          totals.read,
+			BlockWriteBytes:         totals.write,
+			NetworkRxBytes:          totals.rx,
+			NetworkTxBytes:          totals.tx,
+			NetworkRxBytesPerSecond: rxRate,
+			NetworkTxBytesPerSecond: txRate,
+			PIDs:                    statsData.PidsStats.Current,
 		}
 	}
 	if err != nil {
@@ -256,27 +268,27 @@ func (s *Service) fetch(ctx context.Context, containerID string, maxAge time.Dur
 		}
 		previous, hasPrevious, _ := s.cache.Get(key)
 		includePrevious := waitForBaseline && !hasPrevious
-		statsResponse, err := dockerClient.ContainerStats(flightCtx, containerID, mobyClient.ContainerStatsOptions{
-			Stream:                false,
-			IncludePreviousSample: includePrevious,
-		})
+		networkBaseline := previous.stats
+		if includePrevious {
+			// Docker's previous sample only carries CPU, so a quick first reading gives the network rate a baseline.
+			if first, firstErr := readStats(flightCtx, dockerClient, containerID, false); firstErr == nil {
+				networkBaseline = first
+			}
+		}
+		statsData, err := readStats(flightCtx, dockerClient, containerID, includePrevious)
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch container stats: %w", err)
-		}
-		defer func() { _ = statsResponse.Body.Close() }()
-
-		var statsData mobyContainer.StatsResponse
-		if decodeErr := json.UnmarshalDecode(jsontext.NewDecoder(statsResponse.Body), &statsData); decodeErr != nil {
-			return nil, fmt.Errorf("failed to decode container stats: %w", decodeErr)
-		}
-		if statsData.Read.IsZero() {
-			statsData.Read = time.Now() // keep: StatsResponse is filled by json.UnmarshalDecode and has ~15 nested fields
+			return nil, err
 		}
 		if hasPrevious {
 			statsData.PreCPUStats = previous.stats.CPUStats
 			statsData.PreRead = previous.stats.Read
 		}
-		sample := cachedStats{stats: statsData, fetchedAt: time.Now(), baseline: hasPrevious || includePrevious}
+		sample := cachedStats{
+			stats:     statsData,
+			fetchedAt: time.Now(),
+			baseline:  hasPrevious || includePrevious,
+			network:   networkRateSince(networkBaseline, statsData),
+		}
 		s.cache.Set(cache.Entry[string, cachedStats]{
 			Key:   key,
 			Value: sample,
@@ -299,6 +311,36 @@ func (s *Service) fetch(ctx context.Context, containerID string, maxAge time.Dur
 		}
 		return sample, nil
 	}
+}
+
+func readStats(ctx context.Context, dockerClient *mobyClient.Client, containerID string, includePrevious bool) (mobyContainer.StatsResponse, error) {
+	statsResponse, err := dockerClient.ContainerStats(ctx, containerID, mobyClient.ContainerStatsOptions{
+		Stream:                false,
+		IncludePreviousSample: includePrevious,
+	})
+	if err != nil {
+		return mobyContainer.StatsResponse{}, fmt.Errorf("failed to fetch container stats: %w", err)
+	}
+	defer func() { _ = statsResponse.Body.Close() }()
+
+	var statsData mobyContainer.StatsResponse
+	if decodeErr := json.UnmarshalDecode(jsontext.NewDecoder(statsResponse.Body), &statsData); decodeErr != nil {
+		return mobyContainer.StatsResponse{}, fmt.Errorf("failed to decode container stats: %w", decodeErr)
+	}
+	if statsData.Read.IsZero() {
+		statsData.Read = time.Now() // keep: StatsResponse is filled by json.UnmarshalDecode and has ~15 nested fields
+	}
+	return statsData, nil
+}
+
+// networkRateSince reports bytes per second between two samples, or nil without a usable previous sample or after a counter reset.
+func networkRateSince(previous, current mobyContainer.StatsResponse) *networkRate {
+	seconds := current.Read.Sub(previous.Read).Seconds()
+	before, after := ioTotals(previous), ioTotals(current)
+	if previous.Read.IsZero() || seconds <= 0 || after.rx < before.rx || after.tx < before.tx {
+		return nil
+	}
+	return &networkRate{rx: float64(after.rx-before.rx) / seconds, tx: float64(after.tx-before.tx) / seconds}
 }
 
 func (s *Service) ObserveResources(meter metric.Meter, list func(context.Context, bool) ([]mobyContainer.Summary, error)) error {
@@ -442,11 +484,15 @@ func ioTotals(statsData mobyContainer.StatsResponse) ioBytes {
 }
 
 func ContainerResourceSampleSort(sort string, descending bool) pagination.SortOption[types.ContainerSummary] {
-	value := kit.Ternary(
-		sort == types.ContainerSortCPUUsage,
-		func(sample *types.ContainerResourceSample) float64 { return kit.FromPtr(sample.CPUPercent) },
-		func(sample *types.ContainerResourceSample) float64 { return float64(sample.MemoryUsageBytes) },
-	)
+	value := func(sample *types.ContainerResourceSample) float64 { return float64(sample.MemoryUsageBytes) }
+	switch sort {
+	case types.ContainerSortCPUUsage:
+		value = func(sample *types.ContainerResourceSample) float64 { return kit.FromPtr(sample.CPUPercent) }
+	case types.ContainerSortNetworkRate:
+		value = func(sample *types.ContainerResourceSample) float64 {
+			return kit.FromPtr(sample.NetworkRxBytesPerSecond) + kit.FromPtr(sample.NetworkTxBytesPerSecond)
+		}
+	}
 
 	tieBreak := func(a, b types.ContainerSummary) int {
 		if c := CompareContainerNamesForSort(a, b); c != 0 {

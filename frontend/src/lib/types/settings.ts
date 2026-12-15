@@ -12,6 +12,8 @@ export type Settings = {
 	followProjectSymlinks: boolean;
 	swarmStackSourcesDirectory: string;
 	diskUsagePath: string;
+	dashboardDiskWarningPercent: number;
+	dashboardDiskCriticalPercent: number;
 	autoUpdate: boolean;
 	pruneAfterUpdating?: boolean;
 	autoUpdateInterval: number;

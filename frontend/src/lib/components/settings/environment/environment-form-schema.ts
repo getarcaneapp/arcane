@@ -29,6 +29,8 @@ export const environmentSettingsSchema = z.object({
 	templatesDirectory: z.string(),
 	swarmStackSourcesDirectory: z.string(),
 	diskUsagePath: z.string(),
+	dashboardDiskWarningPercent: z.coerce.number().int().min(0).max(100),
+	dashboardDiskCriticalPercent: z.coerce.number().int().min(0).max(100),
 	maxImageUploadSize: z.coerce.number(),
 	gitSyncMaxFiles: z.coerce.number().int().nonnegative(),
 	gitSyncMaxTotalSizeMb: z.coerce.number().int().nonnegative(),
@@ -143,6 +145,21 @@ export function requireTrivyServerUrl(
 			message: m.security_trivy_server_url_required(),
 			path: ['trivyServerUrl']
 		});
+	}
+}
+
+type DiskThresholds = { dashboardDiskWarningPercent?: number | null; dashboardDiskCriticalPercent?: number | null };
+
+/** An unchanged mixed field is null in `data`, so each environment keeps its saved value for it. */
+export function requireDiskCriticalAboveWarning(data: DiskThresholds, saved: DiskThresholds[], ctx: z.RefinementCtx): void {
+	if (data.dashboardDiskWarningPercent == null && data.dashboardDiskCriticalPercent == null) return;
+	const inverted = saved.some((values) => {
+		const warning = data.dashboardDiskWarningPercent ?? values.dashboardDiskWarningPercent ?? 0;
+		const critical = data.dashboardDiskCriticalPercent ?? values.dashboardDiskCriticalPercent ?? 0;
+		return warning > 0 && critical > 0 && critical < warning;
+	});
+	if (inverted) {
+		ctx.addIssue({ code: 'custom', message: m.disk_critical_below_warning(), path: ['dashboardDiskCriticalPercent'] });
 	}
 }
 

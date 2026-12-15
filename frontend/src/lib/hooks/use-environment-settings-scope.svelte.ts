@@ -6,6 +6,7 @@ import { environmentSettingsAcrossQuery } from '#lib/query/environments.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { settingsService } from '#lib/services/settings-service.js';
 import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
+import { featureStore } from '#lib/stores/features.store.svelte.js';
 import type { SettingKey, Settings } from '#lib/types/settings.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { hasPermission } from '#lib/utils/auth.js';
@@ -83,6 +84,8 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 		await queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.environments.settingsAcross(onlineScope) });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
+		// Public settings also carry values other pages read, such as the dashboard disk thresholds.
+		await featureStore.refresh(entries.map(({ environment }) => environment.id));
 		await refreshAll();
 		revision++;
 	}

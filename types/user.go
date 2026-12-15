@@ -57,6 +57,7 @@ type (
 		Search           string          `json:"search,omitempty" doc:"Active search query"`
 		ViewMode         string          `json:"viewMode,omitempty" enum:"list,grid" doc:"Display mode"`
 		HiddenColumns    []string        `json:"hiddenColumns,omitempty" doc:"Hidden column IDs"`
+		ShownColumns     []string        `json:"shownColumns,omitempty" doc:"Column IDs hidden by default that the user turned on"`
 	}
 
 	TableSort struct {

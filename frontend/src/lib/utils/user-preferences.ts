@@ -109,9 +109,11 @@ export function userPreferenceState<K extends keyof UserPreferences>(
 
 function sanitizeTablePreferences(value: TablePreferences): TablePreferences {
 	const cleaned: TablePreferences = {};
-	if (Array.isArray(value.hiddenColumns) && value.hiddenColumns.length > 0) {
-		const hidden = value.hiddenColumns.filter((entry): entry is string => typeof entry === 'string');
-		if (hidden.length > 0) cleaned.hiddenColumns = hidden;
+	for (const key of ['hiddenColumns', 'shownColumns'] as const) {
+		const columns = value[key];
+		if (!Array.isArray(columns)) continue;
+		const ids = columns.filter((entry): entry is string => typeof entry === 'string');
+		if (ids.length > 0) cleaned[key] = ids;
 	}
 	if (value.filters && typeof value.filters === 'object' && !Array.isArray(value.filters)) {
 		const entries = Object.entries(value.filters).filter(([, entry]) => entry !== undefined && entry !== null);

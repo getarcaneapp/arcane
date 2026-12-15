@@ -12,6 +12,7 @@ import type { Event } from '#lib/types/event.js';
 import type { ImageUsageCounts } from '#lib/types/image.js';
 import type { JobStatus } from '#lib/types/jobschedule.js';
 import type { RunStatus } from '#lib/types/scheduler.js';
+import type { Settings } from '#lib/types/settings.js';
 import type { SystemDiskUsage, SystemStats } from '#lib/types/system.js';
 import type { DashboardEnvironmentOverview } from '#lib/types/ui/dashboard.js';
 import type { VersionInfo } from '#lib/types/version.js';
@@ -209,6 +210,8 @@ export interface AttentionSources {
 	events: EnvironmentEvent[];
 	findings: EnvironmentRow<RiskFinding>[];
 	disk: ReadonlyMap<string, DiskPressure>;
+	/** Each environment's settings once known; disk items wait for them, and unset thresholds use the defaults. */
+	settings: ReadonlyMap<string, Partial<Settings>>;
 	jobs: EnvironmentJob[];
 	activityGroups: CollapsedActivity[];
 	expiringApiKeys: ApiKey[];
@@ -420,8 +423,17 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 
 export function diskPressure(stats: SystemStats | null): DiskPressure | null {
 	const percent = getDiskMetric(stats);
-	if (percent === null || Math.round(percent) < DISK_WARNING_PERCENT) return null;
+	if (percent === null) return null;
 	return { percent: Math.round(percent), detail: getCapacityLabel(stats?.diskUsage, stats?.diskTotal) };
+}
+
+/** A threshold of 0 turns that level off. */
+function diskSeverity(percent: number, settings: Partial<Settings>): AttentionSeverity | null {
+	const critical = settings.dashboardDiskCriticalPercent ?? DISK_CRITICAL_PERCENT;
+	const warning = settings.dashboardDiskWarningPercent ?? DISK_WARNING_PERCENT;
+	if (critical > 0 && percent >= critical) return 'critical';
+	if (warning > 0 && percent >= warning) return 'warning';
+	return null;
 }
 
 function hardenedImageItems(environmentId: string, counts: ImageUsageCounts | undefined): AttentionItem[] {
@@ -517,11 +529,13 @@ export function buildAttentionItems(sources: AttentionSources): AttentionItem[] 
 		...online.flatMap((environment) => hardenedImageItems(environment.id, sources.images.get(environment.id))),
 		...online.flatMap((environment): AttentionItem[] => {
 			const disk = sources.disk.get(environment.id);
-			if (!disk) return [];
+			const settings = sources.settings.get(environment.id);
+			const severity = disk && settings ? diskSeverity(disk.percent, settings) : null;
+			if (!disk || !severity) return [];
 			return [
 				{
 					key: `disk:${environment.id}`,
-					severity: disk.percent >= DISK_CRITICAL_PERCENT ? 'critical' : 'warning',
+					severity,
 					environmentId: environment.id,
 					title: m.disk_percent_full({ percent: disk.percent }),
 					detail: disk.detail,

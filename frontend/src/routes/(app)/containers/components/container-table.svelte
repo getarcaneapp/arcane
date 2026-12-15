@@ -73,7 +73,7 @@
 		listScopes,
 		rowKey
 	} from '#lib/utils/environments.js';
-	import { formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
@@ -281,7 +281,9 @@
 		}
 		const cpuVisible = columnVisibility['cpuUsage'] !== false;
 		const memoryVisible = columnVisibility['memoryUsage'] !== false;
-		const statsVisible = cpuVisible || memoryVisible || viewMode === 'grid';
+		// The network columns and card fields are hidden by default.
+		const networkVisible = ['networkRx', 'networkTx'].some((id) => columnVisibility[id] === true || mobileFieldVisibility[id]);
+		const statsVisible = cpuVisible || memoryVisible || networkVisible || viewMode === 'grid';
 
 		if (!statsVisible) {
 			return new Set<string>();
@@ -323,6 +325,14 @@
 	}
 
 	const activeUpdateKeys = $derived(activityStore.activeUpdateKeys);
+
+	function networkRateLabel(item: ContainerSummary, field: 'networkRxBytesPerSecond' | 'networkTxBytesPerSecond'): string {
+		if (item.state !== 'running') return m.common_na();
+		const rate = (resourceSortActive ? item.resourceSample : statsManager.getSample(rowKey(item)))?.[field];
+		if (rate !== undefined) return m.bytes_per_second({ value: bytes.format(rate) ?? '' });
+		if (resourceSortActive ? !item.resourceSample : statsManager.hasError(rowKey(item))) return m.common_unavailable();
+		return '—';
+	}
 
 	function getRowActionStatus(item: ContainerRow): ActionStatus {
 		return actionStatus[rowKey(item)] || (activeUpdateKeys.has(`${item.environmentId}:${item.id}`) ? 'updating' : '');
@@ -489,6 +499,26 @@
 			cell: MemoryCell
 		},
 		{
+			id: 'networkRx',
+			accessorFn: (row) => row.resourceSample?.networkRxBytesPerSecond,
+			title: m.network_received(),
+			sortable: false,
+			align: 'center',
+			card: 'field',
+			cell: NetworkRxCell,
+			hidden: true
+		},
+		{
+			id: 'networkTx',
+			accessorFn: (row) => row.resourceSample?.networkTxBytesPerSecond,
+			title: m.network_sent(),
+			sortable: false,
+			align: 'center',
+			card: 'field',
+			cell: NetworkTxCell,
+			hidden: true
+		},
+		{
 			accessorKey: 'status',
 			title: m.common_status(),
 			card: 'footerEnd',
@@ -542,6 +572,8 @@
 		{ id: 'updates', label: m.updates(), defaultVisible: true },
 		{ id: 'cpuUsage', label: m.cpu_usage(), defaultVisible: false },
 		{ id: 'memoryUsage', label: m.memory_usage(), defaultVisible: false },
+		{ id: 'networkRx', label: m.network_received(), defaultVisible: false },
+		{ id: 'networkTx', label: m.network_sent(), defaultVisible: false },
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'image', label: m.common_image(), defaultVisible: true },
 		{
@@ -769,6 +801,14 @@
 			type="memory"
 		/>
 	{/if}
+{/snippet}
+
+{#snippet NetworkRxCell({ item }: { item: ContainerSummary })}
+	<span class="text-sm whitespace-nowrap tabular-nums">{networkRateLabel(item, 'networkRxBytesPerSecond')}</span>
+{/snippet}
+
+{#snippet NetworkTxCell({ item }: { item: ContainerSummary })}
+	<span class="text-sm whitespace-nowrap tabular-nums">{networkRateLabel(item, 'networkTxBytesPerSecond')}</span>
 {/snippet}
 
 {#snippet PortsCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
@@ -1097,6 +1137,20 @@
 				icon: ClockIcon,
 				iconVariant: 'purple' as const,
 				show: mobileFieldVisibility['memoryUsage'] ?? false
+			},
+			{
+				label: m.network_received(),
+				getValue: (item: ContainerSummary) => networkRateLabel(item, 'networkRxBytesPerSecond'),
+				icon: NetworksIcon,
+				iconVariant: 'sky' as const,
+				show: mobileFieldVisibility['networkRx'] ?? false
+			},
+			{
+				label: m.network_sent(),
+				getValue: (item: ContainerSummary) => networkRateLabel(item, 'networkTxBytesPerSecond'),
+				icon: NetworksIcon,
+				iconVariant: 'sky' as const,
+				show: mobileFieldVisibility['networkTx'] ?? false
 			}
 		]}
 		footer={(mobileFieldVisibility['created'] ?? false)

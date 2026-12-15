@@ -208,6 +208,7 @@
 	{/if}
 </div>
 <ArcaneTable
+	persistKey="arcane-patch-deployments-table"
 	{items}
 	{columns}
 	{mobileCard}
