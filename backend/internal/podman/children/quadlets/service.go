@@ -226,13 +226,17 @@ func (s *Service) Update(ctx context.Context, name string, req types.QuadletUpda
 		dir = path.Dir(dir)
 	}
 	inInstallDir := dir == "/etc/containers/systemd"
+	reload := "systemctl daemon-reload"
 	if rt.Rootless {
-		inInstallDir = strings.HasSuffix(dir, "/containers/systemd") && !strings.HasPrefix(dir, "/run/")
+		// The API does not expose the user's config dir; its quadlet root is the first containers/systemd in the path.
+		configDir, _, found := strings.Cut(dir+"/", "/containers/systemd/")
+		inInstallDir = found && configDir+"/containers/systemd" == dir && !strings.HasPrefix(dir, "/run/")
+		reload = "systemctl --user daemon-reload as the user that owns it"
 	}
 	if !inInstallDir {
 		return types.QuadletInstallReport{}, common.Classify(common.ErrConflict, fmt.Errorf(
-			"quadlet %s is stored at %s, outside the Podman quadlet install directory, and Podman can only save edits there; edit the file on the host and run systemctl daemon-reload instead",
-			name, entry.Path,
+			"quadlet %s is stored at %s, outside the Podman quadlet install directory, and Podman can only save edits there; edit the file on the host and run %s instead",
+			name, entry.Path, reload,
 		))
 	}
 
