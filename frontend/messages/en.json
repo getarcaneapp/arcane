@@ -5334,5 +5334,14 @@
   "timeout_default": "Default: {seconds} s",
   "manual_build_defaults": "New manual builds start with these options. You can change them for each build.",
   "decrease_timeout": "Decrease {label} by one second",
-  "increase_timeout": "Increase {label} by one second"
+  "increase_timeout": "Increase {label} by one second",
+  "disk_warning_threshold": "Disk Warning Threshold (%)",
+  "disk_warning_threshold_description": "List this environment as a warning under Needs attention on the dashboard when disk usage reaches this percentage. Set 0 to turn off.",
+  "disk_critical_threshold": "Disk Critical Threshold (%)",
+  "disk_critical_threshold_description": "List this environment as critical under Needs attention on the dashboard when disk usage reaches this percentage. Set 0 to turn off.",
+  "disk_critical_below_warning": "Critical threshold must be at least the warning threshold",
+  "top_network": "Top network",
+  "network_received": "Network received",
+  "network_sent": "Network sent",
+  "no_network_traffic": "No network traffic"
 }

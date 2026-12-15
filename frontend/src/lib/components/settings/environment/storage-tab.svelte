@@ -39,6 +39,29 @@
 	const supportsUnmanagedBackupRetention = $derived(settings.values.unmanagedBackupRetentionDays !== undefined);
 </script>
 
+{#snippet diskThresholdRow(
+	key: 'dashboardDiskWarningPercent' | 'dashboardDiskCriticalPercent',
+	id: string,
+	label: string,
+	info: string
+)}
+	<SettingsRow for={id} {label} layout="switch" {info} error={formInputs[key].error} lock={lock(key)} mixed={mixed(key)}>
+		{#snippet children({ describedBy, errorId })}
+			<Input
+				{id}
+				class="w-28"
+				type="number"
+				min={0}
+				max={100}
+				bind:value={formInputs[key].value}
+				aria-invalid={!!formInputs[key].error}
+				placeholder={mixed(key) ? m.mixed() : undefined}
+				aria-describedby={describedBy}
+				aria-errormessage={errorId}
+			/>
+		{/snippet}
+	</SettingsRow>
+{/snippet}
 {#snippet paths()}
 	<SettingsSection>
 		<SettingsRow
@@ -200,6 +223,21 @@
 				/>
 			{/snippet}
 		</SettingsRow>
+		<!-- Agents on older versions do not report these settings. -->
+		{#if formInputs.dashboardDiskWarningPercent && formInputs.dashboardDiskCriticalPercent}
+			{@render diskThresholdRow(
+				'dashboardDiskWarningPercent',
+				'dashboard-disk-warning-percent',
+				m.disk_warning_threshold(),
+				m.disk_warning_threshold_description()
+			)}
+			{@render diskThresholdRow(
+				'dashboardDiskCriticalPercent',
+				'dashboard-disk-critical-percent',
+				m.disk_critical_threshold(),
+				m.disk_critical_threshold_description()
+			)}
+		{/if}
 		<SettingsRow
 			for="follow-project-symlinks"
 			label={m.general_follow_project_symlinks_label()}

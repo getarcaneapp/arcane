@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { createQuery, hashKey } from '@tanstack/svelte-query';
+	import { createQueries, createQuery, hashKey } from '@tanstack/svelte-query';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -33,6 +33,7 @@
 		EMPTY_CONTAINER_COUNTS,
 		EMPTY_IMAGE_COUNTS
 	} from '#lib/query/dashboard.js';
+	import { publicSettingsQuery } from '#lib/query/settings.js';
 	import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 	import { systemService } from '#lib/services/system-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
@@ -87,6 +88,7 @@
 	import ReclaimableSpace from './reclaimable-space.svelte';
 	import StatWidget from './stat-widget.svelte';
 	import TopMemory from './top-memory.svelte';
+	import TopNetwork from './top-network.svelte';
 	import UpcomingJobs from './upcoming-jobs.svelte';
 	import WidgetGrid from './widget-grid.svelte';
 	import CustomWidget from './widgets/custom-widget.svelte';
@@ -118,6 +120,10 @@
 	const TOP_MEMORY_REQUEST = {
 		pagination: { page: 1, limit: 5 },
 		sort: { column: 'memoryUsage', direction: 'desc' as const }
+	};
+	const TOP_NETWORK_REQUEST = {
+		pagination: { page: 1, limit: 5 },
+		sort: { column: 'networkRate', direction: 'desc' as const }
 	};
 	const ATTENTION_WIDGETS: BuiltinDashboardWidgetType[] = ['attention', 'attentionCount', 'environments'];
 	const PRUNE_SETTING_GROUPS: (keyof Settings)[][] = [
@@ -357,6 +363,35 @@
 		};
 	});
 
+	const topNetworkQuery = createQuery(() => {
+		const environments = loadableEnvironments('containers:read');
+		const options = containerListQuery(
+			environments.map((environment) => environment.id).join(','),
+			environments,
+			TOP_NETWORK_REQUEST
+		);
+		return {
+			...options,
+			enabled: anyWidgetVisible(['network']),
+			placeholderData: keepWithinFilter(options.queryKey)
+		};
+	});
+
+	// featureStore.load fills these from one request across environments, so they only read its cache.
+	const settingsEnvironments = $derived(loadableEnvironments('system:read'));
+	const settingsQueries = createQueries(() => ({
+		queries: settingsEnvironments.map((environment) => ({ ...publicSettingsQuery(environment.id), enabled: false }))
+	}));
+	// An environment whose settings failed to load keeps the default disk thresholds.
+	const settingsByEnvironment = $derived(
+		new Map(
+			settingsEnvironments.flatMap((environment, index) => {
+				const query = settingsQueries[index];
+				return query && !query.isPending ? [[environment.id, query.data?.values ?? {}] as const] : [];
+			})
+		)
+	);
+
 	const apiKeysQuery = createQuery(() => ({
 		...apiKeyListQuery(EXPIRING_API_KEYS),
 		enabled: userStore.hasPermission('apikeys:list')
@@ -372,7 +407,8 @@
 		riskQuery,
 		eventsQuery,
 		jobsQuery,
-		topMemoryQuery
+		topMemoryQuery,
+		topNetworkQuery
 	];
 	const environmentQueries = [...summaryQueries, diskUsageQuery];
 
@@ -531,6 +567,7 @@
 			),
 			findings: riskQuery.data?.riskiestFindings ?? [],
 			disk: liveStats.diskPressureByEnvironment,
+			settings: settingsByEnvironment,
 			jobs: environmentJobs,
 			activityGroups,
 			expiringApiKeys,
@@ -1042,6 +1079,12 @@
 					containers={topMemoryQuery.data?.data ?? []}
 					loading={topMemoryQuery.isPending && loadableEnvironmentIds.size > 0}
 					failed={topMemoryQuery.isError}
+				/>
+			{:else if item.type === 'network'}
+				<TopNetwork
+					containers={topNetworkQuery.data?.data ?? []}
+					loading={topNetworkQuery.isPending && loadableEnvironmentIds.size > 0}
+					failed={topNetworkQuery.isError}
 				/>
 			{:else}
 				<CustomWidget widget={item} {environmentCard} />

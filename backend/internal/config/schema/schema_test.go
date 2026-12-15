@@ -109,6 +109,8 @@ var (
 		"buildsDirectory",
 		"composeHistoryLimit",
 		"containerOperationTimeout",
+		"dashboardDiskCriticalPercent",
+		"dashboardDiskWarningPercent",
 		"defaultDeployPullPolicy",
 		"defaultShell",
 		"deployWaitTimeout",

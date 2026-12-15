@@ -2131,8 +2131,8 @@ func (s *ContainerService) ListContainersPaginated(
 			}
 		}
 
-		// Only CPU needs a previous sample; waiting for one costs two Docker collection cycles per container.
-		samples, collectErr := s.stats.Collect(ctx, filtered, stats.ContainerResourceSampleTTL, params.Sort == types.ContainerSortCPUUsage)
+		// Only CPU and network rates need a previous sample; waiting for one costs two Docker collection cycles per container.
+		samples, collectErr := s.stats.Collect(ctx, filtered, stats.ContainerResourceSampleTTL, params.Sort != types.ContainerSortMemoryUsage)
 		if collectErr != nil {
 			return ContainerListResult{}, collectErr
 		}
@@ -2602,6 +2602,11 @@ func (s *ContainerService) buildContainerPaginationConfig() pagination.Config[ty
 				Key:    types.ContainerSortMemoryUsage,
 				Fn:     stats.ContainerResourceSampleSort(types.ContainerSortMemoryUsage, false),
 				DescFn: stats.ContainerResourceSampleSort(types.ContainerSortMemoryUsage, true),
+			},
+			{
+				Key:    types.ContainerSortNetworkRate,
+				Fn:     stats.ContainerResourceSampleSort(types.ContainerSortNetworkRate, false),
+				DescFn: stats.ContainerResourceSampleSort(types.ContainerSortNetworkRate, true),
 			},
 		},
 		FilterAccessors: []pagination.FilterAccessor[types.ContainerSummary]{

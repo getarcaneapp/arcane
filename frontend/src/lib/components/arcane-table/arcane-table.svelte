@@ -40,8 +40,8 @@
 		type SelectionModifiers,
 		type SortState,
 		type TableViewMode,
-		encodeHidden,
-		applyHiddenPatch,
+		encodeVisibility,
+		applyVisibilityPatch,
 		encodeFilters,
 		encodeSort,
 		buildMobileVisibility,
@@ -570,7 +570,11 @@
 			else nextVisibility = updater;
 			columnVisibility = nextVisibility;
 			if (enablePersist && prefs) {
-				prefs.current = { ...prefs.current, hiddenColumns: encodeHidden(columnVisibility) };
+				prefs.current = {
+					...prefs.current,
+					hiddenColumns: encodeVisibility(columnVisibility, false),
+					shownColumns: encodeVisibility(columnVisibility, true)
+				};
 			}
 
 			const activeSort = requestOptions?.sort;
@@ -717,7 +721,8 @@
 		}
 
 		const patchedVisibility = { ...columnVisibility };
-		applyHiddenPatch(patchedVisibility, snapshot.hiddenColumns);
+		applyVisibilityPatch(patchedVisibility, snapshot.shownColumns, true);
+		applyVisibilityPatch(patchedVisibility, snapshot.hiddenColumns, false);
 		columnVisibility = patchedVisibility;
 
 		const effectiveSearch = (requestOptions?.search ?? '').trim() || snapshot.search;

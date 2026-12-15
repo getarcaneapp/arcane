@@ -11,7 +11,12 @@
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createSettingsForm } from '#lib/utils/settings-form.js';
 
-	import { environmentSettingsSchema, requireTrivyServerUrl, type EnvironmentSettingsValues } from './environment-form-schema';
+	import {
+		environmentSettingsSchema,
+		requireDiskCriticalAboveWarning,
+		requireTrivyServerUrl,
+		type EnvironmentSettingsValues
+	} from './environment-form-schema';
 	import type { EnvironmentSettingsContent } from './tab-props';
 
 	type SettingsFormKey = keyof EnvironmentSettingsValues;
@@ -68,6 +73,7 @@
 		.extend(Object.fromEntries(nullMixedKeys.map((key) => [key, environmentSettingsSchema.shape[key].nullable()])))
 		.superRefine((data, ctx) => {
 			if (!mixedKeys.includes('trivyServerUrl')) requireTrivyServerUrl(data, ctx);
+			requireDiskCriticalAboveWarning(data, ctx);
 			if (data['buildProvider'] !== 'depot') return;
 			const projectId = data['depotProjectId'];
 			const token = data['depotToken'];
