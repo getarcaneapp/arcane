@@ -148,13 +148,17 @@ export function requireTrivyServerUrl(
 	}
 }
 
-export function requireDiskCriticalAboveWarning(
-	data: { dashboardDiskWarningPercent?: number | null; dashboardDiskCriticalPercent?: number | null },
-	ctx: z.RefinementCtx
-): void {
-	const warning = data.dashboardDiskWarningPercent ?? 0;
-	const critical = data.dashboardDiskCriticalPercent ?? 0;
-	if (warning > 0 && critical > 0 && critical < warning) {
+type DiskThresholds = { dashboardDiskWarningPercent?: number | null; dashboardDiskCriticalPercent?: number | null };
+
+/** An unchanged mixed field is null in `data`, so each environment keeps its saved value for it. */
+export function requireDiskCriticalAboveWarning(data: DiskThresholds, saved: DiskThresholds[], ctx: z.RefinementCtx): void {
+	if (data.dashboardDiskWarningPercent == null && data.dashboardDiskCriticalPercent == null) return;
+	const inverted = saved.some((values) => {
+		const warning = data.dashboardDiskWarningPercent ?? values.dashboardDiskWarningPercent ?? 0;
+		const critical = data.dashboardDiskCriticalPercent ?? values.dashboardDiskCriticalPercent ?? 0;
+		return warning > 0 && critical > 0 && critical < warning;
+	});
+	if (inverted) {
 		ctx.addIssue({ code: 'custom', message: m.disk_critical_below_warning(), path: ['dashboardDiskCriticalPercent'] });
 	}
 }

@@ -373,6 +373,8 @@
 		return {
 			...options,
 			enabled: anyWidgetVisible(['network']),
+			// Rates go stale quickly; the backend keeps a baseline per container, so repeats are cheap.
+			refetchInterval: 10_000,
 			placeholderData: keepWithinFilter(options.queryKey)
 		};
 	});

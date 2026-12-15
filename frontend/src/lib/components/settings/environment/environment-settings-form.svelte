@@ -73,7 +73,11 @@
 		.extend(Object.fromEntries(nullMixedKeys.map((key) => [key, environmentSettingsSchema.shape[key].nullable()])))
 		.superRefine((data, ctx) => {
 			if (!mixedKeys.includes('trivyServerUrl')) requireTrivyServerUrl(data, ctx);
-			requireDiskCriticalAboveWarning(data, ctx);
+			requireDiskCriticalAboveWarning(
+				data,
+				scope.entries.map((entry) => entry.settings.values),
+				ctx
+			);
 			if (data['buildProvider'] !== 'depot') return;
 			const projectId = data['depotProjectId'];
 			const token = data['depotToken'];
