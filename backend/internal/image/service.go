@@ -546,8 +546,7 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 	defer s.eventService.BeginDockerResourceSuppressionWindow("image", "", imageName)()
 	var streamErr, rejectedErr error
 	for pullOptions := range s.PullOptionsWithAuth(ctx, imageName, externalCreds) {
-		// The last attempt's err/streamErr drive the outcome below, so the Retry result is unused.
-		_, _ = backoff.Retry(ctx, func() (struct{}, error) {
+		_, retryErr := backoff.Retry(ctx, func() (struct{}, error) {
 			var reader mobyClient.ImagePullResponse
 			reader, err = dockerClient.ImagePull(ctx, imageName, pullOptions)
 			streamErr = nil
@@ -565,6 +564,10 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 			return struct{}{}, registryInternal.RateLimitRetryError(pullErr)
 		}, backoff.WithBackOff(registryInternal.RateLimitBackOff()), backoff.WithMaxTries(5))
 		attemptErr := errors.Join(err, streamErr)
+		// A wait cut short by ctx must surface the cancellation, not the stale rate-limit error.
+		if ctx.Err() != nil && attemptErr != nil && registryInternal.IsRateLimitErrorString(attemptErr.Error()) {
+			err, streamErr, attemptErr = retryErr, nil, retryErr
+		}
 		if !ShouldRetryAnonymousPull(pullOptions, attemptErr) {
 			if attemptErr != nil && pullOptions.RegistryAuth == "" && rejectedErr != nil {
 				err, streamErr = rejectedErr, nil

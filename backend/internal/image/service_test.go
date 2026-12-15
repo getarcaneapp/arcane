@@ -541,6 +541,7 @@ func TestImageServicePullImageRetriesAnonymouslyAfterAuthRejected(t *testing.T) 
 
 func TestImageServicePullImageRetriesAfterRateLimit(t *testing.T) {
 	db := setupImageProjectTestDB(t)
+	const rateLimited = "toomanyrequests: retry-after: 351.548µs, allowed: 44000/minute"
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/images/create") {
@@ -548,11 +549,15 @@ func TestImageServicePullImageRetriesAfterRateLimit(t *testing.T) {
 			return
 		}
 		requests++
-		if requests == 1 {
-			http.Error(w, "toomanyrequests: retry-after: 351.548µs, allowed: 44000/minute", http.StatusTooManyRequests)
-			return
+		switch requests {
+		case 1:
+			http.Error(w, rateLimited, http.StatusTooManyRequests)
+		case 2:
+			// Docker can also report the rate limit inside a 200 progress stream.
+			_, _ = w.Write([]byte(`{"errorDetail":{"message":"` + rateLimited + `"},"error":"` + rateLimited + `"}` + "\n"))
+		default:
+			_, _ = w.Write([]byte("{\"status\":\"Pulled\"}\n"))
 		}
-		_, _ = w.Write([]byte("{\"status\":\"Pulled\"}\n"))
 	}))
 	t.Cleanup(server.Close)
 
@@ -568,7 +573,7 @@ func TestImageServicePullImageRetriesAfterRateLimit(t *testing.T) {
 
 	err := imageSvc.PullImage(t.Context(), "lscr.io/linuxserver/sonarr:latest", io.Discard, types.SystemUser, nil)
 	require.NoError(t, err)
-	assert.Equal(t, 2, requests)
+	assert.Equal(t, 3, requests)
 }
 
 func TestImageServiceTagImageCallsDockerAPI(t *testing.T) {
