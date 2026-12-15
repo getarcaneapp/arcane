@@ -995,8 +995,11 @@ func (s *ContainerRegistryService) InspectImageDigest(
 			_, retryAfter, _ := strings.Cut(strings.ToLower(daemonErr.Error()), "retry-after:")
 			retryAfter, _, _ = strings.Cut(retryAfter, ",")
 			wait, parseErr := time.ParseDuration(strings.TrimSpace(retryAfter))
+			if parseErr == nil && wait <= digestRetryInitialInterval {
+				return nil, daemonErr
+			}
 			if parseErr == nil && wait <= digestRetryMaxInterval {
-				return nil, &backoff.RetryAfterError{Duration: max(wait, digestRetryInitialInterval)}
+				return nil, &backoff.RetryAfterError{Duration: wait}
 			}
 			return nil, backoff.Permanent(daemonErr)
 		}
