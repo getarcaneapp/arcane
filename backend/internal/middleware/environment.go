@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/labstack/echo/v5"
 
@@ -186,10 +187,21 @@ func SetProxyInitiatorHeaders(header http.Header, user *types.Actor) {
 	if kit.FromPtr(user).ID == "" {
 		return
 	}
-	header.Set(HeaderUpdateInitiatorID, user.ID)
-	header.Set(HeaderUpdateInitiatorName, user.Username)
-	if displayName := kit.FromPtr(user.DisplayName); displayName != "" {
-		header.Set(HeaderUpdateInitiatorDisplayName, displayName)
+	for name, value := range map[string]string{
+		HeaderUpdateInitiatorID:          user.ID,
+		HeaderUpdateInitiatorName:        user.Username,
+		HeaderUpdateInitiatorDisplayName: kit.FromPtr(user.DisplayName),
+	} {
+		// Control characters (a newline in a display name) make Go reject the whole outgoing request.
+		value = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, value)
+		if value != "" {
+			header.Set(name, value)
+		}
 	}
 }
 
