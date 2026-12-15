@@ -16,7 +16,6 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ResourceName from '#lib/components/resource-name.svelte';
@@ -329,7 +328,7 @@
 		class="size-7"
 		icon={item.autoUpdateDisabled ? EyeOnIcon : EyeOffIcon}
 		customLabel={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
-		title={item.lockReason ? undefined : item.autoUpdateTitle}
+		title={item.lockReason ?? item.autoUpdateTitle}
 		disabled={!!item.lockReason}
 		loading={!!togglingAutoUpdateIds[rowKey(item)]}
 		onclick={() => handleToggleAutoUpdate(item)}
@@ -372,22 +371,7 @@
 			</IfPermitted>
 
 			<IfPermitted perm="containers:autoupdate" envId={item.environmentId}>
-				{#if item.lockReason}
-					<!-- A disabled button takes no pointer or focus, so the focusable trigger carries the lock reason. -->
-					<ArcaneTooltip.Root>
-						<ArcaneTooltip.Trigger
-							disabledChild
-							aria-label={item.autoUpdateDisabled ? m.updates_enable_auto_update() : m.updates_disable_auto_update()}
-						>
-							{@render AutoUpdateButton({ item })}
-						</ArcaneTooltip.Trigger>
-						<ArcaneTooltip.Content>
-							<p class="max-w-xs text-xs break-words">{item.lockReason}</p>
-						</ArcaneTooltip.Content>
-					</ArcaneTooltip.Root>
-				{:else}
-					{@render AutoUpdateButton({ item })}
-				{/if}
+				{@render AutoUpdateButton({ item })}
 			</IfPermitted>
 		</div>
 	</IfPermitted>

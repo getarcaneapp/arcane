@@ -13,7 +13,7 @@
 
 <span class="inline-flex min-w-0 items-center gap-1.5" title={showLabel ? undefined : label}>
 	{#if Icon}
-		<Icon class="size-3.5 shrink-0 opacity-70" aria-label={label} />
+		<Icon class="size-3.5 shrink-0 opacity-70" aria-hidden={showLabel} aria-label={label} />
 	{/if}
 	{#if showLabel}
 		<span class="shrink-0 whitespace-nowrap">{label}</span>

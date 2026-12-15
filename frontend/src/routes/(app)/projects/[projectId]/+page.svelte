@@ -2158,6 +2158,7 @@
 				showLabel={false}
 				icon={FileTextIcon}
 				customLabel={m.compose_editor_toggle_outline()}
+				aria-pressed={overrideOutlineOpen}
 				onclick={() => (overrideOutlineOpen = !overrideOutlineOpen)}
 			/>
 			<ArcaneButton
@@ -2167,6 +2168,7 @@
 				showLabel={false}
 				icon={ArrowsUpDownIcon}
 				customLabel={m.compose_editor_toggle_diff()}
+				aria-pressed={overrideDiffOpen}
 				onclick={() => (overrideDiffOpen = !overrideDiffOpen)}
 			/>
 			<ArcaneButton
@@ -2180,14 +2182,15 @@
 			/>
 		{/if}
 		{#if canEditOverride}
-			<button
-				type="button"
-				class="flex shrink-0 items-center p-1.5 text-muted-foreground hover:text-destructive"
+			<ArcaneButton
+				action="base"
+				tone="ghost"
+				size="icon"
+				class="shrink-0 text-muted-foreground! hover:text-destructive!"
+				icon={TrashIcon}
+				customLabel={m.compose_override_remove()}
 				onclick={handleRemoveOverride}
-				aria-label={m.compose_override_remove()}
-			>
-				<TrashIcon class="size-4 shrink-0" />
-			</button>
+			/>
 		{/if}
 	</div>
 {/snippet}

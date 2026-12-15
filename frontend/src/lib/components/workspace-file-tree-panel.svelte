@@ -9,7 +9,6 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import * as TreeView from '#lib/components/ui/tree-view/index.js';
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
@@ -667,58 +666,43 @@
 		{#if hasHeaderActions}
 			<div class="ml-auto flex items-center gap-0.5">
 				{#if canCreateFile}
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							<ArcaneButton
-								action="create"
-								size="icon"
-								tone="ghost"
-								class="size-6"
-								icon={CreateFileIcon}
-								showLabel={false}
-								{disabled}
-								customLabel={m.workspace_new_file()}
-								onclick={() => openCreateDialog('create_file')}
-							/>
-						</Tooltip.Trigger>
-						<Tooltip.Content>{m.workspace_new_file()}</Tooltip.Content>
-					</Tooltip.Root>
+					<ArcaneButton
+						action="create"
+						size="icon"
+						tone="ghost"
+						class="size-6"
+						icon={CreateFileIcon}
+						showLabel={false}
+						{disabled}
+						customLabel={m.workspace_new_file()}
+						onclick={() => openCreateDialog('create_file')}
+					/>
 				{/if}
 				{#if canCreateFolder}
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							<ArcaneButton
-								action="create"
-								size="icon"
-								tone="ghost"
-								class="size-6"
-								icon={CreateFolderIcon}
-								showLabel={false}
-								{disabled}
-								customLabel={m.new_folder()}
-								onclick={() => openCreateDialog('create_folder')}
-							/>
-						</Tooltip.Trigger>
-						<Tooltip.Content>{m.new_folder()}</Tooltip.Content>
-					</Tooltip.Root>
+					<ArcaneButton
+						action="create"
+						size="icon"
+						tone="ghost"
+						class="size-6"
+						icon={CreateFolderIcon}
+						showLabel={false}
+						{disabled}
+						customLabel={m.new_folder()}
+						onclick={() => openCreateDialog('create_folder')}
+					/>
 				{/if}
 				{#if canUpload}
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							<ArcaneButton
-								action="base"
-								size="icon"
-								tone="ghost"
-								class="size-6"
-								icon={UploadIcon}
-								showLabel={false}
-								{disabled}
-								customLabel={m.upload_file()}
-								onclick={() => openUploadDialog()}
-							/>
-						</Tooltip.Trigger>
-						<Tooltip.Content>{m.upload_file()}</Tooltip.Content>
-					</Tooltip.Root>
+					<ArcaneButton
+						action="base"
+						size="icon"
+						tone="ghost"
+						class="size-6"
+						icon={UploadIcon}
+						showLabel={false}
+						{disabled}
+						customLabel={m.upload_file()}
+						onclick={() => openUploadDialog()}
+					/>
 				{/if}
 			</div>
 		{/if}
@@ -790,26 +774,21 @@
 					class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
 				>
 					{#each workspaceRowActions(row).filter((action) => action.id === 'delete') as action (action.id)}
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								<button
-									type="button"
-									class={action.destructive
-										? 'inline-flex size-6 items-center justify-center rounded-md text-destructive hover:bg-destructive/10'
-										: 'inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}
-									aria-label={action.label}
-									disabled={action.disabled}
-									onclick={action.onclick}
-								>
-									<action.icon class="size-3.5" />
-								</button>
-							</Tooltip.Trigger>
-							<Tooltip.Content>{action.tooltip}</Tooltip.Content>
-						</Tooltip.Root>
+						<ArcaneButton
+							action="base"
+							tone="ghost"
+							size="icon"
+							class="size-6 text-destructive! hover:bg-destructive/10"
+							icon={action.icon}
+							customLabel={action.label}
+							title={action.tooltip}
+							disabled={action.disabled}
+							onclick={action.onclick}
+						/>
 					{/each}
 				</div>
 				{#if row.locked || row.isSymlink}
-					<LockIcon class="mx-1 size-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />
+					<LockIcon class="mx-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden={false} aria-label={lockedLabel} />
 				{/if}
 			{/if}
 		{/snippet}
@@ -843,7 +822,7 @@
 		<span class="min-w-0 flex-1 truncate">{leadingRow.label}</span>
 		{#if leadingRow.locked}
 			<span class="inline-flex size-6 shrink-0 items-center justify-center">
-				<LockIcon class="size-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />
+				<LockIcon class="size-3.5 shrink-0 text-muted-foreground" aria-hidden={false} aria-label={lockedLabel} />
 			</span>
 		{/if}
 	</button>

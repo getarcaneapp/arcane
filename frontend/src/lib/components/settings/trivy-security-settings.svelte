@@ -164,6 +164,7 @@
 				{:then { default: CodeEditor }}
 					<CodeEditor
 						bind:value={formInputs[opts.key].value}
+						aria-label={opts.label}
 						aria-describedby={describedBy}
 						language={opts.language}
 						validationMode="none"

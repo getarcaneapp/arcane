@@ -10,7 +10,6 @@
 		type ArcaneButtonSize,
 		type ArcaneButtonTone
 	} from '#lib/components/arcane-button/index.js';
-	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import * as ButtonGroup from '#lib/components/ui/button-group/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
@@ -198,14 +197,7 @@
 
 {#snippet inlineButton(button: ActionButton)}
 	{#if button.iconOnly}
-		<ArcaneTooltip.Root>
-			<ArcaneTooltip.Trigger>
-				{#snippet child({ props })}
-					<ArcaneButton {...props} {...buttonProps(button)} size="icon" class={iconSize} />
-				{/snippet}
-			</ArcaneTooltip.Trigger>
-			<ArcaneTooltip.Content>{button.label}</ArcaneTooltip.Content>
-		</ArcaneTooltip.Root>
+		<ArcaneButton {...buttonProps(button)} size="icon" class={iconSize} />
 	{:else if hasMenu(button) && (button.onclick || button.href)}
 		<ButtonGroup.Root>
 			{@render plainButton(button)}
@@ -277,6 +269,7 @@
 								tone="outline"
 								{size}
 								class={cn('max-sm:size-9 max-sm:p-0', compact && 'size-9 p-0', menuIsMobileOnly && `${foldBreakpoint}:hidden`)}
+								title={compact ? m.common_more_actions() : undefined}
 								aria-label={m.common_more_actions()}
 							>
 								{#if compact}

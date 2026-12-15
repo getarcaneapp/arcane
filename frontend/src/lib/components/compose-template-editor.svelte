@@ -77,6 +77,7 @@
 					<p class="p-4 text-sm text-muted-foreground">{m.common_loading()}</p>
 				{:then { default: CodeEditor }}
 					<CodeEditor
+						aria-label={opts.label}
 						bind:value={opts.getValue, opts.setValue}
 						language={opts.language}
 						{readOnly}

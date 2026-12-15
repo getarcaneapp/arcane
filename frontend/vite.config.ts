@@ -35,7 +35,11 @@ export default defineConfig(({ command }) => ({
 		}),
 		Icons({
 			compiler: 'svelte',
-			autoInstall: true
+			autoInstall: true,
+			// Icons are decorative by default; an icon that carries its own label sets aria-hidden={false}.
+			iconCustomizer: (_collection, _icon, props) => {
+				props['aria-hidden'] = 'true';
+			}
 		})
 	]),
 	build: {
