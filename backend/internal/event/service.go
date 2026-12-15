@@ -38,6 +38,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -267,7 +268,8 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for index, req := range reqs {
 			// A missing actor half mirrors the other; no actor at all is the system.
-			userID, username := strings.TrimSpace(kit.FromPtr(req.UserID)), strings.TrimSpace(kit.FromPtr(req.Username))
+			actor := activity.RecordedActor(ctx, types.Actor{ID: strings.TrimSpace(kit.FromPtr(req.UserID)), Username: strings.TrimSpace(kit.FromPtr(req.Username))})
+			userID, username := actor.ID, actor.Username
 			records[index] = &Event{
 				CreatedAt:        time.Now(),
 				Type:             req.Type,

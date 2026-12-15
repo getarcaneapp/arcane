@@ -779,17 +779,12 @@ func tryAgentAuth(ctx huma.Context, cfg *config.Config) (huma.Context, bool) {
 	authenticatedUser := createAgentSudoUser()
 	applyProxiedIconCatalog(ctx, authenticatedUser)
 	authCtx := setUserInContext(ctx.Context(), authenticatedUser, agentPermissions(ctx.Context(), ctx.Header(middleware.HeaderForwardedPermissions)))
-	updatePath := strings.Contains(ctx.URL().Path, "/containers/") && strings.HasSuffix(ctx.URL().Path, "/update")
-	if ctx.Method() == http.MethodPost && updatePath {
-		if initiatorID := strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorID)); initiatorID != "" {
-			initiator := types.ActivityStartedBy{
-				UserID:      initiatorID,
-				Username:    strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorName)),
-				DisplayName: strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorDisplayName)),
-			}
-			authCtx = activity.WithUpdateInitiator(authCtx, initiator)
-		}
-	}
+	// Identity only: permissions still come from agentPermissions above.
+	authCtx = activity.WithProxyInitiator(authCtx, authenticatedUser.ID, types.Actor{
+		ID:          strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorID)),
+		Username:    strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorName)),
+		DisplayName: kit.NonZeroPtr(strings.TrimSpace(ctx.Header(middleware.HeaderUpdateInitiatorDisplayName))),
+	})
 	return huma.WithContext(ctx, authCtx), true
 }
 

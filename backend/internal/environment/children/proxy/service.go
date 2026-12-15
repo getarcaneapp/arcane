@@ -25,6 +25,7 @@ import (
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
@@ -171,6 +172,8 @@ func (s *Service) execute(
 		}
 		requestHeaders.Set(middleware.HeaderForwardedPermissions, string(forwarded))
 	}
+	user, _ := handlerutil.CurrentUserFromContext(ctx)
+	middleware.SetProxyInitiatorHeaders(requestHeaders, user)
 	agent.SetAgentToken(requestHeaders, kit.FromPtr(target.accessToken))
 
 	resp, err := s.tunnels.Do(ctx, agent.RemoteRequest{
