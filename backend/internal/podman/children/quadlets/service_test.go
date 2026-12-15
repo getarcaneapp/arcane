@@ -210,23 +210,29 @@ func TestUpdateReplacesAndKeepsApplication(t *testing.T) {
 		listBody      string
 		wantQuery     string
 		appsSupported bool
+		wantErr       bool
 	}{
 		{
 			name:          "app member keeps its application",
-			listBody:      `[{"Name":"web.container","App":"shop"}]`,
+			listBody:      `[{"Name":"web.container","App":"shop","Path":"/etc/containers/systemd/shop/web.container"}]`,
 			appsSupported: true,
 			wantQuery:     "application=shop&replace=true",
 		},
 		{
 			name:          "standalone quadlet",
-			listBody:      `[{"Name":"web.container"}]`,
+			listBody:      `[{"Name":"web.container","Path":"/etc/containers/systemd/web.container"}]`,
 			appsSupported: true,
 			wantQuery:     "replace=true",
 		},
 		{
 			name:      "apps unsupported",
-			listBody:  `[{"Name":"web.container","App":"shop"}]`,
+			listBody:  `[{"Name":"web.container","App":"shop","Path":"/etc/containers/systemd/web.container"}]`,
 			wantQuery: "replace=true",
+		},
+		{
+			name:     "subfolder quadlet is refused instead of copied to the install directory",
+			listBody: `[{"Name":"web.container","Path":"/etc/containers/systemd/test/web.container"}]`,
+			wantErr:  true,
 		},
 	}
 
@@ -234,6 +240,7 @@ func TestUpdateReplacesAndKeepsApplication(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var gotQuery string
 			svc, _ := newTestService(t, tt.appsSupported, listHandler(tt.listBody, func(w http.ResponseWriter, r *http.Request) {
+				assert.False(t, tt.wantErr, "refused update must not reach Podman")
 				assert.Equal(t, http.MethodPost, r.Method)
 				assert.Equal(t, "/v4.0.0/libpod/quadlets", r.URL.Path)
 				gotQuery = r.URL.RawQuery
@@ -241,6 +248,10 @@ func TestUpdateReplacesAndKeepsApplication(t *testing.T) {
 			}))
 
 			report, err := svc.Update(t.Context(), "web.container", types.QuadletUpdateRequest{Content: "[Container]\nImage=nginx\n"})
+			if tt.wantErr {
+				require.ErrorIs(t, err, common.ErrConflict)
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantQuery, gotQuery)
 			assert.Contains(t, report.InstalledQuadlets, "web.container")
