@@ -141,14 +141,7 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	req.Header.Del(HeaderUpdateInitiatorID)
 	req.Header.Del(HeaderUpdateInitiatorName)
 	req.Header.Del(HeaderUpdateInitiatorDisplayName)
-	if req.Method == http.MethodPost && strings.Contains(req.URL.Path, "/containers/") && strings.HasSuffix(req.URL.Path, "/update") &&
-		kit.FromPtr(user).ID != "" {
-		req.Header.Set(HeaderUpdateInitiatorID, user.ID)
-		req.Header.Set(HeaderUpdateInitiatorName, user.Username)
-		if displayName := kit.FromPtr(user.DisplayName); displayName != "" {
-			req.Header.Set(HeaderUpdateInitiatorDisplayName, displayName)
-		}
-	}
+	SetProxyInitiatorHeaders(req.Header, user)
 
 	accessToken, enabled, err := m.resolver(ctx, envID)
 	if err != nil {
@@ -185,6 +178,18 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 			return forwardErr
 		}
 		lost = tunnel
+	}
+}
+
+// SetProxyInitiatorHeaders sends the server-resolved user so the agent records them instead of its proxy identity.
+func SetProxyInitiatorHeaders(header http.Header, user *types.Actor) {
+	if kit.FromPtr(user).ID == "" {
+		return
+	}
+	header.Set(HeaderUpdateInitiatorID, user.ID)
+	header.Set(HeaderUpdateInitiatorName, user.Username)
+	if displayName := kit.FromPtr(user.DisplayName); displayName != "" {
+		header.Set(HeaderUpdateInitiatorDisplayName, displayName)
 	}
 }
 

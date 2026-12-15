@@ -1798,16 +1798,8 @@ func (s *UpdaterService) singleContainerActivityRequest(ctx context.Context, con
 		ResourceID:    &containerID,
 		ResourceName:  &name,
 		StartedBy: func() *types.Actor {
-			initiator, ok := activity.UpdateInitiatorFromContext(ctx)
-			if !ok {
-				user, _ := handlerutil.CurrentUserFromContext(ctx)
-				return user
-			}
-			return &types.Actor{
-				ID:          initiator.UserID,
-				Username:    initiator.Username,
-				DisplayName: kit.NonZeroPtr(initiator.DisplayName),
-			}
+			user, _ := handlerutil.CurrentUserFromContext(ctx)
+			return user
 		}(),
 		Step:          "Updating container",
 		LatestMessage: "Container update started",
