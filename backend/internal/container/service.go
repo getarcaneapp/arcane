@@ -1645,7 +1645,7 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to inspect container image", "imageId", details.ImageID, "error", err)
 	}
-	resolvedIcon := resolveContainerIcon(ctx, details.Labels, s.projectIconMetadata(ctx, []map[string]string{details.Labels}))
+	resolvedIcon := resolveContainerIcon(ctx, details.Image, details.Labels, s.projectIconMetadata(ctx, []map[string]string{details.Labels}))
 	autoUpdatePolicy := s.settingsService.AutoUpdatePolicy(ctx)
 
 	return types.ContainerDetails{ //exhaustruct:enforce
@@ -2493,7 +2493,7 @@ func (s *ContainerService) pageEnrichment(ctx context.Context, page []types.Cont
 // applyPageEnrichment sets icons on rows in place, and update info when updates is non-nil.
 func applyPageEnrichment(ctx context.Context, page []types.ContainerSummary, metadataByProject map[string]projects.ArcaneComposeMetadata, updates map[string]*types.ImageUpdateInfo) {
 	for i := range page {
-		resolvedIcon := resolveContainerIcon(ctx, page[i].Labels, metadataByProject)
+		resolvedIcon := resolveContainerIcon(ctx, page[i].Image, page[i].Labels, metadataByProject)
 		page[i].IconLightURL = resolvedIcon.IconLightURL // keep: enriches caller-owned rows in place
 		page[i].IconDarkURL = resolvedIcon.IconDarkURL   // keep: enriches caller-owned rows in place
 		if updates != nil {
@@ -2513,18 +2513,13 @@ func (s *ContainerService) projectIconMetadata(ctx context.Context, labelSets []
 	return s.projectService.ComposeMetadataByName(ctx, kit.Unique(names))
 }
 
-func resolveContainerIcon(ctx context.Context, localLabels map[string]string, metadataByProject map[string]projects.ArcaneComposeMetadata) iconcatalog.ResolvedIconSet {
-	explicitIcon := projects.FindArcaneIconSet(localLabels)
-	projectName := docker.ComposeProjectLabel(localLabels)
-	if !explicitIcon.IsEmpty() || projectName == "" {
-		return iconcatalog.Resolve(projectInternal.IconCatalogForContext(ctx), explicitIcon)
-	}
-
-	meta := metadataByProject[projectName]
+func resolveContainerIcon(ctx context.Context, image string, localLabels map[string]string, metadataByProject map[string]projects.ArcaneComposeMetadata) iconcatalog.ResolvedIconSet {
+	meta := metadataByProject[docker.ComposeProjectLabel(localLabels)]
 	return iconcatalog.Resolve(projectInternal.IconCatalogForContext(ctx), cmp.Or(
-		explicitIcon,
+		projects.FindArcaneIconSet(localLabels),
 		meta.ServiceIconSets[docker.ComposeServiceLabel(localLabels)],
 		meta.ProjectIcon,
+		projects.ImageIconSet(image),
 	))
 }
 

@@ -5343,5 +5343,11 @@
   "top_network": "Top network",
   "network_received": "Network received",
   "network_sent": "Network sent",
-  "no_network_traffic": "No network traffic"
+  "no_network_traffic": "No network traffic",
+  "choose_icon": "Choose icon",
+  "change_icon": "Change icon",
+  "icon_catalog_unavailable": "Icon catalog unavailable. Type a slug or URL instead.",
+  "icon_upload_limit": "Choose an image file of 64 KB or less.",
+  "compose_icon_yaml_invalid": "Fix the Compose file before changing the icon.",
+  "project_icon_save_hint": "Saved to x-arcane in the Compose file when you save the project."
 }

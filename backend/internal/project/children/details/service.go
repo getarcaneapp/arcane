@@ -116,6 +116,7 @@ func (s *Service) ComposeServices(
 			projects.FindArcaneIconSet(c.Labels),
 			meta.ServiceIconSets[c.Service],
 			meta.ProjectIcon,
+			projects.ImageIconSet(c.Image),
 		))
 		services = append(services, types.ProjectRuntimeService{
 			Name:          c.Service,
@@ -150,6 +151,7 @@ func (s *Service) ComposeServices(
 			resolvedIcon := iconcatalog.Resolve(catalog, cmp.Or(
 				meta.ServiceIconSets[svc.Name],
 				meta.ProjectIcon,
+				projects.ImageIconSet(svc.Image),
 			))
 			services = append(services, types.ProjectRuntimeService{
 				Name:          svc.Name,

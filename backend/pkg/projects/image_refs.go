@@ -3,6 +3,7 @@ package projects
 import (
 	"cmp"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -80,6 +81,16 @@ func canonicalImageRef(imageRef string) string {
 		return trimmed
 	}
 	return reference.TagNameOnly(named).String()
+}
+
+// ImageIconSet guesses a catalog icon from the image repository name, such as ghcr.io/org/nginx:1 -> nginx.
+func ImageIconSet(imageRef string) IconSet {
+	named, err := reference.ParseNormalizedNamed(strings.TrimSpace(imageRef))
+	// Untagged containers report their image ID, which parses as a repository named "sha256".
+	if err != nil || strings.HasPrefix(imageRef, "sha256:") {
+		return IconSet{}
+	}
+	return IconSet{Icon: path.Base(reference.Path(named))}
 }
 
 func PullableImageRefs(project *composeTypes.Project) []string {

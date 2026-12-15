@@ -9,6 +9,7 @@
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import VolumeMountEditor from '#lib/components/form/volume-mount-editor.svelte';
+	import IconPicker from '#lib/components/icon-picker.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -23,6 +24,7 @@
 	import type { ImageSearchResult } from '#lib/types/image.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { ICON_VARIANTS } from '#lib/utils/well-known-labels.js';
 
 	import { LINUX_CAPABILITIES, containerFormSchema, type ContainerFormRows } from './container-form-state';
 
@@ -106,6 +108,15 @@
 	function applyImageSuggestion(name: string) {
 		form.setValue('image', name);
 		imageSuggestions = [];
+	}
+
+	const isIconLabel = (key: string) => Object.hasOwn(ICON_VARIANTS, key.trim().toLowerCase());
+	const iconLabel = $derived(rows.labels.find((row) => ICON_VARIANTS[row.key.trim().toLowerCase()] === '')?.value ?? '');
+
+	// The picker owns the generic icon label and drops light/dark variants so the pick applies.
+	function setIconLabel(icon: string) {
+		const kept = rows.labels.filter((row) => !isIconLabel(row.key));
+		rows.labels = icon ? [...kept, { key: 'com.getarcaneapp.arcane.icon', value: icon }] : kept;
 	}
 
 	function handleSubmit() {
@@ -220,6 +231,10 @@
 							{#if mode === 'edit'}
 								<p class="text-xs text-muted-foreground">{m.image_pull_if_missing_note()}</p>
 							{/if}
+						</div>
+						<div class="space-y-2">
+							<Label for="container-icon">{m.icon()}</Label>
+							<IconPicker triggerId="container-icon" value={iconLabel} onValueChange={setIconLabel} disabled={submitting} />
 						</div>
 						<FormInput
 							label={m.common_command()}

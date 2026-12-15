@@ -58,3 +58,18 @@ func TestBuildImageRefsFromComposeProject_UsesMergedComposeOverrides(t *testing.
 
 	assert.Equal(t, []string{"overridden-app:latest"}, BuildImageRefsFromComposeProject(project))
 }
+
+func TestImageIconSet(t *testing.T) {
+	for ref, want := range map[string]string{
+		"nginx":                                 "nginx",
+		"nginx:1.27-alpine":                     "nginx",
+		"linuxserver/sonarr:latest":             "sonarr",
+		"ghcr.io/home-assistant/home-assistant": "home-assistant",
+		"lscr.io/linuxserver/jellyfin@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef": "jellyfin",
+		"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef":                              "",
+		"":            "",
+		"Not A Ref!!": "",
+	} {
+		assert.Equal(t, IconSet{Icon: want}, ImageIconSet(ref), ref)
+	}
+}

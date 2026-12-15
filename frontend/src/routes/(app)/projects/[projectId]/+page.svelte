@@ -22,6 +22,7 @@
 	import ProjectDirectorySelect from '#lib/components/form/project-directory-select.svelte';
 	import ProjectGitBackupSummary from '#lib/components/gitops/project-git-backup-summary.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
+	import IconPicker from '#lib/components/icon-picker.svelte';
 	import MetricsHistoryPanel from '#lib/components/metrics/metrics-history-panel.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
@@ -29,6 +30,7 @@
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
@@ -84,10 +86,12 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		composeMayRenameManagedVolumes,
+		composeProjectIcon,
 		composeTreeSplitProps,
 		extractComposeYamlName,
 		projectEditorLayoutPreference,
 		resolveProjectEditorLayout,
+		setComposeProjectIcon,
 		type ProjectEditorLayoutMode
 	} from '#lib/utils/compose-flow.js';
 	import { createDashboardWidget, pinDashboardAction } from '#lib/utils/dashboard-layout.js';
@@ -1028,6 +1032,15 @@
 		} finally {
 			isLoading.saving = false;
 		}
+	}
+
+	function setProjectIcon(icon: string) {
+		const updated = setComposeProjectIcon(inputs.composeContent.value, icon);
+		if (updated === null) {
+			toast.error(m.compose_icon_yaml_invalid());
+			return;
+		}
+		inputs.composeContent.value = updated;
 	}
 
 	function saveNameIfChanged() {
@@ -2596,13 +2609,33 @@
 
 {#snippet projectHeader(project: Project)}
 	<div class="flex min-w-0 items-start gap-2.5">
-		<IconImage
-			src={getThemedIconUrl(project, mode.current)}
-			alt={project.name}
-			fallback={ProjectsIcon}
-			class="size-6"
-			containerClass="size-9 bg-transparent ring-0"
-		/>
+		<Popover.Root>
+			<Popover.Trigger disabled={!canEditCompose}>
+				{#snippet child({ props })}
+					<button
+						{...props}
+						type="button"
+						class="shrink-0 rounded-lg enabled:cursor-pointer enabled:hover:bg-muted"
+						aria-label={m.change_icon()}
+					>
+						<IconImage
+							src={getThemedIconUrl(project, mode.current)}
+							alt={project.name}
+							fallback={ProjectsIcon}
+							class="size-6"
+							containerClass="size-9 bg-transparent ring-0"
+						/>
+					</button>
+				{/snippet}
+			</Popover.Trigger>
+			<Popover.Content align="start" class="w-80">
+				<div class="space-y-2">
+					<p class="text-sm font-medium">{m.icon()}</p>
+					<IconPicker value={composeProjectIcon(inputs.composeContent.value)} onValueChange={setProjectIcon} />
+					<p class="text-xs text-muted-foreground">{m.project_icon_save_hint()}</p>
+				</div>
+			</Popover.Content>
+		</Popover.Root>
 		<div class="min-w-0 flex-1">
 			<div class="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 				<div class="flex min-w-0 items-center">

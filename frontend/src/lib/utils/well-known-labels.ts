@@ -76,7 +76,7 @@ const BOOL_KEYS = new Set([
 ]);
 const LIST_KEYS = new Set(['depends-on', 'depends_on', 'entrypoints', 'middlewares', 'config_files', 'environment_file']);
 const TEXT_KEYS = new Set(['title', 'description', 'authors', 'vendor']);
-const ICON_VARIANTS: Record<string, '' | 'light' | 'dark'> = {
+export const ICON_VARIANTS: Record<string, '' | 'light' | 'dark'> = {
 	'com.getarcaneapp.arcane.icon': '',
 	'arcane.icon': '',
 	'com.getarcaneapp.arcane.icon-light': 'light',
@@ -151,9 +151,10 @@ function parseSafeHttpUrl(raw: string): string | null {
 	}
 }
 
-function resolveIconPreviewUrl(raw: string, variant: '' | 'light' | 'dark', catalog: IconCatalog): string | null {
+export function resolveIconPreviewUrl(raw: string, variant: '' | 'light' | 'dark', catalog: IconCatalog): string | null {
 	const trimmed = raw.trim();
-	if (!trimmed || trimmed.toLowerCase().startsWith('data:')) return null;
+	if (!trimmed) return null;
+	if (trimmed.toLowerCase().startsWith('data:')) return trimmed.toLowerCase().startsWith('data:image/') ? trimmed : null;
 	const direct = parseSafeHttpUrl(trimmed);
 	if (direct) return direct;
 	const slug = encodeURIComponent(trimmed);

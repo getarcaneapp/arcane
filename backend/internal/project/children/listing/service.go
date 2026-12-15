@@ -104,7 +104,12 @@ func (index ContainerIndex) ProjectContainers(p types.ProjectRecord) []mobyConta
 }
 
 func RuntimeServiceFromContainer(catalog string, c mobyContainer.Summary, meta projects.ArcaneComposeMetadata, currentContainerID string, currentContainerErr error) types.ProjectRuntimeService {
-	resolvedIcon := iconcatalog.Resolve(catalog, cmp.Or(projects.FindArcaneIconSet(c.Labels), meta.ServiceIconSets[docker.ComposeServiceLabel(c.Labels)], meta.ProjectIcon))
+	resolvedIcon := iconcatalog.Resolve(catalog, cmp.Or(
+		projects.FindArcaneIconSet(c.Labels),
+		meta.ServiceIconSets[docker.ComposeServiceLabel(c.Labels)],
+		meta.ProjectIcon,
+		projects.ImageIconSet(c.Image),
+	))
 	return types.ProjectRuntimeService{
 		Name:          docker.ComposeServiceLabel(c.Labels),
 		Image:         c.Image,
@@ -304,7 +309,12 @@ func ApplyPresentation(ctx context.Context, projectsDir, catalog string, records
 		icon := iconcatalog.Resolve(catalog, metas[i].ProjectIcon)
 		services := make([]types.ProjectRuntimeService, 0, len(d.RuntimeServices))
 		for _, service := range d.RuntimeServices {
-			localIcon := iconcatalog.Resolve(catalog, cmp.Or(projects.FindArcaneIconSet(service.ContainerLabels), metas[i].ServiceIconSets[service.Name], metas[i].ProjectIcon))
+			localIcon := iconcatalog.Resolve(catalog, cmp.Or(
+				projects.FindArcaneIconSet(service.ContainerLabels),
+				metas[i].ServiceIconSets[service.Name],
+				metas[i].ProjectIcon,
+				projects.ImageIconSet(service.Image),
+			))
 			services = append(services, types.ProjectRuntimeService{ //exhaustruct:enforce
 				ContainerLabels:  service.ContainerLabels,
 				ImageID:          service.ImageID,
@@ -451,7 +461,7 @@ func (s *Service) DiscoveredUpdateRows(
 				continue
 			}
 			seenServices[key] = struct{}{}
-			resolvedIcon := iconcatalog.Resolve(iconCatalog, projects.FindArcaneIconSet(c.Labels))
+			resolvedIcon := iconcatalog.Resolve(iconCatalog, cmp.Or(projects.FindArcaneIconSet(c.Labels), projects.ImageIconSet(imageRef)))
 			runtimeServices = append(runtimeServices, types.ProjectRuntimeService{
 				Name:            serviceName,
 				Image:           imageRef,

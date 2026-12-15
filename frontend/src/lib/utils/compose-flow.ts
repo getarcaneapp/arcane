@@ -1,5 +1,5 @@
 import { toast } from 'svelte-sonner';
-import { parseDocument } from 'yaml';
+import { isMap, parseDocument } from 'yaml';
 import { z } from 'zod/v4';
 
 import { arcaneButtonVariants, actionConfigs } from '#lib/components/arcane-button/variants.js';
@@ -90,6 +90,23 @@ export function resolveProjectEditorLayout(autoLayout: ProjectEditorLayoutMode):
 
 export function templateNameSlug(name: string): string {
 	return name.toLowerCase().replace(/[^a-z0-9-_]/g, '-');
+}
+
+export function composeProjectIcon(content: string): string {
+	const icon = parseDocument(content).getIn(['x-arcane', 'icon']);
+	return typeof icon === 'string' ? icon : '';
+}
+
+/** Sets or clears x-arcane.icon, dropping other icon keys so the choice applies; null when the YAML is invalid. */
+export function setComposeProjectIcon(content: string, icon: string): string | null {
+	const doc = parseDocument(content);
+	const raw = doc.get('x-arcane');
+	const block = isMap(raw) ? raw : undefined;
+	if (doc.errors.length > 0 || !isMap(doc.contents) || (raw !== undefined && !block)) return null;
+	for (const key of ['icon', 'icons', 'icon-light', 'icon-dark']) block?.delete(key);
+	if (icon) doc.setIn(['x-arcane', 'icon'], icon);
+	else if (block?.items.length === 0) doc.delete('x-arcane');
+	return doc.toString();
 }
 
 // Returns the normalized top-level `name:` from compose YAML content, or null

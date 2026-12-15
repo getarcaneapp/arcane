@@ -64,10 +64,12 @@ func Normalize(catalog string) string {
 
 func resolveValue(catalog, raw, variant string) string {
 	value := strings.TrimSpace(raw)
-	if value == "" || strings.HasPrefix(strings.ToLower(value), "data:") {
+	lower := strings.ToLower(value)
+	if value == "" || (strings.HasPrefix(lower, "data:") && !strings.HasPrefix(lower, "data:image/")) {
 		return ""
 	}
-	if isAbsoluteHTTPURL(value) {
+	// Uploaded icons are stored inline as image data URLs.
+	if isAbsoluteHTTPURL(value) || strings.HasPrefix(lower, "data:image/") {
 		return value
 	}
 
