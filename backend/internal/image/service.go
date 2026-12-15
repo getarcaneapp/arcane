@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cenkalti/backoff/v5"
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/distribution/reference"
@@ -545,15 +546,24 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 	defer s.eventService.BeginDockerResourceSuppressionWindow("image", "", imageName)()
 	var streamErr, rejectedErr error
 	for pullOptions := range s.PullOptionsWithAuth(ctx, imageName, externalCreds) {
-		var reader mobyClient.ImagePullResponse
-		reader, err = dockerClient.ImagePull(ctx, imageName, pullOptions)
-		streamErr = nil
-		if err == nil {
-			logWriter := docker.NewLogLineWriter(progressWriter)
-			streamErr = docker.RenderJSONMessageStream(reader, logWriter)
-			_ = logWriter.Close()
-			_ = reader.Close()
-		}
+		// The last attempt's err/streamErr drive the outcome below, so the Retry result is unused.
+		_, _ = backoff.Retry(ctx, func() (struct{}, error) {
+			var reader mobyClient.ImagePullResponse
+			reader, err = dockerClient.ImagePull(ctx, imageName, pullOptions)
+			streamErr = nil
+			if err == nil {
+				logWriter := docker.NewLogLineWriter(progressWriter)
+				streamErr = docker.RenderJSONMessageStream(reader, logWriter)
+				_ = logWriter.Close()
+				_ = reader.Close()
+			}
+			pullErr := errors.Join(err, streamErr)
+			if pullErr == nil || !registryInternal.IsRateLimitErrorString(pullErr.Error()) {
+				return struct{}{}, backoff.Permanent(pullErr)
+			}
+			slog.WarnContext(ctx, "Docker ImagePull rate limited by registry", "image", imageName, "error", pullErr.Error())
+			return struct{}{}, registryInternal.RateLimitRetryError(pullErr)
+		}, backoff.WithBackOff(registryInternal.RateLimitBackOff()), backoff.WithMaxTries(5))
 		attemptErr := errors.Join(err, streamErr)
 		if !ShouldRetryAnonymousPull(pullOptions, attemptErr) {
 			if attemptErr != nil && pullOptions.RegistryAuth == "" && rejectedErr != nil {
