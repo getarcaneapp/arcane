@@ -5346,8 +5346,12 @@
   "no_network_traffic": "No network traffic",
   "choose_icon": "Choose icon",
   "change_icon": "Change icon",
-  "icon_catalog_unavailable": "Icon catalog unavailable. Type a slug or URL instead.",
+  "icon_catalog_unavailable": "Icon catalog unavailable. Paste an image URL or upload an image instead.",
   "icon_upload_limit": "Choose an image file of 64 KB or less.",
   "compose_icon_yaml_invalid": "Fix the Compose file before changing the icon.",
-  "project_icon_save_hint": "Saved to x-arcane in the Compose file when you save the project."
+  "project_icon_save_hint": "Saved to x-arcane in the Compose file when you save the project.",
+  "search_icons_or_paste_url": "Search icons or paste an image URL",
+  "no_matches_for_query": "No matches for “{query}”",
+  "use_image_url": "Use image URL",
+  "icons_by_selfhst": "Icons by selfh.st, licensed under CC BY 4.0"
 }

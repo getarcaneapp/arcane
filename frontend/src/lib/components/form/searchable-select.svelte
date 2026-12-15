@@ -39,7 +39,6 @@
 		variant = 'outline',
 		size = 'sm',
 		showCheckboxes = true,
-		limit = Infinity,
 		class: className,
 		'aria-describedby': ariaDescribedby,
 		'aria-errormessage': ariaErrormessage
@@ -63,7 +62,6 @@
 		variant?: 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'link';
 		size?: ArcaneButtonSize;
 		showCheckboxes?: boolean;
-		limit?: number;
 		class?: string;
 		'aria-describedby'?: string;
 		'aria-errormessage'?: string;
@@ -72,9 +70,9 @@
 	let open = $state(false);
 	let searchText = $state('');
 	const filteredItems = $derived.by(() => {
-		if (disableSearch || !searchText) return items.slice(0, limit);
+		if (disableSearch || !searchText) return items;
 		const search = searchText.toLowerCase();
-		const matches = items.filter((item) => item.label.toLowerCase().includes(search)).slice(0, limit);
+		const matches = items.filter((item) => item.label.toLowerCase().includes(search));
 		const custom = searchText.trim();
 		if (allowCustomValue && custom && !items.some((item) => item.value === custom)) {
 			matches.push({ value: custom, label: custom, hint: m.common_add() });
