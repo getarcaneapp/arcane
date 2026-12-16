@@ -11,6 +11,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/notification/children/templates"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/types/v3"
@@ -172,7 +173,7 @@ func (h *NotificationHandler) GetDefaultEmailTemplate(_ context.Context, _ *stru
 	if err := h.rejectOnAgent(); err != nil {
 		return nil, err
 	}
-	return handlerutil.OK(h.notificationService.DefaultEmailTemplate()), nil
+	return handlerutil.OK(templates.DefaultEmailTemplate()), nil
 }
 
 func (h *NotificationHandler) PreviewEmailTemplate(ctx context.Context, input *PreviewEmailTemplateInput) (*handlerutil.Out[types.EmailTemplatePreview], error) {

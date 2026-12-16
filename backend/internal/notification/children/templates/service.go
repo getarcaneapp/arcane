@@ -425,22 +425,17 @@ func (s *Service) TestEmail(environmentName string) notifications.Content {
 }
 
 // DefaultEmailTemplate is Arcane's own subject and layout, as a starting point for a custom template.
-func (s *Service) DefaultEmailTemplate() types.EmailTemplate {
+func DefaultEmailTemplate() types.EmailTemplate {
 	//exhaustruct:enforce
 	return types.EmailTemplate{SubjectTemplate: defaultSubjectTemplate, BodyTemplate: emailLayout}
 }
 
 // ValidateEmailTemplate parses and runs a custom template against sample data, without falling back.
+// A part may render empty for the sample: it can target other events, which then use the default.
 func (s *Service) ValidateEmailTemplate(custom types.EmailTemplate) error {
-	if strings.TrimSpace(custom.SubjectTemplate) != "" {
-		if _, err := renderSubject(custom.SubjectTemplate, sampleEmailData); err != nil {
-			return err
-		}
+	if _, err := renderSubject(custom.SubjectTemplate, sampleEmailData); err != nil {
+		return err
 	}
-	if strings.TrimSpace(custom.BodyTemplate) != "" {
-		if _, err := renderBody(custom.BodyTemplate, sampleEmailData); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := renderBody(custom.BodyTemplate, sampleEmailData)
+	return err
 }

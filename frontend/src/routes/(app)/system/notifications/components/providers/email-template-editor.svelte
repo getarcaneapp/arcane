@@ -29,6 +29,8 @@
 	let preview = $state<EmailTemplatePreview | null>(null);
 	let isPreviewing = $state(false);
 	let isLoadingDefault = $state(false);
+	// Locked while the default loads, so its late response cannot overwrite newer edits.
+	const locked = $derived(disabled || isLoadingDefault);
 	// Only the latest preview request may show its result, so a slow older one cannot replace a newer pick.
 	let previewRequest = 0;
 
@@ -91,7 +93,7 @@
 				label={m.subject_template()}
 				placeholder={'{{.Subject}}'}
 				helpText={m.subject_template_help()}
-				{disabled}
+				disabled={locked}
 				aria-describedby={describedBy}
 			/>
 
@@ -106,7 +108,7 @@
 						autoHeight={true}
 						statusBar={false}
 						fontSize="13px"
-						readOnly={disabled}
+						readOnly={locked}
 						placeholder={m.html_body_template_placeholder()}
 					/>
 				</div>
@@ -123,7 +125,7 @@
 					icon={TemplateIcon}
 					customLabel={m.load_default_template()}
 					loading={isLoadingDefault}
-					disabled={disabled || isLoadingDefault}
+					disabled={locked}
 					onclick={confirmLoadDefault}
 				/>
 				<ArcaneButton
@@ -131,7 +133,7 @@
 					tone="outline"
 					icon={ResetIcon}
 					customLabel={m.common_reset()}
-					disabled={disabled || (!subjectTemplate && !bodyTemplate)}
+					disabled={locked || (!subjectTemplate && !bodyTemplate)}
 					onclick={resetTemplate}
 				/>
 				<!-- Previewing needs notifications:update, which the form's disabled state reflects. -->

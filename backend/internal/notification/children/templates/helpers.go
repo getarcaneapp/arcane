@@ -2,6 +2,7 @@ package templates
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,11 +31,17 @@ type (
 		AppURL      string
 		Rows        []emailRow
 	}
+
+	// limitedBuffer fails a custom template whose output outgrows maxRenderedEmailBytes, so repeated padding cannot exhaust memory.
+	limitedBuffer struct {
+		buf bytes.Buffer
+	}
 )
 
 const (
 	maxSubjectTemplateBytes = 1 << 10
 	maxBodyTemplateBytes    = 64 << 10
+	maxRenderedEmailBytes   = 1 << 20
 
 	// Test emails have no notification event of their own.
 	testEmailEvent = "test"
@@ -74,24 +81,21 @@ var (
 	}
 )
 
-// renderEmail applies the custom subject and body when set. A custom part that fails falls back to
-// Arcane's own unless opts.Strict is set, so a broken template never stops an alert from going out.
+// renderEmail applies the custom subject and body when set. A custom part that is empty, renders
+// empty, or fails uses Arcane's own, so a broken template never stops an alert from going out.
+// opts.Strict returns the failure instead.
 func renderEmail(ctx context.Context, data emailData, opts notifications.EmailRenderOptions) (string, string, error) {
-	subject := data.Subject
-	if rendered, ok, err := renderCustomPart(ctx, opts.Template.SubjectTemplate, data.Event, "subject", opts.Strict, func(src string) (string, error) {
-		return renderSubject(src, data)
-	}); err != nil {
-		return "", "", err
-	} else if ok {
-		subject = rendered
+	subject, subjectErr := renderSubject(opts.Template.SubjectTemplate, data)
+	body, bodyErr := renderBody(opts.Template.BodyTemplate, data)
+	if err := errors.Join(subjectErr, bodyErr); err != nil {
+		if opts.Strict {
+			return "", "", err
+		}
+		slog.WarnContext(ctx, "Custom email template failed; using the default", "event", data.Event, "error", err)
 	}
-
-	if rendered, ok, err := renderCustomPart(ctx, opts.Template.BodyTemplate, data.Event, "body", opts.Strict, func(src string) (string, error) {
-		return renderBody(src, data)
-	}); err != nil {
-		return "", "", err
-	} else if ok {
-		return subject, rendered, nil
+	subject = cmp.Or(subject, data.Subject)
+	if body != "" {
+		return subject, body, nil
 	}
 
 	var buf bytes.Buffer
@@ -101,30 +105,19 @@ func renderEmail(ctx context.Context, data emailData, opts notifications.EmailRe
 	return subject, buf.String(), nil
 }
 
-func renderCustomPart(
-	ctx context.Context,
-	source string,
-	event string,
-	part string,
-	strict bool,
-	render func(string) (string, error),
-) (string, bool, error) {
-	if strings.TrimSpace(source) == "" {
-		return "", false, nil
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if b.buf.Len()+len(p) > maxRenderedEmailBytes {
+		return 0, fmt.Errorf("output exceeds %d KiB", maxRenderedEmailBytes>>10)
 	}
-	rendered, err := render(source)
-	if err == nil {
-		return rendered, true, nil
-	}
-	if strict {
-		return "", false, err
-	}
-	slog.WarnContext(ctx, "Custom email template failed; using the default", "part", part, "event", event, "error", err)
-	return "", false, nil
+	return b.buf.Write(p)
 }
 
 // renderSubject executes a subject template on one line, so a value cannot add mail headers.
+// An empty result means the template has no subject for this event.
 func renderSubject(source string, data emailData) (string, error) {
+	if strings.TrimSpace(source) == "" {
+		return "", nil
+	}
 	if len(source) > maxSubjectTemplateBytes {
 		return "", fmt.Errorf("subject template exceeds %d bytes", maxSubjectTemplateBytes)
 	}
@@ -132,19 +125,19 @@ func renderSubject(source string, data emailData) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid subject template: %w", err)
 	}
-	var buf bytes.Buffer
-	if execErr := tmpl.Execute(&buf, data); execErr != nil {
+	var out limitedBuffer
+	if execErr := tmpl.Execute(&out, data); execErr != nil {
 		return "", fmt.Errorf("subject template failed: %w", execErr)
 	}
-	subject := strings.Join(strings.Fields(buf.String()), " ")
-	if subject == "" {
-		return "", errors.New("subject template rendered an empty subject")
-	}
-	return subject, nil
+	return strings.Join(strings.Fields(out.buf.String()), " "), nil
 }
 
 // renderBody executes an HTML body template; html/template escapes container names and other values.
+// An empty result means the template has no body for this event.
 func renderBody(source string, data emailData) (string, error) {
+	if strings.TrimSpace(source) == "" {
+		return "", nil
+	}
 	if len(source) > maxBodyTemplateBytes {
 		return "", fmt.Errorf("body template exceeds %d KiB", maxBodyTemplateBytes>>10)
 	}
@@ -152,13 +145,12 @@ func renderBody(source string, data emailData) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid body template: %w", err)
 	}
-	var buf bytes.Buffer
-	if execErr := tmpl.Execute(&buf, data); execErr != nil {
+	var out limitedBuffer
+	if execErr := tmpl.Execute(&out, data); execErr != nil {
 		return "", fmt.Errorf("body template failed: %w", execErr)
 	}
-	// A body that only renders for some events would otherwise send those others blank.
-	if strings.TrimSpace(buf.String()) == "" {
-		return "", errors.New("body template rendered an empty email")
+	if strings.TrimSpace(out.buf.String()) == "" {
+		return "", nil
 	}
-	return buf.String(), nil
+	return out.buf.String(), nil
 }

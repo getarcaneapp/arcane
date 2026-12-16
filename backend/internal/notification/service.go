@@ -1143,11 +1143,6 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 	return warning, sendErr
 }
 
-// DefaultEmailTemplate is Arcane's own email subject and layout, as a starting point for a custom template.
-func (s *NotificationService) DefaultEmailTemplate() types.EmailTemplate {
-	return s.templates.DefaultEmailTemplate()
-}
-
 // PreviewEmailTemplate renders a test type's sample email with a custom template, or the default for any empty part.
 func (s *NotificationService) PreviewEmailTemplate(ctx context.Context, custom types.EmailTemplate, testType string) (string, string, error) {
 	testType, _, err := normalizeNotificationTestType(testType)
@@ -1158,7 +1153,7 @@ func (s *NotificationService) PreviewEmailTemplate(ctx context.Context, custom t
 	if err != nil {
 		return "", "", err
 	}
-	// Strict, so any invalid or empty custom part shows its error instead of falling back to the default layout.
+	// Strict, so an invalid custom part shows its error instead of falling back to the default layout.
 	subject, html, err := s.testContent(target.EnvironmentName, notifications.NotificationProviderEmail, testType).RenderEmail(ctx, notifications.EmailRenderOptions{
 		Template: custom,
 		Strict:   true,
