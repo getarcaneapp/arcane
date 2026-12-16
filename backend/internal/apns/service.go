@@ -206,7 +206,7 @@ func (s *ApnsService) EnsureChannel(ctx context.Context) (string, *relaySigner, 
 	}
 	// Only explicit revocation may use the old key: it clears paired devices and the outbox.
 	if signer.algorithm == "ed25519" {
-		return "", nil, errors.New("legacy push channel requires rotation: disable and re-enable mobile push, then pair devices again")
+		return "", nil, common.ErrApnsRepairRequired
 	}
 	if channelID != "" {
 		return channelID, signer, nil
@@ -321,6 +321,15 @@ func (s *ApnsService) IssuePairingToken(ctx context.Context) (types.ApnsPairingT
 	return types.ApnsPairingToken{Token: token, ChannelID: channelID, ExpiresAt: expiresAt}, nil
 }
 
+// repairRequired reports a registered channel still signed by a legacy ed25519 key, which EnsureChannel refuses.
+func (s *ApnsService) repairRequired(ctx context.Context) bool {
+	if s.settings.GetStringSetting(ctx, "apnsChannelId") == "" {
+		return false
+	}
+	decrypted, err := crypto.Decrypt(s.settings.GetStringSetting(ctx, "apnsSigningKey"))
+	return err == nil && strings.HasPrefix(decrypted, "ed25519:")
+}
+
 func deviceDTO(d Device) types.ApnsDevice {
 	return types.ApnsDevice{
 		ID:             d.ID,
@@ -343,10 +352,11 @@ func (s *ApnsService) Status(ctx context.Context, userID string) (types.ApnsStat
 		deviceDTOs = append(deviceDTOs, deviceDTO(d))
 	}
 	return types.ApnsStatus{
-		Enabled:   enabled,
-		RelayURL:  s.config.ApnsRelayUrl,
-		ChannelID: kit.Ternary(enabled, s.settings.GetStringSetting(ctx, "apnsChannelId"), ""),
-		Devices:   deviceDTOs,
+		Enabled:        enabled,
+		RepairRequired: enabled && s.repairRequired(ctx),
+		RelayURL:       s.config.ApnsRelayUrl,
+		ChannelID:      kit.Ternary(enabled, s.settings.GetStringSetting(ctx, "apnsChannelId"), ""),
+		Devices:        deviceDTOs,
 	}, nil
 }
 
@@ -481,6 +491,11 @@ func truncate(s string, limit int) string {
 
 func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentName string, eventType notifications.NotificationEventType, subject string, metadata database.JSON) (bool, error) {
 	if !s.Enabled(ctx) {
+		return false, nil
+	}
+	if s.repairRequired(ctx) {
+		// Not an error: callers that track delivery would retry it until devices pair again.
+		slog.WarnContext(ctx, "Mobile push skipped", "error", common.ErrApnsRepairRequired)
 		return false, nil
 	}
 	recipients, err := s.recipients(ctx, environmentID, eventType)
@@ -641,6 +656,14 @@ func (s *ApnsService) drainOutbox(ctx context.Context) error {
 		return nil
 	}
 	channelID, signer, err := s.EnsureChannel(ctx)
+	if errors.Is(err, common.ErrApnsRepairRequired) {
+		// These can never be sent from this channel; re-pairing clears the outbox anyway.
+		for _, entry := range entries {
+			var envelope types.ApnsEnvelope
+			_ = json.Unmarshal([]byte(entry.Envelope), &envelope)
+			s.finishOutbox(ctx, entry, envelope, err.Error())
+		}
+	}
 	if err != nil {
 		slog.WarnContext(ctx, "Push outbox drain skipped", "error", err)
 		return err

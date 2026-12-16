@@ -5343,5 +5343,6 @@
   "top_network": "Top network",
   "network_received": "Network received",
   "network_sent": "Network sent",
-  "no_network_traffic": "No network traffic"
+  "no_network_traffic": "No network traffic",
+  "mobile_push_repair_required": "Mobile push alerts are paused: this server still uses a legacy push key. Turn mobile push notifications off and on again, then pair your devices again in the Arcane mobile app."
 }
