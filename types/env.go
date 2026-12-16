@@ -14,6 +14,8 @@ type (
 
 	EnvSummary struct {
 		Variables []EnvVariable `json:"variables"`
+		// Unavailable names secret providers whose values could not be loaded; deploys are refused while it is set.
+		Unavailable []string `json:"unavailable,omitempty" required:"false"`
 	}
 
 	GlobalVariable struct {

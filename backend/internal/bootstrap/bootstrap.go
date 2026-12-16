@@ -49,6 +49,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
+	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/startup"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -292,6 +293,8 @@ func applicationOptions(
 					return
 				}
 				lc.Append(fx.Hook{OnStart: func(context.Context) error {
+					// Secret provider values live only in memory; refuse deploys until the first sync loads them.
+					projects.SetRuntimeGlobalEnv(nil, []string{"startup sync in progress"})
 					go variables.SyncAll(appCtx)
 					return nil
 				}})
