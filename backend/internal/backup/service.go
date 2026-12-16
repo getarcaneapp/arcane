@@ -30,13 +30,11 @@ import (
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
-	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/docker"
-	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -50,6 +48,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/s3"
@@ -964,12 +963,14 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Clie
 		return "", err
 	}
 	networkMode := mobyContainer.NetworkMode(kit.Ternary(kit.FromPtr(arcane).ID == "", "", "container:"+kit.FromPtr(arcane).ID))
-	// Podman rejects joining a pod member's namespace from outside the pod, so Rustic joins the pod's network instead.
-	if kit.FromPtr(kit.FromPtr(arcane).HostConfig).NetworkMode.IsContainer() {
-		version, versionErr := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
-		if versionErr == nil && compat.DetectEngineCompatibility(version, mobySystem.Info{}).Name == "podman" {
-			networkMode = mobyContainer.NetworkMode(docker.SelectAutoNetworkMode(arcane))
-		}
+	var extraNetworks []string
+	// Podman rejects joining a pod member's namespace from outside the pod, so Rustic joins the pod's networks instead.
+	// Sharing with a non-pod container (a VPN sidecar) keeps the shared namespace and its routes.
+	if kit.FromPtr(kit.FromPtr(arcane).HostConfig).NetworkMode.IsContainer() && inPodmanPod(ctx, dockerClient.DaemonHost(), arcane.ID) {
+		networkMode = mobyContainer.NetworkMode(docker.SelectAutoNetworkMode(arcane))
+		extraNetworks = slices.DeleteFunc(slices.Sorted(maps.Keys(kit.FromPtr(arcane.NetworkSettings).Networks)), func(name string) bool {
+			return docker.IsDefaultNetwork(name) || name == string(networkMode)
+		})
 	}
 	return rustic.Run(
 		ctx,
@@ -979,7 +980,24 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Clie
 		repository.Environment,
 		slices.Concat(repository.Mounts, extraMounts, trust),
 		networkMode,
+		extraNetworks...,
 	)
+}
+
+// inPodmanPod reports false on Docker, where the libpod API does not exist.
+func inPodmanPod(ctx context.Context, host, containerID string) bool {
+	client, err := podman.NewClient(host)
+	if err != nil {
+		return false
+	}
+	containers, err := client.ContainerList(ctx, nil, nil)
+	if err != nil {
+		slog.DebugContext(ctx, "backup engine: pod membership unavailable", "error", err)
+		return false
+	}
+	return slices.ContainsFunc(containers, func(item types.PodmanContainer) bool {
+		return item.ID == containerID && item.Pod != ""
+	})
 }
 
 func ValidateRecoveryKey(key string) error {
