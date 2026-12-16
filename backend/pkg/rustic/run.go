@@ -15,6 +15,7 @@ import (
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/docker"
@@ -34,7 +35,15 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("rustic exited with code %d: %s", e.Code, e.Message)
 }
 
-func Run(ctx context.Context, dockerClient *mobyClient.Client, password string, command, environment []string, mounts []mobyMount.Mount, networkMode mobyContainer.NetworkMode) (string, error) {
+func Run(
+	ctx context.Context,
+	dockerClient *mobyClient.Client,
+	password string,
+	command, environment []string,
+	mounts []mobyMount.Mount,
+	networkMode mobyContainer.NetworkMode,
+	extraNetworks ...string,
+) (string, error) {
 	if _, err := dockerClient.VolumeCreate(ctx, mobyClient.VolumeCreateOptions{Name: CacheVolume, Labels: volumes.Labels()}); err != nil {
 		return "", fmt.Errorf("failed to provision Rustic cache volume: %w", err)
 	}
@@ -113,7 +122,16 @@ func Run(ctx context.Context, dockerClient *mobyClient.Client, password string, 
 		mobyMount.Mount{Type: mobyMount.TypeVolume, Source: CacheVolume, Target: "/cache"},
 		mobyMount.Mount{Type: mobyMount.TypeVolume, Source: secretsVolume, Target: "/" + secretsDir, ReadOnly: true},
 	)
+	var networking *mobyNetwork.NetworkingConfig
+	if len(extraNetworks) > 0 {
+		endpoints := map[string]*mobyNetwork.EndpointSettings{string(networkMode): {}}
+		for _, name := range extraNetworks {
+			endpoints[name] = &mobyNetwork.EndpointSettings{}
+		}
+		networking = &mobyNetwork.NetworkingConfig{EndpointsConfig: endpoints}
+	}
 	created, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
+		NetworkingConfig: networking,
 		Config: &mobyContainer.Config{
 			Image:  DefaultImage,
 			Cmd:    command,

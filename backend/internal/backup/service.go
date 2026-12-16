@@ -48,6 +48,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/podman"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/s3"
@@ -961,6 +962,16 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Clie
 	if err != nil {
 		return "", err
 	}
+	networkMode := mobyContainer.NetworkMode(kit.Ternary(kit.FromPtr(arcane).ID == "", "", "container:"+kit.FromPtr(arcane).ID))
+	var extraNetworks []string
+	// Podman rejects joining a pod member's namespace from outside the pod, so Rustic joins the pod's networks instead.
+	// Sharing with a non-pod container (a VPN sidecar) keeps the shared namespace and its routes.
+	if kit.FromPtr(kit.FromPtr(arcane).HostConfig).NetworkMode.IsContainer() && inPodmanPod(ctx, dockerClient.DaemonHost(), arcane.ID) {
+		networkMode = mobyContainer.NetworkMode(docker.SelectAutoNetworkMode(arcane))
+		extraNetworks = slices.DeleteFunc(slices.Sorted(maps.Keys(kit.FromPtr(arcane.NetworkSettings).Networks)), func(name string) bool {
+			return docker.IsDefaultNetwork(name) || name == string(networkMode)
+		})
+	}
 	return rustic.Run(
 		ctx,
 		dockerClient,
@@ -968,8 +979,25 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Clie
 		command,
 		repository.Environment,
 		slices.Concat(repository.Mounts, extraMounts, trust),
-		mobyContainer.NetworkMode(kit.Ternary(kit.FromPtr(arcane).ID == "", "", "container:"+kit.FromPtr(arcane).ID)),
+		networkMode,
+		extraNetworks...,
 	)
+}
+
+// inPodmanPod reports false on Docker, where the libpod API does not exist.
+func inPodmanPod(ctx context.Context, host, containerID string) bool {
+	client, err := podman.NewClient(host)
+	if err != nil {
+		return false
+	}
+	containers, err := client.ContainerList(ctx, nil, nil)
+	if err != nil {
+		slog.DebugContext(ctx, "backup engine: pod membership unavailable", "error", err)
+		return false
+	}
+	return slices.ContainsFunc(containers, func(item types.PodmanContainer) bool {
+		return item.ID == containerID && item.Pod != ""
+	})
 }
 
 func ValidateRecoveryKey(key string) error {
