@@ -46,7 +46,13 @@ func ValidateWebSocketOrigin(appURL string) func(r *http.Request) bool {
 		}
 
 		if appURLParsed != nil && strings.EqualFold(originURL.Host, appURLParsed.Host) {
-			return strings.EqualFold(originScheme, appURLParsed.Scheme)
+			// Only an http origin against an explicit https app URL is a downgrade; a scheme-less app URL defers to the request host.
+			switch {
+			case originScheme == "https", strings.EqualFold(appURLParsed.Scheme, "http"):
+				return true
+			case appURLParsed.Scheme != "":
+				return false
+			}
 		}
 
 		if strings.EqualFold(originURL.Host, r.Host) {
@@ -65,7 +71,7 @@ func parseAppURL(appURL string) *url.URL {
 
 	lower := strings.ToLower(appURL)
 	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-		appURL = "https://" + appURL
+		appURL = "//" + appURL
 	}
 
 	parsed, err := url.Parse(appURL)
