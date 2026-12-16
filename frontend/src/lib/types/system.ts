@@ -263,11 +263,12 @@ export interface SystemStats {
 	disks?: HostDiskUsage[];
 	cpuCount: number;
 	gpuCount: number;
-	loadAverage1: number;
-	loadAverage5: number;
-	loadAverage15: number;
-	networkRxBytes: number;
-	networkTxBytes: number;
+	/** Load average and network counters are absent from v3.3.1 and older agents. */
+	loadAverage1?: number;
+	loadAverage5?: number;
+	loadAverage15?: number;
+	networkRxBytes?: number;
+	networkTxBytes?: number;
 	/** When the counters were read; absent from older agents. */
 	sampledAt?: string;
 }
