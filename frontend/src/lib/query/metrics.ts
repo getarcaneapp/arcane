@@ -15,8 +15,12 @@ export function isAgentOutdatedError(error: unknown): boolean {
 }
 
 // Client errors (an outdated agent, no access, a missing resource) do not fix themselves; network and server errors do.
-function isPermanentError(error: unknown): boolean {
+export function isPermanentError(error: unknown): boolean {
 	return error instanceof APIError && error.status !== undefined && error.status >= 400 && error.status < 500;
+}
+
+export function retryTransient(failureCount: number, error: Error): boolean {
+	return !isPermanentError(error) && failureCount < TRANSIENT_RETRIES;
 }
 
 // Poll once per chart point: each point averages a bucket at least one sample wide, so long ranges
@@ -36,7 +40,7 @@ function metricsQuery<T extends MetricsHistory<unknown>>(
 		queryKey,
 		queryFn: ({ signal }) => fetcher(signal),
 		refetchInterval: (query) => sampleRefetchInterval(query),
-		retry: (failureCount, error) => !isPermanentError(error) && failureCount < TRANSIENT_RETRIES
+		retry: retryTransient
 	});
 }
 

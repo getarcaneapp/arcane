@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -223,8 +224,12 @@ func (s *Service) schedule(ctx context.Context, patches []types.PatchRecord, row
 		}
 		if last.Status == "pending" && last.PatchID == record.ID && last.PreviousImageID == group.imageID && last.PreviousRef == group.ref {
 			row = last
-		} else if err := s.save(ctx, row); err != nil {
-			return nil, err
+		} else {
+			if err := s.save(ctx, row); err != nil {
+				return nil, err
+			}
+			previous[name] = row
+			s.release(ctx, last.RollbackRef, previous, groups)
 		}
 		if group.policy == "automatic" {
 			ready = append(ready, row)
@@ -234,4 +239,24 @@ func (s *Service) schedule(ctx context.Context, patches []types.PatchRecord, row
 		return nil, nil
 	}
 	return s.apply(ctx, ready, groups, restart)
+}
+
+// release untags a rollback ref whose row was replaced, unless a stored row or a running workload still uses it.
+func (s *Service) release(ctx context.Context, ref string, rows map[string]types.PatchDeployment, groups map[string]*workload) {
+	if ref == "" {
+		return
+	}
+	for _, row := range rows {
+		if row.RollbackRef == ref {
+			return
+		}
+	}
+	for _, group := range groups {
+		if refs.NormalizeImageUpdateRef(group.ref) == refs.NormalizeImageUpdateRef(ref) {
+			return
+		}
+	}
+	if err := s.images.RemoveImage(ctx, ref, imageInternal.RemoveOptions{}, types.SystemUser); err != nil {
+		slog.WarnContext(ctx, "failed to remove superseded patch rollback tag", "ref", ref, "error", err)
+	}
 }
