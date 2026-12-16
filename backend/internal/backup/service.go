@@ -30,11 +30,13 @@ import (
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
+	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/docker"
+	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -961,6 +963,14 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Clie
 	if err != nil {
 		return "", err
 	}
+	networkMode := mobyContainer.NetworkMode(kit.Ternary(kit.FromPtr(arcane).ID == "", "", "container:"+kit.FromPtr(arcane).ID))
+	// Podman rejects joining a pod member's namespace from outside the pod, so Rustic joins the pod's network instead.
+	if kit.FromPtr(kit.FromPtr(arcane).HostConfig).NetworkMode.IsContainer() {
+		version, versionErr := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
+		if versionErr == nil && compat.DetectEngineCompatibility(version, mobySystem.Info{}).Name == "podman" {
+			networkMode = mobyContainer.NetworkMode(docker.SelectAutoNetworkMode(arcane))
+		}
+	}
 	return rustic.Run(
 		ctx,
 		dockerClient,
@@ -968,7 +978,7 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Clie
 		command,
 		repository.Environment,
 		slices.Concat(repository.Mounts, extraMounts, trust),
-		mobyContainer.NetworkMode(kit.Ternary(kit.FromPtr(arcane).ID == "", "", "container:"+kit.FromPtr(arcane).ID)),
+		networkMode,
 	)
 }
 
