@@ -18,14 +18,14 @@ type (
 
 	// EmailTemplate is the email provider's custom subject and HTML body; empty parts use Arcane's own.
 	EmailTemplate struct {
-		SubjectTemplate string `json:"subjectTemplate" doc:"Go text/template for the subject; {{.Subject}} is Arcane's own subject"`
-		BodyTemplate    string `json:"bodyTemplate" doc:"Go html/template for the HTML body"`
+		SubjectTemplate string `json:"subjectTemplate,omitempty" doc:"Go text/template for the subject; {{.Subject}} is Arcane's own subject"`
+		BodyTemplate    string `json:"bodyTemplate,omitempty" doc:"Go html/template for the HTML body"`
 	}
 
 	EmailTemplatePreviewRequest struct {
-		Type            string `json:"type,omitempty" doc:"Notification test type whose sample data fills the preview" default:"simple"`
-		SubjectTemplate string `json:"subjectTemplate,omitempty" doc:"Empty uses Arcane's own subject"`
-		BodyTemplate    string `json:"bodyTemplate,omitempty" doc:"Empty uses Arcane's own layout"`
+		EmailTemplate
+
+		Type string `json:"type,omitempty" doc:"Notification test type whose sample data fills the preview" default:"simple"`
 	}
 
 	EmailTemplatePreview struct {

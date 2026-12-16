@@ -5356,5 +5356,5 @@
   "load_default_template_failed": "Failed to load the default template",
   "replace_template_confirm": "This replaces your current subject and body templates with Arcane's default. Continue?",
   "email_preview_failed": "Failed to render the email preview",
-  "subject": "Subject:"
+  "subject": "Subject"
 }

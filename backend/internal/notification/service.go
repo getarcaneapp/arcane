@@ -383,7 +383,7 @@ func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provid
 			return nil, decodeErr
 		}
 		// A disabled provider keeps its template, so check it either way.
-		if validateErr := s.templates.ValidateEmailTemplate(notifications.EmailTemplate{Subject: emailConfig.SubjectTemplate, Body: emailConfig.BodyTemplate}); validateErr != nil {
+		if validateErr := s.templates.ValidateEmailTemplate(emailConfig.EmailTemplate); validateErr != nil {
 			return nil, common.Classify(common.ErrInvalidNotificationEmailTemplate, validateErr)
 		}
 		if !enabled {
@@ -1092,6 +1092,15 @@ func (s *NotificationService) sendMetricsAlertNotificationForTarget(
 	return s.notifyEnabledProviders(ctx, target, notifications.NotificationEventMetricsAlert, notifications.MetricsAlertLabel(alert), metadata, content, progress)
 }
 
+func normalizeNotificationTestType(raw string) (string, notifications.NotificationEventType, error) {
+	testType := cmp.Or(strings.TrimSpace(raw), notificationTestTypeSimple)
+	eventType, ok := notificationTestEventTypes[testType]
+	if !ok {
+		return "", "", common.Classify(common.ErrBadRequest, fmt.Errorf("unsupported notification test type: %s", testType))
+	}
+	return testType, eventType, nil
+}
+
 func (s *NotificationService) TestNotification(ctx context.Context, provider notifications.NotificationProvider, testType string) (string, error) {
 	setting, err := s.GetSettingsByProvider(ctx, provider)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1100,10 +1109,9 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 	if err != nil {
 		return "", fmt.Errorf("please save your %s settings before testing", provider)
 	}
-	testType = cmp.Or(strings.TrimSpace(testType), notificationTestTypeSimple)
-	eventType, ok := notificationTestEventTypes[testType]
-	if !ok {
-		return "", fmt.Errorf("unsupported notification test type: %s", testType)
+	testType, eventType, err := normalizeNotificationTestType(testType)
+	if err != nil {
+		return "", err
 	}
 
 	var warning string
@@ -1136,27 +1144,25 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 }
 
 // DefaultEmailTemplate is Arcane's own email subject and layout, as a starting point for a custom template.
-func (s *NotificationService) DefaultEmailTemplate() notifications.EmailTemplate {
+func (s *NotificationService) DefaultEmailTemplate() types.EmailTemplate {
 	return s.templates.DefaultEmailTemplate()
 }
 
 // PreviewEmailTemplate renders a test type's sample email with a custom template, or the default for any empty part.
-func (s *NotificationService) PreviewEmailTemplate(ctx context.Context, custom notifications.EmailTemplate, testType string) (string, string, error) {
-	testType = cmp.Or(strings.TrimSpace(testType), notificationTestTypeSimple)
-	if _, ok := notificationTestEventTypes[testType]; !ok {
-		return "", "", common.Classify(common.ErrBadRequest, fmt.Errorf("unsupported notification test type: %s", testType))
-	}
-	// The preview shows the error instead of quietly using the default layout.
-	if err := s.templates.ValidateEmailTemplate(custom); err != nil {
-		return "", "", common.Classify(common.ErrInvalidNotificationEmailTemplate, err)
+func (s *NotificationService) PreviewEmailTemplate(ctx context.Context, custom types.EmailTemplate, testType string) (string, string, error) {
+	testType, _, err := normalizeNotificationTestType(testType)
+	if err != nil {
+		return "", "", err
 	}
 	target, err := s.ResolveNotificationTarget(ctx, "0")
 	if err != nil {
 		return "", "", err
 	}
-	// Strict, so a template that only fails for this test type shows its error rather than the default layout.
-	custom.Strict = true
-	subject, html, err := s.testContent(target.EnvironmentName, notifications.NotificationProviderEmail, testType).RenderEmail(ctx, custom)
+	// Strict, so any invalid or empty custom part shows its error instead of falling back to the default layout.
+	subject, html, err := s.testContent(target.EnvironmentName, notifications.NotificationProviderEmail, testType).RenderEmail(ctx, notifications.EmailRenderOptions{
+		Template: custom,
+		Strict:   true,
+	})
 	if err != nil {
 		return "", "", common.Classify(common.ErrInvalidNotificationEmailTemplate, err)
 	}

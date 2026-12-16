@@ -1,4 +1,4 @@
-import type { NotificationSettings } from '../notification';
+import type { EmailTemplate, NotificationSettings } from '../notification';
 import type { CreateRequest } from './pagination';
 
 export type EmailTLSMode = 'none' | 'starttls' | 'ssl';
@@ -49,7 +49,7 @@ export interface DiscordFormValues extends BaseProviderFormValues {
 	avatarUrl: string;
 }
 
-export interface EmailFormValues extends BaseProviderFormValues {
+export interface EmailFormValues extends BaseProviderFormValues, EmailTemplate {
 	smtpHost: string;
 	smtpPort: number;
 	smtpUsername: string;
@@ -58,10 +58,6 @@ export interface EmailFormValues extends BaseProviderFormValues {
 	toAddresses: string;
 	tlsMode: EmailTLSMode;
 	authMode: EmailAuthMode;
-	/** Empty keeps Arcane's default subject. */
-	subjectTemplate: string;
-	/** Empty keeps Arcane's default HTML layout. */
-	bodyTemplate: string;
 }
 
 export interface TelegramDestination {

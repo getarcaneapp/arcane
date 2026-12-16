@@ -1,5 +1,7 @@
 package notifications
 
+import "getarcane.dev/types/v3"
+
 type (
 	NotificationProvider string
 
@@ -18,26 +20,18 @@ type (
 	}
 
 	EmailConfig struct {
-		Events       map[NotificationEventType]bool `json:"events,omitempty"`
-		SMTPHost     string                         `json:"smtpHost"`
-		SMTPUsername string                         `json:"smtpUsername"`
-		SMTPPassword string                         `json:"smtpPassword"`
-		FromAddress  string                         `json:"fromAddress"`
-		TLSMode      EmailTLSMode                   `json:"tlsMode"`
-		AuthMode     EmailAuthMode                  `json:"authMode,omitempty"`
+		Events map[NotificationEventType]bool `json:"events,omitempty"`
 		// Empty templates keep Arcane's default subject and layout.
-		SubjectTemplate string   `json:"subjectTemplate,omitempty"`
-		BodyTemplate    string   `json:"bodyTemplate,omitempty"`
-		ToAddresses     []string `json:"toAddresses"`
-		SMTPPort        int      `json:"smtpPort"`
-	}
+		types.EmailTemplate
 
-	// EmailTemplate is a provider's custom subject (text/template) and HTML body (html/template).
-	EmailTemplate struct {
-		Subject string
-		Body    string
-		// Strict reports a failing custom part instead of falling back to the default, for previews.
-		Strict bool
+		SMTPHost     string        `json:"smtpHost"`
+		SMTPUsername string        `json:"smtpUsername"`
+		SMTPPassword string        `json:"smtpPassword"`
+		FromAddress  string        `json:"fromAddress"`
+		TLSMode      EmailTLSMode  `json:"tlsMode"`
+		AuthMode     EmailAuthMode `json:"authMode,omitempty"`
+		ToAddresses  []string      `json:"toAddresses"`
+		SMTPPort     int           `json:"smtpPort"`
 	}
 
 	TelegramConfig struct {

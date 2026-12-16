@@ -3,6 +3,7 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import LazyCodeEditor from '#lib/components/code-editor/lazy-editor.svelte';
 	import FeatureDisabled from '#lib/components/features/feature-disabled.svelte';
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
@@ -159,23 +160,17 @@
 	<SettingsRow label={opts.label} description={opts.description} layout="wide" mixed={mixed(opts.key)}>
 		{#snippet children({ describedBy })}
 			<div class="overflow-hidden rounded-md border border-border/60">
-				{#await import('#lib/components/code-editor/editor.svelte')}
-					<p class="p-4 text-sm text-muted-foreground">{m.common_loading()}</p>
-				{:then { default: CodeEditor }}
-					<CodeEditor
-						bind:value={formInputs[opts.key].value}
-						aria-label={opts.label}
-						aria-describedby={describedBy}
-						language={opts.language}
-						validationMode="none"
-						autoHeight={true}
-						statusBar={false}
-						fontSize="13px"
-						placeholder={opts.placeholder}
-					/>
-				{:catch}
-					<p class="p-4 text-sm text-destructive">{m.code_editor_load_failed()}</p>
-				{/await}
+				<LazyCodeEditor
+					bind:value={formInputs[opts.key].value}
+					aria-label={opts.label}
+					aria-describedby={describedBy}
+					language={opts.language}
+					validationMode="none"
+					autoHeight={true}
+					statusBar={false}
+					fontSize="13px"
+					placeholder={opts.placeholder}
+				/>
 			</div>
 		{/snippet}
 	</SettingsRow>

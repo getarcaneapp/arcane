@@ -75,35 +75,52 @@ var (
 )
 
 // renderEmail applies the custom subject and body when set. A custom part that fails falls back to
-// Arcane's own, so a broken template never stops an alert from going out.
-func renderEmail(ctx context.Context, data emailData, custom notifications.EmailTemplate) (string, string, error) {
+// Arcane's own unless opts.Strict is set, so a broken template never stops an alert from going out.
+func renderEmail(ctx context.Context, data emailData, opts notifications.EmailRenderOptions) (string, string, error) {
 	subject := data.Subject
-	if strings.TrimSpace(custom.Subject) != "" {
-		rendered, err := renderSubject(custom.Subject, data)
-		switch {
-		case err == nil:
-			subject = rendered
-		case custom.Strict:
-			return "", "", err
-		default:
-			slog.WarnContext(ctx, "Custom email subject template failed; using the default subject", "event", data.Event, "error", err)
-		}
+	if rendered, ok, err := renderCustomPart(ctx, opts.Template.SubjectTemplate, data.Event, "subject", opts.Strict, func(src string) (string, error) {
+		return renderSubject(src, data)
+	}); err != nil {
+		return "", "", err
+	} else if ok {
+		subject = rendered
 	}
-	if strings.TrimSpace(custom.Body) != "" {
-		rendered, err := renderBody(custom.Body, data)
-		if err == nil {
-			return subject, rendered, nil
-		}
-		if custom.Strict {
-			return "", "", err
-		}
-		slog.WarnContext(ctx, "Custom email body template failed; using the default layout", "event", data.Event, "error", err)
+
+	if rendered, ok, err := renderCustomPart(ctx, opts.Template.BodyTemplate, data.Event, "body", opts.Strict, func(src string) (string, error) {
+		return renderBody(src, data)
+	}); err != nil {
+		return "", "", err
+	} else if ok {
+		return subject, rendered, nil
 	}
+
 	var buf bytes.Buffer
 	if err := emailTemplate.Execute(&buf, data); err != nil {
 		return "", "", fmt.Errorf("failed to execute email template: %w", err)
 	}
 	return subject, buf.String(), nil
+}
+
+func renderCustomPart(
+	ctx context.Context,
+	source string,
+	event string,
+	part string,
+	strict bool,
+	render func(string) (string, error),
+) (string, bool, error) {
+	if strings.TrimSpace(source) == "" {
+		return "", false, nil
+	}
+	rendered, err := render(source)
+	if err == nil {
+		return rendered, true, nil
+	}
+	if strict {
+		return "", false, err
+	}
+	slog.WarnContext(ctx, "Custom email template failed; using the default", "part", part, "event", event, "error", err)
+	return "", false, nil
 }
 
 // renderSubject executes a subject template on one line, so a value cannot add mail headers.

@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import LazyCodeEditor from '#lib/components/code-editor/lazy-editor.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { ArrowDownIcon, EyeOnIcon, ResetIcon, TemplateIcon } from '#lib/icons/index.js';
+	import { EyeOnIcon, ResetIcon, TemplateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { notificationService } from '#lib/services/notification-service.js';
 	import type { EmailTemplatePreview } from '#lib/types/notification.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import { getDefaultNotificationProviderTestOptions } from './notification-provider-test-menu.svelte';
+	import NotificationProviderTestMenu from './notification-provider-test-menu.svelte';
 
 	let {
 		subjectTemplate = $bindable(''),
@@ -25,8 +25,6 @@
 
 	const TEMPLATE_VARIABLES =
 		'{{.Subject}}, {{.Title}}, {{.Intro}}, {{.Environment}}, {{.Event}}, {{.AppURL}}, {{range .Rows}}{{.Label}} {{.Value}}{{end}}';
-
-	const previewOptions = getDefaultNotificationProviderTestOptions();
 
 	let preview = $state<EmailTemplatePreview | null>(null);
 	let isPreviewing = $state(false);
@@ -100,23 +98,17 @@
 			<div class="space-y-2">
 				<p class="text-sm font-medium">{m.html_body_template()}</p>
 				<div class="overflow-hidden rounded-md border border-border/60">
-					{#await import('#lib/components/code-editor/editor.svelte')}
-						<p class="p-4 text-sm text-muted-foreground">{m.common_loading()}</p>
-					{:then { default: CodeEditor }}
-						<CodeEditor
-							bind:value={bodyTemplate}
-							aria-describedby={describedBy}
-							language="html"
-							validationMode="none"
-							autoHeight={true}
-							statusBar={false}
-							fontSize="13px"
-							readOnly={disabled}
-							placeholder={m.html_body_template_placeholder()}
-						/>
-					{:catch}
-						<p class="p-4 text-sm text-destructive">{m.code_editor_load_failed()}</p>
-					{/await}
+					<LazyCodeEditor
+						bind:value={bodyTemplate}
+						aria-describedby={describedBy}
+						language="html"
+						validationMode="none"
+						autoHeight={true}
+						statusBar={false}
+						fontSize="13px"
+						readOnly={disabled}
+						placeholder={m.html_body_template_placeholder()}
+					/>
 				</div>
 				<p class="text-xs text-muted-foreground">
 					{m.available_variables()}
@@ -142,35 +134,21 @@
 					disabled={disabled || (!subjectTemplate && !bodyTemplate)}
 					onclick={resetTemplate}
 				/>
-				<DropdownMenu.Root>
-					<!-- Previewing needs notifications:update, which the form's disabled state reflects. -->
-					<DropdownMenu.Trigger disabled={disabled || isPreviewing}>
-						<ArcaneButton
-							action="base"
-							tone="outline"
-							icon={EyeOnIcon}
-							customLabel={m.preview()}
-							loading={isPreviewing}
-							disabled={disabled || isPreviewing}
-						>
-							<ArrowDownIcon class="ml-2 size-4" />
-						</ArcaneButton>
-					</DropdownMenu.Trigger>
-					<DropdownMenu.Content align="start">
-						{#each previewOptions as option (option.testType ?? option.label)}
-							<DropdownMenu.Item onclick={() => showPreview(option.testType)}>
-								<EyeOnIcon class="size-4" />
-								{option.label}
-							</DropdownMenu.Item>
-						{/each}
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
+				<!-- Previewing needs notifications:update, which the form's disabled state reflects. -->
+				<NotificationProviderTestMenu
+					{disabled}
+					isTesting={isPreviewing}
+					onTest={showPreview}
+					label={m.preview()}
+					icon={EyeOnIcon}
+					inline
+				/>
 			</div>
 
 			{#if preview}
 				<div class="overflow-hidden rounded-md border border-border/60">
 					<div class="border-b border-border/60 px-4 py-2 text-sm">
-						<span class="text-muted-foreground">{m.subject()}</span>
+						<span class="text-muted-foreground">{m.subject()}:</span>
 						<span class="ml-2 font-medium break-all">{preview.subject}</span>
 					</div>
 					<!-- Sandboxed with no permissions, so the rendered HTML cannot run scripts or reach the app. -->
