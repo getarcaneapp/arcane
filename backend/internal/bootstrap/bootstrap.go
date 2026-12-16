@@ -289,12 +289,13 @@ func applicationOptions(
 				})
 			},
 			func(lc fx.Lifecycle, variables *variableInternal.VariableService, _ *http.Server) {
+				// Secret provider values live only in memory; refuse deploys until the first sync loads them.
+				// Set before any start hook so scheduled work cannot deploy first; an agent waits for its manager.
+				projects.SetRuntimeGlobalEnv(nil, []string{"startup sync in progress"})
 				if cfg.AgentEnabled {
 					return
 				}
 				lc.Append(fx.Hook{OnStart: func(context.Context) error {
-					// Secret provider values live only in memory; refuse deploys until the first sync loads them.
-					projects.SetRuntimeGlobalEnv(nil, []string{"startup sync in progress"})
 					go variables.SyncAll(appCtx)
 					return nil
 				}})

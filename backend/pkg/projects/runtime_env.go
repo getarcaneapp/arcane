@@ -65,8 +65,8 @@ func runtimeGlobalEnvStamp() (uint64, time.Time) {
 	return runtimeGlobalEnv.generation, runtimeGlobalEnv.updatedAt
 }
 
-// requireRuntimeGlobalEnv stops a deploy that would substitute empty values for missing secret provider entries.
-func requireRuntimeGlobalEnv() error {
+// RequireRuntimeGlobalEnv stops a deploy that would substitute empty values for missing secret provider entries.
+func RequireRuntimeGlobalEnv() error {
 	runtimeGlobalEnv.mu.RLock()
 	defer runtimeGlobalEnv.mu.RUnlock()
 	if len(runtimeGlobalEnv.unavailable) == 0 {

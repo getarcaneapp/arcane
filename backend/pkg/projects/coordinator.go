@@ -63,6 +63,9 @@ func (c *composeCoordinator) Deploy(ctx context.Context, request types.ComposeDe
 			request.Recover(context.WithoutCancel(ctx))
 		}
 	}()
+	if envErr := RequireRuntimeGlobalEnv(); envErr != nil {
+		return nil, envErr
+	}
 	if request.PreDeploy != nil {
 		if preDeployErr := request.PreDeploy(ctx); preDeployErr != nil {
 			return nil, fmt.Errorf("pre-deploy lifecycle hook failed: %w", preDeployErr)
@@ -115,6 +118,13 @@ func ResolveRemoveOrphans(gitOpsManaged bool, options *types.ProjectDeployOption
 }
 
 func (c *composeCoordinator) UpdateServices(ctx context.Context, request types.ComposeServiceUpdate) error {
+	// Checked before anything is stopped: a refused up would leave the services down.
+	if envErr := RequireRuntimeGlobalEnv(); envErr != nil {
+		if request.RestoreBeforeMutation != nil {
+			request.RestoreBeforeMutation(context.WithoutCancel(ctx))
+		}
+		return envErr
+	}
 	scope := slices.Concat(request.Services, request.Dependents)
 	selected, err := SelectServices(request.Project, slices.Concat(scope, request.StoppedDependents))
 	if err != nil {

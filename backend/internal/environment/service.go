@@ -75,11 +75,13 @@ type (
 		jobs             *entityjobs.Registry
 		config           *config.Config
 
-		invalidateUser  UserInvalidator
-		health          *health.Service
-		snippets        *snippets.Service
-		swarm           *swarm.Service
-		enrollment      *enrollment.Service
+		invalidateUser UserInvalidator
+		health         *health.Service
+		snippets       *snippets.Service
+		swarm          *swarm.Service
+		enrollment     *enrollment.Service
+		// syncedSessions holds the tunnel session count each environment was last synced at.
+		syncedSessions  *sync.Map
 		runtimeWatchers runtimeWatchers
 		environmentGens [environmentCacheStripes]atomic.Uint64
 	}
@@ -248,6 +250,7 @@ func NewEnvironmentService(p EnvironmentServiceParams) *EnvironmentService {
 		db:              p.DB,
 		dockerService:   p.DockerService,
 		tunnels:         p.Tunnels,
+		syncedSessions:  &sync.Map{},
 		eventService:    p.EventService,
 		settingsService: p.SettingsService,
 		agentTokens: &agentTokenCache{
@@ -1094,7 +1097,10 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 	defer cancel()
 	if envID != LocalEnvironmentID {
 		// An agent that just came back may have restarted with different state, so resend everything.
-		if !wasOnline {
+		// A new tunnel session catches a restart that finished between two health checks.
+		history, _ := s.tunnels.History(envID).Get()
+		synced, seen := s.syncedSessions.Swap(envID, history.Sessions)
+		if !wasOnline || (seen && synced != history.Sessions) {
 			s.ForgetSyncState(envID)
 		}
 		for _, resource := range s.resourceSyncs() {
