@@ -40,7 +40,8 @@ export interface PatchDeployment {
 	rollbackRef?: string;
 	patchedRef: string;
 	patchedImageId: string;
-	status: 'pending' | 'deployed' | 'rolled_back' | 'rejected';
+	status: 'pending' | 'deployed' | 'rolled_back' | 'rejected' | 'failed';
+	error?: string;
 }
 
 export interface PatchRecord {

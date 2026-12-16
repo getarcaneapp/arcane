@@ -49,6 +49,7 @@ type (
 		PatchedRef      string `json:"patchedRef"`
 		PatchedImageID  string `json:"patchedImageId"`
 		Status          string `json:"status"`
+		Error           string `json:"error,omitempty"`
 	}
 
 	PatchRecord struct {
