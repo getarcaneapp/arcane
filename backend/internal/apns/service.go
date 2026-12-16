@@ -660,6 +660,7 @@ func (s *ApnsService) drainOutbox(ctx context.Context) error {
 		// These can never be sent from this channel; re-pairing clears the outbox anyway.
 		for _, entry := range entries {
 			var envelope types.ApnsEnvelope
+			// Ignored: the row is dropped either way, and a bad envelope only blanks the failure event's title.
 			_ = json.Unmarshal([]byte(entry.Envelope), &envelope)
 			s.finishOutbox(ctx, entry, envelope, err.Error())
 		}
