@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
+	"kit.getarcane.app/docker/compat"
 
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -25,6 +27,7 @@ import (
 
 const (
 	defaultComposeTimeout = 30 * time.Minute
+	podmanKeepGroups      = "keep-groups"
 )
 
 func detachFromHTTPContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
@@ -115,6 +118,10 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 	}
 	defer done()
 
+	selected, err = applyPodmanKeepGroups(composeCtx, c.dockerCli.Client(), selected)
+	if err != nil {
+		return err
+	}
 	return c.svc.Up(composeCtx, selected, composeUpOptions(opts, waitTimeout, envOpts))
 }
 
@@ -135,6 +142,10 @@ func ComposeCreate(ctx context.Context, opts types.ComposeCreateOptions) error {
 	}
 	defer done()
 
+	selected, err = applyPodmanKeepGroups(composeCtx, c.dockerCli.Client(), selected)
+	if err != nil {
+		return err
+	}
 	return c.svc.Create(composeCtx, selected, api.CreateOptions{
 		Services:             opts.Services,
 		Recreate:             api.RecreateForce,
@@ -160,6 +171,43 @@ func composeUpOptions(opts types.ComposeUpOptions, waitTimeout time.Duration, en
 			WaitTimeout: waitTimeout,
 		},
 	}
+}
+
+// applyPodmanKeepGroups does what the podman CLI does for --group-add keep-groups;
+// podman's Docker-compatible API would look it up as a literal group instead.
+func applyPodmanKeepGroups(ctx context.Context, apiClient mobyClient.APIClient, project *composeTypes.Project) (*composeTypes.Project, error) {
+	usesKeepGroups := false
+	for _, svc := range project.Services {
+		if slices.Contains(svc.GroupAdd, podmanKeepGroups) {
+			usesKeepGroups = true
+			break
+		}
+	}
+	if !usesKeepGroups {
+		return project, nil
+	}
+	version, err := apiClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get server version: %w", err)
+	}
+	info, err := apiClient.Info(ctx, mobyClient.InfoOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get server info: %w", err)
+	}
+	if compat.DetectEngineCompatibility(version, info.Info).Name != "podman" {
+		return project, nil
+	}
+	return project.WithServicesTransform(func(name string, svc composeTypes.ServiceConfig) (composeTypes.ServiceConfig, error) {
+		if !slices.Contains(svc.GroupAdd, podmanKeepGroups) {
+			return svc, nil
+		}
+		if len(svc.GroupAdd) > 1 {
+			return svc, fmt.Errorf("service %q: group_add keep-groups is not allowed with any other group_add entries", name)
+		}
+		svc.GroupAdd = nil
+		svc.Annotations = composeTypes.Mapping{"run.oci.keep_original_groups": "1"}.Merge(svc.Annotations)
+		return svc, nil
+	})
 }
 
 func ComposePs(ctx context.Context, opts types.ComposePsOptions) ([]api.ContainerSummary, error) {
