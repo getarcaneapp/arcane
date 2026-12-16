@@ -211,11 +211,11 @@ func TestResolveEffectiveVariables_EnvScopedOverridesAllEnv(t *testing.T) {
 
 	forA, err := service.resolveEffectiveVariables(ctx, "env-a")
 	require.NoError(t, err)
-	require.Equal(t, []types.EnvVariable{{Key: "REGION", Value: "eu-west", NoInject: true}}, forA)
+	require.Equal(t, []types.EnvVariable{{Key: "REGION", Value: "eu-west", NoInject: true}}, forA.Variables)
 
 	forB, err := service.resolveEffectiveVariables(ctx, "env-b")
 	require.NoError(t, err)
-	require.Equal(t, []types.EnvVariable{{Key: "REGION", Value: "default", NoInject: true}}, forB)
+	require.Equal(t, []types.EnvVariable{{Key: "REGION", Value: "default", NoInject: true}}, forB.Variables)
 }
 
 func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T) {
@@ -246,14 +246,14 @@ func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T)
 	require.Equal(t, []types.EnvVariable{
 		{Key: "TZ", Value: "Europe/Paris", NoInject: true},
 		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
-	}, forA)
+	}, forA.Variables)
 
 	forB, err := service.resolveEffectiveVariables(ctx, "env-b")
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
 		{Key: "TZ", Value: "UTC"},
 		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
-	}, forB)
+	}, forB.Variables)
 }
 
 func TestUpdateVariable_InjectIntoContainersKeptUnlessSubmitted(t *testing.T) {
@@ -304,7 +304,7 @@ func TestReadLocalEnvFile_ReportsNoInjectMarks(t *testing.T) {
 		{Key: "TZ", Value: "UTC"},
 	}
 
-	require.NoError(t, service.WriteLocalEnvFile(ctx, vars))
+	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: vars}))
 
 	read, err := service.ReadLocalEnvFile(ctx)
 	require.NoError(t, err)
@@ -314,9 +314,9 @@ func TestReadLocalEnvFile_ReportsNoInjectMarks(t *testing.T) {
 func TestWriteLocalEnvFile_RejectsNewlineInjectionKey(t *testing.T) {
 	service, _, projectsDir := setupVariableServiceTest(t, &variableTestRemoteProxy{})
 
-	err := service.WriteLocalEnvFile(t.Context(), []types.EnvVariable{
+	err := service.WriteLocalEnvFile(t.Context(), types.EnvSummary{Variables: []types.EnvVariable{
 		{Key: "BENIGN\nINJECTED", Value: "x"},
-	})
+	}})
 	require.ErrorIs(t, err, common.ErrInvalidEnvKey, "expected InvalidEnvKeyError, got %v", err)
 
 	_, statErr := os.Stat(filepath.Join(projectsDir, ".env.global"))
@@ -331,13 +331,13 @@ func TestWriteLocalEnvFile_PreservesExistingFileMode(t *testing.T) {
 	ctx := t.Context()
 	envPath := filepath.Join(projectsDir, ".env.global")
 
-	require.NoError(t, service.WriteLocalEnvFile(ctx, []types.EnvVariable{{Key: "A", Value: "1"}}))
+	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: []types.EnvVariable{{Key: "A", Value: "1"}}}))
 	info, err := os.Stat(envPath)
 	require.NoError(t, err)
 	require.Equal(t, fs.FilePerm, info.Mode().Perm(), "new file must use the configured default mode")
 
 	require.NoError(t, os.Chmod(envPath, 0o600))
-	require.NoError(t, service.WriteLocalEnvFile(ctx, []types.EnvVariable{{Key: "A", Value: "2"}}))
+	require.NoError(t, service.WriteLocalEnvFile(ctx, types.EnvSummary{Variables: []types.EnvVariable{{Key: "A", Value: "2"}}}))
 	info, err = os.Stat(envPath)
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "rewrite must keep the existing mode")

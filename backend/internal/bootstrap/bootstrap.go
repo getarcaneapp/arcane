@@ -49,6 +49,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/logging"
+	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/startup"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -288,6 +289,9 @@ func applicationOptions(
 				})
 			},
 			func(lc fx.Lifecycle, variables *variableInternal.VariableService, _ *http.Server) {
+				// Secret provider values live only in memory; refuse deploys until the first sync loads them.
+				// Set before any start hook so scheduled work cannot deploy first; an agent waits for its manager.
+				projects.SetRuntimeGlobalEnv(nil, []string{"startup sync in progress"})
 				if cfg.AgentEnabled {
 					return
 				}
@@ -428,7 +432,7 @@ func describeAgentHost(ctx context.Context, dockerClient *mobyClient.Client) (ty
 				}
 			}
 			if len(managerIDs) == 0 {
-				return types.AgentEnrollRequest{}, errors.New("waiting for Docker to report Swarm managers")
+				return types.AgentEnrollRequest{}, startup.ErrAwaitingSwarmManagers
 			}
 		}
 	}

@@ -131,7 +131,8 @@ func (e *Engine) fetchContainer(ctx context.Context, definition types.ProviderDe
 	if format == formatDotenv {
 		values, parseErr := projects.ParseProjectEnvContent(stdout.String(), nil)
 		if parseErr != nil {
-			return nil, fmt.Errorf("container output is not valid dotenv: %w", parseErr)
+			// The parse error quotes the offending line, which can hold a secret value.
+			return nil, errors.New("container output is not valid dotenv")
 		}
 		entries := make([]types.EnvVariable, 0, len(values))
 		for _, key := range slices.Sorted(maps.Keys(values)) {

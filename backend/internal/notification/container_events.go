@@ -8,9 +8,11 @@ import (
 
 	mobyEvents "github.com/moby/moby/api/types/events"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/streams/bus"
 
 	"getarcane.dev/arcane/v3/pkg/notifications"
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
 
@@ -34,6 +36,10 @@ func newContainerEventFilter() *containerEventFilter {
 
 // classify returns the notification a container event emitted at the given time should send, if any.
 func (f *containerEventFilter) classify(msg mobyEvents.Message, at time.Time) (types.NotificationDispatchContainerEvent, bool) {
+	// Arcane's own helper containers (such as secret provider runs) exit on their own and are not user crashes.
+	if internal, _ := kit.ParseBool(msg.Actor.Attributes[selfcontainer.InternalResourceLabel]); internal {
+		return types.NotificationDispatchContainerEvent{}, false
+	}
 	id := msg.Actor.ID
 	var eventType notifications.NotificationEventType
 	var exitCode string

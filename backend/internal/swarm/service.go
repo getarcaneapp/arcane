@@ -197,11 +197,17 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 	if err != nil {
 		return nil, err
 	}
+	// A paired manager whose tunnel is down must make its workers retry, not enroll standalone.
+	pairedOffline := false
 	remotes = slices.DeleteFunc(remotes, func(env environmentInternal.Environment) bool {
 		if len(managerIDs) > 0 && !slices.Contains(managerIDs, kit.FromPtr(env.PairedSwarmManagerID)) {
 			return true
 		}
-		return !s.tunnels.Active(env.ID).IsPresent()
+		if s.tunnels.Active(env.ID).IsPresent() {
+			return false
+		}
+		pairedOffline = pairedOffline || len(managerIDs) > 0
+		return true
 	})
 	statuses := make([]types.SwarmRuntimeStatus, len(remotes))
 	probeErrs := make([]error, len(remotes))
@@ -236,6 +242,9 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 	}
 	if probeErr := errors.Join(probeErrs...); probeErr != nil {
 		slog.WarnContext(ctx, "Could not reach every environment while matching a swarm cluster", "clusterId", clusterID, "error", probeErr)
+		return nil, ErrClusterManagerUnreachable
+	}
+	if pairedOffline {
 		return nil, ErrClusterManagerUnreachable
 	}
 	return nil, nil

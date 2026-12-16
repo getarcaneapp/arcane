@@ -35,6 +35,7 @@ type (
 		db         *database.DB
 		engine     *providers.Engine
 		entries    *cache.Cache[string, []types.EnvVariable]
+		failures   *cache.Cache[string, error]
 		fetchLocks concurrency.KeyedMutex
 	}
 
@@ -66,7 +67,11 @@ type (
 	}
 )
 
-const presetsDir = "providers"
+const (
+	presetsDir = "providers"
+	// Background syncs wait this long before retrying a failed provider; Refresh and saves retry at once.
+	fetchRetryDelay = 2 * time.Minute
+)
 
 var (
 	ErrProviderNotFound       = common.Classify(common.ErrNotFound, errors.New("provider not found"))
@@ -88,7 +93,8 @@ func NewService(p ServiceParams) *Service {
 			HTTPClient:   p.HTTPClient,
 			DockerClient: p.DockerClient,
 		}),
-		entries: &cache.Cache[string, []types.EnvVariable]{},
+		entries:  &cache.Cache[string, []types.EnvVariable]{},
+		failures: &cache.Cache[string, error]{},
 	}
 }
 
@@ -284,6 +290,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	}
 	s.engine.ForgetProvider(id)
 	s.entries.Delete(id)
+	s.failures.Delete(id)
 	return nil
 }
 
@@ -343,20 +350,24 @@ func (s *Service) testBase(ctx context.Context, id string) (providerConfig, erro
 	return configOf(record)
 }
 
-func (s *Service) EffectiveLayers(ctx context.Context, envID string) ([][]types.EnvVariable, error) {
+// EffectiveLayers returns the provider values for envID and the names of providers whose values could not be loaded.
+func (s *Service) EffectiveLayers(ctx context.Context, envID string) ([][]types.EnvVariable, []string, error) {
 	var records []Provider
 	if err := s.db.WithContext(ctx).Preload("Environments").Where("enabled = ?", true).Order("created_at, id").Find(&records).Error; err != nil {
-		return nil, fmt.Errorf("failed to load providers: %w", err)
+		return nil, nil, fmt.Errorf("failed to load providers: %w", err)
 	}
 
 	var global, scoped [][]types.EnvVariable
+	var unavailable []string
 	for _, record := range records {
 		if !record.AllEnvironments && !environmentInternal.ContainsID(record.Environments, envID) {
 			continue
 		}
 		entries, allEnvironments, err := s.scopedEntries(ctx, record.ID, envID)
 		if err != nil {
-			return nil, fmt.Errorf("provider %q has no values: %w", record.Name, err)
+			slog.WarnContext(ctx, "Skipping provider without values", "providerId", record.ID, "error", err)
+			unavailable = append(unavailable, record.Name)
+			continue
 		}
 		if entries == nil {
 			continue
@@ -367,7 +378,7 @@ func (s *Service) EffectiveLayers(ctx context.Context, envID string) ([][]types.
 			scoped = append(scoped, entries)
 		}
 	}
-	return append(global, scoped...), nil
+	return append(global, scoped...), unavailable, nil
 }
 
 func (s *Service) refetch(ctx context.Context, id string, invalidate bool) (types.Provider, error) {
@@ -414,6 +425,9 @@ func (s *Service) scopedEntries(ctx context.Context, id, envID string) ([]types.
 		return nil, false, nil
 	}
 	entries, ok, _ := s.entries.Get(current.ID)
+	if failErr, failed, _ := s.failures.Get(current.ID); !ok && failed {
+		return nil, false, failErr
+	}
 	if !ok {
 		if entries, err = s.fetch(context.WithoutCancel(ctx), current); err != nil {
 			return nil, false, err
@@ -459,8 +473,14 @@ func (s *Service) fetch(ctx context.Context, record Provider) ([]types.EnvVariab
 		slog.WarnContext(ctx, "Failed to record provider fetch status", "providerId", record.ID, "error", updateErr)
 	}
 	if err != nil {
+		s.failures.Set(cache.Entry[string, error]{
+			Key:   record.ID,
+			Value: err,
+			TTL:   fetchRetryDelay,
+		})
 		return nil, err
 	}
+	s.failures.Delete(record.ID)
 	s.entries.Set(cache.Entry[string, []types.EnvVariable]{
 		Key:   record.ID,
 		Value: entries,

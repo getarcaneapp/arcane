@@ -239,20 +239,21 @@ export function analyzeQuadlet(source: string, type: string) {
 		if (key === 'PublishPort' && !/^(?:(?:\[[^\]]+\]|[\d.]+):)?(?:[\d-]*:)?\d+(?:-\d+)?(?:\/(?:tcp|udp|sctp))?$/.test(value))
 			diagnostics.push({ from, to, severity: 'warning', message: m.port_format() });
 	}
+	// Warnings, not errors: systemd drop-ins can supply these, so they must not block saving.
 	if (main < 0)
 		diagnostics.push({
 			from: 0,
 			to: Math.min(source.length, 1),
-			severity: 'error',
+			severity: 'warning',
 			message: m.required_section({ type, section: expected })
 		});
 	else {
 		const key = required[expected];
 		const location = { from: main, to: main + expected.length + 2 };
 		if (key && !settings.has(key))
-			diagnostics.push({ ...location, severity: 'error', message: m.required_directive({ key, section: expected }) });
+			diagnostics.push({ ...location, severity: 'warning', message: m.required_directive({ key, section: expected }) });
 		if (expected === 'Container' && settings.has('Image') === settings.has('Rootfs'))
-			diagnostics.push({ ...location, severity: 'error', message: m.image_or_rootfs() });
+			diagnostics.push({ ...location, severity: 'warning', message: m.image_or_rootfs() });
 	}
 	return {
 		settings,

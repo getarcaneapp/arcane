@@ -390,14 +390,17 @@
 {#snippet LoadCell({ item }: { item: Environment })}
 	{@const stats = liveStats.get(item.id)?.stats}
 	{@const stale = liveStats.status(item) === 'stale'}
-	{#if stats}
+	{@const load1 = stats?.loadAverage1}
+	{@const load5 = stats?.loadAverage5}
+	{@const load15 = stats?.loadAverage15}
+	{#if load1 !== undefined && load5 !== undefined && load15 !== undefined}
 		<span class={['text-sm whitespace-nowrap tabular-nums', stale && 'opacity-60']} title={stale ? m.stats_stale() : undefined}>
 			<span class="text-muted-foreground">{m.load_average_1m()}</span>
-			{stats.loadAverage1.toFixed(2)}
+			{load1.toFixed(2)}
 			<span class="ml-1.5 text-muted-foreground">{m.load_average_5m()}</span>
-			{stats.loadAverage5.toFixed(2)}
+			{load5.toFixed(2)}
 			<span class="ml-1.5 text-muted-foreground">{m.load_average_15m()}</span>
-			{stats.loadAverage15.toFixed(2)}
+			{load15.toFixed(2)}
 		</span>
 	{:else}
 		{@render NoHostStats()}

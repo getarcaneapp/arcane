@@ -187,7 +187,7 @@ func TestEnrollAgent_RejoinedWorkerWaitsForManagersWithStoredKey(t *testing.T) {
 		DescribeHost: func(ctx context.Context) (types.AgentEnrollRequest, error) {
 			attempts++
 			if attempts == 1 {
-				return types.AgentEnrollRequest{}, errors.New("waiting for Swarm managers")
+				return types.AgentEnrollRequest{}, ErrAwaitingSwarmManagers
 			}
 			return describeSwarmHost(ctx)
 		},

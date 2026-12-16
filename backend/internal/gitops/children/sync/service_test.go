@@ -1218,8 +1218,8 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			syncedEnv := &envContent
 			if test.runtimeComposeFile != "" {
 				syncedEnv = nil
-				projects.SetRuntimeGlobalEnv([]types.EnvVariable{{Key: "COMPOSE_FILE", Value: test.runtimeComposeFile, InMemory: true}})
-				t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil) })
+				projects.SetRuntimeGlobalEnv([]types.EnvVariable{{Key: "COMPOSE_FILE", Value: test.runtimeComposeFile, InMemory: true}}, nil)
+				t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil, nil) })
 			}
 			source := &preparedSyncSource{
 				repoPath:         repoPath,
