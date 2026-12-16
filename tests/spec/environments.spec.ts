@@ -489,6 +489,8 @@ test.describe('Settings', () => {
 
 				try {
 					await openLocalSettings(page, 'security');
+					const limits = page.getByRole('button', { name: /^Resource limits\b/ });
+					await limits.click();
 					await page.locator('#trivyResourceLimitsEnabledSwitch').setChecked(true);
 					const cpuInput = page.getByRole('spinbutton', { name: 'CPU Limit (cores)', exact: true });
 					await expect(cpuInput).toHaveAttribute('min', '0');
@@ -511,6 +513,7 @@ test.describe('Settings', () => {
 						expect(payload.trivyCpuLimit).toBe(value);
 						expect(payload.trivyResourceLimitsEnabled ?? 'true').toBe('true');
 						await page.reload();
+						await limits.click();
 						await expect(cpuInput).toHaveValue(value);
 					}
 
@@ -529,6 +532,7 @@ test.describe('Settings', () => {
 						).toBeVisible();
 						expect(writes).toHaveLength(0);
 						await page.reload();
+						await limits.click();
 						await expect(cpuInput).toHaveValue(values[values.length - 1]);
 					} finally {
 						page.off('request', recordWrite);

@@ -4,6 +4,7 @@
 	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
+	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { ClockIcon, FolderOpenIcon, HammerIcon } from '#lib/icons/index.js';
@@ -79,8 +80,8 @@
 	const canEditWorkspace = $derived(hasPermission('images:build', buildEnvironmentId));
 
 	const providerOptions = $derived<BuildProviderOption[]>([
-		{ label: m.local_docker(), value: 'local', description: m.local_docker_description() },
-		...(depotAvailable ? [{ label: m.depot(), value: 'depot' as const, description: m.depot_description() }] : [])
+		{ label: m.local_docker(), value: 'local' },
+		...(depotAvailable ? [{ label: m.depot(), value: 'depot' as const }] : [])
 	]);
 
 	const workspaceQuery = createQuery(() => ({
@@ -99,8 +100,12 @@
 
 	let contextMode = $state<'workspace' | 'remote'>('workspace');
 	let remoteContextSource = $state('');
-	let showBuildOptions = $state(false);
-	let showRuntimeOptions = $state(false);
+	// Snapshot defaults once per destination. A background refetch must not replace edits.
+	let restoredFor = $state('');
+	const defaultsFor = $derived(restoredFor !== buildEnvironmentId && buildSettingsQuery.data ? buildEnvironmentId : undefined);
+	const defaults = $derived(defaultsFor ? untrack(() => buildSettingsQuery.data?.values) : undefined);
+	let showBuildOptions = $derived(Boolean(defaults?.buildDefaultPlatforms));
+	let showRuntimeOptions = $derived(Boolean(defaults?.buildDefaultPull));
 
 	const contextDir = $derived.by(() => {
 		if (contextMode === 'remote') return remoteContextSource.trim();
@@ -134,31 +139,16 @@
 		load: z.boolean().default(true)
 	});
 
-	const form = createForm<typeof formSchema>(formSchema, {
-		dockerfile: '',
-		tags: '',
-		registryId: '',
-		repositoryName: '',
-		pushTag: '',
-		target: '',
-		buildArgs: '',
-		labels: '',
-		cacheFrom: '',
-		cacheTo: '',
-		network: '',
-		isolation: '',
-		shmSize: '',
-		ulimits: '',
-		entitlements: '',
-		privileged: false,
-		extraHosts: '',
-		platforms: '',
-		noCache: false,
-		pull: false,
-		provider: (buildSettingsQuery.data?.values.buildProvider as 'local' | 'depot' | undefined) ?? 'local',
-		push: false,
-		load: true
-	});
+	let draft = $state.raw(formSchema.parse({}));
+	const form = $derived(
+		createForm<typeof formSchema>(formSchema, {
+			...draft,
+			platforms: defaults?.buildDefaultPlatforms ?? '',
+			noCache: defaults?.buildDefaultNoCache ?? false,
+			pull: defaults?.buildDefaultPull ?? false,
+			provider: defaults?.buildProvider ?? 'local'
+		})
+	);
 	let inputs = $derived(form.inputs);
 
 	const resolvedProvider = $derived(depotAvailable ? inputs.provider.value : 'local');
@@ -236,6 +226,10 @@
 	}));
 
 	function selectEnvironment(environmentId: string) {
+		if (environmentId === buildEnvironmentId) return;
+		latestApply++;
+		draft = form.data();
+		restoredFor = '';
 		pickedEnvironmentId = environmentId;
 	}
 
@@ -249,7 +243,10 @@
 			toast.error(m.common_load_failed({ resource: m.settings() }), { description: extractApiErrorMessage(settings.error) });
 			return;
 		}
-		selectEnvironment(environmentId);
+		// History doesn't contain the user's push destination.
+		draft = form.data();
+		restoredFor = environmentId;
+		pickedEnvironmentId = environmentId;
 		for (const key of ['dockerfile', 'target', 'network', 'isolation'] as const) form.setValue(key, build[key] ?? '');
 		for (const key of ['privileged', 'noCache', 'pull', 'push'] as const) form.setValue(key, build[key] ?? false);
 		form.setValue('tags', build.tags?.join(', ') ?? '');
@@ -334,14 +331,16 @@
 	{/snippet}
 
 	{#snippet headerActions()}
-		<BuildControls
-			bind:inputs
-			provider={resolvedProvider}
-			{providerOptions}
-			environmentId={buildEnvironmentId}
-			isBuilding={run.isBuilding || workspace.saving}
-			onBuild={handleSubmit}
-		/>
+		{#if buildSettingsQuery.data}
+			<BuildControls
+				bind:inputs
+				provider={resolvedProvider}
+				{providerOptions}
+				environmentId={buildEnvironmentId}
+				isBuilding={run.isBuilding || workspace.saving}
+				onBuild={handleSubmit}
+			/>
+		{/if}
 	{/snippet}
 
 	{#snippet tabContent(tab)}
@@ -362,36 +361,52 @@
 			</div>
 		{:else}
 			<div class="grid items-start gap-4 lg:grid-cols-build-form">
-				<BuildConfigPanel
-					bind:environmentId={() => buildEnvironmentId, selectEnvironment}
-					environments={buildEnvironments}
-					bind:inputs
-					provider={resolvedProvider}
-					bind:showBuildOptions
-					bind:showRuntimeOptions
-					{isPushMode}
-					{registryOptions}
-					{repositoryOptions}
-					{fullImageReference}
-					registryLoadFailed={Boolean(registriesQuery.error)}
-					onSubmit={handleSubmit}
-				>
-					{#snippet source()}
-						<BuildSourceSection
-							{workspace}
-							{contextDir}
-							{buildsRoot}
-							loading={workspaceQuery.isPending}
-							bind:contextMode
-							bind:remoteContext={remoteContextSource}
-							onEditFiles={() => mainUrlTab.select('files')}
+				<div class="min-w-0 space-y-6">
+					<EnvironmentDestinationSelect
+						bind:value={() => buildEnvironmentId, selectEnvironment}
+						environments={buildEnvironments}
+						permission="images:build"
+						variant="field"
+					/>
+					{#if !buildSettingsQuery.data}
+						{#if buildSettingsQuery.error}
+							<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(buildSettingsQuery.error)}</p>
+						{:else}
+							<p role="status" class="text-sm text-muted-foreground">{m.common_loading()}</p>
+						{/if}
+					{/if}
+					<fieldset disabled={!buildSettingsQuery.data} inert={!buildSettingsQuery.data} class="min-w-0 disabled:opacity-50">
+						<BuildConfigPanel
+							environmentId={buildEnvironmentId}
+							bind:inputs
+							provider={resolvedProvider}
+							bind:showBuildOptions
+							bind:showRuntimeOptions
+							{isPushMode}
+							{registryOptions}
+							{repositoryOptions}
+							{fullImageReference}
+							registryLoadFailed={Boolean(registriesQuery.error)}
+							onSubmit={handleSubmit}
 						>
-							{#snippet history()}
-								<RecentBuildsMenu onApplyBuild={applyBuildConfig} onOpenHistory={() => mainUrlTab.select('history')} />
+							{#snippet source()}
+								<BuildSourceSection
+									{workspace}
+									{contextDir}
+									{buildsRoot}
+									loading={workspaceQuery.isPending}
+									bind:contextMode
+									bind:remoteContext={remoteContextSource}
+									onEditFiles={() => mainUrlTab.select('files')}
+								>
+									{#snippet history()}
+										<RecentBuildsMenu onApplyBuild={applyBuildConfig} onOpenHistory={() => mainUrlTab.select('history')} />
+									{/snippet}
+								</BuildSourceSection>
 							{/snippet}
-						</BuildSourceSection>
-					{/snippet}
-				</BuildConfigPanel>
+						</BuildConfigPanel>
+					</fieldset>
+				</div>
 				<div class="h-128 lg:sticky lg:top-0 lg:h-screen-inset-15">
 					<BuildOutputPanel {run} />
 				</div>

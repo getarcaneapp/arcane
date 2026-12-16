@@ -220,6 +220,9 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 	if err := s.ensureManager(ctx); err != nil {
 		return nil, err
 	}
+	if err := projects.RequireRuntimeGlobalEnv(); err != nil {
+		return nil, err
+	}
 
 	stackName := strings.TrimSpace(req.Name)
 	if stackName == "" {

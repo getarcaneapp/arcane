@@ -123,6 +123,7 @@
 		diffOpen = $bindable(false),
 		commandPaletteOpen = $bindable(false),
 		statusBar = true,
+		'aria-label': ariaLabel,
 		'aria-describedby': ariaDescribedby
 	}: {
 		value?: string;
@@ -143,6 +144,7 @@
 		diffOpen?: boolean;
 		commandPaletteOpen?: boolean;
 		statusBar?: boolean;
+		'aria-label'?: string;
 		'aria-describedby'?: string;
 	} = $props();
 	void hasErrors;
@@ -171,6 +173,7 @@
 		diffActive: isDiffActive,
 		readOnly,
 		language,
+		label: ariaLabel,
 		value,
 		baseline: originalValue ?? ''
 	} satisfies MergeAttachmentParams);
@@ -875,7 +878,10 @@
 		theme,
 		indentUnit.of(' '.repeat(tabWidth)),
 		EditorState.tabSize.of(tabWidth),
-		...(ariaDescribedby ? [EditorView.contentAttributes.of({ 'aria-describedby': ariaDescribedby })] : [])
+		EditorView.contentAttributes.of({
+			...(ariaLabel && { 'aria-label': ariaLabel }),
+			...(ariaDescribedby && { 'aria-describedby': ariaDescribedby })
+		})
 	]);
 
 	const styles = $derived({

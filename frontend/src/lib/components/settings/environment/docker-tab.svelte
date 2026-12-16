@@ -1,6 +1,7 @@
 <script lang="ts">
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import PruneModePicker from '#lib/components/prune/prune-mode-picker.svelte';
+	import SettingsPanels from '#lib/components/settings/settings-panels.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -102,12 +103,12 @@
 	<span class="font-mono">{updateCheckImage}</span>
 {/snippet}
 
-<div class="space-y-8">
+{#snippet defaultsPanel()}
 	<SettingsSection title={m.environments_docker_settings_title()}>
 		<SettingsRow
 			for="shellSelectValue"
 			label={m.docker_default_shell_label()}
-			description={m.docker_default_shell_description()}
+			info={m.docker_default_shell_description()}
 			error={formInputs.defaultShell.error}
 			helpText={shellSelectValue === 'custom' ? m.docker_shell_custom_path_help() : undefined}
 			mixed={mixed('defaultShell')}
@@ -142,7 +143,7 @@
 		<SettingsRow
 			for="defaultDeployPullPolicy"
 			label={m.settings_default_deploy_pull_policy()}
-			description={m.settings_default_deploy_pull_policy_description()}
+			info={m.settings_default_deploy_pull_policy_description()}
 			mixed={mixed('defaultDeployPullPolicy')}
 		>
 			{#snippet children({ describedBy })}
@@ -163,7 +164,7 @@
 		<SettingsRow
 			for="toolsImageRegistry"
 			label={m.tools_image_registry_label()}
-			description={m.tools_image_registry_description()}
+			info={m.tools_image_registry_description()}
 			mixed={mixed('toolsImageRegistry')}
 		>
 			{#snippet children({ describedBy })}
@@ -187,7 +188,7 @@
 		<SettingsRow
 			for="updateCheckRegistry"
 			label={m.update_check_registry_label()}
-			description={m.update_check_registry_description()}
+			info={m.update_check_registry_description()}
 			helpText={updateCheckImage ? updateCheckImageHelp : undefined}
 			mixed={mixed('updateCheckRegistry')}
 		>
@@ -209,7 +210,7 @@
 		<SettingsRow
 			for="base-server-url"
 			label={m.general_base_url_label()}
-			description={m.general_base_url_help()}
+			info={m.general_base_url_help()}
 			error={formInputs.baseServerUrl.error}
 			mixed={mixed('baseServerUrl')}
 		>
@@ -225,13 +226,14 @@
 			{/snippet}
 		</SettingsRow>
 	</SettingsSection>
-
+{/snippet}
+{#snippet projectsPanel()}
 	<SettingsSection title={m.projects_title()}>
 		{#if formInputs.composeHistoryLimit}
 			<SettingsRow
 				for="composeHistoryLimit"
 				label={m.compose_history_limit()}
-				description={m.compose_history_limit_description()}
+				info={m.compose_history_limit_description()}
 				error={formInputs.composeHistoryLimit.error}
 				mixed={mixed('composeHistoryLimit')}
 			>
@@ -268,68 +270,82 @@
 			{/snippet}
 		</SettingsRow>
 	</SettingsSection>
-
-	<SettingsSection title={m.prune_options_title()} description={m.prune_options_description()}>
-		<SettingsRow
-			label={m.containers()}
-			description={m.scheduled_prune_containers_description()}
-			layout="wide"
-			mixed={mixed('pruneContainerMode') || mixed('pruneContainerUntil')}
-		>
-			<PruneModePicker
-				modeOptions={pruneContainerModes}
-				bind:value={formInputs.pruneContainerMode.value}
-				bind:untilValue={formInputs.pruneContainerUntil.value}
-			/>
-		</SettingsRow>
-		<SettingsRow
-			label={m.images()}
-			description={m.scheduled_prune_images_description()}
-			layout="wide"
-			mixed={mixed('pruneImageMode') || mixed('pruneImageUntil')}
-		>
-			<PruneModePicker
-				modeOptions={pruneImageModes}
-				bind:value={formInputs.pruneImageMode.value}
-				bind:untilValue={formInputs.pruneImageUntil.value}
-			/>
-		</SettingsRow>
-		<SettingsRow
-			label={m.resource_volumes_cap()}
-			description={m.scheduled_prune_volumes_description()}
-			layout="wide"
-			mixed={mixed('pruneVolumeMode')}
-		>
-			<PruneModePicker
-				modeOptions={pruneVolumeModes}
-				bind:value={formInputs.pruneVolumeMode.value}
-				warningTitle={m.prune_volumes_warning_title()}
-				warningDescription={m.scheduled_prune_volumes_warning()}
-			/>
-		</SettingsRow>
-		<SettingsRow
-			label={m.resource_networks_cap()}
-			description={m.scheduled_prune_networks_description()}
-			layout="wide"
-			mixed={mixed('pruneNetworkMode') || mixed('pruneNetworkUntil')}
-		>
-			<PruneModePicker
-				modeOptions={pruneNetworkModes}
-				bind:value={formInputs.pruneNetworkMode.value}
-				bind:untilValue={formInputs.pruneNetworkUntil.value}
-			/>
-		</SettingsRow>
-		<SettingsRow
-			label={m.build_cache()}
-			description={m.scheduled_prune_build_cache_description()}
-			layout="wide"
-			mixed={mixed('pruneBuildCacheMode') || mixed('pruneBuildCacheUntil')}
-		>
-			<PruneModePicker
-				modeOptions={pruneBuildCacheModes}
-				bind:value={formInputs.pruneBuildCacheMode.value}
-				bind:untilValue={formInputs.pruneBuildCacheUntil.value}
-			/>
-		</SettingsRow>
-	</SettingsSection>
-</div>
+{/snippet}
+{#snippet prunePanel()}
+	<!-- Reset replaces the form inputs. Discard the pickers' temporary age values with them. -->
+	{#key formInputs.pruneContainerMode}
+		<SettingsSection title={m.prune_options_title()} description={m.prune_options_description()}>
+			<SettingsRow
+				label={m.containers()}
+				info={m.scheduled_prune_containers_description()}
+				layout="default"
+				mixed={mixed('pruneContainerMode') || mixed('pruneContainerUntil')}
+			>
+				<PruneModePicker
+					modeOptions={pruneContainerModes}
+					bind:value={formInputs.pruneContainerMode.value}
+					bind:untilValue={formInputs.pruneContainerUntil.value}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={m.images()}
+				info={m.scheduled_prune_images_description()}
+				layout="default"
+				mixed={mixed('pruneImageMode') || mixed('pruneImageUntil')}
+			>
+				<PruneModePicker
+					modeOptions={pruneImageModes}
+					bind:value={formInputs.pruneImageMode.value}
+					bind:untilValue={formInputs.pruneImageUntil.value}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={m.resource_volumes_cap()}
+				info={m.scheduled_prune_volumes_description()}
+				layout="default"
+				mixed={mixed('pruneVolumeMode')}
+			>
+				<PruneModePicker
+					modeOptions={pruneVolumeModes}
+					bind:value={formInputs.pruneVolumeMode.value}
+					warningTitle={m.prune_volumes_warning_title()}
+					warningDescription={m.scheduled_prune_volumes_warning()}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={m.resource_networks_cap()}
+				info={m.scheduled_prune_networks_description()}
+				layout="default"
+				mixed={mixed('pruneNetworkMode') || mixed('pruneNetworkUntil')}
+			>
+				<PruneModePicker
+					modeOptions={pruneNetworkModes}
+					bind:value={formInputs.pruneNetworkMode.value}
+					bind:untilValue={formInputs.pruneNetworkUntil.value}
+				/>
+			</SettingsRow>
+			<SettingsRow
+				label={m.build_cache()}
+				info={m.scheduled_prune_build_cache_description()}
+				layout="default"
+				mixed={mixed('pruneBuildCacheMode') || mixed('pruneBuildCacheUntil')}
+			>
+				<PruneModePicker
+					modeOptions={pruneBuildCacheModes}
+					bind:value={formInputs.pruneBuildCacheMode.value}
+					bind:untilValue={formInputs.pruneBuildCacheUntil.value}
+				/>
+			</SettingsRow>
+		</SettingsSection>
+	{/key}
+{/snippet}
+<SettingsPanels
+	panels={[
+		{ title: m.environments_docker_settings_title(), content: defaultsPanel },
+		{ title: m.projects_title(), content: projectsPanel },
+		{
+			title: m.prune_options_title(),
+			content: prunePanel
+		}
+	]}
+/>

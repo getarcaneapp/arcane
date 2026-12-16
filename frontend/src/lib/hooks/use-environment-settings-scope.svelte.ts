@@ -6,6 +6,7 @@ import { environmentSettingsAcrossQuery } from '#lib/query/environments.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { settingsService } from '#lib/services/settings-service.js';
 import { environmentStore, isLocalDockerDisabled } from '#lib/stores/environment.store.svelte.js';
+import { featureStore } from '#lib/stores/features.store.svelte.js';
 import type { SettingKey, Settings } from '#lib/types/settings.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 import { hasPermission } from '#lib/utils/auth.js';
@@ -21,13 +22,13 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 			['environment-settings:read', ...permissions()].every((permission) => hasPermission(permission, env.id))
 		)
 	);
-	const candidates = $derived(
-		environmentStore.available.filter(
-			(env) => readable.some((ref) => ref.id === env.id) && (!selectedId || env.id === selectedId)
-		)
+	const permitted = $derived(environmentStore.available.filter((env) => readable.some((ref) => ref.id === env.id)));
+	const candidates = $derived(permitted.filter((env) => !selectedId || env.id === selectedId));
+	// Settings remain available on a manager without local Docker.
+	const offlineIds = $derived(
+		new Set(permitted.filter((env) => !isEnvironmentOnline(env) && !isLocalDockerDisabled(env)).map((env) => env.id))
 	);
-	// Settings need no Docker, so a manager without local Docker loads whatever status its last check saved.
-	const online = $derived(candidates.filter((env) => isEnvironmentOnline(env) || isLocalDockerDisabled(env)));
+	const online = $derived(candidates.filter((env) => !offlineIds.has(env.id)));
 	const onlineScope = $derived(online.map((env) => env.id).join(','));
 	const results = createQuery(() => {
 		const environments = online;
@@ -45,16 +46,16 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 			return settings ? [{ environment, settings }] : [];
 		})
 	);
+	const environments = $derived.by(() => {
+		const unavailable = new Set(offlineIds);
+		if (!pending) {
+			for (const env of online) {
+				if (!entries.some((entry) => entry.environment.id === env.id)) unavailable.add(env.id);
+			}
+		}
+		return readable.map((env) => ({ ...env, offline: unavailable.has(env.id) }));
+	});
 	const first = $derived(entries[0]?.settings);
-	const mixedKeys = $derived(
-		new Set(
-			(Object.keys(first?.values ?? {}) as SettingKey[]).filter(
-				(key) =>
-					first?.meta[key]?.scope === 'environment' &&
-					entries.some(({ settings }) => JSON.stringify(settings.values[key]) !== JSON.stringify(first.values[key]))
-			)
-		)
-	);
 
 	function environmentScoped(settings: ResolvedSettings, changes: Partial<Settings>): Partial<Settings> {
 		return Object.fromEntries(
@@ -83,6 +84,8 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 		await queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.environments.settingsAcross(onlineScope) });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
+		// Public settings also carry values other pages read, such as the dashboard disk thresholds.
+		await featureStore.refresh(entries.map(({ environment }) => environment.id));
 		await refreshAll();
 		revision++;
 	}
@@ -92,7 +95,7 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 			return selectedId;
 		},
 		get environments() {
-			return readable;
+			return environments;
 		},
 		get entries() {
 			return entries;
@@ -115,7 +118,6 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 		get values() {
 			return first?.values;
 		},
-		mixed: (key: SettingKey) => mixedKeys.has(key),
 		lock: (key: SettingKey) => entries.find(({ settings }) => settings.meta[key]?.locked)?.settings.meta[key],
 		save
 	};

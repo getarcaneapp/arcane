@@ -163,10 +163,13 @@ export class DashboardLiveStats {
 					// Older agents send no sample time, so the arrival of a new reading stands in for it.
 					const sampledAt = (stats.sampledAt ? instantEpochMilliseconds(stats.sampledAt) : null) ?? Date.now();
 					const seconds = (sampledAt - liveStatsState.sampledAt) / 1000;
-					if (previous && seconds > 0) {
+					const { networkRxBytes: rx, networkTxBytes: tx } = stats;
+					const previousRx = previous?.networkRxBytes;
+					const previousTx = previous?.networkTxBytes;
+					if (seconds > 0 && rx !== undefined && tx !== undefined && previousRx !== undefined && previousTx !== undefined) {
 						liveStatsState.networkRate = {
-							rx: Math.max(0, (stats.networkRxBytes - previous.networkRxBytes) / seconds),
-							tx: Math.max(0, (stats.networkTxBytes - previous.networkTxBytes) / seconds)
+							rx: Math.max(0, (rx - previousRx) / seconds),
+							tx: Math.max(0, (tx - previousTx) / seconds)
 						};
 					}
 					liveStatsState.sampledAt = sampledAt;

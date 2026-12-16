@@ -90,6 +90,9 @@ func ComposeStop(ctx context.Context, target types.ComposeTarget) error {
 }
 
 func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
+	if err := RequireRuntimeGlobalEnv(); err != nil {
+		return err
+	}
 	selected, err := SelectServices(opts.Project, opts.Services)
 	if err != nil {
 		return err
@@ -116,6 +119,9 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 }
 
 func ComposeCreate(ctx context.Context, opts types.ComposeCreateOptions) error {
+	if err := RequireRuntimeGlobalEnv(); err != nil {
+		return err
+	}
 	selected, err := SelectServices(opts.Project, opts.Services)
 	if err != nil {
 		return err
@@ -169,6 +175,9 @@ func ComposePs(ctx context.Context, opts types.ComposePsOptions) ([]api.Containe
 }
 
 func ComposeRunJob(ctx context.Context, opts types.ComposeRunJobOptions) (int, error) {
+	if err := RequireRuntimeGlobalEnv(); err != nil {
+		return 0, err
+	}
 	materialized, err := MaterializeJob(opts.Project, opts.Job)
 	if err != nil {
 		return 0, err

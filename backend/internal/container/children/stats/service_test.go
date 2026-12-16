@@ -65,9 +65,9 @@ func TestCollectMaxAge(t *testing.T) {
 		wantCalls         int32
 		wantBaselineWaits int32
 	}{
-		{name: "TTL reuses the cached sample", cacheTTL: ContainerResourceBaselineTTL, maxAge: ContainerResourceSampleTTL, wantCalls: 1, wantBaselineWaits: 1},
-		{name: "maxAge older than the cached sample refetches against it", cacheTTL: ContainerResourceBaselineTTL, maxAge: time.Nanosecond, wantCalls: 2, wantBaselineWaits: 1},
-		{name: "evicted sample makes the refetch wait for a baseline", cacheTTL: time.Nanosecond, maxAge: time.Nanosecond, wantCalls: 2, wantBaselineWaits: 2},
+		{name: "TTL reuses the cached sample", cacheTTL: ContainerResourceBaselineTTL, maxAge: ContainerResourceSampleTTL, wantCalls: 2, wantBaselineWaits: 1},
+		{name: "maxAge older than the cached sample refetches against it", cacheTTL: ContainerResourceBaselineTTL, maxAge: time.Nanosecond, wantCalls: 3, wantBaselineWaits: 1},
+		{name: "evicted sample makes the refetch wait for a baseline", cacheTTL: time.Nanosecond, maxAge: time.Nanosecond, wantCalls: 4, wantBaselineWaits: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

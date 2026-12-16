@@ -4,6 +4,7 @@
 	import EnvironmentSettingsScopeBar from '#lib/components/settings/environment-settings-scope-bar.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import { setSettingsReadOnly } from '#lib/hooks/settings-form-context.js';
 	import { useEnvironmentSettingsScope } from '#lib/hooks/use-environment-settings-scope.svelte.js';
 	import { ConnectionIcon } from '#lib/icons/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
@@ -34,6 +35,7 @@
 			({ environment, settings }) => settings.readOnly || !hasPermission('environment-settings:update', environment.id)
 		)
 	);
+	setSettingsReadOnly(() => readOnly);
 </script>
 
 <SettingsPageLayout {title} {description} showReadOnlyTag={readOnly}>
@@ -51,11 +53,9 @@
 			{:else if scope.entries.length === 0}
 				<EmptyState icon={ConnectionIcon} title={m.environments_settings_offline_title()} />
 			{:else}
-				<fieldset disabled={readOnly} class="contents">
-					{#key scope.version}
-						<EnvironmentSettingsForm {scope} {keys} {content} {readOnly} />
-					{/key}
-				</fieldset>
+				{#key scope.version}
+					<EnvironmentSettingsForm {scope} {keys} {content} {readOnly} />
+				{/key}
 			{/if}
 		</div>
 	{/snippet}

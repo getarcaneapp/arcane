@@ -6,11 +6,16 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 
-	let { values, class: className, children }: { values: MixedSettingValue[]; class?: string; children: Snippet } = $props();
+	let {
+		values,
+		class: className,
+		children,
+		disabled
+	}: { values: MixedSettingValue[]; class?: string; children: Snippet; disabled?: boolean } = $props();
 </script>
 
 <Popover.Root>
-	<Popover.Trigger>
+	<Popover.Trigger {disabled}>
 		{#snippet child({ props })}
 			<button {...props} type="button" title={m.mixed_across_selected_environments()} class={className}>
 				{@render children()}

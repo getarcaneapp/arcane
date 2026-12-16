@@ -266,17 +266,20 @@ func (s *VariableService) DeleteVariable(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID string) ([]types.EnvVariable, error) {
+func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID string) (types.EnvSummary, error) {
 	variables, err := s.loadVariables(ctx)
 	if err != nil {
-		return nil, err
+		return types.EnvSummary{}, err
 	}
-	layers, err := s.providers.EffectiveLayers(ctx, envID)
+	layers, unavailable, err := s.providers.EffectiveLayers(ctx, envID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve providers: %w", err)
+		return types.EnvSummary{}, fmt.Errorf("failed to resolve providers: %w", err)
 	}
 	global, scoped := explicitVariables(ctx, variables, envID)
-	return mergeVariableLayers(append(layers, global, scoped)...), nil
+	return types.EnvSummary{ //exhaustruct:enforce
+		Variables:   mergeVariableLayers(append(layers, global, scoped)...),
+		Unavailable: unavailable,
+	}, nil
 }
 
 func explicitVariables(ctx context.Context, variables []GlobalVariable, envID string) (global, scoped []types.EnvVariable) {
@@ -359,7 +362,7 @@ func (s *VariableService) syncEnvironment(ctx context.Context, envID string) err
 		}
 	}
 
-	vars, err := s.resolveEffectiveVariables(ctx, envID)
+	summary, err := s.resolveEffectiveVariables(ctx, envID)
 	if err != nil {
 		return err
 	}
@@ -368,10 +371,10 @@ func (s *VariableService) syncEnvironment(ctx context.Context, envID string) err
 	ctx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
 	defer cancel()
 	if envID == environmentInternal.LocalEnvironmentID {
-		return s.WriteLocalEnvFile(ctx, vars)
+		return s.WriteLocalEnvFile(ctx, summary)
 	}
 
-	body, err := json.Marshal(types.EnvSummary{Variables: vars})
+	body, err := json.Marshal(summary)
 	if err != nil {
 		return fmt.Errorf("failed to marshal variables for sync: %w", err)
 	}
@@ -561,10 +564,10 @@ func (s *VariableService) ReadLocalEnvFile(ctx context.Context) ([]types.EnvVari
 	return vars, nil
 }
 
-func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.EnvVariable) error {
-	diskVars := make([]types.EnvVariable, 0, len(vars))
+func (s *VariableService) WriteLocalEnvFile(ctx context.Context, summary types.EnvSummary) error {
+	diskVars := make([]types.EnvVariable, 0, len(summary.Variables))
 	memoryVars := make([]types.EnvVariable, 0)
-	for _, v := range vars {
+	for _, v := range summary.Variables {
 		key := strings.TrimSpace(v.Key)
 		if key == "" {
 			continue
@@ -615,7 +618,7 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, vars []types.En
 
 	s.envFileMu.Lock()
 	defer s.envFileMu.Unlock()
-	projects.SetRuntimeGlobalEnv(memoryVars)
+	projects.SetRuntimeGlobalEnv(memoryVars, summary.Unavailable)
 
 	envRoot := acfs.Root{Path: projectsDirectory}
 	existing, readErr := envRoot.ReadFile(ctx, "/"+projects.GlobalEnvFileName)

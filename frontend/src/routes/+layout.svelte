@@ -7,6 +7,7 @@
 	import { ModeWatcher } from 'mode-watcher';
 	import { onMount } from 'svelte';
 
+	import ButtonTooltip from '#lib/components/arcane-button/button-tooltip.svelte';
 	import ConfirmDialog from '#lib/components/confirm-dialog/confirm-dialog.svelte';
 	import Error from '#lib/components/error.svelte';
 	import LoadingIndicator from '#lib/components/loading-indicator.svelte';
@@ -169,6 +170,7 @@
 			}}
 		/>
 		<ConfirmDialog />
+		<ButtonTooltip />
 		<LoadingIndicator active={navigating.type !== null} thickness="h-1.5" />
 	</Tooltip.Provider>
 </QueryClientProvider>

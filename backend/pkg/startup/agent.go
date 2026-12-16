@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,7 +51,10 @@ type (
 const (
 	enrolledAgentTokenKey  = "agent.enrolledToken"
 	enrollmentRequestIDKey = "agent.enrollmentRequestId"
+	enrolledSwarmWorkerKey = "agent.enrolledSwarmWorker"
 )
+
+var ErrAwaitingSwarmManagers = errors.New("waiting for Docker to report Swarm managers")
 
 func (e *enrollmentRejectedError) Error() string {
 	return fmt.Sprintf("enrollment failed with status %d: %s", e.status, e.detail)
@@ -62,12 +66,22 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 	}
 	stored := loadEnrolledAgentToken(ctx, opts.Store)
 	requestID := loadEnrollmentRequestID(ctx, opts.Store)
+	// A swarm worker's stored key may belong to a retired node, so only a known standalone agent uses it without asking the manager.
+	storedWorker, _, _ := opts.Store.Get(ctx, enrolledSwarmWorkerKey) // A read failure leaves the state unknown, which waits like a worker.
+	worker := storedWorker
 
 	token, err := backoff.Retry(ctx, func() (string, error) {
 		host, describeErr := opts.DescribeHost(ctx)
 		if describeErr != nil {
-			return "", fmt.Errorf("failed to describe the agent host: %w", describeErr)
+			describeErr = fmt.Errorf("failed to describe the agent host: %w", describeErr)
+			// A rejoined worker, or an agent not yet known to be standalone, waits instead of reusing a possibly retired key.
+			if stored != "" && storedWorker == "false" && !errors.Is(describeErr, ErrAwaitingSwarmManagers) {
+				slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", describeErr)
+				return stored, nil
+			}
+			return "", describeErr
 		}
+		worker = strconv.FormatBool(len(host.SwarmManagerIDs) > 0)
 		token, err := requestAgentEnrollment(ctx, agentEnrollmentAttempt{
 			config:      opts.Config,
 			storedToken: stored,
@@ -107,6 +121,11 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 		return "", fmt.Errorf("agent enrollment with %s was refused (%w); set ARCANE_AGENT_TOKEN to a valid enrollment token from the manager", opts.Config.MTLS.ManagerURL, err)
 	}
 
+	if worker != storedWorker {
+		if setErr := opts.Store.Set(ctx, enrolledSwarmWorkerKey, worker); setErr != nil {
+			slog.WarnContext(ctx, "Failed to store the agent's swarm worker state", "error", setErr)
+		}
+	}
 	if token != stored {
 		ciphertext, storeErr := crypto.Encrypt(token)
 		if storeErr == nil {

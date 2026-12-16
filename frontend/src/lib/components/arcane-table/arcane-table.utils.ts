@@ -107,6 +107,7 @@ export function extractPersistedPreferences(
 
 	return {
 		hiddenColumns: prefs.hiddenColumns ?? [],
+		shownColumns: prefs.shownColumns ?? [],
 		restoredFilters,
 		filtersMap,
 		search,

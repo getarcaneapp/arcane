@@ -12,6 +12,8 @@ export type Settings = {
 	followProjectSymlinks: boolean;
 	swarmStackSourcesDirectory: string;
 	diskUsagePath: string;
+	dashboardDiskWarningPercent: number;
+	dashboardDiskCriticalPercent: number;
 	autoUpdate: boolean;
 	pruneAfterUpdating?: boolean;
 	autoUpdateInterval: number;
@@ -185,6 +187,9 @@ export type Settings = {
 	agentTunnelStreamWindowMb?: number;
 	buildProvider: 'local' | 'depot';
 	buildsDirectory: string;
+	buildDefaultPlatforms?: string;
+	buildDefaultPull?: boolean;
+	buildDefaultNoCache?: boolean;
 	buildTimeout: number;
 	// Missing on agents that predate the setting.
 	buildHistoryRetentionDays?: number;

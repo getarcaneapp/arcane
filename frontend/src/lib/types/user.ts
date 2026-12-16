@@ -32,6 +32,7 @@ export type TableSort = {
 
 export type TablePreferences = {
 	hiddenColumns?: string[];
+	shownColumns?: string[];
 	filters?: Record<string, unknown>;
 	search?: string;
 	sort?: TableSort;

@@ -12,7 +12,8 @@ export type BuiltinDashboardWidgetType =
 	| 'activity'
 	| 'jobs'
 	| 'reclaimable'
-	| 'memory';
+	| 'memory'
+	| 'network';
 
 export type CustomDashboardWidgetType = 'resourceQuery' | 'resource' | 'containerStats' | 'containerLogs' | 'environment';
 

@@ -150,7 +150,7 @@ func (s *ActivityService) StartActivity(ctx context.Context, req StartActivityRe
 		}
 	}
 
-	startedBy := kit.FromPtr(req.StartedBy)
+	startedBy := activity.RecordedActor(ctx, kit.FromPtr(req.StartedBy))
 	model := &Activity{
 		ID:                   req.ID,
 		EnvironmentID:        environmentID,

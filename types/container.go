@@ -253,9 +253,12 @@ type (
 	ContainerResourceSample struct {
 		SampleTime time.Time `json:"sampleTime"`
 		// CPUPercent is nil until two samples exist to measure CPU use between.
-		CPUPercent       *float64 `json:"cpuPercent,omitempty"`
-		MemoryUsageBytes uint64   `json:"memoryUsageBytes"`
-		MemoryLimitBytes uint64   `json:"memoryLimitBytes"`
+		CPUPercent *float64 `json:"cpuPercent,omitempty"`
+		// Network rates are nil until two samples exist, or when the counters reset between them.
+		NetworkRxBytesPerSecond *float64 `json:"networkRxBytesPerSecond,omitempty"`
+		NetworkTxBytesPerSecond *float64 `json:"networkTxBytesPerSecond,omitempty"`
+		MemoryUsageBytes        uint64   `json:"memoryUsageBytes"`
+		MemoryLimitBytes        uint64   `json:"memoryLimitBytes"`
 
 		BlockReadBytes  uint64 `json:"blockReadBytes"`
 		BlockWriteBytes uint64 `json:"blockWriteBytes"`
@@ -450,10 +453,11 @@ type (
 const (
 	ContainerSortCPUUsage    = "cpuUsage"
 	ContainerSortMemoryUsage = "memoryUsage"
+	ContainerSortNetworkRate = "networkRate"
 )
 
 func IsContainerResourceSort(sort string) bool {
-	return sort == ContainerSortCPUUsage || sort == ContainerSortMemoryUsage
+	return sort == ContainerSortCPUUsage || sort == ContainerSortMemoryUsage || sort == ContainerSortNetworkRate
 }
 
 func NewContainerSummary(c mobyContainer.Summary) ContainerSummary {

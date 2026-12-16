@@ -19,6 +19,8 @@ type (
 		RelayURL  string       `json:"relayUrl"`
 		Devices   []ApnsDevice `json:"devices"`
 		Enabled   bool         `json:"enabled"`
+		// RepairRequired is set while a legacy key blocks delivery until devices pair again.
+		RepairRequired bool `json:"repairRequired"`
 	}
 
 	ApnsPairingToken struct {

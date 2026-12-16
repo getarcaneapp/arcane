@@ -213,6 +213,9 @@ export interface ContainerResourceSample {
 	blockWriteBytes: number;
 	networkRxBytes: number;
 	networkTxBytes: number;
+	/** Bytes per second since the previous sample; absent until one exists or after a counter reset. */
+	networkRxBytesPerSecond?: number;
+	networkTxBytesPerSecond?: number;
 	pids: number;
 }
 

@@ -12,7 +12,7 @@
 		offlineCount
 	}: {
 		selectedId: string;
-		environments: EnvironmentRef[];
+		environments: (EnvironmentRef & { offline: boolean })[];
 		offlineCount: number;
 	} = $props();
 

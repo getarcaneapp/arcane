@@ -1157,6 +1157,31 @@ func TestContainerRegistryService_InspectImageDigest_DoesNotFallBackToAnonymousO
 	assert.True(t, result.UsedCredential)
 }
 
+// Sub-millisecond retry-after values must not pin every retry to a fixed delay; the jittered exponential backoff applies.
+func TestContainerRegistryService_InspectImageDigest_ShortRetryAfterUsesExponentialBackoff(t *testing.T) {
+	db := setupContainerRegistryTestDB(t)
+
+	var callTimes []time.Time
+	svc := newRegistryTestService(t, db, func(context.Context) (RegistryDaemonClient, error) {
+		return &fakeRegistryDaemonClient{
+			distributionInspectFn: func(ctx context.Context, imageRef string, options mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error) {
+				callTimes = append(callTimes, time.Now())
+				return mobyClient.DistributionInspectResult{}, errors.New(
+					"Error response from daemon: toomanyrequests: retry-after: 623.703µs, allowed: 44000/minute",
+				)
+			},
+		}, nil
+	})
+
+	_, err := svc.InspectImageDigest(t.Context(), "ghcr.io/getarcaneapp/agent:latest", nil)
+	require.Error(t, err)
+	require.Len(t, callTimes, 5)
+	firstGap := callTimes[1].Sub(callTimes[0])
+	lastGap := callTimes[4].Sub(callTimes[3])
+	// Jittered gaps are ~500ms then ~1.7s (±30%); a fixed 500ms delay keeps them equal.
+	assert.Greater(t, lastGap, firstGap+digestRetryInitialInterval/2)
+}
+
 // The direct-HTTP fallback must not spend an anonymous request when a stored credential resolves the digest.
 func TestContainerRegistryService_InspectImageDigest_FallbackUsesStoredCredentialsBeforeAnonymous(t *testing.T) {
 	db := setupContainerRegistryTestDB(t)

@@ -55,6 +55,7 @@ var (
 		"jobs":             {minW: 3, minH: 3, maxH: 12},
 		"reclaimable":      {minW: 3, minH: 3, maxH: 12},
 		"memory":           {minW: 3, minH: 3, maxH: 12},
+		"network":          {minW: 3, minH: 3, maxH: 12},
 		"resourceQuery":    {minW: 2, minH: 2, maxH: 12, multi: true},
 		"resource":         {minW: 3, minH: 2, maxH: 6, multi: true},
 		"containerStats":   {minW: 4, minH: 5, maxH: 12, multi: true},

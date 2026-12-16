@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import FeatureDisabled from '#lib/components/features/feature-disabled.svelte';
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
+	import SettingsPanels from '#lib/components/settings/settings-panels.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -52,10 +53,12 @@
 	let {
 		formInputs = $bindable(),
 		environmentId,
+		updateGate,
 		mixed
 	}: {
 		formInputs: TrivySecurityFormInputs;
 		environmentId: string;
+		updateGate?: Snippet;
 		mixed: (key: SettingKey) => MixedSettingValue[] | undefined;
 	} = $props();
 
@@ -140,6 +143,10 @@
 			}
 		});
 	});
+	function status(key: 'trivyServerEnabled' | 'trivyResourceLimitsEnabled' | 'vulnerabilityUpdateGateEnabled') {
+		if (mixed(key)) return m.mixed();
+		return formInputs[key]?.value ? m.common_enabled() : m.common_disabled();
+	}
 </script>
 
 {#snippet codeEditorRow(opts: {
@@ -157,6 +164,7 @@
 				{:then { default: CodeEditor }}
 					<CodeEditor
 						bind:value={formInputs[opts.key].value}
+						aria-label={opts.label}
 						aria-describedby={describedBy}
 						language={opts.language}
 						validationMode="none"
@@ -174,12 +182,12 @@
 {/snippet}
 
 {#if vulnerabilityManagementEnabled}
-	<div class="space-y-8">
+	{#snippet scanningPanel()}
 		<SettingsSection title={m.security_vulnerability_scanning_heading()}>
 			<SettingsRow
 				for="trivyDbRegistry"
 				label={m.trivy_db_registry_label()}
-				description={m.trivy_db_registry_description()}
+				info={m.trivy_db_registry_description()}
 				mixed={mixed('trivyDbRegistry')}
 			>
 				{#snippet children({ describedBy })}
@@ -207,7 +215,7 @@
 			<SettingsRow
 				for="trivyIgnoreUnfixedSwitch"
 				label={m.security_trivy_ignore_unfixed_label()}
-				description={m.security_trivy_ignore_unfixed_description()}
+				info={m.security_trivy_ignore_unfixed_description()}
 				layout="switch"
 				mixed={mixed('trivyIgnoreUnfixed')}
 			>
@@ -224,7 +232,7 @@
 			<SettingsRow
 				for="vulnerabilityThreatIntelEnabledSwitch"
 				label={m.security_threat_intel_enabled_label()}
-				description={m.security_threat_intel_enabled_description()}
+				info={m.security_threat_intel_enabled_description()}
 				layout="switch"
 				mixed={mixed('vulnerabilityThreatIntelEnabled')}
 			>
@@ -257,7 +265,7 @@
 			<SettingsRow
 				for="trivyNetwork"
 				label={m.security_trivy_network_label()}
-				description={m.security_trivy_network_description()}
+				info={m.security_trivy_network_description()}
 				helpText={m.security_trivy_network_help()}
 				error={formInputs.trivyNetwork.error}
 				mixed={mixed('trivyNetwork')}
@@ -322,7 +330,8 @@
 				{/snippet}
 			</SettingsRow>
 		</SettingsSection>
-
+	{/snippet}
+	{#snippet serverPanel()}
 		<SettingsSection title={m.security_trivy_server_section()}>
 			<SettingsRow
 				for="trivyServerEnabledSwitch"
@@ -344,7 +353,7 @@
 				<SettingsRow
 					for="trivyServerUrl"
 					label={m.security_trivy_server_url_label()}
-					description={m.security_trivy_server_url_description()}
+					info={m.security_trivy_server_url_description()}
 					error={formInputs.trivyServerUrl.error}
 					mixed={mixed('trivyServerUrl')}
 				>
@@ -364,7 +373,7 @@
 				<SettingsRow
 					for="trivyServerToken"
 					label={m.security_trivy_server_token_label()}
-					description={m.security_trivy_server_token_description()}
+					info={m.security_trivy_server_token_description()}
 					error={formInputs.trivyServerToken.error}
 					helpText={m.security_trivy_server_note()}
 					mixed={mixed('trivyServerToken')}
@@ -384,12 +393,13 @@
 				</SettingsRow>
 			{/if}
 		</SettingsSection>
-
+	{/snippet}
+	{#snippet limitsPanel()}
 		<SettingsSection title={m.security_trivy_resource_section()}>
 			<SettingsRow
 				for="trivyResourceLimitsEnabledSwitch"
 				label={m.security_trivy_resource_limits_label()}
-				description={m.security_trivy_resource_limits_description()}
+				info={m.security_trivy_resource_limits_description()}
 				layout="switch"
 				mixed={mixed('trivyResourceLimitsEnabled')}
 			>
@@ -407,7 +417,7 @@
 				<SettingsRow
 					for="trivyCpuLimit"
 					label={m.security_trivy_cpu_limit_label()}
-					description={m.security_trivy_cpu_limit_help()}
+					info={m.security_trivy_cpu_limit_help()}
 					error={formInputs.trivyCpuLimit.error}
 					mixed={mixed('trivyCpuLimit')}
 				>
@@ -446,7 +456,7 @@
 				<SettingsRow
 					for="trivyConcurrentScanContainers"
 					label={m.security_trivy_concurrent_scan_containers_label()}
-					description={m.security_trivy_concurrent_scan_containers_help()}
+					info={m.security_trivy_concurrent_scan_containers_help()}
 					error={formInputs.trivyConcurrentScanContainers.error}
 					mixed={mixed('trivyConcurrentScanContainers')}
 				>
@@ -464,7 +474,25 @@
 				</SettingsRow>
 			{/if}
 		</SettingsSection>
-	</div>
+	{/snippet}
+	<SettingsPanels
+		panels={[
+			{ title: m.security_vulnerability_scanning_heading(), content: scanningPanel },
+			{
+				title: m.security_trivy_server_section(),
+				content: serverPanel,
+				summary: status('trivyServerEnabled')
+			},
+			{
+				title: m.security_trivy_resource_section(),
+				content: limitsPanel,
+				summary: status('trivyResourceLimitsEnabled')
+			},
+			...(updateGate
+				? [{ title: m.scan_images_before_updating(), content: updateGate, summary: status('vulnerabilityUpdateGateEnabled') }]
+				: [])
+		]}
+	/>
 {:else}
 	<FeatureDisabled {environmentId} />
 {/if}

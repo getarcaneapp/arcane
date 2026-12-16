@@ -115,7 +115,7 @@
 	</button>
 
 	{#if locked}
-		<LockIcon class="mx-1 size-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />
+		<LockIcon class="mx-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden={false} aria-label={lockedLabel} />
 	{/if}
 	{@render trailing?.()}
 </div>

@@ -992,13 +992,7 @@ func (s *ContainerRegistryService) InspectImageDigest(
 		}
 		if IsRateLimitErrorString(daemonErr.Error()) {
 			slog.DebugContext(ctx, "rate limited by registry", "registry", parts.RegistryHost, "imageRef", parts.NormalizedRef)
-			_, retryAfter, _ := strings.Cut(strings.ToLower(daemonErr.Error()), "retry-after:")
-			retryAfter, _, _ = strings.Cut(retryAfter, ",")
-			wait, parseErr := time.ParseDuration(strings.TrimSpace(retryAfter))
-			if parseErr == nil && wait <= digestRetryMaxInterval {
-				return nil, &backoff.RetryAfterError{Duration: max(wait, digestRetryInitialInterval)}
-			}
-			return nil, backoff.Permanent(daemonErr)
+			return nil, RateLimitRetryError(daemonErr)
 		}
 		if !registry.IsFallbackEligibleDaemonError(daemonErr) &&
 			(browse.IsUnauthorizedRegistryError(daemonErr) || !slices.ContainsFunc([]string{
@@ -1033,12 +1027,7 @@ func (s *ContainerRegistryService) InspectImageDigest(
 			return nil, lastErr
 		}
 		return nil, backoff.Permanent(lastErr)
-	}, backoff.WithBackOff(&backoff.ExponentialBackOff{
-		InitialInterval:     digestRetryInitialInterval,
-		RandomizationFactor: 0.3,
-		Multiplier:          backoff.DefaultMultiplier,
-		MaxInterval:         digestRetryMaxInterval,
-	}), backoff.WithMaxTries(5))
+	}, backoff.WithBackOff(RateLimitBackOff()), backoff.WithMaxTries(5))
 
 	switch {
 	case retryErr == nil:
@@ -1634,6 +1623,31 @@ func normalizeRegistryServerAddress(registryURL string) string {
 		arcaneregistry.NormalizeRegistryURL(registryURL),
 		kitregistry.Normalize(registryURL),
 	)
+}
+
+// RateLimitBackOff is the jittered exponential backoff used between rate-limited registry attempts.
+func RateLimitBackOff() *backoff.ExponentialBackOff {
+	return &backoff.ExponentialBackOff{
+		InitialInterval:     digestRetryInitialInterval,
+		RandomizationFactor: 0.3,
+		Multiplier:          backoff.DefaultMultiplier,
+		MaxInterval:         digestRetryMaxInterval,
+	}
+}
+
+// RateLimitRetryError honours the daemon's "retry-after:" hint for backoff.Retry: a tiny wait
+// uses the regular backoff, a wait up to the cap is honoured, and anything else is permanent.
+func RateLimitRetryError(err error) error {
+	_, retryAfter, _ := strings.Cut(strings.ToLower(err.Error()), "retry-after:")
+	retryAfter, _, _ = strings.Cut(retryAfter, ",")
+	wait, parseErr := time.ParseDuration(strings.TrimSpace(retryAfter))
+	if parseErr == nil && wait <= digestRetryInitialInterval {
+		return err
+	}
+	if parseErr == nil && wait <= digestRetryMaxInterval {
+		return &backoff.RetryAfterError{Duration: wait}
+	}
+	return backoff.Permanent(err)
 }
 
 func IsRateLimitErrorString(msg string) bool {

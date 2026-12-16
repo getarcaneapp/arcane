@@ -192,6 +192,7 @@ func (c *Client) clientOptions(ctx context.Context, auth AuthConfig, rawURL stri
 			context.AfterFunc(ctx, func() { _ = conn.Close() })
 			return conn, nil
 		}),
+		client.WithProxyEnvironment(), // go-git v6 ignores ALL_PROXY/NO_PROXY for SSH without this.
 	}
 	switch auth.AuthType {
 	case "http":

@@ -13,6 +13,8 @@
 		'templatesDirectory',
 		'swarmStackSourcesDirectory',
 		'diskUsagePath',
+		'dashboardDiskWarningPercent',
+		'dashboardDiskCriticalPercent',
 		'followProjectSymlinks',
 		'maxImageUploadSize',
 		'gitSyncMaxFiles',

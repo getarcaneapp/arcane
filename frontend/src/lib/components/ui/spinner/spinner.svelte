@@ -15,6 +15,7 @@
 
 <LoadingSpinnerIcon
 	role="status"
+	aria-hidden={false}
 	aria-label={m.common_loading()}
 	class={cn(
 		'size-4',

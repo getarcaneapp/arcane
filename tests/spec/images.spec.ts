@@ -605,12 +605,21 @@ test.describe('Management', () => {
 					route.fulfill({ status: result.status, json: result.json })
 				);
 
+				const inventory = page.waitForResponse((response) => {
+					const url = new URL(response.url());
+					return (
+						url.pathname === '/api/agents/0/containers' &&
+						url.searchParams.get('includeHidden') === 'true'
+					);
+				});
 				await page.goto(`/images/${imageId}?env=0`);
+				await inventory;
+				// A 500 is shown only after the query finishes its retries.
 				await expect(
 					page
 						.getByRole('region', { name: 'Affected Projects and Swarm Stacks' })
 						.getByText(result.message)
-				).toBeVisible();
+				).toBeVisible({ timeout: 10_000 });
 			});
 		}
 

@@ -29,6 +29,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -259,6 +260,18 @@ func TestEventService_CreateEvent_NormalizesActor(t *testing.T) {
 		require.NotNil(t, evt.Username)
 		require.Equal(t, "kmendell", *evt.UserID)
 		require.Equal(t, "kmendell", *evt.Username)
+	})
+
+	t.Run("records the manager user behind a proxied request", func(t *testing.T) {
+		proxiedCtx := activity.WithProxyInitiator(ctx, "agent", types.Actor{ID: "manager-user", Username: "kmendell"})
+		evt, err := svc.CreateEvent(proxiedCtx, CreateEventRequest{Type: EventTypeProjectDeploy, Title: "Deploy", UserID: new("agent"), Username: new("agent")})
+		require.NoError(t, err)
+		require.Equal(t, "manager-user", *evt.UserID)
+		require.Equal(t, "kmendell", *evt.Username)
+
+		evt, err = svc.CreateEvent(proxiedCtx, CreateEventRequest{Type: EventTypeProjectDeploy, Title: "Deploy", UserID: new("u-123"), Username: new("other")})
+		require.NoError(t, err)
+		require.Equal(t, "u-123", *evt.UserID)
 	})
 }
 

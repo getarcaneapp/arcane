@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { createQueries, useQueryClient } from '@tanstack/svelte-query';
+	import { createQueries, queryOptions, useQueryClient } from '@tanstack/svelte-query';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
@@ -12,6 +12,7 @@
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { CheckIcon, CloseIcon, ImagesIcon, LayersIcon, RefreshIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { isPermanentError, retryTransient } from '#lib/query/metrics.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
@@ -35,17 +36,22 @@
 	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
 	const client = useQueryClient();
 	const queries = createQueries(() => ({
-		queries: environments.map(({ id }) => ({
-			queryKey: queryKeys.images.patchDeployments(id),
-			queryFn: () => imageService.listPatchDeployments(id),
-			refetchInterval: 15000
-		}))
+		queries: environments.map(({ id }) =>
+			queryOptions({
+				queryKey: queryKeys.images.patchDeployments(id),
+				queryFn: () => imageService.listPatchDeployments(id),
+				// Older agents reject this route permanently; stop polling them instead of retrying forever.
+				refetchInterval: (query) => (query.state.status === 'error' && isPermanentError(query.state.error) ? false : 15000),
+				retry: retryTransient
+			})
+		)
 	}));
 	const statuses = {
 		pending: { label: m.common_pending(), variant: 'amber' },
 		deployed: { label: m.events_action_deploy(), variant: 'green' },
 		rolled_back: { label: m.rolled_back(), variant: 'gray' },
-		rejected: { label: m.rejected(), variant: 'gray' }
+		rejected: { label: m.rejected(), variant: 'gray' },
+		failed: { label: m.common_failed(), variant: 'red' }
 	} as const;
 	const rows = $derived(
 		queries
@@ -152,17 +158,21 @@
 </script>
 
 {#snippet imageCell({ value }: { value: unknown })}<MonoCell value={String(value)} />{/snippet}
-{#snippet statusCell({ item }: { item: Deployment })}<Badge variant={statuses[item.status].variant} size="sm"
+{#snippet statusCell({ item }: { item: Deployment })}<Badge variant={statuses[item.status].variant} size="sm" title={item.error}
 		>{statuses[item.status].label}</Badge
 	>{/snippet}
 {#snippet rowActions({ item }: { item: Deployment })}
-	{#if hasPermission('image-updates:apply', item.environmentId) && (item.status === 'pending' || item.status === 'deployed')}
+	{#if hasPermission('image-updates:apply', item.environmentId) && (item.status === 'pending' || item.status === 'deployed' || item.status === 'failed')}
 		<RowActionsMenu name={item.workload}>
 			{#if item.status === 'pending'}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}
 					><CheckIcon />{m.approve_and_deploy()}</DropdownMenu.Item
 				>
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'reject')}><CloseIcon />{m.reject()}</DropdownMenu.Item>
+			{:else if item.status === 'failed' && !item.rollbackRef}
+				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}
+					><RefreshIcon />{m.common_retry()}</DropdownMenu.Item
+				>
 			{:else}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'rollback')}
 					><RefreshIcon />{m.roll_back()}</DropdownMenu.Item
@@ -180,7 +190,8 @@
 		badges={[{ text: statuses[item.status].label, variant: statuses[item.status].variant }]}
 		fields={[
 			{ label: m.previous_image(), getValue: (row) => row.from, icon: ImagesIcon, type: 'mono' },
-			{ label: m.target_image(), getValue: (row) => row.to, icon: ImagesIcon, type: 'mono' }
+			{ label: m.target_image(), getValue: (row) => row.to, icon: ImagesIcon, type: 'mono' },
+			{ label: m.common_error(), getValue: (row) => row.error, layout: 'stacked', show: !!item.error }
 		]}
 	/>
 {/snippet}
@@ -208,6 +219,7 @@
 	{/if}
 </div>
 <ArcaneTable
+	persistKey="arcane-patch-deployments-table"
 	{items}
 	{columns}
 	{mobileCard}

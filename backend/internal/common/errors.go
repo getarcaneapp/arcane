@@ -52,6 +52,7 @@ var (
 	ErrApnsDeviceNotFound                = Classify(ErrNotFound, errors.New("Mobile push device not found"))
 	ErrApnsDeviceConflict                = Classify(ErrConflict, errors.New("Mobile push device is already registered"))
 	ErrApnsRelay                         = Classify(ErrUnavailable, errors.New("Push relay request failed"))
+	ErrApnsRepairRequired                = Classify(ErrConflict, errors.New("Legacy mobile push channel requires rotation: disable and re-enable mobile push, then pair devices again"))
 	ErrGlobalVariableConflict            = Classify(ErrConflict, errors.New("Global variable already exists"))
 	ErrGlobalVariableUnknownEnvironment  = Classify(ErrValidation, errors.New("One or more environments do not exist"))
 	ErrGlobalVariableScopeRequired       = Classify(ErrValidation, errors.New("At least one environment is required when a variable is not scoped to all environments"))

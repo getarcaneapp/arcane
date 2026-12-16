@@ -51,18 +51,14 @@ export type ColumnSpec<T extends RowData> = {
 	cardLabel?: boolean;
 };
 
-export function encodeHidden(visibility: ColumnVisibilityState): string[] {
-	const hidden: string[] = [];
-	for (const [id, visible] of Object.entries(visibility)) {
-		if (visible === false) hidden.push(id);
-	}
-	return hidden;
+/** Column IDs whose saved visibility is `visible`; shown IDs matter for columns hidden by default. */
+export function encodeVisibility(visibility: ColumnVisibilityState, visible: boolean): string[] {
+	return Object.entries(visibility).flatMap(([id, value]) => (value === visible ? [id] : []));
 }
 
-export function applyHiddenPatch(target: ColumnVisibilityState, hidden?: string[]) {
-	if (!hidden?.length) return;
-	for (const id of hidden) {
-		target[id] = false;
+export function applyVisibilityPatch(target: ColumnVisibilityState, ids: string[], visible: boolean) {
+	for (const id of ids) {
+		target[id] = visible;
 	}
 }
 
