@@ -14,12 +14,13 @@ import (
 
 func (s *Service) decide(ctx context.Context, action string, row types.PatchDeployment, group *workload, restart restartFunc) ([]types.UpdaterResourceResult, error) {
 	if row.Status == "pending" && action == "reject" {
-		return nil, s.save(ctx, transition(row, "rejected", ""))
+		return nil, s.save(ctx, transition(row, "rejected", "", ""))
 	}
 	if group == nil || group.policy != "approval" && group.policy != "automatic" {
 		return nil, common.Classify(common.ErrConflict, errors.New("workload is not running or is excluded from updates"))
 	}
-	if action == "approve" && row.Status == "pending" {
+	// Approving a failed row is the manual retry.
+	if action == "approve" && (row.Status == "pending" || row.Status == "failed") {
 		if err := s.settings.RequireFeature(ctx, types.FeatureVulnerabilityManagement); err != nil {
 			return nil, err
 		}
@@ -50,7 +51,7 @@ func (s *Service) decide(ctx context.Context, action string, row types.PatchDepl
 	if checkErr := checkDeployment(results); checkErr != nil {
 		return nil, checkErr
 	}
-	return results, s.save(context.WithoutCancel(ctx), transition(row, "rolled_back", row.RollbackRef))
+	return results, s.save(context.WithoutCancel(ctx), transition(row, "rolled_back", row.RollbackRef, ""))
 }
 
 func checkDeployment(results []types.UpdaterResourceResult) error {
@@ -65,7 +66,7 @@ func checkDeployment(results []types.UpdaterResourceResult) error {
 	return nil
 }
 
-func transition(row types.PatchDeployment, status, rollbackRef string) types.PatchDeployment {
+func transition(row types.PatchDeployment, status, rollbackRef, failure string) types.PatchDeployment {
 	return types.PatchDeployment{ //exhaustruct:enforce
 		ID:              row.ID,
 		PatchID:         row.PatchID,
@@ -77,6 +78,7 @@ func transition(row types.PatchDeployment, status, rollbackRef string) types.Pat
 		PatchedImageID:  row.PatchedImageID,
 		Status:          status,
 		RollbackRef:     rollbackRef,
+		Error:           failure,
 	}
 }
 
@@ -101,7 +103,7 @@ func (s *Service) apply(ctx context.Context, rows []types.PatchDeployment, group
 		if err != nil {
 			return nil, fmt.Errorf("retain previous image for %s: %w", row.Workload, err)
 		}
-		prepared[row.Workload] = transition(row, "deployed", backup)
+		prepared[row.Workload] = transition(row, "deployed", backup, "")
 		for _, id := range groups[row.Workload].ids {
 			plan.Containers[id] = row.Workload
 		}
@@ -109,21 +111,24 @@ func (s *Service) apply(ctx context.Context, rows []types.PatchDeployment, group
 		plan.Pins[row.PatchedRef] = row.PatchedImageID
 	}
 	results, err := restart(ctx, plan)
-	if err != nil {
-		return nil, err
-	}
 	byWorkload := make(map[string][]types.UpdaterResourceResult)
 	for _, result := range results {
 		name := plan.Containers[result.ResourceID]
 		byWorkload[name] = append(byWorkload[name], result)
 	}
 	for name, row := range prepared {
-		if checkDeployment(byWorkload[name]) != nil {
+		outcome := byWorkload[name]
+		// Nothing was restarted, so the row stays pending and the next run tries again.
+		if len(outcome) == 0 {
 			continue
+		}
+		// A failed restart is terminal for scheduled runs; only a manual retry or a newer patch redeploys.
+		if checkErr := checkDeployment(outcome); checkErr != nil {
+			row = transition(row, "failed", "", checkErr.Error())
 		}
 		if saveErr := s.save(context.WithoutCancel(ctx), row); saveErr != nil {
 			return results, saveErr
 		}
 	}
-	return results, nil
+	return results, err
 }

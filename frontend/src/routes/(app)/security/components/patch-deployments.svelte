@@ -45,7 +45,8 @@
 		pending: { label: m.common_pending(), variant: 'amber' },
 		deployed: { label: m.events_action_deploy(), variant: 'green' },
 		rolled_back: { label: m.rolled_back(), variant: 'gray' },
-		rejected: { label: m.rejected(), variant: 'gray' }
+		rejected: { label: m.rejected(), variant: 'gray' },
+		failed: { label: m.common_failed(), variant: 'red' }
 	} as const;
 	const rows = $derived(
 		queries
@@ -152,17 +153,21 @@
 </script>
 
 {#snippet imageCell({ value }: { value: unknown })}<MonoCell value={String(value)} />{/snippet}
-{#snippet statusCell({ item }: { item: Deployment })}<Badge variant={statuses[item.status].variant} size="sm"
+{#snippet statusCell({ item }: { item: Deployment })}<Badge variant={statuses[item.status].variant} size="sm" title={item.error}
 		>{statuses[item.status].label}</Badge
 	>{/snippet}
 {#snippet rowActions({ item }: { item: Deployment })}
-	{#if hasPermission('image-updates:apply', item.environmentId) && (item.status === 'pending' || item.status === 'deployed')}
+	{#if hasPermission('image-updates:apply', item.environmentId) && (item.status === 'pending' || item.status === 'deployed' || item.status === 'failed')}
 		<RowActionsMenu name={item.workload}>
 			{#if item.status === 'pending'}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}
 					><CheckIcon />{m.approve_and_deploy()}</DropdownMenu.Item
 				>
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'reject')}><CloseIcon />{m.reject()}</DropdownMenu.Item>
+			{:else if item.status === 'failed'}
+				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}
+					><RefreshIcon />{m.common_retry()}</DropdownMenu.Item
+				>
 			{:else}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'rollback')}
 					><RefreshIcon />{m.roll_back()}</DropdownMenu.Item

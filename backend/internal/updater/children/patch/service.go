@@ -206,7 +206,7 @@ func (s *Service) schedule(ctx context.Context, patches []types.PatchRecord, row
 		if record.PatchedImageID == "" || (record.PatchedImageID == group.imageID && refs.NormalizeImageUpdateRef(group.ref) == refs.NormalizeImageUpdateRef(record.PatchedRef)) {
 			continue
 		}
-		if last.PatchID == record.ID && (last.Status == "rolled_back" || last.Status == "rejected") {
+		if last.PatchID == record.ID && (last.Status == "rolled_back" || last.Status == "rejected" || last.Status == "failed") {
 			continue
 		}
 		row := types.PatchDeployment{ //exhaustruct:enforce
@@ -220,6 +220,7 @@ func (s *Service) schedule(ctx context.Context, patches []types.PatchRecord, row
 			PatchedImageID:  record.PatchedImageID,
 			Status:          "pending",
 			RollbackRef:     "",
+			Error:           "",
 		}
 		if last.Status == "pending" && last.PatchID == record.ID && last.PreviousImageID == group.imageID && last.PreviousRef == group.ref {
 			row = last
