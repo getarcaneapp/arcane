@@ -62,6 +62,10 @@ func (f *fakeSystemd) Restart(_ context.Context, unit string) error {
 	return nil
 }
 
+func (f *fakeSystemd) Reload(context.Context) error {
+	return nil
+}
+
 func (f *fakeSystemd) UnitStatus(_ context.Context, unit string) (types.PodmanUnitStatus, error) {
 	if len(f.statuses) == 0 {
 		if !slices.Contains(f.loaded, unit) {

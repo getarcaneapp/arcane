@@ -16,7 +16,8 @@ import (
 
 type (
 	fakeSystemd struct {
-		calls []string
+		calls     []string
+		notLoaded bool
 	}
 )
 
@@ -26,6 +27,9 @@ func (f *fakeSystemd) Availability(context.Context) types.PodmanSystemdAvailabil
 
 func (f *fakeSystemd) Start(_ context.Context, unit string) error {
 	f.calls = append(f.calls, "start "+unit)
+	if f.notLoaded {
+		return common.ErrNotFound
+	}
 	return nil
 }
 
@@ -36,6 +40,12 @@ func (f *fakeSystemd) Stop(_ context.Context, unit string) error {
 
 func (f *fakeSystemd) Restart(_ context.Context, unit string) error {
 	f.calls = append(f.calls, "restart "+unit)
+	return nil
+}
+
+func (f *fakeSystemd) Reload(context.Context) error {
+	f.calls = append(f.calls, "daemon-reload")
+	f.notLoaded = false
 	return nil
 }
 
@@ -187,6 +197,16 @@ func TestLifecycleRunsDerivedUnitAndReadsStatus(t *testing.T) {
 	assert.Equal(t, []string{"start web.service"}, systemd.calls)
 	assert.Equal(t, "web.service", status.Name)
 	assert.Equal(t, "active", status.ActiveState)
+}
+
+func TestLifecycleReloadsSystemdForUnloadedQuadlet(t *testing.T) {
+	svc, systemd := newTestService(t, true, listHandler(`[{"Name":"test.container","Status":"Not loaded"}]`, nil))
+	systemd.notLoaded = true
+
+	status, err := svc.Lifecycle(t.Context(), "test.container", podman.Systemd.Start)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"start test.service", "daemon-reload", "start test.service"}, systemd.calls)
+	assert.Equal(t, "test.service", status.Name)
 }
 
 func TestLifecycleRejectsTemplates(t *testing.T) {

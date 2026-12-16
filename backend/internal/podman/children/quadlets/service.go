@@ -288,7 +288,17 @@ func (s *Service) Lifecycle(ctx context.Context, name string, action func(podman
 	}
 	actionErr := action(rt.Systemd, ctx, detail.UnitName)
 	if errors.Is(actionErr, common.ErrNotFound) {
-		return types.PodmanUnitStatus{}, common.Classify(common.ErrConflict, fmt.Errorf("quadlet %s has no systemd unit %s; systemd skips quadlet files it cannot parse", name, detail.UnitName))
+		// Files written outside Arcane have no unit until systemd reruns the quadlet generator.
+		if reloadErr := rt.Systemd.Reload(ctx); reloadErr != nil {
+			return types.PodmanUnitStatus{}, reloadErr
+		}
+		actionErr = action(rt.Systemd, ctx, detail.UnitName)
+	}
+	if errors.Is(actionErr, common.ErrNotFound) {
+		return types.PodmanUnitStatus{}, common.Classify(common.ErrConflict, fmt.Errorf(
+			"quadlet %s has no systemd unit %s even after a systemd daemon-reload; the quadlet generator could not parse the file",
+			name, detail.UnitName,
+		))
 	}
 	if actionErr != nil {
 		return types.PodmanUnitStatus{}, actionErr

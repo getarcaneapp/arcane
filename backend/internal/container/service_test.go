@@ -1985,6 +1985,10 @@ func (f *quadletTestSystemd) Restart(_ context.Context, unit string) error {
 	return f.record("restart " + unit)
 }
 
+func (f *quadletTestSystemd) Reload(context.Context) error {
+	return nil
+}
+
 func (f *quadletTestSystemd) UnitStatus(_ context.Context, unit string) (types.PodmanUnitStatus, error) {
 	return types.PodmanUnitStatus{
 		Name:        unit,
