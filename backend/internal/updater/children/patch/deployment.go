@@ -4,11 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
 	"strings"
+
+	"github.com/containerd/errdefs"
+
+	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/types/v3"
 )
 
@@ -110,25 +118,75 @@ func (s *Service) apply(ctx context.Context, rows []types.PatchDeployment, group
 		plan.Targets[row.PreviousRef] = row.PatchedRef
 		plan.Pins[row.PatchedRef] = row.PatchedImageID
 	}
+	ids := slices.Collect(maps.Keys(plan.Containers))
+	before := s.startedAt(ctx, ids)
 	results, err := restart(ctx, plan)
 	byWorkload := make(map[string][]types.UpdaterResourceResult)
 	for _, result := range results {
 		name := plan.Containers[result.ResourceID]
 		byWorkload[name] = append(byWorkload[name], result)
 	}
-	for name, row := range prepared {
-		outcome := byWorkload[name]
-		// Nothing was restarted, so the row stays pending and the next run tries again.
-		if len(outcome) == 0 {
-			continue
+	failures := make(map[string]error)
+	for name := range prepared {
+		if checkErr := checkDeployment(byWorkload[name]); checkErr != nil {
+			failures[name] = checkErr
 		}
-		// A failed restart is terminal for scheduled runs; only a manual retry or a newer patch redeploys.
-		if checkErr := checkDeployment(outcome); checkErr != nil {
-			row = transition(row, "failed", "", checkErr.Error())
+	}
+	// A failed result alone does not say whether anything was restarted, so read the state back.
+	var current map[string]*workload
+	var after map[string]string
+	if len(failures) > 0 {
+		stateCtx := context.WithoutCancel(ctx)
+		var stateErr error
+		if current, stateErr = s.workloads(stateCtx); stateErr != nil {
+			slog.WarnContext(ctx, "failed to read workloads after patch deployment", "error", stateErr)
+		}
+		after = s.startedAt(stateCtx, ids)
+	}
+	for name, row := range prepared {
+		if checkErr := failures[name]; checkErr != nil {
+			group := current[name]
+			switch {
+			// Compose can report a project error after the patched service is already running.
+			case group != nil && (group.policy == "approval" || group.policy == "automatic") && group.imageID == row.PatchedImageID &&
+				refs.NormalizeImageUpdateRef(group.ref) == refs.NormalizeImageUpdateRef(row.PatchedRef):
+				slog.WarnContext(ctx, "patch deployed despite restart error", "workload", name, "error", checkErr)
+			// A restart that began is terminal for scheduled runs; only a manual retry or a newer patch redeploys.
+			case restartBegan(before, after, groups[name].ids):
+				row = transition(row, "failed", "", checkErr.Error())
+			// Nothing was restarted, so the row stays pending and the next run tries again.
+			default:
+				continue
+			}
 		}
 		if saveErr := s.save(context.WithoutCancel(ctx), row); saveErr != nil {
 			return results, saveErr
 		}
 	}
 	return results, err
+}
+
+// startedAt maps each container to its start time, "" when it is gone; unreadable containers are left out.
+func (s *Service) startedAt(ctx context.Context, ids []string) map[string]string {
+	started := make(map[string]string, len(ids))
+	for _, id := range ids {
+		result, err := s.client.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+			return dockerClient.ContainerInspect(ctx, id, mobyClient.ContainerInspectOptions{})
+		})
+		switch {
+		case errdefs.IsNotFound(err):
+			started[id] = ""
+		case err == nil && result.Container.State != nil:
+			started[id] = result.Container.State.StartedAt
+		}
+	}
+	return started
+}
+
+func restartBegan(before, after map[string]string, ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool {
+		was, known := before[id]
+		now, seen := after[id]
+		return known && seen && was != now
+	})
 }

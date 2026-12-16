@@ -185,7 +185,8 @@
 		badges={[{ text: statuses[item.status].label, variant: statuses[item.status].variant }]}
 		fields={[
 			{ label: m.previous_image(), getValue: (row) => row.from, icon: ImagesIcon, type: 'mono' },
-			{ label: m.target_image(), getValue: (row) => row.to, icon: ImagesIcon, type: 'mono' }
+			{ label: m.target_image(), getValue: (row) => row.to, icon: ImagesIcon, type: 'mono' },
+			{ label: m.common_error(), getValue: (row) => row.error, layout: 'stacked', show: !!item.error }
 		]}
 	/>
 {/snippet}
