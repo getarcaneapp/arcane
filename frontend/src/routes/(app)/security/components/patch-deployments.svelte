@@ -164,7 +164,7 @@
 					><CheckIcon />{m.approve_and_deploy()}</DropdownMenu.Item
 				>
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'reject')}><CloseIcon />{m.reject()}</DropdownMenu.Item>
-			{:else if item.status === 'failed'}
+			{:else if item.status === 'failed' && !item.rollbackRef}
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}
 					><RefreshIcon />{m.common_retry()}</DropdownMenu.Item
 				>
