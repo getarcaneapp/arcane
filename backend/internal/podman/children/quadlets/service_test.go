@@ -201,7 +201,7 @@ func TestLifecycleRunsDerivedUnitAndReadsStatus(t *testing.T) {
 
 func TestLifecycleReloadsSystemdForUnloadedQuadlet(t *testing.T) {
 	svc, systemd := newTestService(t, true, listHandler(`[{"Name":"test.container","Status":"Not loaded"}]`, nil))
-	systemd.notLoaded = true
+	*systemd = fakeSystemd{notLoaded: true}
 
 	status, err := svc.Lifecycle(t.Context(), "test.container", podman.Systemd.Start)
 	require.NoError(t, err)
