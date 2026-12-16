@@ -26,6 +26,7 @@ type (
 		Start(ctx context.Context, unit string) error
 		Stop(ctx context.Context, unit string) error
 		Restart(ctx context.Context, unit string) error
+		Reload(ctx context.Context) error
 		UnitStatus(ctx context.Context, unit string) (types.PodmanUnitStatus, error)
 		UnitByPID(ctx context.Context, pid uint32) (string, error)
 		QuadletInvocation(ctx context.Context, entry types.Quadlet) (string, error)
@@ -120,6 +121,19 @@ func (s *dbusSystemd) Restart(ctx context.Context, unit string) error {
 	return s.runJob(ctx, unit, "restart", func(conn *dbus.Conn, ch chan<- string) (int, error) {
 		return conn.RestartUnitContext(ctx, unit, "replace", ch)
 	})
+}
+
+func (s *dbusSystemd) Reload(ctx context.Context) error {
+	conn, err := s.connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if reloadErr := conn.ReloadContext(ctx); reloadErr != nil {
+		return fmt.Errorf("reload systemd %s manager: %w", s.scope, reloadErr)
+	}
+	return nil
 }
 
 func (s *dbusSystemd) UnitStatus(ctx context.Context, unit string) (types.PodmanUnitStatus, error) {
