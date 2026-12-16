@@ -157,9 +157,6 @@ func (s *EnrollmentService) Enroll(ctx context.Context, p EnrollParams) (enrolle
 				EnrollmentRequestHash: stamp,
 			})
 		}
-		if len(p.Request.SwarmManagerIDs) > 0 {
-			return nil, swarmInternal.ErrClusterManagerUnreachable
-		}
 	}
 	return s.environmentService.EnrollAgentEnvironment(ctx, environmentInternal.EnrollAgentEnvironmentParams{
 		Hostname:              p.Request.Hostname,

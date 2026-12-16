@@ -428,7 +428,7 @@ func describeAgentHost(ctx context.Context, dockerClient *mobyClient.Client) (ty
 				}
 			}
 			if len(managerIDs) == 0 {
-				return types.AgentEnrollRequest{}, errors.New("waiting for Docker to report Swarm managers")
+				return types.AgentEnrollRequest{}, startup.ErrAwaitingSwarmManagers
 			}
 		}
 	}

@@ -551,10 +551,6 @@ func TestEnrollmentService_EnrollSwarmNodeOfKnownCluster(t *testing.T) {
 		SwarmNodeID:     "workernode1",
 		SwarmManagerIDs: []string{"manager1", "manager2"},
 	}
-	_, err = h.service.Enroll(ctx, EnrollParams{EnrollmentToken: created.Token, Request: request})
-	require.ErrorIs(t, err, common.ErrUnavailable)
-	assert.Zero(t, h.useCount(t, created.ID), "waiting for the manager must not consume a use")
-
 	startEnrollmentTestAgent(t, h.tunnels, manager.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {

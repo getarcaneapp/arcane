@@ -52,6 +52,8 @@ const (
 	enrollmentRequestIDKey = "agent.enrollmentRequestId"
 )
 
+var ErrAwaitingSwarmManagers = errors.New("waiting for Docker to report Swarm managers")
+
 func (e *enrollmentRejectedError) Error() string {
 	return fmt.Sprintf("enrollment failed with status %d: %s", e.status, e.detail)
 }
@@ -66,7 +68,13 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 	token, err := backoff.Retry(ctx, func() (string, error) {
 		host, describeErr := opts.DescribeHost(ctx)
 		if describeErr != nil {
-			return "", fmt.Errorf("failed to describe the agent host: %w", describeErr)
+			describeErr = fmt.Errorf("failed to describe the agent host: %w", describeErr)
+			// A rejoined worker waits for its managers instead of reusing a possibly retired key.
+			if stored != "" && !errors.Is(describeErr, ErrAwaitingSwarmManagers) {
+				slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", describeErr)
+				return stored, nil
+			}
+			return "", describeErr
 		}
 		token, err := requestAgentEnrollment(ctx, agentEnrollmentAttempt{
 			config:      opts.Config,
