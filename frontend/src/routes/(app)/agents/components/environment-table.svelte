@@ -311,9 +311,9 @@
 				{item.name}
 			</button>
 			<!-- Long manager URLs truncate so they do not widen every row. -->
-			<span class="max-w-64 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}
-				>{item.apiUrl}</span
-			>
+			<span class="max-w-64 truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}>
+				{item.apiUrl}
+			</span>
 		</div>
 	</div>
 {/snippet}

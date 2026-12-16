@@ -383,8 +383,9 @@
 {/snippet}
 
 {#snippet AutoSyncCell({ item }: { item: SyncRow })}
-	<Badge variant={item.autoSync ? 'blue' : 'gray'} minWidth="20">{item.autoSync ? m.common_enabled() : m.common_disabled()}</Badge
-	>
+	<Badge variant={item.autoSync ? 'blue' : 'gray'} minWidth="20">
+		{item.autoSync ? m.common_enabled() : m.common_disabled()}
+	</Badge>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: SyncRow })}

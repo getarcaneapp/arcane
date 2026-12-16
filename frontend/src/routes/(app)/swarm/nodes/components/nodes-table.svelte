@@ -367,25 +367,25 @@
 {/snippet}
 
 {#snippet AgentCell({ value }: { value: unknown })}
-	<Badge variant={getSwarmNodeAgentVariant(String(value ?? 'none') as SwarmNode['agent']['state'])} minWidth="20"
-		>{getSwarmNodeAgentLabel(String(value ?? 'none') as SwarmNode['agent']['state'])}</Badge
-	>
+	<Badge variant={getSwarmNodeAgentVariant(String(value ?? 'none') as SwarmNode['agent']['state'])} minWidth="20">
+		{getSwarmNodeAgentLabel(String(value ?? 'none') as SwarmNode['agent']['state'])}
+	</Badge>
 {/snippet}
 
 {#snippet LabelsCell({ item }: { item: NodeRow })}
 	<div class="flex flex-wrap items-center gap-1.5">
 		{#each Object.entries(item.systemLabels ?? {}) as [key, value] (key)}
 			<div class="group relative overflow-hidden rounded-lg">
-				<Badge variant="gray" class="max-w-50"
-					><span class="block min-w-0 truncate">{`${key}${value ? `=${value}` : ''}`}</span></Badge
-				>
+				<Badge variant="gray" class="max-w-50">
+					<span class="block min-w-0 truncate">{`${key}${value ? `=${value}` : ''}`}</span>
+				</Badge>
 			</div>
 		{/each}
 		{#each Object.entries(item.labels ?? {}) as [key, value] (key)}
 			<div class="group relative overflow-hidden rounded-lg">
-				<Badge variant="blue" class="max-w-50"
-					><span class="block min-w-0 truncate">{`${key}${value ? `=${value}` : ''}`}</span></Badge
-				>
+				<Badge variant="blue" class="max-w-50">
+					<span class="block min-w-0 truncate">{`${key}${value ? `=${value}` : ''}`}</span>
+				</Badge>
 				{#if canUpdateNode(item)}
 					<button
 						type="button"

@@ -313,8 +313,9 @@
 		<span
 			class="text-sm text-muted-foreground"
 			title={m.volumes_size_calculation_failed({ error: extractApiErrorMessage(sizesQuery.error) })}
-			>{m.common_unavailable()}</span
 		>
+			{m.common_unavailable()}
+		</span>
 	{:else}
 		<span class="text-sm text-muted-foreground" title={sizesEnabled ? m.volumes_size_not_reported() : undefined}>-</span>
 	{/if}

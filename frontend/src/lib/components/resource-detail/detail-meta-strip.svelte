@@ -37,8 +37,10 @@
 				<a
 					href={item.href}
 					class={cn('hover:text-foreground hover:underline', item.mono && 'font-mono break-all')}
-					title={item.value}>{item.value}</a
+					title={item.value}
 				>
+					{item.value}
+				</a>
 			{:else}
 				<span class={cn(item.mono && 'font-mono break-all select-all')}>{item.value}</span>
 			{/if}

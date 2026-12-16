@@ -188,8 +188,9 @@
 {#snippet TriggerCell({ item }: { item: BackupRow })}<BackupTriggerCell trigger={item.trigger} />{/snippet}
 {#snippet DestinationCell({ item }: { item: BackupRow })}<BackupDestinationCell {item} />{/snippet}
 {#snippet SizeCell({ item }: { item: BackupRow })}<BackupSizeCell size={item.size} />{/snippet}
-{#snippet ErrorCell({ item }: { item: BackupRow })}<span class="max-w-72 truncate text-destructive">{item.error || '-'}</span
-	>{/snippet}
+{#snippet ErrorCell({ item }: { item: BackupRow })}<span class="max-w-72 truncate text-destructive">
+		{item.error || '-'}
+	</span>{/snippet}
 
 {#snippet RowActions({ item }: { item: BackupRow })}
 	<!-- Every action on a manager row runs through the manager's own Docker. -->
@@ -198,18 +199,18 @@
 		{#if item.resourceType === 'system'}
 			{#if canRestoreBackups}
 				{#if item.environmentId === LOCAL_DOCKER_ENVIRONMENT_ID}
-					<DropdownMenu.Item onclick={() => onRestore(item)} disabled={unavailable || item.status !== 'succeeded'}
-						><RestartIcon class="size-4" />{m.volumes_backups_restore()}</DropdownMenu.Item
-					>
+					<DropdownMenu.Item onclick={() => onRestore(item)} disabled={unavailable || item.status !== 'succeeded'}>
+						<RestartIcon class="size-4" />{m.volumes_backups_restore()}
+					</DropdownMenu.Item>
 				{/if}
-				<DropdownMenu.Item onclick={() => onRestoreFiles(item)} disabled={unavailable || item.status !== 'succeeded'}
-					><FileTextIcon class="size-4" />{m.volume_restore_files()}</DropdownMenu.Item
-				>
+				<DropdownMenu.Item onclick={() => onRestoreFiles(item)} disabled={unavailable || item.status !== 'succeeded'}>
+					<FileTextIcon class="size-4" />{m.volume_restore_files()}
+				</DropdownMenu.Item>
 			{/if}
 			{#if canUploadBackups && item.localSnapshotId && !item.remoteSnapshotId}
-				<DropdownMenu.Item onclick={() => onUpload(item)} disabled={unavailable}
-					><UploadIcon class="size-4" />{m.backups_upload_s3()}</DropdownMenu.Item
-				>
+				<DropdownMenu.Item onclick={() => onUpload(item)} disabled={unavailable}>
+					<UploadIcon class="size-4" />{m.backups_upload_s3()}
+				</DropdownMenu.Item>
 			{/if}
 			{#if canDeleteBackups}
 				<RemoveMenuItem onclick={() => onDelete(item)} disabled={unavailable} label={m.common_delete()} />
@@ -218,9 +219,9 @@
 			{@const canRestoreAsNew = hasPermission('projects:create', item.environmentId)}
 			<!-- A deleted project's page is gone, so its retained backups are restored or deleted from here. -->
 			{#if canRestoreAsNew}
-				<DropdownMenu.Item onclick={() => onRestoreProjectAsNew(item)} disabled={unavailable || item.status !== 'succeeded'}
-					><CopyIcon class="size-4" />{m.restore_as_new_project()}</DropdownMenu.Item
-				>
+				<DropdownMenu.Item onclick={() => onRestoreProjectAsNew(item)} disabled={unavailable || item.status !== 'succeeded'}>
+					<CopyIcon class="size-4" />{m.restore_as_new_project()}
+				</DropdownMenu.Item>
 			{/if}
 			{#if hasPermission('projects:backup', item.environmentId)}
 				<RemoveMenuItem
@@ -231,18 +232,18 @@
 				/>
 			{/if}
 		{:else if item.resourceType === 'project'}
-			<DropdownMenu.Item onclick={() => onOpenProject(item)}
-				><ProjectsIcon class="size-4" />{m.open_project_backups()}</DropdownMenu.Item
-			>
+			<DropdownMenu.Item onclick={() => onOpenProject(item)}>
+				<ProjectsIcon class="size-4" />{m.open_project_backups()}
+			</DropdownMenu.Item>
 		{:else}
 			{#if onRestoreVolume && hasPermission('volumes:backup', item.environmentId)}
-				<DropdownMenu.Item onclick={() => onRestoreVolume(item)} disabled={unavailable || item.status !== 'succeeded'}
-					><RestartIcon class="size-4" />{m.volumes_backups_restore()}</DropdownMenu.Item
-				>
+				<DropdownMenu.Item onclick={() => onRestoreVolume(item)} disabled={unavailable || item.status !== 'succeeded'}>
+					<RestartIcon class="size-4" />{m.volumes_backups_restore()}
+				</DropdownMenu.Item>
 			{/if}
-			<DropdownMenu.Item onclick={() => onOpenVolume(item)} disabled={unavailable}
-				><VolumesIcon class="size-4" />{m.backups_open_volume()}</DropdownMenu.Item
-			>
+			<DropdownMenu.Item onclick={() => onOpenVolume(item)} disabled={unavailable}>
+				<VolumesIcon class="size-4" />{m.backups_open_volume()}
+			</DropdownMenu.Item>
 		{/if}
 	</RowActionsMenu>
 {/snippet}

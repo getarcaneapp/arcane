@@ -266,16 +266,16 @@
 					{quadlet.name}
 				</h1>
 			</div>
-			<Badge variant={podmanStateVariant(quadlet.status)} minWidth="20" title={quadlet.status}
-				>{quadletStatusLabel(quadlet.status)}</Badge
-			>
+			<Badge variant={podmanStateVariant(quadlet.status)} minWidth="20" title={quadlet.status}>
+				{quadletStatusLabel(quadlet.status)}
+			</Badge>
 			{#if quadlet.template}
 				<Badge variant="gray" size="sm">{m.podman_quadlet_template()}</Badge>
 			{/if}
 			{#each podNames as podName (podName)}
-				<Badge variant="purple" size="sm" href={environmentHref(`/podman/pods/${encodeURIComponent(podName)}`, envId)}
-					>{podName}</Badge
-				>
+				<Badge variant="purple" size="sm" href={environmentHref(`/podman/pods/${encodeURIComponent(podName)}`, envId)}>
+					{podName}
+				</Badge>
 			{/each}
 		</div>
 	{/snippet}
@@ -314,8 +314,9 @@
 						{/if}
 						<KeyValueCard label={m.common_type()}>.{quadlet.type}</KeyValueCard>
 						{#each [{ key: 'Image', label: m.common_image() }, { key: 'PublishPort', label: m.common_ports() }, { key: 'WantedBy', label: m.boot_target() }, { key: 'Restart', label: m.common_restart_policy() }] as field (field.key)}
-							{#if settings.has(field.key)}<KeyValueCard label={field.label}>{settings.get(field.key)?.join(', ')}</KeyValueCard
-								>{/if}
+							{#if settings.has(field.key)}<KeyValueCard label={field.label}>
+									{settings.get(field.key)?.join(', ')}
+								</KeyValueCard>{/if}
 						{/each}
 					</KeyValueGrid>
 				</DetailSection>
@@ -335,8 +336,10 @@
 									)?.[1]}
 									{#if file}<a
 											class="block font-mono text-sm hover:underline"
-											href={environmentHref(`/podman/quadlets/${encodeURIComponent(file)}`, envId)}>{value}</a
+											href={environmentHref(`/podman/quadlets/${encodeURIComponent(file)}`, envId)}
 										>
+											{value}
+										</a>
 									{:else}<span class="block font-mono text-sm break-all">{value}</span>{/if}
 								{/each}
 							</KeyValueCard>
@@ -454,9 +457,9 @@
 											{container.podName}
 										</Badge>
 									{/if}
-									<Badge variant={getStateBadgeVariant(container.state)} size="sm"
-										>{getContainerStatusLabel(container.state)}</Badge
-									>
+									<Badge variant={getStateBadgeVariant(container.state)} size="sm">
+										{getContainerStatusLabel(container.state)}
+									</Badge>
 									{#if canViewLogs}
 										<ArcaneButton
 											action="base"

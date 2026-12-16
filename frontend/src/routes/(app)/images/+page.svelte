@@ -402,9 +402,9 @@
 							<div class="flex items-center gap-2 text-sm text-muted-foreground">
 								<Spinner class="size-4" />{m.images_uploading()}
 								{#if uploadProgress}
-									<span class="ml-auto tabular-nums"
-										>{Math.round((uploadProgress.bytesDone / uploadProgress.totalBytes) * 100)}%</span
-									>
+									<span class="ml-auto tabular-nums">
+										{Math.round((uploadProgress.bytesDone / uploadProgress.totalBytes) * 100)}%
+									</span>
 								{/if}
 							</div>
 							{#if uploadProgress}

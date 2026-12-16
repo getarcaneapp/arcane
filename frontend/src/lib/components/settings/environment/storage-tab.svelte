@@ -100,16 +100,19 @@
 						onclick={() => {
 							draft = formInputs.projectsDirectories.value.map((row) => ({ ...row }));
 							open = true;
-						}}>{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}</Button
+						}}
 					>
+						{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}
+					</Button>
 					{#each formInputs.projectsDirectories.value as directory (directory)}
 						{@const path = directory.path.trim()}
 						{#if readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)}
 							<p class="mt-1 text-xs break-all text-muted-foreground">
 								{path} · {directory.enabled ? m.common_enabled() : m.common_disabled()}
 								{#if missingPaths.has(path)}<span class="text-warning">{m.directory_not_found_in_container()}</span>
-								{:else if notMountedPaths.has(path)}<span class="text-warning">{m.directory_not_mounted_in_container()}</span
-									>{/if}
+								{:else if notMountedPaths.has(path)}<span class="text-warning">
+										{m.directory_not_mounted_in_container()}
+									</span>{/if}
 							</p>
 						{/if}
 					{/each}
@@ -153,8 +156,10 @@
 											formInputs.projectsDirectories.value = validation.data;
 											open = false;
 										}
-									}}>{m.apply()}</Button
+									}}
 								>
+									{m.apply()}
+								</Button>
 							{/snippet}
 						</ResponsiveDialog>
 					{/if}

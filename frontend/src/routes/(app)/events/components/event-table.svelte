@@ -201,9 +201,9 @@
 	{#if item.resourceName || item.resourceType}
 		<div class="min-w-0">
 			{#if href}
-				<a class="block truncate text-sm font-medium hover:underline" title={item.resourceName} {href}
-					>{item.resourceName ?? item.resourceId}</a
-				>
+				<a class="block truncate text-sm font-medium hover:underline" title={item.resourceName} {href}>
+					{item.resourceName ?? item.resourceId}
+				</a>
 			{:else}
 				<p class="truncate text-sm" title={item.resourceName}>{item.resourceName ?? '—'}</p>
 			{/if}

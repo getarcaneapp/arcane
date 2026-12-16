@@ -157,8 +157,9 @@
 							href={hrefValue}
 							aria-label={title(item)}
 							class="stretched-link flex min-w-0 rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							>{@render titleContent(item)}</a
 						>
+							{@render titleContent(item)}
+						</a>
 					{:else}
 						{@render titleContent(item)}
 					{/if}
@@ -169,8 +170,9 @@
 						<a
 							href={hrefValue}
 							class="stretched-link rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							>{title(item)}</a
 						>
+							{title(item)}
+						</a>
 					{:else}
 						{title(item)}
 					{/if}

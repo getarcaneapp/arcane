@@ -153,11 +153,12 @@
 							<Skeleton class="h-4 w-full max-w-md" />
 						</td>
 					{:else}
-						{#if visible.has('containers')}<td class={cn(bodyCell, 'text-right')}
-								><span class="tabular-nums">{row.running}/{row.total}</span></td
-							>{/if}
-						{#if visible.has('images')}<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.images}</span></td
-							>{/if}
+						{#if visible.has('containers')}<td class={cn(bodyCell, 'text-right')}>
+								<span class="tabular-nums">{row.running}/{row.total}</span>
+							</td>{/if}
+						{#if visible.has('images')}<td class={cn(bodyCell, 'text-right')}>
+								<span class="tabular-nums">{row.images}</span>
+							</td>{/if}
 						{#if visible.has('pods')}
 							<td class={cn(bodyCell, 'text-right')}>
 								{#if row.podCount === null}
@@ -167,8 +168,9 @@
 								{/if}
 							</td>
 						{/if}
-						{#if visible.has('updates')}<td class={cn(bodyCell, 'text-right')}>{@render actionCount(row.updates, UpdateIcon)}</td
-							>{/if}
+						{#if visible.has('updates')}<td class={cn(bodyCell, 'text-right')}>
+								{@render actionCount(row.updates, UpdateIcon)}
+							</td>{/if}
 						{#if visible.has('risk')}
 							<td class={cn(bodyCell, 'text-right')}>
 								{#if featureStore.isEnabled('vulnerabilityManagement', row.environment.id)}

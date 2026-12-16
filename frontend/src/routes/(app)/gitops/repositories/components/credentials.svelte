@@ -81,30 +81,30 @@
 	<p class="py-8 text-center text-muted-foreground">{m.no_saved_credentials()}</p>
 {:else}
 	<Table.Root>
-		<Table.Header
-			><Table.Row>
-				{#each [m.common_name(), m.authentication(), m.host(), m.registries_repositories(), m.common_updated(), m.common_actions()] as heading (heading)}<Table.Head
-						>{heading}</Table.Head
-					>{/each}
-			</Table.Row></Table.Header
-		>
+		<Table.Header>
+			<Table.Row>
+				{#each [m.common_name(), m.authentication(), m.host(), m.registries_repositories(), m.common_updated(), m.common_actions()] as heading (heading)}<Table.Head>
+						{heading}
+					</Table.Head>{/each}
+			</Table.Row>
+		</Table.Header>
 		<Table.Body>
 			{#each credentials.data as item (item.id)}
 				<Table.Row>
 					<Table.Cell>{item.name}</Table.Cell><Table.Cell>{item.authType === 'ssh' ? m.ssh() : m.https()}</Table.Cell>
-					<Table.Cell>{item.host}</Table.Cell><Table.Cell>{item.repositoryCount}</Table.Cell><Table.Cell
-						>{formatDateTimeShort(item.updatedAt)}</Table.Cell
-					>
-					<Table.Cell
-						><div class="flex gap-2">
+					<Table.Cell>{item.host}</Table.Cell><Table.Cell>{item.repositoryCount}</Table.Cell><Table.Cell>
+						{formatDateTimeShort(item.updatedAt)}
+					</Table.Cell>
+					<Table.Cell>
+						<div class="flex gap-2">
 							{#if hasShownPermission('git-repositories:update')}<ArcaneButton action="edit" onclick={() => edit(item)} />{/if}
 							{#if hasShownPermission('git-repositories:delete')}<ArcaneButton
 									action="remove"
 									disabled={item.repositoryCount > 0}
 									onclick={() => remove(item)}
 								/>{/if}
-						</div></Table.Cell
-					>
+						</div>
+					</Table.Cell>
 				</Table.Row>
 			{/each}
 		</Table.Body>
@@ -126,13 +126,13 @@
 				<label><input type="radio" bind:group={method} value="ssh" /> {m.ssh()}</label>
 			</fieldset>
 			{#if method === 'http'}
-				<label
-					>{m.common_username()}<Input
+				<label>
+					{m.common_username()}<Input
 						name="username"
 						autocomplete="off"
 						placeholder={current ? m.common_keep_placeholder() : ''}
-					/></label
-				>
+					/>
+				</label>
 				<label>{m.common_token()}<Input name="token" type="password" autocomplete="new-password" required={!current} /></label>
 			{:else}
 				<label>{m.git_repository_ssh_key_label()}<Textarea name="sshKey" rows={6} required={!current} /></label>

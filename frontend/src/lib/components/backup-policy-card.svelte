@@ -87,15 +87,15 @@
 		</span>
 		{#if showStopContainers}
 			<span>·</span>
-			<span class="whitespace-nowrap"
-				>{policy.stopContainers ? m.volume_backup_containers_stopped() : m.volume_backup_containers_running()}</span
-			>
+			<span class="whitespace-nowrap">
+				{policy.stopContainers ? m.volume_backup_containers_stopped() : m.volume_backup_containers_running()}
+			</span>
 		{/if}
 		{#if policy.lastRun}
 			<span>·</span>
-			<span class="whitespace-nowrap"
-				>{backupStatusLabel(policy.lastRun.status)} · {formatDateTimeShort(policy.lastRun.createdAt)}</span
-			>
+			<span class="whitespace-nowrap">
+				{backupStatusLabel(policy.lastRun.status)} · {formatDateTimeShort(policy.lastRun.createdAt)}
+			</span>
 		{/if}
 	</div>
 	{#if policy.s3Enabled && s3Name}

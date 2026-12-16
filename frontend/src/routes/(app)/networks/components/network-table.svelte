@@ -195,8 +195,9 @@
 	<a
 		class="font-medium hover:underline"
 		href={resolve(`/(app)/networks/[networkId]?env=${encodeURIComponent(item.environmentId)}`, { networkId: item.id })}
-		>{item.name}</a
 	>
+		{item.name}
+	</a>
 {/snippet}
 
 {#snippet IdCell({ item }: { item: NetworkRow })}

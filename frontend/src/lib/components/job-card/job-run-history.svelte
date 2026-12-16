@@ -144,9 +144,9 @@
 	label = m.jobs_activity_output(),
 	activityEnvironmentId = environmentId
 )}
-	{#if activityId}<Button variant="link" size="inline" onclick={() => openActivity(activityId, activityEnvironmentId)}
-			>{label}</Button
-		>{/if}
+	{#if activityId}<Button variant="link" size="inline" onclick={() => openActivity(activityId, activityEnvironmentId)}>
+			{label}
+		</Button>{/if}
 {/snippet}
 
 <div class="@container">
@@ -182,12 +182,12 @@
 			</div>
 			{#if hasPrev || hasNext}
 				<div class="flex justify-between gap-2">
-					<Button variant="outline" size="sm" disabled={!hasPrev || runs.isFetching} onclick={() => changePage(-1)}
-						>{m.jobs_run_previous()}</Button
-					>
-					<Button variant="outline" size="sm" disabled={!hasNext || runs.isFetching} onclick={() => changePage(1)}
-						>{m.jobs_run_next()}</Button
-					>
+					<Button variant="outline" size="sm" disabled={!hasPrev || runs.isFetching} onclick={() => changePage(-1)}>
+						{m.jobs_run_previous()}
+					</Button>
+					<Button variant="outline" size="sm" disabled={!hasNext || runs.isFetching} onclick={() => changePage(1)}>
+						{m.jobs_run_next()}
+					</Button>
 				</div>
 			{/if}
 		</div>
@@ -232,11 +232,11 @@
 													completed: step.completed ?? 0,
 													total: step.total
 												})}{/if}
-											{#if step.failed}<span class="text-destructive"
-													>{m.jobs_step_failed({
+											{#if step.failed}<span class="text-destructive">
+													{m.jobs_step_failed({
 														count: step.failed
-													})}</span
-												>{/if}
+													})}
+												</span>{/if}
 											<Badge variant={jobStatusTone(step.status)} size="sm">{jobStatusLabel(step.status)}</Badge>
 										</span>
 									</div>
@@ -271,8 +271,10 @@
 										action.mutate({
 											runId: run.id,
 											action: item.id
-										})}>{item.label}</Button
+										})}
 								>
+									{item.label}
+								</Button>
 							{/each}
 						</div>
 					{/if}

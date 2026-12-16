@@ -236,9 +236,9 @@
 					<div class="flex items-center gap-1.5">
 						<span class="size-2 rounded-full bg-current {s.colorClass}"></span>
 						{#if series.length > 1}<span class="text-muted-foreground">{s.label}</span>{/if}
-						<span class="ml-auto font-semibold tabular-nums"
-							>{value === null || value === undefined ? '—' : formatValue(value)}</span
-						>
+						<span class="ml-auto font-semibold tabular-nums">
+							{value === null || value === undefined ? '—' : formatValue(value)}
+						</span>
 					</div>
 				{/each}
 			</div>

@@ -152,9 +152,9 @@
 {/snippet}
 
 {#snippet ModeCell({ value }: { value: unknown })}
-	<Badge variant={getSwarmServiceModeVariant(String(value ?? ''))} minWidth="20"
-		>{getSwarmServiceModeLabel(String(value ?? ''))}</Badge
-	>
+	<Badge variant={getSwarmServiceModeVariant(String(value ?? ''))} minWidth="20">
+		{getSwarmServiceModeLabel(String(value ?? ''))}
+	</Badge>
 {/snippet}
 
 {#snippet StackCell({ value }: { value: unknown })}

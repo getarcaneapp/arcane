@@ -14,9 +14,9 @@
 			wrap ? 'max-w-full py-1 break-all' : 'whitespace-nowrap'
 		)}
 	>
-		<span class={wrap ? 'min-w-0' : undefined}
-			><span class="text-muted-foreground">{text.slice(0, separator + 1)}</span>{text.slice(separator + 1)}</span
-		>
+		<span class={wrap ? 'min-w-0' : undefined}>
+			<span class="text-muted-foreground">{text.slice(0, separator + 1)}</span>{text.slice(separator + 1)}
+		</span>
 		<CopyButton {text} size="icon" class="size-5 shrink-0" />
 	</span>
 {:else}

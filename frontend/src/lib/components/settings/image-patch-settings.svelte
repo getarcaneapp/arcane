@@ -41,8 +41,9 @@
 			<a
 				class="text-sm text-primary-text hover:underline"
 				href={resolve(`/(app)/settings/automations?env=${encodeURIComponent(scheduleEnvironmentId)}#image-patching`)}
-				>{m.security_image_auto_patch_enabled_label()}</a
 			>
+				{m.security_image_auto_patch_enabled_label()}
+			</a>
 		{/if}
 	{/snippet}
 	<SettingsRow

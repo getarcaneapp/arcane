@@ -68,8 +68,10 @@
 							variant="ghost"
 							title={m.timeout_default({ seconds })}
 							aria-label={`${m.reset_to_default()}: ${label} (${seconds} ${m.seconds_unit()})`}
-							onclick={() => (formInputs[key].value = seconds)}>{m.common_reset()}</Button
+							onclick={() => (formInputs[key].value = seconds)}
 						>
+							{m.common_reset()}
+						</Button>
 					{/if}
 					<ButtonGroup.Root class="w-40" aria-label={label}>
 						<Button
@@ -78,8 +80,10 @@
 							size="icon"
 							aria-label={m.decrease_timeout({ label })}
 							disabled={!Number.isFinite(value) || value <= min!}
-							onclick={() => (formInputs[key].value = value - 1)}>−</Button
+							onclick={() => (formInputs[key].value = value - 1)}
 						>
+							−
+						</Button>
 						<Input
 							{id}
 							class="appearance-none text-center [&::-webkit-inner-spin-button]:appearance-none"
@@ -98,16 +102,18 @@
 							size="icon"
 							aria-label={m.increase_timeout({ label })}
 							disabled={!Number.isFinite(value) || value >= max!}
-							onclick={() => (formInputs[key].value = value + 1)}>+</Button
+							onclick={() => (formInputs[key].value = value + 1)}
 						>
+							+
+						</Button>
 					</ButtonGroup.Root>
 				</div>
 			{/snippet}
 		</SettingsRow>
 	{/if}
 {/snippet}
-{#snippet dockerOperations()}<SettingsSection title={m.timeouts_docker_operations()}
-		>{@render timeout(
+{#snippet dockerOperations()}<SettingsSection title={m.timeouts_docker_operations()}>
+		{@render timeout(
 			'dockerApiTimeout',
 			'docker-api-timeout',
 			m.docker_api_timeout(),
@@ -147,8 +153,8 @@
 			[m.vulnerability_scans()]
 		)}
 	</SettingsSection>{/snippet}
-{#snippet resourceOperations()}<SettingsSection title={m.resource_operations()}
-		>{@render timeout(
+{#snippet resourceOperations()}<SettingsSection title={m.resource_operations()}>
+		{@render timeout(
 			'containerOperationTimeout',
 			'container-operation-timeout',
 			m.container_operation_timeout(),
@@ -235,8 +241,8 @@
 			]
 		)}
 	</SettingsSection>{/snippet}
-{#snippet projectOperations()}<SettingsSection title={m.project_operations()}
-		>{@render timeout(
+{#snippet projectOperations()}<SettingsSection title={m.project_operations()}>
+		{@render timeout(
 			'projectOperationTimeout',
 			'project-operation-timeout',
 			m.project_operation_timeout(),
@@ -255,8 +261,8 @@
 			[m.transfer()]
 		)}
 	</SettingsSection>{/snippet}
-{#snippet gitOperations()}<SettingsSection title={m.timeouts_git_operations()}
-		>{@render timeout(
+{#snippet gitOperations()}<SettingsSection title={m.timeouts_git_operations()}>
+		{@render timeout(
 			'gitOperationTimeout',
 			'git-operation-timeout',
 			m.git_operation_timeout(),
@@ -275,8 +281,8 @@
 			[m.sync(), m.registries_browse(), m.volumes_workspace_backup(), m.history()]
 		)}
 	</SettingsSection>{/snippet}
-{#snippet networkOperations()}<SettingsSection title={m.timeouts_network_operations()}
-		>{@render timeout(
+{#snippet networkOperations()}<SettingsSection title={m.timeouts_network_operations()}>
+		{@render timeout(
 			'httpClientTimeout',
 			'http-client-timeout',
 			m.http_client_timeout(),

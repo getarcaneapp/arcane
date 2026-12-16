@@ -158,25 +158,25 @@
 </script>
 
 {#snippet imageCell({ value }: { value: unknown })}<MonoCell value={String(value)} />{/snippet}
-{#snippet statusCell({ item }: { item: Deployment })}<Badge variant={statuses[item.status].variant} size="sm" title={item.error}
-		>{statuses[item.status].label}</Badge
-	>{/snippet}
+{#snippet statusCell({ item }: { item: Deployment })}<Badge variant={statuses[item.status].variant} size="sm" title={item.error}>
+		{statuses[item.status].label}
+	</Badge>{/snippet}
 {#snippet rowActions({ item }: { item: Deployment })}
 	{#if hasPermission('image-updates:apply', item.environmentId) && (item.status === 'pending' || item.status === 'deployed' || item.status === 'failed')}
 		<RowActionsMenu name={item.workload}>
 			{#if item.status === 'pending'}
-				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}
-					><CheckIcon />{m.approve_and_deploy()}</DropdownMenu.Item
-				>
+				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}>
+					<CheckIcon />{m.approve_and_deploy()}
+				</DropdownMenu.Item>
 				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'reject')}><CloseIcon />{m.reject()}</DropdownMenu.Item>
 			{:else if item.status === 'failed' && !item.rollbackRef}
-				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}
-					><RefreshIcon />{m.common_retry()}</DropdownMenu.Item
-				>
+				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'approve')}>
+					<RefreshIcon />{m.common_retry()}
+				</DropdownMenu.Item>
 			{:else}
-				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'rollback')}
-					><RefreshIcon />{m.roll_back()}</DropdownMenu.Item
-				>
+				<DropdownMenu.Item disabled={busy} onclick={() => decide([item], 'rollback')}>
+					<RefreshIcon />{m.roll_back()}
+				</DropdownMenu.Item>
 			{/if}
 		</RowActionsMenu>
 	{/if}
@@ -213,9 +213,9 @@
 			{:else}<span class="text-sm text-muted-foreground">{m.select_pending_only()}</span>{/if}
 		</div>
 	{:else if pending.length}
-		<Button size="sm" variant="outline" disabled={busy} onclick={() => (selectedIds = pending.map(rowKey))}
-			>{m.select_pending({ count: pending.length })}</Button
-		>
+		<Button size="sm" variant="outline" disabled={busy} onclick={() => (selectedIds = pending.map(rowKey))}>
+			{m.select_pending({ count: pending.length })}
+		</Button>
 	{/if}
 </div>
 <ArcaneTable

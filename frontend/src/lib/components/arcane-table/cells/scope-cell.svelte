@@ -26,9 +26,9 @@
 {:else}
 	<div class="flex flex-wrap items-center gap-1">
 		{#each environmentIds.slice(0, 2) as environmentId (environmentId)}
-			<Badge variant="outline" size="sm" class="max-w-40"
-				><span class="block min-w-0 truncate">{envNameById.get(environmentId) ?? environmentId}</span></Badge
-			>
+			<Badge variant="outline" size="sm" class="max-w-40">
+				<span class="block min-w-0 truncate">{envNameById.get(environmentId) ?? environmentId}</span>
+			</Badge>
 		{/each}
 		{#if environmentIds.length > 2}
 			<Badge variant="gray" size="sm">{m.plus_count({ count: environmentIds.length - 2 })}</Badge>

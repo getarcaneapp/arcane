@@ -140,11 +140,11 @@
 	{#snippet mainContent()}
 		<Tabs.Root bind:value={tab}>
 			{#if hasShownPermission('git-repositories:read')}
-				<Tabs.List
-					><Tabs.Trigger value="repositories">{m.registries_repositories()}</Tabs.Trigger><Tabs.Trigger value="credentials"
-						>{m.credentials()}</Tabs.Trigger
-					></Tabs.List
-				>
+				<Tabs.List>
+					<Tabs.Trigger value="repositories">{m.registries_repositories()}</Tabs.Trigger><Tabs.Trigger value="credentials">
+						{m.credentials()}
+					</Tabs.Trigger>
+				</Tabs.List>
 			{/if}
 			<Tabs.Content value="credentials"><Credentials /></Tabs.Content>
 			<Tabs.Content value="repositories">

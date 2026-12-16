@@ -393,8 +393,9 @@
 			<a
 				class="font-medium whitespace-nowrap hover:underline"
 				href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.id })}
-				>{item.repo}</a
 			>
+				{item.repo}
+			</a>
 		{:else}
 			<span class="text-muted-foreground italic">{m.images_untagged()}</span>
 		{/if}

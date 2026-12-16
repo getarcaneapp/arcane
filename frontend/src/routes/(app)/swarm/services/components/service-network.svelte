@@ -98,12 +98,12 @@
 					</div>
 				</div>
 				<div class="flex items-center gap-2">
-					<Badge variant={configNetwork.enableIPv4 ? 'indigo' : 'gray'} size="sm"
-						>{configNetwork.enableIPv4 ? m.ipv4_enabled() : m.common_disabled()}</Badge
-					>
-					<Badge variant={configNetwork.enableIPv6 ? 'indigo' : 'gray'} size="sm"
-						>{configNetwork.enableIPv6 ? m.ipv6_enabled() : m.common_disabled()}</Badge
-					>
+					<Badge variant={configNetwork.enableIPv4 ? 'indigo' : 'gray'} size="sm">
+						{configNetwork.enableIPv4 ? m.ipv4_enabled() : m.common_disabled()}
+					</Badge>
+					<Badge variant={configNetwork.enableIPv6 ? 'indigo' : 'gray'} size="sm">
+						{configNetwork.enableIPv6 ? m.ipv6_enabled() : m.common_disabled()}
+					</Badge>
 				</div>
 			</div>
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

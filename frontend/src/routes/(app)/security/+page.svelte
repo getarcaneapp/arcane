@@ -477,9 +477,9 @@
 						<div class="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
 							<span>
 								{m.security_images_scanned()}:
-								<span class="font-medium text-foreground tabular-nums"
-									>{overview.drivers.imagesScanned}/{overview.drivers.imagesTotal}</span
-								>
+								<span class="font-medium text-foreground tabular-nums">
+									{overview.drivers.imagesScanned}/{overview.drivers.imagesTotal}
+								</span>
 							</span>
 							{#each severityItems as item (item.key)}
 								<span class="flex items-center gap-1.5">

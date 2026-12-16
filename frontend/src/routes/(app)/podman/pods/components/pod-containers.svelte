@@ -51,8 +51,9 @@
 									<a
 										class="min-w-0 truncate font-medium hover:underline"
 										href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: member.id })}
-										>{member.name}</a
 									>
+										{member.name}
+									</a>
 									{#if member.isInfra || member.id === pod.infraContainerId}
 										<Badge variant="gray" size="sm">{m.podman_pod_infra()}</Badge>
 									{/if}

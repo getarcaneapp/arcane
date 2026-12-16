@@ -96,9 +96,9 @@
 										</ArcaneTooltip.Trigger>
 										<ArcaneTooltip.Content>
 											<div class="flex flex-col items-start gap-2">
-												<span
-													>{m.sidebar_update_available()}{#if newestVersionLabel}: {newestVersionLabel}{/if}</span
-												>
+												<span>
+													{m.sidebar_update_available()}{#if newestVersionLabel}: {newestVersionLabel}{/if}
+												</span>
 												<EnvironmentUpgradeAction
 													{environment}
 													{versionInfo}
@@ -141,9 +141,9 @@
 				{:else}
 					<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
 						<span>
-							<span class="font-semibold text-foreground tabular-nums"
-								>{overview.containers.runningContainers}/{overview.containers.totalContainers}</span
-							>
+							<span class="font-semibold text-foreground tabular-nums">
+								{overview.containers.runningContainers}/{overview.containers.totalContainers}
+							</span>
 							{String(m.common_running()).toLowerCase()}
 						</span>
 						<span>

@@ -49,8 +49,27 @@ overrides:
 allowBuilds:
   '@tailwindcss/oxide': true
   esbuild: true
-  sharp: true
 
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
-  vite-plus: 1.10.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4000
+  vite-plus: 1.11.0
+minimumReleaseAgeExclude:
+  - '@tsrs/darwin-arm64@7.1.0-rc.5'
+  - '@tsrs/darwin-x64@7.1.0-rc.5'
+  - '@tsrs/linux-arm64-gnu@7.1.0-rc.5'
+  - '@tsrs/linux-arm64-musl@7.1.0-rc.5'
+  - '@tsrs/linux-x64-gnu@7.1.0-rc.5'
+  - '@tsrs/linux-x64-musl@7.1.0-rc.5'
+  - '@tsrs/win32-arm64@7.1.0-rc.5'
+  - '@tsrs/win32-x64@7.1.0-rc.5'
+  - '@voidzero-dev/vite-plus-core@8.4.4000'
+  - '@voidzero-dev/vite-plus-darwin-arm64@1.11.0'
+  - '@voidzero-dev/vite-plus-darwin-x64@1.11.0'
+  - '@voidzero-dev/vite-plus-linux-arm64-gnu@1.11.0'
+  - '@voidzero-dev/vite-plus-linux-arm64-musl@1.11.0'
+  - '@voidzero-dev/vite-plus-linux-x64-gnu@1.11.0'
+  - '@voidzero-dev/vite-plus-linux-x64-musl@1.11.0'
+  - '@voidzero-dev/vite-plus-win32-arm64-msvc@1.11.0'
+  - '@voidzero-dev/vite-plus-win32-x64-msvc@1.11.0'
+  - tsrs@7.1.0-rc.5
+  - vite-plus@1.11.0

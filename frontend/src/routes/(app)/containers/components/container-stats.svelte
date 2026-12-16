@@ -166,10 +166,10 @@
 				{#if stats.cpu_stats}
 					<div class="flex items-center justify-between text-xs text-muted-foreground">
 						{#if cpuLimit > 0}
-							<span
-								>{m.containers_stats_cpu_limit()}: {cpuLimit}
-								{cpuLimit === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus()}</span
-							>
+							<span>
+								{m.containers_stats_cpu_limit()}: {cpuLimit}
+								{cpuLimit === 1 ? m.containers_stats_cpu_unit_singular() : m.common_cpus()}
+							</span>
 						{:else}
 							<span>{m.containers_stats_online_cpus()}: {stats.cpu_stats.online_cpus}</span>
 						{/if}

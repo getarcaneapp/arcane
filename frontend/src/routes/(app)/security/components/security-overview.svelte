@@ -346,9 +346,9 @@
 											<span class="block text-3xs text-muted-foreground">{m.vuln_cvss()} {finding.cvss.toFixed(1)}</span>
 										{:else}
 											<span class="block text-sm font-semibold tabular-nums">{finding.imagesAffected}</span>
-											<span class="block text-3xs text-muted-foreground"
-												>{m.security_risk_value({ value: Math.round(finding.risk * 10) })}</span
-											>
+											<span class="block text-3xs text-muted-foreground">
+												{m.security_risk_value({ value: Math.round(finding.risk * 10) })}
+											</span>
 										{/if}
 									</span>
 								</button>

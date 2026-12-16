@@ -913,8 +913,9 @@
 					class="block w-0 min-w-full truncate font-mono text-xs text-muted-foreground hover:text-foreground hover:underline"
 					title={item.image}
 					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
-					>{item.image}</a
 				>
+					{item.image}
+				</a>
 			</div>
 		</div>
 	{/if}

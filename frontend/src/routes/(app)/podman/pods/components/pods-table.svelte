@@ -71,8 +71,9 @@
 	<a
 		class="font-medium hover:underline"
 		href={resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })}
-		>{item.name}</a
 	>
+		{item.name}
+	</a>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: PodRow })}

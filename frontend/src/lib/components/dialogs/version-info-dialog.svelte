@@ -163,8 +163,10 @@
 		<span class="text-sm font-medium text-foreground">{label}</span>
 		<span
 			class="text-sm break-all {mono ? 'font-mono text-xs text-muted-foreground' : 'text-muted-foreground'}"
-			title={value ?? ''}>{value || '-'}</span
+			title={value ?? ''}
 		>
+			{value || '-'}
+		</span>
 	</div>
 {/snippet}
 
@@ -172,9 +174,9 @@
 	<div class="flex flex-col items-start gap-1 border-b border-border/50 py-3 last:border-0">
 		<span class="text-sm font-medium text-foreground">{label}</span>
 		<div class="flex w-full items-start justify-between gap-2">
-			<span class="mt-0.5 font-mono text-xs break-all text-muted-foreground" title={fullValue ?? ''}
-				>{fullValue || displayValue}</span
-			>
+			<span class="mt-0.5 font-mono text-xs break-all text-muted-foreground" title={fullValue ?? ''}>
+				{fullValue || displayValue}
+			</span>
 			{#if fullValue && fullValue !== 'unknown'}
 				<CopyButton text={fullValue} size="icon" class="-mt-0.5 size-6 shrink-0" />
 			{/if}

@@ -46,9 +46,9 @@
 {#snippet metadata(entry: ProjectRevision)}
 	<span class="flex min-w-0 flex-col gap-1 text-left text-sm">
 		<time datetime={entry.createdAt} class="font-medium">{formatDateTimeShort(entry.createdAt)}</time>
-		<span class="text-xs break-words text-muted-foreground"
-			>{m.replaced_by({ actor: entry.createdBy, source: sources[entry.source] })}</span
-		>
+		<span class="text-xs break-words text-muted-foreground">
+			{m.replaced_by({ actor: entry.createdBy, source: sources[entry.source] })}
+		</span>
 	</span>
 {/snippet}
 

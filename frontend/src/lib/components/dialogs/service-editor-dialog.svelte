@@ -371,9 +371,9 @@
 						<span>{getSwarmServiceModeLabel(form.mode)}</span>
 					</Select.Trigger>
 					<Select.Content>
-						<Select.Item value="replicated" label={m.swarm_service_mode_replicated()}
-							>{m.swarm_service_mode_replicated()}</Select.Item
-						>
+						<Select.Item value="replicated" label={m.swarm_service_mode_replicated()}>
+							{m.swarm_service_mode_replicated()}
+						</Select.Item>
 						<Select.Item value="global" label={m.global()}>{m.global()}</Select.Item>
 					</Select.Content>
 				</Select.Root>

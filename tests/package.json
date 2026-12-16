@@ -12,7 +12,7 @@
 		"@axe-core/playwright": "^4.14.1",
 		"@types/node": "^26.6.12",
 		"playwright": "^1.66.0",
-		"tsrs": "7.1.0-rc.3",
+		"tsrs": "7.1.0-rc.5",
 		"vite": "catalog:",
 		"vite-plus": "catalog:"
 	}

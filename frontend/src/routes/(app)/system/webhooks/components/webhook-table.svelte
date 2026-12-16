@@ -222,9 +222,9 @@
 {/snippet}
 
 {#snippet TargetNameCell({ item }: { item: WebhookRow })}
-	<span class="block max-w-xs text-wrap wrap-anywhere text-muted-foreground" title={item.resourceIds?.join(', ')}
-		>{targetNameLabel(item)}</span
-	>
+	<span class="block max-w-xs text-wrap wrap-anywhere text-muted-foreground" title={item.resourceIds?.join(', ')}>
+		{targetNameLabel(item)}
+	</span>
 {/snippet}
 
 {#snippet LastTriggeredCell({ item }: { item: WebhookRow })}

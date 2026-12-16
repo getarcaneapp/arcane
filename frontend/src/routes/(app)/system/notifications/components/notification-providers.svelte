@@ -173,14 +173,15 @@
 <Tabs.Root bind:value={providerTab} orientation="vertical" class="flex w-full min-w-0 flex-col gap-6 xl:flex-row xl:items-start">
 	<SettingsSidebar label={m.notifications_title()}>
 		<Tabs.List class="contents" aria-label={m.notifications_title()}>
-			<Tabs.Trigger value="general" class={sidebarItem} aria-current={providerTab === 'general' ? 'location' : undefined}
-				><span class="text-sm font-semibold">{m.common_general()}</span></Tabs.Trigger
-			>
+			<Tabs.Trigger value="general" class={sidebarItem} aria-current={providerTab === 'general' ? 'location' : undefined}>
+				<span class="text-sm font-semibold">{m.common_general()}</span>
+			</Tabs.Trigger>
 			{#each NOTIFICATION_PROVIDER_KEYS as provider (provider)}
 				<Tabs.Trigger value={provider} class={sidebarItem} aria-current={providerTab === provider ? 'location' : undefined}>
 					<span class="text-sm font-semibold">{getNotificationProviderDefinition(provider).label()}</span>
-					{#if isLoaded && providerValues[provider].enabled}<span class="text-xs text-muted-foreground">{m.common_enabled()}</span
-						>{/if}
+					{#if isLoaded && providerValues[provider].enabled}<span class="text-xs text-muted-foreground">
+							{m.common_enabled()}
+						</span>{/if}
 				</Tabs.Trigger>
 			{/each}
 		</Tabs.List>

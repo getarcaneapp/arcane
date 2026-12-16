@@ -343,9 +343,9 @@
 							{#each disks as disk (disk.mountpoint)}
 								{@const percent = usagePercent(disk.usedBytes, disk.totalBytes)}
 								<li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
-									<span class="font-mono break-all" title={[disk.device, disk.fstype].filter(Boolean).join(' · ')}
-										>{disk.mountpoint}</span
-									>
+									<span class="font-mono break-all" title={[disk.device, disk.fstype].filter(Boolean).join(' · ')}>
+										{disk.mountpoint}
+									</span>
 									<span class="tabular-nums">
 										{m.usage_of_total({ used: formatBytes(disk.usedBytes), total: formatBytes(disk.totalBytes) })}
 										<span class="ml-2 text-foreground">{formatPercent(percent)}</span>

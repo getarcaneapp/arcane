@@ -328,9 +328,9 @@
 					<p class="mb-2">{m.templates_no_templates()}</p>
 					<p class="text-sm">
 						{m.templates_add_registry_prompt_part1()}
-						<a href={resolve('/(app)/projects/templates')} class="text-primary-text hover:underline"
-							>{m.templates_template_settings()}</a
-						>
+						<a href={resolve('/(app)/projects/templates')} class="text-primary-text hover:underline">
+							{m.templates_template_settings()}
+						</a>
 						{m.templates_add_registry_prompt_part2()}
 					</p>
 				</div>

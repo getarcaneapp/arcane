@@ -82,8 +82,10 @@
 			class="font-medium hover:underline"
 			href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(item.environmentId)}`, {
 				name: encodeURIComponent(item.name)
-			})}>{item.name}</a
+			})}
 		>
+			{item.name}
+		</a>
 		{#if item.template}
 			<Badge variant="gray" size="sm">{m.podman_quadlet_template()}</Badge>
 		{/if}

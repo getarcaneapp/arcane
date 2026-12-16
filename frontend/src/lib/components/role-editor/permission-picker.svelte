@@ -179,9 +179,9 @@
 										total: group.resource.actions.length
 									})}
 								</span>
-								<Badge variant={group.resource.scope === 'global' ? 'amber' : 'blue'} size="sm"
-									>{group.resource.scope === 'global' ? m.global() : m.permissions_scope_env()}</Badge
-								>
+								<Badge variant={group.resource.scope === 'global' ? 'amber' : 'blue'} size="sm">
+									{group.resource.scope === 'global' ? m.global() : m.permissions_scope_env()}
+								</Badge>
 							</div>
 						</Accordion.Trigger>
 					</div>

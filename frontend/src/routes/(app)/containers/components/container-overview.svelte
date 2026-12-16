@@ -132,9 +132,9 @@
 		{#if container.state?.health}
 			<div class="flex items-center gap-1.5">
 				<HealthIcon class="size-4 shrink-0 text-muted-foreground" />
-				<Badge variant={getHealthStatusVariant(container.state.health.status)} minWidth="20"
-					>{container.state.health.status}</Badge
-				>
+				<Badge variant={getHealthStatusVariant(container.state.health.status)} minWidth="20">
+					{container.state.health.status}
+				</Badge>
 			</div>
 		{/if}
 	</DetailMetaStrip>

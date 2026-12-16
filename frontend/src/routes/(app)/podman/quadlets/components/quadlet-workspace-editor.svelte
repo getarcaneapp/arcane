@@ -157,12 +157,12 @@
 					onclick={() => (diffOpen = !diffOpen)}
 				/>
 			{/if}
-			{#if resources.isError}<span class="text-xs text-destructive"
-					>{m.resource_suggestions_unavailable()}: {extractApiErrorMessage(resources.error)}</span
-				>{/if}
-			{#if !resources.data && resources.isFetching}<span role="status" class="text-xs text-muted-foreground"
-					>{m.common_loading()}</span
-				>{/if}
+			{#if resources.isError}<span class="text-xs text-destructive">
+					{m.resource_suggestions_unavailable()}: {extractApiErrorMessage(resources.error)}
+				</span>{/if}
+			{#if !resources.data && resources.isFetching}<span role="status" class="text-xs text-muted-foreground">
+					{m.common_loading()}
+				</span>{/if}
 			<span class="ml-auto text-xs text-muted-foreground" title={m.local_checks_hint()}>{m.podman()} {version}</span>
 		</div>
 		{#if problems.length}

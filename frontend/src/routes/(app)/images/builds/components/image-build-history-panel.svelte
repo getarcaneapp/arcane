@@ -220,9 +220,9 @@
 </script>
 
 {#snippet BuildHistoryStatusCell({ value }: { value: unknown })}
-	<Badge variant={getBuildStatusBadgeVariant(value as ImageBuildStatus)} size="sm" minWidth="20"
-		>{buildHistoryStatusLabel(value as ImageBuildStatus)}</Badge
-	>
+	<Badge variant={getBuildStatusBadgeVariant(value as ImageBuildStatus)} size="sm" minWidth="20">
+		{buildHistoryStatusLabel(value as ImageBuildStatus)}
+	</Badge>
 {/snippet}
 
 {#snippet BuildHistoryTagsCell({ item }: { item: ImageBuildRecord })}

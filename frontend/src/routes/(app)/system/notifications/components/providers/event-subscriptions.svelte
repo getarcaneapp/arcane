@@ -75,8 +75,10 @@
 			selected.clear();
 			for (const event of enabled) selected.add(event.key);
 			open = true;
-		}}>{m.choose_events()}</Button
+		}}
 	>
+		{m.choose_events()}
+	</Button>
 </SettingsRow>
 <ResponsiveDialog bind:open variant="sheet" title={m.notifications_events_title()} contentClass="sm:max-w-xl">
 	<ResourceList
@@ -93,9 +95,9 @@
 			}
 		}}
 	>
-		{#snippet row(event, id)}<Label for={id} class="block grow cursor-pointer"
-				>{event.label}<span class="mt-1 block text-xs font-normal text-muted-foreground">{event.description}</span></Label
-			>{/snippet}
+		{#snippet row(event, id)}<Label for={id} class="block grow cursor-pointer">
+				{event.label}<span class="mt-1 block text-xs font-normal text-muted-foreground">{event.description}</span>
+			</Label>{/snippet}
 	</ResourceList>
 	{#snippet footer()}
 		<div class="flex w-full flex-wrap items-center gap-2">
@@ -107,8 +109,10 @@
 				onclick={() => {
 					onApply(selected);
 					open = false;
-				}}>{m.apply()}</Button
+				}}
 			>
+				{m.apply()}
+			</Button>
 		</div>
 	{/snippet}
 </ResponsiveDialog>

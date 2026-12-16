@@ -352,9 +352,9 @@
 									<FileTextIcon class="size-3.5" />
 									{m.changed_files_count({ count: entry.files.length })}
 								</span>
-								<span class="text-xs text-muted-foreground" title={formatDateTimeShort(entry.date)}
-									>{formatRelativeTime(entry.date)}</span
-								>
+								<span class="text-xs text-muted-foreground" title={formatDateTimeShort(entry.date)}>
+									{formatRelativeTime(entry.date)}
+								</span>
 							</li>
 						{/each}
 					</ul>

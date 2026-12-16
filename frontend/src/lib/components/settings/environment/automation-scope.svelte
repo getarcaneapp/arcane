@@ -175,8 +175,10 @@
 					onclick={() => {
 						for (const ref of references.split(/[\s,]+/)) if (ref) selection.add(ref);
 						references = '';
-					}}>{m.common_add()}</Button
+					}}
 				>
+					{m.common_add()}
+				</Button>
 			</details>
 		{/if}
 		{#if error || inventory?.error}
@@ -226,12 +228,12 @@
 		<div class="w-full space-y-3">
 			{#if !projects || selection.size}
 				<div class="flex items-center justify-between gap-2 text-sm">
-					<span aria-live="polite"
-						>{kind === 'images' && !selection.size ? m.all_eligible_images() : m.selected_count({ count: selection.size })}</span
-					>
-					<Button variant="ghost" size="sm" disabled={!selection.size} onclick={() => selection.clear()}
-						>{m.common_clear()}</Button
-					>
+					<span aria-live="polite">
+						{kind === 'images' && !selection.size ? m.all_eligible_images() : m.selected_count({ count: selection.size })}
+					</span>
+					<Button variant="ghost" size="sm" disabled={!selection.size} onclick={() => selection.clear()}>
+						{m.common_clear()}
+					</Button>
 				</div>
 			{/if}
 			{#if projects && selection.size}
@@ -243,9 +245,9 @@
 				</div>
 			{/if}
 			<div class="flex items-center justify-end gap-2">
-				{#if projects}<span class="mr-auto text-xs text-muted-foreground"
-						>{m.project_overrides_count({ count: overrides.size })}</span
-					>{/if}
+				{#if projects}<span class="mr-auto text-xs text-muted-foreground">
+						{m.project_overrides_count({ count: overrides.size })}
+					</span>{/if}
 				<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
 				<Button disabled={disabled || (projects && !!selection.size) || !!references.trim()} onclick={apply}>{m.apply()}</Button>
 			</div>

@@ -573,9 +573,9 @@
 			</h1>
 		</div>
 		{#if container?.state}
-			<Badge variant={getStateBadgeVariant(container.state.status)} minWidth="20"
-				>{getContainerStatusLabel(container.state.status)}</Badge
-			>
+			<Badge variant={getStateBadgeVariant(container.state.status)} minWidth="20">
+				{getContainerStatusLabel(container.state.status)}
+			</Badge>
 		{/if}
 		{#if blockedTitle}
 			<Badge variant="amber" minWidth="20" title={blockedTitle}>{m.blocked()}</Badge>

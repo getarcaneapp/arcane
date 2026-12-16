@@ -247,10 +247,10 @@
 				<div class="font-medium">{m.swarm_easy_join_results_title()}</div>
 				{#each results as result (result.environmentId)}
 					<div class="flex items-start justify-between gap-4 text-sm">
-						<span
-							>{candidates.find((candidate) => candidate.environmentId === result.environmentId)?.environmentName ??
-								result.environmentId}</span
-						>
+						<span>
+							{candidates.find((candidate) => candidate.environmentId === result.environmentId)?.environmentName ??
+								result.environmentId}
+						</span>
 						<span
 							class={result.state === 'failed'
 								? 'min-w-0 text-right break-words text-destructive'

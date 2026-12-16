@@ -877,8 +877,10 @@
 						<code class="font-mono text-sm break-all">{truncateString(id, 48)}</code>
 						<a
 							href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(currentEnvId)}`, { containerId: id })}
-							class="text-sm text-primary-text hover:underline">{m.common_view()}</a
+							class="text-sm text-primary-text hover:underline"
 						>
+							{m.common_view()}
+						</a>
 					</div>
 				{/each}
 			</div>

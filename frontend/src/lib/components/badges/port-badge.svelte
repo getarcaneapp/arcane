@@ -116,15 +116,15 @@
 							rel: 'noopener noreferrer'
 						})}
 						<a {...triggerProps}>
-							<span class="flex items-center bg-sky/10 pr-2 pl-2.5 leading-none text-sky-foreground tabular-nums"
-								>{p.hostPort}</span
-							>
+							<span class="flex items-center bg-sky/10 pr-2 pl-2.5 leading-none text-sky-foreground tabular-nums">
+								{p.hostPort}
+							</span>
 							<span class="flex items-center pr-2.5 pl-0.5 leading-none text-muted-foreground tabular-nums">
 								<ArrowRightIcon class="size-3.5 shrink-0 opacity-50" />
 								<span>
-									<span class="text-foreground">{p.containerPort}</span>{#if p.proto}<span class="lowercase opacity-70"
-											>/{p.proto}</span
-										>{/if}
+									<span class="text-foreground">{p.containerPort}</span>{#if p.proto}<span class="lowercase opacity-70">
+											/{p.proto}
+										</span>{/if}
 								</span>
 							</span>
 						</a>
@@ -150,9 +150,9 @@
 					<span
 						class="inline-flex h-6.5 shrink-0 items-center gap-1.5 rounded-xl border border-border px-2.5 text-xs font-medium text-muted-foreground tabular-nums"
 					>
-						<span
-							>{p.containerPort}{#if p.proto}<span class="lowercase opacity-70">/{p.proto}</span>{/if}</span
-						>
+						<span>
+							{p.containerPort}{#if p.proto}<span class="lowercase opacity-70">/{p.proto}</span>{/if}
+						</span>
 					</span>
 				</ArcaneTooltip.Trigger>
 				<ArcaneTooltip.Content>
