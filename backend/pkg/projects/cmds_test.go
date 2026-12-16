@@ -153,6 +153,43 @@ func TestListGlobalComposeContainersUsesProvidedClient(t *testing.T) {
 	require.Equal(t, "abc123", containers[0].ID)
 }
 
+func TestApplyPodmanKeepGroups(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/version"):
+			_, _ = io.WriteString(w, `{"Platform":{"Name":"Podman Engine"},"ApiVersion":"1.41"}`)
+		case strings.HasSuffix(r.URL.Path, "/info"):
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	apiClient, err := mobyClient.New(
+		mobyClient.WithHost(server.URL),
+		mobyClient.WithAPIVersion("1.41"),
+		mobyClient.WithHTTPClient(server.Client()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = apiClient.Close() })
+
+	project := &composeTypes.Project{Name: "demo", Services: composeTypes.Services{
+		"app":   {Name: "app", GroupAdd: []string{"keep-groups"}, Annotations: composeTypes.Mapping{"keep": "me"}},
+		"other": {Name: "other", GroupAdd: []string{"video"}},
+	}}
+	got, err := applyPodmanKeepGroups(t.Context(), apiClient, project)
+	require.NoError(t, err)
+	require.Empty(t, got.Services["app"].GroupAdd)
+	require.Equal(t, composeTypes.Mapping{"keep": "me", "run.oci.keep_original_groups": "1"}, got.Services["app"].Annotations)
+	require.Equal(t, []string{"video"}, got.Services["other"].GroupAdd)
+	require.Equal(t, []string{"keep-groups"}, project.Services["app"].GroupAdd, "input project must not be mutated")
+
+	project.Services["other"] = composeTypes.ServiceConfig{Name: "other", GroupAdd: []string{"keep-groups", "video"}}
+	_, err = applyPodmanKeepGroups(t.Context(), apiClient, project)
+	require.ErrorContains(t, err, "not allowed with any other group_add entries")
+}
+
 func TestFormatDockerPorts(t *testing.T) {
 	tests := []struct {
 		name     string
