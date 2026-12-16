@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { createQueries, useQueryClient } from '@tanstack/svelte-query';
+	import { createQueries, queryOptions, useQueryClient } from '@tanstack/svelte-query';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
@@ -12,6 +12,7 @@
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { CheckIcon, CloseIcon, ImagesIcon, LayersIcon, RefreshIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { isPermanentError, retryTransient } from '#lib/query/metrics.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
@@ -35,11 +36,15 @@
 	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
 	const client = useQueryClient();
 	const queries = createQueries(() => ({
-		queries: environments.map(({ id }) => ({
-			queryKey: queryKeys.images.patchDeployments(id),
-			queryFn: () => imageService.listPatchDeployments(id),
-			refetchInterval: 15000
-		}))
+		queries: environments.map(({ id }) =>
+			queryOptions({
+				queryKey: queryKeys.images.patchDeployments(id),
+				queryFn: () => imageService.listPatchDeployments(id),
+				// Older agents reject this route permanently; stop polling them instead of retrying forever.
+				refetchInterval: (query) => (query.state.status === 'error' && isPermanentError(query.state.error) ? false : 15000),
+				retry: retryTransient
+			})
+		)
 	}));
 	const statuses = {
 		pending: { label: m.common_pending(), variant: 'amber' },
