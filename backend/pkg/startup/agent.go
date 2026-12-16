@@ -66,16 +66,16 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 	}
 	stored := loadEnrolledAgentToken(ctx, opts.Store)
 	requestID := loadEnrollmentRequestID(ctx, opts.Store)
-	// A swarm worker's stored key may belong to a retired node, so it is never used without asking the manager.
-	storedWorker, _, _ := opts.Store.Get(ctx, enrolledSwarmWorkerKey) // A read failure only means the stored token is used as before.
+	// A swarm worker's stored key may belong to a retired node, so only a known standalone agent uses it without asking the manager.
+	storedWorker, _, _ := opts.Store.Get(ctx, enrolledSwarmWorkerKey) // A read failure leaves the state unknown, which waits like a worker.
 	worker := storedWorker
 
 	token, err := backoff.Retry(ctx, func() (string, error) {
 		host, describeErr := opts.DescribeHost(ctx)
 		if describeErr != nil {
 			describeErr = fmt.Errorf("failed to describe the agent host: %w", describeErr)
-			// A rejoined worker waits for its managers instead of reusing a possibly retired key.
-			if stored != "" && storedWorker != "true" && !errors.Is(describeErr, ErrAwaitingSwarmManagers) {
+			// A rejoined worker, or an agent not yet known to be standalone, waits instead of reusing a possibly retired key.
+			if stored != "" && storedWorker == "false" && !errors.Is(describeErr, ErrAwaitingSwarmManagers) {
 				slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", describeErr)
 				return stored, nil
 			}
