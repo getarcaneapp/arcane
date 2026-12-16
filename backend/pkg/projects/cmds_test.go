@@ -184,6 +184,7 @@ func TestApplyPodmanKeepGroups(t *testing.T) {
 	require.Equal(t, composeTypes.Mapping{"keep": "me", "run.oci.keep_original_groups": "1"}, got.Services["app"].Annotations)
 	require.Equal(t, []string{"video"}, got.Services["other"].GroupAdd)
 	require.Equal(t, []string{"keep-groups"}, project.Services["app"].GroupAdd, "input project must not be mutated")
+	require.Equal(t, composeTypes.Mapping{"keep": "me"}, project.Services["app"].Annotations, "input annotations must not be mutated")
 
 	project.Services["other"] = composeTypes.ServiceConfig{Name: "other", GroupAdd: []string{"keep-groups", "video"}}
 	_, err = applyPodmanKeepGroups(t.Context(), apiClient, project)
