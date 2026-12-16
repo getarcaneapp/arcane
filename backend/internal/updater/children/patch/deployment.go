@@ -193,9 +193,10 @@ func (s *Service) states(ctx context.Context, ids []string) map[string]*mobyCont
 
 func restartBegan(before, after map[string]*mobyContainer.State, ids []string) bool {
 	return slices.ContainsFunc(ids, func(id string) bool {
-		was, known := before[id]
+		// A container that was already gone or unreadable before the restart was not touched by it.
+		was := before[id]
 		now, seen := after[id]
-		return known && seen && (was == nil || now == nil || was.StartedAt != now.StartedAt)
+		return was != nil && seen && (now == nil || was.StartedAt != now.StartedAt)
 	})
 }
 
