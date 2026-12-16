@@ -53,7 +53,7 @@ func apnsHTTPError(err error) error {
 		return huma.Error403Forbidden(err.Error())
 	case errors.Is(err, common.ErrApnsDeviceNotFound):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, common.ErrApnsDeviceConflict):
+	case errors.Is(err, common.ErrApnsDeviceConflict), errors.Is(err, common.ErrApnsRepairRequired):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, common.ErrApnsRelay):
 		return huma.Error502BadGateway(err.Error())

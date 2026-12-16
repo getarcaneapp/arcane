@@ -135,7 +135,11 @@
 				{/snippet}
 			</SettingsRow>
 			{#if mobilePushEnabled}
-				<SettingsRow label={m.notifications_mobile_devices()} layout="wide">
+				<SettingsRow
+					label={m.notifications_mobile_devices()}
+					layout="wide"
+					warningText={mobileDevicesQuery.data?.repairRequired ? m.mobile_push_repair_required() : undefined}
+				>
 					{#if mobileDevices.length === 0}
 						<p class="text-xs text-muted-foreground">{m.notifications_mobile_devices_empty()}</p>
 					{:else}
