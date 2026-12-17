@@ -60,7 +60,7 @@
 	</div>
 	<div class="mt-2 flex justify-between text-xs text-muted-foreground">
 		{#each [0, 0.25, 0.5, 0.75, 1] as position (position)}
-			<span class:hidden={position === 0.25 || position === 0.75} class="sm:inline">
+			<span class={['sm:inline', { hidden: position === 0.25 || position === 0.75 }]}>
 				{points[Math.round((days - 1) * position)]?.label}
 			</span>
 		{/each}
