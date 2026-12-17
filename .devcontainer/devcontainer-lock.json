@@ -6,9 +6,9 @@
       "integrity": "sha256:08e5a6ad4b672301c2010944217aeea4f428a87f4349d9bbf8bc97211238674b"
     },
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
-      "version": "1.10.3",
-      "resolved": "ghcr.io/devcontainers/features/docker-outside-of-docker@sha256:b499ed838d362615b0681c2eca96525b009ecdbc1f2679351930b10fd3894bcd",
-      "integrity": "sha256:b499ed838d362615b0681c2eca96525b009ecdbc1f2679351930b10fd3894bcd"
+      "version": "1.11.0",
+      "resolved": "ghcr.io/devcontainers/features/docker-outside-of-docker@sha256:7e91ad401969374e320343c36866565260db6a579acec214df46e9682b4b3a52",
+      "integrity": "sha256:7e91ad401969374e320343c36866565260db6a579acec214df46e9682b4b3a52"
     },
     "ghcr.io/devcontainers/features/go:1": {
       "version": "1.4.1",
