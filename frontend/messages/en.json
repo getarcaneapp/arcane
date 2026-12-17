@@ -5359,5 +5359,11 @@
   "subject": "Subject",
   "commit_message": "Commit message",
   "commit_message_placeholder": "Back up {project} from Arcane",
-  "commit_message_description": "Subject line of the commits Arcane pushes. {project} and {user} are replaced with the project name and the user who triggered the backup. Leave blank to use Arcane's default."
+  "commit_message_description": "Subject line of the commits Arcane pushes. {project} and {user} are replaced with the project name and the user who triggered the backup. Leave blank to use Arcane's default.",
+  "most_updated": "Most updated",
+  "recent_failures": "Recent failures",
+  "no_error_recorded": "No error message was recorded.",
+  "update_history_range": "Update history range",
+  "last_updated": "Last updated",
+  "daily_update_counts": "{date}: {updated} applied, {failed} failed, {blocked} blocked"
 }

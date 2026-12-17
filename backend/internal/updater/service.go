@@ -942,14 +942,16 @@ func (s *UpdaterService) GetOverview(ctx context.Context, days int) (*types.Upda
 	containers := map[string]types.UpdatedResource{}
 	projectTotals := map[string]types.UpdatedResource{}
 	recent := []types.RecentUpdate{}
+	var failures []types.FailedUpdate
 	for _, record := range records {
 		day := record.StartTime.UTC().Format(time.DateOnly)
+		point := cmp.Or(trend[day], types.UpdaterTrendPoint{Date: day})
 		switch {
 		case record.UpdateApplied:
 			name := strings.TrimPrefix(record.ResourceName, "/")
 			project := projectByContainer[name]
 			updated++
-			trend[day] = types.UpdaterTrendPoint{Date: day, Updated: trend[day].Updated + 1, Failed: trend[day].Failed} //exhaustruct:enforce
+			point.Updated++
 			// Records are newest first, so the first one seen holds the last update time.
 			containers[name] = types.UpdatedResource{ //exhaustruct:enforce
 				LastUpdatedAt:  cmp.Or(containers[name].LastUpdatedAt, record.StartTime),
@@ -979,10 +981,22 @@ func (s *UpdaterService) GetOverview(ctx context.Context, days int) (*types.Upda
 			}
 		case record.Status == AutoUpdateStatusFailed:
 			failed++
-			trend[day] = types.UpdaterTrendPoint{Date: day, Updated: trend[day].Updated, Failed: trend[day].Failed + 1} //exhaustruct:enforce
+			if len(failures) < overviewListLimit {
+				failures = append(failures, types.FailedUpdate{ //exhaustruct:enforce
+					FailedAt:       record.StartTime,
+					EnvironmentTag: untagged,
+					Name:           strings.TrimPrefix(record.ResourceName, "/"),
+					Error:          kit.FromPtr(record.Error),
+				})
+			}
+			point.Failed++
 		case record.Status == AutoUpdateStatusBlocked:
 			blocked++
+			point.Blocked++
+		default:
+			continue
 		}
+		trend[day] = point
 	}
 
 	return &types.UpdaterOverview{ //exhaustruct:enforce
@@ -990,6 +1004,7 @@ func (s *UpdaterService) GetOverview(ctx context.Context, days int) (*types.Upda
 		TopContainers:       topUpdatedResources(slices.Collect(maps.Values(containers))),
 		TopProjects:         topUpdatedResources(slices.Collect(maps.Values(projectTotals))),
 		Recent:              recent,
+		Failures:            failures,
 		ProjectsUnavailable: listErr != nil,
 		Totals: types.UpdaterOverviewTotals{ //exhaustruct:enforce
 			Updated:    updated,
@@ -1005,6 +1020,7 @@ func (s *UpdaterService) AggregateOverview(ctx context.Context) (types.ApiRespon
 	return httpx.CollectEnvironmentData(ctx, nil, func(environments []types.EnvironmentData[types.UpdaterOverview]) types.UpdaterOverview {
 		var totals types.UpdaterOverviewTotals
 		var containers, projectTotals []types.UpdatedResource
+		var failures []types.FailedUpdate
 		projectsUnavailable := false
 		trend := map[string]types.UpdaterTrendPoint{}
 		recent := []types.RecentUpdate{}
@@ -1023,6 +1039,7 @@ func (s *UpdaterService) AggregateOverview(ctx context.Context) (types.ApiRespon
 					Date:    point.Date,
 					Updated: trend[point.Date].Updated + point.Updated,
 					Failed:  trend[point.Date].Failed + point.Failed,
+					Blocked: trend[point.Date].Blocked + point.Blocked,
 				}
 			}
 			for _, resource := range overview.TopContainers {
@@ -1033,11 +1050,18 @@ func (s *UpdaterService) AggregateOverview(ctx context.Context) (types.ApiRespon
 				resource.SetEnvironment(environment.Environment)
 				projectTotals = append(projectTotals, resource)
 			}
+			for _, failure := range overview.Failures {
+				failure.SetEnvironment(environment.Environment)
+				failures = append(failures, failure)
+			}
 			for _, update := range overview.Recent {
 				update.SetEnvironment(environment.Environment)
 				recent = append(recent, update)
 			}
 		}
+		slices.SortStableFunc(failures, func(a, b types.FailedUpdate) int {
+			return b.FailedAt.Compare(a.FailedAt)
+		})
 		slices.SortStableFunc(recent, func(a, b types.RecentUpdate) int {
 			return b.UpdatedAt.Compare(a.UpdatedAt)
 		})
@@ -1046,6 +1070,7 @@ func (s *UpdaterService) AggregateOverview(ctx context.Context) (types.ApiRespon
 			TopContainers:       topUpdatedResources(containers),
 			TopProjects:         topUpdatedResources(projectTotals),
 			Recent:              recent[:min(len(recent), overviewListLimit)],
+			Failures:            failures[:min(len(failures), overviewListLimit)],
 			ProjectsUnavailable: projectsUnavailable,
 			Totals:              totals,
 		}

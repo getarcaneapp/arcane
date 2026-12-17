@@ -46,7 +46,8 @@ async function fetchUpdaterOverview(environments: EnvironmentRef[], days: number
 		...overview,
 		topContainers: environmentRows(overview.topContainers, environments),
 		topProjects: environmentRows(overview.topProjects, environments),
-		recent: environmentRows(overview.recent, environments)
+		recent: environmentRows(overview.recent, environments),
+		failures: environmentRows(overview.failures ?? [], environments)
 	};
 }
 
