@@ -135,7 +135,7 @@ func hasBackupDisallowedRedeployPolicy(req types.GitOpsSync, submitted map[strin
 
 func validateUpdateMode(syncRecord *projectInternal.GitOpsSync, change SyncUpdate) error {
 	switch {
-	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"]):
+	case syncRecord.Mode == types.GitOpsSyncModeDeploy && (change.Submitted["backupPaths"] || change.Submitted["backupOnSave"] || change.Request.CommitMessage != ""):
 		return common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: errors.New("backup options cannot be set on a deployment sync")})
 	case syncRecord.Mode == types.GitOpsSyncModeBackup &&
 		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||

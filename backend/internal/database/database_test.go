@@ -2085,6 +2085,20 @@ func TestMigration00134_HostTemperaturesUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
+func TestMigration00141_GitOpsCommitMessageUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-gitops-commit-message.db")
+	rawDB.SetMaxOpenConns(1)
+	const columns = `SELECT COUNT(*) FROM pragma_table_info('gitops_syncs') WHERE name = 'commit_message'`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 141))
+	require.NoError(t, rawDB.QueryRowContext(ctx, columns).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 140))
+	require.NoError(t, rawDB.QueryRowContext(ctx, columns).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00140_GitOpsDriftUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-gitops-drift.db")

@@ -16,6 +16,7 @@
 				composeOverridePath: z.string().default(''),
 				envContent: z.string().default(''),
 				backupDirectory: z.string().default(''),
+				commitMessage: z.string().default(''),
 				backupPaths: z.array(z.string()).default([]),
 				includeEnvFile: z.boolean().default(false),
 				backupOnSave: z.boolean().default(true),
@@ -48,6 +49,14 @@
 							code: 'custom',
 							message: m.destination_folder_required(),
 							path: ['backupDirectory'],
+							input: value
+						});
+					}
+					if (value.commitMessage.trim().length > 200) {
+						ctx.issues.push({
+							code: 'custom',
+							message: m.common_max_length({ field: m.commit_message(), maxLength: 200 }),
+							path: ['commitMessage'],
 							input: value
 						});
 					}
@@ -85,6 +94,7 @@
 	import { gitOpsSyncListForEnvironmentQuery } from '#lib/query/gitops.js';
 	import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
 	import { projectListForEnvironmentQuery } from '#lib/query/projects.js';
+	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { FileTreeNode, GitBranchInfo, GitOpsSync, GitRepository } from '#lib/types/gitops.js';
 	import type { Project } from '#lib/types/project.js';
 	import type { Settings } from '#lib/types/settings.js';
@@ -195,6 +205,7 @@
 			composeOverridePath: syncToEdit?.composeOverridePath ?? '',
 			envContent: syncToEdit?.envContent ?? '',
 			backupDirectory: syncToEdit?.backupDirectory ?? '',
+			commitMessage: syncToEdit?.commitMessage ?? '',
 			backupPaths: syncToEdit?.backupPaths ?? [],
 			includeEnvFile: syncToEdit?.backupPaths?.includes(envFileName) ?? false,
 			backupOnSave: syncToEdit?.backupOnSave ?? true,
@@ -342,7 +353,15 @@
 		return backupProjectOptions.length === 1 && !isBidirectionalMode ? (backupProjectOptions[0]?.value ?? '') : '';
 	});
 	const selectedProject = $derived(projects.find((project) => project.id === selectedProjectId));
-	const suggestedBackupDirectory = $derived(selectedProject?.name ?? inputs.composePath.value.split('/').slice(0, -1).join('/'));
+	const suggestedBackupDirectory = $derived.by(() => {
+		if (!selectedProject) return inputs.composePath.value.split('/').slice(0, -1).join('/');
+		// Display names can hold slashes, backslashes, colons or dots that the backend rejects in a repository path.
+		const environmentFolder = environmentStore.available
+			.find((env) => env.id === environmentId)
+			?.name.trim()
+			.replace(/[^\p{L}\p{N}_-]+/gu, '-');
+		return [environmentFolder, selectedProject.name].filter(Boolean).join('/');
+	});
 	const effectiveBackupDirectory = $derived(inputs.backupDirectory.value.trim() || suggestedBackupDirectory);
 	const hookBrowseRoot = $derived.by(() => {
 		if (isBidirectionalMode) return effectiveBackupDirectory;
@@ -475,6 +494,7 @@
 				repositoryId,
 				branch: data.branch,
 				backupDirectory: data.backupDirectory.trim(),
+				commitMessage: data.commitMessage.trim(),
 				backupPaths,
 				backupOnSave: data.backupOnSave,
 				autoSync: data.autoSync,
@@ -483,9 +503,14 @@
 		}
 
 		return changedFields(
-			{ ...syncToEdit, backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b)) },
+			{
+				...syncToEdit,
+				commitMessage: syncToEdit.commitMessage ?? '',
+				backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b))
+			},
 			{
 				name,
+				commitMessage: data.commitMessage.trim(),
 				repositoryId,
 				branch: data.branch,
 				autoSync: data.autoSync,
@@ -509,6 +534,7 @@
 			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
 			autoSync: data.autoSync,
 			syncInterval: data.syncInterval,
+			commitMessage: data.commitMessage.trim(),
 			backupOnSave: data.backupOnSave,
 			backupPaths
 		};
@@ -528,6 +554,7 @@
 			{
 				...syncToEdit,
 				envContent: syncToEdit.envContent ?? '',
+				commitMessage: syncToEdit.commitMessage ?? '',
 				backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b))
 			},
 			fields

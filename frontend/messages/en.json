@@ -5356,5 +5356,8 @@
   "load_default_template_failed": "Failed to load the default template",
   "replace_template_confirm": "This replaces your current subject and body templates with Arcane's default. Continue?",
   "email_preview_failed": "Failed to render the email preview",
-  "subject": "Subject"
+  "subject": "Subject",
+  "commit_message": "Commit message",
+  "commit_message_placeholder": "Back up {project} from Arcane",
+  "commit_message_description": "Subject line of the commits Arcane pushes. {project} and {user} are replaced with the project name and the user who triggered the backup. Leave blank to use Arcane's default."
 }
