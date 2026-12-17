@@ -376,6 +376,25 @@ func TestSettingsServiceUpdateSettingsAllowsTrivyServerChangeWithReplacementToke
 	require.Equal(t, "new-trivy-token", current.TrivyServerToken.Value)
 }
 
+func TestSettingsServiceUpdateSettingsDropsStoredTrivyTokenOnBlankReentry(t *testing.T) {
+	ctx := t.Context()
+	db := setupSettingsTestDB(t)
+	svc, err := newSettingsServiceForTest(t, ctx, db)
+	require.NoError(t, err)
+	require.NoError(t, svc.UpdateSetting(ctx, "trivyServerUrl", "https://trivy.example.com"))
+	require.NoError(t, svc.UpdateSetting(ctx, "trivyServerToken", "old-trivy-token"))
+
+	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
+		"trivyServerUrl":   "https://attacker.example.com",
+		"trivyServerToken": " ",
+	})
+	require.NoError(t, err)
+
+	current := svc.GetSettingsConfig()
+	require.Equal(t, "https://attacker.example.com", current.TrivyServerUrl.Value)
+	require.Empty(t, strings.TrimSpace(current.TrivyServerToken.Value))
+}
+
 func TestSettingsServiceUpdateSettingsAllowsClearingTrivyServerWithStoredToken(t *testing.T) {
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
