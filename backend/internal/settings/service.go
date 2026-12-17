@@ -554,7 +554,7 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 		submittedValue("trivyServerUrl"),
 		normalizeTargetURL,
 		map[string]bool{"trivyServerToken": cfg.TrivyServerToken.Value != ""},
-		map[string]bool{"trivyServerToken": pending["trivyServerToken"] != ""},
+		map[string]bool{"trivyServerToken": submittedValue("trivyServerToken") != nil},
 	); err != nil {
 		return err
 	}
@@ -610,7 +610,7 @@ func (s *SettingsService) prepareUpdateValues(updates []types.SettingUpdate) ([]
 		if err := validateValue(field, update.Value); err != nil {
 			return nil, err
 		}
-		if slices.Contains([]string{"depotToken", "trivyServerToken"}, update.Key) && strings.TrimSpace(update.Value) == "" {
+		if update.Key == "depotToken" && strings.TrimSpace(update.Value) == "" {
 			continue
 		}
 		value := cmp.Or(update.Value, field.defaultValue)
