@@ -64,15 +64,18 @@ func TestPathMapper_PathOutsidePrefix_NoTranslation(t *testing.T) {
 
 func TestPathMapper_PathTraversalPrevention(t *testing.T) {
 	pm := NewPathMapper("/app/data/projects", "/host/projects")
-	result, _, err := pm.ContainerToHost("/app/data/projects/../../etc/passwd")
+	result, mapped, err := pm.ContainerToHost("/app/data/projects/../../etc/passwd")
 	require.NoError(t, err)
+	assert.False(t, mapped)
 	assert.Equal(t, "/app/etc/passwd", result)
-}
 
-func TestPathMapper_DotDotPrefixedChildPath(t *testing.T) {
-	pm := NewPathMapper("/app/data/projects", "/host/projects")
+	result, mapped, err = pm.ContainerToHost("/app/data")
+	require.NoError(t, err)
+	assert.False(t, mapped)
+	assert.Equal(t, "/app/data", result)
 
-	result, mapped, err := pm.ContainerToHost("/app/data/projects/..data/app.conf")
+	// Child directories whose names start with ".." are still inside the prefix.
+	result, mapped, err = pm.ContainerToHost("/app/data/projects/..data/app.conf")
 	require.NoError(t, err)
 	assert.True(t, mapped)
 	assert.Equal(t, "/host/projects/..data/app.conf", result)
@@ -81,12 +84,6 @@ func TestPathMapper_DotDotPrefixedChildPath(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, mapped)
 	assert.Equal(t, "/host/projects/..hidden", result)
-
-	// Parent traversal still stays unmapped.
-	result, mapped, err = pm.ContainerToHost("/app/data")
-	require.NoError(t, err)
-	assert.False(t, mapped)
-	assert.Equal(t, "/app/data", result)
 }
 
 func TestBindVolumeDevice_MountOptionTokens(t *testing.T) {
