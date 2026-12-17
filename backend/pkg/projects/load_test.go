@@ -742,3 +742,24 @@ volumes:
 		})
 	}
 }
+
+func TestLoadComposeProject_EnvFileRawFormat(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	composePath := filepath.Join(dir, "compose.yaml")
+	composeContent := "services:\n  test:\n    image: alpine:latest\n    env_file:\n      - path: ./runtime.env\n        format: raw\n"
+	require.NoError(t, os.WriteFile(composePath, []byte(composeContent), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "runtime.env"), []byte("TEST_PASSWORD=example$TESTvalue\n"), 0o600))
+
+	project, err := LoadComposeProject(t.Context(), LoadOptions{
+		ComposeFile: composePath,
+		ProjectName: "raw-env-file",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, project)
+
+	value := project.Services["test"].Environment["TEST_PASSWORD"]
+	require.NotNil(t, value)
+	assert.Equal(t, "example$TESTvalue", *value)
+}
