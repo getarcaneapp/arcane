@@ -80,6 +80,7 @@ type (
 		Date    string `json:"date" doc:"UTC day, YYYY-MM-DD"`
 		Updated int    `json:"updated"`
 		Failed  int    `json:"failed"`
+		Blocked int    `json:"blocked"`
 	}
 
 	UpdatedResource struct {
@@ -100,11 +101,20 @@ type (
 		Image   string `json:"image,omitempty" doc:"Image the container was updated to"`
 	}
 
+	FailedUpdate struct {
+		FailedAt time.Time `json:"failedAt"`
+		EnvironmentTag
+
+		Name  string `json:"name"`
+		Error string `json:"error,omitempty"`
+	}
+
 	UpdaterOverview struct {
 		Trend         []UpdaterTrendPoint   `json:"trend" doc:"Days with update activity, oldest first"`
 		TopContainers []UpdatedResource     `json:"topContainers"`
 		TopProjects   []UpdatedResource     `json:"topProjects"`
 		Recent        []RecentUpdate        `json:"recent"`
+		Failures      []FailedUpdate        `json:"failures"`
 		Totals        UpdaterOverviewTotals `json:"totals"`
 
 		ProjectsUnavailable bool `json:"projectsUnavailable,omitempty" doc:"Containers could not be listed, so project totals and rankings are missing"`

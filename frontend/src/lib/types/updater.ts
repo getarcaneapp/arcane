@@ -47,9 +47,10 @@ export interface RecentUpdate {
 
 export interface UpdaterOverview {
 	totals: { updated: number; failed: number; blocked: number; containers: number; projects: number };
-	trend: { date: string; updated: number; failed: number }[];
+	trend: { date: string; updated: number; failed: number; blocked?: number }[];
 	topContainers: UpdatedResource[];
 	topProjects: UpdatedResource[];
 	recent: RecentUpdate[];
+	failures?: { name: string; failedAt: string; error?: string }[];
 	projectsUnavailable?: boolean;
 }
