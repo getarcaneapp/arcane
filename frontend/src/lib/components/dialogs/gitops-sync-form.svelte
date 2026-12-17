@@ -16,7 +16,7 @@
 				composeOverridePath: z.string().default(''),
 				envContent: z.string().default(''),
 				backupDirectory: z.string().default(''),
-				commitMessage: z.string().max(200).default(''),
+				commitMessage: z.string().default(''),
 				backupPaths: z.array(z.string()).default([]),
 				includeEnvFile: z.boolean().default(false),
 				backupOnSave: z.boolean().default(true),
@@ -49,6 +49,14 @@
 							code: 'custom',
 							message: m.destination_folder_required(),
 							path: ['backupDirectory'],
+							input: value
+						});
+					}
+					if (value.commitMessage.trim().length > 200) {
+						ctx.issues.push({
+							code: 'custom',
+							message: m.common_max_length({ field: m.commit_message(), maxLength: 200 }),
+							path: ['commitMessage'],
 							input: value
 						});
 					}
@@ -347,8 +355,12 @@
 	const selectedProject = $derived(projects.find((project) => project.id === selectedProjectId));
 	const suggestedBackupDirectory = $derived.by(() => {
 		if (!selectedProject) return inputs.composePath.value.split('/').slice(0, -1).join('/');
-		const environmentName = environmentStore.available.find((env) => env.id === environmentId)?.name.trim();
-		return [environmentName, selectedProject.name].filter(Boolean).join('/');
+		// Display names can hold slashes, backslashes, colons or dots that the backend rejects in a repository path.
+		const environmentFolder = environmentStore.available
+			.find((env) => env.id === environmentId)
+			?.name.trim()
+			.replace(/[^\p{L}\p{N}_-]+/gu, '-');
+		return [environmentFolder, selectedProject.name].filter(Boolean).join('/');
 	});
 	const effectiveBackupDirectory = $derived(inputs.backupDirectory.value.trim() || suggestedBackupDirectory);
 	const hookBrowseRoot = $derived.by(() => {
