@@ -13,6 +13,8 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
@@ -351,6 +353,29 @@ func TestLoadComposeProject_EmptyProjectsDirectoryDoesNotCreateParentGlobalEnv(t
 
 	_, statErr := os.Stat(filepath.Join(projectsRoot, "nested", GlobalEnvFileName))
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestLoadComposeProject_SupportsRawEnvFileFormat(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	composePath := filepath.Join(dir, "compose.yaml")
+	require.NoError(t, os.WriteFile(composePath, []byte(`services:
+  app:
+    image: alpine:latest
+    env_file:
+      - path: ./runtime.env
+        format: raw
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "runtime.env"), []byte("TEST_PASSWORD=example$TESTvalue\n"), 0o600))
+
+	project, err := LoadComposeProject(t.Context(), LoadOptions{
+		ComposeFile:       composePath,
+		ProjectName:       "demo",
+		ProjectsDirectory: dir,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "example$TESTvalue", kit.FromPtr(project.Services["app"].Environment["TEST_PASSWORD"]))
 }
 
 func TestLoadComposeProjectLenient_ToleratesUndefinedVariables(t *testing.T) {
