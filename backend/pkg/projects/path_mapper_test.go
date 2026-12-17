@@ -64,9 +64,87 @@ func TestPathMapper_PathOutsidePrefix_NoTranslation(t *testing.T) {
 
 func TestPathMapper_PathTraversalPrevention(t *testing.T) {
 	pm := NewPathMapper("/app/data/projects", "/host/projects")
-	result, _, err := pm.ContainerToHost("/app/data/projects/../../etc/passwd")
+	result, mapped, err := pm.ContainerToHost("/app/data/projects/../../etc/passwd")
 	require.NoError(t, err)
+	assert.False(t, mapped)
 	assert.Equal(t, "/app/etc/passwd", result)
+
+	result, mapped, err = pm.ContainerToHost("/app/data")
+	require.NoError(t, err)
+	assert.False(t, mapped)
+	assert.Equal(t, "/app/data", result)
+
+	// Child directories whose names start with ".." are still inside the prefix.
+	result, mapped, err = pm.ContainerToHost("/app/data/projects/..data/app.conf")
+	require.NoError(t, err)
+	assert.True(t, mapped)
+	assert.Equal(t, "/host/projects/..data/app.conf", result)
+
+	result, mapped, err = pm.ContainerToHost("/app/data/projects/..hidden")
+	require.NoError(t, err)
+	assert.True(t, mapped)
+	assert.Equal(t, "/host/projects/..hidden", result)
+}
+
+func TestBindVolumeDevice_MountOptionTokens(t *testing.T) {
+	tests := []struct {
+		name       string
+		driver     string
+		opts       map[string]string
+		wantDevice string
+		wantOK     bool
+	}{
+		{
+			name:       "plain bind",
+			driver:     "local",
+			opts:       map[string]string{"type": "none", "o": "bind", "device": "/srv/data"},
+			wantDevice: "/srv/data",
+			wantOK:     true,
+		},
+		{
+			name:       "bind with extra options",
+			driver:     "local",
+			opts:       map[string]string{"type": "none", "o": "ro, bind", "device": "/srv/data"},
+			wantDevice: "/srv/data",
+			wantOK:     true,
+		},
+		{
+			name:       "rbind option",
+			driver:     "local",
+			opts:       map[string]string{"type": "none", "o": "rbind,rprivate", "device": "/srv/data"},
+			wantDevice: "/srv/data",
+			wantOK:     true,
+		},
+		{
+			name:       "nfs host containing bind substring",
+			driver:     "local",
+			opts:       map[string]string{"type": "nfs", "o": "addr=bind.internal,rw", "device": ":/exports/data"},
+			wantDevice: "",
+			wantOK:     false,
+		},
+		{
+			name:       "cifs username containing bind substring",
+			driver:     "local",
+			opts:       map[string]string{"type": "cifs", "o": "username=bindsvc,vers=3.0", "device": "//files/share"},
+			wantDevice: "",
+			wantOK:     false,
+		},
+		{
+			name:       "nobind option",
+			driver:     "local",
+			opts:       map[string]string{"type": "none", "o": "nobind", "device": "/srv/data"},
+			wantDevice: "",
+			wantOK:     false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			device, ok := BindVolumeDevice(tc.driver, tc.opts)
+			assert.Equal(t, tc.wantOK, ok)
+			assert.Equal(t, tc.wantDevice, device)
+		})
+	}
 }
 
 func TestPathMapper_FromMounts_NestedIndependentMount(t *testing.T) {

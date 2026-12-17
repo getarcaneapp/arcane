@@ -116,7 +116,7 @@ func (pm *PathMapper) ContainerToHost(containerPath string) (string, bool, error
 		return "", false, fmt.Errorf("failed to calculate relative path: %w", err)
 	}
 
-	if strings.HasPrefix(relPath, "..") || relPath == ".." || filepath.IsAbs(relPath) {
+	if relPath == ".." || strings.HasPrefix(relPath, ".."+string(filepath.Separator)) || filepath.IsAbs(relPath) {
 		return cleaned, false, nil
 	}
 
@@ -218,12 +218,22 @@ func BindVolumeDevice(driver string, options map[string]string) (string, bool) {
 	if driver != "" && driver != "local" {
 		return "", false
 	}
-	if !strings.Contains(options["o"], "bind") {
+	if !hasBindMountOption(options["o"]) {
 		return "", false
 	}
 
 	device := strings.TrimSpace(options["device"])
 	return device, device != ""
+}
+
+func hasBindMountOption(opts string) bool {
+	for opt := range strings.SplitSeq(opts, ",") {
+		switch strings.TrimSpace(opt) {
+		case "bind", "rbind":
+			return true
+		}
+	}
+	return false
 }
 
 func RemapEscapedRelativeSources(
