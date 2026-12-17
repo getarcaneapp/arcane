@@ -1,4 +1,4 @@
-import type { NotificationSettings } from '../notification';
+import type { EmailTemplate, NotificationSettings } from '../notification';
 import type { CreateRequest } from './pagination';
 
 export type EmailTLSMode = 'none' | 'starttls' | 'ssl';
@@ -49,7 +49,7 @@ export interface DiscordFormValues extends BaseProviderFormValues {
 	avatarUrl: string;
 }
 
-export interface EmailFormValues extends BaseProviderFormValues {
+export interface EmailFormValues extends BaseProviderFormValues, EmailTemplate {
 	smtpHost: string;
 	smtpPort: number;
 	smtpUsername: string;
@@ -296,6 +296,8 @@ export function emailSettingsToFormValues(settings?: NotificationSettings): Emai
 		toAddresses: getStringArray(cfg, 'toAddresses').join(', '),
 		tlsMode: getString(cfg, 'tlsMode', 'starttls') as EmailTLSMode,
 		authMode: getString(cfg, 'authMode', 'auto') as EmailAuthMode,
+		subjectTemplate: getString(cfg, 'subjectTemplate'),
+		bodyTemplate: getString(cfg, 'bodyTemplate'),
 		...eventFlagsToFormValues(events)
 	};
 }
@@ -394,6 +396,8 @@ export function emailFormValuesToSettings(values: EmailFormValues): Notification
 				.filter((addr) => addr.length > 0),
 			tlsMode: values.tlsMode,
 			authMode: values.authMode,
+			subjectTemplate: values.subjectTemplate.trim(),
+			bodyTemplate: values.bodyTemplate.trim(),
 			events: formValuesToEventFlags(values)
 		}
 	};

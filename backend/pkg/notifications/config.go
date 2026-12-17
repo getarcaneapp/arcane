@@ -1,5 +1,7 @@
 package notifications
 
+import "getarcane.dev/types/v3"
+
 type (
 	NotificationProvider string
 
@@ -18,15 +20,18 @@ type (
 	}
 
 	EmailConfig struct {
-		Events       map[NotificationEventType]bool `json:"events,omitempty"`
-		SMTPHost     string                         `json:"smtpHost"`
-		SMTPUsername string                         `json:"smtpUsername"`
-		SMTPPassword string                         `json:"smtpPassword"`
-		FromAddress  string                         `json:"fromAddress"`
-		TLSMode      EmailTLSMode                   `json:"tlsMode"`
-		AuthMode     EmailAuthMode                  `json:"authMode,omitempty"`
-		ToAddresses  []string                       `json:"toAddresses"`
-		SMTPPort     int                            `json:"smtpPort"`
+		Events map[NotificationEventType]bool `json:"events,omitempty"`
+		// Empty templates keep Arcane's default subject and layout.
+		types.EmailTemplate
+
+		SMTPHost     string        `json:"smtpHost"`
+		SMTPUsername string        `json:"smtpUsername"`
+		SMTPPassword string        `json:"smtpPassword"`
+		FromAddress  string        `json:"fromAddress"`
+		TLSMode      EmailTLSMode  `json:"tlsMode"`
+		AuthMode     EmailAuthMode `json:"authMode,omitempty"`
+		ToAddresses  []string      `json:"toAddresses"`
+		SMTPPort     int           `json:"smtpPort"`
 	}
 
 	TelegramConfig struct {

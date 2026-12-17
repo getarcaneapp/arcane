@@ -131,6 +131,7 @@ var (
 	ErrImageScanInProgress                     = Classify(ErrConflict, errors.New("an image update check is already in progress"))
 	ErrVulnerabilityScanNotFound               = Classify(ErrNotFound, errors.New("Vulnerability scan not found"))
 	ErrInvalidNotificationPayloadTemplate      = Classify(ErrValidation, errors.New("invalid generic webhook payload template"))
+	ErrInvalidNotificationEmailTemplate        = Classify(ErrValidation, errors.New("invalid email template"))
 	ErrRedeployAfterSyncFailed                 = errors.New("redeploy failed")
 	ErrSelfRedeployBlocked                     = errors.New("arcane cannot redeploy itself; use the system upgrade flow (Settings -> Updates) instead")
 	ErrGitOpsSyncProjectBindingBroken          = errors.New("GitOps sync project binding broken")
