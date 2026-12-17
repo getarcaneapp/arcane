@@ -288,6 +288,7 @@ func (s *ProjectService) EnsureGitOpsProjectLinked(ctx context.Context, gitOpsSy
 		RedeployPolicy:         gitOpsSync.RedeployPolicy,
 		Mode:                   gitOpsSync.Mode,
 		BackupDirectory:        gitOpsSync.BackupDirectory,
+		CommitMessage:          gitOpsSync.CommitMessage,
 		BackupPaths:            gitOpsSync.BackupPaths,
 		BackupOnSave:           gitOpsSync.BackupOnSave,
 		BackupPending:          gitOpsSync.BackupPending,

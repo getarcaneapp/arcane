@@ -173,6 +173,7 @@ func (s *Service) ApplyCreate(ctx context.Context, tx *gorm.DB, req types.GitOps
 	syncRecord.BackupDirectory = backupConfig.directory
 	syncRecord.ComposePath = path.Join(backupConfig.directory, backupConfig.composeFile)
 	syncRecord.BackupPaths = database.StringSlice(backupConfig.paths)
+	syncRecord.CommitMessage = strings.TrimSpace(req.CommitMessage)
 	syncRecord.BackupOnSave = kit.Ternary(submitted["backupOnSave"], req.BackupOnSave, true)
 	syncRecord.AutoSync = kit.Ternary(submitted["autoSync"], req.AutoSync, true)
 	syncRecord.SyncInterval = kit.Ternary(submitted["syncInterval"], req.SyncInterval, DefaultBackupIntervalMinutes)
@@ -275,6 +276,9 @@ func (s *Service) ApplyModeUpdates(ctx context.Context, current *projectInternal
 	}
 	if submitted["backupOnSave"] {
 		updates["backup_on_save"] = req.BackupOnSave
+	}
+	if submitted["commitMessage"] {
+		updates["commit_message"] = strings.TrimSpace(req.CommitMessage)
 	}
 	return nil
 }
@@ -703,9 +707,13 @@ func (
 	}
 
 	var message strings.Builder
-	fmt.Fprintf(&message, "Back up %s from Arcane", project.Name)
-	if actor.Username != "" && actor.ID != types.SystemUser.ID {
-		fmt.Fprintf(&message, " (%s)", actor.Username)
+	if localSync.CommitMessage != "" {
+		message.WriteString(localSync.CommitMessage)
+	} else {
+		fmt.Fprintf(&message, "Back up %s from Arcane", project.Name)
+		if actor.Username != "" && actor.ID != types.SystemUser.ID {
+			fmt.Fprintf(&message, " (%s)", actor.Username)
+		}
 	}
 	message.WriteString("\n")
 	for _, change := range analysis.changes[:min(len(analysis.changes), BackupCommitFileLines)] {

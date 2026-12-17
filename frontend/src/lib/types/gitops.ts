@@ -77,6 +77,7 @@ export interface GitOpsSync {
 	targetType: string;
 	mode: GitOpsSyncMode;
 	backupDirectory?: string;
+	commitMessage?: string;
 	backupPaths?: string[];
 	backupOnSave: boolean;
 	backupPending: boolean;

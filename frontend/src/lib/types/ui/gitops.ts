@@ -34,6 +34,7 @@ export type GitOpsSyncWritable =
 	| 'projectId'
 	| 'projectName'
 	| 'backupDirectory'
+	| 'commitMessage'
 	| 'backupPaths'
 	| 'backupOnSave'
 	| 'autoSync'

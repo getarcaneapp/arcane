@@ -121,6 +121,14 @@
 	{/if}
 </div>
 
+<FormInput
+	label={m.commit_message()}
+	type="text"
+	placeholder={m.commit_message_placeholder()}
+	helpText={m.commit_message_description()}
+	bind:input={inputs.commitMessage}
+/>
+
 <div class={isNewProject ? 'hidden' : 'space-y-2'}>
 	<div class="flex h-56 flex-col overflow-hidden rounded-md border border-border/50">
 		{#if !selectedProjectId}
