@@ -708,7 +708,7 @@ func (
 
 	var message strings.Builder
 	if localSync.CommitMessage != "" {
-		message.WriteString(localSync.CommitMessage)
+		message.WriteString(strings.NewReplacer("{project}", project.Name, "{user}", actor.Username).Replace(localSync.CommitMessage))
 	} else {
 		fmt.Fprintf(&message, "Back up %s from Arcane", project.Name)
 		if actor.Username != "" && actor.ID != types.SystemUser.ID {

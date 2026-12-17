@@ -124,8 +124,8 @@
 <FormInput
 	label={m.commit_message()}
 	type="text"
-	placeholder={m.commit_message_placeholder()}
-	helpText={m.commit_message_description()}
+	placeholder={m.commit_message_placeholder({ project: '{project}' })}
+	helpText={m.commit_message_description({ project: '{project}', user: '{user}' })}
 	bind:input={inputs.commitMessage}
 />
 

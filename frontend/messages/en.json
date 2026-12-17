@@ -5358,6 +5358,6 @@
   "email_preview_failed": "Failed to render the email preview",
   "subject": "Subject",
   "commit_message": "Commit message",
-  "commit_message_placeholder": "Back up my-project from Arcane",
-  "commit_message_description": "Subject line of the commits Arcane pushes. Leave blank to use Arcane's default."
+  "commit_message_placeholder": "Back up {project} from Arcane",
+  "commit_message_description": "Subject line of the commits Arcane pushes. {project} and {user} are replaced with the project name and the user who triggered the backup. Leave blank to use Arcane's default."
 }
