@@ -167,7 +167,11 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	probeClient, err := mobyClient.New(mobyClient.WithHost(host))
+	// QNAP's overlay2 engine can exhaust dockerd on the first dashboard scan (#5317).
+	var qnap bool
+	probeClient, err := mobyClient.New(mobyClient.WithHost(host), mobyClient.WithHTTPResponseHook(func(resp *http.Response) {
+		qnap = strings.Contains(strings.ToLower(resp.Header.Get("Server")), "-qnap")
+	}))
 	if err != nil {
 		return fmt.Errorf("failed to refresh Docker client: failed to create Docker probe client: %w", err)
 	}
@@ -187,6 +191,7 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 
 	s.mu.Lock()
 	if s.Client != nil && apiVersion == s.clientVersion && host == s.clientHost {
+		s.settingsService.QNAPDocker.Store(qnap)
 		s.clientLastProbe = time.Now()
 		s.mu.Unlock()
 		return nil
@@ -202,6 +207,17 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 		mobyClient.WithHost(host),
 		mobyClient.WithAPIVersion(apiVersion),
 		mobyClient.WithHTTPRequestHook(func(req *http.Request) error {
+			// Enforce this here so volume cache refreshes and stats streams are covered too.
+			if req.Method == http.MethodGet {
+				path := req.URL.Path
+				sizedList := strings.HasSuffix(path, "/containers/json") && req.URL.Query().Get("size") == "1"
+				if (sizedList || strings.HasSuffix(path, "/system/df")) && !s.settingsService.IsFeatureEnabled(req.Context(), types.FeatureDockerDiskUsage) {
+					return common.ErrDockerDiskUsageDisabled
+				}
+				if strings.HasSuffix(path, "/stats") && strings.Contains(path, "/containers/") && !s.settingsService.IsFeatureEnabled(req.Context(), types.FeatureContainerStats) {
+					return common.ErrContainerStatsDisabled
+				}
+			}
 			dropInventoryOnWrite(req.Method)
 			return nil
 		}),
@@ -220,6 +236,7 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 		closeDockerClient(ctx, cli, "stale host after settings change")
 		return s.RefreshClient(ctx)
 	}
+	s.settingsService.QNAPDocker.Store(qnap)
 	if s.Client != nil && apiVersion == s.clientVersion && host == s.clientHost {
 		s.clientLastProbe = time.Now()
 		s.mu.Unlock()
@@ -235,6 +252,11 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	s.engineClient = nil
 	s.mu.Unlock()
 
+	if qnap {
+		slog.WarnContext(ctx, "QNAP Docker detected; disk usage and container stats default to off",
+			"diskUsageEnabled", s.settingsService.IsFeatureEnabled(ctx, types.FeatureDockerDiskUsage),
+			"containerStatsEnabled", s.settingsService.IsFeatureEnabled(ctx, types.FeatureContainerStats))
+	}
 	closeDockerClient(ctx, oldClient, "replaced")
 
 	return nil
@@ -461,6 +483,9 @@ func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summa
 }
 
 func (s *DockerClientService) GetDiskUsage(ctx context.Context) (mobyClient.DiskUsageResult, error) {
+	if !s.settingsService.IsFeatureEnabled(ctx, types.FeatureDockerDiskUsage) {
+		return mobyClient.DiskUsageResult{}, common.ErrDockerDiskUsageDisabled
+	}
 	inventory := s.inventory.Load()
 	requestedAt := time.Now()
 	unchanged := func(last *diskUsageSnapshot, current *dockerInventory) bool {

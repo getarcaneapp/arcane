@@ -61,6 +61,8 @@ export type Settings = {
 	vulnerabilityScanEnabled?: boolean;
 	featureVulnerabilityManagementEnabled?: boolean;
 	featureSwarmEnabled?: boolean;
+	dockerDiskUsageEnabled?: boolean;
+	containerStatsEnabled?: boolean;
 	vulnerabilityScanInterval?: number;
 	autoHealEnabled?: boolean;
 	autoHealMode?: 'exclude' | 'include';

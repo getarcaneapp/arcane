@@ -95,6 +95,7 @@ func TestCollectMaxAge(t *testing.T) {
 			svc := New(Params{
 				GetClient:  func(context.Context) (*mobyClient.Client, error) { return dockerClient, nil },
 				DockerHost: func() (string, error) { return "test", nil },
+				Enabled:    func(context.Context) bool { return true },
 				CacheTTL:   tt.cacheTTL,
 			})
 			for range 2 {
@@ -132,6 +133,7 @@ func TestCollectWithholdsCPUUntilABaselineExists(t *testing.T) {
 	svc := New(Params{
 		GetClient:  func(context.Context) (*mobyClient.Client, error) { return dockerClient, nil },
 		DockerHost: func() (string, error) { return "test", nil },
+		Enabled:    func(context.Context) bool { return true },
 		CacheTTL:   ContainerResourceBaselineTTL,
 	})
 	web := []types.ContainerSummary{{ID: "web", State: "running"}}
@@ -178,6 +180,7 @@ func TestCollectReportsIOAndPIDs(t *testing.T) {
 	svc := New(Params{
 		GetClient:  func(context.Context) (*mobyClient.Client, error) { return dockerClient, nil },
 		DockerHost: func() (string, error) { return "test", nil },
+		Enabled:    func(context.Context) bool { return true },
 		CacheTTL:   ContainerResourceSampleTTL,
 	})
 	samples, err := svc.Collect(t.Context(), []types.ContainerSummary{{ID: "web", State: "running"}}, ContainerResourceSampleTTL, false)

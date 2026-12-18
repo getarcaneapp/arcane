@@ -595,18 +595,20 @@ func (s *Service) requiredSpace(
 	unknown := slices.ContainsFunc(names, func(name string) bool {
 		return inspected[name].Size <= 0
 	})
-	if unknown && sourceEnvironmentID != environmentInternal.LocalEnvironmentID {
+	if unknown && sourceEnvironmentID == environmentInternal.LocalEnvironmentID {
+		var err error
+		sizes, err = s.deps.VolumeSizes(ctx)
+		if err != nil && !errors.Is(err, common.ErrDockerDiskUsageDisabled) {
+			return 0, fmt.Errorf("measure source volumes: %w", err)
+		}
+		unknown = err != nil
+	}
+	if unknown {
 		plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
 			Code:     types.ProjectTransferTargetSpace,
 			Severity: types.ProjectTransferSeverityWarning,
 			Message:  fmt.Sprintf("The size of some volumes of project %s could not be measured on the source environment, so free space on the target environment was not verified.", projectName),
 		})
-	}
-	if unknown && sourceEnvironmentID == environmentInternal.LocalEnvironmentID {
-		var err error
-		if sizes, err = s.deps.VolumeSizes(ctx); err != nil {
-			return 0, fmt.Errorf("measure source volumes: %w", err)
-		}
 	}
 	var bundleSize, largest int64
 	for _, name := range slices.Compact(slices.Sorted(slices.Values(names))) {

@@ -246,6 +246,8 @@
 		featureVulnerabilityManagementEnabled: Boolean(settings?.values.featureVulnerabilityManagementEnabled),
 		featureSwarmEnabled: Boolean(settings?.values.featureSwarmEnabled),
 		metricsEnabled: Boolean(settings?.values.metricsEnabled),
+		dockerDiskUsageEnabled: Boolean(settings?.values.dockerDiskUsageEnabled),
+		containerStatsEnabled: Boolean(settings?.values.containerStatsEnabled),
 		name: loadedEnvironment.name,
 		enabled: loadedEnvironment.enabled
 	} as EnvironmentFormValues);
@@ -293,6 +295,10 @@
 
 	function featureOverrideMessage(id: FeatureID): string {
 		switch (id) {
+			case 'dockerDiskUsage':
+				return m.setting_lock_env_description({ envName: 'ARCANE_DOCKER_DISK_USAGE_ENABLED' });
+			case 'containerStats':
+				return m.setting_lock_env_description({ envName: 'ARCANE_CONTAINER_STATS_ENABLED' });
 			case 'metricsHistory':
 				return m.metrics_environment_override();
 			case 'swarm':
@@ -635,6 +641,28 @@
 							/>
 						{/snippet}
 					</SettingsRow>
+					{#each featureDefinitions.filter((feature) => feature.id === 'dockerDiskUsage' || feature.id === 'containerStats') as feature (feature.id)}
+						{@const input = formInputs[feature.settingKey]}
+						<SettingsRow
+							for={feature.id}
+							label={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage() : m.container_stats()}
+							description={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage_description() : m.container_stats_description()}
+							lock={settings?.meta[feature.settingKey]}
+							error={input.error}
+							layout="switch"
+						>
+							{#snippet children({ describedBy, errorId })}
+								<Switch
+									id={feature.id}
+									bind:checked={input.value}
+									disabled={featureSwitchDisabled(feature.id)}
+									aria-invalid={!!input.error}
+									aria-describedby={describedBy}
+									aria-errormessage={errorId}
+								/>
+							{/snippet}
+						</SettingsRow>
+					{/each}
 					{#if swarmActive}
 						<!-- An active cluster keeps Swarm on, so the stored toggle is shown locked. -->
 						<SettingsRow for="swarm" label={m.swarm()} description={m.features_swarm_locked()} layout="switch">

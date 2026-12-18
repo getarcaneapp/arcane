@@ -12,6 +12,16 @@ export const featureDefinitions = [
 		defaultEnabled: false
 	},
 	{
+		id: 'dockerDiskUsage',
+		settingKey: 'dockerDiskUsageEnabled',
+		defaultEnabled: true
+	},
+	{
+		id: 'containerStats',
+		settingKey: 'containerStatsEnabled',
+		defaultEnabled: true
+	},
+	{
 		id: 'metricsHistory',
 		settingKey: 'metricsEnabled',
 		defaultEnabled: true

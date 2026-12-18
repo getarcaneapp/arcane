@@ -83,6 +83,7 @@ type (
 		effects       []func()
 		writes        sync.Mutex
 		effectsMu     sync.Mutex
+		QNAPDocker    atomic.Bool
 		effectsClosed bool
 	}
 
@@ -621,6 +622,9 @@ func (s *SettingsService) prepareUpdateValues(updates []types.SettingUpdate) ([]
 		}
 		value := cmp.Or(update.Value, field.defaultValue)
 		current, _, _, _ := cfg.FieldByKey(update.Key)
+		if s.disabledByEngineDefault(update.Key) && !s.IsConfigured(update.Key) {
+			current = "false"
+		}
 		// Saving a Git limit makes it agent-wide even when it equals the built-in default.
 		gitLimit := update.Key == "gitSyncMaxFiles" || update.Key == "gitSyncMaxTotalSizeMb" || update.Key == "gitSyncMaxBinarySizeMb"
 		if value == current && (!gitLimit || s.IsConfigured(update.Key)) {
@@ -776,12 +780,19 @@ func (s *SettingsService) SettingsSnapshot(visibility SettingVisibility, scopes 
 			continue
 		}
 		value := values.Field(field.index).FieldByName("Value").String()
+		defaultValue := field.defaultValue
+		if s.disabledByEngineDefault(field.key) {
+			defaultValue = "false"
+			if current.sources[field.position] == SourceDefault {
+				value = defaultValue
+			}
+		}
 		locked, reason := s.IsLocked(field.key)
 		states = append(states, types.SettingState{
 			Key:        field.key,
 			Value:      kit.Ternary(field.isSensitive && value != "", redactionMask, value),
 			Type:       field.valueType,
-			Default:    field.defaultValue,
+			Default:    defaultValue,
 			Source:     string(current.sources[field.position]),
 			Locked:     locked,
 			LockReason: string(reason),
@@ -1087,9 +1098,16 @@ func (s *SettingsService) Stop(ctx context.Context) error {
 	}
 }
 
+func (s *SettingsService) disabledByEngineDefault(key string) bool {
+	return s.QNAPDocker.Load() && (key == types.FeatureDockerDiskUsageSettingKey || key == types.FeatureContainerStatsSettingKey)
+}
+
 func (s *SettingsService) IsFeatureEnabled(ctx context.Context, id types.FeatureID) bool {
 	definition, ok := types.LookupFeature(id)
 	if !ok {
+		return false
+	}
+	if s.disabledByEngineDefault(definition.SettingKey) && !s.IsConfigured(definition.SettingKey) {
 		return false
 	}
 	cfg := s.GetSettingsConfig()

@@ -5366,5 +5366,8 @@
   "update_history_range": "Update history range",
   "last_updated": "Last updated",
   "daily_update_counts": "{date}: {updated} applied, {failed} failed, {blocked} blocked",
-  "secret_provider_refresh": "Secret Provider Refresh"
+  "secret_provider_refresh": "Secret Provider Refresh",
+  "docker_disk_usage": "Docker Disk Usage",
+  "docker_disk_usage_description": "Calculate reclaimable space and volume sizes for the dashboard and cleanup. This can overload some QNAP Docker engines.",
+  "container_stats_description": "Collect CPU, memory, network, and disk activity for live container views and metrics. This can overload some QNAP Docker engines."
 }
