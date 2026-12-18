@@ -24,7 +24,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/platforms"
 	"github.com/distribution/reference"
@@ -1645,7 +1645,7 @@ func RateLimitRetryError(err error) error {
 		return err
 	}
 	if parseErr == nil && wait <= digestRetryMaxInterval {
-		return &backoff.RetryAfterError{Duration: wait}
+		return backoff.RetryAfter(wait, err)
 	}
 	return backoff.Permanent(err)
 }

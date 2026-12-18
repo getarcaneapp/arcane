@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	kit "kit.getarcane.app"

@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/distribution/reference"
@@ -546,7 +546,7 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 	defer s.eventService.BeginDockerResourceSuppressionWindow("image", "", imageName)()
 	var streamErr, rejectedErr error
 	for pullOptions := range s.PullOptionsWithAuth(ctx, imageName, externalCreds) {
-		_, retryErr := backoff.Retry(ctx, func() (struct{}, error) {
+		_, _ = backoff.Retry(ctx, func() (struct{}, error) {
 			var reader mobyClient.ImagePullResponse
 			reader, err = dockerClient.ImagePull(ctx, imageName, pullOptions)
 			streamErr = nil
@@ -566,7 +566,7 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 		attemptErr := errors.Join(err, streamErr)
 		// A wait cut short by ctx must surface the cancellation, not the stale rate-limit error.
 		if ctx.Err() != nil && attemptErr != nil && registryInternal.IsRateLimitErrorString(attemptErr.Error()) {
-			err, streamErr, attemptErr = retryErr, nil, retryErr
+			err, streamErr, attemptErr = context.Cause(ctx), nil, context.Cause(ctx)
 		}
 		if !ShouldRetryAnonymousPull(pullOptions, attemptErr) {
 			if attemptErr != nil && pullOptions.RegistryAuth == "" && rejectedErr != nil {

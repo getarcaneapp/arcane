@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
@@ -118,7 +118,8 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 		return "", ctx.Err()
 	}
 	if err != nil {
-		return "", fmt.Errorf("agent enrollment with %s was refused (%w); set ARCANE_AGENT_TOKEN to a valid enrollment token from the manager", opts.Config.MTLS.ManagerURL, err)
+		return "", fmt.Errorf("agent enrollment with %s was refused (%w); set ARCANE_AGENT_TOKEN to a valid enrollment token from the manager",
+			opts.Config.MTLS.ManagerURL, backoff.AsRetryError(err).LastErr)
 	}
 
 	if worker != storedWorker {
