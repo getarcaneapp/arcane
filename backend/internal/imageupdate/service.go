@@ -1609,7 +1609,7 @@ func (s *ImageUpdateService) RegisterWorkflows(engine *flow.Engine) error {
 func (s *ImageUpdateService) CheckWorkflow() *flow.Workflow { return s.checkWorkflow }
 
 func (s *ImageUpdateService) RunImageCheck(ctx context.Context, request types.ImageUpdateCheckRequest) (types.SchedulerOutcome, error) {
-	return s.engine.Run(ctx, s.checkWorkflow, request, activity.StartRequest{}, nil)
+	return s.engine.Run(ctx, s.checkWorkflow, request, activity.StartRequest{Metadata: database.JSON{"all": request.All}}, nil)
 }
 
 func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.ImageUpdateCheckRequest, credentials []types.ContainerRegistryCredential) (types.ImageUpdateBatchResponse, error) {
@@ -1631,7 +1631,7 @@ func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.Imag
 		})
 	}
 	var output imageCheckOutput
-	outcome, err := s.engine.Run(ctx, s.checkWorkflow, input, activity.StartRequest{}, &output)
+	outcome, err := s.engine.Run(ctx, s.checkWorkflow, input, activity.StartRequest{Metadata: database.JSON{"all": request.All}}, &output)
 	if err != nil {
 		// The workflow outlives a caller that stopped waiting, so finalize releases the credentials.
 		return nil, err

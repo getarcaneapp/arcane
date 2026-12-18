@@ -244,11 +244,23 @@ function failedJobHref(environmentId: string, jobId: string): string {
 	return resolve(`/(app)/agents/[id]?tab=history&job=${encodeURIComponent(jobId)}`, { id: environmentId });
 }
 
-function activityGroupKey(activity: Activity, status: Activity['status'] = activity.status): string {
+function isBatchImageCheck(activity: Activity): boolean {
+	return activity.type === 'image_update_check' && activity.resourceType === 'images';
+}
+
+/** Tells apart operations that share a type and resource: a project's jobs, and check-all from partial image checks. */
+function activityScope(activity: Activity): string {
+	if (activity.type === 'project_job_run') return String(activity.metadata?.['job'] ?? '');
+	if (isBatchImageCheck(activity) && activity.metadata?.['all'] === true) return 'all';
+	return '';
+}
+
+function activityGroupKey(activity: Activity, status = activity.status, scope = activityScope(activity)): string {
 	return [
 		activity.type,
 		activity.resourceType ?? '',
 		activity.resourceId || activity.resourceName || '',
+		scope,
 		status,
 		activity.sourceEnvironmentId || activity.environmentId
 	].join('|');
@@ -318,8 +330,9 @@ function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionI
 		...failedGroups
 			.filter((group) => {
 				const failedAt = parseInstant(group.activity.endedAt || group.activity.startedAt);
-				// A later success of the same operation means it recovered.
-				const succeeded = groupsByKey.get(activityGroupKey(group.activity, 'success'))?.activity;
+				// A later success of the same operation means it recovered; only a check-all covers a batch image check.
+				const scope = isBatchImageCheck(group.activity) ? 'all' : activityScope(group.activity);
+				const succeeded = groupsByKey.get(activityGroupKey(group.activity, 'success', scope))?.activity;
 				const succeededAt = parseInstant(succeeded?.endedAt || succeeded?.startedAt);
 				return (
 					!jobGroupKeys.has(group.key) &&
