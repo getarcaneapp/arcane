@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -37,6 +38,7 @@ type (
 		done          chan struct{}
 		cancel        context.CancelFunc
 		store         *gorm.DB
+		storeLock     *os.File
 		actorNames    sync.Map
 		address       string
 		storeURL      string
@@ -205,6 +207,9 @@ func (r *Runtime) Start(ctx, appCtx context.Context, onFailure func(error)) erro
 		r.finish(err)
 		return err
 	}
+	if strings.HasPrefix(r.storeURL, "file:") {
+		r.reclaimStore(ctx)
+	}
 	if cleanupErr := removeOrphanedCancels(ctx, r.storeURL, r.workflows); cleanupErr != nil {
 		slog.WarnContext(ctx, "Failed to remove orphaned workflow cancel jobs", "error", cleanupErr)
 	}
@@ -261,6 +266,25 @@ func (r *Runtime) Start(ctx, appCtx context.Context, onFailure func(error)) erro
 			r.finish(runHostErr)
 			return runHostErr
 		}
+	}
+}
+
+// A killed host leaves its registration behind, blocking startup until the health check deadline expires.
+// Holding the store lock proves no live process owns that registration, so it is removed right away.
+func (r *Runtime) reclaimStore(ctx context.Context) {
+	parsed, err := url.Parse(r.storeURL)
+	if err == nil {
+		var storePath string
+		if storePath, err = url.PathUnescape(cmp.Or(parsed.Opaque, parsed.EscapedPath())); err == nil {
+			r.storeLock, err = lockStore(storePath + ".lock")
+		}
+	}
+	if err != nil {
+		slog.DebugContext(ctx, "Actor storage lock unavailable; a leftover host registration must expire on its own", "error", err)
+		return
+	}
+	if err = clearHosts(ctx, r.storeURL); err != nil {
+		slog.WarnContext(ctx, "Failed to remove leftover actor host registrations", "error", err)
 	}
 }
 
@@ -343,5 +367,8 @@ func (r *Runtime) finish(err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.runError = err
+	if r.storeLock != nil {
+		_ = r.storeLock.Close()
+	}
 	close(r.done)
 }
