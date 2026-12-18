@@ -244,16 +244,20 @@ function failedJobHref(environmentId: string, jobId: string): string {
 	return resolve(`/(app)/agents/[id]?tab=history&job=${encodeURIComponent(jobId)}`, { id: environmentId });
 }
 
+function activityGroupKey(activity: Activity, status: Activity['status'] = activity.status): string {
+	return [
+		activity.type,
+		activity.resourceType ?? '',
+		activity.resourceId || activity.resourceName || '',
+		status,
+		activity.sourceEnvironmentId || activity.environmentId
+	].join('|');
+}
+
 export function collapseActivities(activities: Activity[]): CollapsedActivity[] {
 	const groups = new Map<string, CollapsedActivity>();
 	for (const activity of activities) {
-		const key = [
-			activity.type,
-			activity.resourceType ?? '',
-			activity.resourceId || activity.resourceName || '',
-			activity.status,
-			activity.sourceEnvironmentId || activity.environmentId
-		].join('|');
+		const key = activityGroupKey(activity);
 		const existing = groups.get(key);
 		groups.set(key, existing ? { ...existing, ids: [...existing.ids, activity.id] } : { key, activity, ids: [activity.id] });
 	}
@@ -296,6 +300,7 @@ function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionI
 			return { ...entry, group: failedGroups.find((group) => group.ids.some((id) => runActivityIds.has(id))) };
 		});
 	const jobGroupKeys = new Set(failedJobs.flatMap(({ group }) => (group ? [group.key] : [])));
+	const groupsByKey = new Map(sources.activityGroups.map((group) => [group.key, group]));
 
 	return [
 		...failedJobs.map(({ environmentId, job, group }): AttentionItem => ({
@@ -313,11 +318,15 @@ function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionI
 		...failedGroups
 			.filter((group) => {
 				const failedAt = parseInstant(group.activity.endedAt || group.activity.startedAt);
+				// A later success of the same operation means it recovered.
+				const succeeded = groupsByKey.get(activityGroupKey(group.activity, 'success'))?.activity;
+				const succeededAt = parseInstant(succeeded?.endedAt || succeeded?.startedAt);
 				return (
 					!jobGroupKeys.has(group.key) &&
 					group.ids.length >= REPEATED_FAILURE_THRESHOLD &&
 					failedAt !== null &&
-					Temporal.Instant.compare(failedAt, cutoff) >= 0
+					Temporal.Instant.compare(failedAt, cutoff) >= 0 &&
+					(succeededAt === null || Temporal.Instant.compare(succeededAt, failedAt) < 0)
 				);
 			})
 			.map(({ key, activity, ids }): AttentionItem => {
