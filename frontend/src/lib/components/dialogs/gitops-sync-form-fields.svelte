@@ -16,7 +16,12 @@
 	import type { GitOpsRedeployPolicy } from '#lib/types/gitops.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
-	import type { GitOpsSyncBrowseTarget, GitOpsSyncFormState, GitOpsSyncTargetType } from './gitops-sync-form.svelte';
+	import type {
+		GitOpsSyncBrowseTarget,
+		GitOpsSyncFormState,
+		GitOpsSyncTargetType,
+		LockedLimits
+	} from './gitops-sync-form.svelte';
 	import GitOpsSyncScheduleFields from './gitops-sync-schedule-fields.svelte';
 
 	type Props = {
@@ -27,6 +32,7 @@
 		onTargetTypeChange: (value: GitOpsSyncTargetType) => void;
 		projectOptions: { value: string; label: string }[];
 		lockSyncDirectory: boolean;
+		lockedLimits: LockedLimits;
 		lifecycleEnabled: boolean;
 		canManageLifecycle: boolean;
 		hookConfigured: boolean;
@@ -42,6 +48,7 @@
 		onTargetTypeChange,
 		projectOptions,
 		lockSyncDirectory,
+		lockedLimits,
 		lifecycleEnabled,
 		canManageLifecycle,
 		hookConfigured,
@@ -227,23 +234,26 @@
 					label={m.git_sync_max_files_label()}
 					type="number"
 					placeholder="0"
+					disabled={!!lockedLimits.files}
 					helpText={m.git_sync_max_files_per_sync_help()}
-					bind:input={inputs.maxSyncFiles}
+					input={lockedLimits.files ?? inputs.maxSyncFiles}
 				/>
 				<FormInput
 					label={m.git_sync_max_total_size_label()}
 					type="number"
 					placeholder="0"
+					disabled={!!lockedLimits.total}
 					helpText={m.git_sync_max_total_size_per_sync_help()}
-					bind:input={inputs.maxSyncTotalSizeMb}
+					input={lockedLimits.total ?? inputs.maxSyncTotalSizeMb}
 				/>
 				{#if !bidirectional}
 					<FormInput
 						label={m.git_sync_max_binary_size_label()}
 						type="number"
 						placeholder="0"
+						disabled={!!lockedLimits.binary}
 						helpText={m.git_sync_max_binary_size_per_sync_help()}
-						bind:input={inputs.maxSyncBinarySizeMb}
+						input={lockedLimits.binary ?? inputs.maxSyncBinarySizeMb}
 					/>
 				{/if}
 			</div>

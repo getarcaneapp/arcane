@@ -261,7 +261,6 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		ProjectService: p.ProjectService,
 		SwarmService:   p.SwarmService,
 		EventService:   p.EventService,
-		Limits:         s.getEffectiveSyncLimits,
 		LogError:       logError,
 		UnregisterJob:  s.jobs.Unregister,
 	})
@@ -270,7 +269,6 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		RepoService:    p.RepoService,
 		ProjectService: p.ProjectService,
 		EventService:   p.EventService,
-		Limits:         s.getEffectiveSyncLimits,
 		LogError:       logError,
 		BranchLock:     s.backups.branchLock,
 	})
@@ -415,16 +413,9 @@ func (s *GitOpsSyncService) getEnvironmentSyncLimits(_ context.Context) (int, in
 
 func (s *GitOpsSyncService) getEffectiveSyncLimits(ctx context.Context, syncRecord *projectInternal.GitOpsSync) (int, int64, int64) {
 	maxFiles, maxTotalSize, maxBinarySize := s.getEnvironmentSyncLimits(ctx)
-	if syncRecord == nil {
-		return maxFiles, maxTotalSize, maxBinarySize
-	}
-	envPinned := func(key string) bool {
-		_, reason := s.settingsService.IsLocked(key)
-		return reason == settingsInternal.LockReasonEnv
-	}
-	return kit.Ternary(envPinned("gitSyncMaxFiles"), maxFiles, syncRecord.MaxSyncFiles),
-		kit.Ternary(envPinned("gitSyncMaxTotalSizeMb"), maxTotalSize, syncRecord.MaxSyncTotalSize),
-		kit.Ternary(envPinned("gitSyncMaxBinarySizeMb"), maxBinarySize, syncRecord.MaxSyncBinarySize)
+	return kit.Ternary(s.settingsService.IsConfigured("gitSyncMaxFiles"), maxFiles, syncRecord.MaxSyncFiles),
+		kit.Ternary(s.settingsService.IsConfigured("gitSyncMaxTotalSizeMb"), maxTotalSize, syncRecord.MaxSyncTotalSize),
+		kit.Ternary(syncRecord.Mode != types.GitOpsSyncModeBidirectional && s.settingsService.IsConfigured("gitSyncMaxBinarySizeMb"), maxBinarySize, syncRecord.MaxSyncBinarySize)
 }
 
 func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID string, params pagination.QueryParams) ([]types.GitOpsSync, pagination.Response, types.GitOpsSyncCounts, error) {
@@ -491,6 +482,9 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to paginate gitops syncs: %w", err)
 	}
 
+	for i := range syncs {
+		syncs[i].MaxSyncFiles, syncs[i].MaxSyncTotalSize, syncs[i].MaxSyncBinarySize = s.getEffectiveSyncLimits(ctx, &syncs[i])
+	}
 	out, mapErr := mapping.MapSlice[projectInternal.GitOpsSync, types.GitOpsSync](syncs)
 	if mapErr != nil {
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to map syncs: %w", mapErr)
@@ -549,6 +543,7 @@ func (s *GitOpsSyncService) GetSyncByID(ctx context.Context, environmentID, id s
 		slog.ErrorContext(ctx, "Failed to get GitOps sync", "syncId", id, "environmentId", environmentID, "error", err)
 		return nil, err
 	}
+	syncRecord.MaxSyncFiles, syncRecord.MaxSyncTotalSize, syncRecord.MaxSyncBinarySize = s.getEffectiveSyncLimits(ctx, syncRecord)
 	return syncRecord, nil
 }
 

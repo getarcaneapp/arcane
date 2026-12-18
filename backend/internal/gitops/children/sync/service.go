@@ -45,7 +45,6 @@ type (
 		projectService *projectInternal.ProjectService
 		swarmService   *swarmInternal.SwarmService
 		eventService   *eventInternal.EventService
-		limits         func(context.Context, *projectInternal.GitOpsSync) (int, int64, int64)
 		logError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		unregisterJob  func(context.Context, string)
 	}
@@ -105,7 +104,6 @@ type (
 		ProjectService *projectInternal.ProjectService
 		SwarmService   *swarmInternal.SwarmService
 		EventService   *eventInternal.EventService
-		Limits         func(context.Context, *projectInternal.GitOpsSync) (int, int64, int64)
 		LogError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		UnregisterJob  func(context.Context, string)
 	}
@@ -118,7 +116,6 @@ func New(p Params) *Service {
 		projectService: p.ProjectService,
 		swarmService:   p.SwarmService,
 		eventService:   p.EventService,
-		limits:         p.Limits,
 		logError:       p.LogError,
 		unregisterJob:  p.UnregisterJob,
 	}
@@ -1107,8 +1104,6 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectInternal.GitO
 func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectInternal.GitOpsSync, source *preparedSyncSource) ([]projects.SyncFile, error) {
 	slog.InfoContext(ctx, "Starting directory walk", "syncId", sync.ID, "composePath", sync.ComposePath)
 
-	maxFiles, maxTotalSize, maxBinarySize := s.limits(ctx, sync)
-
 	composeFileName := filepath.Base(sync.ComposePath)
 	selectedOverride := sync.TargetType != "swarm_stack" && strings.TrimSpace(sync.ComposeOverridePath) != ""
 	envContent := source.envContent
@@ -1122,9 +1117,9 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectIn
 	}
 	walkResult, err := s.repoService.WalkDirectory(ctx, source.repoPath, sync.ComposePath, git.DirectoryWalkOptions{
 		Exclude:       excluded,
-		MaxFiles:      maxFiles,
-		MaxTotalSize:  maxTotalSize,
-		MaxBinarySize: maxBinarySize,
+		MaxFiles:      sync.MaxSyncFiles,
+		MaxTotalSize:  sync.MaxSyncTotalSize,
+		MaxBinarySize: sync.MaxSyncBinarySize,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to walk directory: %w", err)
@@ -1161,11 +1156,11 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectIn
 
 	if selectedOverride {
 		content := kit.FromPtr(source.overrideContent)
-		if maxFiles > 0 && walkResult.TotalFiles >= maxFiles {
-			return nil, fmt.Errorf("file count limit exceeded (max %d files)", maxFiles)
+		if sync.MaxSyncFiles > 0 && walkResult.TotalFiles >= sync.MaxSyncFiles {
+			return nil, fmt.Errorf("file count limit exceeded (max %d files)", sync.MaxSyncFiles)
 		}
-		if maxTotalSize > 0 && walkResult.TotalSize+int64(len(content)) > maxTotalSize {
-			return nil, fmt.Errorf("total size limit exceeded (max %d bytes)", maxTotalSize)
+		if sync.MaxSyncTotalSize > 0 && walkResult.TotalSize+int64(len(content)) > sync.MaxSyncTotalSize {
+			return nil, fmt.Errorf("total size limit exceeded (max %d bytes)", sync.MaxSyncTotalSize)
 		}
 		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: source.overrideFileName, Content: []byte(content)})
 	}

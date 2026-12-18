@@ -82,6 +82,7 @@
 - migrate cenkalti/backoff from v5 to v7 ([23edf7d](https://github.com/getarcaneapp/arcane/commit/23edf7d02223b19be1514f9d9e97d316b6ebc3d6) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.3.1...v3.4.0
+
 ## v3.3.1
 
 ### Bug fixes

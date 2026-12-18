@@ -6,6 +6,7 @@
 
 	import type { useEnvironmentSettingsScope } from '#lib/hooks/use-environment-settings-scope.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { gitSyncLimitKeys } from '#lib/services/settings-service.js';
 	import type { SettingKey } from '#lib/types/settings.js';
 	import type { MixedSettingValue } from '#lib/types/ui/settings.js';
 	import { changedFields } from '#lib/utils/payload.js';
@@ -58,11 +59,20 @@
 			key !== 'trivyNetwork' &&
 			!(environmentSettingsSchema.shape[key] instanceof z.ZodEnum)
 	);
-	const nullMixedKeys = mixedKeys.filter((key) => !blankMixedKeys.includes(key));
+	// An empty Git limit leaves per-sync values in control. Entering the placeholder makes it agent-wide.
+	const nullableKeys = untrack(() =>
+		formKeys.filter((key) => {
+			if (mixedKeys.includes(key)) return !blankMixedKeys.includes(key);
+			const settingKey = key as SettingKey;
+			return (
+				gitSyncLimitKeys.has(settingKey) && scope.entries.some(({ settings }) => settings.meta[settingKey]?.source === 'default')
+			);
+		})
+	);
 
 	const currentSettings = Object.fromEntries(
 		formKeys.map((key) => {
-			if (nullMixedKeys.includes(key)) return [key, null];
+			if (nullableKeys.includes(key)) return [key, null];
 			if (blankMixedKeys.includes(key) || key === 'depotToken') return [key, Array.isArray(values[key as SettingKey]) ? [] : ''];
 			return [key, values[key as SettingKey]];
 		})
@@ -70,7 +80,7 @@
 
 	const schema = environmentSettingsSchema
 		.pick(Object.fromEntries(formKeys.map((key) => [key, true] as const)) as Partial<Record<SettingsFormKey, true>>)
-		.extend(Object.fromEntries(nullMixedKeys.map((key) => [key, environmentSettingsSchema.shape[key].nullable()])))
+		.extend(Object.fromEntries(nullableKeys.map((key) => [key, z.nullable(environmentSettingsSchema.shape[key]).default(null)])))
 		.superRefine((data, ctx) => {
 			if (!mixedKeys.includes('trivyServerUrl')) requireTrivyServerUrl(data, ctx);
 			requireDiskCriticalAboveWarning(

@@ -39,7 +39,6 @@ type (
 		repoService    *gitrepoInternal.GitRepositoryService
 		projectService *projectInternal.ProjectService
 		eventService   *eventInternal.EventService
-		limits         func(context.Context, *projectInternal.GitOpsSync) (int, int64, int64)
 		logError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		branchLock     func(repositoryID, branch string) *sync.Mutex
 	}
@@ -49,7 +48,6 @@ type (
 		RepoService    *gitrepoInternal.GitRepositoryService
 		ProjectService *projectInternal.ProjectService
 		EventService   *eventInternal.EventService
-		Limits         func(context.Context, *projectInternal.GitOpsSync) (int, int64, int64)
 		LogError       func(context.Context, *projectInternal.GitOpsSync, types.Actor, string)
 		BranchLock     func(repositoryID, branch string) *sync.Mutex
 	}
@@ -154,7 +152,6 @@ func New(p Params) *Service {
 		repoService:    p.RepoService,
 		projectService: p.ProjectService,
 		eventService:   p.EventService,
-		limits:         p.Limits,
 		logError:       p.LogError,
 		branchLock:     p.BranchLock,
 	}
@@ -590,7 +587,7 @@ func localFilesOutside(ctx context.Context, projectPath, directory string, remov
 func (s *Service) readRemoteBackup(ctx context.Context, localSync *projectInternal.GitOpsSync, repoPath string, selection []string) (map[string]projects.SyncFile, error) {
 	root := path.Join("/", localSync.BackupDirectory)
 	prefix := strings.TrimSuffix(root, "/") + "/"
-	maxFiles, maxTotalSize, _ := s.limits(ctx, localSync)
+	maxFiles, maxTotalSize := localSync.MaxSyncFiles, localSync.MaxSyncTotalSize
 	files := make(map[string]projects.SyncFile)
 	var totalSize int64
 	executable, executableErr := git.ExecutableFiles(repoPath)
@@ -1010,13 +1007,12 @@ func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInt
 			paths = append(paths, file)
 		}
 	}
-	maxFiles, maxTotalSize, _ := s.limits(ctx, localSync)
 	skipFile := func(name string) bool {
 		return !inBackupScope(nil, true, name)
 	}
 	options := git.CollectOptions{
-		MaxFiles:     maxFiles,
-		MaxTotalSize: maxTotalSize,
+		MaxFiles:     localSync.MaxSyncFiles,
+		MaxTotalSize: localSync.MaxSyncTotalSize,
 		SkipDir:      projects.IsInternalScratchDirName,
 		SkipFile:     skipFile,
 	}

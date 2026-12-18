@@ -3,9 +3,14 @@
 
 	import { m } from '#lib/paraglide/messages.js';
 	import type { GitOpsSyncMode } from '#lib/types/gitops.js';
+	import type { FormInput } from '#lib/types/ui/form.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
-	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode) {
+	export type LockedLimits = Record<'files' | 'total' | 'binary', FormInput<number> | undefined>;
+
+	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode, lockedLimits: () => LockedLimits) {
+		const limit = (key: keyof LockedLimits) =>
+			z.preprocess((draft) => lockedLimits()[key]?.value ?? draft, z.coerce.number().int().nonnegative());
 		return z
 			.object({
 				name: z.string().default(''),
@@ -23,9 +28,9 @@
 				syncDirectory: z.boolean().default(false),
 				pullImageAfterSync: z.boolean().default(false),
 				redeployPolicy: z.enum(['running', 'always', 'never']).default('running'),
-				maxSyncFiles: z.coerce.number().int().nonnegative(),
-				maxSyncTotalSizeMb: z.coerce.number().int().nonnegative(),
-				maxSyncBinarySizeMb: z.coerce.number().int().nonnegative(),
+				maxSyncFiles: limit('files'),
+				maxSyncTotalSizeMb: limit('total'),
+				maxSyncBinarySizeMb: limit('binary'),
 				autoSync: z.boolean().default(true),
 				syncInterval: z.number().min(1).default(5),
 				preDeployScriptPath: z.string().default(''),
@@ -97,9 +102,9 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { FileTreeNode, GitBranchInfo, GitOpsSync, GitRepository } from '#lib/types/gitops.js';
 	import type { Project } from '#lib/types/project.js';
-	import type { Settings } from '#lib/types/settings.js';
 	import type { GitOpsSyncCreate, GitOpsSyncUpdate, GitOpsSyncWritable } from '#lib/types/ui/gitops.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
@@ -115,7 +120,7 @@
 		mode: GitOpsSyncMode;
 		targetType?: string;
 		projectId?: string;
-		settings: Settings;
+		settings: ResolvedSettings;
 		onSubmit: (detail: { sync: GitOpsSyncCreate | GitOpsSyncUpdate; isEditMode: boolean }) => void;
 	};
 
@@ -126,7 +131,7 @@
 		mode = $bindable(),
 		targetType,
 		projectId,
-		settings,
+		settings: agentSettings,
 		onSubmit
 	}: GitOpsSyncFormProps = $props();
 
@@ -177,6 +182,7 @@
 		return value * bytesPerMegabyte;
 	}
 
+	const settings = $derived(agentSettings.values);
 	const lifecycleEnabled = $derived(settings.lifecycleEnabled ?? false);
 
 	function formValues(): z.infer<GitOpsSyncFormSchema> {
@@ -226,8 +232,22 @@
 		};
 	}
 
+	function agentLimit(key: 'gitSyncMaxFiles' | 'gitSyncMaxTotalSizeMb' | 'gitSyncMaxBinarySizeMb') {
+		const meta = agentSettings.meta[key];
+		if (!meta || meta.source === 'default') return undefined;
+		return { value: settings[key], error: null };
+	}
+
+	const lockedLimits = $derived({
+		files: agentLimit('gitSyncMaxFiles'),
+		total: agentLimit('gitSyncMaxTotalSizeMb'),
+		binary: mode === 'bidirectional' ? undefined : agentLimit('gitSyncMaxBinarySizeMb')
+	});
 	const form = createForm<GitOpsSyncFormSchema>(
-		gitOpsSyncFormSchema(() => mode),
+		gitOpsSyncFormSchema(
+			() => mode,
+			() => lockedLimits
+		),
 		untrack(formValues)
 	);
 	const inputs = form.inputs;
@@ -521,6 +541,14 @@
 		);
 	}
 
+	function syncLimitFields(data: z.infer<GitOpsSyncFormSchema>) {
+		return {
+			...(!lockedLimits.files && { maxSyncFiles: data.maxSyncFiles }),
+			...(!lockedLimits.total && { maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb) }),
+			...(!isBidirectionalMode && !lockedLimits.binary && { maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb) })
+		};
+	}
+
 	function buildBidirectionalPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
 		const fields = {
 			name: data.name.trim() || backupNamePlaceholder,
@@ -530,8 +558,7 @@
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
 			redeployPolicy: data.redeployPolicy,
-			maxSyncFiles: data.maxSyncFiles,
-			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
+			...syncLimitFields(data),
 			autoSync: data.autoSync,
 			syncInterval: data.syncInterval,
 			commitMessage: data.commitMessage.trim(),
@@ -607,9 +634,7 @@
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
 			redeployPolicy: data.redeployPolicy,
-			maxSyncFiles: data.maxSyncFiles,
-			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
-			maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb),
+			...syncLimitFields(data),
 			autoSync: data.autoSync,
 			syncInterval: data.syncInterval
 		};
@@ -741,6 +766,7 @@
 				onTargetTypeChange={handleTargetTypeChange}
 				{projectOptions}
 				lockSyncDirectory={!canManageLifecycle && hookConfigured}
+				{lockedLimits}
 				{lifecycleEnabled}
 				{canManageLifecycle}
 				{hookConfigured}
