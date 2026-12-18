@@ -156,7 +156,7 @@ func webhookFromFlags(cmd *cli.Context) types.Webhook {
 		TargetType: cmd.Flag[string]("target"),
 		ActionType: cmd.Flag[string]("action"),
 		TargetID:   cmd.Flag[string]("target-id"),
-		WebhookTargets: types.WebhookTargets{
+		WebhookTargets: types.WebhookTargets{ //exhaustruct:enforce
 			TargetMode:       cmd.Flag[string]("target-mode"),
 			RepositoryID:     cmd.Flag[string]("repository-id"),
 			Branch:           cmd.Flag[string]("branch"),

@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -70,9 +71,12 @@ func Execute(t *testing.T, args []string) (string, string, error) {
 		errBytes, errReadErr = io.ReadAll(errReader)
 	}()
 
-	_, runErr := cli.NewRootCommand(args).Run(t.Context())
+	code, runErr := cli.Run(t.Context(), args)
 	if runErr != nil {
 		output.WriteError(errWriter, runErr)
+	} else if code != 0 {
+		// The binary exits with this code without printing anything.
+		runErr = fmt.Errorf("exit status %d", code)
 	}
 
 	_ = outWriter.Close()

@@ -14,6 +14,7 @@ import (
 	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
+	"getarcane.dev/cli/v3/internal/help"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
@@ -142,7 +143,7 @@ func newSettingsSetCmd() *cli.Command {
 	command := &cli.Command{
 		Name:     "set",
 		Synopsis: "Create or update notification provider settings",
-		Help: "Create or update notification provider settings\n\nExamples:\n  arcane admin notifications settings set --file provider.json\n" +
+		Help: "Create or update notification provider settings" + help.Examples + "  arcane admin notifications settings set --file provider.json\n" +
 			"  arcane admin notifications settings set --provider generic --enabled --provider-config '{\"webhookUrl\":\"https://example.com/notify\"}'",
 		Flags: cli.Flags{
 			cmdutil.Enum(cli.Flag[types.NotificationProvider]{Name: "provider", Usage: "Notification provider"},

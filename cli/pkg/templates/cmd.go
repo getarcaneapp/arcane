@@ -22,6 +22,7 @@ import (
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
+	"getarcane.dev/cli/v3/internal/help"
 	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/prompt"
 	clitypes "getarcane.dev/cli/v3/internal/types"
@@ -746,7 +747,7 @@ func newDownloadCmd() *cli.Command {
 	cmd := &cli.Command{
 		Name:     "download",
 		Synopsis: "Download template compose file",
-		Help:     "Download template compose file\n\nExamples:\n  arcane templates download <template-id> --output-file compose.yaml\n  arcane templates download <template-id> -o compose.yaml",
+		Help:     "Download template compose file" + help.Examples + "  arcane templates download <template-id> --output-file compose.yaml\n  arcane templates download <template-id> -o compose.yaml",
 		Usage:    "<template-id>",
 		Flags: cli.Flags{
 			cli.Flag[string]{Name: "output-file", Short: "o", Usage: "Output file path"},

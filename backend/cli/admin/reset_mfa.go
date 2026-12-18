@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -19,27 +20,20 @@ import (
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 )
 
-var (
-	resetMFAUsername string
-
-	resetMFACmd = &cobra.Command{
-		Use:   "reset-mfa",
-		Short: "Reset passkey MFA for a user",
-		Long: "Disable passkey MFA, remove recovery codes, cancel pending MFA transactions, and revoke the user's sessions. " +
-			"This command must be explicitly enabled with ARCANE_ALLOW_CLI_MFA_RESET=true.",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE:         runResetMFACommand,
-	}
-)
-
-func init() {
-	resetMFACmd.Flags().StringVar(&resetMFAUsername, "username", defaultAdminUsername, "Username whose passkey MFA should be reset")
-	AdminCmd.AddCommand(resetMFACmd)
+var resetMFACmd = &cli.Command{
+	Name:     "reset-mfa",
+	Synopsis: "Reset passkey MFA for a user",
+	Help: "Disable passkey MFA, remove recovery codes, cancel pending MFA transactions, and revoke the user's sessions. " +
+		"This command must be explicitly enabled with ARCANE_ALLOW_CLI_MFA_RESET=true.",
+	Flags: cli.Flags{
+		cli.Flag[string]{Name: "username", Default: defaultAdminUsername, Usage: "Username whose passkey MFA should be reset"},
+	},
+	Before: noArgs,
+	Run:    runResetMFACommand,
 }
 
-func runResetMFACommand(cmd *cobra.Command, _ []string) error {
-	if err := schema.CheckLegacyEnv(cmd.Context()); err != nil {
+func runResetMFACommand(cmd *cli.Context) error {
+	if err := schema.CheckLegacyEnv(cmd.Ctx); err != nil {
 		return err
 	}
 	cfg, err := config.Load()
@@ -50,21 +44,21 @@ func runResetMFACommand(cmd *cobra.Command, _ []string) error {
 		return enabledErr
 	}
 
-	username := strings.TrimSpace(resetMFAUsername)
+	username := strings.TrimSpace(cmd.Flag[string]("username"))
 	if username == "" {
 		return errors.New("username cannot be empty")
 	}
-	if confirmErr := confirmMFAReset(cmd.InOrStdin(), cmd.OutOrStdout(), username); confirmErr != nil {
+	if confirmErr := confirmMFAReset(os.Stdin, os.Stdout, username); confirmErr != nil {
 		return confirmErr
 	}
 
-	db, err := database.Initialize(cmd.Context(), cfg.DatabaseURL, database.MigrationOptions{AllowDowngrade: cfg.AllowDowngrade})
+	db, err := database.Initialize(cmd.Ctx, cfg.DatabaseURL, database.MigrationOptions{AllowDowngrade: cfg.AllowDowngrade})
 	if err != nil {
 		return fmt.Errorf("failed to initialize database: %w", err)
 	}
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
-			slog.WarnContext(cmd.Context(), "Failed to close database after MFA reset", "error", closeErr)
+			slog.WarnContext(cmd.Ctx, "Failed to close database after MFA reset", "error", closeErr)
 		}
 	}()
 
@@ -72,7 +66,7 @@ func runResetMFACommand(cmd *cobra.Command, _ []string) error {
 		DB:                   db,
 		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
-	localUser, err := userService.GetUserByUsername(cmd.Context(), username)
+	localUser, err := userService.GetUserByUsername(cmd.Ctx, username)
 	if err != nil {
 		if errors.Is(err, common.ErrUserNotFound) {
 			return fmt.Errorf("user %q not found", username)
@@ -81,11 +75,11 @@ func runResetMFACommand(cmd *cobra.Command, _ []string) error {
 	}
 
 	passkeyService := passkeyInternal.NewPasskeyService(db, cfg, userService.InvalidateUser)
-	if resetMFAForUserErr := passkeyService.ResetMFAForUser(cmd.Context(), localUser.ID); resetMFAForUserErr != nil {
+	if resetMFAForUserErr := passkeyService.ResetMFAForUser(cmd.Ctx, localUser.ID); resetMFAForUserErr != nil {
 		return fmt.Errorf("failed to reset passkey MFA: %w", resetMFAForUserErr)
 	}
 
-	if _, fprintfErr := fmt.Fprintf(cmd.OutOrStdout(), "Passkey MFA reset successfully for %q\n", username); fprintfErr != nil {
+	if _, fprintfErr := fmt.Fprintf(os.Stdout, "Passkey MFA reset successfully for %q\n", username); fprintfErr != nil {
 		return fmt.Errorf("failed to write MFA reset result: %w", fprintfErr)
 	}
 	return nil

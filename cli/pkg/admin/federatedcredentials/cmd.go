@@ -12,6 +12,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
+	"getarcane.dev/cli/v3/internal/help"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
@@ -103,7 +104,7 @@ func newCreateCmd() *cli.Command {
 	command := &cli.Command{
 		Name:     "create",
 		Synopsis: "Create a federated credential",
-		Help: "Create a federated credential" + "\n\nExamples:\n" + `  arcane admin federated create --name github-actions --issuer-url https://token.actions.githubusercontent.com \
+		Help: "Create a federated credential" + help.Examples + `  arcane admin federated create --name github-actions --issuer-url https://token.actions.githubusercontent.com \
     --audience arcane --subject-match "repo:myorg/*" --match-type glob --role role_deployer`,
 		Flags: cli.Flags{
 			cli.Flag[string]{Name: "name", Usage: "Display name (required)", Required: true},

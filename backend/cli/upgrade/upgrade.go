@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyNetwork "github.com/moby/moby/api/types/network"
@@ -31,18 +31,15 @@ import (
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
-var (
-	containerName string
-	targetImage   string
-	pullImageRef  string
-	autoDetect    bool
+// Help holds the long description, then "\n\nEXAMPLES\n" and the example lines.
+var UpgradeCmd = &cli.Command{
+	Name:     "upgrade",
+	Synopsis: "Upgrade an Arcane container to the latest version",
+	Help: `Upgrade an Arcane container by pulling the latest image and recreating the container.
+This command should be run from outside the container (e.g., from the host or another container).
 
-	UpgradeCmd = &cobra.Command{
-		Use:   "upgrade",
-		Short: "Upgrade an Arcane container to the latest version",
-		Long: `Upgrade an Arcane container by pulling the latest image and recreating the container.
-This command should be run from outside the container (e.g., from the host or another container).`,
-		Example: `  # Auto-detect and upgrade the Arcane container
+EXAMPLES
+  # Auto-detect and upgrade the Arcane container
   arcane upgrade --auto
 
   # Upgrade a specific container
@@ -50,19 +47,18 @@ This command should be run from outside the container (e.g., from the host or an
 
   # Upgrade to a specific image tag
   arcane upgrade --container arcane --image ghcr.io/getarcaneapp/manager:v1.2.3`,
-		RunE: runUpgrade,
-	}
-)
-
-func init() {
-	UpgradeCmd.Flags().StringVarP(&containerName, "container", "c", "", "Name of the container to upgrade")
-	UpgradeCmd.Flags().StringVarP(&targetImage, "image", "i", "", "Target image to upgrade to (defaults to current tag)")
-	UpgradeCmd.Flags().StringVar(&pullImageRef, "pull-image", "", "Immutable reference to pull and tag as --image (defaults to --image)")
-	UpgradeCmd.Flags().BoolVarP(&autoDetect, "auto", "a", false, "Auto-detect Arcane container")
+	Flags: cli.Flags{
+		cli.Flag[string]{Name: "container", Short: "c", Usage: "Name of the container to upgrade"},
+		cli.Flag[string]{Name: "image", Short: "i", Usage: "Target image to upgrade to (defaults to current tag)"},
+		cli.Flag[string]{Name: "pull-image", Usage: "Immutable reference to pull and tag as --image (defaults to --image)"},
+		cli.Flag[bool]{Name: "auto", Short: "a", Usage: "Auto-detect Arcane container"},
+	},
+	Run: runUpgrade,
 }
 
-func runUpgrade(cmd *cobra.Command, args []string) error {
-	ctx := context.WithoutCancel(cmd.Context())
+func runUpgrade(cmd *cli.Context) error {
+	ctx := context.WithoutCancel(cmd.Ctx)
+	containerName, targetImage, pullImageRef := cmd.Flag[string]("container"), cmd.Flag[string]("image"), cmd.Flag[string]("pull-image")
 
 	logFile, err := SetupMessageOnlyLogFile(ctx, selfcontainer.UpgradeLogDirectory, "arcane-upgrade", slog.LevelInfo)
 	if err != nil {
@@ -78,7 +74,7 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 	defer func() { _ = dockerClient.Close() }()
 
 	var targetContainer mobyContainer.InspectResponse
-	if autoDetect || containerName == "" {
+	if cmd.Flag[bool]("auto") || containerName == "" {
 		slog.InfoContext(ctx, "Auto-detecting Arcane container...")
 		targetContainer, err = findArcaneContainer(ctx, dockerClient)
 		if err != nil {

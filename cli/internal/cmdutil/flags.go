@@ -9,6 +9,31 @@ import (
 	"github.com/ofkm/cli"
 )
 
+// FlagInfo is the display form of a flag definition, whose fields the library keeps private.
+type FlagInfo struct {
+	Name, Short, Usage, Default string
+	Hidden, Bool                bool
+}
+
+// DescribeFlag reads a cli.Flag[T] of any T.
+func DescribeFlag(def cli.FlagDef) FlagInfo {
+	flag := reflect.ValueOf(def)
+	value := flag.FieldByName("Default").Interface()
+	text := fmt.Sprint(value)
+	if items, ok := value.([]string); ok {
+		text = "[" + strings.Join(items, ",") + "]"
+	}
+	//exhaustruct:enforce
+	return FlagInfo{
+		Name:    flag.FieldByName("Name").String(),
+		Short:   flag.FieldByName("Short").String(),
+		Usage:   flag.FieldByName("Usage").String(),
+		Default: text,
+		Hidden:  flag.FieldByName("Hidden").Bool(),
+		Bool:    flag.FieldByName("Parse").IsNil() && flag.FieldByName("Default").Kind() == reflect.Bool,
+	}
+}
+
 // Enum restricts a flag to the allowed values, matched case-insensitively.
 // The empty value is always allowed as unset; invalid nonempty defaults panic.
 func Enum[T ~string](flag cli.Flag[T], allowed ...T) cli.Flag[T] {

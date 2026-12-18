@@ -4,23 +4,20 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/arcane/v3/internal/config"
 )
 
-var versionCmd = &cobra.Command{
-	Use:   "version",
-	Short: "Print version information",
-	Long:  `Print detailed version information about Arcane.`,
-	Run: func(cmd *cobra.Command, args []string) {
+var versionCmd = &cli.Command{
+	Name:     "version",
+	Synopsis: "Print version information",
+	Help:     `Print detailed version information about Arcane.`,
+	Run: func(*cli.Context) error {
 		fmt.Printf("Arcane version: %s\n", config.Version)
 		fmt.Printf("Git revision: %s\n", config.Revision)
 		fmt.Printf("Go version: %s\n", runtime.Version())
 		fmt.Printf("OS/Arch: %s/%s\n", runtime.GOOS, runtime.GOARCH)
+		return nil
 	},
-}
-
-func init() {
-	rootCmd.AddCommand(versionCmd)
 }

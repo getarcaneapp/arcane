@@ -12,6 +12,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
+	"getarcane.dev/cli/v3/internal/help"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
@@ -343,7 +344,7 @@ func newAssignCmd() *cli.Command {
 		Help: "Replace every MANUAL role assignment on the user with the set passed via --role. OIDC-sourced assignments are " +
 			"left untouched — manage those via OIDC role mappings.\n\nEach --role flag accepts `<roleId>[:<envId>]`. Omit " +
 			"the env id for a global assignment. Pass --role multiple times to assign more than one role. Pass --role \"\" " +
-			"(empty) once to clear every manual assignment." + "\n\nExamples:\n" + `  arcane admin roles assign u_123 --role role_editor:env_prod --role role_viewer
+			"(empty) once to clear every manual assignment." + help.Examples + `  arcane admin roles assign u_123 --role role_editor:env_prod --role role_viewer
   arcane admin roles assign u_123 --role role_admin
   arcane admin roles assign u_123 --role ""    # clear all manual assignments`,
 		Flags: cli.Flags{

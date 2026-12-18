@@ -14,7 +14,7 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/libtnb/sqlite"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -46,24 +46,19 @@ type arcaneContainer struct {
 	start func(ctx context.Context) error
 }
 
-var (
-	requestPath string
-
-	RestoreCmd = &cobra.Command{
-		Use:    "recovery-restore",
-		Short:  "Apply a prepared Arcane recovery snapshot",
-		Hidden: true,
-		RunE:   runRestore,
-	}
-)
-
-func init() {
-	RestoreCmd.Flags().StringVar(&requestPath, "request", "/app/data/.arcane-recovery-request.json", "Prepared recovery request")
+var RestoreCmd = &cli.Command{
+	Name:     "recovery-restore",
+	Synopsis: "Apply a prepared Arcane recovery snapshot",
+	Hidden:   true,
+	Flags: cli.Flags{
+		cli.Flag[string]{Name: "request", Default: "/app/data/.arcane-recovery-request.json", Usage: "Prepared recovery request"},
+	},
+	Run: runRestore,
 }
 
-func runRestore(cmd *cobra.Command, _ []string) error {
-	ctx := cmd.Context()
-	requestFile, err := filepath.Abs(requestPath)
+func runRestore(cmd *cli.Context) error {
+	ctx := cmd.Ctx
+	requestFile, err := filepath.Abs(cmd.Flag[string]("request"))
 	if err != nil {
 		return fmt.Errorf("read recovery request: %w", err)
 	}

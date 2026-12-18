@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -28,33 +28,27 @@ const (
 	healthPath           = "/api/health"
 )
 
-var (
-	healthTimeout time.Duration
+var healthCmd = &cli.Command{
+	Name:     "health",
+	Synopsis: "Check API health",
+	Flags: cli.Flags{
+		cli.Flag[time.Duration]{Name: "timeout", Default: defaultHealthTimeout, Usage: "Health check timeout (e.g. 5s)"},
+	},
+	Run: func(cmd *cli.Context) error {
+		if err := schema.CheckLegacyEnv(cmd.Ctx); err != nil {
+			return err
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		timeout := cmd.Flag[time.Duration]("timeout")
+		if timeout <= 0 {
+			timeout = defaultHealthTimeout
+		}
 
-	HealthCmd = &cobra.Command{
-		Use:   "health",
-		Short: "Check API health",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := schema.CheckLegacyEnv(cmd.Context()); err != nil {
-				return err
-			}
-			cfg, err := config.Load()
-			if err != nil {
-				return err
-			}
-			timeout := healthTimeout
-			if timeout <= 0 {
-				timeout = defaultHealthTimeout
-			}
-
-			return runHealthCommand(cmd.Context(), cfg, timeout)
-		},
-	}
-)
-
-func init() {
-	HealthCmd.Flags().DurationVar(&healthTimeout, "timeout", defaultHealthTimeout, "Health check timeout (e.g. 5s)")
-	rootCmd.AddCommand(HealthCmd)
+		return runHealthCommand(cmd.Ctx, cfg, timeout)
+	},
 }
 
 func buildHealthURL(cfg *config.Config) (string, error) {

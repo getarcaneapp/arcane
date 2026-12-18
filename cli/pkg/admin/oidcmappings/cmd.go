@@ -9,6 +9,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
+	"getarcane.dev/cli/v3/internal/help"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
@@ -73,7 +74,7 @@ func newCreateCmd() *cli.Command {
 	command := &cli.Command{
 		Name:     "create",
 		Synopsis: "Create an OIDC role mapping",
-		Help:     "Create an OIDC role mapping" + "\n\nExamples:\n" + `  arcane admin oidc-mappings create --claim docker-admins --role role_admin`,
+		Help:     "Create an OIDC role mapping" + help.Examples + `  arcane admin oidc-mappings create --claim docker-admins --role role_admin`,
 		Flags: cli.Flags{
 			cli.Flag[string]{Name: "claim", Usage: "OIDC claim value (required)", Required: true},
 			cli.Flag[string]{Name: "role", Usage: "Role ID to grant when the claim matches (required)", Required: true},

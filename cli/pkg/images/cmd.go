@@ -66,7 +66,8 @@ var ImageRef = cmdutil.ResourceRef[types.ImageDetailSummary, types.ImageSummary]
 	},
 }
 
-func Command() *cli.Command {
+// Command builds the images group; extra adds commands whose packages import this one.
+func Command(extra ...cli.CommandDef) *cli.Command {
 	updateCommand := updates.Command()
 	for _, child := range updateCommand.Commands {
 		if sub, ok := child.(*cli.Command); ok && sub.Name == "check-image" {
@@ -77,7 +78,7 @@ func Command() *cli.Command {
 		Name:     "images",
 		Aliases:  []string{"image", "i"},
 		Synopsis: "Manage images",
-		Commands: cli.Commands{
+		Commands: slices.Concat(cli.Commands{
 			newListCmd(),
 			newGetCmd(),
 			newRemoveCmd(),
@@ -93,7 +94,7 @@ func Command() *cli.Command {
 			newBuildCmd(),
 			newBuildsCmd(),
 			updateCommand,
-		},
+		}, extra),
 	}
 	cmdutil.SetScope(cmdutil.ScopeResource, command)
 	return command

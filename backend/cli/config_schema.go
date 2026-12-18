@@ -1,59 +1,49 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"kit.getarcane.app/fs/atomic"
 
 	"getarcane.dev/arcane/v3/internal/config/schema"
 )
 
-var configSchemaCmd = &cobra.Command{
-	Use:   "config-schema",
-	Short: "Export the config/settings schema for docs",
-	Long:  "Export the canonical JSON schema for runtime config and settings environment overrides",
-	Run: func(cmd *cobra.Command, args []string) {
-		outputFile, err := cmd.Flags().GetString("output")
-		if err != nil {
-			cmd.PrintErrf("Error reading --output flag: %v\n", err)
-			os.Exit(1)
-		}
+var configSchemaCmd = &cli.Command{
+	Name:     "config-schema",
+	Synopsis: "Export the config/settings schema for docs",
+	Help:     "Export the canonical JSON schema for runtime config and settings environment overrides",
+	Flags: cli.Flags{
+		cli.Flag[string]{Name: "output", Short: "o", Usage: "Output file (default: stdout)"},
+		cli.Flag[string]{Name: "source-root", Usage: "Repository root or backend source root (default: auto-detect from working directory)"},
+	},
+	Run: func(cmd *cli.Context) error {
+		outputFile := cmd.Flag[string]("output")
 
-		sourceRoot, err := cmd.Flags().GetString("source-root")
+		doc, err := schema.GenerateWithSourceRoot(cmd.Ctx, cmd.Flag[string]("source-root"))
 		if err != nil {
-			cmd.PrintErrf("Error reading --source-root flag: %v\n", err)
-			os.Exit(1)
-		}
-
-		doc, err := schema.GenerateWithSourceRoot(cmd.Context(), sourceRoot)
-		if err != nil {
-			cmd.PrintErrf("Error generating config schema: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error generating config schema: %v\n", err)
 			os.Exit(1)
 		}
 
 		output, err := schema.MarshalJSON(doc)
 		if err != nil {
-			cmd.PrintErrf("Error encoding config schema: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error encoding config schema: %v\n", err)
 			os.Exit(1)
 		}
 
 		if outputFile != "" {
 			if writeFileErr := atomic.WriteFile(outputFile, output, 0o600); writeFileErr != nil {
-				cmd.PrintErrf("Error writing file: %v\n", writeFileErr)
+				fmt.Fprintf(os.Stderr, "Error writing file: %v\n", writeFileErr)
 				os.Exit(1)
 			}
-			cmd.PrintErrf("Config schema written to %s\n", outputFile)
-			return
+			fmt.Fprintf(os.Stderr, "Config schema written to %s\n", outputFile)
+			return nil
 		}
 
-		cmd.Print(string(output))
+		fmt.Fprint(os.Stderr, string(output))
+		return nil
 	},
-}
-
-func init() {
-	configSchemaCmd.Flags().StringP("output", "o", "", "Output file (default: stdout)")
-	configSchemaCmd.Flags().String("source-root", "", "Repository root or backend source root (default: auto-detect from working directory)")
-	rootCmd.AddCommand(configSchemaCmd)
 }

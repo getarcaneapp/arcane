@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 	"golang.org/x/term"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -28,8 +28,6 @@ const (
 )
 
 var (
-	resetPasswordUsername string
-
 	passwordPolicySettingKeys = []string{
 		"authPasswordMinLength",
 		"authPasswordRequireUppercase",
@@ -38,28 +36,33 @@ var (
 		"authPasswordRequireSymbol",
 	}
 
-	AdminCmd = &cobra.Command{
-		Use:   "admin",
-		Short: "Manage Arcane administration",
+	AdminCmd = &cli.Command{
+		Name:     "admin",
+		Synopsis: "Manage Arcane administration",
+		Commands: cli.Commands{resetMFACmd, resetPasswordCmd},
 	}
 
-	resetPasswordCmd = &cobra.Command{
-		Use:          "reset-password",
-		Short:        "Reset the password for a global administrator",
-		Long:         "Reset the password for a global administrator. This command must be explicitly enabled with ARCANE_ALLOW_CLI_PASSWORD_RESET=true.",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE:         runResetPasswordCommand,
+	resetPasswordCmd = &cli.Command{
+		Name:     "reset-password",
+		Synopsis: "Reset the password for a global administrator",
+		Help:     "Reset the password for a global administrator. This command must be explicitly enabled with ARCANE_ALLOW_CLI_PASSWORD_RESET=true.",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "username", Default: defaultAdminUsername, Usage: "Username of the global administrator"},
+		},
+		Before: noArgs,
+		Run:    runResetPasswordCommand,
 	}
 )
 
-func init() {
-	resetPasswordCmd.Flags().StringVar(&resetPasswordUsername, "username", defaultAdminUsername, "Username of the global administrator")
-	AdminCmd.AddCommand(resetPasswordCmd)
+func noArgs(cmd *cli.Context) error {
+	if len(cmd.Args) > 0 {
+		return fmt.Errorf("unknown command %q for %q", cmd.Args[0], strings.Join(append([]string{cmd.CLI.Name}, cmd.CommandPath...), " "))
+	}
+	return nil
 }
 
-func runResetPasswordCommand(cmd *cobra.Command, _ []string) error {
-	if err := schema.CheckLegacyEnv(cmd.Context()); err != nil {
+func runResetPasswordCommand(cmd *cli.Context) error {
+	if err := schema.CheckLegacyEnv(cmd.Ctx); err != nil {
 		return err
 	}
 	cfg, err := config.Load()
@@ -70,12 +73,12 @@ func runResetPasswordCommand(cmd *cobra.Command, _ []string) error {
 		return enabledErr
 	}
 
-	username := strings.TrimSpace(resetPasswordUsername)
+	username := strings.TrimSpace(cmd.Flag[string]("username"))
 	if username == "" {
 		return errors.New("username cannot be empty")
 	}
 
-	db, err := database.Initialize(cmd.Context(), cfg.DatabaseURL, database.MigrationOptions{
+	db, err := database.Initialize(cmd.Ctx, cfg.DatabaseURL, database.MigrationOptions{
 		AllowDowngrade: cfg.AllowDowngrade,
 	})
 	if err != nil {
@@ -83,22 +86,22 @@ func runResetPasswordCommand(cmd *cobra.Command, _ []string) error {
 	}
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
-			slog.WarnContext(cmd.Context(), "Failed to close database after password reset", "error", closeErr)
+			slog.WarnContext(cmd.Ctx, "Failed to close database after password reset", "error", closeErr)
 		}
 	}()
 
-	policy := passwordPolicyFromDB(cmd.Context(), db)
+	policy := passwordPolicyFromDB(cmd.Ctx, db)
 
-	password, err := readNewPassword(cmd.OutOrStdout(), policy)
+	password, err := readNewPassword(os.Stdout, policy)
 	if err != nil {
 		return err
 	}
 
-	if resetPasswordErr := resetPassword(cmd.Context(), db, username, password, policy); resetPasswordErr != nil {
+	if resetPasswordErr := resetPassword(cmd.Ctx, db, username, password, policy); resetPasswordErr != nil {
 		return resetPasswordErr
 	}
 
-	if _, fprintfErr := fmt.Fprintf(cmd.OutOrStdout(), "Password reset successfully for global administrator %q\n", username); fprintfErr != nil {
+	if _, fprintfErr := fmt.Fprintf(os.Stdout, "Password reset successfully for global administrator %q\n", username); fprintfErr != nil {
 		return fmt.Errorf("failed to write password reset result: %w", fprintfErr)
 	}
 	return nil

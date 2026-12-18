@@ -20,6 +20,7 @@ import (
 	"kit.getarcane.app/docker"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
+	"getarcane.dev/cli/v3/internal/help"
 	"getarcane.dev/cli/v3/internal/output"
 	clitypes "getarcane.dev/cli/v3/internal/types"
 	"getarcane.dev/types/v3"
@@ -495,7 +496,7 @@ func newCreateCmd() *cli.Command {
 	command := &cli.Command{
 		Name:     "create",
 		Synopsis: "Create a new container",
-		Help:     "Create a new container\n\nExamples:\n  arcane containers create --name web --image nginx --env-var KEY=VALUE\n  arcane containers create --name web --image nginx -e KEY=VALUE",
+		Help:     "Create a new container" + help.Examples + "  arcane containers create --name web --image nginx --env-var KEY=VALUE\n  arcane containers create --name web --image nginx -e KEY=VALUE",
 		Flags: cli.Flags{
 			cli.Flag[string]{Name: "file", Short: "f", Usage: "JSON config file for container creation"},
 			cli.Flag[string]{Name: "name", Usage: "Container name"},

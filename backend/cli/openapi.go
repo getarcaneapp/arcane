@@ -1,23 +1,27 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"kit.getarcane.app/fs/atomic"
 
 	"getarcane.dev/arcane/v3/api"
 )
 
-var openapiCmd = &cobra.Command{
-	Use:   "openapi",
-	Short: "Export the OpenAPI specification",
-	Long:  "Export the OpenAPI 3.1 specification in YAML or JSON format",
-	Run: func(cmd *cobra.Command, args []string) {
-		format, _ := cmd.Flags().GetString("format")
-		downgrade, _ := cmd.Flags().GetBool("downgrade")
-		outputFile, _ := cmd.Flags().GetString("output")
+var openapiCmd = &cli.Command{
+	Name:     "openapi",
+	Synopsis: "Export the OpenAPI specification",
+	Help:     "Export the OpenAPI 3.1 specification in YAML or JSON format",
+	Flags: cli.Flags{
+		cli.Flag[string]{Name: "format", Short: "f", Default: "yaml", Usage: "Output format: yaml or json"},
+		cli.Flag[bool]{Name: "downgrade", Short: "d", Usage: "Downgrade to OpenAPI 3.0.3 for compatibility"},
+		cli.Flag[string]{Name: "output", Short: "o", Usage: "Output file (default: stdout)"},
+	},
+	Run: func(cmd *cli.Context) error {
+		format, downgrade, outputFile := cmd.Flag[string]("format"), cmd.Flag[bool]("downgrade"), cmd.Flag[string]("output")
 
 		humaAPI := api.SetupAPIForSpec()
 
@@ -35,25 +39,19 @@ var openapiCmd = &cobra.Command{
 		}
 
 		if err != nil {
-			cmd.PrintErrf("Error generating OpenAPI spec: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error generating OpenAPI spec: %v\n", err)
 			os.Exit(1)
 		}
 
 		if outputFile != "" {
 			if writeFileErr := atomic.WriteFile(outputFile, output, 0o600); writeFileErr != nil {
-				cmd.PrintErrf("Error writing file: %v\n", writeFileErr)
+				fmt.Fprintf(os.Stderr, "Error writing file: %v\n", writeFileErr)
 				os.Exit(1)
 			}
-			cmd.PrintErrf("OpenAPI spec written to %s\n", outputFile)
+			fmt.Fprintf(os.Stderr, "OpenAPI spec written to %s\n", outputFile)
 		} else {
-			cmd.Println(string(output))
+			fmt.Fprintln(os.Stderr, string(output))
 		}
+		return nil
 	},
-}
-
-func init() {
-	openapiCmd.Flags().StringP("format", "f", "yaml", "Output format: yaml or json")
-	openapiCmd.Flags().BoolP("downgrade", "d", false, "Downgrade to OpenAPI 3.0.3 for compatibility")
-	openapiCmd.Flags().StringP("output", "o", "", "Output file (default: stdout)")
-	rootCmd.AddCommand(openapiCmd)
 }

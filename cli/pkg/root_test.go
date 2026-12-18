@@ -45,6 +45,14 @@ func TestEveryRunnableCommandHasScope(t *testing.T) {
 			walk(child.Commands, path)
 		}
 	}
-	walk(NewRootCommand(nil).Commands, nil)
+	walk(Commands(), nil)
 	require.Empty(t, missing)
+}
+
+func TestResolveKeepsCommandFlagValues(t *testing.T) {
+	global := cli.Flags{cli.Flag[bool]{Name: "json"}, cli.Flag[string]{Name: "config", Short: "c"}}
+	inv := resolve(Commands(), global, []string{"-c", "x", "auth", "--json", "password", "--new", "--json", "--current", "old"})
+	require.Equal(t, []string{"auth", "password"}, inv.path)
+	require.Equal(t, []string{"-c", "x", "--json"}, inv.globals)
+	require.Equal(t, []string{"--new", "--json", "--current", "old"}, inv.rest)
 }
