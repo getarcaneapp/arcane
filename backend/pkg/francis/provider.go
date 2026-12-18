@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
-	"time"
 	"uuid"
 
 	"github.com/italypaleale/francis/builtin/workflow"
@@ -72,7 +71,7 @@ func providerOption(storeURL string) local.HostOption {
 
 func openProvider(ctx context.Context, storeURL string) (components.ActorProvider, error) {
 	cfg := components.NewProviderConfig()
-	cfg.HostHealthCheckDeadline = 90 * time.Second
+	cfg.HostHealthCheckDeadline = hostHealthCheckDeadline
 	cfg.MaxHosts = 1
 	var provider components.ActorProvider
 	var err error
@@ -183,23 +182,27 @@ func ClearRestoredHosts(ctx context.Context, databaseURL string) (err error) {
 	if err != nil {
 		return err
 	}
+	return clearHosts(ctx, storeURL)
+}
+
+func clearHosts(ctx context.Context, storeURL string) (err error) {
 	provider, err := openProvider(ctx, storeURL)
 	if err != nil {
-		return fmt.Errorf("open restored actor storage: %w", err)
+		return fmt.Errorf("open actor storage: %w", err)
 	}
 	defer func() {
 		if closeErr := provider.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("close restored actor provider: %w", closeErr))
+			err = errors.Join(err, fmt.Errorf("close actor provider: %w", closeErr))
 		}
 	}()
 	hosts, err := provider.ListHosts(ctx)
 	if err != nil {
-		return fmt.Errorf("list restored actor hosts: %w", err)
+		return fmt.Errorf("list actor hosts: %w", err)
 	}
 	for _, host := range hosts {
 		err = provider.UnregisterHost(ctx, host.HostID, components.UnregisterHostOpts{})
 		if err != nil && !errors.Is(err, components.ErrHostUnregistered) {
-			return fmt.Errorf("remove restored actor host: %w", err)
+			return fmt.Errorf("remove actor host: %w", err)
 		}
 	}
 	// Expired registrations are excluded by ListHosts and pruned by RegisterHost.

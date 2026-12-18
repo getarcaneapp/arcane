@@ -3,6 +3,7 @@ package francis
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/italypaleale/francis/actor"
+	"github.com/italypaleale/francis/components"
 )
 
 func TestSQLiteHostRestartPersistence(t *testing.T) {
@@ -82,6 +84,35 @@ func testRestartPersistence(t *testing.T, databaseURL string) {
 	require.True(t, state.Time.Equal(restored.Time))
 	require.NoError(t, second.Service().DeleteState(ctx, "test", actorID))
 	require.Error(t, second.RegisterActor("late", nil))
+}
+
+func TestStartReclaimsKilledHostRegistration(t *testing.T) {
+	probe, err := lockStore(filepath.Join(t.TempDir(), "probe.lock"))
+	if errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("without store locking a leftover registration has to expire on its own")
+	}
+	require.NoError(t, err)
+	require.NoError(t, probe.Close())
+	databaseURL := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "actors.db"))
+	storeURL, err := StoreURL(databaseURL)
+	require.NoError(t, err)
+	provider, err := openProvider(t.Context(), storeURL)
+	require.NoError(t, err)
+	_, err = provider.RegisterHost(t.Context(), components.RegisterHostReq{Address: "127.0.0.1:1"})
+	require.NoError(t, err)
+	require.NoError(t, provider.Close())
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	runtime, err := New(Config{
+		DatabaseURL:   databaseURL,
+		EncryptionKey: "test-encryption-key",
+		InstanceID:    "test-instance",
+		Port:          freePort(t),
+	})
+	require.NoError(t, err)
+	require.NoError(t, runtime.Start(ctx, ctx, nil))
+	require.NoError(t, runtime.Stop(context.WithoutCancel(ctx)))
 }
 
 func freePort(t *testing.T) string {
