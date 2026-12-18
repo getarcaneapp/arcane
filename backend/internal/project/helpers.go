@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sync"
 
@@ -109,9 +110,10 @@ func (c *composeNameCache) invalidate(normalizedName string) {
 	delete(c.byName, normalizedName)
 }
 
+// replace copies byName: callers keep reading their map without the lock.
 func (c *composeNameCache) replace(byName map[string]string) {
 	c.mu.Lock()
-	c.byName = byName
+	c.byName = maps.Clone(byName)
 	c.mu.Unlock()
 }
 

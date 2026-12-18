@@ -11994,3 +11994,15 @@ func TestProjectBundleRoundTripsSharedExternalVolume(t *testing.T) {
 	assert.Equal(t, []string{"shared-data"}, restored)
 	assert.Equal(t, []types.ComposeVolumeTarget{{Labels: sourceLabels, Project: "copy", Key: "first", External: true}}, targets)
 }
+
+// Regression for #5454: a scan result kept reading the map it handed to the cache while other requests wrote to it.
+func TestComposeNameCacheReplaceCopiesCallerMap(t *testing.T) {
+	scanned := map[string]string{"app": "p-app"}
+	cache := composeNameCache{byName: map[string]string{}}
+
+	cache.replace(scanned)
+	cache.put("other", "p-other")
+	cache.invalidate("app")
+
+	assert.Equal(t, map[string]string{"app": "p-app"}, scanned)
+}
