@@ -3,6 +3,7 @@ package variable
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -340,9 +341,16 @@ func (s *VariableService) RefreshProvider(ctx context.Context, id string) error 
 }
 
 func (s *VariableService) RefreshProviders(ctx context.Context) error {
-	err := s.providers.RefreshAll(ctx)
-	s.SyncAllBackground(ctx)
-	return err
+	errs := []error{s.providers.RefreshAll(ctx)}
+	// Scheduled runs wait for delivery so the result names the environments that rejected it.
+	targets := s.syncTargets(ctx)
+	s.syncEnvironments(ctx, targets)
+	for _, status := range s.SyncStatuses() {
+		if status.Status == "error" && slices.Contains(targets, status.EnvironmentID) {
+			errs = append(errs, fmt.Errorf("failed to sync environment %s: %s", cmp.Or(status.EnvironmentName, status.EnvironmentID), status.Error))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s *VariableService) SyncEnvironment(ctx context.Context, envID string) error {
