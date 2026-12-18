@@ -78,7 +78,7 @@ type (
 		ExpiredSessionsCleanup *scheduler.ExpiredSessionsCleanupJob
 		ApnsOutbox             *scheduler.ApnsOutboxJob
 		LdapSync               *scheduler.LdapSyncJob
-		ProviderRefresh        *scheduler.ProviderRefreshJob
+		ProviderRefresh        *flow.Job `name:"provider-refresh"`
 	}
 
 	dynamicJobsParams struct {
