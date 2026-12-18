@@ -3,6 +3,7 @@ package testing
 import (
 	"context"
 	"net"
+	"path/filepath"
 	"strings"
 	stdtesting "testing"
 	"time"
@@ -24,7 +25,8 @@ func New(t stdtesting.TB, databaseURLs ...string) *francis.Runtime {
 	if closeErr := listener.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	databaseURL := "file:actor-test-unused.db"
+	// The in-memory provider ignores the store, but startup still locks its path, so each runtime needs its own.
+	databaseURL := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "actors.db"))
 	options := []local.HostOption{
 		local.WithShutdownGracePeriod(time.Second),
 		local.WithAlarmsPollInterval(110 * time.Millisecond),
