@@ -368,7 +368,18 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 				if decodeErr := t.DecodeItem(&target); decodeErr != nil {
 					return nil, decodeErr
 				}
-				return nil, s.deliver(ctx, target)
+				// Checked before delivery so a resumed run, whose provider cache is cold, reports what the environment is missing.
+				_, unavailable, layersErr := s.providers.EffectiveLayers(ctx, target)
+				if layersErr != nil {
+					return nil, layersErr
+				}
+				if deliverErr := s.deliver(ctx, target); deliverErr != nil {
+					return nil, deliverErr
+				}
+				if len(unavailable) > 0 {
+					return nil, fmt.Errorf("secret provider values are not loaded (%s)", strings.Join(unavailable, ", "))
+				}
+				return nil, nil
 			}),
 				workflow.WithItemsFrom("environments"),
 				workflow.WithMaxParallel(refreshSyncParallelism),
