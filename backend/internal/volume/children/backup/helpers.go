@@ -31,8 +31,10 @@ const (
 )
 
 func backupMountWarningFromArcaneMounts(mounts []mobyContainer.MountPoint) string {
-	restoresMounted := slices.ContainsFunc(mounts, func(m mobyContainer.MountPoint) bool { return m.Destination == "/restores" })
-	if docker.MountForDestination(mounts, "/backups", "/backups") != nil || restoresMounted {
+	restoresMounted := slices.ContainsFunc(mounts, func(m mobyContainer.MountPoint) bool {
+		return m.Destination == backupInternal.StorageDestination("/restores")
+	})
+	if docker.MountForDestination(mounts, backupInternal.StorageDestination("/backups"), "/backups") != nil || restoresMounted {
 		return ""
 	}
 	return backupMountMissingWarning

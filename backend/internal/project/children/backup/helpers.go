@@ -218,7 +218,7 @@ func projectSourceMounts(ctx context.Context, dockerClient *mobyClient.Client, s
 	if err != nil {
 		return nil, err
 	}
-	if store := docker.MountForDestination(mounts, "/backups", "/backups"); store != nil && store.Type == mobyMount.TypeBind && resolved[0].Type == mobyMount.TypeBind &&
+	if store := docker.MountForDestination(mounts, backupInternal.StorageDestination("/backups"), "/backups"); store != nil && store.Type == mobyMount.TypeBind && resolved[0].Type == mobyMount.TypeBind &&
 		(kit.FilePathMatches(store.Source, resolved[0].Source) || kit.FilePathMatches(resolved[0].Source, store.Source)) {
 		return nil, common.Classify(common.ErrValidation, fmt.Errorf(
 			"the project folder %s and Arcane's backup folder %s overlap on the host, so the project cannot be backed up or restored", containerPath, store.Source,

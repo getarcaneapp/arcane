@@ -17,6 +17,7 @@ import (
 	"maps"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1681,7 +1682,7 @@ func (r *VolumeRepository) StorageMount(ctx context.Context, dockerClient *mobyC
 func (r *VolumeRepository) StorageVolume(ctx context.Context) string {
 	inspect, err := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, selfcontainer.InspectCurrentArcaneContainer)
 	if err == nil {
-		if mirrored := docker.MountForDestination(inspect.Mounts, "/backups", "/backups"); mirrored != nil {
+		if mirrored := docker.MountForDestination(inspect.Mounts, StorageDestination("/backups"), "/backups"); mirrored != nil {
 			if mirrored.Type != mobyMount.TypeVolume {
 				return ""
 			}
@@ -1691,8 +1692,17 @@ func (r *VolumeRepository) StorageVolume(ctx context.Context) string {
 	return r.deps.BackupVolumeName
 }
 
+// StorageDestination is where host backup storage is mounted in the Arcane container. A Windows
+// daemon reports C:\backups; helper targets and in-container paths keep the Linux form.
+func StorageDestination(linuxPath string) string {
+	if runtime.GOOS == "windows" {
+		return volumes.WindowsContainerPath(linuxPath)
+	}
+	return linuxPath
+}
+
 func storageMountFromMounts(ctx context.Context, mounts []mobyContainer.MountPoint, target string, readOnly bool) *mobyMount.Mount {
-	mirroredMount := docker.MountForDestination(mounts, "/backups", target)
+	mirroredMount := docker.MountForDestination(mounts, StorageDestination("/backups"), target)
 	if mirroredMount == nil {
 		return nil
 	}
@@ -1717,7 +1727,7 @@ func (r *VolumeRepository) Local(ctx context.Context, dockerClient *mobyClient.C
 
 func (r *VolumeRepository) LocalInitialized(ctx context.Context, dockerClient *mobyClient.Client) bool {
 	inspect, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
-	if err != nil || docker.MountForDestination(inspect.Mounts, "/backups", "/backups") == nil {
+	if err != nil || docker.MountForDestination(inspect.Mounts, StorageDestination("/backups"), "/backups") == nil {
 		return true
 	}
 	_, err = acfs.Host{}.Stat(
