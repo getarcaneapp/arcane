@@ -48,6 +48,35 @@ func TestBuildGenericURL(t *testing.T) {
 			wantURL: "generic://webhook.example.com:8080/notify?disabletls=no&template=json",
 		},
 		{
+			name: "schemeless IPv4 webhook with port and DisableTLS",
+			config: GenericConfig{
+				WebhookURL: "127.0.0.1:8080/notify",
+				DisableTLS: true,
+			},
+			wantURL: "generic://127.0.0.1:8080/notify?disabletls=yes&template=json",
+		},
+		{
+			name: "schemeless IPv6 webhook with port",
+			config: GenericConfig{
+				WebhookURL: "[::1]:8080/notify",
+			},
+			wantURL: "generic://[::1]:8080/notify?disabletls=no&template=json",
+		},
+		{
+			name: "scheme-relative webhook URL",
+			config: GenericConfig{
+				WebhookURL: "//webhook.example.com/notify",
+			},
+			wantURL: "generic://webhook.example.com/notify?disabletls=no&template=json",
+		},
+		{
+			name: "unsupported scheme rejected",
+			config: GenericConfig{
+				WebhookURL: "ftp://webhook.example.com/notify",
+			},
+			wantErr: "invalid webhook URL scheme: ftp",
+		},
+		{
 			name: "webhook without scheme with DisableTLS",
 			config: GenericConfig{
 				WebhookURL: "webhook.example.com/notify",
