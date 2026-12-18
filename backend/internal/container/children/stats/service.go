@@ -37,6 +37,7 @@ import (
 type (
 	Service struct {
 		flight        singleflight.Group
+		enabled       func(context.Context) bool
 		getClient     func(context.Context) (*mobyClient.Client, error)
 		dockerHost    func() (string, error)
 		cache         *cache.Cache[string, cachedStats]
@@ -77,6 +78,7 @@ type (
 	}
 
 	Params struct {
+		Enabled       func(context.Context) bool
 		GetClient     func(context.Context) (*mobyClient.Client, error)
 		DockerHost    func() (string, error)
 		CacheTTL      time.Duration
@@ -96,6 +98,7 @@ const (
 
 func New(p Params) *Service {
 	return &Service{
+		enabled:    p.Enabled,
 		getClient:  p.GetClient,
 		dockerHost: p.DockerHost,
 		cache: &cache.Cache[string, cachedStats]{
@@ -179,6 +182,9 @@ func (s *Service) Stream(ctx context.Context, containerID string, statsChan chan
 }
 
 func (s *Service) Collect(ctx context.Context, items []types.ContainerSummary, maxAge time.Duration, waitForBaseline bool) (map[string]*types.ContainerResourceSample, error) {
+	if !s.enabled(ctx) {
+		return map[string]*types.ContainerResourceSample{}, nil
+	}
 	ids := make([]string, 0, len(items))
 	for i := range items {
 		if items[i].State == string(mobyContainer.StateRunning) {
@@ -378,6 +384,9 @@ func (s *Service) ObserveResources(meter metric.Meter, list func(context.Context
 	}
 
 	_, err := meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		if !s.enabled(ctx) {
+			return nil
+		}
 		containers, err := list(ctx, false)
 		if err != nil {
 			slog.DebugContext(ctx, "Skipping container resource metrics", "error", err)

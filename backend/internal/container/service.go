@@ -200,6 +200,9 @@ func NewContainerService(p ContainerServiceParams) *ContainerService {
 		buildService:    p.BuildService,
 		backupRepo:      p.BackupRepo,
 		stats: stats.New(stats.Params{
+			Enabled: func(ctx context.Context) bool {
+				return p.SettingsService.IsFeatureEnabled(ctx, types.FeatureContainerStats)
+			},
 			GetClient:  p.DockerService.GetClient,
 			DockerHost: p.DockerService.DockerHost,
 			CacheTTL:   stats.ContainerResourceBaselineTTL,
@@ -1996,7 +1999,13 @@ func (s *ContainerService) CreateContainer(
 }
 
 func (s *ContainerService) StreamStats(ctx context.Context, containerID string, statsChan chan<- any) error {
-	return s.stats.Stream(ctx, containerID, statsChan)
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	unsubscribe := s.settingsService.SubscribeSettingsChanges([]string{types.FeatureContainerStatsSettingKey}, func([]types.SettingUpdate) {
+		cancel()
+	})
+	defer unsubscribe()
+	return s.stats.Stream(streamCtx, containerID, statsChan)
 }
 
 func (s *ContainerService) SampleResources(ctx context.Context, ids []string, opts ResourceSampleOptions) (map[string]*types.ContainerResourceSample, error) {

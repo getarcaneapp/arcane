@@ -27,6 +27,7 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/bus"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -68,6 +69,43 @@ func TestDockerClientService_GetClientPinsEffectiveAPIVersion(t *testing.T) {
 			assert.NotEqual(t, mobyClient.MaxAPIVersion, cli.ClientVersion())
 		})
 	}
+}
+
+func TestQNAPDashboardSkipsExpensiveRequests(t *testing.T) {
+	var statsCalls atomic.Int32
+	server := newDockerPingTestServerWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/_ping":
+			w.Header().Set("Api-Version", "1.46")
+			w.Header().Set("Server", "Docker/27.1.2-qnap16 (linux)")
+		case "/v1.46/containers/web/stats?one-shot=true&stream=false":
+			statsCalls.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+		case "/v1.46/containers/json?all=1":
+			_, _ = w.Write([]byte(`[{"Id":"web"}]`))
+		default:
+			t.Errorf("unexpected Docker request: %s", r.URL)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+		}
+	})
+	svc := newDockerClientServiceForTest(t, server.URL)
+	defer svc.Close()
+	items, err := svc.ListContainers(t.Context(), true)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	_, err = svc.GetDiskUsage(t.Context())
+	require.ErrorIs(t, err, common.ErrDockerDiskUsageDisabled)
+	_, err = svc.ContainerStats(t.Context(), items[0].ID, mobyClient.ContainerStatsOptions{})
+	require.ErrorIs(t, err, common.ErrContainerStatsDisabled)
+	require.Zero(t, statsCalls.Load())
+
+	require.NoError(t, svc.settingsService.UpdateSettings(t.Context(), types.SettingsUpdate{types.FeatureContainerStatsSettingKey: "true"}))
+	response, err := svc.ContainerStats(t.Context(), items[0].ID, mobyClient.ContainerStatsOptions{})
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, int32(1), statsCalls.Load())
+	_, err = svc.DiskUsage(t.Context(), mobyClient.DiskUsageOptions{Volumes: true})
+	require.ErrorIs(t, err, common.ErrDockerDiskUsageDisabled)
 }
 
 func TestDockerClientService_GetClientReturnsCachedClientUntilRefresh(t *testing.T) {

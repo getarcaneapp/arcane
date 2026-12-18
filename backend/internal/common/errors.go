@@ -78,6 +78,8 @@ var (
 	ErrSwarmNotEnabled                         = Classify(ErrBadRequest, errors.New("Swarm mode is not enabled"))
 	ErrPodmanNotDetected                       = Classify(ErrBadRequest, errors.New("Podman was not detected on this environment"))
 	ErrPodmanAPIUnavailable                    = Classify(ErrUnavailable, errors.New("the Podman libpod API is unreachable"))
+	ErrDockerDiskUsageDisabled                 = Classify(ErrFeatureDisabled, errors.New("Docker disk usage is disabled (ARCANE_DOCKER_DISK_USAGE_ENABLED)"))
+	ErrContainerStatsDisabled                  = Classify(ErrFeatureDisabled, errors.New("container statistics are disabled (ARCANE_CONTAINER_STATS_ENABLED)"))
 	ErrLocalDockerDisabled                     = Classify(ErrUnavailable, errors.New("local Docker is disabled on this manager (ARCANE_LOCAL_DOCKER_ENABLED=false)"))
 	ErrSwarmManagerRequired                    = Classify(ErrForbidden, errors.New("Swarm manager access required"))
 	ErrRoleNotFound                            = Classify(ErrNotFound, errors.New("Role not found"))

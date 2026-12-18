@@ -341,7 +341,9 @@
 	});
 
 	const diskUsageQuery = createQuery(() => {
-		const options = dashboardDiskUsageQuery(loadableEnvironments('system:read'));
+		const options = dashboardDiskUsageQuery(
+			loadableEnvironments('system:read').filter((environment) => featureStore.isEnabled('dockerDiskUsage', environment.id))
+		);
 		return {
 			...options,
 			enabled: anyWidgetVisible(['reclaimable', 'reclaimableTotal', 'environments']),
@@ -349,8 +351,11 @@
 		};
 	});
 
+	const statsEnvironments = $derived(
+		loadableEnvironments('containers:read').filter((environment) => featureStore.isEnabled('containerStats', environment.id))
+	);
 	const topMemoryQuery = createQuery(() => {
-		const environments = loadableEnvironments('containers:read');
+		const environments = statsEnvironments;
 		const options = containerListQuery(
 			environments.map((environment) => environment.id).join(','),
 			environments,
@@ -364,7 +369,7 @@
 	});
 
 	const topNetworkQuery = createQuery(() => {
-		const environments = loadableEnvironments('containers:read');
+		const environments = statsEnvironments;
 		const options = containerListQuery(
 			environments.map((environment) => environment.id).join(','),
 			environments,

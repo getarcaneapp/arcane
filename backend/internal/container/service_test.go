@@ -1620,6 +1620,7 @@ func TestResourceSortCacheExpires(t *testing.T) {
 	fixture.setStats("web", 10, 100, 1000)
 	svc := newResourceSortService(t, fixture)
 	svc.stats = stats.New(stats.Params{
+		Enabled:    func(context.Context) bool { return true },
 		GetClient:  svc.dockerService.GetClient,
 		DockerHost: svc.dockerService.DockerHost,
 		CacheTTL:   50 * time.Millisecond,
@@ -1653,6 +1654,7 @@ func TestResourceSortBatchTimeoutFailsRequest(t *testing.T) {
 	fixture.delay = time.Second
 	svc := newResourceSortService(t, fixture)
 	svc.stats = stats.New(stats.Params{
+		Enabled:      func(context.Context) bool { return true },
 		GetClient:    svc.dockerService.GetClient,
 		DockerHost:   svc.dockerService.DockerHost,
 		CacheTTL:     stats.ContainerResourceSampleTTL,

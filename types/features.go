@@ -30,12 +30,22 @@ const (
 	FeatureMetricsHistory FeatureID = "metricsHistory"
 
 	FeatureMetricsHistorySettingKey = "metricsEnabled"
+
+	FeatureDockerDiskUsage FeatureID = "dockerDiskUsage"
+
+	FeatureDockerDiskUsageSettingKey = "dockerDiskUsageEnabled"
+
+	FeatureContainerStats FeatureID = "containerStats"
+
+	FeatureContainerStatsSettingKey = "containerStatsEnabled"
 )
 
 var featureRegistry = [...]FeatureDefinition{
 	{ID: FeatureVulnerabilityManagement, SettingKey: FeatureVulnerabilityManagementSettingKey, DefaultEnabled: true},
 	{ID: FeatureSwarm, SettingKey: FeatureSwarmSettingKey, DefaultEnabled: false},
 	{ID: FeatureMetricsHistory, SettingKey: FeatureMetricsHistorySettingKey, DefaultEnabled: true},
+	{ID: FeatureDockerDiskUsage, SettingKey: FeatureDockerDiskUsageSettingKey, DefaultEnabled: true},
+	{ID: FeatureContainerStats, SettingKey: FeatureContainerStatsSettingKey, DefaultEnabled: true},
 }
 
 func AllFeatures() []FeatureDefinition {
