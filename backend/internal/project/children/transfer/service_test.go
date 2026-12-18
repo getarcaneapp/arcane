@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -433,7 +434,7 @@ func TestProjectTransfer(t *testing.T) {
 			return webhookCount, nil
 		},
 		VolumeSizes: func(context.Context) (map[string]volumeInternal.VolumeSizeData, error) {
-			return nil, nil
+			return nil, fmt.Errorf("failed to get volume usage data: %w", common.ErrDockerDiskUsageDisabled)
 		},
 		BackupStore: func(context.Context) string {
 			return "arcane-backups"
@@ -818,6 +819,11 @@ func TestProjectTransfer(t *testing.T) {
 				return
 			}
 			require.True(t, plan.Allowed)
+			if request.IncludeVolumes {
+				require.True(t, slices.ContainsFunc(plan.Checks, func(check types.ProjectTransferCheck) bool {
+					return check.Code == types.ProjectTransferTargetSpace && check.Severity == types.ProjectTransferSeverityWarning
+				}))
+			}
 
 			started, err := service.Start(t.Context(), opts)
 			require.NoError(t, err)
