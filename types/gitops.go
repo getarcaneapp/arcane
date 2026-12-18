@@ -104,7 +104,7 @@ type (
 
 		PreDeployTimeoutSec int `json:"preDeployTimeoutSec" required:"false" doc:"Pre-deploy script timeout in seconds, default 60; at least 1 and at most the lifecycleMaxTimeoutSec setting"`
 
-		MaxSyncBinarySize int64 `json:"maxSyncBinarySize" required:"false" doc:"Max binary bytes, 0 for unlimited (required for bidirectional). Configured gitSyncMaxBinarySizeMb wins."`
+		MaxSyncBinarySize int64 `json:"maxSyncBinarySize" required:"false" doc:"Max binary bytes, 0 for unlimited. gitSyncMaxBinarySizeMb overrides this except in bidirectional syncs (0 only)."`
 
 		SyncInterval int `json:"syncInterval" required:"false" doc:"Minutes between automatic syncs; defaults to 60, or 5 for a backup or bidirectional sync"`
 
@@ -227,7 +227,7 @@ type (
 
 		MaxSyncTotalSize *int64 `json:"maxSyncTotalSize,omitempty" doc:"Max total bytes a directory sync copies, 0 for no limit. Configured gitSyncMaxTotalSizeMb takes precedence."`
 
-		MaxSyncBinarySize  *int64  `json:"maxSyncBinarySize,omitempty" doc:"Skip binary files over this many bytes, 0 for no limit. Configured gitSyncMaxBinarySizeMb takes precedence."`
+		MaxSyncBinarySize  *int64  `json:"maxSyncBinarySize,omitempty" doc:"Max binary bytes, 0 for unlimited. gitSyncMaxBinarySizeMb overrides this except in bidirectional syncs (0 only)."`
 		PullImageAfterSync *bool   `json:"pullImageAfterSync,omitempty" doc:"Pull the project images after a sync that changed files when no redeploy follows"`
 		RedeployAfterSync  *bool   `json:"redeployAfterSync,omitempty" doc:"Shorthand for redeployPolicy \"always\" when redeployPolicy is omitted"`
 		RedeployPolicy     *string `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"running (default); never: files only; always: even if stopped, manual/webhook even if unchanged"`

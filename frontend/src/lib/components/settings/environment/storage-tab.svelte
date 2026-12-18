@@ -298,7 +298,7 @@
 					type="number"
 					bind:value={formInputs.gitSyncMaxFiles.value}
 					aria-invalid={!!formInputs.gitSyncMaxFiles.error}
-					placeholder={mixed('gitSyncMaxFiles') ? m.mixed() : undefined}
+					placeholder={mixed('gitSyncMaxFiles') ? m.mixed() : settings.meta.gitSyncMaxFiles?.default}
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>
@@ -318,7 +318,7 @@
 					type="number"
 					bind:value={formInputs.gitSyncMaxTotalSizeMb.value}
 					aria-invalid={!!formInputs.gitSyncMaxTotalSizeMb.error}
-					placeholder={mixed('gitSyncMaxTotalSizeMb') ? m.mixed() : undefined}
+					placeholder={mixed('gitSyncMaxTotalSizeMb') ? m.mixed() : settings.meta.gitSyncMaxTotalSizeMb?.default}
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>
@@ -338,7 +338,7 @@
 					type="number"
 					bind:value={formInputs.gitSyncMaxBinarySizeMb.value}
 					aria-invalid={!!formInputs.gitSyncMaxBinarySizeMb.error}
-					placeholder={mixed('gitSyncMaxBinarySizeMb') ? m.mixed() : undefined}
+					placeholder={mixed('gitSyncMaxBinarySizeMb') ? m.mixed() : settings.meta.gitSyncMaxBinarySizeMb?.default}
 					aria-describedby={describedBy}
 					aria-errormessage={errorId}
 				/>

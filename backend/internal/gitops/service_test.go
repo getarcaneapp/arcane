@@ -964,7 +964,7 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 		require.Equal(t, int64(2*1024*1024), maxBinarySize)
 	})
 
-	t.Run("zero disables sync limits", func(t *testing.T) {
+	t.Run("explicit agent defaults override unlimited syncs", func(t *testing.T) {
 		syncRecord := &projectInternal.GitOpsSync{
 			MaxSyncFiles:      0,
 			MaxSyncTotalSize:  0,
@@ -976,6 +976,18 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 		require.Equal(t, 0, maxFiles)
 		require.Equal(t, int64(0), maxTotalSize)
 		require.Equal(t, int64(0), maxBinarySize)
+
+		require.NoError(t, settingsSvc.UpdateSettings(ctx, types.SettingsUpdate{
+			"gitSyncMaxFiles":        "500",
+			"gitSyncMaxTotalSizeMb":  "50",
+			"gitSyncMaxBinarySizeMb": "10",
+		}))
+		maxFiles, maxTotalSize, maxBinarySize = svc.getEffectiveSyncLimits(ctx, syncRecord)
+		require.Equal(t, 500, maxFiles)
+		require.Equal(t, int64(50<<20), maxTotalSize)
+		require.Equal(t, int64(10<<20), maxBinarySize)
+		_, _, binary := svc.getEffectiveSyncLimits(ctx, &projectInternal.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+		require.Zero(t, binary)
 	})
 
 	t.Run("environment variables override stored sync limits", func(t *testing.T) {

@@ -621,7 +621,9 @@ func (s *SettingsService) prepareUpdateValues(updates []types.SettingUpdate) ([]
 		}
 		value := cmp.Or(update.Value, field.defaultValue)
 		current, _, _, _ := cfg.FieldByKey(update.Key)
-		if value == current {
+		// Saving a Git limit makes it agent-wide even when it equals the built-in default.
+		gitLimit := update.Key == "gitSyncMaxFiles" || update.Key == "gitSyncMaxTotalSizeMb" || update.Key == "gitSyncMaxBinarySizeMb"
+		if value == current && (!gitLimit || s.IsConfigured(update.Key)) {
 			continue
 		}
 		locked, reason := s.IsLocked(update.Key)

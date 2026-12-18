@@ -232,6 +232,17 @@
 		untrack(formValues)
 	);
 	const inputs = form.inputs;
+	const lockedLimits = $derived({
+		files: (agentSettings.meta.gitSyncMaxFiles?.source ?? 'default') !== 'default',
+		total: (agentSettings.meta.gitSyncMaxTotalSizeMb?.source ?? 'default') !== 'default',
+		binary: (agentSettings.meta.gitSyncMaxBinarySizeMb?.source ?? 'default') !== 'default'
+	});
+
+	$effect(() => {
+		if (lockedLimits.files) form.setValue('maxSyncFiles', settings.gitSyncMaxFiles);
+		if (lockedLimits.total) form.setValue('maxSyncTotalSizeMb', settings.gitSyncMaxTotalSizeMb);
+		if (lockedLimits.binary && mode !== 'bidirectional') form.setValue('maxSyncBinarySizeMb', settings.gitSyncMaxBinarySizeMb);
+	});
 
 	const repositoriesQuery = createQuery(() => ({
 		...gitRepositoryListQuery({ pagination: { page: 1, limit: 100 } }),
@@ -522,6 +533,14 @@
 		);
 	}
 
+	function syncLimitFields(data: z.infer<GitOpsSyncFormSchema>) {
+		return {
+			...(!lockedLimits.files && { maxSyncFiles: data.maxSyncFiles }),
+			...(!lockedLimits.total && { maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb) }),
+			...(!isBidirectionalMode && !lockedLimits.binary && { maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb) })
+		};
+	}
+
 	function buildBidirectionalPayload(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
 		const fields = {
 			name: data.name.trim() || backupNamePlaceholder,
@@ -531,8 +550,7 @@
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
 			redeployPolicy: data.redeployPolicy,
-			maxSyncFiles: data.maxSyncFiles,
-			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
+			...syncLimitFields(data),
 			autoSync: data.autoSync,
 			syncInterval: data.syncInterval,
 			commitMessage: data.commitMessage.trim(),
@@ -608,9 +626,7 @@
 			syncDirectory: data.syncDirectory,
 			pullImageAfterSync: data.pullImageAfterSync,
 			redeployPolicy: data.redeployPolicy,
-			maxSyncFiles: data.maxSyncFiles,
-			maxSyncTotalSize: megabytesToBytes(data.maxSyncTotalSizeMb),
-			maxSyncBinarySize: megabytesToBytes(data.maxSyncBinarySizeMb),
+			...syncLimitFields(data),
 			autoSync: data.autoSync,
 			syncInterval: data.syncInterval
 		};
@@ -742,7 +758,7 @@
 				onTargetTypeChange={handleTargetTypeChange}
 				{projectOptions}
 				lockSyncDirectory={!canManageLifecycle && hookConfigured}
-				settingsMeta={agentSettings.meta}
+				{lockedLimits}
 				{lifecycleEnabled}
 				{canManageLifecycle}
 				{hookConfigured}

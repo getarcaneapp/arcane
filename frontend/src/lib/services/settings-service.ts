@@ -34,6 +34,8 @@ function parseSettingValue(type: string, value: string): string | number | boole
 	}
 }
 
+export const gitSyncLimitKeys = new Set<SettingKey>(['gitSyncMaxFiles', 'gitSyncMaxTotalSizeMb', 'gitSyncMaxBinarySizeMb']);
+
 export const emptySettings: ResolvedSettings = { values: {} as Settings, meta: {}, runtime: {}, readOnly: false };
 
 class SettingsService extends BaseAPIService {
@@ -87,7 +89,9 @@ class SettingsService extends BaseAPIService {
 		for (const [key, value] of Object.entries(changes)) {
 			const meta = base.meta[key as SettingKey];
 			const serialized = typeof value === 'object' ? JSON.stringify(value) : String(value);
-			if (!meta || meta.locked || value === undefined || serialized === meta.value) continue;
+			if (!meta || meta.locked || value === undefined) continue;
+			const settingAgentLimit = meta.source === 'default' && gitSyncLimitKeys.has(key as SettingKey);
+			if (serialized === meta.value && !settingAgentLimit) continue;
 			patches[meta.scope][key] = serialized;
 		}
 		const endpoints: Record<SettingState['scope'], string> = {
