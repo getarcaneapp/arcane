@@ -339,6 +339,12 @@ func (s *VariableService) RefreshProvider(ctx context.Context, id string) error 
 	return nil
 }
 
+func (s *VariableService) RefreshProviders(ctx context.Context) error {
+	err := s.providers.RefreshAll(ctx)
+	s.SyncAllBackground(ctx)
+	return err
+}
+
 func (s *VariableService) SyncEnvironment(ctx context.Context, envID string) error {
 	err := s.syncEnvironment(ctx, envID)
 	s.recordSyncStatus(envID, err)

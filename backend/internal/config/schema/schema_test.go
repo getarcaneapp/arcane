@@ -217,6 +217,8 @@ var (
 		"projectWorkspaceMaxFileSizeMb",
 		"projectsDirectories",
 		"projectsDirectory",
+		"providerRefreshEnabled",
+		"providerRefreshInterval",
 		"proxyRequestTimeout",
 		"pruneAfterUpdating",
 		"pruneBuildCacheMode",

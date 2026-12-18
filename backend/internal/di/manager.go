@@ -69,6 +69,7 @@ var (
 			scheduler.NewExpiredSessionsCleanupJob,
 			scheduler.NewApnsOutboxJob,
 			scheduler.NewLdapSyncJob,
+			scheduler.NewProviderRefreshJob,
 		),
 	)
 )

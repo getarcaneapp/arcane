@@ -303,6 +303,21 @@ func (s *Service) Refresh(ctx context.Context, id string) (types.Provider, error
 	return s.refetch(ctx, id, false)
 }
 
+// RefreshAll refetches every enabled provider; a provider that fails keeps its last values.
+func (s *Service) RefreshAll(ctx context.Context) error {
+	var ids []string
+	if err := s.db.WithContext(ctx).Model(&Provider{}).Where("enabled = ?", true).Order("created_at, id").Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("failed to load providers: %w", err)
+	}
+	var errs []error
+	for _, id := range ids {
+		if _, err := s.Refresh(ctx, id); err != nil && !errors.Is(err, ErrProviderNotFound) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func (s *Service) Test(ctx context.Context, req TestRequest) (types.ProviderTestResult, error) {
 	id := strings.TrimSpace(req.Input.ID)
 	base, err := s.testBase(ctx, id)

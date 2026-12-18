@@ -27,6 +27,7 @@
 		{#if container.config?.env && container.config.env.length > 0}
 			<EnvVarsList
 				envVars={container.config.env}
+				secretKeys={container.secretEnvKeys}
 				nameOnlyLabel={m.swarm_service_env_var()}
 				valueTitle={m.common_click_to_select()}
 			/>

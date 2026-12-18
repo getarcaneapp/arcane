@@ -164,6 +164,8 @@ export type Settings = {
 	ldapAttributeGroupName: string;
 	ldapSoftDeleteUsers: boolean;
 	ldapSyncInterval: string;
+	providerRefreshEnabled?: boolean;
+	providerRefreshInterval?: string;
 
 	dockerApiTimeout: number;
 	dockerImagePullTimeout: number;

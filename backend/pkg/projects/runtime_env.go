@@ -2,6 +2,8 @@ package projects
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +65,25 @@ func runtimeGlobalEnvStamp() (uint64, time.Time) {
 	runtimeGlobalEnv.mu.RLock()
 	defer runtimeGlobalEnv.mu.RUnlock()
 	return runtimeGlobalEnv.generation, runtimeGlobalEnv.updatedAt
+}
+
+// RuntimeGlobalEnvKeys returns the keys of KEY=VALUE entries that carry a secret provider value.
+func RuntimeGlobalEnvKeys(env []string) []string {
+	runtimeGlobalEnv.mu.RLock()
+	defer runtimeGlobalEnv.mu.RUnlock()
+
+	var keys []string
+	for _, entry := range env {
+		key, value, _ := strings.Cut(entry, "=")
+		_, injected := runtimeGlobalEnv.values[key]
+		if injected || slices.ContainsFunc(slices.Collect(maps.Values(runtimeGlobalEnv.values)), func(secret string) bool {
+			// shortcut: values under 6 characters only match by key so ordinary values like "true" stay readable, lower the limit if short secrets show up.
+			return len(secret) >= 6 && strings.Contains(value, secret)
+		}) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // RequireRuntimeGlobalEnv stops a deploy that would substitute empty values for missing secret provider entries.
