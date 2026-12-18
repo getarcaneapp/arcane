@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -14,30 +14,31 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Use:     "oidc",
-		Aliases: []string{"oidc-mappings", "oidc-mapping"},
-		Short:   "Manage OIDC group → role mappings",
-		Long: "Manage OIDC group → role mappings. On every OIDC login, Arcane looks up the user's groups claim and applies " +
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "oidc",
+		Aliases:  []string{"oidc-mappings", "oidc-mapping"},
+		Synopsis: "Manage OIDC group → role mappings",
+		Help: "Manage OIDC group → role mappings. On every OIDC login, Arcane looks up the user's groups claim and applies " +
 			"the matching mappings as source='oidc' role assignments. The groups claim itself is configured via the " +
 			"oidcGroupsClaim setting (default `groups`).",
+		Commands: cli.Commands{
+			newListCmd(),
+			newCreateCmd(),
+			newUpdateCmd(),
+			newDeleteCmd(),
+		},
 	}
-	command.AddCommand(newListCmd())
-	command.AddCommand(newCreateCmd())
-	command.AddCommand(newUpdateCmd())
-	command.AddCommand(newDeleteCmd())
 	return command
 }
 
-func newListCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List OIDC role mappings",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List OIDC role mappings",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -68,19 +69,28 @@ func newListCmd() *cobra.Command {
 	}
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		claim       string
-		roleID      string
-		environment string
-	}
-	command := &cobra.Command{
-		Use:          "create",
-		Short:        "Create an OIDC role mapping",
-		Example:      `  arcane admin oidc-mappings create --claim docker-admins --role role_admin`,
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create an OIDC role mapping",
+		Help:     "Create an OIDC role mapping" + "\n\nExamples:\n" + `  arcane admin oidc-mappings create --claim docker-admins --role role_admin`,
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "claim", Usage: "OIDC claim value (required)", Required: true},
+			cli.Flag[string]{Name: "role", Usage: "Role ID to grant when the claim matches (required)", Required: true},
+			cli.Flag[string]{Name: "agent", Usage: "Scope the grant to one agent (omit for global)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				claim       string
+				roleID      string
+				environment string
+			}{
+				claim:       cmd.Flag[string]("claim"),
+				roleID:      cmd.Flag[string]("role"),
+				environment: cmd.Flag[string]("agent"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -92,7 +102,7 @@ func newCreateCmd() *cobra.Command {
 				Body: types.OidcRoleMapping{
 					ClaimValue:    opts.claim,
 					RoleID:        opts.roleID,
-					EnvironmentID: kit.Ternary(cmd.Flags().Changed("agent") && opts.environment != "", new(opts.environment), nil),
+					EnvironmentID: kit.Ternary(cmd.Flags.IsSet("agent") && opts.environment != "", new(opts.environment), nil),
 				},
 				Render: func(data types.OidcRoleMapping) error {
 					output.Success("OIDC mapping created")
@@ -109,26 +119,31 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.claim, "claim", "", "OIDC claim value (required)")
-	command.Flags().StringVar(&opts.roleID, "role", "", "Role ID to grant when the claim matches (required)")
-	command.Flags().StringVar(&opts.environment, "agent", "", "Scope the grant to one agent (omit for global)")
-	_ = command.MarkFlagRequired("claim")
-	_ = command.MarkFlagRequired("role")
 	return command
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		claim       string
-		roleID      string
-		environment string
-	}
-	command := &cobra.Command{
-		Use:          "update <mapping-id>",
-		Short:        "Update an OIDC role mapping",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update an OIDC role mapping",
+		Usage:    "<mapping-id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "claim", Usage: "New claim value"},
+			cli.Flag[string]{Name: "role", Usage: "New role ID"},
+			cli.Flag[string]{Name: "agent", Usage: "New agent scope (pass empty to make global)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				claim       string
+				roleID      string
+				environment string
+			}{
+				claim:       cmd.Flag[string]("claim"),
+				roleID:      cmd.Flag[string]("role"),
+				environment: cmd.Flag[string]("agent"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -144,14 +159,14 @@ func newUpdateCmd() *cobra.Command {
 				{flag: "role", key: "roleId", value: opts.roleID},
 				{flag: "agent", key: "environmentId", value: kit.Ternary[any](opts.environment == "", nil, opts.environment)},
 			} {
-				if cmd.Flags().Changed(field.flag) {
+				if cmd.Flags.IsSet(field.flag) {
 					body[field.key] = field.value
 				}
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.OidcRoleMapping]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.OidcRoleMapping(args[0]),
+				Path:           clitypes.OidcRoleMapping(cmd.Args[0]),
 				Body:           body,
 				FailureMessage: "failed to update OIDC mapping",
 				Render: func(types.OidcRoleMapping) error {
@@ -161,36 +176,38 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.claim, "claim", "", "New claim value")
-	command.Flags().StringVar(&opts.roleID, "role", "", "New role ID")
-	command.Flags().StringVar(&opts.environment, "agent", "", "New agent scope (pass empty to make global)")
 	return command
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <mapping-id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete an OIDC role mapping",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete an OIDC role mapping",
+		Usage:    "<mapping-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Delete OIDC mapping %s?", args[0]),
-				Path:           clitypes.OidcRoleMapping(args[0]),
+				Prompt:         fmt.Sprintf("Delete OIDC mapping %s?", cmd.Args[0]),
+				Path:           clitypes.OidcRoleMapping(cmd.Args[0]),
 				FailureMessage: "failed to delete OIDC mapping",
 				SuccessMessage: "OIDC mapping deleted",
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return command
 }

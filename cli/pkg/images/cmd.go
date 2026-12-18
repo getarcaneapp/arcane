@@ -15,7 +15,7 @@ import (
 	"time"
 
 	charmLog "charm.land/log/v2"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -66,47 +66,84 @@ var ImageRef = cmdutil.ResourceRef[types.ImageDetailSummary, types.ImageSummary]
 	},
 }
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeResource},
-		Use:         "images",
-		Aliases:     []string{"image", "i"},
-		Short:       "Manage images",
-	}
+func Command() *cli.Command {
 	updateCommand := updates.Command()
-	for _, child := range updateCommand.Commands() {
-		if child.Name() == "check-image" {
-			cmdutil.SetResource(ImageRef, child)
+	for _, child := range updateCommand.Commands {
+		if sub, ok := child.(*cli.Command); ok && sub.Name == "check-image" {
+			cmdutil.SetResource(ImageRef, sub)
 		}
 	}
-	command.AddCommand(
-		newListCmd(), newGetCmd(), newRemoveCmd(), newPullCmd(), newPruneCmd(),
-		newCountsCmd(), newUploadCmd(), newSearchCmd(), newHistoryCmd(), newTagCmd(),
-		newExportCmd(), newAttestationsCmd(), newBuildCmd(), newBuildsCmd(), updateCommand,
-	)
+	command := &cli.Command{
+		Name:     "images",
+		Aliases:  []string{"image", "i"},
+		Synopsis: "Manage images",
+		Commands: cli.Commands{
+			newListCmd(),
+			newGetCmd(),
+			newRemoveCmd(),
+			newPullCmd(),
+			newPruneCmd(),
+			newCountsCmd(),
+			newUploadCmd(),
+			newSearchCmd(),
+			newHistoryCmd(),
+			newTagCmd(),
+			newExportCmd(),
+			newAttestationsCmd(),
+			newBuildCmd(),
+			newBuildsCmd(),
+			updateCommand,
+		},
+	}
+	cmdutil.SetScope(cmdutil.ScopeResource, command)
 	return command
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		sort          string
-		order         string
-		search        string
-		updatesFilter string
-		limit         int
-		start         int
-		inUseOnly     bool
-		unusedOnly    bool
-		all           bool
-	}
-	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMerged},
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List images",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List images",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Usage: "Number of images to show (server default 20)"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+			cmdutil.Enum(cli.Flag[string]{Name: "updates", Usage: "Filter by update status"}, "has_update", "up_to_date", "error", "unknown"),
+			cli.Flag[string]{Name: "sort", Usage: "Field to sort by"},
+			cmdutil.Enum(cli.Flag[string]{Name: "order", Usage: "Sort order"}, "asc", "desc"),
+			cli.Flag[string]{Name: "search", Usage: "Search query"},
+			cli.Flag[bool]{Name: "inuse", Usage: "Only show images currently in use"},
+			cli.Flag[bool]{Name: "unused", Usage: "Only show images not in use"},
+		},
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.NoArgs(cmd); err != nil {
+				return err
+			}
+			return cmdutil.ExclusiveFlags(cmd, "inuse", "unused")
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				sort          string
+				order         string
+				search        string
+				updatesFilter string
+				limit         int
+				start         int
+				inUseOnly     bool
+				unusedOnly    bool
+				all           bool
+			}{
+				limit:         cmd.Flag[int]("limit"),
+				start:         cmd.Flag[int]("start"),
+				all:           cmd.Flag[bool]("all"),
+				updatesFilter: cmd.Flag[string]("updates"),
+				sort:          cmd.Flag[string]("sort"),
+				order:         cmd.Flag[string]("order"),
+				search:        cmd.Flag[string]("search"),
+				inUseOnly:     cmd.Flag[bool]("inuse"),
+				unusedOnly:    cmd.Flag[bool]("unused"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -154,26 +191,17 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 0, "Number of images to show (server default 20)")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	cmdutil.EnumVarP(command, command.Flags(), &opts.updatesFilter, "updates", "", "", "Filter by update status", "has_update", "up_to_date", "error", "unknown")
-	command.Flags().StringVar(&opts.sort, "sort", "", "Field to sort by")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.order, "order", "", "", "Sort order", "asc", "desc")
-	command.Flags().StringVar(&opts.search, "search", "", "Search query")
-	command.Flags().BoolVar(&opts.inUseOnly, "inuse", false, "Only show images currently in use")
-	command.Flags().BoolVar(&opts.unusedOnly, "unused", false, "Only show images not in use")
-	command.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "inuse", "unused") }
+	cmdutil.SetScope(cmdutil.ScopeMerged, command)
 	return command
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <image-id|name>",
-		Short:        "Get image details by ID or name",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get image details by ID or name",
+		Usage:    "<image-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -182,7 +210,7 @@ func newGetCmd() *cobra.Command {
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
 
-			resolved, _, err := ImageRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := ImageRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -237,24 +265,30 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newRemoveCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "remove <image-id|name>",
-		Aliases:      []string{"rm", "delete"},
-		Short:        "Remove an image",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRemoveCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "remove",
+		Aliases:  []string{"rm", "delete"},
+		Synopsis: "Remove an image",
+		Usage:    "<image-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force removal of image"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ImageRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ImageRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -273,7 +307,7 @@ func newRemoveCmd() *cobra.Command {
 
 			log.Debugf("Removing image from: %s", path)
 
-			confirmed, confirmErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Are you sure you want to remove image %s?", args[0]), Force: opts.force})
+			confirmed, confirmErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Are you sure you want to remove image %s?", cmd.Args[0]), Force: opts.force})
 			if confirmErr != nil || !confirmed {
 				return confirmErr
 			}
@@ -286,18 +320,16 @@ func newRemoveCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force removal of image")
 	return command
 }
 
-func newPullCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeDestination},
-		Use:          "pull <image>",
-		Short:        "Pull an image from a registry",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPullCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "pull",
+		Synopsis: "Pull an image from a registry",
+		Usage:    "<image>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -307,14 +339,14 @@ func newPullCmd() *cobra.Command {
 			// Pulling large images can take a long time
 			c.SetTimeout(30 * time.Minute)
 
-			imageName := args[0]
+			imageName := cmd.Args[0]
 			path := clitypes.ImagesPull(c.EnvID())
 
 			log.Debugf("Pulling image from: %s", path)
 
 			requestBody := types.ImagePullOptions{ImageName: imageName}
 
-			resp, err := c.Request(cmd.Context(), http.MethodPost, path, requestBody)
+			resp, err := c.Request(cmd.Ctx, http.MethodPost, path, requestBody)
 			if err != nil {
 				return fmt.Errorf("failed to pull image: %w", err)
 			}
@@ -329,19 +361,25 @@ func newPullCmd() *cobra.Command {
 			return readPullStream(cmd, resp.Body)
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
+	return cmd
 }
 
-func newPruneCmd() *cobra.Command {
-	var opts struct {
-		dangling bool
-	}
-	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMergedAction},
-		Use:          "prune",
-		Short:        "Remove unused images",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPruneCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "prune",
+		Synopsis: "Remove unused images",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "dangling", Usage: "Only remove dangling images"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				dangling bool
+			}{
+				dangling: cmd.Flag[bool]("dangling"),
+			}
+
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -370,18 +408,16 @@ func newPruneCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVar(&opts.dangling, "dangling", false, "Only remove dangling images")
+	cmdutil.SetScope(cmdutil.ScopeMergedAction, command)
 	return command
 }
 
-func newCountsCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMerged},
-		Use:          "counts",
-		Short:        "Get image usage counts",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCountsCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "counts",
+		Synopsis: "Get image usage counts",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -406,16 +442,17 @@ func newCountsCmd() *cobra.Command {
 			})
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeMerged, cmd)
+	return cmd
 }
 
-func newUploadCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeDestination},
-		Use:          "upload <file>",
-		Short:        "Upload a Docker image from a tar archive",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUploadCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "upload",
+		Synopsis: "Upload a Docker image from a tar archive",
+		Usage:    "<file>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -424,11 +461,11 @@ func newUploadCmd() *cobra.Command {
 			// Uploading large images can take a long time
 			c.SetTimeout(30 * time.Minute)
 
-			filePath := args[0]
+			filePath := cmd.Args[0]
 			output.Info("Uploading image: %s", filePath)
 
 			jsonOutput := cmdutil.JSONOutputEnabled(cmd)
-			sessionID, err := cmdutil.UploadFileInChunks(cmd.Context(), c, cmdutil.UploadOptions{
+			sessionID, err := cmdutil.UploadFileInChunks(cmd.Ctx, c, cmdutil.UploadOptions{
 				Kind:         types.UploadKindImage,
 				FilePath:     filePath,
 				ShowProgress: !jsonOutput,
@@ -446,11 +483,13 @@ func newUploadCmd() *cobra.Command {
 				},
 			})
 			if uploadErr != nil {
-				cmdutil.AbortUploadSession(cmd.Context(), c, types.UploadKindImage, sessionID)
+				cmdutil.AbortUploadSession(cmd.Ctx, c, types.UploadKindImage, sessionID)
 			}
 			return uploadErr
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
+	return cmd
 }
 
 func searchImageCandidates(ctx context.Context, c *client.Client, identifier string) ([]types.ImageSummary, error) {
@@ -499,11 +538,11 @@ func imageMatches(item types.ImageSummary, identifierLower, original string) boo
 		slices.ContainsFunc(item.RepoDigests, func(digest string) bool { return strings.Contains(strings.ToLower(digest), identifierLower) })
 }
 
-func readPullStream(cmd *cobra.Command, reader io.Reader) error {
+func readPullStream(cmd *cli.Context, reader io.Reader) error {
 	jsonMode := cmdutil.JSONOutputEnabled(cmd)
 	frames := make([]jsontext.Value, 0)
 	decoder := jsontext.NewDecoder(reader)
-	loading := output.StartTracker(cmd.Context(), cmd.ErrOrStderr(), !jsonMode)
+	loading := output.StartTracker(cmd.Ctx, output.Stderr(), !jsonMode)
 	defer loading.Stop()
 	for {
 		frame, readErr := decoder.ReadValue()
@@ -554,12 +593,12 @@ func readPullStream(cmd *cobra.Command, reader io.Reader) error {
 				loading.Finish(event.ID, nil)
 			}
 		}
-		if (!output.IsTerminal(cmd.ErrOrStderr()) || !output.IsTerminal(cmd.OutOrStdout()) || event.ID == "") && event.Status != "Downloading" && event.Status != "Extracting" {
+		if (!output.IsTerminal(output.Stderr()) || !output.IsTerminal(output.Stdout()) || event.ID == "") && event.Status != "Downloading" && event.Status != "Extracting" {
 			resume := output.SuspendProgress()
 			if event.ID != "" {
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s: %s\n", event.ID, event.Status)
+				_, _ = fmt.Fprintf(output.Stdout(), "  %s: %s\n", event.ID, event.Status)
 			} else {
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", event.Status)
+				_, _ = fmt.Fprintf(output.Stdout(), "  %s\n", event.Status)
 			}
 			resume()
 		}

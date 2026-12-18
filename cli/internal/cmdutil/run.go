@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/output"
@@ -45,8 +45,8 @@ type (
 	}
 )
 
-func RunList[T any](cmd *cobra.Command, c *client.Client, spec ListSpec[T]) error {
-	loading := output.StartTracker(cmd.Context(), cmd.ErrOrStderr(), !JSONOutputEnabled(cmd), "Loading "+spec.Resource)
+func RunList[T any](cmd *cli.Context, c *client.Client, spec ListSpec[T]) error {
+	loading := output.StartTracker(cmd.Ctx, output.Stderr(), !JSONOutputEnabled(cmd), "Loading "+spec.Resource)
 	loading.NextStep()
 	defer loading.Stop()
 	path, err := ApplyPaginationParams(cmd, spec.Endpoint, spec.Params)
@@ -57,7 +57,7 @@ func RunList[T any](cmd *cobra.Command, c *client.Client, spec ListSpec[T]) erro
 		path = AppendQuery(path, spec.Query)
 	}
 
-	resp, err := c.Request(cmd.Context(), http.MethodGet, path, nil)
+	resp, err := c.Request(cmd.Ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return fmt.Errorf("failed to list %s: %w", spec.Resource, err)
 	}
@@ -68,7 +68,7 @@ func RunList[T any](cmd *cobra.Command, c *client.Client, spec ListSpec[T]) erro
 		return fmt.Errorf("failed to list %s: %w", spec.Resource, err)
 	}
 
-	merged, _ := cmd.Context().Value(mergedScopeKey{}).(*mergedScope)
+	merged, _ := cmd.Ctx.Value(mergedScopeKey{}).(*mergedScope)
 	if JSONOutputEnabled(cmd) {
 		if merged != nil {
 			var envelope types.Paginated[jsontext.Value]
@@ -107,7 +107,7 @@ func RunList[T any](cmd *cobra.Command, c *client.Client, spec ListSpec[T]) erro
 	return PrintTable(cmd, headers, rows, TableSummary{Resource: spec.Resource, Total: result.Pagination.TotalItems, Paginated: true})
 }
 
-func Run[T any](cmd *cobra.Command, c *client.Client, spec Spec[T]) error {
+func Run[T any](cmd *cli.Context, c *client.Client, spec Spec[T]) error {
 	jsonMode := JSONOutputEnabled(cmd)
 	if !jsonMode && spec.Render == nil {
 		return errors.New("request runner requires Render in text mode")
@@ -115,16 +115,16 @@ func Run[T any](cmd *cobra.Command, c *client.Client, spec Spec[T]) error {
 	if spec.Timeout > 0 {
 		c.SetTimeout(spec.Timeout)
 	}
-	loading := output.StartTracker(cmd.Context(), cmd.ErrOrStderr(), !jsonMode, cmd.Short)
+	loading := output.StartTracker(cmd.Ctx, output.Stderr(), !jsonMode, cmd.Command.Synopsis)
 	loading.NextStep()
 	defer loading.Stop()
-	result, err := c.DoEnvelope[jsontext.Value](cmd.Context(), spec.Method, spec.Path, spec.Body)
+	result, err := c.DoEnvelope[jsontext.Value](cmd.Ctx, spec.Method, spec.Path, spec.Body)
 	if err != nil {
 		return fmt.Errorf("%s: %w", spec.FailureMessage, err)
 	}
 	loading.Finish("", nil)
 	loading.Stop()
-	merged, isMerged := cmd.Context().Value(mergedScopeKey{}).(*mergedScope)
+	merged, isMerged := cmd.Ctx.Value(mergedScopeKey{}).(*mergedScope)
 	if isMerged {
 		merged.failures = append(merged.failures, result.FailedEnvironments...)
 	}
@@ -184,7 +184,7 @@ func handleData[T any](spec Spec[T], raw jsontext.Value, jsonMode bool) error {
 	return nil
 }
 
-func RunDelete(cmd *cobra.Command, c *client.Client, spec DeleteSpec) error {
+func RunDelete(cmd *cli.Context, c *client.Client, spec DeleteSpec) error {
 	confirmed, err := ConfirmOrCancel(cmd, ConfirmOptions{Label: spec.Prompt, Force: spec.Force})
 	if err != nil || !confirmed {
 		return err

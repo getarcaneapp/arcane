@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -17,37 +17,48 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "registries",
-		Aliases:     []string{"registry", "reg"},
-		Short:       "Manage container registries",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "registries",
+		Aliases:  []string{"registry", "reg"},
+		Synopsis: "Manage container registries",
+		Commands: cli.Commands{
+			newListCmd(),
+			newGetCmd(),
+			newCreateCmd(),
+			newTestCmd(),
+			newUpdateCmd(),
+			newDeleteCmd(),
+			newUsageCmd(),
+		},
 	}
-	cmd.AddCommand(newListCmd())
-	cmd.AddCommand(newGetCmd())
-	cmd.AddCommand(newCreateCmd())
-	cmd.AddCommand(newTestCmd())
-	cmd.AddCommand(newUpdateCmd())
-	cmd.AddCommand(newDeleteCmd())
-	cmd.AddCommand(newUsageCmd())
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	cmd := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List container registries",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
+func newListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List container registries",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of registries to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
+			c, err := client.NewFromConfig(cmd.Ctx)
 			if err != nil {
 				return err
 			}
@@ -75,27 +86,24 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of registries to show")
-	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	return cmd
 }
 
-func newTestCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "test <registry-id>",
-		Short:        "Test container registry connection",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
+func newTestCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "test",
+		Synopsis: "Test container registry connection",
+		Usage:    "<registry-id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			c, err := client.NewFromConfig(cmd.Ctx)
 			if err != nil {
 				return err
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
 				Method:         http.MethodPost,
-				Path:           clitypes.ContainerRegistryAction(args[0], "test"),
+				Path:           clitypes.ContainerRegistryAction(cmd.Args[0], "test"),
 				FailureMessage: "failed to test registry",
 				Render: func(types.MessageResponse) error {
 					output.Success("%s", "Registry connection test successful")
@@ -106,21 +114,21 @@ func newTestCmd() *cobra.Command {
 	}
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <registry-id>",
-		Short:        "Get container registry details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get container registry details",
+		Usage:    "<registry-id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			c, err := client.NewFromConfig(cmd.Ctx)
 			if err != nil {
 				return err
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ContainerRegistry]{
 				Method:         http.MethodGet,
-				Path:           clitypes.ContainerRegistry(args[0]),
+				Path:           clitypes.ContainerRegistry(cmd.Args[0]),
 				FailureMessage: "failed to get registry",
 				Render: func(data types.ContainerRegistry) error {
 					output.Header("Registry Details")
@@ -138,26 +146,49 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		url          string
-		username     string
-		token        string
-		description  string
-		registryType string
-		awsKeyID     string
-		awsSecret    string
-		awsRegion    string
-		insecure     bool
-		enabled      bool
-	}
-	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a container registry",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
+func newCreateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a container registry",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "url", Usage: "Registry URL (e.g. ghcr.io, docker.io, registry.example.com)", Required: true},
+			cli.Flag[string]{Name: "username", Usage: "Username"},
+			cli.Flag[string]{Name: "token", Usage: "Access token or password"},
+			cli.Flag[string]{Name: "description", Usage: "Description"},
+			cli.Flag[bool]{Name: "insecure", Usage: "Allow insecure (HTTP) connections"},
+			cli.Flag[bool]{Name: "enabled", Default: true, Usage: "Enable registry"},
+			cmdutil.Enum(cli.Flag[string]{Name: "registry-type", Default: "generic", Usage: "Registry type"}, "generic", "ecr"),
+			cli.Flag[string]{Name: "aws-access-key-id", Usage: "AWS Access Key ID (ECR only; omit both keys to use the host's IAM role)"},
+			cli.Flag[string]{Name: "aws-secret-access-key", Usage: "AWS Secret Access Key (ECR only; omit both keys to use the host's IAM role)"},
+			cli.Flag[string]{Name: "aws-region", Usage: "AWS region (ECR only)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				url          string
+				username     string
+				token        string
+				description  string
+				registryType string
+				awsKeyID     string
+				awsSecret    string
+				awsRegion    string
+				insecure     bool
+				enabled      bool
+			}{
+				url:          cmd.Flag[string]("url"),
+				username:     cmd.Flag[string]("username"),
+				token:        cmd.Flag[string]("token"),
+				description:  cmd.Flag[string]("description"),
+				insecure:     cmd.Flag[bool]("insecure"),
+				enabled:      cmd.Flag[bool]("enabled"),
+				registryType: cmd.Flag[string]("registry-type"),
+				awsKeyID:     cmd.Flag[string]("aws-access-key-id"),
+				awsSecret:    cmd.Flag[string]("aws-secret-access-key"),
+				awsRegion:    cmd.Flag[string]("aws-region"),
+			}
+
+			c, err := client.NewFromConfig(cmd.Ctx)
 			if err != nil {
 				return err
 			}
@@ -194,34 +225,35 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.url, "url", "", "Registry URL (e.g. ghcr.io, docker.io, registry.example.com)")
-	cmd.Flags().StringVar(&opts.username, "username", "", "Username")
-	cmd.Flags().StringVar(&opts.token, "token", "", "Access token or password")
-	cmd.Flags().StringVar(&opts.description, "description", "", "Description")
-	cmd.Flags().BoolVar(&opts.insecure, "insecure", false, "Allow insecure (HTTP) connections")
-	cmd.Flags().BoolVar(&opts.enabled, "enabled", true, "Enable registry")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.registryType, "registry-type", "", "generic", "Registry type", "generic", "ecr")
-	cmd.Flags().StringVar(&opts.awsKeyID, "aws-access-key-id", "", "AWS Access Key ID (ECR only; omit both keys to use the host's IAM role)")
-	cmd.Flags().StringVar(&opts.awsSecret, "aws-secret-access-key", "", "AWS Secret Access Key (ECR only; omit both keys to use the host's IAM role)")
-	cmd.Flags().StringVar(&opts.awsRegion, "aws-region", "", "AWS region (ECR only)")
-	_ = cmd.MarkFlagRequired("url")
 	return cmd
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		url      string
-		username string
-		password string
-		enabled  bool
-	}
-	cmd := &cobra.Command{
-		Use:          "update <registry-id>",
-		Short:        "Update container registry",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
+func newUpdateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update container registry",
+		Usage:    "<registry-id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "url", Usage: "Registry URL"},
+			cli.Flag[string]{Name: "username", Usage: "Username"},
+			cli.Flag[string]{Name: "password", Usage: "Password"},
+			cli.Flag[bool]{Name: "enabled", Usage: "Enable registry"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				url      string
+				username string
+				password string
+				enabled  bool
+			}{
+				url:      cmd.Flag[string]("url"),
+				username: cmd.Flag[string]("username"),
+				password: cmd.Flag[string]("password"),
+				enabled:  cmd.Flag[bool]("enabled"),
+			}
+
+			c, err := client.NewFromConfig(cmd.Ctx)
 			if err != nil {
 				return err
 			}
@@ -232,10 +264,10 @@ func newUpdateCmd() *cobra.Command {
 				key     string
 				changed bool
 			}{
-				{changed: cmd.Flags().Changed("url"), key: "url", value: opts.url},
-				{changed: cmd.Flags().Changed("username"), key: "username", value: opts.username},
-				{changed: cmd.Flags().Changed("password"), key: "token", value: opts.password},
-				{changed: cmd.Flags().Changed("enabled"), key: "enabled", value: opts.enabled},
+				{changed: cmd.Flags.IsSet("url"), key: "url", value: opts.url},
+				{changed: cmd.Flags.IsSet("username"), key: "username", value: opts.username},
+				{changed: cmd.Flags.IsSet("password"), key: "token", value: opts.password},
+				{changed: cmd.Flags.IsSet("enabled"), key: "enabled", value: opts.enabled},
 			} {
 				if field.changed {
 					req[field.key] = field.value
@@ -248,7 +280,7 @@ func newUpdateCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ContainerRegistry]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.ContainerRegistry(args[0]),
+				Path:           clitypes.ContainerRegistry(cmd.Args[0]),
 				Body:           req,
 				FailureMessage: "failed to update registry",
 				Render: func(data types.ContainerRegistry) error {
@@ -258,52 +290,52 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.url, "url", "", "Registry URL")
-	cmd.Flags().StringVar(&opts.username, "username", "", "Username")
-	cmd.Flags().StringVar(&opts.password, "password", "", "Password")
-	cmd.Flags().BoolVar(&opts.enabled, "enabled", false, "Enable registry")
 	return cmd
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	cmd := &cobra.Command{
-		Use:          "delete <registry-id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete container registry",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
+func newDeleteCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete container registry",
+		Usage:    "<registry-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
+			c, err := client.NewFromConfig(cmd.Ctx)
 			if err != nil {
 				return err
 			}
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete registry %s?", args[0]),
-				Path:           clitypes.ContainerRegistry(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete registry %s?", cmd.Args[0]),
+				Path:           clitypes.ContainerRegistry(cmd.Args[0]),
 				Body:           nil,
 				FailureMessage: "failed to delete registry",
 				SuccessMessage: "Registry deleted successfully",
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return cmd
 }
 
-func newUsageCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "usage",
-		Aliases:      []string{"pull-usage"},
-		Short:        "Show pull usage and rate limits for configured registries",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.NewFromConfig(cmd.Context())
+func newUsageCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "usage",
+		Aliases:  []string{"pull-usage"},
+		Synopsis: "Show pull usage and rate limits for configured registries",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			c, err := client.NewFromConfig(cmd.Ctx)
 			if err != nil {
 				return err
 			}

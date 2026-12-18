@@ -5,24 +5,43 @@ import (
 	"context"
 	"io"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/creack/pty"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
+	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/internal/runtime"
 )
 
-type (
-	confirmationInput struct {
-		io.Reader
-		terminal *os.File
+// setStdin points os.Stdin at answer, through a terminal when requested, and returns a reader of the unread input.
+func setStdin(t *testing.T, answer string, terminal bool) func() string {
+	t.Helper()
+	stdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = stdin })
+	if terminal {
+		master, tty, openErr := pty.Open()
+		require.NoError(t, openErr)
+		t.Cleanup(func() { _ = master.Close(); _ = tty.Close() })
+		t.Setenv("TERM", "xterm")
+		_, writeErr := master.WriteString(answer)
+		require.NoError(t, writeErr)
+		os.Stdin = tty
+		return func() string { return "" }
 	}
-)
-
-func (input confirmationInput) Fd() uintptr { return input.terminal.Fd() }
+	reader, writer, pipeErr := os.Pipe()
+	require.NoError(t, pipeErr)
+	_, writeErr := writer.WriteString(answer)
+	require.NoError(t, writeErr)
+	require.NoError(t, writer.Close())
+	t.Cleanup(func() { _ = reader.Close() })
+	os.Stdin = reader
+	return func() string {
+		rest, _ := io.ReadAll(reader)
+		return string(rest)
+	}
+}
 
 func TestConfirmOrCancel(t *testing.T) {
 	for _, tt := range []struct {
@@ -50,22 +69,16 @@ func TestConfirmOrCancel(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			input := strings.NewReader(tt.answer)
-			cmd := &cobra.Command{Use: "delete"}
-			cmd.SetContext(context.WithValue(t.Context(), runtime.AppContextKey, &runtime.AppContext{
-				Options: runtime.Options{AssumeYes: tt.runtimeYes}, AllConfirmed: tt.all,
-			}))
-			cmd.SetOut(&stdout)
-			cmd.SetErr(&stderr)
-			cmd.SetIn(input)
-			cmd.Flags().Bool("json", tt.json, "")
-			cmd.Flags().Bool("yes", tt.yes, "")
-			if tt.terminal {
-				master, terminal, terminalErr := pty.Open()
-				require.NoError(t, terminalErr)
-				defer func() { _ = master.Close(); _ = terminal.Close() }()
-				t.Setenv("TERM", "xterm")
-				cmd.SetIn(confirmationInput{Reader: input, terminal: terminal})
+			unread := setStdin(t, tt.answer, tt.terminal)
+			oldOut, oldErr := output.Stdout(), output.Stderr()
+			output.Configure(&stdout, &stderr, tt.json, true, "Delete record")
+			defer output.Configure(oldOut, oldErr, false, true, "Loading")
+			cmd := &cli.Context{
+				Ctx: context.WithValue(t.Context(), runtime.AppContextKey, &runtime.AppContext{
+					Options: runtime.Options{AssumeYes: tt.runtimeYes}, AllConfirmed: tt.all,
+				}),
+				Command: &cli.Command{Name: "delete"},
+				Flags:   cli.NewFlagSet(cli.Flag[bool]{Name: "json", Default: tt.json}, cli.Flag[bool]{Name: "yes", Default: tt.yes}),
 			}
 			confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{Label: "Delete record?", Force: tt.force})
 			require.Equal(t, tt.confirmed, confirmed)
@@ -76,7 +89,7 @@ func TestConfirmOrCancel(t *testing.T) {
 			}
 			require.Empty(t, stdout.String())
 			if !tt.terminal {
-				require.Equal(t, len(tt.answer), input.Len(), "confirmation must not read noninteractive input")
+				require.Equal(t, tt.answer, unread(), "confirmation must not read noninteractive input")
 				require.Empty(t, stderr.String())
 			}
 			if tt.terminal && !tt.confirmed {

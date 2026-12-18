@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"kit.getarcane.app/acfs"
 
@@ -31,22 +31,11 @@ const (
 	maxFederatedResponseBody = 1 << 20
 )
 
-func newFederatedCmd() *cobra.Command {
-	var opts struct {
-		server     string
-		audience   string
-		provider   string
-		token      string
-		tokenFile  string
-		tokenStdin bool
-		persist    bool
-		export     bool
-	}
-	cmd := &cobra.Command{
-		Use:          "federated",
-		Short:        "Exchange a CI OIDC token for a short-lived Arcane token",
-		SilenceUsage: true,
-		Long: `Exchange an external OIDC token for a short-lived Arcane bearer token.
+func newFederatedCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "federated",
+		Synopsis: "Exchange a CI OIDC token for a short-lived Arcane token",
+		Help: `Exchange an external OIDC token for a short-lived Arcane bearer token.
 
 GitHub Actions example:
   permissions: { id-token: write, contents: read }
@@ -56,14 +45,44 @@ GitHub Actions example:
           --server https://arcane.example.com \
           --audience https://arcane.example.com --export)"
     - run: arcane-cli projects up my-app`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "server", Usage: "Arcane server URL for this exchange"},
+			cli.Flag[string]{Name: "audience", Usage: "Audience to request from the external OIDC provider"},
+			cli.Flag[string]{Name: "token", Usage: "External OIDC token to exchange"},
+			cli.Flag[string]{Name: "token-file", Usage: "Path to a file containing the external OIDC token"},
+			cli.Flag[bool]{Name: "token-stdin", Usage: "Read the external OIDC token from stdin"},
+			cmdutil.Enum(cli.Flag[string]{Name: "provider", Default: ci.ProviderAuto, Usage: "OIDC token source"}, ci.ProviderAuto, ci.ProviderGitHub, ci.ProviderGitLab, ci.ProviderGeneric),
+			cli.Flag[bool]{Name: "persist", Usage: "Persist the exchanged Arcane token in CLI config"},
+			cli.Flag[bool]{Name: "export", Usage: "Print shell exports for ARCANE_TOKEN and ARCANE_TOKEN_EXPIRES_AT"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				server     string
+				audience   string
+				provider   string
+				token      string
+				tokenFile  string
+				tokenStdin bool
+				persist    bool
+				export     bool
+			}{
+				server:     cmd.Flag[string]("server"),
+				audience:   cmd.Flag[string]("audience"),
+				token:      cmd.Flag[string]("token"),
+				tokenFile:  cmd.Flag[string]("token-file"),
+				tokenStdin: cmd.Flag[bool]("token-stdin"),
+				provider:   cmd.Flag[string]("provider"),
+				persist:    cmd.Flag[bool]("persist"),
+				export:     cmd.Flag[bool]("export"),
+			}
+
 			if cmdutil.JSONOutputEnabled(cmd) && opts.export {
 				return errors.New("flags --json and --export cannot be used together")
 			}
 			audience := opts.audience
 
-			cfg, err := config.Load(cmd.Context())
+			cfg, err := config.Load(cmd.Ctx)
 			if err != nil {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
@@ -98,7 +117,7 @@ GitHub Actions example:
 				cfg.JWTToken = tokenResp.AccessToken
 				cfg.APIKey = ""
 				cfg.RefreshToken = ""
-				if saveErr := config.SaveTokens(cmd.Context(), cfg); saveErr != nil {
+				if saveErr := config.SaveTokens(cmd.Ctx, cfg); saveErr != nil {
 					return fmt.Errorf("failed to save federated token: %w", saveErr)
 				}
 			}
@@ -140,19 +159,10 @@ GitHub Actions example:
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&opts.server, "server", "", "Arcane server URL for this exchange")
-	cmd.Flags().StringVar(&opts.audience, "audience", "", "Audience to request from the external OIDC provider")
-	cmd.Flags().StringVar(&opts.token, "token", "", "External OIDC token to exchange")
-	cmd.Flags().StringVar(&opts.tokenFile, "token-file", "", "Path to a file containing the external OIDC token")
-	cmd.Flags().BoolVar(&opts.tokenStdin, "token-stdin", false, "Read the external OIDC token from stdin")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.provider, "provider", "", ci.ProviderAuto, "OIDC token source",
-		ci.ProviderAuto, ci.ProviderGitHub, ci.ProviderGitLab, ci.ProviderGeneric)
-	cmd.Flags().BoolVar(&opts.persist, "persist", false, "Persist the exchanged Arcane token in CLI config")
-	cmd.Flags().BoolVar(&opts.export, "export", false, "Print shell exports for ARCANE_TOKEN and ARCANE_TOKEN_EXPIRES_AT")
 	return cmd
 }
 
-func resolveFederatedSubjectToken(cmd *cobra.Command, provider, audience, federatedToken, federatedTokenFile string, federatedTokenStdin bool) (string, string, error) {
+func resolveFederatedSubjectToken(cmd *cli.Context, provider, audience, federatedToken, federatedTokenFile string, federatedTokenStdin bool) (string, string, error) {
 	token := federatedToken
 	if strings.TrimSpace(token) != "" {
 		return strings.TrimSpace(token), "flag", nil
@@ -163,7 +173,7 @@ func resolveFederatedSubjectToken(cmd *cobra.Command, provider, audience, federa
 		if err != nil {
 			return "", "", fmt.Errorf("failed to read token file: %w", err)
 		}
-		data, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), tokenPath)
+		data, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, tokenPath)
 		if err != nil {
 			return "", "", fmt.Errorf("failed to read token file: %w", err)
 		}
@@ -174,14 +184,10 @@ func resolveFederatedSubjectToken(cmd *cobra.Command, provider, audience, federa
 		return token, "file", nil
 	}
 
-	input := cmd.InOrStdin()
-	stdinHasData := false
-	if file, ok := input.(interface{ Stat() (os.FileInfo, error) }); ok {
-		info, err := file.Stat()
-		stdinHasData = err == nil && info.Mode()&os.ModeCharDevice == 0
-	}
+	info, statErr := os.Stdin.Stat()
+	stdinHasData := statErr == nil && info.Mode()&os.ModeCharDevice == 0
 	if federatedTokenStdin || stdinHasData {
-		data, err := output.ReadWithContext(cmd.Context(), input, io.ReadAll)
+		data, err := output.ReadWithContext(cmd.Ctx, os.Stdin, io.ReadAll)
 		if err != nil {
 			return "", "", fmt.Errorf("failed to read token from stdin: %w", err)
 		}
@@ -192,10 +198,10 @@ func resolveFederatedSubjectToken(cmd *cobra.Command, provider, audience, federa
 		return token, "stdin", nil
 	}
 
-	return ci.DetectToken(cmd.Context(), provider, audience, os.Getenv, &http.Client{Timeout: 10 * time.Second})
+	return ci.DetectToken(cmd.Ctx, provider, audience, os.Getenv, &http.Client{Timeout: 10 * time.Second})
 }
 
-func exchangeFederatedToken(cmd *cobra.Command, c *client.Client, subjectToken, audience string) (*types.FederatedTokenResponse, error) {
+func exchangeFederatedToken(cmd *cli.Context, c *client.Client, subjectToken, audience string) (*types.FederatedTokenResponse, error) {
 	form := url.Values{
 		"grant_type":           {types.TokenExchangeGrantType},
 		"subject_token":        {subjectToken},
@@ -206,7 +212,7 @@ func exchangeFederatedToken(cmd *cobra.Command, c *client.Client, subjectToken, 
 		form.Set("audience", strings.TrimSpace(audience))
 	}
 
-	resp, err := c.RequestRaw(cmd.Context(), http.MethodPost, clitypes.AuthFederated(), strings.NewReader(form.Encode()), map[string]string{
+	resp, err := c.RequestRaw(cmd.Ctx, http.MethodPost, clitypes.AuthFederated(), strings.NewReader(form.Encode()), map[string]string{
 		"Content-Type": "application/x-www-form-urlencoded",
 	})
 	if err != nil {

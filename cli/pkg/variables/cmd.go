@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -36,20 +36,34 @@ type (
 	}
 )
 
-func bindVariableFlags(command *cobra.Command, opts *variableFlags, resource, agentUsage string) {
-	command.Flags().StringVar(&opts.key, "key", "", "Environment variable key")
-	command.Flags().StringVar(&opts.value, "value", "", "Environment variable value")
-	if resource == "variable" {
-		command.Flags().BoolVar(&opts.secret, "secret", false, "Store the value as a secret")
+func variableFlagSet(resource, agentUsage string, keyRequired bool) cli.Flags {
+	flags := cli.Flags{
+		cli.Flag[string]{Name: "key", Usage: "Environment variable key", Required: keyRequired},
+		cli.Flag[string]{Name: "value", Usage: "Environment variable value"},
 	}
-	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the variable into every container's environment (otherwise it is only available for ${VAR} interpolation)")
-	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, agentUsage)
+	if resource == "variable" {
+		flags = append(flags, cli.Flag[bool]{Name: "secret", Usage: "Store the value as a secret"})
+	}
+	return append(flags,
+		cli.Flag[bool]{Name: "inject", Usage: "Inject the variable into every container's environment (otherwise it is only available for ${VAR} interpolation)"},
+		cli.Flag[[]string]{Name: "agent", Usage: agentUsage},
+	)
 }
 
-func changedFlagFields(cmd *cobra.Command, fields ...flagField) map[string]any {
+func readVariableFlags(cmd *cli.Context) variableFlags {
+	return variableFlags{
+		key:    cmd.Flag[string]("key"),
+		value:  cmd.Flag[string]("value"),
+		envIDs: cmd.Flag[[]string]("agent"),
+		secret: cmd.Flag[bool]("secret"),
+		inject: cmd.Flag[bool]("inject"),
+	}
+}
+
+func changedFlagFields(cmd *cli.Context, fields ...flagField) map[string]any {
 	req := make(map[string]any, len(fields))
 	for _, field := range fields {
-		if cmd.Flags().Changed(field.flag) {
+		if cmd.Flags.IsSet(field.flag) {
 			req[field.key] = field.value
 		}
 	}
@@ -64,14 +78,20 @@ func agentScopeFields(envIDs []string) []flagField {
 	}
 }
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "variables",
-		Aliases:     []string{"variable", "vars"},
-		Short:       "Manage global variables",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "variables",
+		Aliases:  []string{"variable", "vars"},
+		Synopsis: "Manage global variables",
+		Commands: cli.Commands{
+			newListCmd(),
+			newCreateCmd("variable"),
+			newUpdateCmd("variable"),
+			newDeleteCmd("variable"),
+			newSyncCmd(),
+		},
 	}
-	command.AddCommand(newListCmd(), newCreateCmd("variable"), newUpdateCmd("variable"), newDeleteCmd("variable"), newSyncCmd())
+	cmdutil.SetScope(cmdutil.ScopeGlobal, command)
 	return command
 }
 
@@ -94,20 +114,19 @@ func printMutationResult(result types.GlobalVariableMutationResponse, message st
 	return nil
 }
 
-func newListCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List plain variables (use 'secrets list' for secrets)",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List plain variables (use 'secrets list' for secrets)",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			result, err := c.GetJSON[[]types.GlobalVariable](cmd.Context(), clitypes.Variables())
+			result, err := c.GetJSON[[]types.GlobalVariable](cmd.Ctx, clitypes.Variables())
 			if err != nil {
 				return fmt.Errorf("failed to list variables: %w", err)
 			}
@@ -124,14 +143,14 @@ func newListCmd() *cobra.Command {
 	}
 }
 
-func newCreateCmd(resource string) *cobra.Command {
-	var opts variableFlags
-	command := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a global " + resource,
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd(resource string) *cli.Command {
+	return &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a global " + resource,
+		Flags:    variableFlagSet(resource, "Agent ID to scope the "+resource+" to (repeatable; default: all agents)", true),
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := readVariableFlags(cmd)
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -157,20 +176,17 @@ func newCreateCmd(resource string) *cobra.Command {
 			})
 		},
 	}
-	bindVariableFlags(command, &opts, resource, "Agent ID to scope the "+resource+" to (repeatable; default: all agents)")
-	// "key" is registered by bindVariableFlags.
-	_ = command.MarkFlagRequired("key")
-	return command
 }
 
-func newUpdateCmd(resource string) *cobra.Command {
-	var opts variableFlags
-	command := &cobra.Command{
-		Use:          "update <id>",
-		Short:        "Update a global " + resource,
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd(resource string) *cli.Command {
+	return &cli.Command{
+		Name:     "update",
+		Synopsis: "Update a global " + resource,
+		Usage:    "<id>",
+		Flags:    variableFlagSet(resource, "Agent ID to scope the "+resource+" to (repeatable; pass \"all\" for every agent)", false),
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := readVariableFlags(cmd)
 			req := changedFlagFields(cmd, append([]flagField{
 				{flag: "key", key: "key", value: opts.key},
 				{flag: "value", key: "value", value: opts.value},
@@ -186,14 +202,14 @@ func newUpdateCmd(resource string) *cobra.Command {
 			}
 
 			if resource == "secret" {
-				if lookupErr := requireManualSecret(cmd, c, args[0]); lookupErr != nil {
+				if lookupErr := requireManualSecret(cmd, c, cmd.Args[0]); lookupErr != nil {
 					return lookupErr
 				}
 				req["isSecret"] = true
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.GlobalVariableMutationResponse]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.Variable(args[0]),
+				Path:           clitypes.Variable(cmd.Args[0]),
 				FailureMessage: "failed to update " + resource,
 				Body:           req,
 				Render: func(data types.GlobalVariableMutationResponse) error {
@@ -202,53 +218,61 @@ func newUpdateCmd(resource string) *cobra.Command {
 			})
 		},
 	}
-	bindVariableFlags(command, &opts, resource, "Agent ID to scope the "+resource+" to (repeatable; pass \"all\" for every agent)")
-	return command
 }
 
-func newDeleteCmd(resource string) *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a global " + resource,
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd(resource string) *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a global " + resource,
+		Usage:    "<id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Skip the confirmation prompt"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			if resource == "secret" {
-				if lookupErr := requireManualSecret(cmd, c, args[0]); lookupErr != nil {
+				if lookupErr := requireManualSecret(cmd, c, cmd.Args[0]); lookupErr != nil {
 					return lookupErr
 				}
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete %s %s?", resource, args[0]),
-				Path:           clitypes.Variable(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete %s %s?", resource, cmd.Args[0]),
+				Path:           clitypes.Variable(cmd.Args[0]),
 				FailureMessage: "failed to delete " + resource,
 				SuccessMessage: "Deleted " + resource + " successfully",
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 
-func newSyncCmd() *cobra.Command {
-	var opts struct {
-		syncStatus bool
-	}
-	command := &cobra.Command{
-		Use:          "sync",
-		Short:        "Sync global variables to every environment (--status shows the last sync result per environment)",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newSyncCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "sync",
+		Synopsis: "Sync global variables to every environment (--status shows the last sync result per environment)",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "status", Usage: "Show the last sync result per agent instead of triggering a sync"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				syncStatus bool
+			}{
+				syncStatus: cmd.Flag[bool]("status"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -284,6 +308,5 @@ func newSyncCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVar(&opts.syncStatus, "status", false, "Show the last sync result per agent instead of triggering a sync")
 	return command
 }

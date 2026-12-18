@@ -4,8 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"os"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 )
 
 const (
@@ -13,24 +14,24 @@ const (
 	apiKeyLength = 32
 )
 
-func newAPIKeyCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:     "apikey",
-		Aliases: []string{"api-key"},
-		Short:   "Generate a static admin API key",
-		Long:    `Generate a static Arcane API key suitable for ARCANE_ADMIN_STATIC_API_KEY. This is just a local generation, nothing is stored to the database with these commands.`,
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newAPIKeyCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "apikey",
+		Aliases:  []string{"api-key"},
+		Synopsis: "Generate a static admin API key",
+		Help:     `Generate a static Arcane API key suitable for ARCANE_ADMIN_STATIC_API_KEY. This is just a local generation, nothing is stored to the database with these commands.`,
+		Before:   noArgs,
+		Run: func(cmd *cli.Context) error {
 			apiKey, err := GenerateAPIKey()
 			if err != nil {
 				return err
 			}
 			if jsonOutput(cmd) {
-				return printJSON(cmd, struct {
+				return printJSON(struct {
 					Key string `json:"key"`
 				}{Key: apiKey})
 			}
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), apiKey)
+			_, _ = fmt.Fprintln(os.Stdout, apiKey)
 			return nil
 		},
 	}

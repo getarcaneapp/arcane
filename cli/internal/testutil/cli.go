@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/require"
 
+	"getarcane.dev/cli/v3/internal/output"
 	"getarcane.dev/cli/v3/pkg"
 )
 
@@ -39,41 +40,54 @@ func WriteConfig(t *testing.T, serverURL string) string {
 	return configPath
 }
 
+// Execute runs the CLI like the binary does, capturing stdout and stderr.
 func Execute(t *testing.T, args []string) (string, string, error) {
 	t.Helper()
-
-	root := cli.NewRootCommand()
-	errOut := &strings.Builder{}
-	root.SetErr(errOut)
-	root.SetArgs(args)
 
 	stdoutCaptureMu.Lock()
 	defer stdoutCaptureMu.Unlock()
 
-	stdout := os.Stdout
-	reader, writer, err := os.Pipe()
-
+	stdout, stderr := os.Stdout, os.Stderr
+	outReader, outWriter, err := os.Pipe()
+	require.NoError(t, err,
+		"pipe: %v", err)
+	errReader, errWriter, err := os.Pipe()
 	require.NoError(t, err,
 		"pipe: %v", err)
 
-	os.Stdout = writer
+	os.Stdout, os.Stderr = outWriter, errWriter
 	defer func() {
-		_ = writer.Close()
-		os.Stdout = stdout
+		_ = outWriter.Close()
+		_ = errWriter.Close()
+		os.Stdout, os.Stderr = stdout, stderr
 	}()
 
-	runErr := root.Execute()
+	var errBytes []byte
+	var errReadErr error
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		errBytes, errReadErr = io.ReadAll(errReader)
+	}()
 
-	_ = writer.Close()
-	stdoutBytes, readErr := io.ReadAll(reader)
+	_, runErr := cli.NewRootCommand(args).Run(t.Context())
+	if runErr != nil {
+		output.WriteError(errWriter, runErr)
+	}
 
+	_ = outWriter.Close()
+	_ = errWriter.Close()
+	stdoutBytes, readErr := io.ReadAll(outReader)
 	require.NoError(t, readErr,
 		"read stdout: %v", readErr)
+	<-stderrDone
+	require.NoError(t, errReadErr,
+		"read stderr: %v", errReadErr)
 
-	outBuf := string(stdoutBytes)
+	outBuf, errBuf := string(stdoutBytes), string(errBytes)
 	if runtime.GOOS == "windows" {
 		outBuf = strings.ReplaceAll(outBuf, "\r\n", "\n")
 	}
 
-	return outBuf, errOut.String(), runErr
+	return outBuf, errBuf, runErr
 }

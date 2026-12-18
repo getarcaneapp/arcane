@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -26,13 +26,12 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func newTagsCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "tags",
-		Short:        "List project tags for the agent",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTagsCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "tags",
+		Synopsis: "List project tags for the agent",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -57,18 +56,28 @@ func newTagsCmd() *cobra.Command {
 	return cmd
 }
 
-func newTagCmd() *cobra.Command {
-	var opts struct {
-		tagAdd    string
-		tagRemove string
-		tagColor  string
-	}
-	cmd := &cobra.Command{
-		Use:          "tag <project-id|name>",
-		Short:        "Attach or detach a project tag",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTagCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "tag",
+		Synopsis: "Attach or detach a project tag",
+		Usage:    "<project-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "add", Usage: "Tag name to attach"},
+			cli.Flag[string]{Name: "remove", Usage: "Tag name to detach"},
+			cli.Flag[string]{Name: "color", Usage: "Tag color (used with --add)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				tagAdd    string
+				tagRemove string
+				tagColor  string
+			}{
+				tagAdd:    cmd.Flag[string]("add"),
+				tagRemove: cmd.Flag[string]("remove"),
+				tagColor:  cmd.Flag[string]("color"),
+			}
+
 			if (opts.tagAdd == "") == (opts.tagRemove == "") {
 				return errors.New("exactly one of --add or --remove is required")
 			}
@@ -81,7 +90,7 @@ func newTagCmd() *cobra.Command {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -109,24 +118,21 @@ func newTagCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.tagAdd, "add", "", "Tag name to attach")
-	cmd.Flags().StringVar(&opts.tagRemove, "remove", "", "Tag name to detach")
-	cmd.Flags().StringVar(&opts.tagColor, "color", "", "Tag color (used with --add)")
 	return cmd
 }
 
-func newArchiveCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "archive <project-id|name>",
-		Short:        "Archive a stopped project",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newArchiveCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "archive",
+		Synopsis: "Archive a stopped project",
+		Usage:    "<project-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -143,18 +149,18 @@ func newArchiveCmd() *cobra.Command {
 	}
 }
 
-func newUnarchiveCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "unarchive <project-id|name>",
-		Short:        "Unarchive a project",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUnarchiveCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "unarchive",
+		Synopsis: "Unarchive a project",
+		Usage:    "<project-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -171,77 +177,85 @@ func newUnarchiveCmd() *cobra.Command {
 	}
 }
 
-func newBuildCmd() *cobra.Command {
-	var opts struct {
-		buildProvider string
-		buildServices []string
-		buildPush     bool
-		buildLoad     bool
-	}
-	cmd := &cobra.Command{
-		Use:          "build <project-id|name>",
-		Short:        "Build project images",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runProjectStreamAction(cmd, args[0], projectStreamActionConfig{
+func newBuildCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "build",
+		Synopsis: "Build project images",
+		Usage:    "<project-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[[]string]{Name: "service", Usage: "Service to build (repeatable; all services with build directives when omitted)"},
+			cmdutil.Enum(cli.Flag[string]{Name: "provider", Usage: "Build provider override"}, "local", "depot"),
+			cli.Flag[bool]{Name: "push", Usage: "Push built images"},
+			cli.Flag[bool]{Name: "load", Usage: "Load built images into Docker"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				buildProvider string
+				buildServices []string
+				buildPush     bool
+				buildLoad     bool
+			}{
+				buildServices: cmd.Flag[[]string]("service"),
+				buildProvider: cmd.Flag[string]("provider"),
+				buildPush:     cmd.Flag[bool]("push"),
+				buildLoad:     cmd.Flag[bool]("load"),
+			}
+
+			return runProjectStreamAction(cmd, cmd.Args[0], projectStreamActionConfig{
 				endpoint:       clitypes.ProjectBuild,
 				failureMessage: "failed to build project images",
 				successMessage: "Images built successfully for project %s",
 				body: types.ProjectBuildRequest{
 					Services: opts.buildServices,
 					Provider: opts.buildProvider,
-					Push:     kit.Ternary(cmd.Flags().Changed("push"), &opts.buildPush, nil),
-					Load:     kit.Ternary(cmd.Flags().Changed("load"), &opts.buildLoad, nil),
+					Push:     kit.Ternary(cmd.Flags.IsSet("push"), &opts.buildPush, nil),
+					Load:     kit.Ternary(cmd.Flags.IsSet("load"), &opts.buildLoad, nil),
 				},
 			})
 		},
 	}
-	cmd.Flags().StringArrayVar(&opts.buildServices, "service", nil, "Service to build (repeatable; all services with build directives when omitted)")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.buildProvider, "provider", "", "", "Build provider override", "local", "depot")
-	cmd.Flags().BoolVar(&opts.buildPush, "push", false, "Push built images")
-	cmd.Flags().BoolVar(&opts.buildLoad, "load", false, "Load built images into Docker")
 	return cmd
 }
 
-func newRunJobCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "run-job <project-id|name> <job>",
-		Short:        "Run a Compose job and stream its output",
-		Args:         cobra.ExactArgs(2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runProjectStreamAction(cmd, args[0], projectStreamActionConfig{
+func newRunJobCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "run-job",
+		Synopsis: "Run a Compose job and stream its output",
+		Usage:    "<project-id|name> <job>",
+		Before:   cmdutil.ExactArgs(2),
+		Run: func(cmd *cli.Context) error {
+			return runProjectStreamAction(cmd, cmd.Args[0], projectStreamActionConfig{
 				endpoint: func(envID, projectID string) string {
-					return clitypes.ProjectJobRun(envID, projectID, args[1])
+					return clitypes.ProjectJobRun(envID, projectID, cmd.Args[1])
 				},
-				failureMessage: "failed to run job " + args[1],
-				successMessage: "Job " + args[1] + " completed successfully in project %s",
+				failureMessage: "failed to run job " + cmd.Args[1],
+				successMessage: "Job " + cmd.Args[1] + " completed successfully in project %s",
 				unbounded:      true,
 			})
 		},
 	}
 }
 
-func newUpdateServicesCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "upgrade <project-id|name> [services...]",
-		Short:        "Update services that have a newer image (all services when none are given)",
-		Args:         cobra.MinimumNArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateServicesCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "upgrade",
+		Synopsis: "Update services that have a newer image (all services when none are given)",
+		Usage:    "<project-id|name> [services...]",
+		Before:   cmdutil.MinimumNArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
 
 			c.SetTimeout(30 * time.Minute)
-			options, err := upgradeOptions(cmd, c, resolved.ID, args[1:])
+			options, err := upgradeOptions(cmd, c, resolved.ID, cmd.Args[1:])
 			if err != nil {
 				return err
 			}
@@ -261,9 +275,9 @@ func newUpdateServicesCmd() *cobra.Command {
 
 // upgradeOptions scopes the updater run like the UI: a project update runs after the project's update check,
 // and named services are updated through their containers.
-func upgradeOptions(cmd *cobra.Command, c *client.Client, projectID string, services []string) (types.UpdaterOptions, error) {
+func upgradeOptions(cmd *cli.Context, c *client.Client, projectID string, services []string) (types.UpdaterOptions, error) {
 	if len(services) == 0 {
-		check, err := c.PostJSON[types.ProjectUpdateInfo](cmd.Context(), clitypes.UpdaterProjectCheck(c.EnvID(), projectID), struct{}{})
+		check, err := c.PostJSON[types.ProjectUpdateInfo](cmd.Ctx, clitypes.UpdaterProjectCheck(c.EnvID(), projectID), struct{}{})
 		if err != nil {
 			return types.UpdaterOptions{}, fmt.Errorf("failed to check project updates: %w", err)
 		}
@@ -281,7 +295,7 @@ func upgradeOptions(cmd *cobra.Command, c *client.Client, projectID string, serv
 	runtime, err := c.GetJSON[struct {
 		Name            string           `json:"name"`
 		RuntimeServices []runtimeService `json:"runtimeServices"`
-	}](cmd.Context(), clitypes.ProjectRuntime(c.EnvID(), projectID))
+	}](cmd.Ctx, clitypes.ProjectRuntime(c.EnvID(), projectID))
 	if err != nil {
 		return types.UpdaterOptions{}, fmt.Errorf("failed to load project services: %w", err)
 	}
@@ -299,44 +313,44 @@ func upgradeOptions(cmd *cobra.Command, c *client.Client, projectID string, serv
 	return types.UpdaterOptions{Type: "container", ResourceIds: containerIDs}, nil
 }
 
-func newWorkspaceCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "workspace",
-		Short: "Work with project workspace files",
+func newWorkspaceCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "workspace",
+		Synopsis: "Work with project workspace files",
+		Commands: cli.Commands{
+			newWorkspaceCatCmd(),
+			newWorkspaceDownloadCmd(),
+			newUpdateIncludesCmd(),
+		},
 	}
-	cmd.AddCommand(
-		newWorkspaceCatCmd(),
-		newWorkspaceDownloadCmd(),
-		newUpdateIncludesCmd(),
-	)
 	return cmd
 }
 
-func newWorkspaceCatCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "cat <project-id|name> <path>",
-		Short:        "Print a project workspace file",
-		Args:         cobra.ExactArgs(2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newWorkspaceCatCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "cat",
+		Synopsis: "Print a project workspace file",
+		Usage:    "<project-id|name> <path>",
+		Before:   cmdutil.ExactArgs(2),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
 
-			reqPath := clitypes.ProjectWorkspaceFile(c.EnvID(), resolved.ID) + "?relativePath=" + url.QueryEscape(args[1])
+			reqPath := clitypes.ProjectWorkspaceFile(c.EnvID(), resolved.ID) + "?relativePath=" + url.QueryEscape(cmd.Args[1])
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.WorkspaceFileContent]{
 				Method:         http.MethodGet,
 				Path:           reqPath,
 				FailureMessage: "failed to get workspace file",
 				Render: func(data types.WorkspaceFileContent) error {
 					if data.Content == "" && data.ReadOnlyReason != "" {
-						return fmt.Errorf("file %s has no inline content (%s); use `arcane projects workspace download` instead", args[1], data.ReadOnlyReason)
+						return fmt.Errorf("file %s has no inline content (%s); use `arcane projects workspace download` instead", cmd.Args[1], data.ReadOnlyReason)
 					}
 					_, _ = fmt.Fprint(output.Stdout(), data.Content)
 					return nil
@@ -346,25 +360,25 @@ func newWorkspaceCatCmd() *cobra.Command {
 	}
 }
 
-func newWorkspaceDownloadCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "download <project-id|name> <path> [output-file]",
-		Short:        "Download a project workspace file",
-		Args:         cobra.RangeArgs(2, 3),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newWorkspaceDownloadCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "download",
+		Synopsis: "Download a project workspace file",
+		Usage:    "<project-id|name> <path> [output-file]",
+		Before:   cmdutil.RangeArgs(2, 3),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
 
-			reqPath := clitypes.ProjectWorkspaceFileDownload(c.EnvID(), resolved.ID) + "?relativePath=" + url.QueryEscape(args[1])
-			resp, err := c.Request(cmd.Context(), http.MethodGet, reqPath, nil)
+			reqPath := clitypes.ProjectWorkspaceFileDownload(c.EnvID(), resolved.ID) + "?relativePath=" + url.QueryEscape(cmd.Args[1])
+			resp, err := c.Request(cmd.Ctx, http.MethodGet, reqPath, nil)
 			if err != nil {
 				return fmt.Errorf("failed to download workspace file: %w", err)
 			}
@@ -373,16 +387,16 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 				return fmt.Errorf("failed to download workspace file: %w", ensureSuccessStatusErr)
 			}
 
-			outputFile := path.Base(args[1])
-			if len(args) == 3 {
-				outputFile = args[2]
+			outputFile := path.Base(cmd.Args[1])
+			if len(cmd.Args) == 3 {
+				outputFile = cmd.Args[2]
 			}
 
 			outputPath, err := filepath.Abs(outputFile)
 			if err != nil {
 				return fmt.Errorf("failed to create file %s: %w", outputFile, err)
 			}
-			file, err := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
+			file, err := acfs.Host{Special: true}.OpenFile(cmd.Ctx, outputPath, acfs.OpenOptions{
 				Mode:     0o666,
 				Write:    true,
 				Create:   true,
@@ -391,7 +405,7 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to create file %s: %w", outputFile, err)
 			}
-			written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
+			written, copyErr := output.Copy(cmd.Ctx, file, resp.Body, output.TransferOptions{
 				Total:        resp.ContentLength,
 				Label:        "Downloading workspace file",
 				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
@@ -410,30 +424,40 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 					Bytes int64  `json:"bytes"`
 				}{outputFile, written})
 			}
-			output.Success("Downloaded %s (%d bytes) to %s", args[1], written, outputFile)
+			output.Success("Downloaded %s (%d bytes) to %s", cmd.Args[1], written, outputFile)
 			return nil
 		},
 	}
 }
 
-func newExportCmd() *cobra.Command {
-	var opts struct {
-		volumes    []string
-		allVolumes bool
-		stop       bool
-	}
-	cmd := &cobra.Command{
-		Use:          "export <project-id|name> [output-file]",
-		Short:        "Download a project, optionally with the data of its Docker-managed volumes, as a tar.gz archive",
-		Args:         cobra.RangeArgs(1, 2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newExportCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "export",
+		Synopsis: "Download a project, optionally with the data of its Docker-managed volumes, as a tar.gz archive",
+		Usage:    "<project-id|name> [output-file]",
+		Flags: cli.Flags{
+			cli.Flag[[]string]{Name: "volume", Usage: "Compose key of a named or local external volume whose data to include (repeatable)"},
+			cli.Flag[bool]{Name: "all-volumes", Usage: "Include the data of every volume the export includes by default"},
+			cli.Flag[bool]{Name: "stop", Usage: "Stop a running project while its volumes are exported, then start it again"},
+		},
+		Before: cmdutil.RangeArgs(1, 2),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				volumes    []string
+				allVolumes bool
+				stop       bool
+			}{
+				volumes:    cmd.Flag[[]string]("volume"),
+				allVolumes: cmd.Flag[bool]("all-volumes"),
+				stop:       cmd.Flag[bool]("stop"),
+			}
+
 			if opts.stop && !opts.allVolumes && len(opts.volumes) == 0 {
 				return errors.New("--stop requires --volume or --all-volumes")
 			}
-			if len(args) == 2 {
-				if info, statErr := os.Stat(args[1]); statErr == nil && info.IsDir() {
-					return fmt.Errorf("output path %s is a directory", args[1])
+			if len(cmd.Args) == 2 {
+				if info, statErr := os.Stat(cmd.Args[1]); statErr == nil && info.IsDir() {
+					return fmt.Errorf("output path %s is a directory", cmd.Args[1])
 				}
 			}
 
@@ -443,13 +467,13 @@ func newExportCmd() *cobra.Command {
 			}
 			c.SetTimeout(30 * time.Minute)
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
 			volumes := opts.volumes
 			if opts.allVolumes {
-				options, optionsErr := c.GetJSON[types.ProjectExportOptions](cmd.Context(), clitypes.ProjectExport(c.EnvID(), resolved.ID))
+				options, optionsErr := c.GetJSON[types.ProjectExportOptions](cmd.Ctx, clitypes.ProjectExport(c.EnvID(), resolved.ID))
 				if optionsErr != nil {
 					return fmt.Errorf("failed to list project volumes: %w", optionsErr)
 				}
@@ -459,7 +483,7 @@ func newExportCmd() *cobra.Command {
 					}
 				}
 			}
-			exported, err := c.PostJSON[types.UploadSession](cmd.Context(), clitypes.ProjectExport(c.EnvID(), resolved.ID), types.ExportProjectArchive{
+			exported, err := c.PostJSON[types.UploadSession](cmd.Ctx, clitypes.ProjectExport(c.EnvID(), resolved.ID), types.ExportProjectArchive{
 				Volumes:     volumes,
 				StopProject: opts.stop,
 			})
@@ -467,21 +491,21 @@ func newExportCmd() *cobra.Command {
 				return fmt.Errorf("failed to export project: %w", err)
 			}
 			if len(volumes) > 0 && !strings.HasSuffix(exported.Data.Filename, types.ProjectBundleExtension) {
-				cmdutil.AbortUploadSession(cmd.Context(), c, exported.Data.Kind, exported.Data.ID)
+				cmdutil.AbortUploadSession(cmd.Ctx, c, exported.Data.Kind, exported.Data.ID)
 				return errors.New("the server does not support exporting volumes; upgrade Arcane")
 			}
 
 			outputFile := filepath.Base(exported.Data.Filename)
-			if len(args) == 2 {
-				outputFile = args[1]
+			if len(cmd.Args) == 2 {
+				outputFile = cmd.Args[1]
 			}
 			info, statErr := os.Stat(outputFile)
 			if statErr == nil && info.IsDir() {
-				cmdutil.AbortUploadSession(cmd.Context(), c, exported.Data.Kind, exported.Data.ID)
+				cmdutil.AbortUploadSession(cmd.Ctx, c, exported.Data.Kind, exported.Data.ID)
 				return fmt.Errorf("output path %s is a directory", outputFile)
 			}
 			special := statErr == nil && !info.Mode().IsRegular()
-			written, err := cmdutil.DownloadUploadSession(cmd.Context(), c, exported.Data, cmdutil.DownloadOptions{
+			written, err := cmdutil.DownloadUploadSession(cmd.Ctx, c, exported.Data, cmdutil.DownloadOptions{
 				OutputPath:   outputFile,
 				Special:      special,
 				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
@@ -508,30 +532,35 @@ func newExportCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringArrayVar(&opts.volumes, "volume", nil, "Compose key of a named or local external volume whose data to include (repeatable)")
-	cmd.Flags().BoolVar(&opts.allVolumes, "all-volumes", false, "Include the data of every volume the export includes by default")
-	cmd.Flags().BoolVar(&opts.stop, "stop", false, "Stop a running project while its volumes are exported, then start it again")
 	return cmd
 }
 
-func newImportCmd() *cobra.Command {
-	var opts struct {
-		name  string
-		start bool
-	}
-	cmd := &cobra.Command{
-		Use:          "import <file>",
-		Short:        "Create a project from an exported archive, restoring the volume data it holds",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newImportCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "import",
+		Synopsis: "Create a project from an exported archive, restoring the volume data it holds",
+		Usage:    "<file>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "Name of the new project (default: the archive's file name)"},
+			cli.Flag[bool]{Name: "start", Usage: "Deploy the project after the import"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				name  string
+				start bool
+			}{
+				name:  cmd.Flag[string]("name"),
+				start: cmd.Flag[bool]("start"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			c.SetTimeout(30 * time.Minute)
 
-			name := filepath.Base(args[0])
+			name := filepath.Base(cmd.Args[0])
 			for _, suffix := range []string{types.ProjectBundleExtension, ".tar.gz", ".tgz"} {
 				if trimmed, ok := strings.CutSuffix(name, suffix); ok {
 					name = trimmed
@@ -540,9 +569,9 @@ func newImportCmd() *cobra.Command {
 			}
 			name = cmp.Or(opts.name, name)
 
-			sessionID, err := cmdutil.UploadFileInChunks(cmd.Context(), c, cmdutil.UploadOptions{
+			sessionID, err := cmdutil.UploadFileInChunks(cmd.Ctx, c, cmdutil.UploadOptions{
 				Kind:         types.UploadKindProjectArchive,
-				FilePath:     args[0],
+				FilePath:     cmd.Args[0],
 				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
 			})
 			if err != nil {
@@ -564,13 +593,11 @@ func newImportCmd() *cobra.Command {
 				},
 			})
 			if importErr != nil {
-				cmdutil.AbortUploadSession(cmd.Context(), c, types.UploadKindProjectArchive, sessionID)
+				cmdutil.AbortUploadSession(cmd.Ctx, c, types.UploadKindProjectArchive, sessionID)
 			}
 			return importErr
 		},
 	}
-	cmd.Flags().StringVar(&opts.name, "name", "", "Name of the new project (default: the archive's file name)")
-	cmd.Flags().BoolVar(&opts.start, "start", false, "Deploy the project after the import")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
 }

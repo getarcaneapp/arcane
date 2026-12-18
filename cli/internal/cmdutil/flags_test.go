@@ -5,102 +5,57 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 )
 
-func TestEnumValue(t *testing.T) {
-	type mode string
-	for _, tt := range []struct {
-		name  string
-		input string
-		want  mode
-		valid bool
-	}{
-		{name: "allowed", input: "json", want: "json", valid: true},
-		{name: "invalid", input: "xml", want: "text"},
-		{name: "case insensitive", input: "JSON", want: "json", valid: true},
-		{name: "whitespace", input: " json ", want: "text"},
-		{name: "empty", input: "", want: "", valid: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			current := mode("text")
-			value := &EnumValue[mode]{value: &current, allowed: []string{"text", "json"}}
-			setErr := value.Set(tt.input)
-			if tt.valid {
-				require.NoError(t, setErr)
-			} else {
-				require.ErrorContains(t, setErr, "allowed: text, json")
-			}
-			require.Equal(t, tt.want, current)
-			require.Equal(t, string(tt.want), value.String())
-			require.Equal(t, "string", value.Type())
-		})
-	}
-}
-
-func TestEnumVarP(t *testing.T) {
+func TestEnum(t *testing.T) {
 	type mode string
 	for _, tt := range []struct {
 		name         string
 		input        string
-		persistent   bool
 		valid        bool
 		short        bool
 		emptyDefault bool
 	}{
-		{name: "local valid", input: "json", valid: true},
-		{name: "local invalid", input: "xml"},
-		{name: "persistent valid", persistent: true, input: "json", valid: true},
-		{name: "persistent invalid", persistent: true, input: "xml"},
-		{name: "local shorthand", input: "json", valid: true, short: true},
-		{name: "persistent shorthand", persistent: true, input: "json", valid: true, short: true},
+		{name: "allowed", input: "json", valid: true},
+		{name: "invalid", input: "xml"},
+		{name: "case insensitive", input: "JSON", valid: true},
+		{name: "whitespace", input: " json "},
+		{name: "shorthand", input: "json", valid: true, short: true},
 		{name: "optional default", input: "json", valid: true, emptyDefault: true},
 		{name: "optional empty", input: "", valid: true, emptyDefault: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			root := &cobra.Command{Use: "root"}
-			child := &cobra.Command{Use: "child"}
-			root.AddCommand(child)
-			owner, flags := child, child.Flags()
-			if tt.persistent {
-				owner, flags = root, root.PersistentFlags()
-			}
-			var current mode
 			allowed := []mode{"text", "json"}
 			defaultValue := mode("text")
 			if tt.emptyDefault {
 				defaultValue = ""
 			}
-			EnumVarP(owner, flags, &current, "mode", "m", defaultValue, "Output mode", allowed...)
-			require.Equal(t, "Output mode (text, json)", flags.Lookup("mode").Usage)
-			require.Equal(t, defaultValue, current)
+			flag := Enum(cli.Flag[mode]{Name: "mode", Short: "m", Default: defaultValue, Usage: "Output mode"}, allowed...)
+			require.Equal(t, "Output mode (text, json)", flag.Usage)
 			allowed[0] = "changed"
-			completion, ok := owner.GetFlagCompletionFunc("mode")
-			require.True(t, ok)
-			choices, directive := completion(child, nil, "")
-			require.Equal(t, []string{"text", "json"}, choices)
-			require.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive)
 
+			flags := cli.NewFlagSet(flag)
+			current, _ := flags.Value[mode]("mode")
+			require.Equal(t, defaultValue, current)
 			flagName := "--mode"
 			if tt.short {
 				flagName = "-m"
 			}
-			parseErr := child.ParseFlags([]string{flagName, tt.input})
+			parseErr := flags.Parse([]string{flagName, tt.input})
+			current, _ = flags.Value[mode]("mode")
 			if tt.valid {
 				require.NoError(t, parseErr)
-				require.Equal(t, mode(tt.input), current)
+				require.Equal(t, mode(strings.ToLower(tt.input)), current)
 			} else {
 				require.ErrorContains(t, parseErr, "allowed: text, json")
 				require.Equal(t, defaultValue, current)
 			}
-			got, getErr := child.Flags().GetString("mode")
-			require.NoError(t, getErr)
-			require.Equal(t, string(current), got)
 		})
 	}
 }
 
-func TestEnumVarPInvalidDefault(t *testing.T) {
+func TestEnumInvalidDefault(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		allowed []string
@@ -109,13 +64,9 @@ func TestEnumVarPInvalidDefault(t *testing.T) {
 		{name: "invalid default", allowed: []string{"text", "json"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := &cobra.Command{Use: "root"}
-			current := "unchanged"
 			require.PanicsWithValue(t, `flag --mode: default invalid value "xml" (allowed: `+strings.Join(tt.allowed, ", ")+`)`, func() {
-				EnumVarP(cmd, cmd.Flags(), &current, "mode", "", "xml", "Output mode", tt.allowed...)
+				Enum(cli.Flag[string]{Name: "mode", Default: "xml", Usage: "Output mode"}, tt.allowed...)
 			})
-			require.Equal(t, "unchanged", current)
-			require.Nil(t, cmd.Flags().Lookup("mode"))
 		})
 	}
 }
@@ -138,20 +89,15 @@ func TestExclusiveFlags(t *testing.T) {
 		{name: "slice conflict", args: []string{"--labels=app", "--unused"}, wantErr: "flags --unused and --labels cannot be used together"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := &cobra.Command{
-				Use: "list", RunE: func(*cobra.Command, []string) error { return nil },
-				PreRunE: func(cmd *cobra.Command, _ []string) error {
-					return ExclusiveFlags(cmd, "inuse", "unused", "filter", "limit", "labels")
-				},
-			}
-			cmd.SetContext(t.Context())
-			cmd.Flags().Bool("inuse", false, "")
-			cmd.Flags().Bool("unused", false, "")
-			cmd.Flags().String("filter", "default", "")
-			cmd.Flags().Int("limit", 10, "")
-			cmd.Flags().StringSlice("labels", nil, "")
-			require.NoError(t, cmd.ParseFlags(tt.args))
-			checkErr := cmd.PreRunE(cmd, nil)
+			flags := cli.NewFlagSet(
+				cli.Flag[bool]{Name: "inuse"},
+				cli.Flag[bool]{Name: "unused"},
+				cli.Flag[string]{Name: "filter", Default: "default"},
+				cli.Flag[int]{Name: "limit", Default: 10},
+				cli.Flag[[]string]{Name: "labels"},
+			)
+			require.NoError(t, flags.Parse(tt.args))
+			checkErr := ExclusiveFlags(&cli.Context{Ctx: t.Context(), Flags: flags}, "inuse", "unused", "filter", "limit", "labels")
 			if tt.wantErr != "" {
 				require.EqualError(t, checkErr, tt.wantErr)
 			} else {

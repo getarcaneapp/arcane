@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -36,39 +36,50 @@ type (
 	}
 )
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "backups",
-		Aliases: []string{"backup"},
-		Short:   "Manage Arcane system backups (admin only)",
-		Long: `System backups snapshot Arcane's database and configuration, encrypted with the recovery key.
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "backups",
+		Aliases:  []string{"backup"},
+		Synopsis: "Manage Arcane system backups (admin only)",
+		Help: `System backups snapshot Arcane's database and configuration, encrypted with the recovery key.
 Backups are stored in the local repository, a saved S3 destination, or both; policies schedule automatic runs.`,
+		Commands: cli.Commands{
+			newListCmd(),
+			newCreateCmd(),
+			newDeleteCmd(),
+			newRestoreCmd(),
+			newUploadCmd(),
+			newDiscoverCmd(),
+			newPoliciesCmd(),
+			newRecoveryKeyCmd(),
+			newS3Cmd(),
+		},
 	}
-	cmd.AddCommand(newListCmd())
-	cmd.AddCommand(newCreateCmd())
-	cmd.AddCommand(newDeleteCmd())
-	cmd.AddCommand(newRestoreCmd())
-	cmd.AddCommand(newUploadCmd())
-	cmd.AddCommand(newDiscoverCmd())
-	cmd.AddCommand(newPoliciesCmd())
-	cmd.AddCommand(newRecoveryKeyCmd())
-	cmd.AddCommand(newS3Cmd())
 	return cmd
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	cmd := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List Arcane system backups",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List Arcane system backups",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of backups to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -93,28 +104,40 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of backups to show")
-	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	return cmd
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		destination   types.SystemBackupDestination
-		s3Destination string
-		recoveryKey   string
-		policyID      string
-		local         bool
-	}
-	cmd := &cobra.Command{
-		Use:   "create",
-		Short: "Create an Arcane system backup",
-		Long: `Create a system backup. With no flags the backup is stored locally; --s3-destination
+func newCreateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create an Arcane system backup",
+		Help: `Create a system backup. With no flags the backup is stored locally; --s3-destination
 alone stores it in S3, and --local together with --s3-destination stores it in both.`,
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Flags: cli.Flags{
+			cmdutil.Enum(cli.Flag[types.SystemBackupDestination]{Name: "destination", Usage: "Backup destination (inferred from --local/--s3-destination when omitted)"},
+				types.SystemBackupDestinationLocal, types.SystemBackupDestinationS3, types.SystemBackupDestinationLocalS3,
+			),
+			cli.Flag[string]{Name: "s3-destination", Usage: "S3 destination name or ID"},
+			cli.Flag[bool]{Name: "local", Usage: "Also keep a local copy when backing up to S3"},
+			cli.Flag[string]{Name: "recovery-key", Usage: "Recovery key used to encrypt the backup"},
+			cli.Flag[string]{Name: "policy", Usage: "Backup policy ID to associate with the run"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				destination   types.SystemBackupDestination
+				s3Destination string
+				recoveryKey   string
+				policyID      string
+				local         bool
+			}{
+				destination:   cmd.Flag[types.SystemBackupDestination]("destination"),
+				s3Destination: cmd.Flag[string]("s3-destination"),
+				local:         cmd.Flag[bool]("local"),
+				recoveryKey:   cmd.Flag[string]("recovery-key"),
+				policyID:      cmd.Flag[string]("policy"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -122,7 +145,7 @@ alone stores it in S3, and --local together with --s3-destination stores it in b
 
 			s3DestinationID := ""
 			if opts.s3Destination != "" {
-				resolved, _, resolveErr := s3DestinationRef.Resolve(cmd.Context(), c, opts.s3Destination, cmdutil.AllowPrompt(cmd))
+				resolved, _, resolveErr := s3DestinationRef.Resolve(cmd.Ctx, c, opts.s3Destination, cmdutil.AllowPrompt(cmd))
 				if resolveErr != nil {
 					return resolveErr
 				}
@@ -130,10 +153,10 @@ alone stores it in S3, and --local together with --s3-destination stores it in b
 			}
 
 			destination := opts.destination
-			if cmd.Flags().Changed("destination") && destination == "" {
+			if cmd.Flags.IsSet("destination") && destination == "" {
 				return fmt.Errorf("invalid --destination %q: must be local, s3, or local_s3", opts.destination)
 			}
-			if !cmd.Flags().Changed("destination") {
+			if !cmd.Flags.IsSet("destination") {
 				switch {
 				case s3DestinationID != "" && opts.local:
 					destination = types.SystemBackupDestinationLocalS3
@@ -154,7 +177,7 @@ alone stores it in S3, and --local together with --s3-destination stores it in b
 				PolicyID:        opts.policyID,
 			}
 
-			run, err := c.DoJSON[types.SystemBackupRun](cmd.Context(), http.MethodPost, clitypes.Backups(), req)
+			run, err := c.DoJSON[types.SystemBackupRun](cmd.Ctx, http.MethodPost, clitypes.Backups(), req)
 			if err != nil {
 				return fmt.Errorf("failed to create backup: %w", err)
 			}
@@ -176,28 +199,29 @@ alone stores it in S3, and --local together with --s3-destination stores it in b
 			return nil
 		},
 	}
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.destination, "destination", "", "",
-		"Backup destination (inferred from --local/--s3-destination when omitted)",
-		types.SystemBackupDestinationLocal, types.SystemBackupDestinationS3, types.SystemBackupDestinationLocalS3)
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID")
-	cmd.Flags().BoolVar(&opts.local, "local", false, "Also keep a local copy when backing up to S3")
-	cmd.Flags().StringVar(&opts.recoveryKey, "recovery-key", "", "Recovery key used to encrypt the backup")
-	cmd.Flags().StringVar(&opts.policyID, "policy", "", "Backup policy ID to associate with the run")
 	return cmd
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		recoveryKey string
-		force       bool
-	}
-	cmd := &cobra.Command{
-		Use:          "delete <backup-id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete an Arcane system backup",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete an Arcane system backup",
+		Usage:    "<backup-id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "recovery-key", Usage: "Recovery key (required to delete remote snapshots)"},
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Delete without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				recoveryKey string
+				force       bool
+			}{
+				recoveryKey: cmd.Flag[string]("recovery-key"),
+				force:       cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -205,33 +229,39 @@ func newDeleteCmd() *cobra.Command {
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete backup %s?", args[0]),
-				Path:           clitypes.Backup(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete backup %s?", cmd.Args[0]),
+				Path:           clitypes.Backup(cmd.Args[0]),
 				Body:           types.DeleteSystemBackupRequest{RecoveryKey: opts.recoveryKey},
 				FailureMessage: "failed to delete backup",
-				SuccessMessage: fmt.Sprintf("Backup %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Backup %s deleted successfully", cmd.Args[0]),
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.recoveryKey, "recovery-key", "", "Recovery key (required to delete remote snapshots)")
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Delete without confirmation")
 	return cmd
 }
 
-func newRestoreCmd() *cobra.Command {
-	var opts struct {
-		recoveryKey string
-		force       bool
-	}
-	cmd := &cobra.Command{
-		Use:          "restore <backup-id>",
-		Short:        "Restore Arcane from a system backup",
-		Long:         `Restore overwrites the current Arcane database and configuration with the backup contents, then restarts Arcane.`,
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRestoreCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "restore",
+		Synopsis: "Restore Arcane from a system backup",
+		Usage:    "<backup-id>",
+		Help:     `Restore overwrites the current Arcane database and configuration with the backup contents, then restarts Arcane.`,
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "recovery-key", Usage: "Recovery key the backup was encrypted with (prompted for when omitted)"},
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Restore without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				recoveryKey string
+				force       bool
+			}{
+				recoveryKey: cmd.Flag[string]("recovery-key"),
+				force:       cmd.Flag[bool]("force"),
+			}
+
 			if !opts.force {
-				output.Warning("Restoring backup %s will OVERWRITE the current Arcane database and configuration, then restart Arcane. This cannot be undone.", args[0])
+				output.Warning("Restoring backup %s will OVERWRITE the current Arcane database and configuration, then restart Arcane. This cannot be undone.", cmd.Args[0])
 			}
 			confirmed, confirmErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you absolutely sure you want to restore this backup?", Force: opts.force})
 			if confirmErr != nil || !confirmed {
@@ -241,7 +271,7 @@ func newRestoreCmd() *cobra.Command {
 			key := opts.recoveryKey
 			if key == "" {
 				var err error
-				if key, err = output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "Recovery key", "recovery-key"); err != nil {
+				if key, err = output.Secret(cmd.Ctx, os.Stdin, output.Stderr(), "Recovery key", "recovery-key"); err != nil {
 					return fmt.Errorf("failed to read recovery key: %w", err)
 				}
 				if key == "" {
@@ -256,7 +286,7 @@ func newRestoreCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
 				Method:         http.MethodPost,
-				Path:           clitypes.BackupAction(args[0], "restore"),
+				Path:           clitypes.BackupAction(cmd.Args[0], "restore"),
 				Body:           types.RestoreSystemBackupFilesRequest{RecoveryKey: key},
 				FailureMessage: "failed to restore backup",
 				Render: func(data types.MessageResponse) error {
@@ -267,28 +297,34 @@ func newRestoreCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.recoveryKey, "recovery-key", "", "Recovery key the backup was encrypted with (prompted for when omitted)")
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Restore without confirmation")
 	return cmd
 }
 
-func newUploadCmd() *cobra.Command {
-	var opts struct {
-		s3Destination string
-		recoveryKey   string
-	}
-	cmd := &cobra.Command{
-		Use:          "upload <backup-id>",
-		Short:        "Upload an Arcane system backup to an S3 destination",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUploadCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "upload",
+		Synopsis: "Upload an Arcane system backup to an S3 destination",
+		Usage:    "<backup-id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "s3-destination", Usage: "S3 destination name or ID to upload to", Required: true},
+			cli.Flag[string]{Name: "recovery-key", Usage: "Recovery key the backup was encrypted with"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				s3Destination string
+				recoveryKey   string
+			}{
+				s3Destination: cmd.Flag[string]("s3-destination"),
+				recoveryKey:   cmd.Flag[string]("recovery-key"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := s3DestinationRef.Resolve(cmd.Context(), c, opts.s3Destination, cmdutil.AllowPrompt(cmd))
+			resolved, _, err := s3DestinationRef.Resolve(cmd.Ctx, c, opts.s3Destination, cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
@@ -298,7 +334,7 @@ func newUploadCmd() *cobra.Command {
 				RecoveryKey:     opts.recoveryKey,
 			}
 
-			run, err := c.DoJSON[types.SystemBackupRun](cmd.Context(), http.MethodPost, clitypes.BackupUpload(args[0]), req)
+			run, err := c.DoJSON[types.SystemBackupRun](cmd.Ctx, http.MethodPost, clitypes.BackupUpload(cmd.Args[0]), req)
 			if err != nil {
 				return fmt.Errorf("failed to upload backup: %w", err)
 			}
@@ -315,25 +351,39 @@ func newUploadCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID to upload to")
-	cmd.Flags().StringVar(&opts.recoveryKey, "recovery-key", "", "Recovery key the backup was encrypted with")
-	_ = cmd.MarkFlagRequired("s3-destination")
 	return cmd
 }
 
-func newDiscoverCmd() *cobra.Command {
-	var opts struct {
-		s3Destination string
-		recoveryKey   string
-		local         bool
-	}
-	cmd := &cobra.Command{
-		Use:          "discover",
-		Short:        "Discover Arcane system backups in local storage or an S3 destination",
-		Long:         `Discover scans local backup storage or an S3 destination and imports records for backups this Arcane instance does not know, such as after its data volume was lost.`,
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDiscoverCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "discover",
+		Synopsis: "Discover Arcane system backups in local storage or an S3 destination",
+		Help:     `Discover scans local backup storage or an S3 destination and imports records for backups this Arcane instance does not know, such as after its data volume was lost.`,
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "s3-destination", Usage: "S3 destination name or ID to search"},
+			cli.Flag[bool]{Name: "local", Usage: "Search local backup storage instead of an S3 destination"},
+			cli.Flag[string]{Name: "recovery-key", Usage: "Recovery key the backups were encrypted with"},
+		},
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.NoArgs(cmd); err != nil {
+				return err
+			}
+			if !cmd.Flags.IsSet("s3-destination") && !cmd.Flags.IsSet("local") {
+				return errors.New("at least one of the flags in the group [s3-destination local] is required")
+			}
+			return cmdutil.ExclusiveFlags(cmd, "s3-destination", "local")
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				s3Destination string
+				recoveryKey   string
+				local         bool
+			}{
+				s3Destination: cmd.Flag[string]("s3-destination"),
+				local:         cmd.Flag[bool]("local"),
+				recoveryKey:   cmd.Flag[string]("recovery-key"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -344,7 +394,7 @@ func newDiscoverCmd() *cobra.Command {
 				RecoveryKey: opts.recoveryKey,
 			}
 			if !opts.local {
-				resolved, _, resolveErr := s3DestinationRef.Resolve(cmd.Context(), c, opts.s3Destination, cmdutil.AllowPrompt(cmd))
+				resolved, _, resolveErr := s3DestinationRef.Resolve(cmd.Ctx, c, opts.s3Destination, cmdutil.AllowPrompt(cmd))
 				if resolveErr != nil {
 					return resolveErr
 				}
@@ -367,27 +417,24 @@ func newDiscoverCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID to search")
-	cmd.Flags().BoolVar(&opts.local, "local", false, "Search local backup storage instead of an S3 destination")
-	cmd.Flags().StringVar(&opts.recoveryKey, "recovery-key", "", "Recovery key the backups were encrypted with")
-	cmd.MarkFlagsOneRequired("s3-destination", "local")
-	cmd.MarkFlagsMutuallyExclusive("s3-destination", "local")
 	return cmd
 }
 
-func newPoliciesCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "policies",
-		Short:        "Show Arcane system backup policies",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPoliciesCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "policies",
+		Synopsis: "Show Arcane system backup policies",
+		Commands: cli.Commands{
+			newPoliciesUpdateCmd(),
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			result, err := c.DoJSON[types.SystemBackupPolicyCollection](cmd.Context(), http.MethodGet, clitypes.BackupsPolicies(), nil)
+			result, err := c.DoJSON[types.SystemBackupPolicyCollection](cmd.Ctx, http.MethodGet, clitypes.BackupsPolicies(), nil)
 			if err != nil {
 				return fmt.Errorf("failed to get backup policies: %w", err)
 			}
@@ -399,21 +446,49 @@ func newPoliciesCmd() *cobra.Command {
 			return renderSystemPolicies(result)
 		},
 	}
-	cmd.AddCommand(newPoliciesUpdateCmd())
 	return cmd
 }
 
-func newPoliciesUpdateCmd() *cobra.Command {
-	var opts policiesUpdateOptions
-	cmd := &cobra.Command{
-		Use:   "update",
-		Short: "Update Arcane system backup policies",
-		Long: `Update a system backup policy with flags: the current policies are fetched, the targeted
+func newPoliciesUpdateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update Arcane system backup policies",
+		Help: `Update a system backup policy with flags: the current policies are fetched, the targeted
 policy is modified, and the whole set is saved back. A new policy is created when none exist.
 Alternatively, --file replaces all policies from a raw JSON payload.`,
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "file", Usage: "JSON file with the full policies payload (use - for stdin); replaces all policies"},
+			cli.Flag[string]{Name: "policy-id", Usage: "Policy ID to update (defaults to the sole policy)"},
+			cli.Flag[bool]{Name: "enabled", Usage: "Enable the policy"},
+			cli.Flag[string]{Name: "schedule", Usage: "Cron schedule for automatic backups"},
+			cli.Flag[int]{Name: "retention", Usage: "Number of backups to retain"},
+			cli.Flag[bool]{Name: "local", Usage: "Store backups in the local repository"},
+			cli.Flag[bool]{Name: "s3", Usage: "Store backups in the S3 destination"},
+			cli.Flag[string]{Name: "s3-destination", Usage: "S3 destination name or ID (implies --s3)"},
+		},
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.NoArgs(cmd); err != nil || !cmd.Flags.IsSet("file") {
+				return err
+			}
+			for _, name := range []string{"policy-id", "enabled", "schedule", "retention", "local", "s3", "s3-destination"} {
+				if cmd.Flags.IsSet(name) {
+					return fmt.Errorf("--file cannot be combined with --%s", name)
+				}
+			}
+			return nil
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := policiesUpdateOptions{
+				file:          cmd.Flag[string]("file"),
+				id:            cmd.Flag[string]("policy-id"),
+				enabled:       cmd.Flag[bool]("enabled"),
+				schedule:      cmd.Flag[string]("schedule"),
+				retention:     cmd.Flag[int]("retention"),
+				local:         cmd.Flag[bool]("local"),
+				s3:            cmd.Flag[bool]("s3"),
+				s3Destination: cmd.Flag[string]("s3-destination"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -421,7 +496,7 @@ Alternatively, --file replaces all policies from a raw JSON payload.`,
 
 			var req types.UpdateSystemBackupPolicies
 			if opts.file != "" {
-				req, err = opts.requestFromFile(cmd.Context())
+				req, err = opts.requestFromFile(cmd.Ctx)
 			} else {
 				req, err = opts.requestFromFlags(cmd, c)
 			}
@@ -429,7 +504,7 @@ Alternatively, --file replaces all policies from a raw JSON payload.`,
 				return err
 			}
 
-			result, err := c.DoJSON[types.SystemBackupPolicyCollection](cmd.Context(), http.MethodPut, clitypes.BackupsPolicies(), req)
+			result, err := c.DoJSON[types.SystemBackupPolicyCollection](cmd.Ctx, http.MethodPut, clitypes.BackupsPolicies(), req)
 			if err != nil {
 				return fmt.Errorf("failed to update backup policies: %w", err)
 			}
@@ -442,54 +517,42 @@ Alternatively, --file replaces all policies from a raw JSON payload.`,
 			return renderSystemPolicies(result)
 		},
 	}
-	cmd.Flags().StringVar(&opts.file, "file", "", "JSON file with the full policies payload (use - for stdin); replaces all policies")
-	cmd.Flags().StringVar(&opts.id, "policy-id", "", "Policy ID to update (defaults to the sole policy)")
-	cmd.Flags().BoolVar(&opts.enabled, "enabled", false, "Enable the policy")
-	cmd.Flags().StringVar(&opts.schedule, "schedule", "", "Cron schedule for automatic backups")
-	cmd.Flags().IntVar(&opts.retention, "retention", 0, "Number of backups to retain")
-	cmd.Flags().BoolVar(&opts.local, "local", false, "Store backups in the local repository")
-	cmd.Flags().BoolVar(&opts.s3, "s3", false, "Store backups in the S3 destination")
-	cmd.Flags().StringVar(&opts.s3Destination, "s3-destination", "", "S3 destination name or ID (implies --s3)")
-	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
-		if !cmd.Flags().Changed("file") {
-			return nil
-		}
-		for _, name := range []string{"policy-id", "enabled", "schedule", "retention", "local", "s3", "s3-destination"} {
-			if cmd.Flags().Changed(name) {
-				return fmt.Errorf("--file cannot be combined with --%s", name)
+	return cmd
+}
+
+func newRecoveryKeyCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "recovery",
+		Synopsis: "Manage the Arcane system backup recovery key",
+		Commands: cli.Commands{
+			newRecoveryKeyGenerateCmd(),
+			newRecoveryKeySetCmd(),
+		},
+	}
+	return cmd
+}
+
+func newRecoveryKeyGenerateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "generate",
+		Synopsis: "Generate a new Arcane system backup recovery key",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "save", Usage: "Store the generated recovery key on the server"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				save bool
+			}{
+				save: cmd.Flag[bool]("save"),
 			}
-		}
-		return nil
-	}
-	return cmd
-}
 
-func newRecoveryKeyCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "recovery",
-		Short: "Manage the Arcane system backup recovery key",
-	}
-	cmd.AddCommand(newRecoveryKeyGenerateCmd())
-	cmd.AddCommand(newRecoveryKeySetCmd())
-	return cmd
-}
-
-func newRecoveryKeyGenerateCmd() *cobra.Command {
-	var opts struct {
-		save bool
-	}
-	cmd := &cobra.Command{
-		Use:          "generate",
-		Short:        "Generate a new Arcane system backup recovery key",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			result, err := c.DoJSON[types.SystemBackupRecoveryKey](cmd.Context(), http.MethodPost, clitypes.BackupsRecoveryKeyGenerate(), nil)
+			result, err := c.DoJSON[types.SystemBackupRecoveryKey](cmd.Ctx, http.MethodPost, clitypes.BackupsRecoveryKeyGenerate(), nil)
 			if err != nil {
 				return fmt.Errorf("failed to generate recovery key: %w", err)
 			}
@@ -516,7 +579,7 @@ func newRecoveryKeyGenerateCmd() *cobra.Command {
 				return nil
 			}
 			storeRequest := types.SystemBackupRecoveryKey{RecoveryKey: result.RecoveryKey}
-			if _, storeErr := c.DoJSON[types.SystemBackupRecoveryKeyStatus](cmd.Context(), http.MethodPut, clitypes.BackupsRecoveryKey(), storeRequest); storeErr != nil {
+			if _, storeErr := c.DoJSON[types.SystemBackupRecoveryKeyStatus](cmd.Ctx, http.MethodPut, clitypes.BackupsRecoveryKey(), storeRequest); storeErr != nil {
 				return fmt.Errorf("failed to store recovery key: %w", storeErr)
 			}
 			if jsonMode {
@@ -526,24 +589,28 @@ func newRecoveryKeyGenerateCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&opts.save, "save", false, "Store the generated recovery key on the server")
 	return cmd
 }
 
-func newRecoveryKeySetCmd() *cobra.Command {
-	var opts struct {
-		recoveryKey string
-	}
-	cmd := &cobra.Command{
-		Use:          "set",
-		Short:        "Configure the Arcane system backup recovery key",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRecoveryKeySetCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "set",
+		Synopsis: "Configure the Arcane system backup recovery key",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "recovery-key", Usage: "Recovery key to store (prompted for when omitted)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				recoveryKey string
+			}{
+				recoveryKey: cmd.Flag[string]("recovery-key"),
+			}
+
 			key := opts.recoveryKey
 			if key == "" {
 				var err error
-				if key, err = output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "Recovery key", "recovery-key"); err != nil {
+				if key, err = output.Secret(cmd.Ctx, os.Stdin, output.Stderr(), "Recovery key", "recovery-key"); err != nil {
 					return fmt.Errorf("failed to read recovery key: %w", err)
 				}
 			}
@@ -556,7 +623,7 @@ func newRecoveryKeySetCmd() *cobra.Command {
 				return err
 			}
 
-			status, err := c.DoJSON[types.SystemBackupRecoveryKeyStatus](cmd.Context(), http.MethodPut, clitypes.BackupsRecoveryKey(), types.SystemBackupRecoveryKey{RecoveryKey: key})
+			status, err := c.DoJSON[types.SystemBackupRecoveryKeyStatus](cmd.Ctx, http.MethodPut, clitypes.BackupsRecoveryKey(), types.SystemBackupRecoveryKey{RecoveryKey: key})
 			if err != nil {
 				return fmt.Errorf("failed to set recovery key: %w", err)
 			}
@@ -569,7 +636,6 @@ func newRecoveryKeySetCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&opts.recoveryKey, "recovery-key", "", "Recovery key to store (prompted for when omitted)")
 	return cmd
 }
 
@@ -623,9 +689,9 @@ func (opts policiesUpdateOptions) requestFromFile(ctx context.Context) (types.Up
 	return req, nil
 }
 
-func (opts policiesUpdateOptions) requestFromFlags(cmd *cobra.Command, c *client.Client) (types.UpdateSystemBackupPolicies, error) {
+func (opts policiesUpdateOptions) requestFromFlags(cmd *cli.Context, c *client.Client) (types.UpdateSystemBackupPolicies, error) {
 	var req types.UpdateSystemBackupPolicies
-	current, err := c.DoJSON[types.SystemBackupPolicyCollection](cmd.Context(), http.MethodGet, clitypes.BackupsPolicies(), nil)
+	current, err := c.DoJSON[types.SystemBackupPolicyCollection](cmd.Ctx, http.MethodGet, clitypes.BackupsPolicies(), nil)
 	if err != nil {
 		return req, fmt.Errorf("failed to get current backup policies: %w", err)
 	}
@@ -659,12 +725,12 @@ func (opts policiesUpdateOptions) requestFromFlags(cmd *cobra.Command, c *client
 	case opts.id == "" && len(req.Policies) == 1:
 		targetIndex = 0
 	case targetIndex == -1:
-		if !cmd.Flags().Changed("schedule") {
+		if !cmd.Flags.IsSet("schedule") {
 			return req, errors.New("--schedule is required when creating a new backup policy")
 		}
 		// New policies default to local storage unless --local was set explicitly.
 		req.Policies = append(req.Policies, types.UpdateSystemBackupPolicy{
-			UpdateBackupPolicy: types.UpdateBackupPolicy{LocalEnabled: !cmd.Flags().Changed("local") || opts.local},
+			UpdateBackupPolicy: types.UpdateBackupPolicy{LocalEnabled: !cmd.Flags.IsSet("local") || opts.local},
 		})
 		targetIndex = len(req.Policies) - 1
 	}
@@ -672,29 +738,29 @@ func (opts policiesUpdateOptions) requestFromFlags(cmd *cobra.Command, c *client
 	return req, opts.applyFlags(cmd, c, &req.Policies[targetIndex].UpdateBackupPolicy)
 }
 
-func (opts policiesUpdateOptions) applyFlags(cmd *cobra.Command, c *client.Client, target *types.UpdateBackupPolicy) error {
-	if cmd.Flags().Changed("enabled") {
+func (opts policiesUpdateOptions) applyFlags(cmd *cli.Context, c *client.Client, target *types.UpdateBackupPolicy) error {
+	if cmd.Flags.IsSet("enabled") {
 		target.Enabled = opts.enabled
 	}
-	if cmd.Flags().Changed("schedule") {
+	if cmd.Flags.IsSet("schedule") {
 		target.Schedule = opts.schedule
 	}
-	if cmd.Flags().Changed("retention") {
+	if cmd.Flags.IsSet("retention") {
 		target.RetentionCount = opts.retention
 	}
-	if cmd.Flags().Changed("local") {
+	if cmd.Flags.IsSet("local") {
 		target.LocalEnabled = opts.local
 	}
-	if cmd.Flags().Changed("s3") {
+	if cmd.Flags.IsSet("s3") {
 		target.S3Enabled = opts.s3
 	}
-	if cmd.Flags().Changed("s3-destination") {
-		resolved, _, err := s3DestinationRef.Resolve(cmd.Context(), c, opts.s3Destination, cmdutil.AllowPrompt(cmd))
+	if cmd.Flags.IsSet("s3-destination") {
+		resolved, _, err := s3DestinationRef.Resolve(cmd.Ctx, c, opts.s3Destination, cmdutil.AllowPrompt(cmd))
 		if err != nil {
 			return err
 		}
 		target.S3DestinationID = resolved.ID
-		if !cmd.Flags().Changed("s3") {
+		if !cmd.Flags.IsSet("s3") {
 			target.S3Enabled = true
 		}
 	}

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -28,29 +28,34 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func newWorkspaceCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "workspace <volume-name> [path]",
-		Short:        "Browse volume workspace files",
-		Args:         cobra.RangeArgs(1, 2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newWorkspaceCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "workspace",
+		Synopsis: "Browse volume workspace files",
+		Usage:    "<volume-name> [path]",
+		Commands: cli.Commands{
+			newWorkspaceCatCmd(),
+			newWorkspaceDownloadCmd(),
+			newWorkspacePutCmd(),
+		},
+		Before: cmdutil.RangeArgs(1, 2),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
 
 			folder := ""
-			if len(args) == 2 {
-				folder = strings.Trim(filepath.ToSlash(args[1]), "/")
+			if len(cmd.Args) == 2 {
+				folder = strings.Trim(filepath.ToSlash(cmd.Args[1]), "/")
 			}
-			result, err := c.GetJSON[types.Workspace](cmd.Context(), cmdutil.AppendQuery(
+			result, err := c.GetJSON[types.Workspace](cmd.Ctx, cmdutil.AppendQuery(
 				clitypes.VolumeWorkspace(c.EnvID(), resolved.Name),
 				url.Values{"path": []string{folder}},
 			))
@@ -90,35 +95,30 @@ func newWorkspaceCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.AddCommand(
-		newWorkspaceCatCmd(),
-		newWorkspaceDownloadCmd(),
-		newWorkspacePutCmd(),
-	)
 	return cmd
 }
 
-func newWorkspaceCatCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "cat <volume-name> <path>",
-		Short:        "Print a volume workspace file",
-		Args:         cobra.ExactArgs(2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newWorkspaceCatCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "cat",
+		Synopsis: "Print a volume workspace file",
+		Usage:    "<volume-name> <path>",
+		Before:   cmdutil.ExactArgs(2),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
 
 			filePath := cmdutil.AppendQuery(
 				clitypes.VolumeWorkspaceFile(c.EnvID(), resolved.Name),
-				url.Values{"relativePath": []string{args[1]}},
+				url.Values{"relativePath": []string{cmd.Args[1]}},
 			)
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.WorkspaceFileContent]{
 				Method:         http.MethodGet,
@@ -126,7 +126,7 @@ func newWorkspaceCatCmd() *cobra.Command {
 				FailureMessage: "failed to get workspace file",
 				Render: func(data types.WorkspaceFileContent) error {
 					if data.Content == "" && data.ReadOnlyReason != "" {
-						return fmt.Errorf("file %s has no printable content (%s); use `arcane volumes workspace download` instead", args[1], data.ReadOnlyReason)
+						return fmt.Errorf("file %s has no printable content (%s); use `arcane volumes workspace download` instead", cmd.Args[1], data.ReadOnlyReason)
 					}
 					_, _ = fmt.Fprint(output.Stdout(), data.Content)
 					return nil
@@ -136,20 +136,20 @@ func newWorkspaceCatCmd() *cobra.Command {
 	}
 }
 
-func newWorkspaceDownloadCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "download <volume-name> <path> [output-file]",
-		Short:        "Download a volume workspace file",
-		Args:         cobra.RangeArgs(2, 3),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newWorkspaceDownloadCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "download",
+		Synopsis: "Download a volume workspace file",
+		Usage:    "<volume-name> <path> [output-file]",
+		Before:   cmdutil.RangeArgs(2, 3),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -159,9 +159,9 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 
 			downloadPath := cmdutil.AppendQuery(
 				clitypes.VolumeWorkspaceFileDownload(c.EnvID(), resolved.Name),
-				url.Values{"relativePath": []string{args[1]}},
+				url.Values{"relativePath": []string{cmd.Args[1]}},
 			)
-			resp, err := c.Request(cmd.Context(), http.MethodGet, downloadPath, nil)
+			resp, err := c.Request(cmd.Ctx, http.MethodGet, downloadPath, nil)
 			if err != nil {
 				return fmt.Errorf("failed to download workspace file: %w", err)
 			}
@@ -171,11 +171,11 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 			}
 
 			outputFile := ""
-			if len(args) == 3 {
-				outputFile = args[2]
+			if len(cmd.Args) == 3 {
+				outputFile = cmd.Args[2]
 			}
 			if outputFile == "" {
-				outputFile = path.Base(args[1])
+				outputFile = path.Base(cmd.Args[1])
 				if _, params, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); parseErr == nil {
 					outputFile = cmp.Or(params["filename"], outputFile)
 				}
@@ -185,7 +185,7 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 			if openErr != nil {
 				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
 			}
-			file, openErr := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
+			file, openErr := acfs.Host{Special: true}.OpenFile(cmd.Ctx, outputPath, acfs.OpenOptions{
 				Mode:     0o600,
 				Write:    true,
 				Create:   true,
@@ -194,7 +194,7 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 			if openErr != nil {
 				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
 			}
-			written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
+			written, copyErr := output.Copy(cmd.Ctx, file, resp.Body, output.TransferOptions{
 				Total:        resp.ContentLength,
 				Label:        "Downloading workspace file",
 				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
@@ -219,47 +219,55 @@ func newWorkspaceDownloadCmd() *cobra.Command {
 	}
 }
 
-func newWorkspacePutCmd() *cobra.Command {
-	var opts struct {
-		forceFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "put <volume-name> <local-file> <path>",
-		Short:        "Write a local file into a volume workspace",
-		Args:         cobra.ExactArgs(3),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newWorkspacePutCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "put",
+		Synopsis: "Write a local file into a volume workspace",
+		Usage:    "<volume-name> <local-file> <path>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Write without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(3),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				forceFlag bool
+			}{
+				forceFlag: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := !opts.forceFlag && cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
 
-			localPath, err := filepath.Abs(args[1])
+			localPath, err := filepath.Abs(cmd.Args[1])
 			if err != nil {
 				return fmt.Errorf("failed to read local file: %w", err)
 			}
-			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), localPath)
+			content, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, localPath)
 			if err != nil {
 				return fmt.Errorf("failed to read local file: %w", err)
 			}
 
-			relativePath := strings.Trim(filepath.ToSlash(args[2]), "/")
+			relativePath := strings.Trim(filepath.ToSlash(cmd.Args[2]), "/")
 			if relativePath == "" {
 				return errors.New("destination path is required")
 			}
 
-			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Write %s to %s in volume %s?", args[1], relativePath, resolved.Name), Force: opts.forceFlag})
+			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
+				Label: fmt.Sprintf("Write %s to %s in volume %s?", cmd.Args[1], relativePath, resolved.Name), Force: opts.forceFlag,
+			})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
 			}
 
-			_, lookupErr := c.GetJSON[types.WorkspaceFileContent](cmd.Context(), cmdutil.AppendQuery(
+			_, lookupErr := c.GetJSON[types.WorkspaceFileContent](cmd.Ctx, cmdutil.AppendQuery(
 				clitypes.VolumeWorkspaceFile(c.EnvID(), resolved.Name),
 				url.Values{"relativePath": []string{relativePath}},
 			))
@@ -296,7 +304,7 @@ func newWorkspacePutCmd() *cobra.Command {
 				return fmt.Errorf("failed to finalize workspace upload: %w", closeErr)
 			}
 
-			resp, err := c.RequestRaw(cmd.Context(), http.MethodPatch, clitypes.VolumeWorkspace(c.EnvID(), resolved.Name), &requestBody, map[string]string{"Content-Type": writer.FormDataContentType()})
+			resp, err := c.RequestRaw(cmd.Ctx, http.MethodPatch, clitypes.VolumeWorkspace(c.EnvID(), resolved.Name), &requestBody, map[string]string{"Content-Type": writer.FormDataContentType()})
 			if err != nil {
 				return fmt.Errorf("failed to update volume workspace: %w", err)
 			}
@@ -317,6 +325,5 @@ func newWorkspacePutCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Write without confirmation")
 	return cmd
 }

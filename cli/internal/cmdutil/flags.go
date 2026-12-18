@@ -2,64 +2,59 @@ package cmdutil
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
+	"github.com/ofkm/cli"
 )
 
-type (
-	EnumValue[T ~string] struct {
-		value   *T
-		allowed []string
-	}
-)
-
-func (v *EnumValue[T]) String() string { return string(*v.value) }
-
-// Type keeps enum flags compatible with pflag's GetString accessor.
-func (v *EnumValue[T]) Type() string { return "string" }
-
-func (v *EnumValue[T]) Set(value string) error {
-	if value == "" {
-		*v.value = ""
-		return nil
-	}
-	idx := slices.IndexFunc(v.allowed, func(choice string) bool { return strings.EqualFold(choice, value) })
-	if idx < 0 {
-		return fmt.Errorf("invalid value %q (allowed: %s)", value, strings.Join(v.allowed, ", "))
-	}
-	*v.value = T(v.allowed[idx])
-	return nil
-}
-
+// Enum restricts a flag to the allowed values, matched case-insensitively.
 // The empty value is always allowed as unset; invalid nonempty defaults panic.
-func EnumVarP[T ~string](cmd *cobra.Command, flags *pflag.FlagSet, p *T, name, shorthand string, value T, usage string, allowed ...T) {
-	choices := make([]string, len(allowed))
-	for i, choice := range allowed {
+func Enum[T ~string](flag cli.Flag[T], allowed ...T) cli.Flag[T] {
+	values := slices.Clone(allowed)
+	choices := make([]string, len(values))
+	for i, choice := range values {
 		choices[i] = string(choice)
 	}
-	enum := &EnumValue[T]{value: p, allowed: choices}
-	if setErr := enum.Set(string(value)); setErr != nil {
-		panic(fmt.Sprintf("flag --%s: default %v", name, setErr))
+	parse := func(value string) (T, error) {
+		if value == "" {
+			return "", nil
+		}
+		idx := slices.IndexFunc(choices, func(choice string) bool { return strings.EqualFold(choice, value) })
+		if idx < 0 {
+			return "", fmt.Errorf("invalid value %q (allowed: %s)", value, strings.Join(choices, ", "))
+		}
+		return values[idx], nil
+	}
+	if _, parseErr := parse(string(flag.Default)); parseErr != nil {
+		panic(fmt.Sprintf("flag --%s: default %v", flag.Name, parseErr))
 	}
 	listed := slices.DeleteFunc(slices.Clone(choices), func(choice string) bool { return choice == "" })
-	flags.VarP(enum, name, shorthand, fmt.Sprintf("%s (%s)", usage, strings.Join(listed, ", ")))
-	if completionErr := cmd.RegisterFlagCompletionFunc(name, cobra.FixedCompletions(listed, cobra.ShellCompDirectiveNoFileComp)); completionErr != nil {
-		panic(fmt.Sprintf("flag --%s: %v", name, completionErr))
+	//exhaustruct:enforce
+	return cli.Flag[T]{
+		Default:     flag.Default,
+		Parse:       parse,
+		Validate:    flag.Validate,
+		Name:        flag.Name,
+		Short:       flag.Short,
+		Usage:       fmt.Sprintf("%s (%s)", flag.Usage, strings.Join(listed, ", ")),
+		Env:         flag.Env,
+		Placeholder: flag.Placeholder,
+		Required:    flag.Required,
+		Hidden:      flag.Hidden,
 	}
 }
 
-func ExclusiveFlags(cmd *cobra.Command, names ...string) error {
+func ExclusiveFlags(cmd *cli.Context, names ...string) error {
 	active := make([]string, 0, len(names))
 	for _, name := range names {
-		flag := cmd.Flags().Lookup(name)
-		if flag == nil {
+		value, ok := cmd.Flags.Value[any](name)
+		if !ok {
 			return fmt.Errorf("unknown flag --%s", name)
 		}
-		zero := map[string]string{"bool": "false", "int": "0", "stringSlice": "[]", "stringArray": "[]"}[flag.Value.Type()]
-		if flag.Changed && flag.Value.String() != zero {
+		// Compare printed forms so an empty slice value (--labels=) still counts as unset.
+		if cmd.Flags.IsSet(name) && fmt.Sprint(value) != fmt.Sprint(reflect.Zero(reflect.TypeOf(value))) {
 			active = append(active, "--"+name)
 		}
 	}
@@ -67,4 +62,30 @@ func ExclusiveFlags(cmd *cobra.Command, names ...string) error {
 		return fmt.Errorf("flags %s cannot be used together", strings.Join(active, " and "))
 	}
 	return nil
+}
+
+// CommaValues splits repeated flag values on commas, like pflag string slices.
+func CommaValues(values []string) []string {
+	var fields []string
+	for _, value := range values {
+		fields = append(fields, strings.Split(value, ",")...)
+	}
+	return fields
+}
+
+// KeyValues parses repeated KEY=VALUE flag values, like pflag string maps.
+func KeyValues(values []string) (map[string]string, error) {
+	fields := CommaValues(values)
+	if len(fields) == 0 {
+		return nil, nil
+	}
+	pairs := make(map[string]string, len(fields))
+	for _, field := range fields {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok {
+			return nil, fmt.Errorf("%s must be formatted as key=value", field)
+		}
+		pairs[key] = value
+	}
+	return pairs, nil
 }

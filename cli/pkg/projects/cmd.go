@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -81,98 +81,108 @@ var ProjectRef = cmdutil.ResourceRef[types.Project, types.Project]{
 	Promote: func(match types.Project) *types.Project { return &match },
 }
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "projects",
-		Aliases: []string{"project", "proj", "p"},
-		Short:   "Manage projects",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "projects",
+		Aliases:  []string{"project", "proj", "p"},
+		Synopsis: "Manage projects",
+		Commands: cli.Commands{
+			newTagsCmd(),
+			newTagCmd(),
+			newArchiveCmd(),
+			newUnarchiveCmd(),
+			newBuildCmd(),
+			newRunJobCmd(),
+			newUpdateServicesCmd(),
+			newWorkspaceCmd(),
+			newListCmd(),
+			newUpdatesCmd(),
+			newGetCmd(),
+			newUpCmd(),
+			newDownCmd(),
+			newRestartCmd(),
+			newRedeployCmd(),
+			newPullCmd(),
+			newCountsCmd(),
+			newDestroyCmd(),
+			newTransferCmd(types.ProjectTransferModeCopy),
+			newTransferCmd(types.ProjectTransferModeMove),
+			newCreateCmd(),
+			newUpdateCmd(),
+			newExportCmd(),
+			newImportCmd(),
+		},
 	}
-	cmd.AddCommand(
-		newTagsCmd(),
-		newTagCmd(),
-		newArchiveCmd(),
-		newUnarchiveCmd(),
-		newBuildCmd(),
-		newRunJobCmd(),
-		newUpdateServicesCmd(),
-		newWorkspaceCmd(),
-		newListCmd(),
-		newUpdatesCmd(),
-		newGetCmd(),
-		newUpCmd(),
-		newDownCmd(),
-		newRestartCmd(),
-		newRedeployCmd(),
-		newPullCmd(),
-		newCountsCmd(),
-		newDestroyCmd(),
-		newTransferCmd(types.ProjectTransferModeCopy),
-		newTransferCmd(types.ProjectTransferModeMove),
-		newCreateCmd(),
-		newUpdateCmd(),
-		newExportCmd(),
-		newImportCmd(),
-	)
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd
 }
 
-func newListCmd() *cobra.Command {
-	var opts projectListOptions
-	cmd := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List projects",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE:         func(cmd *cobra.Command, args []string) error { return runProjectList(cmd, opts) },
+func newListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List projects",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of projects to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage + ", including archived projects"},
+			cmdutil.Enum(cli.Flag[string]{Name: "updates", Usage: "Filter by update status"}, "has_update", "up_to_date", "error", "unknown"),
+			cli.Flag[string]{Name: "status", Usage: "Filter by status (comma-separated: running, stopped, partially running)"},
+			cmdutil.Enum(cli.Flag[string]{Name: "archived", Usage: "Archived filter"}, "true", "false", "all"),
+			cli.Flag[string]{Name: "label", Usage: "Filter by container label (key or key=value)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run:    runProjectList,
 	}
-	cmd.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of projects to show")
-	cmd.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage+", including archived projects")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.projectsUpdatesFilter, "updates", "", "", "Filter by update status", "has_update", "up_to_date", "error", "unknown")
-	cmd.Flags().StringVar(&opts.projectsStatusFilter, "status", "", "Filter by status (comma-separated: running, stopped, partially running)")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.projectsArchivedFilter, "archived", "", "", "Archived filter", "true", "false", "all")
-	cmd.Flags().StringVar(&opts.projectsLabelFilter, "label", "", "Filter by container label (key or key=value)")
 	cmdutil.SetScope(cmdutil.ScopeMerged, cmd)
 	return cmd
 }
 
-func newUpdatesCmd() *cobra.Command {
-	var opts projectListOptions
-	cmd := &cobra.Command{
-		Use:          "updates",
-		Short:        "List projects with available updates",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE:         func(cmd *cobra.Command, args []string) error { return runProjectList(cmd, opts) },
+func newUpdatesCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "updates",
+		Synopsis: "List projects with available updates",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of projects to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run:    runProjectList,
 	}
-	cmd.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of projects to show")
-	cmd.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage)
 	cmdutil.SetScope(cmdutil.ScopeMerged, cmd)
 	return cmd
 }
 
-func newDestroyCmd() *cobra.Command {
-	var opts struct {
-		forceFlag            bool
-		destroyRemoveFiles   bool
-		destroyRemoveVolumes bool
-	}
-	cmd := &cobra.Command{
-		Use:          "destroy <project-id|name>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Destroy project and remove all containers",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDestroyCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "destroy",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Destroy project and remove all containers",
+		Usage:    "<project-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force destroy without confirmation"},
+			cli.Flag[bool]{Name: "remove-files", Default: true, Usage: "Remove the project's files from disk"},
+			cli.Flag[bool]{Name: "remove-volumes", Usage: "Remove the project's volumes"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				forceFlag            bool
+				destroyRemoveFiles   bool
+				destroyRemoveVolumes bool
+			}{
+				forceFlag:            cmd.Flag[bool]("force"),
+				destroyRemoveFiles:   cmd.Flag[bool]("remove-files"),
+				destroyRemoveVolumes: cmd.Flag[bool]("remove-volumes"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -187,41 +197,46 @@ func newDestroyCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force destroy without confirmation")
-	cmd.Flags().BoolVar(&opts.destroyRemoveFiles, "remove-files", true, "Remove the project's files from disk")
-	cmd.Flags().BoolVar(&opts.destroyRemoveVolumes, "remove-volumes", false, "Remove the project's volumes")
 	return cmd
 }
 
-func newTransferCmd(mode types.ProjectTransferMode) *cobra.Command {
-	var opts projectTransferOptions
-	cmd := &cobra.Command{
-		Use:          string(mode) + " <project-id|name>",
-		Short:        kit.Ternary(mode == types.ProjectTransferModeMove, "Move project to another agent", "Copy project to another agent"),
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runProjectTransfer(cmd, args[0], mode, opts)
+func newTransferCmd(mode types.ProjectTransferMode) *cli.Command {
+	flags := cli.Flags{
+		cli.Flag[string]{Name: "to", Usage: "Target agent ID", Required: true},
+		cli.Flag[string]{Name: "name", Usage: "Project name on the target agent (default: the source project's name)"},
+		cli.Flag[bool]{Name: "volumes", Default: mode == types.ProjectTransferModeMove, Usage: "Copy the data of the project's named volumes (stops the source while copying)"},
+		cli.Flag[bool]{Name: "start", Usage: "Deploy the project on the target agent (default: whether the source is running)"},
+	}
+	if mode == types.ProjectTransferModeMove {
+		flags = append(flags, cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force move without confirmation"})
+	}
+	return &cli.Command{
+		Name:     string(mode),
+		Usage:    "<project-id|name>",
+		Synopsis: kit.Ternary(mode == types.ProjectTransferModeMove, "Move project to another agent", "Copy project to another agent"),
+		Flags:    flags,
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := projectTransferOptions{
+				to:      cmd.Flag[string]("to"),
+				name:    cmd.Flag[string]("name"),
+				volumes: cmd.Flag[bool]("volumes"),
+				start:   cmd.Flag[bool]("start"),
+				force:   cmd.Flag[bool]("force"),
+			}
+
+			return runProjectTransfer(cmd, cmd.Args[0], mode, opts)
 		},
 	}
-	cmd.Flags().StringVar(&opts.to, "to", "", "Target agent ID")
-	cmd.Flags().StringVar(&opts.name, "name", "", "Project name on the target agent (default: the source project's name)")
-	cmd.Flags().BoolVar(&opts.volumes, "volumes", mode == types.ProjectTransferModeMove, "Copy the data of the project's named volumes (stops the source while copying)")
-	cmd.Flags().BoolVar(&opts.start, "start", false, "Deploy the project on the target agent (default: whether the source is running)")
-	if mode == types.ProjectTransferModeMove {
-		cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force move without confirmation")
-	}
-	_ = cmd.MarkFlagRequired("to")
-	return cmd
 }
 
-func runProjectTransfer(cmd *cobra.Command, identifier string, mode types.ProjectTransferMode, opts projectTransferOptions) error {
+func runProjectTransfer(cmd *cli.Context, identifier string, mode types.ProjectTransferMode, opts projectTransferOptions) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 
-	resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, identifier, false)
+	resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, identifier, false)
 	if err != nil {
 		return err
 	}
@@ -231,9 +246,9 @@ func runProjectTransfer(cmd *cobra.Command, identifier string, mode types.Projec
 		Mode:                mode,
 		Name:                cmp.Or(opts.name, resolved.Name),
 		IncludeVolumes:      opts.volumes,
-		Start:               kit.Ternary(cmd.Flags().Changed("start"), opts.start, resolved.RunningCount > 0),
+		Start:               kit.Ternary(cmd.Flags.IsSet("start"), opts.start, resolved.RunningCount > 0),
 	}
-	preflight, err := c.PostJSON[types.ProjectTransferPreflight](cmd.Context(), clitypes.ProjectTransferPreflight(c.EnvID(), resolved.ID), request)
+	preflight, err := c.PostJSON[types.ProjectTransferPreflight](cmd.Ctx, clitypes.ProjectTransferPreflight(c.EnvID(), resolved.ID), request)
 	if err != nil {
 		return fmt.Errorf("failed to check project %s: %w", mode, err)
 	}
@@ -276,20 +291,20 @@ func runProjectTransfer(cmd *cobra.Command, identifier string, mode types.Projec
 	})
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <project-id|name>",
-		Short:        "Get project details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get project details",
+		Usage:    "<project-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, err := ProjectRef.Fetch(cmd.Context(), c, args[0], allowPrompt)
+			resolved, err := ProjectRef.Fetch(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -309,14 +324,14 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newUpCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "up <project-id|name>",
-		Short:        "Start project services",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runProjectStreamAction(cmd, args[0], projectStreamActionConfig{
+func newUpCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "up",
+		Synopsis: "Start project services",
+		Usage:    "<project-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			return runProjectStreamAction(cmd, cmd.Args[0], projectStreamActionConfig{
 				endpoint: func(envID, projectID string) string {
 					return clitypes.ProjectDeploy(envID, projectID, "up")
 				},
@@ -327,19 +342,19 @@ func newUpCmd() *cobra.Command {
 	}
 }
 
-func newDownCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "down <project-id|name>",
-		Short:        "Stop project services",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDownCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "down",
+		Synopsis: "Stop project services",
+		Usage:    "<project-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -357,19 +372,19 @@ func newDownCmd() *cobra.Command {
 	}
 }
 
-func newRestartCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "restart <project-id|name>",
-		Short:        "Restart project services",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRestartCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "restart",
+		Synopsis: "Restart project services",
+		Usage:    "<project-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -387,14 +402,14 @@ func newRestartCmd() *cobra.Command {
 	}
 }
 
-func newRedeployCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "redeploy <project-id|name>",
-		Short:        "Redeploy project (pull images and restart)",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runProjectStreamAction(cmd, args[0], projectStreamActionConfig{
+func newRedeployCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "redeploy",
+		Synopsis: "Redeploy project (pull images and restart)",
+		Usage:    "<project-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			return runProjectStreamAction(cmd, cmd.Args[0], projectStreamActionConfig{
 				endpoint: func(envID, projectID string) string {
 					return clitypes.ProjectDeploy(envID, projectID, "redeploy")
 				},
@@ -405,14 +420,14 @@ func newRedeployCmd() *cobra.Command {
 	}
 }
 
-func newPullCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "pull <project-id|name>",
-		Short:        "Pull latest images for project",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runProjectStreamAction(cmd, args[0], projectStreamActionConfig{
+func newPullCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "pull",
+		Synopsis: "Pull latest images for project",
+		Usage:    "<project-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			return runProjectStreamAction(cmd, cmd.Args[0], projectStreamActionConfig{
 				endpoint: func(envID, projectID string) string {
 					return clitypes.ProjectDeploy(envID, projectID, "pull")
 				},
@@ -423,13 +438,13 @@ func newPullCmd() *cobra.Command {
 	}
 }
 
-func runProjectStreamAction(cmd *cobra.Command, identifier string, cfg projectStreamActionConfig) error {
+func runProjectStreamAction(cmd *cli.Context, identifier string, cfg projectStreamActionConfig) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 
-	resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, identifier, false)
+	resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, identifier, false)
 	if err != nil {
 		return err
 	}
@@ -437,7 +452,7 @@ func runProjectStreamAction(cmd *cobra.Command, identifier string, cfg projectSt
 	// Streamed actions can take a long time as they may pull images.
 	c.SetTimeout(kit.Ternary(cfg.unbounded, 0, 30*time.Minute))
 
-	resp, err := c.Request(cmd.Context(), http.MethodPost, cfg.endpoint(c.EnvID(), resolved.ID), cfg.body)
+	resp, err := c.Request(cmd.Ctx, http.MethodPost, cfg.endpoint(c.EnvID(), resolved.ID), cfg.body)
 	if err != nil {
 		return fmt.Errorf("%s: %w", cfg.failureMessage, err)
 	}
@@ -486,19 +501,30 @@ func runProjectStreamAction(cmd *cobra.Command, identifier string, cfg projectSt
 	return nil
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		createName      string
-		createFile      string
-		createEnvFile   string
-		createDirectory string
-	}
-	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a new project from a Docker Compose file",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a new project from a Docker Compose file",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "Project name", Required: true},
+			cli.Flag[string]{Name: "file", Short: "f", Usage: "Docker Compose file", Required: true},
+			cli.Flag[string]{Name: "env-file", Usage: "Environment file"},
+			cli.Flag[string]{Name: "directory", Usage: "Container path of the projects directory to create the project in (defaults to the primary projects directory)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				createName      string
+				createFile      string
+				createEnvFile   string
+				createDirectory string
+			}{
+				createName:      cmd.Flag[string]("name"),
+				createFile:      cmd.Flag[string]("file"),
+				createEnvFile:   cmd.Flag[string]("env-file"),
+				createDirectory: cmd.Flag[string]("directory"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -508,7 +534,7 @@ func newCreateCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to read compose file: %w", err)
 			}
-			composeBytes, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), createPath)
+			composeBytes, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, createPath)
 			if err != nil {
 				return fmt.Errorf("failed to read compose file: %w", err)
 			}
@@ -524,7 +550,7 @@ func newCreateCmd() *cobra.Command {
 				if readFileErr != nil {
 					return fmt.Errorf("failed to read env file: %w", readFileErr)
 				}
-				envBytes, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), createEnvPath)
+				envBytes, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Ctx, createEnvPath)
 				if readFileErr != nil {
 					return fmt.Errorf("failed to read env file: %w", readFileErr)
 				}
@@ -554,7 +580,7 @@ func newCreateCmd() *cobra.Command {
 				return fmt.Errorf("failed to finalize project request: %w", closeErr)
 			}
 
-			resp, err := c.RequestRaw(cmd.Context(), http.MethodPost, clitypes.Projects(c.EnvID()), &requestBody, map[string]string{"Content-Type": writer.FormDataContentType()})
+			resp, err := c.RequestRaw(cmd.Ctx, http.MethodPost, clitypes.Projects(c.EnvID()), &requestBody, map[string]string{"Content-Type": writer.FormDataContentType()})
 			if err != nil {
 				return fmt.Errorf("failed to create project: %w", err)
 			}
@@ -584,59 +610,63 @@ func newCreateCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&opts.createName, "name", "", "Project name")
-	cmd.Flags().StringVarP(&opts.createFile, "file", "f", "", "Docker Compose file")
-	cmd.Flags().StringVar(&opts.createEnvFile, "env-file", "", "Environment file")
-	cmd.Flags().StringVar(&opts.createDirectory, "directory", "", "Container path of the projects directory to create the project in (defaults to the primary projects directory)")
-	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("file")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		updateName    string
-		updateFile    string
-		updateEnvFile string
-	}
-	cmd := &cobra.Command{
-		Use:          "update <project-id|name>",
-		Short:        "Update an existing project",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update an existing project",
+		Usage:    "<project-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "New project name"},
+			cli.Flag[string]{Name: "file", Short: "f", Usage: "Docker Compose file"},
+			cli.Flag[string]{Name: "env-file", Usage: "Environment file"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				updateName    string
+				updateFile    string
+				updateEnvFile string
+			}{
+				updateName:    cmd.Flag[string]("name"),
+				updateFile:    cmd.Flag[string]("file"),
+				updateEnvFile: cmd.Flag[string]("env-file"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
 
 			req := map[string]any{}
-			if cmd.Flags().Changed("name") {
+			if cmd.Flags.IsSet("name") {
 				req["name"] = opts.updateName
 			}
-			if cmd.Flags().Changed("file") {
+			if cmd.Flags.IsSet("file") {
 				updatePath, readFileErr := filepath.Abs(opts.updateFile)
 				if readFileErr != nil {
 					return fmt.Errorf("failed to read compose file: %w", readFileErr)
 				}
-				composeBytes, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), updatePath)
+				composeBytes, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Ctx, updatePath)
 				if readFileErr != nil {
 					return fmt.Errorf("failed to read compose file: %w", readFileErr)
 				}
 				req["composeContent"] = string(composeBytes)
 			}
-			if cmd.Flags().Changed("env-file") {
+			if cmd.Flags.IsSet("env-file") {
 				updateEnvPath, readEnvFileErr := filepath.Abs(opts.updateEnvFile)
 				if readEnvFileErr != nil {
 					return fmt.Errorf("failed to read env file: %w", readEnvFileErr)
 				}
-				envBytes, readEnvFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), updateEnvPath)
+				envBytes, readEnvFileErr := acfs.Host{Special: true}.ReadFile(cmd.Ctx, updateEnvPath)
 				if readEnvFileErr != nil {
 					return fmt.Errorf("failed to read env file: %w", readEnvFileErr)
 				}
@@ -655,29 +685,32 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.updateName, "name", "", "New project name")
-	cmd.Flags().StringVarP(&opts.updateFile, "file", "f", "", "Docker Compose file")
-	cmd.Flags().StringVar(&opts.updateEnvFile, "env-file", "", "Environment file")
 	return cmd
 }
 
-func newUpdateIncludesCmd() *cobra.Command {
-	var opts struct {
-		includesFile string
-	}
-	cmd := &cobra.Command{
-		Use:          "update <project-id|name>",
-		Aliases:      []string{"update-includes"},
-		Short:        "Update an include file in a project workspace",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateIncludesCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "update",
+		Aliases:  []string{"update-includes"},
+		Synopsis: "Update an include file in a project workspace",
+		Usage:    "<project-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "file", Short: "f", Usage: "Include file", Required: true},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				includesFile string
+			}{
+				includesFile: cmd.Flag[string]("file"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ProjectRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -686,12 +719,12 @@ func newUpdateIncludesCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to read include file: %w", err)
 			}
-			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), includesPath)
+			content, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, includesPath)
 			if err != nil {
 				return fmt.Errorf("failed to read include file: %w", err)
 			}
 
-			current, err := c.GetJSON[types.Workspace](cmd.Context(), clitypes.ProjectWorkspace(c.EnvID(), resolved.ID))
+			current, err := c.GetJSON[types.Workspace](cmd.Ctx, clitypes.ProjectWorkspace(c.EnvID(), resolved.ID))
 			if err != nil {
 				return fmt.Errorf("failed to get project workspace: %w", err)
 			}
@@ -732,7 +765,7 @@ func newUpdateIncludesCmd() *cobra.Command {
 				return fmt.Errorf("failed to finalize workspace upload: %w", closeErr)
 			}
 
-			resp, err := c.RequestRaw(cmd.Context(), http.MethodPatch, clitypes.ProjectWorkspace(c.EnvID(), resolved.ID), &requestBody, map[string]string{"Content-Type": writer.FormDataContentType()})
+			resp, err := c.RequestRaw(cmd.Ctx, http.MethodPatch, clitypes.ProjectWorkspace(c.EnvID(), resolved.ID), &requestBody, map[string]string{"Content-Type": writer.FormDataContentType()})
 			if err != nil {
 				return fmt.Errorf("failed to update include file: %w", err)
 			}
@@ -753,18 +786,15 @@ func newUpdateIncludesCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVarP(&opts.includesFile, "file", "f", "", "Include file")
-	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
 
-func newCountsCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "counts",
-		Short:        "Get project counts",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCountsCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "counts",
+		Synopsis: "Get project counts",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -788,14 +818,23 @@ func newCountsCmd() *cobra.Command {
 	return cmd
 }
 
-func runProjectList(cmd *cobra.Command, opts projectListOptions) error {
+func runProjectList(cmd *cli.Context) error {
+	opts := projectListOptions{
+		projectsUpdatesFilter:  cmd.Flag[string]("updates"),
+		projectsStatusFilter:   cmd.Flag[string]("status"),
+		projectsArchivedFilter: cmd.Flag[string]("archived"),
+		projectsLabelFilter:    cmd.Flag[string]("label"),
+		limitFlag:              cmd.Flag[int]("limit"),
+		startFlag:              cmd.Flag[int]("start"),
+		allFlag:                cmd.Flag[bool]("all"),
+	}
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 
 	query := url.Values{}
-	updatesFilter := kit.Ternary(cmd.Name() == "updates", "has_update", strings.TrimSpace(opts.projectsUpdatesFilter))
+	updatesFilter := kit.Ternary(cmd.Command.Name == "updates", "has_update", strings.TrimSpace(opts.projectsUpdatesFilter))
 	if updatesFilter != "" {
 		query.Set("updates", updatesFilter)
 	}

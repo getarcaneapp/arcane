@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -14,33 +14,49 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "events",
-		Aliases:     []string{"event", "evt"},
-		Short:       "Manage events",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "events",
+		Aliases:  []string{"event", "evt"},
+		Synopsis: "Manage events",
+		Commands: cli.Commands{
+			newListCmd(),
+			newDeleteCmd(),
+			newStatsCmd(),
+		},
 	}
-	command.AddCommand(newListCmd())
-	command.AddCommand(newDeleteCmd())
-	command.AddCommand(newStatsCmd())
+	cmdutil.SetScope(cmdutil.ScopeGlobal, command)
 	return command
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limit   int
-		start   int
-		all     bool
-		envOnly bool
-	}
-	command := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List events",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List events",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of events to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+			cli.Flag[bool]{Name: "per-agent", Usage: "List each agent's events instead of global events"},
+		},
+		Before: func(cmd *cli.Context) error {
+			cmd.SetState(cmdutil.CommandScope{Name: cmdutil.ScopeRead, Flag: "per-agent", MergedActionFlag: ""})
+			return cmdutil.NoArgs(cmd)
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit   int
+				start   int
+				all     bool
+				envOnly bool
+			}{
+				limit:   cmd.Flag[int]("limit"),
+				start:   cmd.Flag[int]("start"),
+				all:     cmd.Flag[bool]("all"),
+				envOnly: cmd.Flag[bool]("per-agent"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -72,50 +88,48 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmdutil.SetScope(cmdutil.ScopeRead, command)
-	command.Annotations["arcane:scope-flag"] = "per-agent"
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of events to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	command.Flags().BoolVar(&opts.envOnly, "per-agent", false, "List each agent's events instead of global events")
 	return command
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <event-id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete event",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete event",
+		Usage:    "<event-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete event %s?", args[0]),
-				Path:           clitypes.Event(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete event %s?", cmd.Args[0]),
+				Path:           clitypes.Event(cmd.Args[0]),
 				FailureMessage: "failed to delete event",
 				SuccessMessage: "Event deleted successfully",
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return command
 }
 
-func newStatsCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "stats",
-		Short:        "Show global event counts by severity",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newStatsCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "stats",
+		Synopsis: "Show global event counts by severity",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err

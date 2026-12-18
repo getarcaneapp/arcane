@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -36,25 +36,32 @@ var ignoreRef = cmdutil.ResourceRef[types.IgnoredVulnerability, types.IgnoredVul
 	IdentifierOf: func(item types.IgnoredVulnerability) string { return item.ID },
 }
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeResource},
-		Use:         "vulnerabilities",
-		Aliases:     []string{"vulns", "vuln", "cve"},
-		Short:       "Manage image vulnerability scans",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "vulnerabilities",
+		Aliases:  []string{"vulns", "vuln", "cve"},
+		Synopsis: "Manage image vulnerability scans",
+		Commands: cli.Commands{
+			newStatusCmd(),
+			newSummaryCmd(),
+			newListCmd(),
+			newScanCmd(),
+			newImageCmd(),
+			newIgnoreCmd(),
+			newIgnoredCmd(),
+			newUnignoreCmd(),
+		},
 	}
-	command.AddCommand(newStatusCmd(), newSummaryCmd(), newListCmd(), newScanCmd(), newImageCmd(), newIgnoreCmd(), newIgnoredCmd(), newUnignoreCmd())
+	cmdutil.SetScope(cmdutil.ScopeResource, command)
 	return command
 }
 
-func newStatusCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
-		Use:          "status",
-		Short:        "Show vulnerability scanner status",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newStatusCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "status",
+		Synopsis: "Show vulnerability scanner status",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -75,16 +82,16 @@ func newStatusCmd() *cobra.Command {
 			})
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
+	return cmd
 }
 
-func newSummaryCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
-		Use:          "summary",
-		Short:        "Show agent-wide vulnerability summary",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newSummaryCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "summary",
+		Synopsis: "Show agent-wide vulnerability summary",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -104,24 +111,38 @@ func newSummaryCmd() *cobra.Command {
 			})
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
+	return cmd
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		severity string
-		image    string
-		limit    int
-		start    int
-		all      bool
-	}
-	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMerged},
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List vulnerabilities across all scanned images",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List vulnerabilities across all scanned images",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of vulnerabilities to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+			cli.Flag[string]{Name: "severity", Usage: "Comma-separated severity filter (critical,high,medium,low,unknown)"},
+			cli.Flag[string]{Name: "image", Usage: "Filter by image name (substring)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				severity string
+				image    string
+				limit    int
+				start    int
+				all      bool
+			}{
+				limit:    cmd.Flag[int]("limit"),
+				start:    cmd.Flag[int]("start"),
+				all:      cmd.Flag[bool]("all"),
+				severity: cmd.Flag[string]("severity"),
+				image:    cmd.Flag[string]("image"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -154,27 +175,23 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of vulnerabilities to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	command.Flags().StringVar(&opts.severity, "severity", "", "Comma-separated severity filter (critical,high,medium,low,unknown)")
-	command.Flags().StringVar(&opts.image, "image", "", "Filter by image name (substring)")
+	cmdutil.SetScope(cmdutil.ScopeMerged, command)
 	return command
 }
 
-func newScanCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "scan <image>",
-		Short:        "Scan an image for vulnerabilities",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newScanCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "scan",
+		Synopsis: "Scan an image for vulnerabilities",
+		Usage:    "<image>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			imageID, err := resolveImageID(cmd.Context(), c, args[0])
+			imageID, err := resolveImageID(cmd.Ctx, c, cmd.Args[0])
 			if err != nil {
 				return err
 			}
@@ -208,26 +225,40 @@ func newScanCmd() *cobra.Command {
 	}
 }
 
-func newImageCmd() *cobra.Command {
-	var opts struct {
-		severity string
-		limit    int
-		start    int
-		all      bool
-		summary  bool
-	}
-	command := &cobra.Command{
-		Use:          "image <image>",
-		Short:        "List vulnerabilities for an image",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newImageCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "image",
+		Synopsis: "List vulnerabilities for an image",
+		Usage:    "<image>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "summary", Usage: "Show the scan summary instead of the detailed list"},
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of vulnerabilities to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+			cli.Flag[string]{Name: "severity", Usage: "Comma-separated severity filter (critical,high,medium,low,unknown)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				severity string
+				limit    int
+				start    int
+				all      bool
+				summary  bool
+			}{
+				summary:  cmd.Flag[bool]("summary"),
+				limit:    cmd.Flag[int]("limit"),
+				start:    cmd.Flag[int]("start"),
+				all:      cmd.Flag[bool]("all"),
+				severity: cmd.Flag[string]("severity"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			imageID, err := resolveImageID(cmd.Context(), c, args[0])
+			imageID, err := resolveImageID(cmd.Ctx, c, cmd.Args[0])
 			if err != nil {
 				return err
 			}
@@ -277,43 +308,50 @@ func newImageCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVar(&opts.summary, "summary", false, "Show the scan summary instead of the detailed list")
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of vulnerabilities to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	command.Flags().StringVar(&opts.severity, "severity", "", "Comma-separated severity filter (critical,high,medium,low,unknown)")
 	return command
 }
 
-func newIgnoreCmd() *cobra.Command {
-	var opts struct {
-		image   string
-		pkg     string
-		version string
-		reason  string
-	}
-	command := &cobra.Command{
-		Use:          "ignore <cve-id>",
-		Short:        "Ignore a vulnerability for an image",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newIgnoreCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "ignore",
+		Synopsis: "Ignore a vulnerability for an image",
+		Usage:    "<cve-id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "image", Usage: "Image containing the vulnerability", Required: true},
+			cli.Flag[string]{Name: "package", Usage: "Package name containing the vulnerability", Required: true},
+			cli.Flag[string]{Name: "version", Usage: "Installed version of the vulnerable package"},
+			cli.Flag[string]{Name: "reason", Usage: "Reason for ignoring this vulnerability"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				image   string
+				pkg     string
+				version string
+				reason  string
+			}{
+				image:   cmd.Flag[string]("image"),
+				pkg:     cmd.Flag[string]("package"),
+				version: cmd.Flag[string]("version"),
+				reason:  cmd.Flag[string]("reason"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			imageID, err := resolveImageID(cmd.Context(), c, opts.image)
+			imageID, err := resolveImageID(cmd.Ctx, c, opts.image)
 			if err != nil {
 				return err
 			}
 
 			payload := types.IgnoredVulnerability{
 				ImageID:          imageID,
-				VulnerabilityID:  args[0],
+				VulnerabilityID:  cmd.Args[0],
 				PkgName:          opts.pkg,
 				InstalledVersion: opts.version,
-				Reason:           kit.Ternary(cmd.Flags().Changed("reason"), &opts.reason, nil),
+				Reason:           kit.Ternary(cmd.Flags.IsSet("reason"), &opts.reason, nil),
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.IgnoredVulnerability]{
@@ -329,28 +367,30 @@ func newIgnoreCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.image, "image", "", "Image containing the vulnerability")
-	command.Flags().StringVar(&opts.pkg, "package", "", "Package name containing the vulnerability")
-	command.Flags().StringVar(&opts.version, "version", "", "Installed version of the vulnerable package")
-	command.Flags().StringVar(&opts.reason, "reason", "", "Reason for ignoring this vulnerability")
-	_ = command.MarkFlagRequired("image")
-	_ = command.MarkFlagRequired("package")
 	return command
 }
 
-func newIgnoredCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
-		Use:          "ignored",
-		Short:        "List ignored vulnerabilities",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newIgnoredCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "ignored",
+		Synopsis: "List ignored vulnerabilities",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of ignore records to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -376,22 +416,26 @@ func newIgnoredCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of ignore records to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
+	cmdutil.SetScope(cmdutil.ScopeRead, command)
 	return command
 }
 
-func newUnignoreCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "unignore <ignore-id>",
-		Short:        "Remove a vulnerability ignore record",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUnignoreCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "unignore",
+		Synopsis: "Remove a vulnerability ignore record",
+		Usage:    "<ignore-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Skip the confirmation prompt"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -399,14 +443,13 @@ func newUnignoreCmd() *cobra.Command {
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to remove ignore record %s?", args[0]),
-				Path:           clitypes.VulnerabilityIgnored(c.EnvID(), args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to remove ignore record %s?", cmd.Args[0]),
+				Path:           clitypes.VulnerabilityIgnored(c.EnvID(), cmd.Args[0]),
 				FailureMessage: "failed to remove ignore record",
-				SuccessMessage: fmt.Sprintf("Ignore record %s removed", args[0]),
+				SuccessMessage: fmt.Sprintf("Ignore record %s removed", cmd.Args[0]),
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetResource(ignoreRef, command)
 	return command
 }

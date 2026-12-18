@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -17,33 +17,44 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func newS3Cmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "s3",
-		Short: "Manage S3 backup destinations",
+func newS3Cmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "s3",
+		Synopsis: "Manage S3 backup destinations",
+		Commands: cli.Commands{
+			newS3ListCmd(),
+			newS3GetCmd(),
+			newS3CreateCmd(),
+			newS3UpdateCmd(),
+			newS3DeleteCmd(),
+			newS3TestCmd(),
+		},
 	}
-	cmd.AddCommand(newS3ListCmd())
-	cmd.AddCommand(newS3GetCmd())
-	cmd.AddCommand(newS3CreateCmd())
-	cmd.AddCommand(newS3UpdateCmd())
-	cmd.AddCommand(newS3DeleteCmd())
-	cmd.AddCommand(newS3TestCmd())
 	return cmd
 }
 
-func newS3ListCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	cmd := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List S3 backup destinations",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newS3ListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List S3 backup destinations",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of destinations to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -68,28 +79,31 @@ func newS3ListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of destinations to show")
-	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	return cmd
 }
 
-func newS3GetCmd() *cobra.Command {
-	var opts struct {
-		inUse bool
-	}
-	cmd := &cobra.Command{
-		Use:          "get <destination>",
-		Short:        "Get S3 destination details by name or ID",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newS3GetCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "get",
+		Synopsis: "Get S3 destination details by name or ID",
+		Usage:    "<destination>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "in-use", Usage: "Also report whether the destination is still referenced"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				inUse bool
+			}{
+				inUse: cmd.Flag[bool]("in-use"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := s3DestinationRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, _, err := s3DestinationRef.Resolve(cmd.Ctx, c, cmd.Args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
@@ -103,7 +117,7 @@ func newS3GetCmd() *cobra.Command {
 				return nil
 			}
 
-			usage, err := c.DoJSON[types.S3DestinationUsage](cmd.Context(), http.MethodGet, clitypes.BackupsS3DestinationInUse(resolved.ID), nil)
+			usage, err := c.DoJSON[types.S3DestinationUsage](cmd.Ctx, http.MethodGet, clitypes.BackupsS3DestinationInUse(resolved.ID), nil)
 			if err != nil {
 				return fmt.Errorf("failed to check S3 destination usage: %w", err)
 			}
@@ -124,7 +138,6 @@ func newS3GetCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&opts.inUse, "in-use", false, "Also report whether the destination is still referenced")
 	return cmd
 }
 
@@ -147,20 +160,20 @@ func printS3Destination(dest types.S3Destination) {
 	output.KeyValue("Created", dest.CreatedAt.Format("2006-01-02 15:04"))
 }
 
-func newS3CreateCmd() *cobra.Command {
-	var opts types.S3Destination
-	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create an S3 backup destination",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newS3CreateCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "create",
+		Synopsis: "Create an S3 backup destination",
+		Flags:    s3ConnectionFlags("name", "bucket", "region", "access-key-id", "secret-access-key"),
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := s3DestinationFromFlags(cmd)
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			dest, err := c.DoJSON[types.S3Destination](cmd.Context(), http.MethodPost, clitypes.BackupsS3(), opts)
+			dest, err := c.DoJSON[types.S3Destination](cmd.Ctx, http.MethodPost, clitypes.BackupsS3(), opts)
 			if err != nil {
 				return fmt.Errorf("failed to create S3 destination: %w", err)
 			}
@@ -174,29 +187,23 @@ func newS3CreateCmd() *cobra.Command {
 			return nil
 		},
 	}
-	addS3ConnectionFlags(cmd, &opts)
-	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("bucket")
-	_ = cmd.MarkFlagRequired("region")
-	_ = cmd.MarkFlagRequired("access-key-id")
-	_ = cmd.MarkFlagRequired("secret-access-key")
-	return cmd
 }
 
-func newS3UpdateCmd() *cobra.Command {
-	var opts types.S3Destination
-	cmd := &cobra.Command{
-		Use:          "update <destination>",
-		Short:        "Update an S3 backup destination by name or ID",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newS3UpdateCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "update",
+		Synopsis: "Update an S3 backup destination by name or ID",
+		Usage:    "<destination>",
+		Flags:    s3ConnectionFlags(),
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := s3DestinationFromFlags(cmd)
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := s3DestinationRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, _, err := s3DestinationRef.Resolve(cmd.Ctx, c, cmd.Args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
@@ -217,7 +224,7 @@ func newS3UpdateCmd() *cobra.Command {
 				{flag: "use-ssl", key: "useSsl", value: opts.UseSSL},
 				{flag: "force-path-style", key: "forcePathStyle", value: opts.ForcePathStyle},
 			} {
-				if cmd.Flags().Changed(field.flag) {
+				if cmd.Flags.IsSet(field.flag) {
 					req[field.key] = field.value
 				}
 			}
@@ -225,7 +232,7 @@ func newS3UpdateCmd() *cobra.Command {
 				return errors.New("no updates provided (set at least one flag)")
 			}
 
-			dest, err := c.DoJSON[types.S3Destination](cmd.Context(), http.MethodPatch, clitypes.BackupsS3Destination(resolved.ID), req)
+			dest, err := c.DoJSON[types.S3Destination](cmd.Ctx, http.MethodPatch, clitypes.BackupsS3Destination(resolved.ID), req)
 			if err != nil {
 				return fmt.Errorf("failed to update S3 destination: %w", err)
 			}
@@ -239,27 +246,31 @@ func newS3UpdateCmd() *cobra.Command {
 			return nil
 		},
 	}
-	addS3ConnectionFlags(cmd, &opts)
-	return cmd
 }
 
-func newS3DeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	cmd := &cobra.Command{
-		Use:          "delete <destination>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete an S3 backup destination by name or ID",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newS3DeleteCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete an S3 backup destination by name or ID",
+		Usage:    "<destination>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Delete without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := s3DestinationRef.Resolve(cmd.Context(), c, args[0], !opts.force && cmdutil.AllowPrompt(cmd))
+			resolved, _, err := s3DestinationRef.Resolve(cmd.Ctx, c, cmd.Args[0], !opts.force && cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
@@ -274,22 +285,22 @@ func newS3DeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Delete without confirmation")
 	return cmd
 }
 
-func newS3TestCmd() *cobra.Command {
-	var opts types.S3Destination
-	cmd := &cobra.Command{
-		Use:   "test [destination]",
-		Short: "Test an S3 destination connection",
-		Long: `Test a saved S3 destination by name or ID, or an unsaved configuration by
+func newS3TestCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "test",
+		Synopsis: "Test an S3 destination connection",
+		Usage:    "[destination]",
+		Help: `Test a saved S3 destination by name or ID, or an unsaved configuration by
 passing the connection flags (--name, --bucket, --region, ...) with no argument.`,
-		Args:         cobra.MaximumNArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Flags:  s3ConnectionFlags(),
+		Before: cmdutil.MaximumNArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := s3DestinationFromFlags(cmd)
 			flagNames := []string{"name", "endpoint", "bucket", "region", "access-key-id", "secret-access-key", "prefix", "use-ssl", "force-path-style"}
-			connectionFlagsSet := slices.ContainsFunc(flagNames, cmd.Flags().Changed)
+			connectionFlagsSet := slices.ContainsFunc(flagNames, cmd.Flags.IsSet)
 
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -298,11 +309,11 @@ passing the connection flags (--name, --bucket, --region, ...) with no argument.
 
 			testPath := clitypes.BackupsS3Test()
 			var testBody any = opts
-			if len(args) == 1 {
+			if len(cmd.Args) == 1 {
 				if connectionFlagsSet {
 					return errors.New("pass either a saved destination name or ID, or the connection flags, not both")
 				}
-				resolved, _, resolveErr := s3DestinationRef.Resolve(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+				resolved, _, resolveErr := s3DestinationRef.Resolve(cmd.Ctx, c, cmd.Args[0], cmdutil.AllowPrompt(cmd))
 				if resolveErr != nil {
 					return resolveErr
 				}
@@ -320,18 +331,33 @@ passing the connection flags (--name, --bucket, --region, ...) with no argument.
 			})
 		},
 	}
-	addS3ConnectionFlags(cmd, &opts)
-	return cmd
 }
 
-func addS3ConnectionFlags(cmd *cobra.Command, opts *types.S3Destination) {
-	cmd.Flags().StringVar(&opts.Name, "name", "", "Destination name")
-	cmd.Flags().StringVar(&opts.Endpoint, "endpoint", "", "S3 endpoint (empty for AWS S3)")
-	cmd.Flags().StringVar(&opts.Bucket, "bucket", "", "Bucket name")
-	cmd.Flags().StringVar(&opts.Region, "region", "", "Region")
-	cmd.Flags().StringVar(&opts.AccessKeyID, "access-key-id", "", "Access key ID")
-	cmd.Flags().StringVar(&opts.SecretAccessKey, "secret-access-key", "", "Secret access key")
-	cmd.Flags().StringVar(&opts.Prefix, "prefix", "", "Object key prefix")
-	cmd.Flags().BoolVar(&opts.UseSSL, "use-ssl", true, "Use SSL for the connection")
-	cmd.Flags().BoolVar(&opts.ForcePathStyle, "force-path-style", false, "Use path-style bucket addressing")
+// s3ConnectionFlags declares the destination connection flags, marking the named ones required.
+func s3ConnectionFlags(required ...string) cli.Flags {
+	return cli.Flags{
+		cli.Flag[string]{Name: "name", Usage: "Destination name", Required: slices.Contains(required, "name")},
+		cli.Flag[string]{Name: "endpoint", Usage: "S3 endpoint (empty for AWS S3)"},
+		cli.Flag[string]{Name: "bucket", Usage: "Bucket name", Required: slices.Contains(required, "bucket")},
+		cli.Flag[string]{Name: "region", Usage: "Region", Required: slices.Contains(required, "region")},
+		cli.Flag[string]{Name: "access-key-id", Usage: "Access key ID", Required: slices.Contains(required, "access-key-id")},
+		cli.Flag[string]{Name: "secret-access-key", Usage: "Secret access key", Required: slices.Contains(required, "secret-access-key")},
+		cli.Flag[string]{Name: "prefix", Usage: "Object key prefix"},
+		cli.Flag[bool]{Name: "use-ssl", Default: true, Usage: "Use SSL for the connection"},
+		cli.Flag[bool]{Name: "force-path-style", Usage: "Use path-style bucket addressing"},
+	}
+}
+
+func s3DestinationFromFlags(cmd *cli.Context) types.S3Destination {
+	return types.S3Destination{
+		Name:            cmd.Flag[string]("name"),
+		Endpoint:        cmd.Flag[string]("endpoint"),
+		Bucket:          cmd.Flag[string]("bucket"),
+		Region:          cmd.Flag[string]("region"),
+		AccessKeyID:     cmd.Flag[string]("access-key-id"),
+		SecretAccessKey: cmd.Flag[string]("secret-access-key"),
+		Prefix:          cmd.Flag[string]("prefix"),
+		UseSSL:          cmd.Flag[bool]("use-ssl"),
+		ForcePathStyle:  cmd.Flag[bool]("force-path-style"),
+	}
 }

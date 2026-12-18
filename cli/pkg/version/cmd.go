@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	charmLog "charm.land/log/v2"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/config"
@@ -15,14 +15,12 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:          "version",
-		Short:        "Show CLI and Arcane server versions",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "version",
+		Synopsis: "Show CLI and Arcane server versions",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			if !cmdutil.JSONOutputEnabled(cmd) {
 				output.Header("Arcane CLI")
 				output.KeyValue("Version", config.Version)
@@ -33,11 +31,11 @@ func Command() *cobra.Command {
 			var result types.VersionInfo
 			if err == nil {
 				charmLog.Default().Debug("Fetching server version", "endpoint", clitypes.AppVersionEndpoint)
-				result, err = c.DoJSON[types.VersionInfo](cmd.Context(), http.MethodGet, clitypes.AppVersionEndpoint, nil)
+				result, err = c.DoJSON[types.VersionInfo](cmd.Ctx, http.MethodGet, clitypes.AppVersionEndpoint, nil)
 			}
 			if err != nil {
-				if cmd.Context().Err() != nil {
-					return cmd.Context().Err()
+				if cmd.Ctx.Err() != nil {
+					return cmd.Ctx.Err()
 				}
 				if cmdutil.JSONOutputEnabled(cmd) {
 					return fmt.Errorf("failed to get server version: %w", err)
@@ -68,4 +66,6 @@ func Command() *cobra.Command {
 			return nil
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
+	return cmd
 }

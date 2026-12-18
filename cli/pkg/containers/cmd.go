@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -76,54 +76,77 @@ var ContainerRef = cmdutil.ResourceRef[types.ContainerDetails, types.ContainerSu
 	IdentifierOf: func(details types.ContainerDetails) string { return details.ID },
 }
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeResource},
-		Use:         "containers",
-		Aliases:     []string{"container", "c"},
-		Short:       "Manage containers",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "containers",
+		Aliases:  []string{"container", "c"},
+		Synopsis: "Manage containers",
+		Commands: cli.Commands{
+			newContainerListCmd(false),
+			newContainerListCmd(true),
+			newGetCmd(),
+			newStartCmd(),
+			newStopCmd(),
+			newRestartCmd(),
+			newUpdateCmd(),
+			newRedeployCmd(),
+			newDeleteCmd(),
+			newCountsCmd(),
+			newCreateCmd(),
+			newKillCmd(),
+			newPauseCmd(),
+			newUnpauseCmd(),
+			newCommitCmd(),
+			newEditCmd(),
+			newAutoUpdateCmd(),
+		},
 	}
-	command.AddCommand(
-		newContainerListCmd(false),
-		newContainerListCmd(true),
-		newGetCmd(),
-		newStartCmd(),
-		newStopCmd(),
-		newRestartCmd(),
-		newUpdateCmd(),
-		newRedeployCmd(),
-		newDeleteCmd(),
-		newCountsCmd(),
-		newCreateCmd(),
-		newKillCmd(),
-		newPauseCmd(),
-		newUnpauseCmd(),
-		newCommitCmd(),
-		newEditCmd(),
-		newAutoUpdateCmd(),
-	)
+	cmdutil.SetScope(cmdutil.ScopeResource, command)
 	return command
 }
 
-func newContainerListCmd(updatesOnly bool) *cobra.Command {
-	var opts struct {
-		updatesFilter string
-		standalone    string
-		labelFilter   string
-		limit         int
-		start         int
-		all           bool
-		include       bool
-		includeHidden bool
+func newContainerListCmd(updatesOnly bool) *cli.Command {
+	flags := cli.Flags{
+		cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of containers to show"},
+		cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+		cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
 	}
-	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMerged},
-		Use:          kit.Ternary(updatesOnly, "updates", "list"),
-		Aliases:      kit.Ternary(updatesOnly, []string(nil), []string{"ls"}),
-		Short:        kit.Ternary(updatesOnly, "List containers with available updates", "List containers"),
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+	if !updatesOnly {
+		flags = append(flags,
+			cmdutil.Enum(cli.Flag[string]{Name: "updates", Usage: "Filter by update status"}, "has_update", "up_to_date", "error", "unknown"),
+			cmdutil.Enum(cli.Flag[string]{Name: "standalone", Usage: "Filter standalone containers only"}, "true", "false"),
+			cli.Flag[string]{Name: "label", Usage: "Filter by label (key or key=value)"},
+			cli.Flag[bool]{Name: "include-hidden", Usage: "Include hidden containers"},
+			cli.Flag[bool]{Name: "include-internal", Usage: "Include Arcane-internal containers"},
+		)
+	}
+	command := &cli.Command{
+		Name:     kit.Ternary(updatesOnly, "updates", "list"),
+		Aliases:  kit.Ternary(updatesOnly, []string(nil), []string{"ls"}),
+		Synopsis: kit.Ternary(updatesOnly, "List containers with available updates", "List containers"),
+		Flags:    flags,
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				updatesFilter string
+				standalone    string
+				labelFilter   string
+				limit         int
+				start         int
+				all           bool
+				include       bool
+				includeHidden bool
+			}{
+				updatesFilter: cmd.Flag[string]("updates"),
+				standalone:    cmd.Flag[string]("standalone"),
+				labelFilter:   cmd.Flag[string]("label"),
+				limit:         cmd.Flag[int]("limit"),
+				start:         cmd.Flag[int]("start"),
+				all:           cmd.Flag[bool]("all"),
+				include:       cmd.Flag[bool]("include-internal"),
+				includeHidden: cmd.Flag[bool]("include-hidden"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -139,7 +162,7 @@ func newContainerListCmd(updatesOnly bool) *cobra.Command {
 			if opts.include {
 				query.Set("include", "true")
 			}
-			updatesFilter := kit.Ternary(cmd.Name() == "updates", "has_update", strings.TrimSpace(opts.updatesFilter))
+			updatesFilter := kit.Ternary(updatesOnly, "has_update", strings.TrimSpace(opts.updatesFilter))
 			if updatesFilter != "" {
 				query.Set("updates", updatesFilter)
 			}
@@ -198,33 +221,24 @@ func newContainerListCmd(updatesOnly bool) *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of containers to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	if !updatesOnly {
-		cmdutil.EnumVarP(command, command.Flags(), &opts.updatesFilter, "updates", "", "", "Filter by update status", "has_update", "up_to_date", "error", "unknown")
-		cmdutil.EnumVarP(command, command.Flags(), &opts.standalone, "standalone", "", "", "Filter standalone containers only", "true", "false")
-		command.Flags().StringVar(&opts.labelFilter, "label", "", "Filter by label (key or key=value)")
-		command.Flags().BoolVar(&opts.includeHidden, "include-hidden", false, "Include hidden containers")
-		command.Flags().BoolVar(&opts.include, "include-internal", false, "Include Arcane-internal containers")
-	}
+	cmdutil.SetScope(cmdutil.ScopeMerged, command)
 
 	return command
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <container-id|name>",
-		Short:        "Get detailed container information",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get detailed container information",
+		Usage:    "<container-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, err := ContainerRef.Fetch(cmd.Context(), c, args[0], cmdutil.AllowPrompt(cmd))
+			resolved, err := ContainerRef.Fetch(cmd.Ctx, c, cmd.Args[0], cmdutil.AllowPrompt(cmd))
 			if err != nil {
 				return err
 			}
@@ -244,19 +258,19 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newStartCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "start <container-id|name>",
-		Short:        "Start a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newStartCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "start",
+		Synopsis: "Start a container",
+		Usage:    "<container-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -274,19 +288,19 @@ func newStartCmd() *cobra.Command {
 	}
 }
 
-func newStopCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "stop <container-id|name>",
-		Short:        "Stop a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newStopCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "stop",
+		Synopsis: "Stop a container",
+		Usage:    "<container-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -304,19 +318,19 @@ func newStopCmd() *cobra.Command {
 	}
 }
 
-func newRestartCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "restart <container-id|name>",
-		Short:        "Restart a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRestartCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "restart",
+		Synopsis: "Restart a container",
+		Usage:    "<container-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -334,19 +348,19 @@ func newRestartCmd() *cobra.Command {
 	}
 }
 
-func newUpdateCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "update <container-id|name>",
-		Short:        "Update a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "update",
+		Synopsis: "Update a container",
+		Usage:    "<container-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -367,19 +381,19 @@ func newUpdateCmd() *cobra.Command {
 	}
 }
 
-func newRedeployCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "redeploy <container-id|name>",
-		Short:        "Redeploy a container (pull image and recreate)",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRedeployCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "redeploy",
+		Synopsis: "Redeploy a container (pull image and recreate)",
+		Usage:    "<container-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -398,24 +412,32 @@ func newRedeployCmd() *cobra.Command {
 	}
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		deleteVolumes bool
-		force         bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <container-id|name>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a container",
+		Usage:    "<container-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force removal of a running container and skip the confirmation prompt"},
+			cli.Flag[bool]{Name: "volumes", Usage: "Remove anonymous volumes associated with the container"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				deleteVolumes bool
+				force         bool
+			}{
+				force:         cmd.Flag[bool]("force"),
+				deleteVolumes: cmd.Flag[bool]("volumes"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -436,19 +458,15 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force removal of a running container and skip the confirmation prompt")
-	command.Flags().BoolVar(&opts.deleteVolumes, "volumes", false, "Remove anonymous volumes associated with the container")
 	return command
 }
 
-func newCountsCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
-		Use:          "counts",
-		Short:        "Get container status counts",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCountsCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "counts",
+		Synopsis: "Get container status counts",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -469,18 +487,56 @@ func newCountsCmd() *cobra.Command {
 			})
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
+	return cmd
 }
 
-func newCreateCmd() *cobra.Command {
-	opts := &createOptions{}
-	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeDestination},
-		Use:          "create",
-		Short:        "Create a new container",
-		Example:      "  arcane containers create --name web --image nginx --env-var KEY=VALUE\n  arcane containers create --name web --image nginx -e KEY=VALUE",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a new container",
+		Help:     "Create a new container\n\nExamples:\n  arcane containers create --name web --image nginx --env-var KEY=VALUE\n  arcane containers create --name web --image nginx -e KEY=VALUE",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "file", Short: "f", Usage: "JSON config file for container creation"},
+			cli.Flag[string]{Name: "name", Usage: "Container name"},
+			cli.Flag[string]{Name: "image", Usage: "Docker image"},
+			cli.Flag[[]string]{Name: "env-var", Short: "e", Usage: "Environment variable (KEY=VALUE)"},
+			cli.Flag[[]string]{Name: "port", Short: "p", Usage: "Port mapping (HOST:CONTAINER)"},
+			cli.Flag[[]string]{Name: "volume", Short: "v", Usage: "Volume mount (SRC:DST)"},
+			cli.Flag[[]string]{Name: "label", Short: "l", Usage: "Label (KEY=VALUE)"},
+			cli.Flag[[]string]{Name: "network", Usage: "Networks to connect to"},
+			cmdutil.Enum(cli.Flag[string]{Name: "restart", Usage: "Restart policy"}, "no", "always", "unless-stopped", "on-failure"),
+			cli.Flag[int64]{Name: "memory", Usage: "Memory limit in bytes"},
+			cli.Flag[float64]{Name: "cpus", Usage: "Number of CPUs"},
+			cli.Flag[bool]{Name: "privileged", Usage: "Run in privileged mode"},
+			cli.Flag[string]{Name: "hostname", Usage: "Container hostname"},
+			cli.Flag[string]{Name: "user", Usage: "User to run as"},
+			cli.Flag[string]{Name: "workdir", Usage: "Working directory"},
+			cli.Flag[string]{Name: "entrypoint", Usage: "Entrypoint command"},
+			cli.Flag[string]{Name: "cmd", Usage: "Command to run"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := createOptions{
+				file:       cmd.Flag[string]("file"),
+				name:       cmd.Flag[string]("name"),
+				image:      cmd.Flag[string]("image"),
+				restart:    cmd.Flag[string]("restart"),
+				hostname:   cmd.Flag[string]("hostname"),
+				user:       cmd.Flag[string]("user"),
+				workdir:    cmd.Flag[string]("workdir"),
+				entrypoint: cmd.Flag[string]("entrypoint"),
+				cmd:        cmd.Flag[string]("cmd"),
+				env:        cmd.Flag[[]string]("env-var"),
+				port:       cmd.Flag[[]string]("port"),
+				volume:     cmd.Flag[[]string]("volume"),
+				label:      cmd.Flag[[]string]("label"),
+				network:    cmd.Flag[[]string]("network"),
+				memory:     cmd.Flag[int64]("memory"),
+				cpus:       cmd.Flag[float64]("cpus"),
+				privileged: cmd.Flag[bool]("privileged"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -509,23 +565,7 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVarP(&opts.file, "file", "f", "", "JSON config file for container creation")
-	command.Flags().StringVar(&opts.name, "name", "", "Container name")
-	command.Flags().StringVar(&opts.image, "image", "", "Docker image")
-	command.Flags().StringArrayVarP(&opts.env, "env-var", "e", nil, "Environment variable (KEY=VALUE)")
-	command.Flags().StringArrayVarP(&opts.port, "port", "p", nil, "Port mapping (HOST:CONTAINER)")
-	command.Flags().StringArrayVarP(&opts.volume, "volume", "v", nil, "Volume mount (SRC:DST)")
-	command.Flags().StringArrayVarP(&opts.label, "label", "l", nil, "Label (KEY=VALUE)")
-	command.Flags().StringArrayVar(&opts.network, "network", nil, "Networks to connect to")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.restart, "restart", "", "", "Restart policy", "no", "always", "unless-stopped", "on-failure")
-	command.Flags().Int64Var(&opts.memory, "memory", 0, "Memory limit in bytes")
-	command.Flags().Float64Var(&opts.cpus, "cpus", 0, "Number of CPUs")
-	command.Flags().BoolVar(&opts.privileged, "privileged", false, "Run in privileged mode")
-	command.Flags().StringVar(&opts.hostname, "hostname", "", "Container hostname")
-	command.Flags().StringVar(&opts.user, "user", "", "User to run as")
-	command.Flags().StringVar(&opts.workdir, "workdir", "", "Working directory")
-	command.Flags().StringVar(&opts.entrypoint, "entrypoint", "", "Entrypoint command")
-	command.Flags().StringVar(&opts.cmd, "cmd", "", "Command to run")
+	cmdutil.SetScope(cmdutil.ScopeDestination, command)
 	return command
 }
 
@@ -539,7 +579,7 @@ func containerDisplayName(details *types.ContainerDetails) string {
 	return details.ID[:min(len(details.ID), 12)]
 }
 
-func (opts *createOptions) request(cmd *cobra.Command) (types.Container, error) {
+func (opts *createOptions) request(cmd *cli.Context) (types.Container, error) {
 	var req types.Container
 
 	if opts.file != "" {
@@ -547,7 +587,7 @@ func (opts *createOptions) request(cmd *cobra.Command) (types.Container, error) 
 		if absErr != nil {
 			return req, fmt.Errorf("failed to read file %s: %w", opts.file, absErr)
 		}
-		data, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), filePath)
+		data, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Ctx, filePath)
 		if readFileErr != nil {
 			return req, fmt.Errorf("failed to read file %s: %w", opts.file, readFileErr)
 		}
@@ -556,16 +596,16 @@ func (opts *createOptions) request(cmd *cobra.Command) (types.Container, error) 
 		}
 	}
 
-	if cmd.Flags().Changed("name") {
+	if cmd.Flags.IsSet("name") {
 		req.Name = opts.name
 	}
-	if cmd.Flags().Changed("image") {
+	if cmd.Flags.IsSet("image") {
 		req.Image = opts.image
 	}
-	if cmd.Flags().Changed("env-var") {
+	if cmd.Flags.IsSet("env-var") {
 		req.Env = opts.env
 	}
-	if cmd.Flags().Changed("port") {
+	if cmd.Flags.IsSet("port") {
 		req.Ports = make(map[string]string)
 		for _, p := range opts.port {
 			parts := strings.SplitN(p, ":", 2)
@@ -574,10 +614,10 @@ func (opts *createOptions) request(cmd *cobra.Command) (types.Container, error) 
 			}
 		}
 	}
-	if cmd.Flags().Changed("volume") {
+	if cmd.Flags.IsSet("volume") {
 		req.Volumes = opts.volume
 	}
-	if cmd.Flags().Changed("label") {
+	if cmd.Flags.IsSet("label") {
 		req.Labels = make(map[string]string)
 		for _, l := range opts.label {
 			parts := strings.SplitN(l, "=", 2)
@@ -586,34 +626,34 @@ func (opts *createOptions) request(cmd *cobra.Command) (types.Container, error) 
 			}
 		}
 	}
-	if cmd.Flags().Changed("network") {
+	if cmd.Flags.IsSet("network") {
 		req.Networks = opts.network
 	}
-	if cmd.Flags().Changed("restart") {
+	if cmd.Flags.IsSet("restart") {
 		req.RestartPolicy = opts.restart
 	}
-	if cmd.Flags().Changed("memory") {
+	if cmd.Flags.IsSet("memory") {
 		req.Memory = opts.memory
 	}
-	if cmd.Flags().Changed("cpus") {
+	if cmd.Flags.IsSet("cpus") {
 		req.CPUs = opts.cpus
 	}
-	if cmd.Flags().Changed("privileged") {
+	if cmd.Flags.IsSet("privileged") {
 		req.Privileged = opts.privileged
 	}
-	if cmd.Flags().Changed("hostname") {
+	if cmd.Flags.IsSet("hostname") {
 		req.Hostname = opts.hostname
 	}
-	if cmd.Flags().Changed("user") {
+	if cmd.Flags.IsSet("user") {
 		req.User = opts.user
 	}
-	if cmd.Flags().Changed("workdir") {
+	if cmd.Flags.IsSet("workdir") {
 		req.WorkingDir = opts.workdir
 	}
-	if cmd.Flags().Changed("entrypoint") {
+	if cmd.Flags.IsSet("entrypoint") {
 		req.Entrypoint = []string{opts.entrypoint}
 	}
-	if cmd.Flags().Changed("cmd") {
+	if cmd.Flags.IsSet("cmd") {
 		req.Cmd = []string{opts.cmd}
 	}
 

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"kit.getarcane.app/acfs"
 
@@ -33,42 +33,45 @@ var providerRef = cmdutil.ResourceRef[types.NotificationSettings, types.Notifica
 	IdentifierOf: func(item types.NotificationSettings) string { return string(item.Provider) },
 }
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Use:     "notifications",
-		Aliases: []string{"notif", "notify"},
-		Short:   "Manage notifications",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "notifications",
+		Aliases:  []string{"notif", "notify"},
+		Synopsis: "Manage notifications",
+		Commands: cli.Commands{
+			newSettingsCmd(),
+			newTestProviderCmd(),
+		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeResource, command)
-	command.AddCommand(newSettingsCmd())
-	command.AddCommand(newTestProviderCmd())
 	return command
 }
 
-func newSettingsCmd() *cobra.Command {
-	command := &cobra.Command{
-		Use:   "settings",
-		Short: "Manage notification settings",
+func newSettingsCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "settings",
+		Synopsis: "Manage notification settings",
+		Commands: cli.Commands{
+			newSettingsGetCmd(),
+			newSettingsSetCmd(),
+			newSettingsDeleteCmd(),
+		},
 	}
-	command.AddCommand(newSettingsGetCmd())
-	command.AddCommand(newSettingsSetCmd())
-	command.AddCommand(newSettingsDeleteCmd())
 	return command
 }
 
-func newSettingsGetCmd() *cobra.Command {
-	command := &cobra.Command{
-		Use:          "get",
-		Short:        "Get notification settings",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newSettingsGetCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "get",
+		Synopsis: "Get notification settings",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			body, err := c.DoRaw(cmd.Context(), http.MethodGet, clitypes.NotificationsSettings(), nil)
+			body, err := c.DoRaw(cmd.Ctx, http.MethodGet, clitypes.NotificationsSettings(), nil)
 			if err != nil {
 				return fmt.Errorf("failed to get settings: %w", err)
 			}
@@ -102,56 +105,77 @@ func newSettingsGetCmd() *cobra.Command {
 	return command
 }
 
-func newSettingsDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <provider>",
-		Short:        "Delete notification provider settings",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newSettingsDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Synopsis: "Delete notification provider settings",
+		Usage:    "<provider>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete notification settings for %s?", args[0]),
-				Path:           clitypes.NotificationSettingsProvider(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete notification settings for %s?", cmd.Args[0]),
+				Path:           clitypes.NotificationSettingsProvider(cmd.Args[0]),
 				FailureMessage: "failed to delete notification settings",
-				SuccessMessage: fmt.Sprintf("Notification settings for %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Notification settings for %s deleted successfully", cmd.Args[0]),
 			})
 		},
 	}
 	cmdutil.SetResource(providerRef, command)
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return command
 }
 
-func newSettingsSetCmd() *cobra.Command {
-	var opts struct {
-		provider types.NotificationProvider
-		config   string
-		file     string
-		enabled  bool
-	}
-	command := &cobra.Command{
-		Use:   "set",
-		Short: "Create or update notification provider settings",
-		Example: "  arcane admin notifications settings set --file provider.json\n" +
+func newSettingsSetCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "set",
+		Synopsis: "Create or update notification provider settings",
+		Help: "Create or update notification provider settings\n\nExamples:\n  arcane admin notifications settings set --file provider.json\n" +
 			"  arcane admin notifications settings set --provider generic --enabled --provider-config '{\"webhookUrl\":\"https://example.com/notify\"}'",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Flags: cli.Flags{
+			cmdutil.Enum(cli.Flag[types.NotificationProvider]{Name: "provider", Usage: "Notification provider"},
+				types.NotificationProviderDiscord, types.NotificationProviderEmail, types.NotificationProviderTelegram,
+				types.NotificationProviderSignal, types.NotificationProviderSlack, types.NotificationProviderNtfy, types.NotificationProviderPushover,
+				types.NotificationProviderGotify, types.NotificationProviderMatrix, types.NotificationProviderGoogleChat,
+				types.NotificationProviderGeneric,
+			),
+			cli.Flag[bool]{Name: "enabled", Usage: "Enable the provider"},
+			cli.Flag[string]{Name: "provider-config", Usage: "Provider configuration as a JSON object"},
+			cli.Flag[string]{Name: "file", Usage: "Path to a JSON file with provider, enabled, and config fields"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				provider types.NotificationProvider
+				config   string
+				file     string
+				enabled  bool
+			}{
+				provider: cmd.Flag[types.NotificationProvider]("provider"),
+				enabled:  cmd.Flag[bool]("enabled"),
+				config:   cmd.Flag[string]("provider-config"),
+				file:     cmd.Flag[string]("file"),
+			}
+
 			var req types.NotificationSettings
 			if opts.file != "" {
 				filePath, err := filepath.Abs(opts.file)
 				if err != nil {
 					return fmt.Errorf("failed to read settings file: %w", err)
 				}
-				data, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), filePath)
+				data, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, filePath)
 				if err != nil {
 					return fmt.Errorf("failed to read settings file: %w", err)
 				}
@@ -160,13 +184,13 @@ func newSettingsSetCmd() *cobra.Command {
 				}
 			}
 
-			if cmd.Flags().Changed("provider") {
+			if cmd.Flags.IsSet("provider") {
 				req.Provider = opts.provider
 			}
-			if cmd.Flags().Changed("enabled") {
+			if cmd.Flags.IsSet("enabled") {
 				req.Enabled = opts.enabled
 			}
-			if cmd.Flags().Changed("provider-config") {
+			if cmd.Flags.IsSet("provider-config") {
 				if configErr := json.Unmarshal([]byte(opts.config), &req.Config); configErr != nil {
 					return fmt.Errorf("failed to parse --provider-config JSON: %w", configErr)
 				}
@@ -184,7 +208,7 @@ func newSettingsSetCmd() *cobra.Command {
 				return err
 			}
 
-			body, err := c.DoRaw(cmd.Context(), http.MethodPost, clitypes.NotificationsSettings(), req)
+			body, err := c.DoRaw(cmd.Ctx, http.MethodPost, clitypes.NotificationsSettings(), req)
 			if err != nil {
 				return fmt.Errorf("failed to save notification settings: %w", err)
 			}
@@ -204,24 +228,16 @@ func newSettingsSetCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, command)
-	cmdutil.EnumVarP(command, command.Flags(), &opts.provider, "provider", "", "", "Notification provider",
-		types.NotificationProviderDiscord, types.NotificationProviderEmail, types.NotificationProviderTelegram,
-		types.NotificationProviderSignal, types.NotificationProviderSlack, types.NotificationProviderNtfy,
-		types.NotificationProviderPushover, types.NotificationProviderGotify, types.NotificationProviderMatrix,
-		types.NotificationProviderGoogleChat, types.NotificationProviderGeneric)
-	command.Flags().BoolVar(&opts.enabled, "enabled", false, "Enable the provider")
-	command.Flags().StringVar(&opts.config, "provider-config", "", "Provider configuration as a JSON object")
-	command.Flags().StringVar(&opts.file, "file", "", "Path to a JSON file with provider, enabled, and config fields")
 	return command
 }
 
-func newTestProviderCmd() *cobra.Command {
-	command := &cobra.Command{
-		Use:          "test <provider>",
-		Short:        "Test a notification provider",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTestProviderCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "test",
+		Synopsis: "Test a notification provider",
+		Usage:    "<provider>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -229,10 +245,10 @@ func newTestProviderCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.NotificationTestResponse]{
 				Method:         http.MethodPost,
-				Path:           clitypes.NotificationSettingsProviderAction(args[0], "test"),
+				Path:           clitypes.NotificationSettingsProviderAction(cmd.Args[0], "test"),
 				FailureMessage: "failed to test notification provider",
 				Render: func(types.NotificationTestResponse) error {
-					output.Success("%s", fmt.Sprintf("Notification test for %s successful", args[0]))
+					output.Success("%s", fmt.Sprintf("Notification test for %s successful", cmd.Args[0]))
 					return nil
 				},
 			})

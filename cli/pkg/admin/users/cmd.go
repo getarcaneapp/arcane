@@ -4,9 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -16,34 +17,45 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Use:     "users",
-		Aliases: []string{"user", "usr"},
-		Short:   "Manage users",
-		Long:    "Manage users. Role assignments are managed separately via `arcane admin roles assign` — the legacy `--role` flag has been removed alongside the binary admin/user model.",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "users",
+		Aliases:  []string{"user", "usr"},
+		Synopsis: "Manage users",
+		Help:     "Manage users. Role assignments are managed separately via `arcane admin roles assign` — the legacy `--role` flag has been removed alongside the binary admin/user model.",
+		Commands: cli.Commands{
+			newListCmd(),
+			newCreateCmd(),
+			newGetCmd(),
+			newUpdateCmd(),
+			newDeleteCmd(),
+		},
 	}
-	command.AddCommand(newListCmd())
-	command.AddCommand(newCreateCmd())
-	command.AddCommand(newGetCmd())
-	command.AddCommand(newUpdateCmd())
-	command.AddCommand(newDeleteCmd())
 	return command
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	command := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List users",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List users",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of users to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -66,34 +78,41 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of users to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	return command
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		username    string
-		password    string
-		displayName string
-		email       string
-	}
-	command := &cobra.Command{
-		Use:   "create",
-		Short: "Create a new user",
-		Long:  "Create a new user. The user is created without any role assignments — grant them via `arcane admin roles assign <userId>` after creation.",
+func newCreateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a new user",
+		Help:     "Create a new user. The user is created without any role assignments — grant them via `arcane admin roles assign <userId>` after creation.",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "username", Usage: "Username", Required: true},
+			cli.Flag[string]{Name: "password", Usage: "Password (if omitted, will prompt securely)"},
+			cli.Flag[string]{Name: "display-name", Usage: "Display name"},
+			cli.Flag[string]{Name: "email", Usage: "Email address"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				username    string
+				password    string
+				displayName string
+				email       string
+			}{
+				username:    cmd.Flag[string]("username"),
+				password:    cmd.Flag[string]("password"),
+				displayName: cmd.Flag[string]("display-name"),
+				email:       cmd.Flag[string]("email"),
+			}
 
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			if opts.password == "" {
-				if opts.password, err = output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "Password", "password"); err != nil {
+				if opts.password, err = output.Secret(cmd.Ctx, os.Stdin, output.Stderr(), "Password", "password"); err != nil {
 					return fmt.Errorf("failed to read password: %w", err)
 				}
 			}
@@ -105,8 +124,8 @@ func newCreateCmd() *cobra.Command {
 				Body: types.User{
 					Username:    opts.username,
 					Password:    opts.password,
-					DisplayName: kit.Ternary(cmd.Flags().Changed("display-name"), &opts.displayName, nil),
-					Email:       kit.Ternary(cmd.Flags().Changed("email"), &opts.email, nil),
+					DisplayName: kit.Ternary(cmd.Flags.IsSet("display-name"), &opts.displayName, nil),
+					Email:       kit.Ternary(cmd.Flags.IsSet("email"), &opts.email, nil),
 				},
 				Render: func(data types.User) error {
 					output.Success("User %s created successfully", data.Username)
@@ -118,21 +137,16 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.username, "username", "", "Username")
-	command.Flags().StringVar(&opts.password, "password", "", "Password (if omitted, will prompt securely)")
-	command.Flags().StringVar(&opts.displayName, "display-name", "", "Display name")
-	command.Flags().StringVar(&opts.email, "email", "", "Email address")
-	_ = command.MarkFlagRequired("username")
 	return command
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <user-id>",
-		Short:        "Get user details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get user details",
+		Usage:    "<user-id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -140,7 +154,7 @@ func newGetCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.User]{
 				Method:         http.MethodGet,
-				Path:           clitypes.User(args[0]),
+				Path:           clitypes.User(cmd.Args[0]),
 				FailureMessage: "failed to get user",
 				Render: func(data types.User) error {
 					output.Header("User Details")
@@ -175,18 +189,28 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		username    string
-		displayName string
-		email       string
-	}
-	command := &cobra.Command{
-		Use:          "update <user-id>",
-		Short:        "Update user profile (role assignments managed separately)",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update user profile (role assignments managed separately)",
+		Usage:    "<user-id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "username", Usage: "New username"},
+			cli.Flag[string]{Name: "display-name", Usage: "Display name"},
+			cli.Flag[string]{Name: "email", Usage: "Email address"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				username    string
+				displayName string
+				email       string
+			}{
+				username:    cmd.Flag[string]("username"),
+				displayName: cmd.Flag[string]("display-name"),
+				email:       cmd.Flag[string]("email"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -202,14 +226,14 @@ func newUpdateCmd() *cobra.Command {
 				{flag: "display-name", key: "displayName", value: opts.displayName},
 				{flag: "email", key: "email", value: opts.email},
 			} {
-				if cmd.Flags().Changed(field.flag) {
+				if cmd.Flags.IsSet(field.flag) {
 					body[field.key] = field.value
 				}
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.User]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.User(args[0]),
+				Path:           clitypes.User(cmd.Args[0]),
 				FailureMessage: "failed to update user",
 				Body:           body,
 				Render: func(types.User) error {
@@ -219,37 +243,39 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.username, "username", "", "New username")
-	command.Flags().StringVar(&opts.displayName, "display-name", "", "Display name")
-	command.Flags().StringVar(&opts.email, "email", "", "Email address")
 	return command
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <user-id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete user",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete user",
+		Usage:    "<user-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete user %s?", args[0]),
-				Path:           clitypes.User(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete user %s?", cmd.Args[0]),
+				Path:           clitypes.User(cmd.Args[0]),
 				FailureMessage: "failed to delete user",
 				SuccessMessage: "User deleted successfully",
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return command
 }
 

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -20,38 +20,48 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Use:   "updates",
-		Short: "Check for image updates",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "updates",
+		Synopsis: "Check for image updates",
+		Commands: cli.Commands{
+			newCheckCmd(),
+			newCheckAllCmd(),
+			newCheckImageCmd(),
+			newSummaryCmd(),
+		},
 	}
-	command.AddCommand(newCheckCmd(), newCheckAllCmd(), newCheckImageCmd(), newSummaryCmd())
 	return command
 }
 
-func newCheckCmd() *cobra.Command {
-	var opts struct {
-		all bool
-	}
-	command := &cobra.Command{
-		Annotations: map[string]string{
-			"arcane:scope":              cmdutil.ScopeAll,
-			"arcane:merged-action-flag": "all",
-		},
-		Use:   "check [image-ref...]",
-		Short: "Check image references for updates",
-		Long: "Check image references for updates.\n\nWith a single reference the update status is checked directly; with " +
+func newCheckCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "check",
+		Synopsis: "Check image references for updates",
+		Usage:    "[image-ref...]",
+		Help: "Check image references for updates.\n\nWith a single reference the update status is checked directly; with " +
 			"multiple references a batch check is performed. With --all every image is checked.",
-		Args:         cobra.ArbitraryArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "all", Usage: "Check every image for updates"},
+		},
+		Before: func(cmd *cli.Context) error {
+			cmd.SetState(cmdutil.CommandScope{Name: cmdutil.ScopeAll, Flag: "", MergedActionFlag: "all"})
+			return nil
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				all bool
+			}{
+				all: cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			if opts.all {
-				if len(args) > 0 {
+				if len(cmd.Args) > 0 {
 					return errors.New("--all cannot be combined with image references")
 				}
 
@@ -66,19 +76,19 @@ func newCheckCmd() *cobra.Command {
 				})
 			}
 
-			if len(args) == 0 {
+			if len(cmd.Args) == 0 {
 				return errors.New("at least one image reference is required (or use --all)")
 			}
 
-			if len(args) > 1 {
-				result, checkBatchUpdatesErr := c.PostJSON[jsontext.Value](cmd.Context(), clitypes.ImageUpdatesCheckAction(c.EnvID(), "batch"), types.BatchImageUpdateRequest{ImageRefs: args})
+			if len(cmd.Args) > 1 {
+				result, checkBatchUpdatesErr := c.PostJSON[jsontext.Value](cmd.Ctx, clitypes.ImageUpdatesCheckAction(c.EnvID(), "batch"), types.BatchImageUpdateRequest{ImageRefs: cmd.Args})
 				if checkBatchUpdatesErr != nil {
 					return fmt.Errorf("failed to check updates: %w", checkBatchUpdatesErr)
 				}
 				return printBatchResults(cmd, result.Data)
 			}
 
-			result, err := c.GetJSON[jsontext.Value](cmd.Context(), clitypes.ImageUpdatesCheck(c.EnvID(), args[0]))
+			result, err := c.GetJSON[jsontext.Value](cmd.Ctx, clitypes.ImageUpdatesCheck(c.EnvID(), cmd.Args[0]))
 			if err != nil {
 				return fmt.Errorf("failed to check updates: %w", err)
 			}
@@ -87,28 +97,25 @@ func newCheckCmd() *cobra.Command {
 			if decodeErr := json.Unmarshal(result.Data, &data); decodeErr != nil {
 				return fmt.Errorf("failed to parse response: %w", decodeErr)
 			}
-			if app, ok := runtime.From(cmd.Context()); ok && app != nil && app.AllConfirmed && data.Error != "" {
+			if app, ok := runtime.From(cmd.Ctx); ok && app != nil && app.AllConfirmed && data.Error != "" {
 				return fmt.Errorf("failed to check updates: %s", data.Error)
 			}
 			if cmdutil.JSONOutputEnabled(cmd) {
 				return cmdutil.PrintRawJSON(result.Data)
 			}
-			return printUpdateStatus(data, args[0])
+			return printUpdateStatus(data, cmd.Args[0])
 		},
 	}
-	command.Flags().BoolVar(&opts.all, "all", false, "Check every image for updates")
 	return command
 }
 
-func newCheckAllCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMergedAction},
-		Use:          "check-all",
-		Hidden:       true,
-		Short:        "Check all images for updates",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCheckAllCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "check-all",
+		Synopsis: "Check all images for updates",
+		Hidden:   true,
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -126,16 +133,18 @@ func newCheckAllCmd() *cobra.Command {
 			})
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeMergedAction, cmd)
+	return cmd
 }
 
-func newCheckImageCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "check-image <image-id>",
-		Hidden:       true,
-		Short:        "Check specific image for updates",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCheckImageCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "check-image",
+		Synopsis: "Check specific image for updates",
+		Usage:    "<image-id>",
+		Hidden:   true,
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -143,7 +152,7 @@ func newCheckImageCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ImageUpdateResponse]{
 				Method:         http.MethodGet,
-				Path:           clitypes.ImageUpdatesCheckById(c.EnvID(), args[0]),
+				Path:           clitypes.ImageUpdatesCheckById(c.EnvID(), cmd.Args[0]),
 				FailureMessage: "failed to check image update",
 				Render:         func(data types.ImageUpdateResponse) error { return printUpdateStatus(data, "") },
 			})
@@ -151,14 +160,12 @@ func newCheckImageCmd() *cobra.Command {
 	}
 }
 
-func newSummaryCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
-		Use:          "summary",
-		Short:        "Get image updates summary",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newSummaryCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "summary",
+		Synopsis: "Get image updates summary",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -179,6 +186,8 @@ func newSummaryCmd() *cobra.Command {
 			})
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
+	return cmd
 }
 
 func checkBatchResults(raw jsontext.Value) error {
@@ -197,12 +206,12 @@ func checkBatchResults(raw jsontext.Value) error {
 	return nil
 }
 
-func printBatchResults(cmd *cobra.Command, raw jsontext.Value) error {
+func printBatchResults(cmd *cli.Context, raw jsontext.Value) error {
 	var result types.ImageUpdateBatchResponse
 	if decodeErr := json.Unmarshal(raw, &result); decodeErr != nil {
 		return fmt.Errorf("failed to parse response: %w", decodeErr)
 	}
-	if app, ok := runtime.From(cmd.Context()); ok && app != nil && app.AllConfirmed {
+	if app, ok := runtime.From(cmd.Ctx); ok && app != nil && app.AllConfirmed {
 		if checkErr := checkBatchResults(raw); checkErr != nil {
 			return checkErr
 		}

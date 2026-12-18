@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -32,33 +32,64 @@ var activityRef = cmdutil.ResourceRef[types.ActivityDetail, types.Activity]{
 	Promote:      func(item types.Activity) *types.ActivityDetail { return &types.ActivityDetail{Activity: item} },
 }
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "activities",
-		Aliases: []string{"activity", "act"},
-		Short:   "Track background activities",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "activities",
+		Aliases:  []string{"activity", "act"},
+		Synopsis: "Track background activities",
+		Commands: cli.Commands{
+			newListCmd(),
+			newGetCmd(),
+			newCancelCmd(),
+			newClearCmd(),
+		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
-	cmd.AddCommand(newListCmd(), newGetCmd(), newCancelCmd(), newClearCmd())
 	return cmd
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		status       types.ActivityStatus
-		activityType types.ActivityType
-		resourceType string
-		limit        int
-		start        int
-		all          bool
-	}
-	cmd := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List background activities",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List background activities",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 50, Usage: "Number of activities to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+			cmdutil.Enum(cli.Flag[types.ActivityStatus]{Name: "status", Usage: "Filter by status"},
+				types.ActivityStatusQueued, types.ActivityStatusRunning, types.ActivityStatusSuccess, types.ActivityStatusFailed,
+				types.ActivityStatusCancelled,
+			),
+			cmdutil.Enum(cli.Flag[types.ActivityType]{Name: "type", Usage: "Filter by activity type"},
+				types.ActivityTypeJobRun, types.ActivityTypeImagePull, types.ActivityTypeImageBuild, types.ActivityTypeImageUpdateCheck,
+				types.ActivityTypeProjectPull, types.ActivityTypeProjectBuild, types.ActivityTypeProjectDeploy, types.ActivityTypeProjectRedeploy,
+				types.ActivityTypeProjectDown, types.ActivityTypeProjectRestart, types.ActivityTypeProjectDestroy, types.ActivityTypeContainerStart,
+				types.ActivityTypeContainerStop, types.ActivityTypeContainerRestart, types.ActivityTypeContainerRedeploy,
+				types.ActivityTypeContainerEdit, types.ActivityTypeContainerDelete, types.ActivityTypeContainerKill, types.ActivityTypeContainerPause,
+				types.ActivityTypeContainerUnpause, types.ActivityTypeVulnerabilityScan, types.ActivityTypeImagePatch, types.ActivityTypeAutoUpdate,
+				types.ActivityTypeSystemPrune, types.ActivityTypeResourceAction,
+			),
+			cli.Flag[string]{Name: "resource-type", Usage: "Filter by resource type"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				status       types.ActivityStatus
+				activityType types.ActivityType
+				resourceType string
+				limit        int
+				start        int
+				all          bool
+			}{
+				limit:        cmd.Flag[int]("limit"),
+				start:        cmd.Flag[int]("start"),
+				all:          cmd.Flag[bool]("all"),
+				status:       cmd.Flag[types.ActivityStatus]("status"),
+				activityType: cmd.Flag[types.ActivityType]("type"),
+				resourceType: cmd.Flag[string]("resource-type"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -101,40 +132,32 @@ func newListCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
-	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 50, "Number of activities to show")
-	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.status, "status", "", "", "Filter by status",
-		types.ActivityStatusQueued, types.ActivityStatusRunning, types.ActivityStatusSuccess, types.ActivityStatusFailed, types.ActivityStatusCancelled)
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.activityType, "type", "", "", "Filter by activity type",
-		types.ActivityTypeJobRun, types.ActivityTypeImagePull, types.ActivityTypeImageBuild, types.ActivityTypeImageUpdateCheck,
-		types.ActivityTypeProjectPull, types.ActivityTypeProjectBuild, types.ActivityTypeProjectDeploy, types.ActivityTypeProjectRedeploy,
-		types.ActivityTypeProjectDown, types.ActivityTypeProjectRestart, types.ActivityTypeProjectDestroy, types.ActivityTypeContainerStart,
-		types.ActivityTypeContainerStop, types.ActivityTypeContainerRestart, types.ActivityTypeContainerRedeploy, types.ActivityTypeContainerEdit,
-		types.ActivityTypeContainerDelete, types.ActivityTypeContainerKill, types.ActivityTypeContainerPause, types.ActivityTypeContainerUnpause,
-		types.ActivityTypeVulnerabilityScan, types.ActivityTypeImagePatch, types.ActivityTypeAutoUpdate, types.ActivityTypeSystemPrune,
-		types.ActivityTypeResourceAction)
-	cmd.Flags().StringVar(&opts.resourceType, "resource-type", "", "Filter by resource type")
 	return cmd
 }
 
-func newGetCmd() *cobra.Command {
-	var opts struct {
-		messages int
-	}
-	cmd := &cobra.Command{
-		Use:          "get <activity-id>",
-		Short:        "Get background activity details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "get",
+		Synopsis: "Get background activity details",
+		Usage:    "<activity-id>",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "messages", Default: 500, Usage: "Maximum output messages to return"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				messages int
+			}{
+				messages: cmd.Flag[int]("messages"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			path := cmdutil.AppendQuery(
-				clitypes.Activity(c.EnvID(), args[0]),
+				clitypes.Activity(c.EnvID(), cmd.Args[0]),
 				url.Values{"limit": []string{strconv.Itoa(opts.messages)}},
 			)
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ActivityDetail]{
@@ -183,21 +206,26 @@ func newGetCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetResource(activityRef, cmd)
-	cmd.Flags().IntVar(&opts.messages, "messages", 500, "Maximum output messages to return")
 	return cmd
 }
 
-func newCancelCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	cmd := &cobra.Command{
-		Use:          "cancel <activity-id>",
-		Short:        "Cancel a running background activity",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			confirmed, confirmErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Are you sure you want to cancel activity %s?", args[0]), Force: opts.force})
+func newCancelCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "cancel",
+		Synopsis: "Cancel a running background activity",
+		Usage:    "<activity-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Cancel without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
+			confirmed, confirmErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Are you sure you want to cancel activity %s?", cmd.Args[0]), Force: opts.force})
 			if confirmErr != nil || !confirmed {
 				return confirmErr
 			}
@@ -209,7 +237,7 @@ func newCancelCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Activity]{
 				Method:         http.MethodPost,
-				Path:           clitypes.ActivityAction(c.EnvID(), args[0], "cancel"),
+				Path:           clitypes.ActivityAction(c.EnvID(), cmd.Args[0], "cancel"),
 				FailureMessage: "failed to cancel activity",
 				Render: func(data types.Activity) error {
 					output.Success("Cancellation requested for activity %s (status: %s)", data.ID, data.Status)
@@ -219,20 +247,24 @@ func newCancelCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetResource(activityRef, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Cancel without confirmation")
 	return cmd
 }
 
-func newClearCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	cmd := &cobra.Command{
-		Use:          "clear",
-		Short:        "Clear finished activity history",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newClearCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "clear",
+		Synopsis: "Clear finished activity history",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Clear without confirmation"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			confirmed, confirmErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to clear the finished activity history?", Force: opts.force})
 			if confirmErr != nil || !confirmed {
 				return confirmErr
@@ -255,7 +287,6 @@ func newClearCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Clear without confirmation")
 	return cmd
 }
 

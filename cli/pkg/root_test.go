@@ -2,10 +2,11 @@ package cli
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 )
@@ -21,15 +22,29 @@ func TestEveryRunnableCommandHasScope(t *testing.T) {
 		cmdutil.ScopeGlobal,
 	}
 	var missing []string
-	var walk func(*cobra.Command)
-	walk = func(cmd *cobra.Command) {
-		for _, child := range cmd.Commands() {
-			if child.Runnable() && !slices.Contains(scopes, cmdutil.Scope(child)) {
-				missing = append(missing, child.CommandPath())
+	var walk func(cli.Commands, []*cli.Command)
+	walk = func(commands cli.Commands, chain []*cli.Command) {
+		for _, def := range commands {
+			child, ok := def.(*cli.Command)
+			require.True(t, ok)
+			path := slices.Concat(chain, []*cli.Command{child})
+			// Scopes are recorded by Before hooks along the invoked chain; argument checks may fail here.
+			ctx := &cli.Context{Ctx: t.Context(), Flags: cli.NewFlagSet()}
+			for _, cmd := range path {
+				if cmd.Before != nil {
+					_ = cmd.Before(ctx)
+				}
 			}
-			walk(child)
+			if len(child.Commands) == 0 && !slices.Contains(scopes, cmdutil.Scope(ctx).Name) {
+				names := make([]string, len(path))
+				for i, cmd := range path {
+					names[i] = cmd.Name
+				}
+				missing = append(missing, strings.Join(names, " "))
+			}
+			walk(child.Commands, path)
 		}
 	}
-	walk(NewRootCommand())
+	walk(NewRootCommand(nil).Commands, nil)
 	require.Empty(t, missing)
 }

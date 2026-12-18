@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/pkg/generate"
 )
@@ -34,11 +35,10 @@ func captureOutput(fn func() error) (string, error) {
 }
 
 func TestSecretDefaultBase64(t *testing.T) {
-	cmd := generate.Command()
-	cmd.SetArgs([]string{"secret"})
+	cmd := &cli.CLI{Name: "arcane", Commands: cli.Commands{generate.Command()}, Args: []string{"generate", "secret"}}
 
 	out, err := captureOutput(func() error {
-		_, err := cmd.ExecuteC()
+		_, err := cmd.Run(t.Context())
 		return err
 	})
 
@@ -72,11 +72,10 @@ func TestSecretDefaultBase64(t *testing.T) {
 }
 
 func TestSecretAllFormatContainsSections(t *testing.T) {
-	cmd := generate.Command()
-	cmd.SetArgs([]string{"secret", "-f", "all"})
+	cmd := &cli.CLI{Name: "arcane", Commands: cli.Commands{generate.Command()}, Args: []string{"generate", "secret", "-f", "all"}}
 
 	out, err := captureOutput(func() error {
-		_, err := cmd.ExecuteC()
+		_, err := cmd.Run(t.Context())
 		return err
 	})
 

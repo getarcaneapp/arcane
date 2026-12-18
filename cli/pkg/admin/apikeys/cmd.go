@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -21,33 +21,44 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Use:     "api-keys",
-		Aliases: []string{"apikey", "key"},
-		Short:   "Manage API keys",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "api-keys",
+		Aliases:  []string{"apikey", "key"},
+		Synopsis: "Manage API keys",
+		Commands: cli.Commands{
+			newListCmd(),
+			newCreateCmd(),
+			newGetCmd(),
+			newUpdateCmd(),
+			newDeleteCmd(),
+		},
 	}
-	command.AddCommand(newListCmd())
-	command.AddCommand(newCreateCmd())
-	command.AddCommand(newGetCmd())
-	command.AddCommand(newUpdateCmd())
-	command.AddCommand(newDeleteCmd())
 	return command
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	command := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List API keys",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List API keys",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of API keys to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -75,30 +86,38 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of API keys to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	return command
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		description string
-		expiresAt   string
-		permissions []string
-	}
-	command := &cobra.Command{
-		Use:          "create <name>",
-		Short:        "Create a new API key",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a new API key",
+		Usage:    "<name>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "description", Short: "d", Usage: "Description for the API key"},
+			cli.Flag[string]{Name: "expires-at", Usage: "Expiration date (RFC3339 format)"},
+			cli.Flag[[]string]{Name: "permission", Short: "p", Usage: "Permission to grant as `permission[@envId]`, e.g. projects:deploy@<envId> (repeatable, required). " +
+				"Omit @envId for a global grant. The legacy resource:action:envId form still works. Cannot exceed your own permissions.", Required: true},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				description string
+				expiresAt   string
+				permissions []string
+			}{
+				description: cmd.Flag[string]("description"),
+				expiresAt:   cmd.Flag[string]("expires-at"),
+				permissions: cmd.Flag[[]string]("permission"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			grants, grantsErr := permissionGrants(cmd.Context(), c, opts.permissions)
+			grants, grantsErr := permissionGrants(cmd.Ctx, c, opts.permissions)
 			if grantsErr != nil {
 				return grantsErr
 			}
@@ -119,7 +138,7 @@ func newCreateCmd() *cobra.Command {
 				Path:           clitypes.ApiKeys(),
 				FailureMessage: "failed to create API key",
 				Body: types.ApiKey{
-					Name:        args[0],
+					Name:        cmd.Args[0],
 					Permissions: grants,
 					Description: kit.Ternary(opts.description != "", &opts.description, nil),
 					ExpiresAt:   expiresAt,
@@ -137,50 +156,49 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVarP(&opts.description, "description", "d", "", "Description for the API key")
-	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
-	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil,
-		"Permission to grant as `permission[@envId]`, e.g. projects:deploy@<envId> (repeatable, required). "+
-			"Omit @envId for a global grant. The legacy resource:action:envId form still works. Cannot exceed your own permissions.")
-	_ = command.MarkFlagRequired("permission")
 	return command
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete API key",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete API key",
+		Usage:    "<id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", args[0]),
-				Path:           clitypes.ApiKey(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", cmd.Args[0]),
+				Path:           clitypes.ApiKey(cmd.Args[0]),
 				FailureMessage: "failed to delete API key",
 				SuccessMessage: "API key deleted successfully",
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return command
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <id>",
-		Short:        "Get API key details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get API key details",
+		Usage:    "<id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -188,7 +206,7 @@ func newGetCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ApiKey]{
 				Method:         http.MethodGet,
-				Path:           clitypes.ApiKey(args[0]),
+				Path:           clitypes.ApiKey(cmd.Args[0]),
 				FailureMessage: "failed to get API key",
 				Render: func(data types.ApiKey) error {
 					output.Header("API Key Details")
@@ -226,19 +244,32 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		name        string
-		description string
-		expiresAt   string
-		permissions []string
-	}
-	command := &cobra.Command{
-		Use:          "update <id>",
-		Short:        "Update API key",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update API key",
+		Usage:    "<id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "API key name"},
+			cli.Flag[string]{Name: "description", Short: "d", Usage: "API key description"},
+			cli.Flag[string]{Name: "expires-at", Usage: "Expiration date (RFC3339 format)"},
+			cli.Flag[[]string]{Name: "permission", Short: "p", Usage: "Replace the key's permission grants. Use `permission[@envId]`, e.g. projects:jobs:run@<envId> (repeatable). " +
+				"The legacy resource:action:envId form still works. Pass --permission \"\" once to clear all grants."},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				name        string
+				description string
+				expiresAt   string
+				permissions []string
+			}{
+				name:        cmd.Flag[string]("name"),
+				description: cmd.Flag[string]("description"),
+				expiresAt:   cmd.Flag[string]("expires-at"),
+				permissions: cmd.Flag[[]string]("permission"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -252,7 +283,7 @@ func newUpdateCmd() *cobra.Command {
 				}
 				expiresAt = &parsedTime
 			}
-			permissions, grantsErr := permissionGrants(cmd.Context(), c, opts.permissions)
+			permissions, grantsErr := permissionGrants(cmd.Ctx, c, opts.permissions)
 			if grantsErr != nil {
 				return grantsErr
 			}
@@ -268,14 +299,14 @@ func newUpdateCmd() *cobra.Command {
 				{flag: "expires-at", key: "expiresAt", value: expiresAt},
 				{flag: "permission", key: "permissions", value: permissions},
 			} {
-				if cmd.Flags().Changed(field.flag) {
+				if cmd.Flags.IsSet(field.flag) {
 					body[field.key] = field.value
 				}
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ApiKey]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.ApiKey(args[0]),
+				Path:           clitypes.ApiKey(cmd.Args[0]),
 				FailureMessage: "failed to update API key",
 				Body:           body,
 				Render: func(types.ApiKey) error {
@@ -285,12 +316,6 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.name, "name", "", "API key name")
-	command.Flags().StringVarP(&opts.description, "description", "d", "", "API key description")
-	command.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
-	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil,
-		"Replace the key's permission grants. Use `permission[@envId]`, e.g. projects:jobs:run@<envId> (repeatable). "+
-			"The legacy resource:action:envId form still works. Pass --permission \"\" once to clear all grants.")
 	return command
 }
 

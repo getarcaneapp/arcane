@@ -1,7 +1,7 @@
 package admin
 
 import (
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/pkg/admin/apikeys"
@@ -14,20 +14,22 @@ import (
 	"getarcane.dev/cli/v3/pkg/backups"
 )
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "admin",
-		Aliases:     []string{"adm"},
-		Short:       "Administration & platform management",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "admin",
+		Aliases:  []string{"adm"},
+		Synopsis: "Administration & platform management",
+		Commands: cli.Commands{
+			backups.Command(),
+			users.Command(),
+			roles.Command(),
+			oidcmappings.Command(),
+			apikeys.Command(),
+			federatedcredentials.Command(),
+			events.Command(),
+			notifications.Command(),
+		},
 	}
-	command.AddCommand(backups.Command())
-	command.AddCommand(users.Command())
-	command.AddCommand(roles.Command())
-	command.AddCommand(oidcmappings.Command())
-	command.AddCommand(apikeys.Command())
-	command.AddCommand(federatedcredentials.Command())
-	command.AddCommand(events.Command())
-	command.AddCommand(notifications.Command())
+	cmdutil.SetScope(cmdutil.ScopeGlobal, command)
 	return command
 }

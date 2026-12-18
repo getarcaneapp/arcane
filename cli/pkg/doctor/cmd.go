@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -28,17 +28,15 @@ type (
 	}
 )
 
-func Command() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:          "doctor",
-		Short:        "Run CLI diagnostics",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			app, ok := runtime.From(cmd.Context())
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "doctor",
+		Synopsis: "Run CLI diagnostics",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			app, ok := runtime.From(cmd.Ctx)
 			if !ok {
-				created, err := runtime.New(cmd.Context(), runtime.Options{})
+				created, err := runtime.New(cmd.Ctx, runtime.Options{})
 				if err != nil {
 					return err
 				}
@@ -75,7 +73,7 @@ func Command() *cobra.Command {
 			default:
 				c, err := app.Client()
 				if err == nil {
-					err = c.TestConnection(cmd.Context())
+					err = c.TestConnection(cmd.Ctx)
 				}
 				if err != nil {
 					checks = append(checks, checkResult{Name: "api_connection", Status: "fail", Details: err.Error()})
@@ -114,4 +112,6 @@ func Command() *cobra.Command {
 			return nil
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
+	return cmd
 }

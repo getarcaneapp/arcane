@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -21,24 +22,32 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "auth",
-		Aliases:     []string{"authentication"},
-		Short:       "Authentication operations",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "auth",
+		Aliases:  []string{"authentication"},
+		Synopsis: "Authentication operations",
+		Commands: cli.Commands{
+			newFederatedCmd(),
+			newLoginCmd(),
+			newLogoutCmd(),
+			newMeCmd(),
+			newPasswordCmd(),
+			newRefreshCmd(),
+			newOidcStatusCmd(),
+			newAPIKeysCmd(),
+		},
 	}
-	cmd.AddCommand(newFederatedCmd(), newLoginCmd(), newLogoutCmd(), newMeCmd(), newPasswordCmd(), newRefreshCmd(), newOidcStatusCmd(), newAPIKeysCmd())
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd
 }
 
-func newLoginCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "login",
-		Short:        "Login to Arcane using OIDC device authorization",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newLoginCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "login",
+		Synopsis: "Login to Arcane using OIDC device authorization",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.UnauthClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -49,7 +58,7 @@ func newLoginCmd() *cobra.Command {
 				return fmt.Errorf("failed to marshal request: %w", err)
 			}
 
-			resp, err := c.Request(cmd.Context(), http.MethodPost, clitypes.OIDCDeviceCode(), reqBody)
+			resp, err := c.Request(cmd.Ctx, http.MethodPost, clitypes.OIDCDeviceCode(), reqBody)
 			if err != nil {
 				return fmt.Errorf("device authorization failed: %w", err)
 			}
@@ -70,11 +79,11 @@ func newLoginCmd() *cobra.Command {
 			}
 
 			if cmdutil.JSONOutputEnabled(cmd) {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Device Login\nVerification URL: %s\n", deviceAuth.VerificationUri)
+				_, _ = fmt.Fprintf(output.Stderr(), "Device Login\nVerification URL: %s\n", deviceAuth.VerificationUri)
 				if deviceAuth.VerificationUriComplete != "" {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Verification URL (complete): %s\n", deviceAuth.VerificationUriComplete)
+					_, _ = fmt.Fprintf(output.Stderr(), "Verification URL (complete): %s\n", deviceAuth.VerificationUriComplete)
 				}
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "User code: %s\nComplete authorization in your browser to finish login.\n", deviceAuth.UserCode)
+				_, _ = fmt.Fprintf(output.Stderr(), "User code: %s\nComplete authorization in your browser to finish login.\n", deviceAuth.UserCode)
 			} else {
 				output.Header("Device Login")
 				output.KeyValue("Verification URL", deviceAuth.VerificationUri)
@@ -94,14 +103,14 @@ func newLoginCmd() *cobra.Command {
 				return cmdutil.PrintJSON(tokenResult)
 			}
 
-			cfg, loadErr := config.Load(cmd.Context())
+			cfg, loadErr := config.Load(cmd.Ctx)
 			if loadErr != nil {
 				return fmt.Errorf("failed to load config: %w", loadErr)
 			}
 			cfg.JWTToken = tokenResult.Token
 			cfg.RefreshToken = tokenResult.RefreshToken
 			cfg.APIKey = ""
-			if saveErr := config.SaveTokens(cmd.Context(), cfg); saveErr != nil {
+			if saveErr := config.SaveTokens(cmd.Ctx, cfg); saveErr != nil {
 				return fmt.Errorf("failed to save token: %w", saveErr)
 			}
 
@@ -113,28 +122,27 @@ func newLoginCmd() *cobra.Command {
 	}
 }
 
-func newLogoutCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "logout",
-		Short:        "Logout from Arcane",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newLogoutCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "logout",
+		Synopsis: "Logout from Arcane",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			result, err := c.PostJSON[types.MessageResponse](cmd.Context(), clitypes.AuthLogout(), nil)
+			result, err := c.PostJSON[types.MessageResponse](cmd.Ctx, clitypes.AuthLogout(), nil)
 			if err != nil {
 				return fmt.Errorf("logout failed: %w", err)
 			}
 
-			cfg, err := config.Load(cmd.Context())
+			cfg, err := config.Load(cmd.Ctx)
 			if err != nil {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
-			if saveErr := config.ClearTokens(cmd.Context(), cfg); saveErr != nil {
+			if saveErr := config.ClearTokens(cmd.Ctx, cfg); saveErr != nil {
 				return fmt.Errorf("failed to clear token: %w", saveErr)
 			}
 
@@ -150,13 +158,12 @@ func newLogoutCmd() *cobra.Command {
 	}
 }
 
-func newMeCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "me",
-		Short:        "Get current user information",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newMeCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "me",
+		Synopsis: "Get current user information",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -175,30 +182,37 @@ func newMeCmd() *cobra.Command {
 	}
 }
 
-func newPasswordCmd() *cobra.Command {
-	var opts struct {
-		currentPassword string
-		newPassword     string
-	}
-	cmd := &cobra.Command{
-		Use:          "password",
-		Short:        "Change password",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPasswordCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "password",
+		Synopsis: "Change password",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "current", Usage: "Current password"},
+			cli.Flag[string]{Name: "new", Usage: "New password"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				currentPassword string
+				newPassword     string
+			}{
+				currentPassword: cmd.Flag[string]("current"),
+				newPassword:     cmd.Flag[string]("new"),
+			}
+
 			currentPassword := opts.currentPassword
 			newPassword := opts.newPassword
 
 			if currentPassword == "" {
 				var err error
-				if currentPassword, err = output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "Current password", "current"); err != nil {
+				if currentPassword, err = output.Secret(cmd.Ctx, os.Stdin, output.Stderr(), "Current password", "current"); err != nil {
 					return fmt.Errorf("failed to read current password: %w", err)
 				}
 			}
 
 			if newPassword == "" {
 				var err error
-				if newPassword, err = output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "New password", "new"); err != nil {
+				if newPassword, err = output.Secret(cmd.Ctx, os.Stdin, output.Stderr(), "New password", "new"); err != nil {
 					return fmt.Errorf("failed to read new password: %w", err)
 				}
 			}
@@ -220,31 +234,34 @@ func newPasswordCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.currentPassword, "current", "", "Current password")
-	cmd.Flags().StringVar(&opts.newPassword, "new", "", "New password")
 	return cmd
 }
 
-func newRefreshCmd() *cobra.Command {
-	var opts struct {
-		refreshToken string
-	}
-	cmd := &cobra.Command{
-		Use:          "refresh",
-		Short:        "Refresh authentication token",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRefreshCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "refresh",
+		Synopsis: "Refresh authentication token",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "refresh-token", Usage: "Refresh token"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				refreshToken string
+			}{
+				refreshToken: cmd.Flag[string]("refresh-token"),
+			}
+
 			refreshToken := opts.refreshToken
 
-			cfg, err := config.Load(cmd.Context())
+			cfg, err := config.Load(cmd.Ctx)
 			if err != nil {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
 
 			refreshToken = cmp.Or(refreshToken, cfg.RefreshToken)
 			if refreshToken == "" {
-				if refreshToken, err = output.Secret(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "Refresh token", "refresh-token"); err != nil {
+				if refreshToken, err = output.Secret(cmd.Ctx, os.Stdin, output.Stderr(), "Refresh token", "refresh-token"); err != nil {
 					return fmt.Errorf("failed to read refresh token: %w", err)
 				}
 			}
@@ -263,7 +280,7 @@ func newRefreshCmd() *cobra.Command {
 					cfg.JWTToken = data.Token
 					cfg.APIKey = ""
 					cfg.RefreshToken = cmp.Or(data.RefreshToken, cfg.RefreshToken)
-					if saveErr := config.SaveTokens(cmd.Context(), cfg); saveErr != nil {
+					if saveErr := config.SaveTokens(cmd.Ctx, cfg); saveErr != nil {
 						return fmt.Errorf("failed to save token: %w", saveErr)
 					}
 					output.Success("Token refreshed successfully")
@@ -274,24 +291,22 @@ func newRefreshCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.refreshToken, "refresh-token", "", "Refresh token")
 	return cmd
 }
 
-func newOidcStatusCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "oidc",
-		Aliases:      []string{"oidc-status"},
-		Short:        "Show OIDC configuration status",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newOidcStatusCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "oidc",
+		Aliases:  []string{"oidc-status"},
+		Synopsis: "Show OIDC configuration status",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			result, err := c.DoJSON[types.OidcStatusInfo](cmd.Context(), http.MethodGet, clitypes.OIDCStatus(), nil)
+			result, err := c.DoJSON[types.OidcStatusInfo](cmd.Ctx, http.MethodGet, clitypes.OIDCStatus(), nil)
 			if err != nil {
 				return fmt.Errorf("failed to get OIDC status: %w", err)
 			}
@@ -307,7 +322,7 @@ func newOidcStatusCmd() *cobra.Command {
 	}
 }
 
-func pollDeviceToken(cmd *cobra.Command, c *client.Client, deviceAuth types.OidcDeviceAuthResponse) (types.AuthenticationResponse, error) {
+func pollDeviceToken(cmd *cli.Context, c *client.Client, deviceAuth types.OidcDeviceAuthResponse) (types.AuthenticationResponse, error) {
 	pollInterval := time.Duration(deviceAuth.Interval) * time.Second
 	if pollInterval <= 0 {
 		pollInterval = 5 * time.Second
@@ -329,11 +344,11 @@ func pollDeviceToken(cmd *cobra.Command, c *client.Client, deviceAuth types.Oidc
 
 		select {
 		case <-ticker.C:
-		case <-cmd.Context().Done():
-			return types.AuthenticationResponse{}, cmd.Context().Err()
+		case <-cmd.Ctx.Done():
+			return types.AuthenticationResponse{}, cmd.Ctx.Err()
 		}
 
-		tokenResp, postErr := c.Request(cmd.Context(), http.MethodPost, clitypes.OIDCDeviceToken(), tokenReqBody)
+		tokenResp, postErr := c.Request(cmd.Ctx, http.MethodPost, clitypes.OIDCDeviceToken(), tokenReqBody)
 		if postErr != nil {
 			return types.AuthenticationResponse{}, fmt.Errorf("device token exchange failed: %w", postErr)
 		}
@@ -352,8 +367,8 @@ func pollDeviceToken(cmd *cobra.Command, c *client.Client, deviceAuth types.Oidc
 			}
 			select {
 			case <-time.After(min(wait, time.Until(expiresAt))):
-			case <-cmd.Context().Done():
-				return types.AuthenticationResponse{}, cmd.Context().Err()
+			case <-cmd.Ctx.Done():
+				return types.AuthenticationResponse{}, cmd.Ctx.Err()
 			}
 			// Drop ticks that piled up during the wait so the next two polls stay a full interval apart.
 			ticker.Reset(pollInterval)

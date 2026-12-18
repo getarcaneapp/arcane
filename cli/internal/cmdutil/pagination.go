@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -45,7 +45,7 @@ func AppendQuery(path string, extra url.Values) string {
 	return parsed.String()
 }
 
-func ApplyPaginationParams(cmd *cobra.Command, path string, p ListParams) (string, error) {
+func ApplyPaginationParams(cmd *cli.Context, path string, p ListParams) (string, error) {
 	parsed, err := url.Parse(path)
 	if err != nil {
 		return "", fmt.Errorf("failed to parse path: %w", err)
@@ -54,7 +54,7 @@ func ApplyPaginationParams(cmd *cobra.Command, path string, p ListParams) (strin
 	query := parsed.Query()
 
 	if p.All {
-		if cmd != nil && (cmd.Flags().Changed("limit") || cmd.Flags().Changed("start")) {
+		if cmd != nil && (cmd.Flags.IsSet("limit") || cmd.Flags.IsSet("start")) {
 			return "", errors.New("--all cannot be combined with --limit or --start")
 		}
 		query.Set("limit", strconv.Itoa(ShowAllLimit))
@@ -66,7 +66,7 @@ func ApplyPaginationParams(cmd *cobra.Command, path string, p ListParams) (strin
 		query.Set("limit", strconv.Itoa(effectiveLimit))
 	}
 	if cmd != nil {
-		if flag := cmd.Flags().Lookup("start"); flag != nil && flag.Changed {
+		if cmd.Flags.IsSet("start") {
 			query.Set("start", strconv.Itoa(p.Start))
 		}
 	}
@@ -75,18 +75,18 @@ func ApplyPaginationParams(cmd *cobra.Command, path string, p ListParams) (strin
 	return parsed.String(), nil
 }
 
-func EffectiveLimit(cmd *cobra.Command, resource, flagName string, flagValue, fallbackDefault int) int {
+func EffectiveLimit(cmd *cli.Context, resource, flagName string, flagValue, fallbackDefault int) int {
 	if cmd != nil {
-		if flag := cmd.Flags().Lookup(flagName); flag != nil && flag.Changed {
+		if cmd.Flags.IsSet(flagName) {
 			return kit.Ternary(flagValue > 0 || flagValue == ShowAllLimit, flagValue, 0)
 		}
-		if app, ok := runtime.From(cmd.Context()); ok {
+		if app, ok := runtime.From(cmd.Ctx); ok {
 			if cfg := app.Config(); cfg != nil {
 				if v := cfg.LimitFor(resource); v != 0 {
 					return v
 				}
 			}
-		} else if cfg, err := config.Load(cmd.Context()); err == nil && cfg != nil {
+		} else if cfg, err := config.Load(cmd.Ctx); err == nil && cfg != nil {
 			if v := cfg.LimitFor(resource); v != 0 {
 				return v
 			}

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -17,36 +17,47 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Use:     "roles",
-		Aliases: []string{"role"},
-		Short:   "Manage roles and per-user role assignments",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "roles",
+		Aliases:  []string{"role"},
+		Synopsis: "Manage roles and per-user role assignments",
+		Commands: cli.Commands{
+			newListCmd(),
+			newGetCmd(),
+			newCreateCmd(),
+			newUpdateCmd(),
+			newDeleteCmd(),
+			newPermissionsCmd(),
+			newAssignmentsCmd(),
+			newAssignCmd(),
+		},
 	}
-	command.AddCommand(newListCmd())
-	command.AddCommand(newGetCmd())
-	command.AddCommand(newCreateCmd())
-	command.AddCommand(newUpdateCmd())
-	command.AddCommand(newDeleteCmd())
-	command.AddCommand(newPermissionsCmd())
-	command.AddCommand(newAssignmentsCmd())
-	command.AddCommand(newAssignCmd())
 	return command
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	command := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List roles",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List roles",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of roles to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -69,26 +80,23 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of roles to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	return command
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <role-id>",
-		Short:        "Get role details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get role details",
+		Usage:    "<role-id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Role]{
 				Method:         http.MethodGet,
-				Path:           clitypes.Role(args[0]),
+				Path:           clitypes.Role(cmd.Args[0]),
 				FailureMessage: "failed to get role",
 				Render: func(data types.Role) error {
 					output.Header("Role Details")
@@ -116,18 +124,27 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		name        string
-		description string
-		permissions []string
-	}
-	command := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a custom role",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a custom role",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "Role name (required)"},
+			cli.Flag[string]{Name: "description", Short: "d", Usage: "Role description"},
+			cli.Flag[[]string]{Name: "permission", Short: "p", Usage: "Permission to grant (repeatable, e.g. containers:start)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				name        string
+				description string
+				permissions []string
+			}{
+				name:        cmd.Flag[string]("name"),
+				description: cmd.Flag[string]("description"),
+				permissions: cmd.Flag[[]string]("permission"),
+			}
+
 			if opts.name == "" {
 				return errors.New("--name is required")
 			}
@@ -146,7 +163,7 @@ func newCreateCmd() *cobra.Command {
 				Body: types.Role{
 					Name:        opts.name,
 					Permissions: opts.permissions,
-					Description: kit.Ternary(cmd.Flags().Changed("description"), &opts.description, nil),
+					Description: kit.Ternary(cmd.Flags.IsSet("description"), &opts.description, nil),
 				},
 				Render: func(data types.Role) error {
 					output.Success("Role %s created", data.Name)
@@ -157,24 +174,31 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.name, "name", "", "Role name (required)")
-	command.Flags().StringVarP(&opts.description, "description", "d", "", "Role description")
-	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil, "Permission to grant (repeatable, e.g. containers:start)")
 	return command
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		name        string
-		description string
-		permissions []string
-	}
-	command := &cobra.Command{
-		Use:          "update <role-id>",
-		Short:        "Update a custom role (built-in roles are immutable)",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update a custom role (built-in roles are immutable)",
+		Usage:    "<role-id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "New role name"},
+			cli.Flag[string]{Name: "description", Short: "d", Usage: "New role description"},
+			cli.Flag[[]string]{Name: "permission", Short: "p", Usage: "Replace the permission set (repeatable)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				name        string
+				description string
+				permissions []string
+			}{
+				name:        cmd.Flag[string]("name"),
+				description: cmd.Flag[string]("description"),
+				permissions: cmd.Flag[[]string]("permission"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -190,14 +214,14 @@ func newUpdateCmd() *cobra.Command {
 				{flag: "description", key: "description", value: opts.description},
 				{flag: "permission", key: "permissions", value: opts.permissions},
 			} {
-				if cmd.Flags().Changed(field.flag) {
+				if cmd.Flags.IsSet(field.flag) {
 					body[field.key] = field.value
 				}
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Role]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.Role(args[0]),
+				Path:           clitypes.Role(cmd.Args[0]),
 				Body:           body,
 				FailureMessage: "failed to update role",
 				Render: func(types.Role) error {
@@ -207,48 +231,49 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.name, "name", "", "New role name")
-	command.Flags().StringVarP(&opts.description, "description", "d", "", "New role description")
-	command.Flags().StringArrayVarP(&opts.permissions, "permission", "p", nil, "Replace the permission set (repeatable)")
 	return command
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <role-id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a custom role (built-in roles cannot be deleted)",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a custom role (built-in roles cannot be deleted)",
+		Usage:    "<role-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Delete role %s? This removes every assignment of it.", args[0]),
-				Path:           clitypes.Role(args[0]),
+				Prompt:         fmt.Sprintf("Delete role %s? This removes every assignment of it.", cmd.Args[0]),
+				Path:           clitypes.Role(cmd.Args[0]),
 				FailureMessage: "failed to delete role",
 				SuccessMessage: "Role deleted",
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return command
 }
 
-func newPermissionsCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "permissions",
-		Aliases:      []string{"perms"},
-		Short:        "List every permission the server recognizes (the manifest)",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPermissionsCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "permissions",
+		Aliases:  []string{"perms"},
+		Synopsis: "List every permission the server recognizes (the manifest)",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -275,24 +300,24 @@ func newPermissionsCmd() *cobra.Command {
 	}
 }
 
-func newAssignmentsCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "assignments <user-id>",
-		Short:        "List a user's role assignments",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newAssignmentsCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "assignments",
+		Synopsis: "List a user's role assignments",
+		Usage:    "<user-id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[[]types.RoleAssignment]{
 				Method:         http.MethodGet,
-				Path:           clitypes.UserRoleAssignments(args[0]),
+				Path:           clitypes.UserRoleAssignments(cmd.Args[0]),
 				FailureMessage: "failed to list assignments",
 				Render: func(data []types.RoleAssignment) error {
 					if len(data) == 0 {
-						output.Info("No role assignments for user %s", args[0])
+						output.Info("No role assignments for user %s", cmd.Args[0])
 						return nil
 					}
 					rows := make([][]string, len(data))
@@ -310,24 +335,28 @@ func newAssignmentsCmd() *cobra.Command {
 	}
 }
 
-func newAssignCmd() *cobra.Command {
-	var opts struct {
-		roles []string
-	}
-	command := &cobra.Command{
-		Use:   "assign <user-id>",
-		Short: "Replace a user's manual role assignments",
-		Long: "Replace every MANUAL role assignment on the user with the set passed via --role. OIDC-sourced assignments are " +
+func newAssignCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "assign",
+		Synopsis: "Replace a user's manual role assignments",
+		Usage:    "<user-id>",
+		Help: "Replace every MANUAL role assignment on the user with the set passed via --role. OIDC-sourced assignments are " +
 			"left untouched — manage those via OIDC role mappings.\n\nEach --role flag accepts `<roleId>[:<envId>]`. Omit " +
 			"the env id for a global assignment. Pass --role multiple times to assign more than one role. Pass --role \"\" " +
-			"(empty) once to clear every manual assignment.",
-
-		Example: `  arcane admin roles assign u_123 --role role_editor:env_prod --role role_viewer
+			"(empty) once to clear every manual assignment." + "\n\nExamples:\n" + `  arcane admin roles assign u_123 --role role_editor:env_prod --role role_viewer
   arcane admin roles assign u_123 --role role_admin
   arcane admin roles assign u_123 --role ""    # clear all manual assignments`,
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Flags: cli.Flags{
+			cli.Flag[[]string]{Name: "role", Usage: "Role to grant as `<roleId>[:<envId>]` (repeatable). Pass --role \"\" to clear all manual assignments.", Required: true},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				roles []string
+			}{
+				roles: cmd.Flag[[]string]("role"),
+			}
+
 			assignments := make([]types.UserRoleAssignmentInput, 0, len(opts.roles))
 			for _, raw := range opts.roles {
 				token := strings.TrimSpace(raw)
@@ -349,17 +378,15 @@ func newAssignCmd() *cobra.Command {
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[[]types.RoleAssignment]{
 				Method:         http.MethodPut,
-				Path:           clitypes.UserRoleAssignments(args[0]),
+				Path:           clitypes.UserRoleAssignments(cmd.Args[0]),
 				FailureMessage: "failed to set assignments",
 				Body:           req,
 				Render: func(data []types.RoleAssignment) error {
-					output.Success("User %s now has %d role assignment(s)", args[0], len(data))
+					output.Success("User %s now has %d role assignment(s)", cmd.Args[0], len(data))
 					return nil
 				},
 			})
 		},
 	}
-	command.Flags().StringArrayVar(&opts.roles, "role", nil, "Role to grant as `<roleId>[:<envId>]` (repeatable). Pass --role \"\" to clear all manual assignments.")
-	_ = command.MarkFlagRequired("role")
 	return command
 }

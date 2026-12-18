@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -28,12 +28,12 @@ type (
 	}
 )
 
-func PrintTable(cmd *cobra.Command, headers []string, rows [][]string, summaries ...TableSummary) error {
+func PrintTable(cmd *cli.Context, headers []string, rows [][]string, summaries ...TableSummary) error {
 	var summary TableSummary
 	if len(summaries) > 0 {
 		summary = summaries[0]
 	}
-	combined, _ := cmd.Context().Value(tableContextKey{}).(*tableOutput)
+	combined, _ := cmd.Ctx.Value(tableContextKey{}).(*tableOutput)
 	formatted := make([][]string, len(rows))
 	for i, row := range rows {
 		formatted[i] = row

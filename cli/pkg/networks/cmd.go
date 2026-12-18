@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -48,42 +48,60 @@ var networkRef = cmdutil.ResourceRef[types.NetworkInspect, types.NetworkSummary]
 	},
 }
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "networks",
-		Aliases: []string{"network", "net", "n"},
-		Short:   "Manage networks",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "networks",
+		Aliases:  []string{"network", "net", "n"},
+		Synopsis: "Manage networks",
+		Commands: cli.Commands{
+			newListCmd(),
+			newGetCmd(),
+			newDeleteCmd(),
+			newCountsCmd(),
+			newPruneCmd(),
+			newCreateCmd(),
+			newConnectCmd(),
+			newDisconnectCmd(),
+			newTopologyCmd(),
+		},
 	}
-	cmd.AddCommand(
-		newListCmd(),
-		newGetCmd(),
-		newDeleteCmd(),
-		newCountsCmd(),
-		newPruneCmd(),
-		newCreateCmd(),
-		newConnectCmd(),
-		newDisconnectCmd(),
-		newTopologyCmd(),
-	)
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limitFlag      int
-		startFlag      int
-		allFlag        bool
-		inUseOnlyFlag  bool
-		unusedOnlyFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List networks",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List networks",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of networks to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+			cli.Flag[bool]{Name: "inuse", Usage: "Only show networks currently in use"},
+			cli.Flag[bool]{Name: "unused", Usage: "Only show networks not in use"},
+		},
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.NoArgs(cmd); err != nil {
+				return err
+			}
+			return cmdutil.ExclusiveFlags(cmd, "inuse", "unused")
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limitFlag      int
+				startFlag      int
+				allFlag        bool
+				inUseOnlyFlag  bool
+				unusedOnlyFlag bool
+			}{
+				limitFlag:      cmd.Flag[int]("limit"),
+				startFlag:      cmd.Flag[int]("start"),
+				allFlag:        cmd.Flag[bool]("all"),
+				inUseOnlyFlag:  cmd.Flag[bool]("inuse"),
+				unusedOnlyFlag: cmd.Flag[bool]("unused"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -122,30 +140,24 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of networks to show")
-	cmd.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage)
-	cmd.Flags().BoolVar(&opts.inUseOnlyFlag, "inuse", false, "Only show networks currently in use")
-	cmd.Flags().BoolVar(&opts.unusedOnlyFlag, "unused", false, "Only show networks not in use")
 	cmdutil.SetScope(cmdutil.ScopeMerged, cmd)
-	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "inuse", "unused") }
 	return cmd
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <network-id|name>",
-		Short:        "Get network details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get network details",
+		Usage:    "<network-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, err := networkRef.Fetch(cmd.Context(), c, args[0], allowPrompt)
+			resolved, err := networkRef.Fetch(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -169,23 +181,29 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		forceFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "delete <network-id|name>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a network",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a network",
+		Usage:    "<network-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				forceFlag bool
+			}{
+				forceFlag: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := networkRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := networkRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -200,17 +218,15 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force deletion without confirmation")
 	return cmd
 }
 
-func newCountsCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "counts",
-		Short:        "Get network usage counts",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCountsCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "counts",
+		Synopsis: "Get network usage counts",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -234,16 +250,21 @@ func newCountsCmd() *cobra.Command {
 	return cmd
 }
 
-func newPruneCmd() *cobra.Command {
-	var opts struct {
-		forceFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "prune",
-		Short:        "Remove unused networks",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPruneCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "prune",
+		Synopsis: "Remove unused networks",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force prune without confirmation"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				forceFlag bool
+			}{
+				forceFlag: cmd.Flag[bool]("force"),
+			}
+
 			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to prune unused networks?", Force: opts.forceFlag})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
@@ -268,30 +289,52 @@ func newPruneCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force prune without confirmation")
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		networkCreateName       string
-		networkCreateDriver     string
-		networkCreateSubnet     string
-		networkCreateGateway    string
-		networkCreateIPRange    string
-		networkCreateLabels     []string
-		networkCreateOpts       []string
-		networkCreate           bool
-		networkCreateAttachable bool
-		networkCreateIPv6       bool
-	}
-	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a network",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a network",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "Network name (required)", Required: true},
+			cli.Flag[string]{Name: "driver", Usage: "Network driver (e.g. bridge, overlay)"},
+			cli.Flag[string]{Name: "subnet", Usage: "Subnet in CIDR format"},
+			cli.Flag[string]{Name: "gateway", Usage: "IPv4 or IPv6 gateway for the subnet"},
+			cli.Flag[string]{Name: "ip-range", Usage: "Allocate container IPs from a sub-range"},
+			cli.Flag[bool]{Name: "internal", Usage: "Restrict external access to the network"},
+			cli.Flag[bool]{Name: "attachable", Usage: "Allow manual container attachment"},
+			cli.Flag[bool]{Name: "ipv6", Usage: "Enable IPv6 networking"},
+			cli.Flag[[]string]{Name: "label", Usage: "Label (KEY=VALUE)"},
+			cli.Flag[[]string]{Name: "opt", Usage: "Driver option (KEY=VALUE)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				networkCreateName       string
+				networkCreateDriver     string
+				networkCreateSubnet     string
+				networkCreateGateway    string
+				networkCreateIPRange    string
+				networkCreateLabels     []string
+				networkCreateOpts       []string
+				networkCreate           bool
+				networkCreateAttachable bool
+				networkCreateIPv6       bool
+			}{
+				networkCreateName:       cmd.Flag[string]("name"),
+				networkCreateDriver:     cmd.Flag[string]("driver"),
+				networkCreateSubnet:     cmd.Flag[string]("subnet"),
+				networkCreateGateway:    cmd.Flag[string]("gateway"),
+				networkCreateIPRange:    cmd.Flag[string]("ip-range"),
+				networkCreate:           cmd.Flag[bool]("internal"),
+				networkCreateAttachable: cmd.Flag[bool]("attachable"),
+				networkCreateIPv6:       cmd.Flag[bool]("ipv6"),
+				networkCreateLabels:     cmd.Flag[[]string]("label"),
+				networkCreateOpts:       cmd.Flag[[]string]("opt"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -357,49 +400,48 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.networkCreateName, "name", "", "Network name (required)")
-	cmd.Flags().StringVar(&opts.networkCreateDriver, "driver", "", "Network driver (e.g. bridge, overlay)")
-	cmd.Flags().StringVar(&opts.networkCreateSubnet, "subnet", "", "Subnet in CIDR format")
-	cmd.Flags().StringVar(&opts.networkCreateGateway, "gateway", "", "IPv4 or IPv6 gateway for the subnet")
-	cmd.Flags().StringVar(&opts.networkCreateIPRange, "ip-range", "", "Allocate container IPs from a sub-range")
-	cmd.Flags().BoolVar(&opts.networkCreate, "internal", false, "Restrict external access to the network")
-	cmd.Flags().BoolVar(&opts.networkCreateAttachable, "attachable", false, "Allow manual container attachment")
-	cmd.Flags().BoolVar(&opts.networkCreateIPv6, "ipv6", false, "Enable IPv6 networking")
-	cmd.Flags().StringArrayVar(&opts.networkCreateLabels, "label", nil, "Label (KEY=VALUE)")
-	cmd.Flags().StringArrayVar(&opts.networkCreateOpts, "opt", nil, "Driver option (KEY=VALUE)")
-	_ = cmd.MarkFlagRequired("name")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
 }
 
-func newConnectCmd() *cobra.Command {
-	var opts struct {
-		connectIPv4    string
-		connectIPv6    string
-		connectAliases []string
-	}
-	cmd := &cobra.Command{
-		Use:          "connect <network-id|name> <container-id|name>",
-		Short:        "Connect a container to a network",
-		Args:         cobra.ExactArgs(2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newConnectCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "connect",
+		Synopsis: "Connect a container to a network",
+		Usage:    "<network-id|name> <container-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[[]string]{Name: "alias", Usage: "Network-scoped alias for the container"},
+			cli.Flag[string]{Name: "ip", Usage: "Static IPv4 address"},
+			cli.Flag[string]{Name: "ip6", Usage: "Static IPv6 address"},
+		},
+		Before: cmdutil.ExactArgs(2),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				connectIPv4    string
+				connectIPv6    string
+				connectAliases []string
+			}{
+				connectAliases: cmd.Flag[[]string]("alias"),
+				connectIPv4:    cmd.Flag[string]("ip"),
+				connectIPv6:    cmd.Flag[string]("ip6"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			app, _ := runtime.From(cmd.Context())
+			app, _ := runtime.From(cmd.Ctx)
 			allEnvironments := app.AllEnvironments()
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := networkRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := networkRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
 
-			containerID := args[1]
+			containerID := cmd.Args[1]
 			if allEnvironments {
-				dependent, _, resolveErr := containers.ContainerRef.Resolve(cmd.Context(), c, args[1], allowPrompt)
+				dependent, _, resolveErr := containers.ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[1], allowPrompt)
 				if resolveErr != nil {
 					return resolveErr
 				}
@@ -420,44 +462,47 @@ func newConnectCmd() *cobra.Command {
 				FailureMessage: "failed to connect container to network",
 				Render: func(types.MessageResponse) error {
 					display := cmp.Or(resolved.Name, resolved.ID[:min(len(resolved.ID), 12)])
-					output.Success("Container %s connected to network %s", args[1], display)
+					output.Success("Container %s connected to network %s", cmd.Args[1], display)
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().StringArrayVar(&opts.connectAliases, "alias", nil, "Network-scoped alias for the container")
-	cmd.Flags().StringVar(&opts.connectIPv4, "ip", "", "Static IPv4 address")
-	cmd.Flags().StringVar(&opts.connectIPv6, "ip6", "", "Static IPv6 address")
 	return cmd
 }
 
-func newDisconnectCmd() *cobra.Command {
-	var opts struct {
-		disconnectForce bool
-	}
-	cmd := &cobra.Command{
-		Use:          "disconnect <network-id|name> <container-id|name>",
-		Short:        "Disconnect a container from a network",
-		Args:         cobra.ExactArgs(2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDisconnectCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "disconnect",
+		Synopsis: "Disconnect a container from a network",
+		Usage:    "<network-id|name> <container-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force the disconnect"},
+		},
+		Before: cmdutil.ExactArgs(2),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				disconnectForce bool
+			}{
+				disconnectForce: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			app, _ := runtime.From(cmd.Context())
+			app, _ := runtime.From(cmd.Ctx)
 			allEnvironments := app.AllEnvironments()
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := networkRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := networkRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
 
-			containerID := args[1]
+			containerID := cmd.Args[1]
 			if allEnvironments {
-				dependent, _, resolveErr := containers.ContainerRef.Resolve(cmd.Context(), c, args[1], allowPrompt)
+				dependent, _, resolveErr := containers.ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[1], allowPrompt)
 				if resolveErr != nil {
 					return resolveErr
 				}
@@ -476,23 +521,21 @@ func newDisconnectCmd() *cobra.Command {
 				FailureMessage: "failed to disconnect container from network",
 				Render: func(types.MessageResponse) error {
 					display := cmp.Or(resolved.Name, resolved.ID[:min(len(resolved.ID), 12)])
-					output.Success("Container %s disconnected from network %s", args[1], display)
+					output.Success("Container %s disconnected from network %s", cmd.Args[1], display)
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.disconnectForce, "force", "f", false, "Force the disconnect")
 	return cmd
 }
 
-func newTopologyCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "topology",
-		Short:        "Show the network topology",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTopologyCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "topology",
+		Synopsis: "Show the network topology",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err

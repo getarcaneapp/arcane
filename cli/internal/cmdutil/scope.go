@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -36,6 +36,16 @@ type (
 		Mutation bool
 	}
 
+	// CommandScope is the agent scope a command runs in. Commands set it from
+	// their Before hook, so the deepest command in the invoked chain wins.
+	CommandScope struct {
+		Name string
+		// Flag names a bool flag that must be set for the command to run across agents.
+		Flag string
+		// MergedActionFlag names a bool flag that turns the command into a merged mutation.
+		MergedActionFlag string
+	}
+
 	environmentResult struct {
 		EnvironmentID   string         `json:"agentId"`
 		EnvironmentName string         `json:"agentName"`
@@ -54,84 +64,76 @@ const (
 	ScopeGlobal       = "global"
 )
 
-func SetResource[D, S any](ref ResourceRef[D, S], commands ...*cobra.Command) {
+func SetResource[D, S any](ref ResourceRef[D, S], commands ...*cli.Command) {
 	SetScope(ScopeResource, commands...)
 	for _, cmd := range commands {
-		if cmd.Annotations["arcane:resource-wrapped"] == "true" {
-			continue
-		}
-		cmd.Annotations["arcane:resource-wrapped"] = "true"
-		run := cmd.RunE
-		cmd.RunE = func(command *cobra.Command, args []string) error {
-			app, _ := runtime.From(command.Context())
+		run := cmd.Run
+		cmd.Run = func(command *cli.Context) error {
+			app, _ := runtime.From(command.Ctx)
 			if !app.AllEnvironments() {
-				return run(command, args)
+				return run(command)
 			}
 			defer app.SelectEnvironment("")
 			c, err := ClientFromCommand(command)
 			if err != nil {
 				return err
 			}
-			resolved, _, resolveErr := ref.Resolve(command.Context(), c, args[0], false)
+			resolved, _, resolveErr := ref.Resolve(command.Ctx, c, command.Args[0], false)
 			if resolveErr != nil {
 				return resolveErr
 			}
-			resolvedArgs := slices.Clone(args)
 			if ref.IdentifierOf != nil {
-				resolvedArgs[0] = ref.IdentifierOf(*resolved)
+				command.Args = slices.Concat([]string{ref.IdentifierOf(*resolved)}, command.Args[1:])
 			}
-			return run(command, resolvedArgs)
+			return run(command)
 		}
 	}
 }
 
-func SetScope(scope string, commands ...*cobra.Command) {
+// SetScope records scope from each command's Before hook, keeping any existing hook.
+func SetScope(scope string, commands ...*cli.Command) {
 	for _, cmd := range commands {
-		if cmd.Annotations == nil {
-			cmd.Annotations = make(map[string]string)
+		before := cmd.Before
+		cmd.Before = func(command *cli.Context) error {
+			command.SetState(CommandScope{Name: scope, Flag: "", MergedActionFlag: ""})
+			if before == nil {
+				return nil
+			}
+			return before(command)
 		}
-		cmd.Annotations["arcane:scope"] = scope
 	}
 }
 
-func Scope(cmd *cobra.Command) string {
-	for current := cmd; current != nil; current = current.Parent() {
-		if scope := current.Annotations["arcane:scope"]; scope != "" {
-			return scope
-		}
-	}
-	return ""
+func Scope(cmd *cli.Context) CommandScope {
+	scope, _ := cmd.State[CommandScope]()
+	return scope
 }
 
-func RunScoped(cmd *cobra.Command, args []string, run func(*cobra.Command, []string) error) error {
+func RunScoped(cmd *cli.Context, run cli.ActionFunc) error {
 	scope := Scope(cmd)
-	if scope == "" {
-		return fmt.Errorf("%s has no agent scope", cmd.CommandPath())
+	if scope.Name == "" {
+		return fmt.Errorf("%s has no agent scope", strings.Join(append([]string{cmd.CLI.Name}, cmd.CommandPath...), " "))
 	}
-	app, ok := runtime.From(cmd.Context())
+	app, ok := runtime.From(cmd.Ctx)
 	if !ok || !app.AllEnvironments() {
-		return run(cmd, args)
+		return run(cmd)
 	}
-	if flag := cmd.Annotations["arcane:scope-flag"]; flag != "" {
-		enabled, _ := cmd.Flags().GetBool(flag)
-		if !enabled {
-			return run(cmd, args)
-		}
+	if scope.Flag != "" && !cmd.Flag[bool](scope.Flag) {
+		return run(cmd)
 	}
-	if scope == ScopeGlobal {
-		return run(cmd, args)
+	if scope.Name == ScopeGlobal {
+		return run(cmd)
 	}
-	if scope == ScopeResource {
-		return run(cmd, args)
+	if scope.Name == ScopeResource {
+		return run(cmd)
 	}
-	actionFlag, _ := cmd.Flags().GetBool(cmd.Annotations["arcane:merged-action-flag"])
-	if mutation := scope == ScopeMergedAction || actionFlag; scope == ScopeMerged || mutation {
-		return RunMerged(cmd, args, run, MergedOptions{Mutation: mutation})
+	if mutation := scope.Name == ScopeMergedAction || cmd.Flag[bool](scope.MergedActionFlag); scope.Name == ScopeMerged || mutation {
+		return RunMerged(cmd, run, MergedOptions{Mutation: mutation})
 	}
-	if scope != ScopeDestination {
-		return RunEnvironments(cmd, args, run, scope == ScopeAll)
+	if scope.Name != ScopeDestination {
+		return RunEnvironments(cmd, run, scope.Name == ScopeAll)
 	}
-	environments, err := app.Environments(cmd.Context())
+	environments, err := app.Environments(cmd.Ctx)
 	if err != nil {
 		return err
 	}
@@ -151,23 +153,22 @@ func RunScoped(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	}
 	app.SelectEnvironment(environments[choice].ID)
 	defer app.SelectEnvironment("")
-	return run(cmd, args)
+	return run(cmd)
 }
 
-func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []string) error, opts MergedOptions) error {
-	app, _ := runtime.From(cmd.Context())
-	environments, discoveryErr := app.Environments(cmd.Context())
+func RunMerged(cmd *cli.Context, run cli.ActionFunc, opts MergedOptions) error {
+	app, _ := runtime.From(cmd.Ctx)
+	environments, discoveryErr := app.Environments(cmd.Ctx)
 	if discoveryErr != nil {
 		return discoveryErr
 	}
 	if len(environments) == 0 {
-		return RunEnvironments(cmd, args, run, opts.Mutation)
+		return RunEnvironments(cmd, run, opts.Mutation)
 	}
 	if opts.Mutation {
-		force, _ := cmd.Flags().GetBool("force")
 		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{
-			Label: fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments)),
-			Force: force,
+			Label: fmt.Sprintf("%s in all %d agents?", cmd.Command.Synopsis, len(environments)),
+			Force: cmd.Flag[bool]("force"),
 		})
 		if confirmErr != nil || !confirmed {
 			return confirmErr
@@ -184,7 +185,7 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 		if clientErr != nil {
 			return clientErr
 		}
-		publicSettings, settingsErr := c.DoJSON[types.SettingsSnapshot](cmd.Context(), http.MethodGet, clitypes.SettingsPublic("0"), nil)
+		publicSettings, settingsErr := c.DoJSON[types.SettingsSnapshot](cmd.Ctx, http.MethodGet, clitypes.SettingsPublic("0"), nil)
 		if settingsErr != nil {
 			return fmt.Errorf("failed to read the agent limit: %w", settingsErr)
 		}
@@ -210,12 +211,12 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 			Message:     fmt.Sprintf("not included: more than %d agents are shown at once", limit),
 		})
 	}
-	commandContext := cmd.Context()
-	cmd.SetContext(context.WithValue(commandContext, mergedScopeKey{}, merged))
-	defer cmd.SetContext(commandContext)
+	commandContext := cmd.Ctx
+	cmd.Ctx = context.WithValue(commandContext, mergedScopeKey{}, merged)
+	defer func() { cmd.Ctx = commandContext }()
 	app.SelectEnvironment(strings.Join(ids, ","))
 	defer app.SelectEnvironment("")
-	runErr := run(cmd, args)
+	runErr := run(cmd)
 	failures := make([]error, len(merged.failures))
 	for i, failure := range merged.failures {
 		failures[i] = fmt.Errorf("%s (%s): %s", cmp.Or(merged.names[failure.Environment.ID], failure.Environment.Name), failure.Environment.ID, failure.Message)
@@ -226,21 +227,20 @@ func RunMerged(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	return errors.Join(runErr, errors.Join(failures...))
 }
 
-func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command, []string) error, mutation bool) error {
-	app, _ := runtime.From(cmd.Context())
+func RunEnvironments(cmd *cli.Context, run cli.ActionFunc, mutation bool) error {
+	app, _ := runtime.From(cmd.Ctx)
 	if !app.AllEnvironments() {
-		return run(cmd, args)
+		return run(cmd)
 	}
-	environments, discoveryErr := app.Environments(cmd.Context())
+	environments, discoveryErr := app.Environments(cmd.Ctx)
 	if discoveryErr != nil {
 		return discoveryErr
 	}
 	if mutation && len(environments) == 0 {
 		return errors.New("no enabled agents available")
 	}
-	skip, _ := cmd.Flags().GetBool("force")
-	if mutation && !skip {
-		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{Label: fmt.Sprintf("%s in all %d agents?", cmd.Short, len(environments))})
+	if mutation && !cmd.Flag[bool]("force") {
+		confirmed, confirmErr := ConfirmOrCancel(cmd, ConfirmOptions{Label: fmt.Sprintf("%s in all %d agents?", cmd.Command.Synopsis, len(environments))})
 		if confirmErr != nil {
 			return confirmErr
 		}
@@ -254,13 +254,13 @@ func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command,
 	}
 	jsonMode := JSONOutputEnabled(cmd)
 	combined := &tableOutput{}
-	commandContext := cmd.Context()
+	commandContext := cmd.Ctx
 	if !jsonMode {
-		cmd.SetContext(context.WithValue(commandContext, tableContextKey{}, combined))
-		defer cmd.SetContext(commandContext)
+		cmd.Ctx = context.WithValue(commandContext, tableContextKey{}, combined)
+		defer func() { cmd.Ctx = commandContext }()
 	}
 	stdout, stderr := output.Stdout(), output.Stderr()
-	defer output.Configure(stdout, stderr, jsonMode, app.NoColor, cmd.Short)
+	defer output.Configure(stdout, stderr, jsonMode, app.NoColor, cmd.Command.Synopsis)
 	defer app.SelectEnvironment("")
 	result := struct {
 		Environments []environmentResult `json:"agents"`
@@ -271,7 +271,7 @@ func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command,
 	for i, env := range environments {
 		entry := &result.Environments[i]
 		entry.EnvironmentID, entry.EnvironmentName = env.ID, cmp.Or(env.Name, env.ID)
-		if err := cmd.Context().Err(); err != nil {
+		if err := cmd.Ctx.Err(); err != nil {
 			entry.Error = "not started: " + err.Error()
 			failures = append(failures, fmt.Errorf("%s (%s): %w", entry.EnvironmentName, env.ID, err))
 			continue
@@ -279,8 +279,8 @@ func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command,
 		app.SelectEnvironment(env.ID)
 		var buffer bytes.Buffer
 		combined.environment = entry.EnvironmentName
-		output.Configure(&buffer, stderr, jsonMode, app.NoColor, cmd.Short)
-		runErr := run(cmd, args)
+		output.Configure(&buffer, stderr, jsonMode, app.NoColor, cmd.Command.Synopsis)
+		runErr := run(cmd)
 		if !jsonMode && buffer.Len() > 0 {
 			details = append(details, struct{ environment, body string }{fmt.Sprintf("%s (%s)", entry.EnvironmentName, env.ID), buffer.String()})
 		}
@@ -300,8 +300,8 @@ func RunEnvironments(cmd *cobra.Command, args []string, run func(*cobra.Command,
 		}
 	}
 	result.Success = len(failures) == 0
-	output.Configure(stdout, stderr, jsonMode, app.NoColor, cmd.Short)
-	cmd.SetContext(commandContext)
+	output.Configure(stdout, stderr, jsonMode, app.NoColor, cmd.Command.Synopsis)
+	cmd.Ctx = commandContext
 	if jsonMode {
 		if err := PrintJSON(result); err != nil {
 			failures = append(failures, err)

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -48,30 +48,27 @@ var podRef = cmdutil.ResourceRef[types.PodInspect, types.Pod]{
 	},
 }
 
-func newPodsCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "pods",
-		Aliases: []string{"pod"},
-		Short:   "Manage Podman pods",
-	}
-	cmd.AddCommand(
+func newPodsCmd() *cli.Command {
+	commands := cli.Commands{
 		newPodListCmd(),
 		newPodInspectCmd(),
 		newPodCreateCmd(),
 		newPodDeleteCmd(),
-	)
+	}
 	for _, action := range []struct{ name, verb string }{
 		{name: "start", verb: "Start"},
 		{name: "stop", verb: "Stop"},
 		{name: "restart", verb: "Restart"},
 	} {
-		var timeout int
-		actionCmd := &cobra.Command{
-			Use:          action.name + " <pod>",
-			Short:        action.verb + " a pod",
-			Args:         cobra.ExactArgs(1),
-			SilenceUsage: true,
-			RunE: func(cmd *cobra.Command, args []string) error {
+		actionCmd := &cli.Command{
+			Name:     action.name,
+			Usage:    "<pod>",
+			Synopsis: action.verb + " a pod",
+			Flags: kit.Ternary(action.name == "stop", cli.Flags{
+				cli.Flag[int]{Name: "timeout", Short: "t", Default: 10, Usage: "Seconds to wait before killing the pod"},
+			}, nil),
+			Before: cmdutil.ExactArgs(1),
+			Run: func(cmd *cli.Context) error {
 				c, err := cmdutil.ClientFromCommand(cmd)
 				if err != nil {
 					return err
@@ -79,38 +76,49 @@ func newPodsCmd() *cobra.Command {
 
 				return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
 					Method:         http.MethodPost,
-					Path:           internaltypes.PodmanPodAction(c.EnvID(), args[0], action.name),
-					Body:           types.PodActionRequest{Timeout: kit.Ternary(cmd.Flags().Changed("timeout"), new(timeout), nil)},
+					Path:           internaltypes.PodmanPodAction(c.EnvID(), cmd.Args[0], action.name),
+					Body:           types.PodActionRequest{Timeout: kit.Ternary(cmd.Flags.IsSet("timeout"), new(cmd.Flag[int]("timeout")), nil)},
 					FailureMessage: "failed to " + action.name + " pod",
 					Render: func(types.MessageResponse) error {
-						output.Success("Pod %s: %s completed", args[0], action.name)
+						output.Success("Pod %s: %s completed", cmd.Args[0], action.name)
 						return nil
 					},
 				})
 			},
 		}
 		cmdutil.SetResource(podRef, actionCmd)
-		if action.name == "stop" {
-			actionCmd.Flags().IntVarP(&timeout, "timeout", "t", 10, "Seconds to wait before killing the pod")
-		}
-		cmd.AddCommand(actionCmd)
+		commands = append(commands, actionCmd)
 	}
-	return cmd
+	return &cli.Command{
+		Name:     "pods",
+		Aliases:  []string{"pod"},
+		Synopsis: "Manage Podman pods",
+		Commands: commands,
+	}
 }
 
-func newPodListCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	cmd := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List pods",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPodListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List pods",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of pods to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -139,21 +147,18 @@ func newPodListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of pods to show")
-	cmd.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	return cmd
 }
 
-func newPodInspectCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "inspect <pod>",
-		Aliases:      []string{"get"},
-		Short:        "Show pod details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPodInspectCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "inspect",
+		Aliases:  []string{"get"},
+		Synopsis: "Show pod details",
+		Usage:    "<pod>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -161,7 +166,7 @@ func newPodInspectCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.PodInspect]{
 				Method:         http.MethodGet,
-				Path:           internaltypes.PodmanPod(c.EnvID(), args[0]),
+				Path:           internaltypes.PodmanPod(c.EnvID(), cmd.Args[0]),
 				FailureMessage: "failed to inspect pod",
 				Render: func(data types.PodInspect) error {
 					output.Header("Pod Details")
@@ -189,17 +194,23 @@ func newPodInspectCmd() *cobra.Command {
 	return cmd
 }
 
-func newPodDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	cmd := &cobra.Command{
-		Use:          "delete <pod>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a pod",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPodDeleteCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a pod",
+		Usage:    "<pod>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Stop and remove running containers and skip the confirmation prompt"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -207,14 +218,13 @@ func newPodDeleteCmd() *cobra.Command {
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete pod %s?", args[0]),
-				Path:           cmdutil.AppendQuery(internaltypes.PodmanPod(c.EnvID(), args[0]), url.Values{"force": []string{strconv.FormatBool(opts.force)}}),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete pod %s?", cmd.Args[0]),
+				Path:           cmdutil.AppendQuery(internaltypes.PodmanPod(c.EnvID(), cmd.Args[0]), url.Values{"force": []string{strconv.FormatBool(opts.force)}}),
 				FailureMessage: "failed to delete pod",
-				SuccessMessage: fmt.Sprintf("Pod %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Pod %s deleted successfully", cmd.Args[0]),
 			})
 		},
 	}
 	cmdutil.SetResource(podRef, cmd)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Stop and remove running containers and skip the confirmation prompt")
 	return cmd
 }

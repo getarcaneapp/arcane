@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/config"
 	"getarcane.dev/cli/v3/internal/output"
@@ -93,11 +93,17 @@ func TestRunScopedMerged(t *testing.T) {
 			oldOut, oldErr := output.Stdout(), output.Stderr()
 			output.Configure(&stdout, &stderr, tt.json, true, "List rows")
 			defer output.Configure(oldOut, oldErr, false, true, "Loading")
-			cmd := &cobra.Command{Use: "list", Short: "List rows"}
-			SetScope(ScopeMerged, cmd)
-			cmd.Flags().Bool("json", tt.json, "")
-			cmd.SetContext(context.WithValue(t.Context(), runtime.AppContextKey, app))
-			runErr := RunScoped(cmd, nil, func(command *cobra.Command, _ []string) error {
+			command := &cli.Command{Name: "list", Synopsis: "List rows"}
+			SetScope(ScopeMerged, command)
+			cmd := &cli.Context{
+				Ctx:         context.WithValue(t.Context(), runtime.AppContextKey, app),
+				CLI:         &cli.CLI{Name: "arcane-cli"},
+				Command:     command,
+				CommandPath: []string{"list"},
+				Flags:       cli.NewFlagSet(cli.Flag[bool]{Name: "json", Default: tt.json}),
+			}
+			require.NoError(t, command.Before(cmd))
+			runErr := RunScoped(cmd, func(command *cli.Context) error {
 				c, err := ClientFromCommand(command)
 				require.NoError(t, err)
 				return RunList(command, c, ListSpec[row]{
@@ -146,14 +152,20 @@ func TestRunScopedRefusals(t *testing.T) {
 			}))
 			app, appErr := runtime.New(t.Context(), runtime.Options{OutputMode: runtime.OutputModeJSON})
 			require.NoError(t, appErr)
-			cmd := &cobra.Command{Use: "list", Short: "List rows"}
-			if tt.scope != "" {
-				SetScope(tt.scope, cmd)
+			command := &cli.Command{Name: "list", Synopsis: "List rows"}
+			cmd := &cli.Context{
+				Ctx:         context.WithValue(t.Context(), runtime.AppContextKey, app),
+				CLI:         &cli.CLI{Name: "arcane-cli"},
+				Command:     command,
+				CommandPath: []string{"list"},
+				Flags:       cli.NewFlagSet(cli.Flag[bool]{Name: "json", Default: true}),
 			}
-			cmd.Flags().Bool("json", true, "")
-			cmd.SetContext(context.WithValue(t.Context(), runtime.AppContextKey, app))
+			if tt.scope != "" {
+				SetScope(tt.scope, command)
+				require.NoError(t, command.Before(cmd))
+			}
 			ran := false
-			runErr := RunScoped(cmd, nil, func(*cobra.Command, []string) error {
+			runErr := RunScoped(cmd, func(*cli.Context) error {
 				ran = true
 				return nil
 			})

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -18,31 +18,30 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "podman",
-		Aliases: []string{"pm"},
-		Short:   "Manage Podman pods, quadlets, kube YAML, and secrets",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "podman",
+		Aliases:  []string{"pm"},
+		Synopsis: "Manage Podman pods, quadlets, kube YAML, and secrets",
+		Commands: cli.Commands{
+			newStatusCmd(),
+			newAutoUpdateCmd(),
+			newPodsCmd(),
+			newQuadletsCmd(),
+			newKubeCmd(),
+			newSecretsCmd(),
+		},
 	}
-	cmd.AddCommand(
-		newStatusCmd(),
-		newAutoUpdateCmd(),
-		newPodsCmd(),
-		newQuadletsCmd(),
-		newKubeCmd(),
-		newSecretsCmd(),
-	)
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd
 }
 
-func newStatusCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "status",
-		Short:        "Show Podman detection and capabilities",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newStatusCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "status",
+		Synopsis: "Show Podman detection and capabilities",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -77,18 +76,25 @@ func newStatusCmd() *cobra.Command {
 	return cmd
 }
 
-func newAutoUpdateCmd() *cobra.Command {
-	var opts struct {
-		dryRun bool
-		force  bool
-	}
-	cmd := &cobra.Command{
-		Use:          "autoupdate",
-		Aliases:      []string{"auto-update"},
-		Short:        "Run podman auto-update",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newAutoUpdateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "autoupdate",
+		Aliases:  []string{"auto-update"},
+		Synopsis: "Run podman auto-update",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "dry-run", Usage: "Report pending updates without applying them"},
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Skip the confirmation prompt"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				dryRun bool
+				force  bool
+			}{
+				dryRun: cmd.Flag[bool]("dry-run"),
+				force:  cmd.Flag[bool]("force"),
+			}
+
 			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to auto-update Podman containers?", Force: opts.force || opts.dryRun})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
@@ -137,8 +143,6 @@ func newAutoUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Report pending updates without applying them")
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
 }

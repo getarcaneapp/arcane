@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -40,45 +40,65 @@ var volumeRef = cmdutil.ResourceRef[types.Volume, types.Volume]{
 	Promote: func(match types.Volume) *types.Volume { return &match },
 }
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "volumes",
-		Aliases: []string{"volume", "vol", "v"},
-		Short:   "Manage volumes",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "volumes",
+		Aliases:  []string{"volume", "vol", "v"},
+		Synopsis: "Manage volumes",
+		Commands: cli.Commands{
+			newWorkspaceCmd(),
+			newRenameCmd(),
+			newBackupsCmd(),
+			newListCmd(),
+			newGetCmd(),
+			newDeleteCmd(),
+			newCountsCmd(),
+			newPruneCmd(),
+			newSizesCmd(),
+			newUsageCmd(),
+			newCreateCmd(),
+		},
 	}
-	cmd.AddCommand(
-		newWorkspaceCmd(),
-		newRenameCmd(),
-		newBackupsCmd(),
-		newListCmd(),
-		newGetCmd(),
-		newDeleteCmd(),
-		newCountsCmd(),
-		newPruneCmd(),
-		newSizesCmd(),
-		newUsageCmd(),
-		newCreateCmd(),
-	)
 	cmdutil.SetScope(cmdutil.ScopeResource, cmd)
 	return cmd
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limitFlag      int
-		startFlag      int
-		allFlag        bool
-		inUseOnlyFlag  bool
-		unusedOnlyFlag bool
-		includeFlag    bool
-	}
-	cmd := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List volumes",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List volumes",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of volumes to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+			cli.Flag[bool]{Name: "inuse", Usage: "Only show volumes currently in use"},
+			cli.Flag[bool]{Name: "unused", Usage: "Only show volumes not in use"},
+			cli.Flag[bool]{Name: "include-internal", Usage: "Include Arcane-internal volumes"},
+		},
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.NoArgs(cmd); err != nil {
+				return err
+			}
+			return cmdutil.ExclusiveFlags(cmd, "inuse", "unused")
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limitFlag      int
+				startFlag      int
+				allFlag        bool
+				inUseOnlyFlag  bool
+				unusedOnlyFlag bool
+				includeFlag    bool
+			}{
+				limitFlag:      cmd.Flag[int]("limit"),
+				startFlag:      cmd.Flag[int]("start"),
+				allFlag:        cmd.Flag[bool]("all"),
+				inUseOnlyFlag:  cmd.Flag[bool]("inuse"),
+				unusedOnlyFlag: cmd.Flag[bool]("unused"),
+				includeFlag:    cmd.Flag[bool]("include-internal"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -119,31 +139,24 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of volumes to show")
-	cmd.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage)
-	cmd.Flags().BoolVar(&opts.inUseOnlyFlag, "inuse", false, "Only show volumes currently in use")
-	cmd.Flags().BoolVar(&opts.unusedOnlyFlag, "unused", false, "Only show volumes not in use")
-	cmd.Flags().BoolVar(&opts.includeFlag, "include-internal", false, "Include Arcane-internal volumes")
 	cmdutil.SetScope(cmdutil.ScopeMerged, cmd)
-	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "inuse", "unused") }
 	return cmd
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <volume-name>",
-		Short:        "Get volume details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get volume details",
+		Usage:    "<volume-name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, err := volumeRef.Fetch(cmd.Context(), c, args[0], allowPrompt)
+			resolved, err := volumeRef.Fetch(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -167,24 +180,30 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		forceFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "delete <volume-name>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a volume",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a volume",
+		Usage:    "<volume-name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force removal of a volume that is in use and skip the confirmation prompt"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				forceFlag bool
+			}{
+				forceFlag: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := !opts.forceFlag && cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -198,17 +217,15 @@ func newDeleteCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force removal of a volume that is in use and skip the confirmation prompt")
 	return cmd
 }
 
-func newCountsCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "counts",
-		Short:        "Get volume usage counts",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCountsCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "counts",
+		Synopsis: "Get volume usage counts",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -228,16 +245,21 @@ func newCountsCmd() *cobra.Command {
 	return cmd
 }
 
-func newPruneCmd() *cobra.Command {
-	var opts struct {
-		forceFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "prune",
-		Short:        "Remove unused volumes",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPruneCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "prune",
+		Synopsis: "Remove unused volumes",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force prune without confirmation"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				forceFlag bool
+			}{
+				forceFlag: cmd.Flag[bool]("force"),
+			}
+
 			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to prune unused volumes?", Force: opts.forceFlag})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
@@ -256,18 +278,16 @@ func newPruneCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Force prune without confirmation")
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
 }
 
-func newSizesCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "sizes",
-		Short:        "Get volume sizes",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newSizesCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "sizes",
+		Synopsis: "Get volume sizes",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -287,20 +307,20 @@ func newSizesCmd() *cobra.Command {
 	return cmd
 }
 
-func newUsageCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "usage <volume-name>",
-		Short:        "Get specific volume usage",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUsageCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "usage",
+		Synopsis: "Get specific volume usage",
+		Usage:    "<volume-name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -318,19 +338,30 @@ func newUsageCmd() *cobra.Command {
 	}
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		volumeCreateName   string
-		volumeCreateDriver string
-		volumeCreateOpts   []string
-		volumeCreateLabels []string
-	}
-	cmd := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a volume",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a volume",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "Volume name", Required: true},
+			cli.Flag[string]{Name: "driver", Usage: "Volume driver"},
+			cli.Flag[[]string]{Name: "opt", Usage: "Driver option (KEY=VALUE)"},
+			cli.Flag[[]string]{Name: "label", Usage: "Label (KEY=VALUE)"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				volumeCreateName   string
+				volumeCreateDriver string
+				volumeCreateOpts   []string
+				volumeCreateLabels []string
+			}{
+				volumeCreateName:   cmd.Flag[string]("name"),
+				volumeCreateDriver: cmd.Flag[string]("driver"),
+				volumeCreateOpts:   cmd.Flag[[]string]("opt"),
+				volumeCreateLabels: cmd.Flag[[]string]("label"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -378,11 +409,6 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.volumeCreateName, "name", "", "Volume name")
-	cmd.Flags().StringVar(&opts.volumeCreateDriver, "driver", "", "Volume driver")
-	cmd.Flags().StringArrayVar(&opts.volumeCreateOpts, "opt", nil, "Driver option (KEY=VALUE)")
-	cmd.Flags().StringArrayVar(&opts.volumeCreateLabels, "label", nil, "Label (KEY=VALUE)")
-	_ = cmd.MarkFlagRequired("name")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
 }

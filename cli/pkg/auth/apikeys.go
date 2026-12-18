@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -15,26 +15,29 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func newAPIKeysCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "api-keys",
-		Aliases: []string{"apikeys", "key"},
-		Short:   "Manage your own API keys",
-		Long: "Manage the current user's personal API keys. Personal keys inherit the owner's role permissions. Creating and " +
+func newAPIKeysCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "api-keys",
+		Aliases:  []string{"apikeys", "key"},
+		Synopsis: "Manage your own API keys",
+		Help: "Manage the current user's personal API keys. Personal keys inherit the owner's role permissions. Creating and " +
 			"deleting them requires a session login (an API key cannot mint or remove other keys).",
+		Commands: cli.Commands{
+			newAPIKeysListCmd(),
+			newAPIKeysCreateCmd(),
+			newAPIKeysDeleteCmd(),
+		},
 	}
-	cmd.AddCommand(newAPIKeysListCmd(), newAPIKeysCreateCmd(), newAPIKeysDeleteCmd())
 	return cmd
 }
 
-func newAPIKeysListCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List your API keys",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newAPIKeysListCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List your API keys",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -70,17 +73,25 @@ func newAPIKeysListCmd() *cobra.Command {
 	}
 }
 
-func newAPIKeysCreateCmd() *cobra.Command {
-	var opts struct {
-		description string
-		expiresAt   string
-	}
-	cmd := &cobra.Command{
-		Use:          "create <name>",
-		Short:        "Create a personal API key",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newAPIKeysCreateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a personal API key",
+		Usage:    "<name>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "description", Usage: "Description of the API key"},
+			cli.Flag[string]{Name: "expires-at", Usage: "Expiration date (RFC3339 format)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				description string
+				expiresAt   string
+			}{
+				description: cmd.Flag[string]("description"),
+				expiresAt:   cmd.Flag[string]("expires-at"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -99,8 +110,8 @@ func newAPIKeysCreateCmd() *cobra.Command {
 				Method: http.MethodPost,
 				Path:   clitypes.AuthMeApiKeys(),
 				Body: types.ApiKey{
-					Name:        args[0],
-					Description: kit.Ternary(cmd.Flags().Changed("description"), &opts.description, nil),
+					Name:        cmd.Args[0],
+					Description: kit.Ternary(cmd.Flags.IsSet("description"), &opts.description, nil),
 					ExpiresAt:   expiresAt,
 				},
 				FailureMessage: "failed to create API key",
@@ -115,22 +126,26 @@ func newAPIKeysCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.description, "description", "", "Description of the API key")
-	cmd.Flags().StringVar(&opts.expiresAt, "expires-at", "", "Expiration date (RFC3339 format)")
 	return cmd
 }
 
-func newAPIKeysDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	cmd := &cobra.Command{
-		Use:          "delete <id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete one of your API keys",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newAPIKeysDeleteCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete one of your API keys",
+		Usage:    "<id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -138,13 +153,12 @@ func newAPIKeysDeleteCmd() *cobra.Command {
 
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", args[0]),
-				Path:           clitypes.AuthMeApiKey(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete API key %s?", cmd.Args[0]),
+				Path:           clitypes.AuthMeApiKey(cmd.Args[0]),
 				FailureMessage: "failed to delete API key",
 				SuccessMessage: "API key deleted",
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return cmd
 }

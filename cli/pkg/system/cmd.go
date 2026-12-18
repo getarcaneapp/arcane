@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -21,29 +21,28 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "system",
-		Aliases: []string{"sys"},
-		Short:   "System operations",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "system",
+		Aliases:  []string{"sys"},
+		Synopsis: "System operations",
+		Commands: cli.Commands{
+			newPruneCmd(),
+			newDockerInfoCmd(),
+			newSystemContainersCmd(),
+			newConvertCmd(),
+			newUpgradeCmd(),
+		},
 	}
-	cmd.AddCommand(
-		newPruneCmd(),
-		newDockerInfoCmd(),
-		newSystemContainersCmd(),
-		newConvertCmd(),
-		newUpgradeCmd(),
-	)
 	return cmd
 }
 
-func newPruneCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "prune",
-		Short:        "Prune all unused resources",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+func newPruneCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "prune",
+		Synopsis: "Prune all unused resources",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: "Are you sure you want to prune all unused resources?"})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
@@ -62,7 +61,7 @@ func newPruneCmd() *cobra.Command {
 					Networks:   &types.PruneNetworksOptions{Mode: types.PruneNetworkModeUnused},
 				},
 				Render: func(data types.PruneAllResult) error {
-					if app, ok := runtime.From(cmd.Context()); ok && app.AllConfirmed {
+					if app, ok := runtime.From(cmd.Ctx); ok && app.AllConfirmed {
 						output.Success("System prune started")
 						return nil
 					}
@@ -77,14 +76,13 @@ func newPruneCmd() *cobra.Command {
 	return cmd
 }
 
-func newDockerInfoCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "info",
-		Aliases:      []string{"docker-info"},
-		Short:        "Get Docker daemon information",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDockerInfoCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "info",
+		Aliases:  []string{"docker-info"},
+		Synopsis: "Get Docker daemon information",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -92,7 +90,7 @@ func newDockerInfoCmd() *cobra.Command {
 
 			// This endpoint returns dockerinfo.Info directly, not wrapped in an
 			// ApiResponse envelope.
-			body, err := c.DoRaw(cmd.Context(), http.MethodGet, clitypes.SystemDockerInfo(c.EnvID()), nil)
+			body, err := c.DoRaw(cmd.Ctx, http.MethodGet, clitypes.SystemDockerInfo(c.EnvID()), nil)
 			if err != nil {
 				return fmt.Errorf("failed to get docker info: %w", err)
 			}
@@ -117,28 +115,33 @@ func newDockerInfoCmd() *cobra.Command {
 	return cmd
 }
 
-func newSystemContainersCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "containers",
-		Short: "Bulk container operations",
+func newSystemContainersCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "containers",
+		Synopsis: "Bulk container operations",
+		Commands: cli.Commands{
+			newContainersStartCmd(),
+			newContainersStopCmd(),
+		},
 	}
-	cmd.AddCommand(
-		newContainersStartCmd(),
-		newContainersStopCmd(),
-	)
 	return cmd
 }
 
-func newContainersStartCmd() *cobra.Command {
-	var opts struct {
-		startStoppedOnlyFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "start",
-		Short:        "Start all containers",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newContainersStartCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "start",
+		Synopsis: "Start all containers",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "stopped", Usage: "Only start containers that are currently stopped"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				startStoppedOnlyFlag bool
+			}{
+				startStoppedOnlyFlag: cmd.Flag[bool]("stopped"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -155,18 +158,16 @@ func newContainersStartCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&opts.startStoppedOnlyFlag, "stopped", false, "Only start containers that are currently stopped")
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
 }
 
-func newContainersStopCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "stop",
-		Short:        "Stop all containers",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newContainersStopCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "stop",
+		Synopsis: "Stop all containers",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -184,19 +185,19 @@ func newContainersStopCmd() *cobra.Command {
 	return cmd
 }
 
-func newConvertCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "convert <docker-run-command>",
-		Short:        "Convert docker run command to compose",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newConvertCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "convert",
+		Synopsis: "Convert docker run command to compose",
+		Usage:    "<docker-run-command>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resp, err := c.Request(cmd.Context(), http.MethodPost, clitypes.SystemConvert(c.EnvID()), types.ConvertDockerRunRequest{DockerRunCommand: args[0]})
+			resp, err := c.Request(cmd.Ctx, http.MethodPost, clitypes.SystemConvert(c.EnvID()), types.ConvertDockerRunRequest{DockerRunCommand: cmd.Args[0]})
 			if err != nil {
 				return fmt.Errorf("failed to convert command: %w", err)
 			}
@@ -232,24 +233,37 @@ func newConvertCmd() *cobra.Command {
 	return cmd
 }
 
-func newUpgradeCmd() *cobra.Command {
-	var opts struct{ force, all, status, check bool }
-	cmd := &cobra.Command{
-		Use:          "upgrade",
-		Short:        "Trigger system upgrade",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		PreRunE: func(cmd *cobra.Command, _ []string) error {
-			if opts.status && !opts.all {
+func newUpgradeCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "upgrade",
+		Synopsis: "Trigger system upgrade",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Skip confirmation"},
+			cli.Flag[bool]{Name: "all", Usage: "Update all agents with available updates"},
+			cli.Flag[bool]{Name: "status", Usage: "Show the status of the latest upgrade job (requires --all)"},
+			cli.Flag[bool]{Name: "check", Usage: "Only check whether an upgrade is available"},
+		},
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.NoArgs(cmd); err != nil {
+				return err
+			}
+			if cmd.Flag[bool]("status") && !cmd.Flag[bool]("all") {
 				return errors.New("--status requires --all")
 			}
 			return cmdutil.ExclusiveFlags(cmd, "check", "all")
 		},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			app, _ := runtime.From(cmd.Context())
+		Run: func(cmd *cli.Context) error {
+			opts := struct{ force, all, status, check bool }{
+				force:  cmd.Flag[bool]("force"),
+				all:    cmd.Flag[bool]("all"),
+				status: cmd.Flag[bool]("status"),
+				check:  cmd.Flag[bool]("check"),
+			}
+
+			app, _ := runtime.From(cmd.Ctx)
 			switch {
 			case opts.check:
-				return cmdutil.RunEnvironments(cmd, args, runUpgradeCheck, false)
+				return cmdutil.RunEnvironments(cmd, runUpgradeCheck, false)
 			case app.AllEnvironments() || opts.all:
 				return runUpgradeAll(cmd, opts.force, opts.status)
 			default:
@@ -270,21 +284,17 @@ func newUpgradeCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip confirmation")
-	cmd.Flags().BoolVar(&opts.all, "all", false, "Update all agents with available updates")
-	cmd.Flags().BoolVar(&opts.status, "status", false, "Show the status of the latest upgrade job (requires --all)")
-	cmd.Flags().BoolVar(&opts.check, "check", false, "Only check whether an upgrade is available")
 	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd
 }
 
-func runUpgradeCheck(cmd *cobra.Command, _ []string) error {
+func runUpgradeCheck(cmd *cli.Context) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 	// Upgrade checks return a direct payload rather than an API envelope.
-	body, err := c.DoRaw(cmd.Context(), http.MethodGet, clitypes.SystemUpgradeCheck(c.EnvID()), nil)
+	body, err := c.DoRaw(cmd.Ctx, http.MethodGet, clitypes.SystemUpgradeCheck(c.EnvID()), nil)
 	if err != nil {
 		return fmt.Errorf("failed to check for upgrades: %w", err)
 	}
@@ -304,10 +314,10 @@ func runUpgradeCheck(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-func runUpgradeAll(cmd *cobra.Command, force, status bool) error {
-	app, _ := runtime.From(cmd.Context())
+func runUpgradeAll(cmd *cli.Context, force, status bool) error {
+	app, _ := runtime.From(cmd.Ctx)
 	if app.AllEnvironments() {
-		environments, discoveryErr := app.Environments(cmd.Context())
+		environments, discoveryErr := app.Environments(cmd.Ctx)
 		if discoveryErr != nil {
 			return discoveryErr
 		}
@@ -336,7 +346,7 @@ func runUpgradeAll(cmd *cobra.Command, force, status bool) error {
 	if confirmationErr != nil || !confirmed {
 		return confirmationErr
 	}
-	environments, err := app.Environments(cmd.Context())
+	environments, err := app.Environments(cmd.Ctx)
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -20,36 +20,46 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func newKubeCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "kube",
-		Short: "Play, tear down, and generate Kubernetes YAML",
+func newKubeCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "kube",
+		Synopsis: "Play, tear down, and generate Kubernetes YAML",
+		Commands: cli.Commands{
+			newKubePlayCmd(),
+			newKubeDownCmd(),
+			newKubeGenerateCmd(),
+		},
 	}
-	cmd.AddCommand(
-		newKubePlayCmd(),
-		newKubeDownCmd(),
-		newKubeGenerateCmd(),
-	)
 	return cmd
 }
 
-func newKubePlayCmd() *cobra.Command {
-	var opts struct {
-		networks []string
-		replace  bool
-		noStart  bool
-	}
-	cmd := &cobra.Command{
-		Use:          "play <file>",
-		Short:        "Create pods from Kubernetes YAML",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			kubePath, err := filepath.Abs(args[0])
+func newKubePlayCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "play",
+		Synopsis: "Create pods from Kubernetes YAML",
+		Usage:    "<file>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "replace", Usage: "Replace existing pods and containers"},
+			cli.Flag[bool]{Name: "no-start", Usage: "Create the pods without starting them"},
+			cli.Flag[[]string]{Name: "network", Usage: "Network to attach the pods to (repeatable)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				networks []string
+				replace  bool
+				noStart  bool
+			}{
+				replace:  cmd.Flag[bool]("replace"),
+				noStart:  cmd.Flag[bool]("no-start"),
+				networks: cmd.Flag[[]string]("network"),
+			}
+
+			kubePath, err := filepath.Abs(cmd.Args[0])
 			if err != nil {
 				return fmt.Errorf("failed to read kube YAML: %w", err)
 			}
-			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), kubePath)
+			content, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, kubePath)
 			if err != nil {
 				return fmt.Errorf("failed to read kube YAML: %w", err)
 			}
@@ -101,34 +111,36 @@ func newKubePlayCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&opts.replace, "replace", false, "Replace existing pods and containers")
-	cmd.Flags().BoolVar(&opts.noStart, "no-start", false, "Create the pods without starting them")
-	cmd.Flags().StringArrayVar(&opts.networks, "network", nil, "Network to attach the pods to (repeatable)")
 	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
 }
 
-func newKubeDownCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	cmd := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeDestination},
-		Use:          "down <file>",
-		Short:        "Remove pods created from Kubernetes YAML",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			kubePath, err := filepath.Abs(args[0])
+func newKubeDownCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "down",
+		Synopsis: "Remove pods created from Kubernetes YAML",
+		Usage:    "<file>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Also remove volumes created by the YAML and skip the confirmation prompt"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
+			kubePath, err := filepath.Abs(cmd.Args[0])
 			if err != nil {
 				return fmt.Errorf("failed to read kube YAML: %w", err)
 			}
-			content, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), kubePath)
+			content, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, kubePath)
 			if err != nil {
 				return fmt.Errorf("failed to read kube YAML: %w", err)
 			}
 
-			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Are you sure you want to tear down the pods in %s?", args[0]), Force: opts.force})
+			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{Label: fmt.Sprintf("Are you sure you want to tear down the pods in %s?", cmd.Args[0]), Force: opts.force})
 			if confirmationErr != nil || !confirmed {
 				return confirmationErr
 			}
@@ -155,21 +167,31 @@ func newKubeDownCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Also remove volumes created by the YAML and skip the confirmation prompt")
+	cmdutil.SetScope(cmdutil.ScopeDestination, cmd)
 	return cmd
 }
 
-func newKubeGenerateCmd() *cobra.Command {
-	var opts struct {
-		kind    types.KubeGenerateType
-		service bool
-	}
-	cmd := &cobra.Command{
-		Use:          "generate <name>...",
-		Short:        "Generate Kubernetes YAML from pods, containers, or volumes",
-		Args:         cobra.MinimumNArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newKubeGenerateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "generate",
+		Synopsis: "Generate Kubernetes YAML from pods, containers, or volumes",
+		Usage:    "<name>...",
+		Flags: cli.Flags{
+			cmdutil.Enum(cli.Flag[types.KubeGenerateType]{Name: "type", Default: types.KubeGenerateTypePod, Usage: "Kubernetes kind to generate"},
+				types.KubeGenerateTypePod, types.KubeGenerateTypeDeployment, types.KubeGenerateTypeDaemonSet, types.KubeGenerateTypeJob,
+			),
+			cli.Flag[bool]{Name: "service", Usage: "Also generate a Kubernetes service"},
+		},
+		Before: cmdutil.MinimumNArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				kind    types.KubeGenerateType
+				service bool
+			}{
+				kind:    cmd.Flag[types.KubeGenerateType]("type"),
+				service: cmd.Flag[bool]("service"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -179,7 +201,7 @@ func newKubeGenerateCmd() *cobra.Command {
 				Method: http.MethodPost,
 				Path:   internaltypes.PodmanKube(c.EnvID(), "generate"),
 				Body: types.KubeGenerateRequest{
-					Names:   args,
+					Names:   cmd.Args,
 					Type:    opts.kind,
 					Service: opts.service,
 				},
@@ -191,13 +213,6 @@ func newKubeGenerateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.kind, "type", "", types.KubeGenerateTypePod, "Kubernetes kind to generate",
-		types.KubeGenerateTypePod,
-		types.KubeGenerateTypeDeployment,
-		types.KubeGenerateTypeDaemonSet,
-		types.KubeGenerateTypeJob,
-	)
-	cmd.Flags().BoolVar(&opts.service, "service", false, "Also generate a Kubernetes service")
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
 	return cmd
 }

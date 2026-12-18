@@ -13,12 +13,13 @@ import (
 	"math/big"
 	"net"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -46,66 +47,82 @@ const (
 
 var agentMTLSNameSanitizer = regexp.MustCompile(`[^a-z0-9-]+`)
 
-func newMTLSCmd() *cobra.Command {
-	var opts struct {
-		outDir string
-		envID  string
-		appURL string
-	}
-	cmd := &cobra.Command{
-		Use:   "mtls",
-		Short: "Generate Arcane agent mTLS assets",
-		Long:  `Generate an Arcane-managed agent mTLS CA and agent client certificate bundle using ML-DSA-87.`,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newMTLSCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "mtls",
+		Synopsis: "Generate Arcane agent mTLS assets",
+		Help:     `Generate an Arcane-managed agent mTLS CA and agent client certificate bundle using ML-DSA-87.`,
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "out-dir", Default: "./agent-mtls", Usage: "directory to write generated agent mTLS assets"},
+			cli.Flag[string]{Name: "agent-id", Default: "local-agent", Usage: "Agent ID to embed in the generated certificate"},
+			cli.Flag[string]{Name: "app-url", Default: "http://localhost:3552", Usage: "Arcane manager app URL to embed as the agent mTLS SPIFFE trust domain"},
+		},
+		Before: noArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				outDir string
+				envID  string
+				appURL string
+			}{
+				outDir: cmd.Flag[string]("out-dir"),
+				envID:  cmd.Flag[string]("agent-id"),
+				appURL: cmd.Flag[string]("app-url"),
+			}
+
 			return generateMTLSOutput(cmd, opts.outDir, opts.envID, opts.appURL)
 		},
 	}
-	cmd.Flags().StringVar(&opts.outDir, "out-dir", "./agent-mtls", "directory to write generated agent mTLS assets")
-	cmd.Flags().StringVar(&opts.envID, "agent-id", "local-agent", "Agent ID to embed in the generated certificate")
-	cmd.Flags().StringVar(&opts.appURL, "app-url", "http://localhost:3552", "Arcane manager app URL to embed as the agent mTLS SPIFFE trust domain")
 	return cmd
 }
 
-func newTLSCmd() *cobra.Command {
-	var opts struct {
-		outDir     string
-		commonName string
-		certName   string
-		keyName    string
-		hosts      []string
-	}
-	cmd := &cobra.Command{
-		Use:   "tls",
-		Short: "Generate Arcane HTTPS TLS assets",
-		Long:  `Generate a self-signed Arcane HTTPS server certificate bundle using ML-DSA-87. HTTPS clients must support ML-DSA-87 certificates.`,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTLSCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "tls",
+		Synopsis: "Generate Arcane HTTPS TLS assets",
+		Help:     `Generate a self-signed Arcane HTTPS server certificate bundle using ML-DSA-87. HTTPS clients must support ML-DSA-87 certificates.`,
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "out-dir", Default: "./arcane-tls", Usage: "directory to write generated Arcane TLS assets"},
+			cli.Flag[string]{Name: "common-name", Default: "localhost", Usage: "certificate common name"},
+			cli.Flag[[]string]{Name: "host", Default: []string{"localhost", "127.0.0.1"}, Usage: "DNS name or IP SAN to include; repeat flag to add more"},
+			cli.Flag[string]{Name: "cert-name", Default: "server.crt", Usage: "certificate file name to write under out-dir"},
+			cli.Flag[string]{Name: "key-name", Default: "server.key", Usage: "private key file name to write under out-dir"},
+		},
+		Before: noArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				outDir     string
+				commonName string
+				certName   string
+				keyName    string
+				hosts      []string
+			}{
+				outDir:     cmd.Flag[string]("out-dir"),
+				commonName: cmd.Flag[string]("common-name"),
+				hosts:      strings.Split(strings.Join(cmd.Flag[[]string]("host"), ","), ","),
+				certName:   cmd.Flag[string]("cert-name"),
+				keyName:    cmd.Flag[string]("key-name"),
+			}
+
 			return generateTLSOutput(cmd, opts.outDir, opts.commonName, opts.hosts, opts.certName, opts.keyName)
 		},
 	}
-	cmd.Flags().StringVar(&opts.outDir, "out-dir", "./arcane-tls", "directory to write generated Arcane TLS assets")
-	cmd.Flags().StringVar(&opts.commonName, "common-name", "localhost", "certificate common name")
-	cmd.Flags().StringSliceVar(&opts.hosts, "host", []string{"localhost", "127.0.0.1"}, "DNS name or IP SAN to include; repeat flag to add more")
-	cmd.Flags().StringVar(&opts.certName, "cert-name", "server.crt", "certificate file name to write under out-dir")
-	cmd.Flags().StringVar(&opts.keyName, "key-name", "server.key", "private key file name to write under out-dir")
 	return cmd
 }
 
-func generateMTLSOutput(cmd *cobra.Command, mtlsOutDir, mtlsEnvID, mtlsAppURL string) error {
-	w := cmd.OutOrStdout()
+func generateMTLSOutput(cmd *cli.Context, mtlsOutDir, mtlsEnvID, mtlsAppURL string) error {
+	w := os.Stdout
 	outDir, err := filepath.Abs(strings.TrimSpace(mtlsOutDir))
 	if err != nil {
 		return fmt.Errorf("failed to resolve output directory: %w", err)
 	}
 
-	paths, err := generateAgentMTLSBundle(cmd.Context(), outDir, strings.TrimSpace(mtlsEnvID), strings.TrimSpace(mtlsAppURL))
+	paths, err := generateAgentMTLSBundle(cmd.Ctx, outDir, strings.TrimSpace(mtlsEnvID), strings.TrimSpace(mtlsAppURL))
 	if err != nil {
 		return err
 	}
 
 	if jsonOutput(cmd) {
-		return printJSON(cmd, paths)
+		return printJSON(paths)
 	}
 	_, _ = fmt.Fprintln(w, "Generated Arcane agent mTLS assets (ML-DSA-87)")
 	_, _ = fmt.Fprintf(w, "CA cert: %s\n", paths.CACertPath)
@@ -122,20 +139,20 @@ func generateMTLSOutput(cmd *cobra.Command, mtlsOutDir, mtlsEnvID, mtlsAppURL st
 	return nil
 }
 
-func generateTLSOutput(cmd *cobra.Command, tlsOutDir, tlsCommonName string, tlsHosts []string, tlsCertName, tlsKeyName string) error {
-	w := cmd.OutOrStdout()
+func generateTLSOutput(cmd *cli.Context, tlsOutDir, tlsCommonName string, tlsHosts []string, tlsCertName, tlsKeyName string) error {
+	w := os.Stdout
 	outDir, err := filepath.Abs(strings.TrimSpace(tlsOutDir))
 	if err != nil {
 		return fmt.Errorf("failed to resolve output directory: %w", err)
 	}
 
-	paths, err := generateServerTLSBundle(cmd.Context(), outDir, strings.TrimSpace(tlsCommonName), tlsHosts, strings.TrimSpace(tlsCertName), strings.TrimSpace(tlsKeyName))
+	paths, err := generateServerTLSBundle(cmd.Ctx, outDir, strings.TrimSpace(tlsCommonName), tlsHosts, strings.TrimSpace(tlsCertName), strings.TrimSpace(tlsKeyName))
 	if err != nil {
 		return err
 	}
 
 	if jsonOutput(cmd) {
-		return printJSON(cmd, paths)
+		return printJSON(paths)
 	}
 	_, _ = fmt.Fprintln(w, "Generated Arcane TLS assets (ML-DSA-87)")
 	_, _ = fmt.Fprintf(w, "Server cert: %s\n", paths.CertPath)

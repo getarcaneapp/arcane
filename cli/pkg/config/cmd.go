@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -24,23 +24,30 @@ import (
 	"getarcane.dev/cli/v3/internal/types"
 )
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "config",
-		Short:       "Manage Arcane CLI's Configuration",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "config",
+		Synopsis: "Manage Arcane CLI's Configuration",
+		Commands: cli.Commands{
+			newConfigShowCmd(),
+			newConfigSetCmd(),
+			newConfigInitCmd(),
+			newConfigBackupCmd(),
+			newConfigPathCmd(),
+			newConfigTestCmd(),
+		},
 	}
-	cmd.AddCommand(newConfigShowCmd(), newConfigSetCmd(), newConfigInitCmd(), newConfigBackupCmd(), newConfigPathCmd(), newConfigTestCmd())
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd
 }
 
-func newConfigShowCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "show",
-		Short: "Show current configuration",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := config.Load(cmd.Context())
+func newConfigShowCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "show",
+		Synopsis: "Show current configuration",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			cfg, err := config.Load(cmd.Ctx)
 			if err != nil {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
@@ -107,20 +114,12 @@ func newConfigShowCmd() *cobra.Command {
 	}
 }
 
-func newConfigSetCmd() *cobra.Command {
-	var opts struct {
-		serverURL         string
-		apiKey            string
-		jwtToken          string
-		federatedAudience string
-		logLevel          string
-		resourceLimits    []string
-		defaultLimit      int
-	}
-	cmd := &cobra.Command{
-		Use:   "set [key value]...",
-		Short: "Set configuration values",
-		Long: `Set configuration values for connecting to an Arcane server.
+func newConfigSetCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "set",
+		Synopsis: "Set configuration values",
+		Usage:    "[key value]...",
+		Help: `Set configuration values for connecting to an Arcane server.
 
 Preferred syntax (key/value pairs):
 
@@ -136,9 +135,35 @@ Legacy flag syntax (flags shown below) is still supported:
 	arcane config set --api-key arc_xxxxxxxxxxxxx
 	arcane auth login
 	arcane config set --jwt-token eyJhbGciOi...`,
-		Args: cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := config.Load(cmd.Context())
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "server-url", Usage: "Arcane server URL (e.g., http://localhost:3553)"},
+			cli.Flag[string]{Name: "api-key", Usage: "API key for authentication"},
+			cli.Flag[string]{Name: "jwt-token", Usage: "JWT access token for authentication (Bearer token)"},
+			cli.Flag[string]{Name: "federated-audience", Usage: "Default audience for federated authentication"},
+			cmdutil.Enum(cli.Flag[string]{Name: "log-level", Usage: "Default log level"}, "debug", "info", "warn", "error"),
+			cli.Flag[int]{Name: "default-limit", Usage: "Global default list limit for paginated resources (0 clears)"},
+			cli.Flag[[]string]{Name: "resource-limit", Usage: "Per-resource list limit in the form resource=limit (repeatable, 0 clears)"},
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				serverURL         string
+				apiKey            string
+				jwtToken          string
+				federatedAudience string
+				logLevel          string
+				resourceLimits    []string
+				defaultLimit      int
+			}{
+				serverURL:         cmd.Flag[string]("server-url"),
+				apiKey:            cmd.Flag[string]("api-key"),
+				jwtToken:          cmd.Flag[string]("jwt-token"),
+				federatedAudience: cmd.Flag[string]("federated-audience"),
+				logLevel:          cmd.Flag[string]("log-level"),
+				defaultLimit:      cmd.Flag[int]("default-limit"),
+				resourceLimits:    cmdutil.CommaValues(cmd.Flag[[]string]("resource-limit")),
+			}
+
+			cfg, err := config.Load(cmd.Ctx)
 			if err != nil {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
@@ -148,9 +173,9 @@ Legacy flag syntax (flags shown below) is still supported:
 				w = io.Discard
 			}
 			var flagArgs []string
-			updatedKeys := make([]string, 0, len(args)/2)
-			for i := 0; i < len(args); i += 2 {
-				updatedKeys = append(updatedKeys, args[i])
+			updatedKeys := make([]string, 0, len(cmd.Args)/2)
+			for i := 0; i < len(cmd.Args); i += 2 {
+				updatedKeys = append(updatedKeys, cmd.Args[i])
 			}
 			for _, flag := range []struct{ key, value string }{
 				{"server-url", opts.serverURL},
@@ -164,7 +189,7 @@ Legacy flag syntax (flags shown below) is still supported:
 					updatedKeys = append(updatedKeys, flag.key)
 				}
 			}
-			if cmd.Flags().Changed("default-limit") {
+			if cmd.Flags.IsSet("default-limit") {
 				if opts.defaultLimit < 0 {
 					return errors.New("--default-limit must be >= 0")
 				}
@@ -177,11 +202,11 @@ Legacy flag syntax (flags shown below) is still supported:
 				updatedKeys = append(updatedKeys, "pagination.resources."+types.NormalizePaginatedResource(resource)+".limit")
 			}
 
-			if setErr := applyConfigSetArgs(cmd.Context(), cfg, args, flagArgs, w); setErr != nil {
+			if setErr := applyConfigSetArgs(cmd.Ctx, cfg, cmd.Args, flagArgs, w); setErr != nil {
 				return setErr
 			}
 
-			if len(args) == 0 && len(opts.resourceLimits) == 0 && !cmd.Flags().Changed("default-limit") &&
+			if len(cmd.Args) == 0 && len(opts.resourceLimits) == 0 && !cmd.Flags.IsSet("default-limit") &&
 				cmp.Or(opts.serverURL, opts.apiKey, opts.jwtToken, opts.federatedAudience, opts.logLevel) == "" {
 				return errors.New("no configuration values provided. Use `arcane config set <key> <value>` (e.g. `arcane config set server-url " +
 					"http://localhost:3552`) or legacy flags (--server-url, --api-key, --jwt-token, --log-level, " +
@@ -195,7 +220,7 @@ Legacy flag syntax (flags shown below) is still supported:
 			}) {
 				save = config.SaveTokens
 			}
-			if saveErr := save(cmd.Context(), cfg); saveErr != nil {
+			if saveErr := save(cmd.Ctx, cfg); saveErr != nil {
 				return fmt.Errorf("failed to save config: %w", saveErr)
 			}
 
@@ -211,22 +236,15 @@ Legacy flag syntax (flags shown below) is still supported:
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&opts.serverURL, "server-url", "", "Arcane server URL (e.g., http://localhost:3553)")
-	cmd.Flags().StringVar(&opts.apiKey, "api-key", "", "API key for authentication")
-	cmd.Flags().StringVar(&opts.jwtToken, "jwt-token", "", "JWT access token for authentication (Bearer token)")
-	cmd.Flags().StringVar(&opts.federatedAudience, "federated-audience", "", "Default audience for federated authentication")
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &opts.logLevel, "log-level", "", "", "Default log level", "debug", "info", "warn", "error")
-	cmd.Flags().IntVar(&opts.defaultLimit, "default-limit", 0, "Global default list limit for paginated resources (0 clears)")
-	cmd.Flags().StringSliceVar(&opts.resourceLimits, "resource-limit", nil, "Per-resource list limit in the form resource=limit (repeatable, 0 clears)")
 	return cmd
 }
 
-func newConfigPathCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "path",
-		Short: "Print the config file path",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newConfigPathCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "path",
+		Synopsis: "Print the config file path",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			path, err := config.ConfigPath()
 			if err != nil {
 				return err
@@ -242,13 +260,13 @@ func newConfigPathCmd() *cobra.Command {
 	}
 }
 
-func newConfigTestCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "test",
-		Short: "Test the API connection",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := config.Load(cmd.Context())
+func newConfigTestCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "test",
+		Synopsis: "Test the API connection",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			cfg, err := config.Load(cmd.Ctx)
 			if err != nil {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
@@ -262,7 +280,7 @@ func newConfigTestCmd() *cobra.Command {
 			}
 
 			httpClient := &http.Client{Timeout: 10 * time.Second}
-			req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, cfg.ServerURL+"/api/version", http.NoBody)
+			req, err := http.NewRequestWithContext(cmd.Ctx, http.MethodGet, cfg.ServerURL+"/api/version", http.NoBody)
 			if err != nil {
 				return fmt.Errorf("failed to create request: %w", err)
 			}
@@ -295,22 +313,21 @@ func newConfigTestCmd() *cobra.Command {
 	}
 }
 
-func newConfigInitCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "init",
-		Short:        "Create a default config file if it does not exist",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		Long: `Create a starter config file with all supported configuration keys.
+func newConfigInitCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "init",
+		Synopsis: "Create a default config file if it does not exist",
+		Help: `Create a starter config file with all supported configuration keys.
 
 If the config file already exists, this command is a no-op and does not overwrite it.`,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			path, err := config.ConfigPath()
 			if err != nil {
 				return err
 			}
 
-			created, err := config.InitDefaultFile(cmd.Context())
+			created, err := config.InitDefaultFile(cmd.Ctx)
 			if err != nil {
 				return fmt.Errorf("failed to initialize config: %w", err)
 			}
@@ -332,18 +349,23 @@ If the config file already exists, this command is a no-op and does not overwrit
 	}
 }
 
-func newConfigBackupCmd() *cobra.Command {
-	var opts struct{ auth bool }
-	cmd := &cobra.Command{
-		Use:          "backup",
-		Short:        "Move the current config file to a .bak backup",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		Long: `Move the active config file to <config-path>.bak.
+func newConfigBackupCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "backup",
+		Synopsis: "Move the current config file to a .bak backup",
+		Help: `Move the active config file to <config-path>.bak.
 
 This removes the original config file from its previous path.
 With --auth, move ~/.arcanecli/auth.json instead, for example when it is damaged.`,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "auth", Usage: "Back up the saved sessions file instead of the config"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct{ auth bool }{
+				auth: cmd.Flag[bool]("auth"),
+			}
+
 			pathFn := config.ConfigPath
 			if opts.auth {
 				pathFn = config.AuthPath
@@ -356,9 +378,9 @@ With --auth, move ~/.arcanecli/auth.json instead, for example when it is damaged
 			var backupPath string
 			var moved bool
 			if opts.auth {
-				backupPath, moved, err = config.BackupAuthFile(cmd.Context())
+				backupPath, moved, err = config.BackupAuthFile(cmd.Ctx)
 			} else {
-				backupPath, moved, err = config.BackupFile(cmd.Context())
+				backupPath, moved, err = config.BackupFile(cmd.Ctx)
 			}
 			if err != nil {
 				return fmt.Errorf("failed to backup %s: %w", filepath.Base(path), err)
@@ -379,7 +401,6 @@ With --auth, move ~/.arcanecli/auth.json instead, for example when it is damaged
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&opts.auth, "auth", false, "Back up the saved sessions file instead of the config")
 	return cmd
 }
 

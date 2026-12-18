@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/pkg/generate"
 )
@@ -17,11 +18,12 @@ import (
 func TestGenerateMTLSCommandWritesMLDSA87Assets(t *testing.T) {
 	outDir := t.TempDir()
 
-	cmd := generate.Command()
-	cmd.SetArgs([]string{"mtls", "--out-dir", outDir, "--agent-id", "env-123", "--app-url", "https://manager.example.com"})
+	cmd := &cli.CLI{Name: "arcane", Commands: cli.Commands{generate.Command()}, Args: []string{
+		"generate", "mtls", "--out-dir", outDir, "--agent-id", "env-123", "--app-url", "https://manager.example.com",
+	}}
 
 	_, err := captureOutput(func() error {
-		_, err := cmd.ExecuteC()
+		_, err := cmd.Run(t.Context())
 		return err
 	})
 
@@ -47,11 +49,12 @@ func TestNewAgentMTLSClientTemplateSanitizesDotsToSingleDNSLabel(t *testing.T) {
 func TestGenerateTLSCommandWritesMLDSA87ServerCert(t *testing.T) {
 	outDir := t.TempDir()
 
-	cmd := generate.Command()
-	cmd.SetArgs([]string{"tls", "--out-dir", outDir, "--common-name", "localhost", "--host", "localhost", "--host", "127.0.0.1", "--cert-name", "local-manager.crt", "--key-name", "local-manager.key"})
+	cmd := &cli.CLI{Name: "arcane", Commands: cli.Commands{generate.Command()}, Args: []string{
+		"generate", "tls", "--out-dir", outDir, "--common-name", "localhost", "--host", "localhost", "--host", "127.0.0.1", "--cert-name", "local-manager.crt", "--key-name", "local-manager.key",
+	}}
 
 	_, err := captureOutput(func() error {
-		_, err := cmd.ExecuteC()
+		_, err := cmd.Run(t.Context())
 		return err
 	})
 
@@ -72,10 +75,11 @@ func TestGenerateTLSCommandWritesMLDSA87ServerCert(t *testing.T) {
 func TestGenerateTLSCommandOverwritesCertificateAtomically(t *testing.T) {
 	outDir := t.TempDir()
 
-	cmd := generate.Command()
-	cmd.SetArgs([]string{"tls", "--out-dir", outDir, "--common-name", "localhost", "--host", "localhost", "--cert-name", "server.crt", "--key-name", "server.key"})
+	cmd := &cli.CLI{Name: "arcane", Commands: cli.Commands{generate.Command()}, Args: []string{
+		"generate", "tls", "--out-dir", outDir, "--common-name", "localhost", "--host", "localhost", "--cert-name", "server.crt", "--key-name", "server.key",
+	}}
 	_, err := captureOutput(func() error {
-		_, err := cmd.ExecuteC()
+		_, err := cmd.Run(t.Context())
 		return err
 	})
 
@@ -90,10 +94,11 @@ func TestGenerateTLSCommandOverwritesCertificateAtomically(t *testing.T) {
 	require.NoError(t, err,
 		"failed to read first cert: %v", err)
 
-	cmd = generate.Command()
-	cmd.SetArgs([]string{"tls", "--out-dir", outDir, "--common-name", "localhost", "--host", "localhost", "--cert-name", "server.crt", "--key-name", "server.key"})
+	cmd = &cli.CLI{Name: "arcane", Commands: cli.Commands{generate.Command()}, Args: []string{
+		"generate", "tls", "--out-dir", outDir, "--common-name", "localhost", "--host", "localhost", "--cert-name", "server.crt", "--key-name", "server.key",
+	}}
 	_, err = captureOutput(func() error {
-		_, executeCErr := cmd.ExecuteC()
+		_, executeCErr := cmd.Run(t.Context())
 		return executeCErr
 	})
 

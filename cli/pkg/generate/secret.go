@@ -5,48 +5,59 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 )
 
 var secretFormats = []string{"base64", "hex", "env", "docker", "all"}
 
-func newSecretCmd() *cobra.Command {
-	var opts struct {
-		format string
-		length int
-	}
-	cmd := &cobra.Command{
-		Use:   "secret",
-		Short: "Generate cryptographic secrets",
-		Long:  `Generate a secure cryptographic secret for ARCANE_ENCRYPTION_KEY.`,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newSecretCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "secret",
+		Synopsis: "Generate cryptographic secrets",
+		Help:     `Generate a secure cryptographic secret for ARCANE_ENCRYPTION_KEY.`,
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "format", Short: "f", Default: "base64", Usage: "output format: " + strings.Join(secretFormats, ", ")},
+			cli.Flag[int]{Name: "length", Short: "l", Default: 32, Usage: "secret length in bytes (default: 32 for AES-256)"},
+		},
+		Before: noArgs,
+		Complete: func(cmd *cli.Context, _ string) []string {
+			if len(cmd.RawArgs) > 0 && slices.Contains([]string{"--format", "-f"}, cmd.RawArgs[len(cmd.RawArgs)-1]) {
+				return secretFormats
+			}
+			return nil
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				format string
+				length int
+			}{
+				format: cmd.Flag[string]("format"),
+				length: cmd.Flag[int]("length"),
+			}
+
 			return generateSecrets(cmd, opts.format, opts.length)
 		},
 	}
-	cmd.Flags().StringVarP(&opts.format, "format", "f", "base64", "output format: "+strings.Join(secretFormats, ", "))
-	_ = cmd.RegisterFlagCompletionFunc("format", cobra.FixedCompletions(secretFormats, cobra.ShellCompDirectiveNoFileComp))
-	cmd.Flags().IntVarP(&opts.length, "length", "l", 32, "secret length in bytes (default: 32 for AES-256)")
-	return cmd
 }
 
-func generateSecrets(cmd *cobra.Command, secretFormat string, secretLength int) error {
+func generateSecrets(cmd *cli.Context, secretFormat string, secretLength int) error {
 	if !slices.Contains(secretFormats, secretFormat) {
 		return fmt.Errorf("unknown format: %s (supported: %s)", secretFormat, strings.Join(secretFormats, ", "))
 	}
-	w := cmd.OutOrStdout()
+	w := os.Stdout
 	encryptionKey := make([]byte, secretLength)
 	if _, err := rand.Read(encryptionKey); err != nil {
 		return fmt.Errorf("failed to generate encryption key: %w", err)
 	}
 
 	if jsonOutput(cmd) {
-		return printJSON(cmd, struct {
+		return printJSON(struct {
 			EncryptionKey string `json:"encryptionKey"`
 			Hex           string `json:"hex,omitempty"`
 		}{

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -21,21 +21,27 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func newKillCmd() *cobra.Command {
-	var opts struct {
-		signal string
-	}
-	command := &cobra.Command{
-		Use:          "kill <container-id|name>",
-		Short:        "Kill a container (send a signal to its main process)",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newKillCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "kill",
+		Synopsis: "Kill a container (send a signal to its main process)",
+		Usage:    "<container-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "signal", Usage: "Signal to send (for example SIGTERM, SIGKILL); defaults to SIGKILL"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				signal string
+			}{
+				signal: cmd.Flag[string]("signal"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -55,22 +61,21 @@ func newKillCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.signal, "signal", "", "Signal to send (for example SIGTERM, SIGKILL); defaults to SIGKILL")
 	return command
 }
 
-func newPauseCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "pause <container-id|name>",
-		Short:        "Pause a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPauseCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "pause",
+		Synopsis: "Pause a container",
+		Usage:    "<container-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -87,18 +92,18 @@ func newPauseCmd() *cobra.Command {
 	}
 }
 
-func newUnpauseCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "unpause <container-id|name>",
-		Short:        "Unpause a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUnpauseCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "unpause",
+		Synopsis: "Unpause a container",
+		Usage:    "<container-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -115,27 +120,43 @@ func newUnpauseCmd() *cobra.Command {
 	}
 }
 
-func newCommitCmd() *cobra.Command {
-	var opts struct {
-		repository string
-		tag        string
-		comment    string
-		author     string
-		changes    []string
-		noPause    bool
-	}
-	command := &cobra.Command{
-		Use:          "commit <container-id|name>",
-		Short:        "Create an image from a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCommitCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "commit",
+		Synopsis: "Create an image from a container",
+		Usage:    "<container-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "repository", Usage: "Target image repository"},
+			cli.Flag[string]{Name: "tag", Usage: "Target image tag"},
+			cli.Flag[string]{Name: "comment", Usage: "Commit comment"},
+			cli.Flag[string]{Name: "author", Usage: "Commit author"},
+			cli.Flag[[]string]{Name: "change", Usage: "Dockerfile instruction to apply during commit (repeatable)"},
+			cli.Flag[bool]{Name: "no-pause", Usage: "Do not pause the container during commit"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				repository string
+				tag        string
+				comment    string
+				author     string
+				changes    []string
+				noPause    bool
+			}{
+				repository: cmd.Flag[string]("repository"),
+				tag:        cmd.Flag[string]("tag"),
+				comment:    cmd.Flag[string]("comment"),
+				author:     cmd.Flag[string]("author"),
+				changes:    cmd.Flag[[]string]("change"),
+				noPause:    cmd.Flag[bool]("no-pause"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -164,32 +185,32 @@ func newCommitCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.repository, "repository", "", "Target image repository")
-	command.Flags().StringVar(&opts.tag, "tag", "", "Target image tag")
-	command.Flags().StringVar(&opts.comment, "comment", "", "Commit comment")
-	command.Flags().StringVar(&opts.author, "author", "", "Commit author")
-	command.Flags().StringArrayVar(&opts.changes, "change", nil, "Dockerfile instruction to apply during commit (repeatable)")
-	command.Flags().BoolVar(&opts.noPause, "no-pause", false, "Do not pause the container during commit")
 	return command
 }
 
-func newEditCmd() *cobra.Command {
-	var opts struct {
-		file string
-	}
-	command := &cobra.Command{
-		Use:          "edit <container-id|name>",
-		Short:        "Edit a container's configuration",
-		Long:         "Without --file, prints the container's editable configuration as JSON (pipe it to a file, edit it, then re-apply). With --file, applies the edit payload and recreates the container.",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newEditCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "edit",
+		Synopsis: "Edit a container's configuration",
+		Usage:    "<container-id|name>",
+		Help:     "Without --file, prints the container's editable configuration as JSON (pipe it to a file, edit it, then re-apply). With --file, applies the edit payload and recreates the container.",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "file", Short: "f", Usage: "JSON edit payload to apply (omit to print the current editable configuration)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				file string
+			}{
+				file: cmd.Flag[string]("file"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -207,7 +228,7 @@ func newEditCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to read file %s: %w", opts.file, err)
 			}
-			data, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), filePath)
+			data, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, filePath)
 			if err != nil {
 				return fmt.Errorf("failed to read file %s: %w", opts.file, err)
 			}
@@ -231,26 +252,31 @@ func newEditCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVarP(&opts.file, "file", "f", "", "JSON edit payload to apply (omit to print the current editable configuration)")
 	return command
 }
 
-func newAutoUpdateCmd() *cobra.Command {
-	var opts struct {
-		enabled bool
-	}
-	command := &cobra.Command{
-		Use:          "auto-update <container-id|name>",
-		Short:        "Enable or disable auto-update for a container",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newAutoUpdateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "auto-update",
+		Synopsis: "Enable or disable auto-update for a container",
+		Usage:    "<container-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "enabled", Usage: "Whether auto-update is enabled for this container", Required: true},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				enabled bool
+			}{
+				enabled: cmd.Flag[bool]("enabled"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			resolved, _, err := ContainerRef.Resolve(cmd.Context(), c, args[0], false)
+			resolved, _, err := ContainerRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 			if err != nil {
 				return err
 			}
@@ -269,7 +295,5 @@ func newAutoUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().BoolVar(&opts.enabled, "enabled", false, "Whether auto-update is enabled for this container")
-	_ = command.MarkFlagRequired("enabled")
 	return command
 }

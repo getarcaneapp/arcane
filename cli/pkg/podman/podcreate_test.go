@@ -5,7 +5,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/types/v3"
 )
@@ -106,7 +106,7 @@ func TestPodCreateOptionsRequest(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := tt.opts.request(&cobra.Command{})
+			got, err := tt.opts.request(&cli.Context{Ctx: t.Context()})
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return

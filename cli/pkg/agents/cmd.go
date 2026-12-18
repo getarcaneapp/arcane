@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -13,37 +13,48 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "agents",
-		Aliases:     []string{"agent"},
-		Short:       "Manage agents",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "agents",
+		Aliases:  []string{"agent"},
+		Synopsis: "Manage agents",
+		Commands: cli.Commands{
+			newListCmd(),
+			newGetCmd(),
+			newTestCmd(),
+			newTunnelCmd(),
+			newDeleteCmd(),
+			newUpdateCmd(),
+			newVersionCmd(),
+			newCreateCmd(),
+		},
 	}
-	command.AddCommand(newListCmd())
-	command.AddCommand(newGetCmd())
-	command.AddCommand(newTestCmd())
-	command.AddCommand(newTunnelCmd())
-	command.AddCommand(newDeleteCmd())
-	command.AddCommand(newUpdateCmd())
-	command.AddCommand(newVersionCmd())
-	command.AddCommand(newCreateCmd())
+	cmdutil.SetScope(cmdutil.ScopeGlobal, command)
 	return command
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limit int
-		start int
-		all   bool
-	}
-	command := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List agents",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List agents",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of agents to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+				start int
+				all   bool
+			}{
+				limit: cmd.Flag[int]("limit"),
+				start: cmd.Flag[int]("start"),
+				all:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -66,47 +77,49 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of agents to show")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
 	return command
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete agent",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete agent",
+		Usage:    "<id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Force deletion without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete agent %s?", args[0]),
-				Path:           clitypes.Environment(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete agent %s?", cmd.Args[0]),
+				Path:           clitypes.Environment(cmd.Args[0]),
 				FailureMessage: "failed to delete agent",
 				SuccessMessage: "Agent deleted successfully",
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Force deletion without confirmation")
 	return command
 }
 
-func newGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "get <id>",
-		Short:        "Get agent details",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newGetCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "get",
+		Synopsis: "Get agent details",
+		Usage:    "<id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -114,7 +127,7 @@ func newGetCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Environment]{
 				Method:         http.MethodGet,
-				Path:           clitypes.Environment(args[0]),
+				Path:           clitypes.Environment(cmd.Args[0]),
 				FailureMessage: "failed to get agent",
 				Body:           nil,
 				Render: func(data types.Environment) error {
@@ -131,13 +144,13 @@ func newGetCmd() *cobra.Command {
 	}
 }
 
-func newTestCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "test <id>",
-		Short:        "Test agent connection",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTestCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "test",
+		Synopsis: "Test agent connection",
+		Usage:    "<id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -145,7 +158,7 @@ func newTestCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.EnvironmentTest]{
 				Method:         http.MethodPost,
-				Path:           clitypes.EnvironmentTest(args[0]),
+				Path:           clitypes.EnvironmentTest(cmd.Args[0]),
 				FailureMessage: "failed to test agent",
 				Render: func(types.EnvironmentTest) error {
 					output.Success("%s", "Agent connection test successful")
@@ -156,22 +169,24 @@ func newTestCmd() *cobra.Command {
 	}
 }
 
-func newTunnelCmd() *cobra.Command {
-	command := &cobra.Command{
-		Use:   "tunnel",
-		Short: "Manage agent tunnels",
+func newTunnelCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "tunnel",
+		Synopsis: "Manage agent tunnels",
+		Commands: cli.Commands{
+			newTunnelRestartCmd(),
+		},
 	}
-	command.AddCommand(newTunnelRestartCmd())
 	return command
 }
 
-func newTunnelRestartCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "restart <id>",
-		Short:        "Restart the agent tunnel for an agent",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTunnelRestartCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "restart",
+		Synopsis: "Restart the agent tunnel for an agent",
+		Usage:    "<id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -179,7 +194,7 @@ func newTunnelRestartCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.EnvironmentTunnelRestart]{
 				Method:         http.MethodPost,
-				Path:           clitypes.EnvironmentTunnelRestart(args[0]),
+				Path:           clitypes.EnvironmentTunnelRestart(cmd.Args[0]),
 				FailureMessage: "failed to restart agent tunnel",
 				Render: func(data types.EnvironmentTunnelRestart) error {
 					if !data.Reconnected {
@@ -195,33 +210,41 @@ func newTunnelRestartCmd() *cobra.Command {
 	}
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		name    string
-		enabled bool
-	}
-	command := &cobra.Command{
-		Use:          "update <id>",
-		Short:        "Update agent",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update agent",
+		Usage:    "<id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "Agent name"},
+			cli.Flag[bool]{Name: "enabled", Usage: "Enable agent"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				name    string
+				enabled bool
+			}{
+				name:    cmd.Flag[string]("name"),
+				enabled: cmd.Flag[bool]("enabled"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			req := map[string]any{}
-			if cmd.Flags().Changed("name") {
+			if cmd.Flags.IsSet("name") {
 				req["name"] = opts.name
 			}
-			if cmd.Flags().Changed("enabled") {
+			if cmd.Flags.IsSet("enabled") {
 				req["enabled"] = opts.enabled
 			}
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Environment]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.Environment(args[0]),
+				Path:           clitypes.Environment(cmd.Args[0]),
 				FailureMessage: "failed to update agent",
 				Body:           req,
 				Render: func(data types.Environment) error {
@@ -235,22 +258,27 @@ func newUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.name, "name", "", "Agent name")
-	command.Flags().BoolVar(&opts.enabled, "enabled", false, "Enable agent")
 	return command
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts struct {
-		name    string
-		enabled bool
-	}
-	command := &cobra.Command{
-		Use:          "create",
-		Short:        "Create agent",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newCreateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create agent",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "Agent name (required)", Required: true},
+			cli.Flag[bool]{Name: "enabled", Default: true, Usage: "Enable agent"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				name    string
+				enabled bool
+			}{
+				name:    cmd.Flag[string]("name"),
+				enabled: cmd.Flag[bool]("enabled"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -271,7 +299,7 @@ func newCreateCmd() *cobra.Command {
 					output.KeyValue("API URL", data.ApiUrl)
 					output.KeyValue("Enabled", data.Enabled)
 
-					snippets, snippetsErr := c.PostJSON[types.DeploymentSnippet](cmd.Context(), clitypes.EnvironmentDeployment(data.ID), nil)
+					snippets, snippetsErr := c.PostJSON[types.DeploymentSnippet](cmd.Ctx, clitypes.EnvironmentDeployment(data.ID), nil)
 					if snippetsErr != nil {
 						return fmt.Errorf("failed to create deployment snippets: %w", snippetsErr)
 					}
@@ -286,19 +314,16 @@ func newCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.name, "name", "", "Agent name (required)")
-	command.Flags().BoolVar(&opts.enabled, "enabled", true, "Enable agent")
-	_ = command.MarkFlagRequired("name")
 	return command
 }
 
-func newVersionCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "version <id>",
-		Short:        "Get agent version",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newVersionCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "version",
+		Synopsis: "Get agent version",
+		Usage:    "<id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -306,7 +331,7 @@ func newVersionCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.VersionInfo]{
 				Method:         http.MethodGet,
-				Path:           clitypes.EnvironmentVersion(args[0]),
+				Path:           clitypes.EnvironmentVersion(cmd.Args[0]),
 				FailureMessage: "failed to get agent version",
 				Render: func(data types.VersionInfo) error {
 					output.Header("Agent Version")

@@ -447,6 +447,8 @@ github.com/ncruces/go-strftime v1.2.0 h1:YoXY6lZj7fKOGvyMS1pMFKFURdu6wXvnx5LYjyq
 github.com/ncruces/go-strftime v1.2.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
 github.com/nicholas-fedor/shoutrrr v0.27.0 h1:2O1bqMPgdSNlSdeosdzDAen9eGDNuHWgdKm1GgpXoCs=
 github.com/nicholas-fedor/shoutrrr v0.27.0/go.mod h1:ZaWSQ/rEkJ9Uhue5LevJxfCEMZyEqhcnS6F5xh1NcJM=
+github.com/ofkm/cli v0.1.0 h1:AEXNs3gqliRv+zxexIxoHuHRUCcod/Ui0sfvLGrCk+w=
+github.com/ofkm/cli v0.1.0/go.mod h1:/vwdPAmDEyFFJbgQix+KqsvPQUQDM8mzfa2SgD+tFEc=
 github.com/oklog/ulid/v2 v2.1.2 h1:IEclFb9JNvzYA6MW2SCxbLzcHTVsfqm3PrqGQJH5zec=
 github.com/oklog/ulid/v2 v2.1.2/go.mod h1:rcEKHmBBKfef9DhnvX7y1HZBYxjXb0cP5ExxNsTT1QQ=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=

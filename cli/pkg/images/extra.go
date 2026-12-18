@@ -17,7 +17,7 @@ import (
 	"time"
 
 	charmLog "charm.land/log/v2"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -41,21 +41,20 @@ var buildRef = cmdutil.ResourceRef[types.ImageBuildRecord, types.ImageBuildRecor
 	IdentifierOf: func(item types.ImageBuildRecord) string { return item.ID },
 }
 
-func newSearchCmd() *cobra.Command {
-	return &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
-		Use:          "search <term>",
-		Short:        "Search Docker Hub images",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newSearchCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "search",
+		Synopsis: "Search Docker Hub images",
+		Usage:    "<term>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			path := clitypes.ImagesSearch(c.EnvID()) + "?term=" + url.QueryEscape(args[0])
+			path := clitypes.ImagesSearch(c.EnvID()) + "?term=" + url.QueryEscape(cmd.Args[0])
 
 			log.Debugf("Searching images from: %s", path)
 
@@ -75,15 +74,17 @@ func newSearchCmd() *cobra.Command {
 			})
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
+	return cmd
 }
 
-func newHistoryCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "history <image-id|name>",
-		Short:        "Show image layer history",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newHistoryCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "history",
+		Synopsis: "Show image layer history",
+		Usage:    "<image-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -92,7 +93,7 @@ func newHistoryCmd() *cobra.Command {
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
 
-			resolved, _, err := ImageRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := ImageRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -121,13 +122,13 @@ func newHistoryCmd() *cobra.Command {
 	}
 }
 
-func newTagCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "tag <image-id|name> <new-ref>",
-		Short:        "Add a repository tag to an image",
-		Args:         cobra.ExactArgs(2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTagCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "tag",
+		Synopsis: "Add a repository tag to an image",
+		Usage:    "<image-id|name> <new-ref>",
+		Before:   cmdutil.ExactArgs(2),
+		Run: func(cmd *cli.Context) error {
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -136,13 +137,13 @@ func newTagCmd() *cobra.Command {
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
 
-			resolved, _, err := ImageRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := ImageRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
 			imageID := resolved.ID
 
-			repository, tag := strings.TrimSpace(args[1]), ""
+			repository, tag := strings.TrimSpace(cmd.Args[1]), ""
 			if index := strings.LastIndex(repository, ":"); index > 0 && !strings.Contains(repository[index+1:], "/") {
 				repository, tag = repository[:index], repository[index+1:]
 			}
@@ -166,13 +167,13 @@ func newTagCmd() *cobra.Command {
 	}
 }
 
-func newExportCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "export <image-id|name> [output-file]",
-		Short:        "Download an image as a tar archive",
-		Args:         cobra.RangeArgs(1, 2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newExportCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "export",
+		Synopsis: "Download an image as a tar archive",
+		Usage:    "<image-id|name> [output-file]",
+		Before:   cmdutil.RangeArgs(1, 2),
+		Run: func(cmd *cli.Context) error {
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -184,23 +185,23 @@ func newExportCmd() *cobra.Command {
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
 
-			resolved, _, err := ImageRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := ImageRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
 			imageID := resolved.ID
 
-			name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(strings.TrimSpace(args[0]))
+			name := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(strings.TrimSpace(cmd.Args[0]))
 			outputFile := cmp.Or(strings.Trim(name, "._-"), "image") + ".tar"
-			if len(args) == 2 {
-				outputFile = args[1]
+			if len(cmd.Args) == 2 {
+				outputFile = cmd.Args[1]
 			}
 
 			path := clitypes.ImageExport(c.EnvID(), imageID)
 
 			log.Debugf("Exporting image from: %s", path)
 
-			resp, err := c.RequestRaw(cmd.Context(), http.MethodGet, path, nil, nil)
+			resp, err := c.RequestRaw(cmd.Ctx, http.MethodGet, path, nil, nil)
 			if err != nil {
 				return fmt.Errorf("failed to export image: %w", err)
 			}
@@ -213,7 +214,7 @@ func newExportCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to create output file: %w", err)
 			}
-			file, err := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
+			file, err := acfs.Host{Special: true}.OpenFile(cmd.Ctx, outputPath, acfs.OpenOptions{
 				Mode:     0o666,
 				Write:    true,
 				Create:   true,
@@ -223,7 +224,7 @@ func newExportCmd() *cobra.Command {
 				return fmt.Errorf("failed to create output file: %w", err)
 			}
 
-			written, err := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
+			written, err := output.Copy(cmd.Ctx, file, resp.Body, output.TransferOptions{
 				Total:        resp.ContentLength,
 				Label:        "Exporting image",
 				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
@@ -232,7 +233,7 @@ func newExportCmd() *cobra.Command {
 				err = closeErr
 			}
 			if err != nil {
-				_ = acfs.Host{}.Remove(context.WithoutCancel(cmd.Context()), outputPath)
+				_ = acfs.Host{}.Remove(context.WithoutCancel(cmd.Ctx), outputPath)
 				return fmt.Errorf("failed to write image archive: %w", err)
 			}
 
@@ -249,25 +250,35 @@ func newExportCmd() *cobra.Command {
 	}
 }
 
-func newAttestationsCmd() *cobra.Command {
-	var opts struct {
-		platform      string
-		predicateType string
-		statement     bool
-	}
-	command := &cobra.Command{
-		Use:          "attestations <image>",
-		Short:        "Show in-toto attestations attached to an image",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newAttestationsCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "attestations",
+		Synopsis: "Show in-toto attestations attached to an image",
+		Usage:    "<image>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "platform", Usage: "OCI platform selector (e.g. linux/amd64)"},
+			cli.Flag[string]{Name: "predicate-type", Usage: "Exact in-toto predicate type URI to include"},
+			cli.Flag[bool]{Name: "statement", Usage: "Include verbatim statement JSON bodies (implies JSON output)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				platform      string
+				predicateType string
+				statement     bool
+			}{
+				platform:      cmd.Flag[string]("platform"),
+				predicateType: cmd.Flag[string]("predicate-type"),
+				statement:     cmd.Flag[bool]("statement"),
+			}
+
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			imageName := strings.TrimSpace(args[0])
+			imageName := strings.TrimSpace(cmd.Args[0])
 			if imageName == "" {
 				return errors.New("image identifier is required")
 			}
@@ -328,36 +339,60 @@ func newAttestationsCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&opts.platform, "platform", "", "OCI platform selector (e.g. linux/amd64)")
-	command.Flags().StringVar(&opts.predicateType, "predicate-type", "", "Exact in-toto predicate type URI to include")
-	command.Flags().BoolVar(&opts.statement, "statement", false, "Include verbatim statement JSON bodies (implies JSON output)")
 	cmdutil.SetResource(ImageRef, command)
 	return command
 }
 
-func newBuildCmd() *cobra.Command {
-	var opts struct {
-		dockerfile string
-		inlineFile string
-		target     string
-		network    string
-		provider   string
-		tags       []string
-		args       []string
-		platforms  []string
-		noCache    bool
-		pull       bool
-		push       bool
-		load       bool
-	}
-	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeDestination},
-		Use:          "build <context-dir|git-url>",
-		Short:        "Build an image with BuildKit on the server",
-		Long:         "Build a Docker image using BuildKit with streaming progress output.\n\nThe context argument is a build context directory on the Arcane server or a Git URL.",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBuildCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "build",
+		Synopsis: "Build an image with BuildKit on the server",
+		Usage:    "<context-dir|git-url>",
+		Help:     "Build a Docker image using BuildKit with streaming progress output.\n\nThe context argument is a build context directory on the Arcane server or a Git URL.",
+		Flags: cli.Flags{
+			cli.Flag[[]string]{Name: "tag", Short: "t", Usage: "Image tag (repeatable)"},
+			cli.Flag[string]{Name: "file", Short: "f", Usage: "Dockerfile path within the build context"},
+			cli.Flag[string]{Name: "dockerfile-inline", Usage: "Local Dockerfile whose content is sent as the inline Dockerfile"},
+			cli.Flag[[]string]{Name: "build-arg", Usage: "Build argument KEY=VALUE (repeatable)"},
+			cli.Flag[string]{Name: "target", Usage: "Target build stage"},
+			cli.Flag[[]string]{Name: "platform", Usage: "Target platform (repeatable)"},
+			cli.Flag[string]{Name: "network", Usage: "Build network mode"},
+			cmdutil.Enum(cli.Flag[string]{Name: "provider", Usage: "Build provider override"}, "local", "depot"),
+			cli.Flag[bool]{Name: "no-cache", Usage: "Disable build cache"},
+			cli.Flag[bool]{Name: "pull", Usage: "Always pull referenced base images"},
+			cli.Flag[bool]{Name: "push", Usage: "Push the image after building"},
+			cli.Flag[bool]{Name: "load", Usage: "Load the image into the local Docker daemon"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				dockerfile string
+				inlineFile string
+				target     string
+				network    string
+				provider   string
+				tags       []string
+				args       []string
+				platforms  []string
+				noCache    bool
+				pull       bool
+				push       bool
+				load       bool
+			}{
+				tags:       cmd.Flag[[]string]("tag"),
+				dockerfile: cmd.Flag[string]("file"),
+				inlineFile: cmd.Flag[string]("dockerfile-inline"),
+				args:       cmd.Flag[[]string]("build-arg"),
+				target:     cmd.Flag[string]("target"),
+				platforms:  cmd.Flag[[]string]("platform"),
+				network:    cmd.Flag[string]("network"),
+				provider:   cmd.Flag[string]("provider"),
+				noCache:    cmd.Flag[bool]("no-cache"),
+				pull:       cmd.Flag[bool]("pull"),
+				push:       cmd.Flag[bool]("push"),
+				load:       cmd.Flag[bool]("load"),
+			}
+
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
@@ -368,7 +403,7 @@ func newBuildCmd() *cobra.Command {
 			c.SetTimeout(30 * time.Minute)
 
 			requestBody := types.BuildRequest{
-				ContextDir: args[0], Dockerfile: opts.dockerfile,
+				ContextDir: cmd.Args[0], Dockerfile: opts.dockerfile,
 				Tags: opts.tags, Target: opts.target,
 				Platforms: opts.platforms, Network: opts.network,
 				Provider: opts.provider, NoCache: opts.noCache,
@@ -379,7 +414,7 @@ func newBuildCmd() *cobra.Command {
 				if absErr != nil {
 					return fmt.Errorf("failed to read Dockerfile: %w", absErr)
 				}
-				content, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), inlinePath)
+				content, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Ctx, inlinePath)
 				if readFileErr != nil {
 					return fmt.Errorf("failed to read Dockerfile: %w", readFileErr)
 				}
@@ -404,7 +439,7 @@ func newBuildCmd() *cobra.Command {
 
 			log.Debugf("Building image via: %s", path)
 
-			resp, err := c.Request(cmd.Context(), http.MethodPost, path, jsontext.Value(payload))
+			resp, err := c.Request(cmd.Ctx, http.MethodPost, path, jsontext.Value(payload))
 			if err != nil {
 				return fmt.Errorf("failed to build image: %w", err)
 			}
@@ -416,36 +451,40 @@ func newBuildCmd() *cobra.Command {
 			return readBuildStream(cmd, resp.Body)
 		},
 	}
-	command.Flags().StringArrayVarP(&opts.tags, "tag", "t", nil, "Image tag (repeatable)")
-	command.Flags().StringVarP(&opts.dockerfile, "file", "f", "", "Dockerfile path within the build context")
-	command.Flags().StringVar(&opts.inlineFile, "dockerfile-inline", "", "Local Dockerfile whose content is sent as the inline Dockerfile")
-	command.Flags().StringArrayVar(&opts.args, "build-arg", nil, "Build argument KEY=VALUE (repeatable)")
-	command.Flags().StringVar(&opts.target, "target", "", "Target build stage")
-	command.Flags().StringArrayVar(&opts.platforms, "platform", nil, "Target platform (repeatable)")
-	command.Flags().StringVar(&opts.network, "network", "", "Build network mode")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.provider, "provider", "", "", "Build provider override", "local", "depot")
-	command.Flags().BoolVar(&opts.noCache, "no-cache", false, "Disable build cache")
-	command.Flags().BoolVar(&opts.pull, "pull", false, "Always pull referenced base images")
-	command.Flags().BoolVar(&opts.push, "push", false, "Push the image after building")
-	command.Flags().BoolVar(&opts.load, "load", false, "Load the image into the local Docker daemon")
+	cmdutil.SetScope(cmdutil.ScopeDestination, command)
 	return command
 }
 
-func newBuildsCmd() *cobra.Command {
-	var opts struct {
-		status   string
-		provider string
-		limit    int
-		start    int
-		all      bool
-	}
-	command := &cobra.Command{
-		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeMerged},
-		Use:          "builds",
-		Short:        "List image build history",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBuildsCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "builds",
+		Synopsis: "List image build history",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Usage: "Number of builds to show (server default 20)"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+			cmdutil.Enum(cli.Flag[string]{Name: "status", Usage: "Filter by status"}, "running", "success", "failed"),
+			cmdutil.Enum(cli.Flag[string]{Name: "provider", Usage: "Filter by provider"}, "local", "depot"),
+		},
+		Commands: cli.Commands{
+			newBuildsGetCmd(),
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				status   string
+				provider string
+				limit    int
+				start    int
+				all      bool
+			}{
+				limit:    cmd.Flag[int]("limit"),
+				start:    cmd.Flag[int]("start"),
+				all:      cmd.Flag[bool]("all"),
+				status:   cmd.Flag[string]("status"),
+				provider: cmd.Flag[string]("provider"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -485,29 +524,24 @@ func newBuildsCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limit, "limit", "n", 0, "Number of builds to show (server default 20)")
-	command.Flags().IntVar(&opts.start, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.all, "all", "a", false, cmdutil.AllFlagUsage)
-	cmdutil.EnumVarP(command, command.Flags(), &opts.status, "status", "", "", "Filter by status", "running", "success", "failed")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.provider, "provider", "", "", "Filter by provider", "local", "depot")
-	command.AddCommand(newBuildsGetCmd())
+	cmdutil.SetScope(cmdutil.ScopeMerged, command)
 	return command
 }
 
-func newBuildsGetCmd() *cobra.Command {
-	command := &cobra.Command{
-		Use:          "get <build-id>",
-		Short:        "Get an image build history entry",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBuildsGetCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "get",
+		Synopsis: "Get an image build history entry",
+		Usage:    "<build-id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			log := charmLog.Default()
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
-			path := clitypes.ImageBuild(c.EnvID(), args[0])
+			path := clitypes.ImageBuild(c.EnvID(), cmd.Args[0])
 
 			log.Debugf("Getting image build from: %s", path)
 
@@ -576,7 +610,7 @@ func truncateCell(value string, limit int) string {
 	return value
 }
 
-func readBuildStream(cmd *cobra.Command, reader io.Reader) error {
+func readBuildStream(cmd *cli.Context, reader io.Reader) error {
 	jsonMode := cmdutil.JSONOutputEnabled(cmd)
 	frames := make([]jsontext.Value, 0)
 	scanner := bufio.NewScanner(reader)

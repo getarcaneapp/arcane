@@ -8,12 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
-	"github.com/creack/pty"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/output"
@@ -61,13 +59,13 @@ func TestRun(t *testing.T) {
 			c, newErr := client.New(&types.Config{ServerURL: server.URL, APIKey: "test-key"})
 			require.NoError(t, newErr)
 			var stdout, stderr bytes.Buffer
-			cmd := &cobra.Command{Use: "get", Short: "Get record"}
-			cmd.SetContext(t.Context())
-			cmd.Flags().Bool("json", tt.json, "")
-			cmd.SetOut(&stdout)
-			cmd.SetErr(&stderr)
+			cmd := &cli.Context{
+				Ctx:     t.Context(),
+				Command: &cli.Command{Name: "get", Synopsis: "Get record"},
+				Flags:   cli.NewFlagSet(cli.Flag[bool]{Name: "json", Default: tt.json}),
+			}
 			oldOut, oldErr := output.Stdout(), output.Stderr()
-			output.Configure(&stdout, &stderr, tt.json, true, cmd.Short)
+			output.Configure(&stdout, &stderr, tt.json, true, cmd.Command.Synopsis)
 			defer output.Configure(oldOut, oldErr, false, true, "Loading")
 			renderCalls := 0
 			runErr := Run(cmd, c, Spec[record]{
@@ -80,7 +78,7 @@ func TestRun(t *testing.T) {
 					if tt.renderErr != nil {
 						return tt.renderErr
 					}
-					_, printErr := fmt.Fprintf(cmd.OutOrStdout(), "name: %s\n", item.Name)
+					_, printErr := fmt.Fprintf(output.Stdout(), "name: %s\n", item.Name)
 					return printErr
 				},
 			})
@@ -100,8 +98,7 @@ func TestRun(t *testing.T) {
 }
 
 func TestRunRequiresRender(t *testing.T) {
-	cmd := &cobra.Command{Use: "get"}
-	cmd.SetContext(t.Context())
+	cmd := &cli.Context{Ctx: t.Context(), Command: &cli.Command{Name: "get"}, Flags: cli.NewFlagSet()}
 	require.ErrorContains(t, Run(cmd, nil, Spec[string]{Method: http.MethodGet}), "requires Render in text mode")
 }
 
@@ -142,19 +139,11 @@ func TestRunDelete(t *testing.T) {
 			c, newErr := client.NewUnauthenticated(&types.Config{ServerURL: server.URL})
 			require.NoError(t, newErr)
 			var stdout, stderr bytes.Buffer
-			cmd := &cobra.Command{Use: "delete"}
-			cmd.SetContext(t.Context())
-			cmd.SetOut(&stdout)
-			cmd.SetErr(&stderr)
-			cmd.SetIn(strings.NewReader("y\n"))
-			cmd.Flags().Bool("json", tt.json, "")
-			cmd.Flags().Bool("yes", tt.yes, "")
-			if tt.terminal {
-				master, terminal, terminalErr := pty.Open()
-				require.NoError(t, terminalErr)
-				defer func() { _ = master.Close(); _ = terminal.Close() }()
-				t.Setenv("TERM", "xterm")
-				cmd.SetIn(confirmationInput{Reader: strings.NewReader(tt.answer), terminal: terminal})
+			setStdin(t, cmp.Or(tt.answer, "y\n"), tt.terminal)
+			cmd := &cli.Context{
+				Ctx:     t.Context(),
+				Command: &cli.Command{Name: "delete"},
+				Flags:   cli.NewFlagSet(cli.Flag[bool]{Name: "json", Default: tt.json}, cli.Flag[bool]{Name: "yes", Default: tt.yes}),
 			}
 			oldOut, oldErr := output.Stdout(), output.Stderr()
 			output.Configure(&stdout, &stderr, tt.json, true, "Delete record")

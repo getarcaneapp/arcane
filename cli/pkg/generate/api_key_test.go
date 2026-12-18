@@ -5,16 +5,16 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/pkg/generate"
 )
 
 func TestAPIKeyDefaultOutput(t *testing.T) {
-	cmd := generate.Command()
-	cmd.SetArgs([]string{"api-key"})
+	cmd := &cli.CLI{Name: "arcane", Commands: cli.Commands{generate.Command()}, Args: []string{"generate", "api-key"}}
 
 	out, err := captureOutput(func() error {
-		_, err := cmd.ExecuteC()
+		_, err := cmd.Run(t.Context())
 		return err
 	})
 

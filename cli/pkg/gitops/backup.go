@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -29,68 +29,66 @@ type (
 	}
 )
 
-func newPreviewCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "preview <sync-id|name>",
-		Short:        "Preview the files the next push to Git would change",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE:         runPreview,
+func newPreviewCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "preview",
+		Synopsis: "Preview the files the next push to Git would change",
+		Usage:    "<sync-id|name>",
+		Before:   cmdutil.ExactArgs(1),
+		Run:      runPreview,
 	}
 	cmdutil.SetResource(gitopsSyncRef, cmd)
 	return cmd
 }
 
-func newHistoryCmd() *cobra.Command {
-	var opts historyOptions
-	cmd := &cobra.Command{
-		Use:          "history <sync-id|name>",
-		Short:        "List Git revisions that changed the pushed project files",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE:         opts.run,
+func newHistoryCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "history",
+		Synopsis: "List Git revisions that changed the pushed project files",
+		Usage:    "<sync-id|name>",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of revisions to show (max 200)"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			return (&historyOptions{limit: cmd.Flag[int]("limit")}).run(cmd)
+		},
 	}
-	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 20, "Number of revisions to show (max 200)")
 	cmdutil.SetResource(gitopsSyncRef, cmd)
 	return cmd
 }
 
-func newResolveCmd() *cobra.Command {
-	var opts resolveOptions
-	cmd := &cobra.Command{
-		Use:   "resolve <sync-id|name>",
-		Short: "Resolve a push conflict that needs attention",
-		Long: "Resolve a conflict on a gitops sync that pushes to Git.\n\n" +
+func newResolveCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "resolve",
+		Synopsis: "Resolve a push conflict that needs attention",
+		Usage:    "<sync-id|name>",
+		Help: "Resolve a conflict on a gitops sync that pushes to Git.\n\n" +
 			"use_arcane keeps the Arcane copies of the conflicting files and pushes them to Git.\n" +
 			"use_repository replaces the conflicting project files with the repository copies (bidirectional syncs only).\n" +
 			"On a bidirectional sync, files changed on only one side merge normally with either strategy.",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE:         opts.run,
+		Flags: cli.Flags{
+			cmdutil.Enum(cli.Flag[string]{Name: "strategy", Default: types.GitOpsBackupConflictUseArcane, Usage: "Which copy of the conflicting files wins"},
+				types.GitOpsBackupConflictUseArcane, types.GitOpsBackupConflictUseRepository,
+			),
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Resolve without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			return (&resolveOptions{strategy: cmd.Flag[string]("strategy"), force: cmd.Flag[bool]("force")}).run(cmd)
+		},
 	}
-	cmdutil.EnumVarP(
-		cmd,
-		cmd.Flags(),
-		&opts.strategy,
-		"strategy",
-		"",
-		types.GitOpsBackupConflictUseArcane,
-		"Which copy of the conflicting files wins",
-		types.GitOpsBackupConflictUseArcane,
-		types.GitOpsBackupConflictUseRepository,
-	)
-	cmd.Flags().BoolVarP(&opts.force, "force", "f", false, "Resolve without confirmation")
 	cmdutil.SetResource(gitopsSyncRef, cmd)
 	return cmd
 }
 
-func runPreview(cmd *cobra.Command, args []string) error {
+func runPreview(cmd *cli.Context) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 
-	resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+	resolved, _, err := gitopsSyncRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 	if err != nil {
 		return err
 	}
@@ -115,13 +113,13 @@ func runPreview(cmd *cobra.Command, args []string) error {
 	})
 }
 
-func (o *historyOptions) run(cmd *cobra.Command, args []string) error {
+func (o *historyOptions) run(cmd *cli.Context) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 
-	resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+	resolved, _, err := gitopsSyncRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 	if err != nil {
 		return err
 	}
@@ -146,13 +144,13 @@ func (o *historyOptions) run(cmd *cobra.Command, args []string) error {
 	})
 }
 
-func (o *resolveOptions) run(cmd *cobra.Command, args []string) error {
+func (o *resolveOptions) run(cmd *cli.Context) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 
-	resolved, _, err := gitopsSyncRef.Resolve(cmd.Context(), c, args[0], false)
+	resolved, _, err := gitopsSyncRef.Resolve(cmd.Ctx, c, cmd.Args[0], false)
 	if err != nil {
 		return err
 	}

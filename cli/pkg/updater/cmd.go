@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
 	"getarcane.dev/cli/v3/internal/output"
@@ -16,24 +16,27 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "updater",
-		Aliases: []string{"upd"},
-		Short:   "Auto-updater operations",
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "updater",
+		Aliases:  []string{"upd"},
+		Synopsis: "Auto-updater operations",
+		Commands: cli.Commands{
+			newStatusCmd(),
+			newRunCmd(),
+			newHistoryCmd(),
+		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
-	cmd.AddCommand(newStatusCmd(), newRunCmd(), newHistoryCmd())
 	return cmd
 }
 
-func newStatusCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "status",
-		Short:        "Get updater status",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newStatusCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "status",
+		Synopsis: "Get updater status",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -54,13 +57,12 @@ func newStatusCmd() *cobra.Command {
 	}
 }
 
-func newRunCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "run",
-		Short:        "Run updater",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRunCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "run",
+		Synopsis: "Run updater",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -81,23 +83,28 @@ func newRunCmd() *cobra.Command {
 	return cmd
 }
 
-func newHistoryCmd() *cobra.Command {
-	var opts struct {
-		limit int
-	}
-	cmd := &cobra.Command{
-		Use:          "history",
-		Short:        "Get updater history",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newHistoryCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "history",
+		Synopsis: "Get updater history",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 50, Usage: "Number of history entries to show"},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limit int
+			}{
+				limit: cmd.Flag[int]("limit"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			path := clitypes.UpdaterHistory(c.EnvID())
-			if cmd.Flags().Changed("limit") {
+			if cmd.Flags.IsSet("limit") {
 				path = cmdutil.AppendQuery(path, url.Values{"limit": []string{strconv.Itoa(opts.limit)}})
 			}
 
@@ -123,7 +130,6 @@ func newHistoryCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVarP(&opts.limit, "limit", "n", 50, "Number of history entries to show")
 	return cmd
 }
 

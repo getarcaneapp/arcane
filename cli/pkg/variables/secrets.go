@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/client"
 	"getarcane.dev/cli/v3/internal/cmdutil"
@@ -24,26 +24,25 @@ type secretRow struct {
 	InjectIntoContainers bool     `json:"injectIntoContainers"`
 }
 
-func SecretsCommand() *cobra.Command {
-	command := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "secrets",
-		Aliases:     []string{"secret"},
-		Short:       "Manage manual secrets and external secret providers",
+func SecretsCommand() *cli.Command {
+	command := &cli.Command{
+		Name:     "secrets",
+		Aliases:  []string{"secret"},
+		Synopsis: "Manage manual secrets and external secret providers",
+		Commands: cli.Commands{&cli.Command{
+			Name:     "list",
+			Aliases:  []string{"ls"},
+			Synopsis: "List manual secrets and keys from enabled providers without values",
+			Before:   cmdutil.NoArgs,
+			Run:      listSecrets,
+		}, newCreateCmd("secret"), newUpdateCmd("secret"), newDeleteCmd("secret"), newProvidersCmd()},
 	}
-	command.AddCommand(&cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List manual secrets and keys from enabled providers without values",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE:         listSecrets,
-	}, newCreateCmd("secret"), newUpdateCmd("secret"), newDeleteCmd("secret"), newProvidersCmd())
+	cmdutil.SetScope(cmdutil.ScopeGlobal, command)
 	return command
 }
 
-func requireManualSecret(cmd *cobra.Command, c *client.Client, id string) error {
-	variables, err := c.GetJSON[[]types.GlobalVariable](cmd.Context(), clitypes.Variables())
+func requireManualSecret(cmd *cli.Context, c *client.Client, id string) error {
+	variables, err := c.GetJSON[[]types.GlobalVariable](cmd.Ctx, clitypes.Variables())
 	if err != nil {
 		return fmt.Errorf("failed to look up manual secret: %w", err)
 	}
@@ -55,17 +54,17 @@ func requireManualSecret(cmd *cobra.Command, c *client.Client, id string) error 
 	return fmt.Errorf("manual secret %q not found; manage external keys through their provider", id)
 }
 
-func listSecrets(cmd *cobra.Command, _ []string) error {
+func listSecrets(cmd *cli.Context) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 	// Manual and provider lists have independent permissions.
-	variables, varsErr := c.GetJSON[[]types.GlobalVariable](cmd.Context(), clitypes.Variables())
+	variables, varsErr := c.GetJSON[[]types.GlobalVariable](cmd.Ctx, clitypes.Variables())
 	if status, ok := errors.AsType[*client.StatusError](varsErr); varsErr != nil && (!ok || status.StatusCode != http.StatusForbidden) {
 		return fmt.Errorf("failed to list manual secrets: %w", varsErr)
 	}
-	providers, err := c.GetJSON[[]types.Provider](cmd.Context(), clitypes.VariableProviders())
+	providers, err := c.GetJSON[[]types.Provider](cmd.Ctx, clitypes.VariableProviders())
 	if status, ok := errors.AsType[*client.StatusError](err); err != nil && (varsErr != nil || !ok || status.StatusCode != http.StatusForbidden) {
 		return fmt.Errorf("failed to list providers: %w", err)
 	}

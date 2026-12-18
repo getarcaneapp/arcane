@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -66,82 +66,101 @@ const (
 	maxCLIExtractSize      = 128 * 1024 * 1024
 )
 
-var errCLIUpdateNotFound = errors.New("HTTP 404 Not Found")
+var (
+	errCLIUpdateNotFound = errors.New("HTTP 404 Not Found")
 
-func Command() *cobra.Command {
-	var opts cliUpdateOptions
-	cmd := &cobra.Command{
-		Annotations: map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:         "self-update",
-		Aliases:     []string{"self", "cli"},
-		Short:       "Update arcane-cli",
-		Long: `Update arcane-cli using the configured release channel.
+	cliUpdateFlags = cli.Flags{
+		cli.Flag[string]{Name: "version", Usage: "Stable release tag to install (default: latest)"},
+		cli.Flag[string]{Name: "target", Usage: "Binary path to replace (default: current executable)"},
+		cli.Flag[bool]{Name: "dry-run", Usage: "Check for an update without installing it"},
+		cli.Flag[bool]{Name: "verbose", Usage: "Print self-update resolution details"},
+	}
+)
+
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "self-update",
+		Aliases:  []string{"self", "cli"},
+		Synopsis: "Update arcane-cli",
+		Help: `Update arcane-cli using the configured release channel.
 
 Self-update verifies the release checksum file with Sigstore before installing.
 Trust data is fetched from tuf-repo-cdn.sigstore.dev and cached under the user
 cache directory at arcane-cli/sigstore, usable offline until expiry.
 Releases before v1.18.0 are unsigned and cannot be installed with self-update.
 Valid signatures do not prevent replay of older releases.`,
-		Args: cobra.NoArgs, SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, _ []string) error { return opts.runCLIUpdate(cmd, "") },
+		Commands: cli.Commands{
+			newSelfUpdateRunCmd(),
+			newSelfUpdateChannelCmd(),
+		},
+		Before: cmdutil.NoArgs,
+		Flags:  cliUpdateFlags,
+		Run:    func(cmd *cli.Context) error { return cliUpdateOptionsFrom(cmd).runCLIUpdate(cmd, "") },
 	}
-	cmd.AddCommand(newSelfUpdateRunCmd(), newSelfUpdateChannelCmd())
-	registerCLIUpdateFlags(cmd, &opts)
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
 	return cmd
 }
 
-func newSelfUpdateRunCmd() *cobra.Command {
-	var opts cliUpdateOptions
-	cmd := &cobra.Command{
-		Use: "run", Short: "Update arcane-cli using the configured channel",
-		Args: cobra.NoArgs, SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, _ []string) error { return opts.runCLIUpdate(cmd, "") },
+func newSelfUpdateRunCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "run",
+		Synopsis: "Update arcane-cli using the configured channel",
+		Before:   cmdutil.NoArgs,
+		Flags:    cliUpdateFlags,
+		Run:      func(cmd *cli.Context) error { return cliUpdateOptionsFrom(cmd).runCLIUpdate(cmd, "") },
 	}
-	registerCLIUpdateFlags(cmd, &opts)
 	return cmd
 }
 
-func newSelfUpdateChannelCmd() *cobra.Command {
-	var opts cliUpdateOptions
-	cmd := &cobra.Command{
-		Use: "channel <stable|next>", Short: "Set the CLI update channel and update arcane-cli",
-		Args: cobra.ExactArgs(1), SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error { return opts.setCLIUpdateChannelAndRun(cmd, args[0]) },
+func newSelfUpdateChannelCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "channel",
+		Synopsis: "Set the CLI update channel and update arcane-cli",
+		Usage:    "<stable|next>",
+		Commands: cli.Commands{
+			newSelfUpdateChannelValueCmd(cliUpdateChannelStable),
+			newSelfUpdateChannelValueCmd(cliUpdateChannelNext),
+		},
+		Before: cmdutil.ExactArgs(1),
+		Flags:  cliUpdateFlags,
+		Run: func(cmd *cli.Context) error {
+			return cliUpdateOptionsFrom(cmd).setCLIUpdateChannelAndRun(cmd, cmd.Args[0])
+		},
 	}
-	cmd.AddCommand(newSelfUpdateChannelValueCmd(cliUpdateChannelStable), newSelfUpdateChannelValueCmd(cliUpdateChannelNext))
-	registerCLIUpdateFlags(cmd, &opts)
 	return cmd
 }
 
-func newSelfUpdateChannelValueCmd(channel string) *cobra.Command {
-	var opts cliUpdateOptions
-	cmd := &cobra.Command{
-		Use: channel, Short: fmt.Sprintf("Set the CLI update channel to %s and update arcane-cli", channel),
-		Args: cobra.NoArgs, SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, _ []string) error { return opts.setCLIUpdateChannelAndRun(cmd, channel) },
+func newSelfUpdateChannelValueCmd(channel string) *cli.Command {
+	cmd := &cli.Command{
+		Name:     channel,
+		Synopsis: fmt.Sprintf("Set the CLI update channel to %s and update arcane-cli", channel),
+		Before:   cmdutil.NoArgs,
+		Flags:    cliUpdateFlags,
+		Run:      func(cmd *cli.Context) error { return cliUpdateOptionsFrom(cmd).setCLIUpdateChannelAndRun(cmd, channel) },
 	}
-	registerCLIUpdateFlags(cmd, &opts)
 	return cmd
 }
 
-func registerCLIUpdateFlags(cmd *cobra.Command, opts *cliUpdateOptions) {
-	cmd.Flags().StringVar(&opts.version, "version", "", "Stable release tag to install (default: latest)")
-	cmd.Flags().StringVar(&opts.target, "target", "", "Binary path to replace (default: current executable)")
-	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Check for an update without installing it")
-	cmd.Flags().BoolVar(&opts.verbose, "verbose", false, "Print self-update resolution details")
+func cliUpdateOptionsFrom(cmd *cli.Context) cliUpdateOptions {
+	return cliUpdateOptions{
+		version: cmd.Flag[string]("version"),
+		target:  cmd.Flag[string]("target"),
+		dryRun:  cmd.Flag[bool]("dry-run"),
+		verbose: cmd.Flag[bool]("verbose"),
+	}
 }
 
-func (opts cliUpdateOptions) setCLIUpdateChannelAndRun(cmd *cobra.Command, channel string) error {
+func (opts cliUpdateOptions) setCLIUpdateChannelAndRun(cmd *cli.Context, channel string) error {
 	channel = strings.ToLower(strings.TrimSpace(channel))
 	if channel != cliUpdateChannelNext && channel != cliUpdateChannelStable {
 		return fmt.Errorf("invalid update channel %q (expected stable or next)", channel)
 	}
-	cfg, err := config.Load(cmd.Context())
+	cfg, err := config.Load(cmd.Ctx)
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 	cfg.CLIUpdateChannel = channel
-	if saveErr := config.Save(cmd.Context(), cfg); saveErr != nil {
+	if saveErr := config.Save(cmd.Ctx, cfg); saveErr != nil {
 		return fmt.Errorf("failed to save config: %w", saveErr)
 	}
 
@@ -151,8 +170,8 @@ func (opts cliUpdateOptions) setCLIUpdateChannelAndRun(cmd *cobra.Command, chann
 	return opts.runCLIUpdate(cmd, channel)
 }
 
-func (opts cliUpdateOptions) runCLIUpdate(cmd *cobra.Command, overrideChannel string) error {
-	ctx := cmd.Context()
+func (opts cliUpdateOptions) runCLIUpdate(cmd *cli.Context, overrideChannel string) error {
+	ctx := cmd.Ctx
 	jsonMode := cmdutil.JSONOutputEnabled(cmd)
 	loading := output.StartTracker(ctx, output.Stderr(), !jsonMode, "Resolving update")
 	loading.NextStep()

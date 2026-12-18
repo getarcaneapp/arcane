@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -21,33 +21,27 @@ import (
 
 type (
 	settingsListConfig struct {
-		endpoint       func(*cobra.Command, string) (string, error)
+		endpoint       func(*cli.Context, string) (string, error)
 		failureMessage string
 		totalLabel     string
 	}
 )
 
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "settings",
-		Aliases: []string{"setting"},
-		Short:   "Manage settings",
+var scopeFlag = cli.Flag[string]{Name: "scope", Default: "agent", Usage: "Settings scope: agent, manager (app-wide), or authentication (global admin only)"}
+
+func Command() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "settings",
+		Aliases:  []string{"setting"},
+		Synopsis: "Manage settings",
+		Commands: cli.Commands{newListCmd(), newUpdateCmd(), newSetCmd(), newPublicCmd()},
 	}
 	cmdutil.SetScope(cmdutil.ScopeRead, cmd)
-	scoped := []*cobra.Command{newListCmd(), newUpdateCmd(), newSetCmd()}
-	for _, child := range scoped {
-		child.Flags().String("scope", "agent", "Settings scope: agent, manager (app-wide), or authentication (global admin only)")
-	}
-	cmd.AddCommand(append(scoped, newPublicCmd())...)
 	return cmd
 }
 
-func settingsEndpoint(cmd *cobra.Command, envID string) (string, error) {
-	scope, err := cmd.Flags().GetString("scope")
-	if err != nil {
-		return "", err
-	}
-	switch scope {
+func settingsEndpoint(cmd *cli.Context, envID string) (string, error) {
+	switch scope := cmd.Flag[string]("scope"); scope {
 	case "agent":
 		return clitypes.Settings(envID), nil
 	case "manager":
@@ -59,14 +53,14 @@ func settingsEndpoint(cmd *cobra.Command, envID string) (string, error) {
 	}
 }
 
-func newListCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List settings",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List settings",
+		Flags:    cli.Flags{scopeFlag},
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			return runSettingsList(cmd, settingsListConfig{
 				endpoint:       settingsEndpoint,
 				failureMessage: "failed to get settings",
@@ -76,21 +70,27 @@ func newListCmd() *cobra.Command {
 	}
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts struct {
-		file string
-	}
-	cmd := &cobra.Command{
-		Use:          "update",
-		Short:        "Update settings",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update settings",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "file", Short: "f", Usage: "Settings JSON file", Required: true},
+			scopeFlag,
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				file string
+			}{
+				file: cmd.Flag[string]("file"),
+			}
+
 			filePath, err := filepath.Abs(opts.file)
 			if err != nil {
 				return fmt.Errorf("failed to read file %s: %w", opts.file, err)
 			}
-			data, err := acfs.Host{Special: true}.ReadFile(cmd.Context(), filePath)
+			data, err := acfs.Host{Special: true}.ReadFile(cmd.Ctx, filePath)
 			if err != nil {
 				return fmt.Errorf("failed to read file %s: %w", opts.file, err)
 			}
@@ -104,26 +104,25 @@ func newUpdateCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
-	cmd.Flags().StringVarP(&opts.file, "file", "f", "", "Settings JSON file")
-	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
 
-func newSetCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "set <key> <value>",
-		Short:        "Set one setting",
-		SilenceUsage: true,
-		Args:         cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSettingsUpdate(cmd, types.SettingsUpdate{args[0]: args[1]})
+func newSetCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "set",
+		Synopsis: "Set one setting",
+		Usage:    "<key> <value>",
+		Flags:    cli.Flags{scopeFlag},
+		Before:   cmdutil.ExactArgs(2),
+		Run: func(cmd *cli.Context) error {
+			return runSettingsUpdate(cmd, types.SettingsUpdate{cmd.Args[0]: cmd.Args[1]})
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeAll, cmd)
 	return cmd
 }
 
-func runSettingsUpdate(cmd *cobra.Command, update types.SettingsUpdate) error {
+func runSettingsUpdate(cmd *cli.Context, update types.SettingsUpdate) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
@@ -133,7 +132,7 @@ func runSettingsUpdate(cmd *cobra.Command, update types.SettingsUpdate) error {
 	if err != nil {
 		return err
 	}
-	resp, err := c.Request(cmd.Context(), http.MethodPatch, endpoint, update)
+	resp, err := c.Request(cmd.Ctx, http.MethodPatch, endpoint, update)
 	if err != nil {
 		return fmt.Errorf("failed to update settings: %w", err)
 	}
@@ -160,15 +159,14 @@ func runSettingsUpdate(cmd *cobra.Command, update types.SettingsUpdate) error {
 	return nil
 }
 
-func newPublicCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "public",
-		Short:        "List public settings",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newPublicCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "public",
+		Synopsis: "List public settings",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			return runSettingsList(cmd, settingsListConfig{
-				endpoint: func(_ *cobra.Command, envID string) (string, error) {
+				endpoint: func(_ *cli.Context, envID string) (string, error) {
 					return clitypes.SettingsPublic(envID), nil
 				},
 				failureMessage: "failed to get public settings",
@@ -178,7 +176,7 @@ func newPublicCmd() *cobra.Command {
 	}
 }
 
-func runSettingsList(cmd *cobra.Command, cfg settingsListConfig) error {
+func runSettingsList(cmd *cli.Context, cfg settingsListConfig) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
@@ -188,7 +186,7 @@ func runSettingsList(cmd *cobra.Command, cfg settingsListConfig) error {
 	if err != nil {
 		return err
 	}
-	result, err := c.DoJSON[types.SettingsSnapshot](cmd.Context(), http.MethodGet, endpoint, nil)
+	result, err := c.DoJSON[types.SettingsSnapshot](cmd.Ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("%s: %w", cfg.failureMessage, err)
 	}

@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -68,29 +68,35 @@ var backupRef = cmdutil.ResourceRef[types.VolumeBackupEntry, types.VolumeBackupE
 	Promote: func(item types.VolumeBackupEntry) *types.VolumeBackupEntry { return &item },
 }
 
-func newRenameCmd() *cobra.Command {
-	var opts struct {
-		forceFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "rename <volume-name> <new-name>",
-		Short:        "Rename an unused volume",
-		Args:         cobra.ExactArgs(2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newRenameCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "rename",
+		Synopsis: "Rename an unused volume",
+		Usage:    "<volume-name> <new-name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Rename without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(2),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				forceFlag bool
+			}{
+				forceFlag: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := !opts.forceFlag && cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
 
 			confirmed, confirmationErr := cmdutil.ConfirmOrCancel(cmd, cmdutil.ConfirmOptions{
-				Label: fmt.Sprintf("Rename volume %s to %s? The volume is copied and the source is removed.", resolved.Name, args[1]),
+				Label: fmt.Sprintf("Rename volume %s to %s? The volume is copied and the source is removed.", resolved.Name, cmd.Args[1]),
 				Force: opts.forceFlag,
 			})
 			if confirmationErr != nil || !confirmed {
@@ -100,7 +106,7 @@ func newRenameCmd() *cobra.Command {
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.Volume]{
 				Method:         http.MethodPost,
 				Path:           clitypes.VolumeRename(c.EnvID(), resolved.Name),
-				Body:           types.VolumeRename{Name: args[1]},
+				Body:           types.VolumeRename{Name: cmd.Args[1]},
 				FailureMessage: "failed to rename volume",
 				Render: func(data types.Volume) error {
 					output.Success("Volume %s renamed to %s", resolved.Name, data.Name)
@@ -109,24 +115,26 @@ func newRenameCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Rename without confirmation")
 	return cmd
 }
 
-func newBackupsPolicyCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "policy <volume-name>",
-		Short:        "Show volume backup policies",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBackupsPolicyCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "policy",
+		Synopsis: "Show volume backup policies",
+		Usage:    "<volume-name>",
+		Commands: cli.Commands{
+			newBackupsPolicyUpdateCmd(),
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -141,25 +149,46 @@ func newBackupsPolicyCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.AddCommand(newBackupsPolicyUpdateCmd())
 	return cmd
 }
 
-func newBackupsPolicyUpdateCmd() *cobra.Command {
-	var opts backupPolicyOptions
-	cmd := &cobra.Command{
-		Use:          "update <volume-name>",
-		Short:        "Update volume backup policies",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBackupsPolicyUpdateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update volume backup policies",
+		Usage:    "<volume-name>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "enabled", Usage: "Enable or disable the policy"},
+			cli.Flag[string]{Name: "schedule", Usage: "Backup schedule (cron expression)"},
+			cli.Flag[int]{Name: "retention", Default: 7, Usage: "Number of backups to retain"},
+			cli.Flag[bool]{Name: "stop-containers", Usage: "Stop containers using the volume during backup"},
+			cli.Flag[bool]{Name: "local", Usage: "Store backups locally"},
+			cli.Flag[bool]{Name: "s3", Usage: "Store backups in S3"},
+			cli.Flag[string]{Name: "s3-destination", Usage: "Saved S3 destination ID"},
+			cli.Flag[string]{Name: "policy-id", Usage: "Policy to update when the volume has multiple policies"},
+			cli.Flag[string]{Name: "file", Usage: "JSON file with the full policy collection to PUT"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := backupPolicyOptions{
+				policyEnabled:        cmd.Flag[bool]("enabled"),
+				policySchedule:       cmd.Flag[string]("schedule"),
+				policyRetention:      cmd.Flag[int]("retention"),
+				policyStopContainers: cmd.Flag[bool]("stop-containers"),
+				policyLocal:          cmd.Flag[bool]("local"),
+				policyS3:             cmd.Flag[bool]("s3"),
+				policyS3Destination:  cmd.Flag[string]("s3-destination"),
+				policyID:             cmd.Flag[string]("policy-id"),
+				policyFile:           cmd.Flag[string]("file"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -181,78 +210,95 @@ func newBackupsPolicyUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&opts.policyEnabled, "enabled", false, "Enable or disable the policy")
-	cmd.Flags().StringVar(&opts.policySchedule, "schedule", "", "Backup schedule (cron expression)")
-	cmd.Flags().IntVar(&opts.policyRetention, "retention", 7, "Number of backups to retain")
-	cmd.Flags().BoolVar(&opts.policyStopContainers, "stop-containers", false, "Stop containers using the volume during backup")
-	cmd.Flags().BoolVar(&opts.policyLocal, "local", false, "Store backups locally")
-	cmd.Flags().BoolVar(&opts.policyS3, "s3", false, "Store backups in S3")
-	cmd.Flags().StringVar(&opts.policyS3Destination, "s3-destination", "", "Saved S3 destination ID")
-	cmd.Flags().StringVar(&opts.policyID, "policy-id", "", "Policy to update when the volume has multiple policies")
-	cmd.Flags().StringVar(&opts.policyFile, "file", "", "JSON file with the full policy collection to PUT")
 	return cmd
 }
 
-func newBackupsCmd() *cobra.Command {
-	var opts backupListOptions
-	cmd := &cobra.Command{
-		Use:          "backups <volume-name>",
-		Short:        "Manage volume backups",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE:         func(cmd *cobra.Command, args []string) error { return runBackupList(cmd, args, opts) },
+func newBackupsCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "backups",
+		Synopsis: "Manage volume backups",
+		Usage:    "<volume-name>",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of backups to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Commands: cli.Commands{
+			newBackupsListCmd(),
+			newBackupsPolicyCmd(),
+			newBackupsCreateCmd(),
+			newBackupsRestoreCmd(),
+			newBackupsDeleteCmd(),
+			newBackupsUploadCmd(),
+			newBackupsDownloadCmd(),
+			newBackupsFilesCmd(),
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := backupListOptions{
+				limitFlag: cmd.Flag[int]("limit"),
+				startFlag: cmd.Flag[int]("start"),
+				allFlag:   cmd.Flag[bool]("all"),
+			}
+			return runBackupList(cmd, cmd.Args, opts)
+		},
 	}
-	cmd.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of backups to show")
-	cmd.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage)
-	cmd.AddCommand(
-		newBackupsListCmd(),
-		newBackupsPolicyCmd(),
-		newBackupsCreateCmd(),
-		newBackupsRestoreCmd(),
-		newBackupsDeleteCmd(),
-		newBackupsUploadCmd(),
-		newBackupsDownloadCmd(),
-		newBackupsFilesCmd(),
-	)
 	return cmd
 }
 
-func newBackupsListCmd() *cobra.Command {
-	var opts backupListOptions
-	cmd := &cobra.Command{
-		Use:          "list <volume-name>",
-		Aliases:      []string{"ls"},
-		Short:        "List volume backups",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE:         func(cmd *cobra.Command, args []string) error { return runBackupList(cmd, args, opts) },
+func newBackupsListCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List volume backups",
+		Usage:    "<volume-name>",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of backups to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := backupListOptions{
+				limitFlag: cmd.Flag[int]("limit"),
+				startFlag: cmd.Flag[int]("start"),
+				allFlag:   cmd.Flag[bool]("all"),
+			}
+			return runBackupList(cmd, cmd.Args, opts)
+		},
 	}
-	cmd.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of backups to show")
-	cmd.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
-	cmd.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage)
 	return cmd
 }
 
-func newBackupsCreateCmd() *cobra.Command {
-	var opts struct {
-		backupCreateDestination   string
-		backupCreateS3Destination string
-		backupCreatePolicyID      string
-	}
-	cmd := &cobra.Command{
-		Use:          "create <volume-name>",
-		Short:        "Create a volume backup",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBackupsCreateCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a volume backup",
+		Usage:    "<volume-name>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "destination", Usage: "Backup destination (local, s3, local_s3)"},
+			cli.Flag[string]{Name: "s3-destination", Usage: "Saved S3 destination ID for a remote backup"},
+			cli.Flag[string]{Name: "policy-id", Usage: "Backup policy whose settings should be used"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				backupCreateDestination   string
+				backupCreateS3Destination string
+				backupCreatePolicyID      string
+			}{
+				backupCreateDestination:   cmd.Flag[string]("destination"),
+				backupCreateS3Destination: cmd.Flag[string]("s3-destination"),
+				backupCreatePolicyID:      cmd.Flag[string]("policy-id"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 
 			allowPrompt := cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -281,33 +327,45 @@ func newBackupsCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.backupCreateDestination, "destination", "", "Backup destination (local, s3, local_s3)")
-	cmd.Flags().StringVar(&opts.backupCreateS3Destination, "s3-destination", "", "Saved S3 destination ID for a remote backup")
-	cmd.Flags().StringVar(&opts.backupCreatePolicyID, "policy-id", "", "Backup policy whose settings should be used")
 	return cmd
 }
 
-func newBackupsRestoreCmd() *cobra.Command {
-	var opts struct {
-		restoreArchiveFile string
-		restorePaths       []string
-		forceFlag          bool
-	}
-	cmd := &cobra.Command{
-		Use:   "restore <volume-name> [backup-id]",
-		Short: "Restore a volume from a backup",
-		Long: `Restore a volume from an existing backup, or from a local tar.gz archive.
+func newBackupsRestoreCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "restore",
+		Synopsis: "Restore a volume from a backup",
+		Usage:    "<volume-name> [backup-id]",
+		Help: `Restore a volume from an existing backup, or from a local tar.gz archive.
 
 With a backup ID the whole backup is restored; add one or more --path flags to
 restore only those paths. With --file a local tar.gz backup archive is uploaded
 and restored instead (no backup ID).`,
-		Args:         cobra.RangeArgs(1, 2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if opts.restoreArchiveFile != "" && len(args) == 2 {
+		Flags: cli.Flags{
+			cli.Flag[[]string]{Name: "path", Usage: "Restore only this path from the backup (repeatable)"},
+			cli.Flag[string]{Name: "file", Usage: "Local tar.gz backup archive to upload and restore"},
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Restore without confirmation"},
+		},
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.RangeArgs(1, 2)(cmd); err != nil {
+				return err
+			}
+			return cmdutil.ExclusiveFlags(cmd, "file", "path")
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				restoreArchiveFile string
+				restorePaths       []string
+				forceFlag          bool
+			}{
+				restorePaths:       cmd.Flag[[]string]("path"),
+				restoreArchiveFile: cmd.Flag[string]("file"),
+				forceFlag:          cmd.Flag[bool]("force"),
+			}
+
+			if opts.restoreArchiveFile != "" && len(cmd.Args) == 2 {
 				return errors.New("--file and a backup ID are mutually exclusive")
 			}
-			if opts.restoreArchiveFile == "" && len(args) < 2 {
+			if opts.restoreArchiveFile == "" && len(cmd.Args) < 2 {
 				return errors.New("a backup ID or --file is required")
 			}
 
@@ -317,7 +375,7 @@ and restored instead (no backup ID).`,
 			}
 
 			allowPrompt := !opts.forceFlag && cmdutil.AllowPrompt(cmd)
-			resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+			resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, cmd.Args[0], allowPrompt)
 			if err != nil {
 				return err
 			}
@@ -325,7 +383,7 @@ and restored instead (no backup ID).`,
 			backupID := ""
 			confirmation := fmt.Sprintf("Restore volume %s from %s? Current volume contents will be replaced.", resolved.Name, opts.restoreArchiveFile)
 			if opts.restoreArchiveFile == "" {
-				backupID = args[1]
+				backupID = cmd.Args[1]
 				confirmation = fmt.Sprintf("Restore volume %s from backup %s? Current volume contents will be replaced.", resolved.Name, backupID)
 				if len(opts.restorePaths) > 0 {
 					confirmation = fmt.Sprintf("Restore %d path(s) into volume %s from backup %s?", len(opts.restorePaths), resolved.Name, backupID)
@@ -337,7 +395,7 @@ and restored instead (no backup ID).`,
 			}
 			if opts.restoreArchiveFile != "" {
 				c.SetTimeout(30 * time.Minute)
-				sessionID, uploadErr := cmdutil.UploadFileInChunks(cmd.Context(), c, cmdutil.UploadOptions{
+				sessionID, uploadErr := cmdutil.UploadFileInChunks(cmd.Ctx, c, cmdutil.UploadOptions{
 					Kind:         types.UploadKindVolumeBackup,
 					FilePath:     opts.restoreArchiveFile,
 					Target:       resolved.Name,
@@ -357,7 +415,7 @@ and restored instead (no backup ID).`,
 					},
 				})
 				if restoreErr != nil {
-					cmdutil.AbortUploadSession(cmd.Context(), c, types.UploadKindVolumeBackup, sessionID)
+					cmdutil.AbortUploadSession(cmd.Ctx, c, types.UploadKindVolumeBackup, sessionID)
 				}
 				return restoreErr
 			}
@@ -382,52 +440,59 @@ and restored instead (no backup ID).`,
 			return cmdutil.Run(cmd, c, spec)
 		},
 	}
-	cmd.Flags().StringArrayVar(&opts.restorePaths, "path", nil, "Restore only this path from the backup (repeatable)")
-	cmd.Flags().StringVar(&opts.restoreArchiveFile, "file", "", "Local tar.gz backup archive to upload and restore")
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Restore without confirmation")
-	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "file", "path") }
 	return cmd
 }
 
-func newBackupsDeleteCmd() *cobra.Command {
-	var opts struct {
-		forceFlag bool
-	}
-	cmd := &cobra.Command{
-		Use:          "delete <backup-id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a volume backup",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBackupsDeleteCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a volume backup",
+		Usage:    "<backup-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Delete without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				forceFlag bool
+			}{
+				forceFlag: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.forceFlag,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete backup %s?", args[0]),
-				Path:           clitypes.VolumeBackup(c.EnvID(), args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete backup %s?", cmd.Args[0]),
+				Path:           clitypes.VolumeBackup(c.EnvID(), cmd.Args[0]),
 				FailureMessage: "failed to delete backup",
-				SuccessMessage: fmt.Sprintf("Backup %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Backup %s deleted successfully", cmd.Args[0]),
 			})
 		},
 	}
-	cmd.Flags().BoolVarP(&opts.forceFlag, "force", "f", false, "Delete without confirmation")
 	cmdutil.SetResource(backupRef, cmd)
 	return cmd
 }
 
-func newBackupsUploadCmd() *cobra.Command {
-	var opts struct {
-		backupUploadS3Destination string
-	}
-	cmd := &cobra.Command{
-		Use:          "upload <backup-id>",
-		Short:        "Upload an existing local backup to an S3 destination",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBackupsUploadCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "upload",
+		Synopsis: "Upload an existing local backup to an S3 destination",
+		Usage:    "<backup-id>",
+		Flags: cli.Flags{
+			cli.Flag[string]{Name: "s3-destination", Usage: "S3 destination for the uploaded backup", Required: true},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				backupUploadS3Destination string
+			}{
+				backupUploadS3Destination: cmd.Flag[string]("s3-destination"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -439,29 +504,27 @@ func newBackupsUploadCmd() *cobra.Command {
 			req := types.UploadVolumeBackupRequest{S3DestinationID: opts.backupUploadS3Destination}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.VolumeBackupEntry]{
 				Method:         http.MethodPost,
-				Path:           clitypes.VolumeBackupUpload(c.EnvID(), args[0]),
+				Path:           clitypes.VolumeBackupUpload(c.EnvID(), cmd.Args[0]),
 				Body:           req,
 				FailureMessage: "failed to upload backup",
 				Render: func(types.VolumeBackupEntry) error {
-					output.Success("Backup %s uploaded to S3 successfully", args[0])
+					output.Success("Backup %s uploaded to S3 successfully", cmd.Args[0])
 					return nil
 				},
 			})
 		},
 	}
-	cmd.Flags().StringVar(&opts.backupUploadS3Destination, "s3-destination", "", "S3 destination for the uploaded backup")
-	_ = cmd.MarkFlagRequired("s3-destination")
 	cmdutil.SetResource(backupRef, cmd)
 	return cmd
 }
 
-func newBackupsDownloadCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "download <backup-id> [output-file]",
-		Short:        "Download a volume backup archive",
-		Args:         cobra.RangeArgs(1, 2),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBackupsDownloadCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "download",
+		Synopsis: "Download a volume backup archive",
+		Usage:    "<backup-id> [output-file]",
+		Before:   cmdutil.RangeArgs(1, 2),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -470,7 +533,7 @@ func newBackupsDownloadCmd() *cobra.Command {
 			// Downloading large backups can take a long time
 			c.SetTimeout(30 * time.Minute)
 
-			resp, err := c.Request(cmd.Context(), http.MethodGet, clitypes.VolumeBackupDownload(c.EnvID(), args[0]), nil)
+			resp, err := c.Request(cmd.Ctx, http.MethodGet, clitypes.VolumeBackupDownload(c.EnvID(), cmd.Args[0]), nil)
 			if err != nil {
 				return fmt.Errorf("failed to download backup: %w", err)
 			}
@@ -480,11 +543,11 @@ func newBackupsDownloadCmd() *cobra.Command {
 			}
 
 			outputFile := ""
-			if len(args) == 2 {
-				outputFile = args[1]
+			if len(cmd.Args) == 2 {
+				outputFile = cmd.Args[1]
 			}
 			if outputFile == "" {
-				outputFile = args[0] + ".tar.gz"
+				outputFile = cmd.Args[0] + ".tar.gz"
 				if _, params, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); parseErr == nil {
 					outputFile = cmp.Or(params["filename"], outputFile)
 				}
@@ -494,7 +557,7 @@ func newBackupsDownloadCmd() *cobra.Command {
 			if openErr != nil {
 				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
 			}
-			file, openErr := acfs.Host{Special: true}.OpenFile(cmd.Context(), outputPath, acfs.OpenOptions{
+			file, openErr := acfs.Host{Special: true}.OpenFile(cmd.Ctx, outputPath, acfs.OpenOptions{
 				Mode:     0o600,
 				Write:    true,
 				Create:   true,
@@ -503,7 +566,7 @@ func newBackupsDownloadCmd() *cobra.Command {
 			if openErr != nil {
 				return fmt.Errorf("failed to create file %s: %w", outputFile, openErr)
 			}
-			written, copyErr := output.Copy(cmd.Context(), file, resp.Body, output.TransferOptions{
+			written, copyErr := output.Copy(cmd.Ctx, file, resp.Body, output.TransferOptions{
 				Total:        resp.ContentLength,
 				Label:        "Downloading backup",
 				ShowProgress: !cmdutil.JSONOutputEnabled(cmd),
@@ -530,13 +593,13 @@ func newBackupsDownloadCmd() *cobra.Command {
 	return cmd
 }
 
-func newBackupsFilesCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:          "files <backup-id>",
-		Short:        "List files in a volume backup",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newBackupsFilesCmd() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "files",
+		Synopsis: "List files in a volume backup",
+		Usage:    "<backup-id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -544,7 +607,7 @@ func newBackupsFilesCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[[]string]{
 				Method:         http.MethodGet,
-				Path:           clitypes.VolumeBackupFiles(c.EnvID(), args[0]),
+				Path:           clitypes.VolumeBackupFiles(c.EnvID(), cmd.Args[0]),
 				FailureMessage: "failed to list backup files",
 				Render: func(data []string) error {
 					for _, file := range data {
@@ -559,14 +622,14 @@ func newBackupsFilesCmd() *cobra.Command {
 	return cmd
 }
 
-func runBackupList(cmd *cobra.Command, args []string, opts backupListOptions) error {
+func runBackupList(cmd *cli.Context, args []string, opts backupListOptions) error {
 	c, err := cmdutil.ClientFromCommand(cmd)
 	if err != nil {
 		return err
 	}
 
 	allowPrompt := cmdutil.AllowPrompt(cmd)
-	resolved, _, err := volumeRef.Resolve(cmd.Context(), c, args[0], allowPrompt)
+	resolved, _, err := volumeRef.Resolve(cmd.Ctx, c, args[0], allowPrompt)
 	if err != nil {
 		return err
 	}
@@ -582,7 +645,7 @@ func runBackupList(cmd *cobra.Command, args []string, opts backupListOptions) er
 		return fmt.Errorf("failed to build pagination query: %w", err)
 	}
 
-	resp, err := c.Request(cmd.Context(), http.MethodGet, path, nil)
+	resp, err := c.Request(cmd.Ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return fmt.Errorf("failed to list backups: %w", err)
 	}
@@ -650,14 +713,14 @@ func renderVolumePolicies(name string, data types.VolumeBackupPolicyCollection) 
 	return output.Table(headers, rows)
 }
 
-func volumeBackupPolicies(cmd *cobra.Command, c *client.Client, name string, opts backupPolicyOptions) (types.UpdateVolumeBackupPolicies, error) {
+func volumeBackupPolicies(cmd *cli.Context, c *client.Client, name string, opts backupPolicyOptions) (types.UpdateVolumeBackupPolicies, error) {
 	var payload types.UpdateVolumeBackupPolicies
 	if opts.policyFile != "" {
 		policyPath, readFileErr := filepath.Abs(opts.policyFile)
 		if readFileErr != nil {
 			return payload, fmt.Errorf("failed to read policy file: %w", readFileErr)
 		}
-		raw, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Context(), policyPath)
+		raw, readFileErr := acfs.Host{Special: true}.ReadFile(cmd.Ctx, policyPath)
 		if readFileErr != nil {
 			return payload, fmt.Errorf("failed to read policy file: %w", readFileErr)
 		}
@@ -665,7 +728,7 @@ func volumeBackupPolicies(cmd *cobra.Command, c *client.Client, name string, opt
 			return payload, fmt.Errorf("failed to parse policy file: %w", unmarshalErr)
 		}
 	} else {
-		current, policyErr := c.GetJSON[types.VolumeBackupPolicyCollection](cmd.Context(), clitypes.VolumeBackupPolicy(c.EnvID(), name))
+		current, policyErr := c.GetJSON[types.VolumeBackupPolicyCollection](cmd.Ctx, clitypes.VolumeBackupPolicy(c.EnvID(), name))
 		if policyErr != nil {
 			return payload, fmt.Errorf("failed to get current backup policies: %w", policyErr)
 		}
@@ -699,31 +762,31 @@ func volumeBackupPolicies(cmd *cobra.Command, c *client.Client, name string, opt
 			// New policies default to local storage unless --local was set explicitly.
 			payload.Policies = append(payload.Policies, types.UpdateBackupPolicy{
 				RetentionCount: opts.policyRetention,
-				LocalEnabled:   !cmd.Flags().Changed("local") || opts.policyLocal,
+				LocalEnabled:   !cmd.Flags.IsSet("local") || opts.policyLocal,
 			})
 			targetIndex = len(payload.Policies) - 1
 		}
 
 		target := &payload.Policies[targetIndex]
-		if cmd.Flags().Changed("enabled") {
+		if cmd.Flags.IsSet("enabled") {
 			target.Enabled = opts.policyEnabled
 		}
-		if cmd.Flags().Changed("schedule") {
+		if cmd.Flags.IsSet("schedule") {
 			target.Schedule = opts.policySchedule
 		}
-		if cmd.Flags().Changed("retention") {
+		if cmd.Flags.IsSet("retention") {
 			target.RetentionCount = opts.policyRetention
 		}
-		if cmd.Flags().Changed("stop-containers") {
+		if cmd.Flags.IsSet("stop-containers") {
 			target.StopContainers = opts.policyStopContainers
 		}
-		if cmd.Flags().Changed("local") {
+		if cmd.Flags.IsSet("local") {
 			target.LocalEnabled = opts.policyLocal
 		}
-		if cmd.Flags().Changed("s3") {
+		if cmd.Flags.IsSet("s3") {
 			target.S3Enabled = opts.policyS3
 		}
-		if cmd.Flags().Changed("s3-destination") {
+		if cmd.Flags.IsSet("s3-destination") {
 			target.S3DestinationID = opts.policyS3Destination
 		}
 	}

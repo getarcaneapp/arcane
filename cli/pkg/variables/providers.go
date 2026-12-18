@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -38,37 +38,62 @@ type (
 	}
 )
 
-func newProvidersCmd() *cobra.Command {
-	command := &cobra.Command{
-		Use:     "providers",
-		Aliases: []string{"provider"},
-		Short:   "Manage external secret providers",
+func newProvidersCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "providers",
+		Aliases:  []string{"provider"},
+		Synopsis: "Manage external secret providers",
+		Commands: cli.Commands{
+			newProvidersListCmd(),
+			newProvidersPresetsCmd(),
+			newProvidersCreateCmd(),
+			newProvidersUpdateCmd(),
+			newProvidersDeleteCmd(),
+			newProvidersRefreshCmd(),
+			newProvidersTestCmd(),
+		},
 	}
-	command.AddCommand(newProvidersListCmd())
-	command.AddCommand(newProvidersPresetsCmd())
-	command.AddCommand(newProvidersCreateCmd())
-	command.AddCommand(newProvidersUpdateCmd())
-	command.AddCommand(newProvidersDeleteCmd())
-	command.AddCommand(newProvidersRefreshCmd())
-	command.AddCommand(newProvidersTestCmd())
 	return command
 }
 
-func bindProviderFlags(command *cobra.Command, opts *providerFlags) {
-	command.Flags().StringVar(&opts.name, "name", "", "Provider name")
-	command.Flags().StringVar(&opts.preset, "preset", "", "Preset ID (see 'secrets providers presets')")
-	command.Flags().StringVar(&opts.definitionFile, "definition-file", "", "Custom definition YAML file; overrides --preset")
-	command.Flags().StringToStringVar(&opts.inputs, "input", nil, "Input value as key=value (repeatable)")
-	command.Flags().StringToStringVar(&opts.credentials, "credential", nil, "Credential value as key=value (repeatable; an empty value clears the key on update)")
-	command.Flags().StringVar(&opts.credentialFile, "credentials-file", "", "File of KEY=VALUE credential lines (use - for stdin); --credential overrides its keys")
-	command.Flags().StringVar(&opts.path, "path", "", "Path passed to the definition")
-	command.Flags().StringVar(&opts.keyPrefix, "key-prefix", "", "Prefix added to every key")
-	command.Flags().StringArrayVar(&opts.envIDs, "agent", nil, "Agent ID to scope the provider to (repeatable; pass \"all\" for every agent)")
-	command.Flags().BoolVar(&opts.inject, "inject", false, "Inject the keys into every container's environment")
-	command.Flags().BoolVar(&opts.disabled, "disabled", false, "Keep the provider disabled")
+func providerFlagSet(nameRequired bool) cli.Flags {
+	return cli.Flags{
+		cli.Flag[string]{Name: "name", Usage: "Provider name", Required: nameRequired},
+		cli.Flag[string]{Name: "preset", Usage: "Preset ID (see 'secrets providers presets')"},
+		cli.Flag[string]{Name: "definition-file", Usage: "Custom definition YAML file; overrides --preset"},
+		cli.Flag[[]string]{Name: "input", Usage: "Input value as key=value (repeatable)"},
+		cli.Flag[[]string]{Name: "credential", Usage: "Credential value as key=value (repeatable; an empty value clears the key on update)"},
+		cli.Flag[string]{Name: "credentials-file", Usage: "File of KEY=VALUE credential lines (use - for stdin); --credential overrides its keys"},
+		cli.Flag[string]{Name: "path", Usage: "Path passed to the definition"},
+		cli.Flag[string]{Name: "key-prefix", Usage: "Prefix added to every key"},
+		cli.Flag[[]string]{Name: "agent", Usage: "Agent ID to scope the provider to (repeatable; pass \"all\" for every agent)"},
+		cli.Flag[bool]{Name: "inject", Usage: "Inject the keys into every container's environment"},
+		cli.Flag[bool]{Name: "disabled", Usage: "Keep the provider disabled"},
+	}
 }
 
-func providerRequest(cmd *cobra.Command, opts providerFlags) (map[string]any, error) {
+func providerRequest(cmd *cli.Context) (map[string]any, error) {
+	inputs, inputsErr := cmdutil.KeyValues(cmd.Flag[[]string]("input"))
+	if inputsErr != nil {
+		return nil, inputsErr
+	}
+	flagCredentials, credentialsErr := cmdutil.KeyValues(cmd.Flag[[]string]("credential"))
+	if credentialsErr != nil {
+		return nil, credentialsErr
+	}
+	opts := providerFlags{
+		inputs:         inputs,
+		credentials:    flagCredentials,
+		name:           cmd.Flag[string]("name"),
+		preset:         cmd.Flag[string]("preset"),
+		definitionFile: cmd.Flag[string]("definition-file"),
+		credentialFile: cmd.Flag[string]("credentials-file"),
+		path:           cmd.Flag[string]("path"),
+		keyPrefix:      cmd.Flag[string]("key-prefix"),
+		envIDs:         cmd.Flag[[]string]("agent"),
+		inject:         cmd.Flag[bool]("inject"),
+		disabled:       cmd.Flag[bool]("disabled"),
+	}
 	credentials := map[string]string{}
 	if opts.credentialFile != "" {
 		content, err := readCredentialFile(cmd, opts.credentialFile)
@@ -109,9 +134,9 @@ func providerRequest(cmd *cobra.Command, opts providerFlags) (map[string]any, er
 	return req, nil
 }
 
-func readCredentialFile(cmd *cobra.Command, path string) ([]byte, error) {
+func readCredentialFile(cmd *cli.Context, path string) ([]byte, error) {
 	if path == "-" {
-		content, err := output.ReadWithContext(cmd.Context(), cmd.InOrStdin(), io.ReadAll)
+		content, err := output.ReadWithContext(cmd.Ctx, os.Stdin, io.ReadAll)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read credentials from stdin: %w", err)
 		}
@@ -137,14 +162,13 @@ func printProviderMutation(result types.ProviderMutationResponse, message string
 	return nil
 }
 
-func newProvidersListCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List providers",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newProvidersListCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List providers",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -180,13 +204,12 @@ func newProvidersListCmd() *cobra.Command {
 	}
 }
 
-func newProvidersPresetsCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "presets",
-		Short:        "List built-in provider presets",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newProvidersPresetsCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "presets",
+		Synopsis: "List built-in provider presets",
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -222,19 +245,18 @@ func fieldList(fields []types.ProviderField) string {
 	return cmp.Or(strings.Join(names, ","), "-")
 }
 
-func newProvidersCreateCmd() *cobra.Command {
-	var opts providerFlags
-	command := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a provider",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			req, err := providerRequest(cmd, opts)
+func newProvidersCreateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a provider",
+		Flags:    providerFlagSet(true),
+		Before:   cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			req, err := providerRequest(cmd)
 			if err != nil {
 				return err
 			}
-			if !cmd.Flags().Changed("agent") {
+			if !cmd.Flags.IsSet("agent") {
 				req["allEnvironments"] = true
 			}
 			c, err := cmdutil.ClientFromCommand(cmd)
@@ -247,26 +269,23 @@ func newProvidersCreateCmd() *cobra.Command {
 				FailureMessage: "failed to create provider",
 				Body:           req,
 				Render: func(data types.ProviderMutationResponse) error {
-					return printProviderMutation(data, fmt.Sprintf("Provider %s created", opts.name))
+					return printProviderMutation(data, fmt.Sprintf("Provider %s created", cmd.Flag[string]("name")))
 				},
 			})
 		},
 	}
-	bindProviderFlags(command, &opts)
-	// "name" is registered by bindProviderFlags.
-	_ = command.MarkFlagRequired("name")
 	return command
 }
 
-func newProvidersUpdateCmd() *cobra.Command {
-	var opts providerFlags
-	command := &cobra.Command{
-		Use:          "update <id>",
-		Short:        "Update a provider",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			req, err := providerRequest(cmd, opts)
+func newProvidersUpdateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update a provider",
+		Usage:    "<id>",
+		Flags:    providerFlagSet(false),
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			req, err := providerRequest(cmd)
 			if err != nil {
 				return err
 			}
@@ -279,7 +298,7 @@ func newProvidersUpdateCmd() *cobra.Command {
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ProviderMutationResponse]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.VariableProvider(args[0]),
+				Path:           clitypes.VariableProvider(cmd.Args[0]),
 				FailureMessage: "failed to update provider",
 				Body:           req,
 				Render: func(data types.ProviderMutationResponse) error {
@@ -288,52 +307,56 @@ func newProvidersUpdateCmd() *cobra.Command {
 			})
 		},
 	}
-	bindProviderFlags(command, &opts)
 	return command
 }
 
-func newProvidersDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a provider",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newProvidersDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a provider",
+		Usage:    "<id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Skip the confirmation prompt"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete provider %s?", args[0]),
-				Path:           clitypes.VariableProvider(args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete provider %s?", cmd.Args[0]),
+				Path:           clitypes.VariableProvider(cmd.Args[0]),
 				FailureMessage: "failed to delete provider",
 				SuccessMessage: "Provider deleted",
 			})
 		},
 	}
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Skip the confirmation prompt")
 	return command
 }
 
-func newProvidersRefreshCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:          "refresh <id>",
-		Short:        "Fetch a provider now and re-sync variables",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newProvidersRefreshCmd() *cli.Command {
+	return &cli.Command{
+		Name:     "refresh",
+		Synopsis: "Fetch a provider now and re-sync variables",
+		Usage:    "<id>",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ProviderMutationResponse]{
 				Method:         http.MethodPost,
-				Path:           clitypes.VariableProviderRefresh(args[0]),
+				Path:           clitypes.VariableProviderRefresh(cmd.Args[0]),
 				FailureMessage: "failed to refresh provider",
 				Render: func(data types.ProviderMutationResponse) error {
 					return printProviderMutation(data, "Provider refreshed")
@@ -343,16 +366,18 @@ func newProvidersRefreshCmd() *cobra.Command {
 	}
 }
 
-func newProvidersTestCmd() *cobra.Command {
-	var opts providerFlags
-	var id string
-	command := &cobra.Command{
-		Use:          "test",
-		Short:        "Test a saved or unsaved provider (prints key names only)",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			req, err := providerRequest(cmd, opts)
+func newProvidersTestCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "test",
+		Synopsis: "Test a saved or unsaved provider (prints key names only)",
+		Flags: append(cli.Flags{
+			cli.Flag[string]{Name: "id", Usage: "Saved provider to test; other flags override its stored values"},
+		}, providerFlagSet(false)...),
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			id := cmd.Flag[string]("id")
+
+			req, err := providerRequest(cmd)
 			if err != nil {
 				return err
 			}
@@ -363,7 +388,7 @@ func newProvidersTestCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := c.DoEnvelope[types.ProviderTestResult](cmd.Context(), http.MethodPost, clitypes.VariableProvidersTest(), req)
+			result, err := c.DoEnvelope[types.ProviderTestResult](cmd.Ctx, http.MethodPost, clitypes.VariableProvidersTest(), req)
 			if err != nil {
 				return fmt.Errorf("failed to test provider: %w", err)
 			}
@@ -387,7 +412,5 @@ func newProvidersTestCmd() *cobra.Command {
 			return nil
 		},
 	}
-	bindProviderFlags(command, &opts)
-	command.Flags().StringVar(&id, "id", "", "Saved provider to test; other flags override its stored values")
 	return command
 }

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	kit "kit.getarcane.app"
 
@@ -32,34 +32,45 @@ var webhookRef = cmdutil.ResourceRef[types.Webhook, types.Webhook]{
 	IdentifierOf: func(item types.Webhook) string { return item.ID },
 }
 
-func Command() *cobra.Command {
-	command := &cobra.Command{
-		Use:     "webhooks",
-		Aliases: []string{"webhook", "wh"},
-		Short:   "Manage inbound webhooks",
+func Command() *cli.Command {
+	command := &cli.Command{
+		Name:     "webhooks",
+		Aliases:  []string{"webhook", "wh"},
+		Synopsis: "Manage inbound webhooks",
+		Commands: cli.Commands{
+			newListCmd(),
+			newCreateCmd(),
+			newUpdateCmd(),
+			newDeleteCmd(),
+			newTriggerCmd(),
+		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeResource, command)
-	command.AddCommand(newListCmd())
-	command.AddCommand(newCreateCmd())
-	command.AddCommand(newUpdateCmd())
-	command.AddCommand(newDeleteCmd())
-	command.AddCommand(newTriggerCmd())
 	return command
 }
 
-func newListCmd() *cobra.Command {
-	var opts struct {
-		limitFlag int
-		startFlag int
-		allFlag   bool
-	}
-	command := &cobra.Command{
-		Use:          "list",
-		Aliases:      []string{"ls"},
-		Short:        "List webhooks",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newListCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "list",
+		Aliases:  []string{"ls"},
+		Synopsis: "List webhooks",
+		Flags: cli.Flags{
+			cli.Flag[int]{Name: "limit", Short: "n", Default: 20, Usage: "Number of webhooks to show"},
+			cli.Flag[int]{Name: "start", Usage: cmdutil.StartFlagUsage},
+			cli.Flag[bool]{Name: "all", Short: "a", Usage: cmdutil.AllFlagUsage},
+		},
+		Before: cmdutil.NoArgs,
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				limitFlag int
+				startFlag int
+				allFlag   bool
+			}{
+				limitFlag: cmd.Flag[int]("limit"),
+				startFlag: cmd.Flag[int]("start"),
+				allFlag:   cmd.Flag[bool]("all"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -80,9 +91,6 @@ func newListCmd() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().IntVarP(&opts.limitFlag, "limit", "n", 20, "Number of webhooks to show")
-	command.Flags().IntVar(&opts.startFlag, "start", 0, cmdutil.StartFlagUsage)
-	command.Flags().BoolVarP(&opts.allFlag, "all", "a", false, cmdutil.AllFlagUsage)
 	cmdutil.SetScope(cmdutil.ScopeRead, command)
 	return command
 }
@@ -130,26 +138,54 @@ func targetDescription(targets types.WebhookTargets, name string) string {
 	return name
 }
 
-func addTargetFlags(command *cobra.Command, opts *types.Webhook) {
-	flags := command.Flags()
-	cmdutil.EnumVarP(command, flags, &opts.TargetMode, "target-mode", "", "", "Project or GitOps scope on this agent", "selected", "all", "repository")
-	flags.StringVar(&opts.TargetID, "target-id", "", "Single container, project, GitOps sync, or provider ID")
-	flags.StringSliceVar(&opts.ResourceIDs, "resource-ids", nil, "Selected project or GitOps sync IDs (comma-separated or repeated)")
-	flags.StringVar(&opts.RepositoryID, "repository-id", "", "Git repository ID for repository mode")
-	flags.StringVar(&opts.Branch, "branch", "", "Limit GitOps syncs to this branch (empty for any branch)")
-	flags.BoolVar(&opts.ChangedFilesOnly, "changed-files-only", false, "Only sync when managed files change")
-	flags.BoolVar(&opts.SkipDisabled, "skip-disabled", false, "Skip GitOps syncs with automatic sync or repository disabled")
-	command.MarkFlagsMutuallyExclusive("target-id", "resource-ids", "repository-id")
+func targetFlags() cli.Flags {
+	return cli.Flags{
+		cmdutil.Enum(cli.Flag[string]{Name: "target-mode", Usage: "Project or GitOps scope on this agent"}, "selected", "all", "repository"),
+		cli.Flag[string]{Name: "target-id", Usage: "Single container, project, GitOps sync, or provider ID"},
+		cli.Flag[[]string]{Name: "resource-ids", Usage: "Selected project or GitOps sync IDs (comma-separated or repeated)"},
+		cli.Flag[string]{Name: "repository-id", Usage: "Git repository ID for repository mode"},
+		cli.Flag[string]{Name: "branch", Usage: "Limit GitOps syncs to this branch (empty for any branch)"},
+		cli.Flag[bool]{Name: "changed-files-only", Usage: "Only sync when managed files change"},
+		cli.Flag[bool]{Name: "skip-disabled", Usage: "Skip GitOps syncs with automatic sync or repository disabled"},
+	}
 }
 
-func newCreateCmd() *cobra.Command {
-	var opts types.Webhook
-	command := &cobra.Command{
-		Use:          "create",
-		Short:        "Create a webhook",
-		SilenceUsage: true,
-		Args:         cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func webhookFromFlags(cmd *cli.Context) types.Webhook {
+	return types.Webhook{
+		Name:       cmd.Flag[string]("name"),
+		TargetType: cmd.Flag[string]("target"),
+		ActionType: cmd.Flag[string]("action"),
+		TargetID:   cmd.Flag[string]("target-id"),
+		WebhookTargets: types.WebhookTargets{
+			TargetMode:       cmd.Flag[string]("target-mode"),
+			RepositoryID:     cmd.Flag[string]("repository-id"),
+			Branch:           cmd.Flag[string]("branch"),
+			ResourceIDs:      cmdutil.CommaValues(cmd.Flag[[]string]("resource-ids")),
+			ChangedFilesOnly: cmd.Flag[bool]("changed-files-only"),
+			SkipDisabled:     cmd.Flag[bool]("skip-disabled"),
+		},
+		Enabled: cmd.Flag[bool]("enabled"),
+	}
+}
+
+func newCreateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "create",
+		Synopsis: "Create a webhook",
+		Flags: append(cli.Flags{
+			cli.Flag[string]{Name: "name", Usage: "Webhook name", Required: true},
+			cmdutil.Enum(cli.Flag[string]{Name: "target", Usage: "Target type", Required: true}, "container", "project", "updater", "gitops", "provider"),
+			cmdutil.Enum(cli.Flag[string]{Name: "action", Usage: "Action to run", Required: true}, "update", "start", "stop", "restart", "redeploy", "up", "down", "run", "sync", "refresh"),
+		}, targetFlags()...),
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.NoArgs(cmd); err != nil {
+				return err
+			}
+			return cmdutil.ExclusiveFlags(cmd, "target-id", "resource-ids", "repository-id")
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := webhookFromFlags(cmd)
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -178,24 +214,26 @@ func newCreateCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SetScope(cmdutil.ScopeDestination, command)
-	command.Flags().StringVar(&opts.Name, "name", "", "Webhook name")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.TargetType, "target", "", "", "Target type", "container", "project", "updater", "gitops", "provider")
-	cmdutil.EnumVarP(command, command.Flags(), &opts.ActionType, "action", "", "", "Action to run", "update", "start", "stop", "restart", "redeploy", "up", "down", "run", "sync", "refresh")
-	addTargetFlags(command, &opts)
-	_ = command.MarkFlagRequired("name")
-	_ = command.MarkFlagRequired("target")
-	_ = command.MarkFlagRequired("action")
 	return command
 }
 
-func newUpdateCmd() *cobra.Command {
-	var opts types.Webhook
-	command := &cobra.Command{
-		Use:          "update <webhook-id>",
-		Short:        "Update a webhook",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newUpdateCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "update",
+		Synopsis: "Update a webhook",
+		Usage:    "<webhook-id>",
+		Flags: append(cli.Flags{
+			cli.Flag[bool]{Name: "enabled", Default: true, Usage: "Whether the webhook is active"},
+		}, targetFlags()...),
+		Before: func(cmd *cli.Context) error {
+			if err := cmdutil.ExactArgs(1)(cmd); err != nil {
+				return err
+			}
+			return cmdutil.ExclusiveFlags(cmd, "target-id", "resource-ids", "repository-id")
+		},
+		Run: func(cmd *cli.Context) error {
+			opts := webhookFromFlags(cmd)
+
 			body := map[string]any{}
 			for _, field := range []struct {
 				value any
@@ -211,7 +249,7 @@ func newUpdateCmd() *cobra.Command {
 				{flag: "changed-files-only", key: "changedFilesOnly", value: opts.ChangedFilesOnly},
 				{flag: "skip-disabled", key: "skipDisabled", value: opts.SkipDisabled},
 			} {
-				if cmd.Flags().Changed(field.flag) {
+				if cmd.Flags.IsSet(field.flag) {
 					body[field.key] = field.value
 				}
 			}
@@ -225,59 +263,62 @@ func newUpdateCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
 				Method:         http.MethodPatch,
-				Path:           clitypes.Webhook(c.EnvID(), args[0]),
+				Path:           clitypes.Webhook(c.EnvID(), cmd.Args[0]),
 				Body:           body,
 				FailureMessage: "failed to update webhook",
 				Render: func(jsontext.Value) error {
-					output.Success("Webhook %s updated", args[0])
+					output.Success("Webhook %s updated", cmd.Args[0])
 					return nil
 				},
 			})
 		},
 	}
 	cmdutil.SetResource(webhookRef, command)
-	command.Flags().BoolVar(&opts.Enabled, "enabled", true, "Whether the webhook is active")
-	addTargetFlags(command, &opts)
 	return command
 }
 
-func newDeleteCmd() *cobra.Command {
-	var opts struct {
-		force bool
-	}
-	command := &cobra.Command{
-		Use:          "delete <webhook-id>",
-		Aliases:      []string{"rm", "remove"},
-		Short:        "Delete a webhook",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newDeleteCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "delete",
+		Aliases:  []string{"rm", "remove"},
+		Synopsis: "Delete a webhook",
+		Usage:    "<webhook-id>",
+		Flags: cli.Flags{
+			cli.Flag[bool]{Name: "force", Short: "f", Usage: "Delete without confirmation"},
+		},
+		Before: cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
+			opts := struct {
+				force bool
+			}{
+				force: cmd.Flag[bool]("force"),
+			}
+
 			c, err := cmdutil.ClientFromCommand(cmd)
 			if err != nil {
 				return err
 			}
 			return cmdutil.RunDelete(cmd, c, cmdutil.DeleteSpec{
 				Force:          opts.force,
-				Prompt:         fmt.Sprintf("Are you sure you want to delete webhook %s?", args[0]),
-				Path:           clitypes.Webhook(c.EnvID(), args[0]),
+				Prompt:         fmt.Sprintf("Are you sure you want to delete webhook %s?", cmd.Args[0]),
+				Path:           clitypes.Webhook(c.EnvID(), cmd.Args[0]),
 				FailureMessage: "failed to delete webhook",
-				SuccessMessage: fmt.Sprintf("Webhook %s deleted successfully", args[0]),
+				SuccessMessage: fmt.Sprintf("Webhook %s deleted successfully", cmd.Args[0]),
 			})
 		},
 	}
 	cmdutil.SetResource(webhookRef, command)
-	command.Flags().BoolVarP(&opts.force, "force", "f", false, "Delete without confirmation")
 	return command
 }
 
-func newTriggerCmd() *cobra.Command {
-	command := &cobra.Command{
-		Use:          "trigger <token>",
-		Short:        "Trigger a webhook by token",
-		Long:         "Trigger a webhook by its token. The token is the sole authentication mechanism; no login is required. The server accepts the trigger and runs the action in the background.",
-		Args:         cobra.ExactArgs(1),
-		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+func newTriggerCmd() *cli.Command {
+	command := &cli.Command{
+		Name:     "trigger",
+		Synopsis: "Trigger a webhook by token",
+		Usage:    "<token>",
+		Help:     "Trigger a webhook by its token. The token is the sole authentication mechanism; no login is required. The server accepts the trigger and runs the action in the background.",
+		Before:   cmdutil.ExactArgs(1),
+		Run: func(cmd *cli.Context) error {
 			c, err := cmdutil.UnauthClientFromCommand(cmd)
 			if err != nil {
 				return err
@@ -285,7 +326,7 @@ func newTriggerCmd() *cobra.Command {
 
 			return cmdutil.Run(cmd, c, cmdutil.Spec[jsontext.Value]{
 				Method:         http.MethodPost,
-				Path:           clitypes.WebhookTrigger(args[0]),
+				Path:           clitypes.WebhookTrigger(cmd.Args[0]),
 				FailureMessage: "failed to trigger webhook",
 				Render: func(jsontext.Value) error {
 					output.Success("Webhook trigger accepted; the action is running in the background")

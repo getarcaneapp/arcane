@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/client"
 	clitypes "getarcane.dev/cli/v3/internal/types"
@@ -33,8 +33,7 @@ func TestPollDeviceToken_ResumesAfterRateLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := &cobra.Command{}
-	cmd.SetContext(t.Context())
+	cmd := &cli.Context{Ctx: t.Context()}
 
 	result, err := pollDeviceToken(cmd, c, types.OidcDeviceAuthResponse{
 		DeviceCode: "code",

@@ -1,50 +1,39 @@
 package completion
 
 import (
-	"bytes"
 	"fmt"
 
-	"github.com/spf13/cobra"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/cmdutil"
+	"getarcane.dev/cli/v3/internal/output"
 )
 
-func NewCommand(root *cobra.Command) *cobra.Command {
-	return &cobra.Command{
-		Annotations:           map[string]string{"arcane:scope": cmdutil.ScopeGlobal},
-		Use:                   "completion <bash|zsh|fish|powershell>",
-		Short:                 "Generate shell completion scripts",
-		Long:                  "Generate shell completion scripts for bash, zsh, fish, or powershell.",
-		Args:                  cobra.ExactArgs(1),
-		ValidArgs:             []string{"bash", "zsh", "fish", "powershell", "pwsh"},
-		SilenceUsage:          true,
-		DisableFlagsInUseLine: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var script bytes.Buffer
-			var generationErr error
-			switch args[0] {
-			case "bash":
-				generationErr = root.GenBashCompletionV2(&script, true)
-			case "zsh":
-				generationErr = root.GenZshCompletion(&script)
-			case "fish":
-				generationErr = root.GenFishCompletion(&script, true)
-			case "powershell", "pwsh":
-				generationErr = root.GenPowerShellCompletionWithDesc(&script)
-			default:
-				return fmt.Errorf("unsupported shell %q", args[0])
-			}
-			if generationErr != nil {
-				return generationErr
+func NewCommand() *cli.Command {
+	cmd := &cli.Command{
+		Name:     "completion",
+		Synopsis: "Generate shell completion scripts",
+		Usage:    "<bash|zsh|fish>",
+		Help:     "Generate shell completion scripts for bash, zsh, or fish.",
+		Before:   cmdutil.ExactArgs(1),
+		Complete: func(*cli.Context, string) []string {
+			return []string{string(cli.ShellBash), string(cli.ShellZsh), string(cli.ShellFish)}
+		},
+		Run: func(cmd *cli.Context) error {
+			script, err := cmd.CLI.CompletionScript(cli.Shell(cmd.Args[0]))
+			if err != nil {
+				return err
 			}
 			if cmdutil.JSONOutputEnabled(cmd) {
 				return cmdutil.PrintJSON(struct {
 					Shell  string `json:"shell"`
 					Script string `json:"script"`
-				}{Shell: args[0], Script: script.String()})
+				}{Shell: cmd.Args[0], Script: script})
 			}
-			_, writeErr := fmt.Fprint(cmd.OutOrStdout(), script.String())
+			_, writeErr := fmt.Fprint(output.Stdout(), script)
 			return writeErr
 		},
 	}
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
+	return cmd
 }

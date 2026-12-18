@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
+	"github.com/ofkm/cli"
 
 	"getarcane.dev/cli/v3/internal/config"
 	"getarcane.dev/cli/v3/internal/types"
@@ -67,9 +68,8 @@ func TestApplyConfigSetArgs(t *testing.T) {
 	} {
 		require.NoError(t, config.SaveTokens(t.Context(), &types.Config{ServerURL: "https://b.test", JWTToken: "saved_b"}))
 		require.NoError(t, config.SaveTokens(t.Context(), &types.Config{ServerURL: "https://a.test", JWTToken: "saved_a"}))
-		cmd := newConfigSetCmd()
-		cmd.SetArgs(args)
-		require.NoError(t, cmd.ExecuteContext(t.Context()))
+		_, runErr := (&cli.CLI{Name: "arcane-cli", Commands: cli.Commands{newConfigSetCmd()}, Args: append([]string{"set"}, args...)}).Run(t.Context())
+		require.NoError(t, runErr)
 		require.NoError(t, config.SetConfigPath(path))
 		loaded, loadErr := config.Load(t.Context())
 		require.NoError(t, loadErr)
