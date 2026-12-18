@@ -3,6 +3,7 @@ package francis
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"path/filepath"
@@ -86,6 +87,12 @@ func testRestartPersistence(t *testing.T, databaseURL string) {
 }
 
 func TestStartReclaimsKilledHostRegistration(t *testing.T) {
+	probe, err := lockStore(filepath.Join(t.TempDir(), "probe.lock"))
+	if errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("without store locking a leftover registration has to expire on its own")
+	}
+	require.NoError(t, err)
+	require.NoError(t, probe.Close())
 	databaseURL := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "actors.db"))
 	storeURL, err := StoreURL(databaseURL)
 	require.NoError(t, err)
@@ -97,7 +104,12 @@ func TestStartReclaimsKilledHostRegistration(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	runtime, err := New(Config{DatabaseURL: databaseURL, EncryptionKey: "test-encryption-key", InstanceID: "test-instance", Port: freePort(t)})
+	runtime, err := New(Config{
+		DatabaseURL:   databaseURL,
+		EncryptionKey: "test-encryption-key",
+		InstanceID:    "test-instance",
+		Port:          freePort(t),
+	})
 	require.NoError(t, err)
 	require.NoError(t, runtime.Start(ctx, ctx, nil))
 	require.NoError(t, runtime.Stop(context.WithoutCancel(ctx)))

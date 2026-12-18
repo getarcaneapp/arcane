@@ -207,14 +207,18 @@ func (r *Runtime) Start(ctx, appCtx context.Context, onFailure func(error)) erro
 		r.finish(err)
 		return err
 	}
+	startupCtx, startupCancel := context.WithTimeout(ctx, hostStartupTimeout)
+	defer startupCancel()
 	if strings.HasPrefix(r.storeURL, "file:") {
-		r.reclaimStore(ctx)
+		if err = r.reclaimStore(startupCtx, runCtx); err != nil {
+			cancel()
+			r.finish(err)
+			return err
+		}
 	}
 	if cleanupErr := removeOrphanedCancels(ctx, r.storeURL, r.workflows); cleanupErr != nil {
 		slog.WarnContext(ctx, "Failed to remove orphaned workflow cancel jobs", "error", cleanupErr)
 	}
-	startupCtx, startupCancel := context.WithTimeout(ctx, hostStartupTimeout)
-	defer startupCancel()
 	bindRetries := 0
 
 	for {
@@ -271,21 +275,35 @@ func (r *Runtime) Start(ctx, appCtx context.Context, onFailure func(error)) erro
 
 // A killed host leaves its registration behind, blocking startup until the health check deadline expires.
 // Holding the store lock proves no live process owns that registration, so it is removed right away.
-func (r *Runtime) reclaimStore(ctx context.Context) {
+// A busy lock is waited out, so every host that registers on a lockable store holds the lock.
+func (r *Runtime) reclaimStore(ctx, runCtx context.Context) error {
+	var storePath string
 	parsed, err := url.Parse(r.storeURL)
 	if err == nil {
-		var storePath string
-		if storePath, err = url.PathUnescape(cmp.Or(parsed.Opaque, parsed.EscapedPath())); err == nil {
-			r.storeLock, err = lockStore(storePath + ".lock")
+		storePath, err = url.PathUnescape(cmp.Or(parsed.Opaque, parsed.EscapedPath()))
+	}
+	for err == nil {
+		if r.storeLock, err = lockStore(storePath + ".lock"); !errors.Is(err, syscall.EWOULDBLOCK) {
+			break
+		}
+		slog.WarnContext(ctx, "Waiting for another process to release the actor storage")
+		err = nil
+		select {
+		case <-time.After(time.Second):
+		case <-runCtx.Done():
+			return runCtx.Err()
+		case <-ctx.Done():
+			return fmt.Errorf("actor storage is in use by another process: %w", ctx.Err())
 		}
 	}
 	if err != nil {
 		slog.DebugContext(ctx, "Actor storage lock unavailable; a leftover host registration must expire on its own", "error", err)
-		return
+		return nil
 	}
 	if err = clearHosts(ctx, r.storeURL); err != nil {
 		slog.WarnContext(ctx, "Failed to remove leftover actor host registrations", "error", err)
 	}
+	return nil
 }
 
 func (r *Runtime) runHost(ctx context.Context) (*local.Host, chan error, error) {
@@ -368,6 +386,7 @@ func (r *Runtime) finish(err error) {
 	defer r.mu.Unlock()
 	r.runError = err
 	if r.storeLock != nil {
+		// Nothing is written through the lock file, and the kernel releases the lock regardless.
 		_ = r.storeLock.Close()
 	}
 	close(r.done)
