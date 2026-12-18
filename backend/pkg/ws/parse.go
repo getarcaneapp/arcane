@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// Docker's RFC3339 timestamp when timestamps=true
-var dockerTimestamp = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s+`)
+// Docker/Podman RFC3339 timestamp when timestamps=true
+var dockerTimestamp = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))(?:\s+|$)`)
 
 func stripStreamMetadata(line string, allowTimestamp bool) (rest string, sawStderr bool, timestamp string) {
 	for {
@@ -20,7 +20,7 @@ func stripStreamMetadata(line string, allowTimestamp bool) (rest string, sawStde
 			continue
 		}
 
-		if allowTimestamp && timestamp == "" && len(line) > 20 && line[0] >= '0' && line[0] <= '9' {
+		if allowTimestamp && timestamp == "" && len(line) >= 20 && line[0] >= '0' && line[0] <= '9' {
 			if loc := dockerTimestamp.FindStringSubmatchIndex(line); loc != nil {
 				if parsed, err := time.Parse(time.RFC3339Nano, line[loc[2]:loc[3]]); err == nil {
 					timestamp = parsed.UTC().Format(time.RFC3339Nano)
