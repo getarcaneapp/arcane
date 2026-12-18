@@ -63,7 +63,7 @@
 				bind:mode={selectedMode}
 				{targetType}
 				{projectId}
-				settings={settingsQuery.data.values}
+				settings={settingsQuery.data}
 				{onSubmit}
 			/>
 		{/key}

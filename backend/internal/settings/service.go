@@ -298,6 +298,12 @@ func DefaultSettingsConfig() *Settings {
 	return cfg
 }
 
+func (s *SettingsService) IsConfigured(key string) bool {
+	_, byKey := settingsFields()
+	field, ok := byKey[key]
+	return ok && s.snapshot.Load().sources[field.position] != SourceDefault
+}
+
 func (s *SettingsService) IsLocked(key string) (bool, LockReason) {
 	_, byKey := settingsFields()
 	field, ok := byKey[key]

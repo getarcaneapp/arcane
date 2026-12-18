@@ -97,9 +97,9 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { FileTreeNode, GitBranchInfo, GitOpsSync, GitRepository } from '#lib/types/gitops.js';
 	import type { Project } from '#lib/types/project.js';
-	import type { Settings } from '#lib/types/settings.js';
 	import type { GitOpsSyncCreate, GitOpsSyncUpdate, GitOpsSyncWritable } from '#lib/types/ui/gitops.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
@@ -115,7 +115,7 @@
 		mode: GitOpsSyncMode;
 		targetType?: string;
 		projectId?: string;
-		settings: Settings;
+		settings: ResolvedSettings;
 		onSubmit: (detail: { sync: GitOpsSyncCreate | GitOpsSyncUpdate; isEditMode: boolean }) => void;
 	};
 
@@ -126,7 +126,7 @@
 		mode = $bindable(),
 		targetType,
 		projectId,
-		settings,
+		settings: agentSettings,
 		onSubmit
 	}: GitOpsSyncFormProps = $props();
 
@@ -177,6 +177,7 @@
 		return value * bytesPerMegabyte;
 	}
 
+	const settings = $derived(agentSettings.values);
 	const lifecycleEnabled = $derived(settings.lifecycleEnabled ?? false);
 
 	function formValues(): z.infer<GitOpsSyncFormSchema> {
@@ -741,6 +742,7 @@
 				onTargetTypeChange={handleTargetTypeChange}
 				{projectOptions}
 				lockSyncDirectory={!canManageLifecycle && hookConfigured}
+				settingsMeta={agentSettings.meta}
 				{lifecycleEnabled}
 				{canManageLifecycle}
 				{hookConfigured}

@@ -104,13 +104,13 @@ type (
 
 		PreDeployTimeoutSec int `json:"preDeployTimeoutSec" required:"false" doc:"Pre-deploy script timeout in seconds, default 60; at least 1 and at most the lifecycleMaxTimeoutSec setting"`
 
-		MaxSyncBinarySize int64 `json:"maxSyncBinarySize" required:"false" doc:"Directory syncs skip binary files over this many bytes, 0 for none (only 0 if bidirectional); default gitSyncMaxBinarySizeMb"`
+		MaxSyncBinarySize int64 `json:"maxSyncBinarySize" required:"false" doc:"Max binary bytes, 0 for unlimited (required for bidirectional). Configured gitSyncMaxBinarySizeMb wins."`
 
 		SyncInterval int `json:"syncInterval" required:"false" doc:"Minutes between automatic syncs; defaults to 60, or 5 for a backup or bidirectional sync"`
 
-		MaxSyncFiles int `json:"maxSyncFiles" required:"false" doc:"Max files a directory sync or backup copies, 0 for no limit; defaults to gitSyncMaxFiles, env var wins"`
+		MaxSyncFiles int `json:"maxSyncFiles" required:"false" doc:"Max files a directory sync or backup copies, 0 for no limit. Configured gitSyncMaxFiles takes precedence."`
 
-		MaxSyncTotalSize int64 `json:"maxSyncTotalSize" required:"false" doc:"Max total bytes a directory sync or backup copies, 0 for no limit; defaults to gitSyncMaxTotalSizeMb, env var wins"`
+		MaxSyncTotalSize int64 `json:"maxSyncTotalSize" required:"false" doc:"Max total bytes a directory sync or backup copies, 0 for no limit. Configured gitSyncMaxTotalSizeMb takes precedence."`
 		AutoSync         bool  `json:"autoSync" required:"false" doc:"Run the sync on its interval; defaults to false, or true for a backup or bidirectional sync"`
 		SyncDirectory    bool  `json:"syncDirectory" required:"false" doc:"Copy the compose file's whole directory, not only compose, override and .env; bidirectional also pulls files outside backupPaths"`
 
@@ -223,11 +223,11 @@ type (
 
 		SyncDirectory *bool `json:"syncDirectory,omitempty" doc:"Copy the compose file's whole directory tree, not only the compose, override and .env files"`
 
-		MaxSyncFiles *int `json:"maxSyncFiles,omitempty" doc:"Max files a directory sync copies, 0 for no limit; defaults to gitSyncMaxFiles, env var wins"`
+		MaxSyncFiles *int `json:"maxSyncFiles,omitempty" doc:"Max files a directory sync copies, 0 for no limit. Configured gitSyncMaxFiles takes precedence."`
 
-		MaxSyncTotalSize *int64 `json:"maxSyncTotalSize,omitempty" doc:"Max total bytes a directory sync copies, 0 for no limit; defaults to gitSyncMaxTotalSizeMb, env var wins"`
+		MaxSyncTotalSize *int64 `json:"maxSyncTotalSize,omitempty" doc:"Max total bytes a directory sync copies, 0 for no limit. Configured gitSyncMaxTotalSizeMb takes precedence."`
 
-		MaxSyncBinarySize  *int64  `json:"maxSyncBinarySize,omitempty" doc:"Directory syncs skip binary files over this many bytes, 0 for no limit; defaults to gitSyncMaxBinarySizeMb, env var wins"`
+		MaxSyncBinarySize  *int64  `json:"maxSyncBinarySize,omitempty" doc:"Skip binary files over this many bytes, 0 for no limit. Configured gitSyncMaxBinarySizeMb takes precedence."`
 		PullImageAfterSync *bool   `json:"pullImageAfterSync,omitempty" doc:"Pull the project images after a sync that changed files when no redeploy follows"`
 		RedeployAfterSync  *bool   `json:"redeployAfterSync,omitempty" doc:"Shorthand for redeployPolicy \"always\" when redeployPolicy is omitted"`
 		RedeployPolicy     *string `json:"redeployPolicy,omitempty" enum:",running,always,never" doc:"running (default); never: files only; always: even if stopped, manual/webhook even if unchanged"`

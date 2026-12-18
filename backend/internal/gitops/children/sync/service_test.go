@@ -76,16 +76,12 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 		Config:          cfg,
 	})
 
-	limits := func(_ context.Context, sync *projectInternal.GitOpsSync) (int, int64, int64) {
-		return sync.MaxSyncFiles, sync.MaxSyncTotalSize, sync.MaxSyncBinarySize
-	}
 	logError := func(context.Context, *projectInternal.GitOpsSync, types.Actor, string) {}
 	unregisterJob := func(context.Context, string) {}
 	return New(Params{
 		DB:             arcaneDB,
 		ProjectService: projectService,
 		EventService:   eventService,
-		Limits:         limits,
 		LogError:       logError,
 		UnregisterJob:  unregisterJob,
 	}), arcaneDB, projectsDir

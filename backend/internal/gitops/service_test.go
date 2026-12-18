@@ -934,27 +934,23 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 	settingsSvc, err := newGitOpsSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 
-	require.NoError(t, settingsSvc.SetIntSetting(ctx, "gitSyncMaxFiles", 200))
-	require.NoError(t, settingsSvc.SetIntSetting(ctx, "gitSyncMaxTotalSizeMb", 30))
-	require.NoError(t, settingsSvc.SetIntSetting(ctx, "gitSyncMaxBinarySizeMb", 5))
-
 	svc := &GitOpsSyncService{settingsService: settingsSvc}
 
-	t.Run("preserves sync-specific limits when they exceed settings", func(t *testing.T) {
+	t.Run("preserves sync-specific limits above the defaults", func(t *testing.T) {
 		syncRecord := &projectInternal.GitOpsSync{
-			MaxSyncFiles:      500,
-			MaxSyncTotalSize:  50 * 1024 * 1024,
-			MaxSyncBinarySize: 10 * 1024 * 1024,
+			MaxSyncFiles:      1000,
+			MaxSyncTotalSize:  100 * 1024 * 1024,
+			MaxSyncBinarySize: 20 * 1024 * 1024,
 		}
 
 		maxFiles, maxTotalSize, maxBinarySize := svc.getEffectiveSyncLimits(ctx, syncRecord)
 
-		require.Equal(t, 500, maxFiles)
-		require.Equal(t, int64(50*1024*1024), maxTotalSize)
-		require.Equal(t, int64(10*1024*1024), maxBinarySize)
+		require.Equal(t, 1000, maxFiles)
+		require.Equal(t, int64(100*1024*1024), maxTotalSize)
+		require.Equal(t, int64(20*1024*1024), maxBinarySize)
 	})
 
-	t.Run("preserves sync-specific limits when they are below settings", func(t *testing.T) {
+	t.Run("preserves sync-specific limits below the defaults", func(t *testing.T) {
 		syncRecord := &projectInternal.GitOpsSync{
 			MaxSyncFiles:      75,
 			MaxSyncTotalSize:  8 * 1024 * 1024,
@@ -2916,6 +2912,36 @@ func TestGitOpsBidirectional_CountsAndFilters(t *testing.T) {
 		SuccessfulSyncs:    1,
 		BidirectionalSyncs: 1,
 	}, counts)
+}
+
+func TestGitOpsSync_StorageLimitsApplyToExistingDirectorySync(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("ARCANE_GIT_SYNC_MAX_FILES", "")
+	env := setupGitOpsBackupTestService(t)
+	pushRemoteCommit(t, env.remote, env.repoURL, "seed", map[string]string{
+		"app/compose.yaml": "services:\n  app:\n    image: nginx:alpine\n",
+		"app/notes.txt":    "synced\n",
+	})
+	require.NoError(t, env.service.settingsService.UpdateSettings(ctx, types.SettingsUpdate{"gitSyncMaxFiles": "1"}))
+	created, err := env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:          "limited",
+			RepositoryID:  "repo-backup",
+			Branch:        "main",
+			ComposePath:   "app/compose.yaml",
+			SyncDirectory: true,
+			ProjectID:     &env.project.ID,
+		},
+		Actor: types.SystemUser,
+	})
+	require.NoError(t, err)
+	require.Contains(t, kit.FromPtr(created.LastSyncError), "file count limit exceeded (max 1 files)")
+
+	require.NoError(t, env.service.settingsService.UpdateSettings(ctx, types.SettingsUpdate{"gitSyncMaxFiles": "10000"}))
+	_, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: created.ID, Actor: types.SystemUser})
+	require.NoError(t, err)
+	assertFileContents(t, env.projectPath, map[string]string{"notes.txt": "synced\n"})
+	require.Equal(t, 1, env.reload(t, created.ID).MaxSyncFiles)
 }
 
 func TestGitOpsCreateSync_LinksExistingProjectInEveryMode(t *testing.T) {

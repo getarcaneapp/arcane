@@ -14,6 +14,7 @@
 	import { ArrowRightIcon, CodeIcon, InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { GitOpsRedeployPolicy } from '#lib/types/gitops.js';
+	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 
 	import type { GitOpsSyncBrowseTarget, GitOpsSyncFormState, GitOpsSyncTargetType } from './gitops-sync-form.svelte';
@@ -27,6 +28,7 @@
 		onTargetTypeChange: (value: GitOpsSyncTargetType) => void;
 		projectOptions: { value: string; label: string }[];
 		lockSyncDirectory: boolean;
+		settingsMeta: ResolvedSettings['meta'];
 		lifecycleEnabled: boolean;
 		canManageLifecycle: boolean;
 		hookConfigured: boolean;
@@ -42,6 +44,7 @@
 		onTargetTypeChange,
 		projectOptions,
 		lockSyncDirectory,
+		settingsMeta,
 		lifecycleEnabled,
 		canManageLifecycle,
 		hookConfigured,
@@ -227,6 +230,7 @@
 					label={m.git_sync_max_files_label()}
 					type="number"
 					placeholder="0"
+					disabled={(settingsMeta.gitSyncMaxFiles?.source ?? 'default') !== 'default'}
 					helpText={m.git_sync_max_files_per_sync_help()}
 					bind:input={inputs.maxSyncFiles}
 				/>
@@ -234,6 +238,7 @@
 					label={m.git_sync_max_total_size_label()}
 					type="number"
 					placeholder="0"
+					disabled={(settingsMeta.gitSyncMaxTotalSizeMb?.source ?? 'default') !== 'default'}
 					helpText={m.git_sync_max_total_size_per_sync_help()}
 					bind:input={inputs.maxSyncTotalSizeMb}
 				/>
@@ -242,6 +247,7 @@
 						label={m.git_sync_max_binary_size_label()}
 						type="number"
 						placeholder="0"
+						disabled={(settingsMeta.gitSyncMaxBinarySizeMb?.source ?? 'default') !== 'default'}
 						helpText={m.git_sync_max_binary_size_per_sync_help()}
 						bind:input={inputs.maxSyncBinarySizeMb}
 					/>
