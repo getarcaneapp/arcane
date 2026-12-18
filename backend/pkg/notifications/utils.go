@@ -23,17 +23,14 @@ func parseWebhookURL(rawURL, defaultScheme, label string) (*url.URL, error) {
 		return nil, fmt.Errorf("%s is empty", label)
 	}
 
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return nil, fmt.Errorf("invalid %s: %w", label, err)
+	candidate := rawURL
+	if !strings.Contains(candidate, "://") {
+		candidate = defaultScheme + "://" + strings.TrimPrefix(candidate, "//")
 	}
 
-	if parsed.Host == "" && !strings.Contains(rawURL, "://") {
-		normalized := strings.TrimPrefix(rawURL, "//")
-		parsed, err = url.Parse(defaultScheme + "://" + normalized)
-		if err != nil {
-			return nil, fmt.Errorf("invalid %s: %w", label, err)
-		}
+	parsed, err := url.Parse(candidate)
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s: %w", label, err)
 	}
 
 	if parsed.Host == "" {
