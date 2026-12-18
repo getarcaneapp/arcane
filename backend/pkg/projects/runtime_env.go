@@ -2,12 +2,11 @@ package projects
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	composeTypes "github.com/compose-spec/compose-go/v2/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/types/v3"
@@ -16,14 +15,14 @@ import (
 type runtimeGlobalEnvState struct {
 	values       EnvMap
 	noInjectKeys map[string]bool
-	updatedAt    time.Time
-	unavailable  []string
-	mu           sync.RWMutex
-	generation   uint64
+	// retired holds values a refresh replaced, so containers still running them stay marked.
+	// shortcut: kept in memory only and never trimmed, persist or cap it if rotations between restarts get large.
+	retired     map[string]struct{}
+	updatedAt   time.Time
+	unavailable []string
+	mu          sync.RWMutex
+	generation  uint64
 }
-
-// SecretEnvLabel lists the service's environment variables that carried a secret provider value at deploy.
-const SecretEnvLabel = "com.getarcaneapp.arcane.secret-env"
 
 var runtimeGlobalEnv runtimeGlobalEnvState
 
@@ -45,6 +44,15 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 	}
 
 	runtimeGlobalEnv.mu.Lock()
+	current := slices.Collect(maps.Values(values))
+	for _, old := range runtimeGlobalEnv.values {
+		if !slices.Contains(current, old) {
+			if runtimeGlobalEnv.retired == nil {
+				runtimeGlobalEnv.retired = make(map[string]struct{})
+			}
+			runtimeGlobalEnv.retired[old] = struct{}{}
+		}
+	}
 	runtimeGlobalEnv.values = values
 	runtimeGlobalEnv.noInjectKeys = noInjectKeys
 	runtimeGlobalEnv.unavailable = unavailable
@@ -71,43 +79,19 @@ func runtimeGlobalEnvStamp() (uint64, time.Time) {
 	return runtimeGlobalEnv.generation, runtimeGlobalEnv.updatedAt
 }
 
-// RuntimeGlobalEnvKeys returns the keys of KEY=VALUE entries that carry a secret provider value,
-// or carried one when the container was deployed according to its labels.
-func RuntimeGlobalEnvKeys(env []string, labels map[string]string) []string {
-	marked := strings.Split(labels[SecretEnvLabel], ",")
-
+// RuntimeGlobalEnvKeys returns the keys of KEY=VALUE entries that carry a secret provider value.
+func RuntimeGlobalEnvKeys(env []string) []string {
 	runtimeGlobalEnv.mu.RLock()
 	defer runtimeGlobalEnv.mu.RUnlock()
 
 	var keys []string
 	for _, entry := range env {
 		key, value, _ := strings.Cut(entry, "=")
-		if slices.Contains(marked, key) || runtimeGlobalEnvCarries(key, value) {
+		if runtimeGlobalEnvCarries(key, value) {
 			keys = append(keys, key)
 		}
 	}
 	return keys
-}
-
-// markSecretEnv labels each service with its secret provider variables, so they stay marked after the values rotate.
-func markSecretEnv(project *composeTypes.Project) {
-	runtimeGlobalEnv.mu.RLock()
-	defer runtimeGlobalEnv.mu.RUnlock()
-
-	for name, service := range project.Services {
-		var keys []string
-		for key, value := range service.Environment {
-			if value != nil && runtimeGlobalEnvCarries(key, *value) {
-				keys = append(keys, key)
-			}
-		}
-		if len(keys) == 0 {
-			continue
-		}
-		slices.Sort(keys)
-		service.Labels = service.Labels.Add(SecretEnvLabel, strings.Join(keys, ","))
-		project.Services[name] = service
-	}
 }
 
 // runtimeGlobalEnvCarries needs the caller to hold the read lock.
@@ -115,9 +99,15 @@ func runtimeGlobalEnvCarries(key, value string) bool {
 	if _, injected := runtimeGlobalEnv.values[key]; injected {
 		return true
 	}
+	// shortcut: values under 6 characters only match by key so ordinary values like "true" stay readable, lower the limit if short secrets show up.
+	carries := func(secret string) bool { return len(secret) >= 6 && strings.Contains(value, secret) }
 	for _, secret := range runtimeGlobalEnv.values {
-		// shortcut: values under 6 characters only match by key so ordinary values like "true" stay readable, lower the limit if short secrets show up.
-		if len(secret) >= 6 && strings.Contains(value, secret) {
+		if carries(secret) {
+			return true
+		}
+	}
+	for secret := range runtimeGlobalEnv.retired {
+		if carries(secret) {
 			return true
 		}
 	}

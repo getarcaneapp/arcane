@@ -251,7 +251,6 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	if len(injectionVars) > 0 {
 		injectEnvironment(project, injectionVars)
 	}
-	markSecretEnv(project)
 	return project, nil
 }
 
@@ -623,7 +622,6 @@ func injectServiceConfiguration(project *composeTypes.Project, injectionVars Env
 		project.Services[i] = s
 	}
 	injectEnvironment(project, injectionVars)
-	markSecretEnv(project)
 }
 
 // injectEnvironment adds injectionVars to each service and job that does not set them itself.
