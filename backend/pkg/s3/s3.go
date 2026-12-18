@@ -133,7 +133,10 @@ func (c Configuration) EndpointURL() string {
 	if endpoint == "" {
 		return ""
 	}
-	endpoint = strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
+	if rawScheme, rest, hasScheme := strings.Cut(endpoint, "://"); hasScheme &&
+		(strings.EqualFold(rawScheme, "http") || strings.EqualFold(rawScheme, "https")) {
+		endpoint = rest
+	}
 	scheme := kit.Ternary(c.UseSSL, "https://", "http://")
 	return scheme + strings.TrimRight(endpoint, "/")
 }
