@@ -2,6 +2,8 @@ package projects
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,10 +15,13 @@ import (
 type runtimeGlobalEnvState struct {
 	values       EnvMap
 	noInjectKeys map[string]bool
-	updatedAt    time.Time
-	unavailable  []string
-	mu           sync.RWMutex
-	generation   uint64
+	// retired holds values a refresh replaced, so containers still running them stay marked.
+	// shortcut: kept in memory only and never trimmed, persist or cap it if rotations between restarts get large.
+	retired     map[string]struct{}
+	updatedAt   time.Time
+	unavailable []string
+	mu          sync.RWMutex
+	generation  uint64
 }
 
 var runtimeGlobalEnv runtimeGlobalEnvState
@@ -39,6 +44,15 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 	}
 
 	runtimeGlobalEnv.mu.Lock()
+	current := slices.Collect(maps.Values(values))
+	for _, old := range runtimeGlobalEnv.values {
+		if !slices.Contains(current, old) {
+			if runtimeGlobalEnv.retired == nil {
+				runtimeGlobalEnv.retired = make(map[string]struct{})
+			}
+			runtimeGlobalEnv.retired[old] = struct{}{}
+		}
+	}
 	runtimeGlobalEnv.values = values
 	runtimeGlobalEnv.noInjectKeys = noInjectKeys
 	runtimeGlobalEnv.unavailable = unavailable
@@ -63,6 +77,41 @@ func runtimeGlobalEnvStamp() (uint64, time.Time) {
 	runtimeGlobalEnv.mu.RLock()
 	defer runtimeGlobalEnv.mu.RUnlock()
 	return runtimeGlobalEnv.generation, runtimeGlobalEnv.updatedAt
+}
+
+// RuntimeGlobalEnvKeys returns the keys of KEY=VALUE entries that carry a secret provider value.
+func RuntimeGlobalEnvKeys(env []string) []string {
+	runtimeGlobalEnv.mu.RLock()
+	defer runtimeGlobalEnv.mu.RUnlock()
+
+	var keys []string
+	for _, entry := range env {
+		key, value, _ := strings.Cut(entry, "=")
+		if runtimeGlobalEnvCarries(key, value) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// runtimeGlobalEnvCarries needs the caller to hold the read lock.
+func runtimeGlobalEnvCarries(key, value string) bool {
+	if _, injected := runtimeGlobalEnv.values[key]; injected {
+		return true
+	}
+	// shortcut: values under 6 characters only match by key so ordinary values like "true" stay readable, lower the limit if short secrets show up.
+	carries := func(secret string) bool { return len(secret) >= 6 && strings.Contains(value, secret) }
+	for _, secret := range runtimeGlobalEnv.values {
+		if carries(secret) {
+			return true
+		}
+	}
+	for secret := range runtimeGlobalEnv.retired {
+		if carries(secret) {
+			return true
+		}
+	}
+	return false
 }
 
 // RequireRuntimeGlobalEnv stops a deploy that would substitute empty values for missing secret provider entries.

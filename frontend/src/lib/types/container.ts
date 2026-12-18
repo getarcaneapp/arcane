@@ -289,6 +289,8 @@ export interface ContainerDetails {
 	updateInfo?: ImageUpdateInfo;
 	/** Docker Hardened Image metadata from the image labels; absent on older agents. */
 	hardened?: HardenedImageInfo;
+	/** Environment variables whose values come from a secret provider; absent on older agents. */
+	secretEnvKeys?: string[];
 }
 
 export interface ContainerCreated {

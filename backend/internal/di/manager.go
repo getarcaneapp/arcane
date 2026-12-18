@@ -69,6 +69,7 @@ var (
 			scheduler.NewExpiredSessionsCleanupJob,
 			scheduler.NewApnsOutboxJob,
 			scheduler.NewLdapSyncJob,
+			fx.Annotate(provideProviderRefreshJob, fx.ResultTags(`name:"provider-refresh"`)),
 		),
 	)
 )

@@ -78,6 +78,7 @@ type (
 		ExpiredSessionsCleanup *scheduler.ExpiredSessionsCleanupJob
 		ApnsOutbox             *scheduler.ApnsOutboxJob
 		LdapSync               *scheduler.LdapSyncJob
+		ProviderRefresh        *flow.Job `name:"provider-refresh"`
 	}
 
 	dynamicJobsParams struct {
@@ -326,7 +327,7 @@ func registerJobs(params registerJobsParams) error {
 }
 
 func registerManagerJobs(params registerManagerJobsParams) error {
-	for _, job := range []types.SchedulerJob{params.ExpiredSessionsCleanup, params.ApnsOutbox, params.LdapSync} {
+	for _, job := range []types.SchedulerJob{params.ExpiredSessionsCleanup, params.ApnsOutbox, params.LdapSync, params.ProviderRefresh} {
 		if err := params.Scheduler.RegisterJob(job); err != nil {
 			return err
 		}
@@ -337,8 +338,10 @@ func registerManagerJobs(params registerManagerJobsParams) error {
 		})
 	})
 	unsubLDAP := params.Settings.SubscribeSettingsChanges([]string{"ldapEnabled", "ldapSyncInterval"}, rescheduleJob(params.AppCtx, params.Scheduler, params.LdapSync))
+	unsubProviderRefresh := params.Settings.SubscribeSettingsChanges([]string{"providerRefreshEnabled", "providerRefreshInterval"}, rescheduleJob(params.AppCtx, params.Scheduler, params.ProviderRefresh))
 	params.Lifecycle.Append(fx.Hook{
 		OnStop: func(context.Context) error {
+			unsubProviderRefresh()
 			unsubLDAP()
 			unsubAPNs()
 			return nil

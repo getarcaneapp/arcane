@@ -19,7 +19,8 @@
 			const separator = env.indexOf('=');
 			if (separator === -1) return env;
 			const key = env.slice(0, separator);
-			return isSensitiveEnvKey(key, env.slice(separator + 1)) ? `${key}=********` : env;
+			const sensitive = container.secretEnvKeys?.includes(key) || isSensitiveEnvKey(key, env.slice(separator + 1));
+			return sensitive ? `${key}=********` : env;
 		})
 	);
 	const hasSensitive = $derived(maskedEnv.some((env, index) => env !== container.config?.env?.[index]));

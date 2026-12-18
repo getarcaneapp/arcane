@@ -673,6 +673,7 @@ func (h *ContainerHandler) recreatedContainerOutput(ctx context.Context, contain
 				RedeployDisabled:  details.RedeployDisabled,
 				AutoUpdateEnabled: details.AutoUpdateEnabled,
 				AutoUpdateInclude: details.AutoUpdateInclude,
+				SecretEnvKeys:     details.SecretEnvKeys,
 				UpdateInfo:        details.UpdateInfo,
 				Hardened:          details.Hardened,
 				ActivityID:        trimmedActivityID,

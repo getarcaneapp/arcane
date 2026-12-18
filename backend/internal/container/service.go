@@ -1672,6 +1672,7 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 		}),
 		AutoUpdateEnabled: !labels.IsUpdateDisabled(details.Labels) && autoUpdatePolicy.Allows(details.Labels, []string{details.Name}),
 		AutoUpdateInclude: autoUpdatePolicy.Include,
+		SecretEnvKeys:     projects.RuntimeGlobalEnvKeys(details.Config.Env),
 		UpdateInfo:        updates[details.ID],
 		Hardened:          dhi.Info(kit.FromPtr(imageInspect.Config).Labels, time.Now()),
 		ActivityID:        details.ActivityID,

@@ -19,13 +19,16 @@ import (
 	"kit.getarcane.app/fs"
 	"kit.getarcane.app/sys/crypto"
 
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/variable/children/provider"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -511,4 +514,17 @@ func (p *variableTestRemoteProxy) ProxyJSONRequest(ctx context.Context, envID, m
 
 func (*variableTestRemoteProxy) ListEnabledRemoteEnvironmentIDs(context.Context) ([]string, error) {
 	return nil, nil
+}
+
+func TestRefreshWorkflowDefinition(t *testing.T) {
+	svc, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
+	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
+	require.NoError(t, svc.RegisterWorkflows(harness.Engine))
+	harness.Start(t)
+	flowtest.AssertDefinitions(t, harness)
+
+	outcome, err := harness.Engine.Run(t.Context(), svc.RefreshWorkflow(), nil, activity.StartRequest{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, types.RunStatusSucceeded, outcome.Status)
 }

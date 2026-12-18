@@ -44,6 +44,7 @@ import (
 	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	templateInternal "getarcane.dev/arcane/v3/internal/template"
 	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
+	variableInternal "getarcane.dev/arcane/v3/internal/variable"
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	webhookInternal "getarcane.dev/arcane/v3/internal/webhook"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -415,6 +416,13 @@ func provideAutoPatchJob(p autoPatchJobParams) (*flow.Job, error) {
 		return nil, err
 	}
 	return scheduler.NewAutoPatchJob(p.Engine, p.Images, p.Settings, p.Docker), nil
+}
+
+func provideProviderRefreshJob(engine *flow.Engine, variables *variableInternal.VariableService, settings *settingsInternal.SettingsService) (*flow.Job, error) {
+	if err := variables.RegisterWorkflows(engine); err != nil {
+		return nil, err
+	}
+	return scheduler.NewProviderRefreshJob(engine, variables, settings), nil
 }
 
 func provideUpdaterService(p updaterInternal.UpdaterServiceParams, engine *flow.Engine) (*updaterInternal.UpdaterService, error) {

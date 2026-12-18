@@ -3,6 +3,7 @@ package variable
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/italypaleale/francis/builtin/workflow"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
 
@@ -32,6 +34,7 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/variable/children/provider"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -48,6 +51,7 @@ type (
 		settingsService *settingsInternal.SettingsService
 		kvService       *kvInternal.KVService
 		providers       *provider.Service
+		refreshWorkflow *flow.Workflow
 		syncStatus      map[string]types.EnvironmentSyncStatus
 
 		importLocks concurrency.KeyedMutex
@@ -75,6 +79,7 @@ const (
 	globalVariablesImportedKVPrefix = "globalvars:imported:"
 	agentVariablesPath              = "/api/agents/0/templates/variables"
 	variableSyncTimeout             = 15 * time.Second
+	refreshSyncParallelism          = 4
 )
 
 var (
@@ -339,6 +344,94 @@ func (s *VariableService) RefreshProvider(ctx context.Context, id string) error 
 	return nil
 }
 
+// RegisterWorkflows defines the scheduled refresh: refetch the providers, then deliver to each environment.
+func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
+	refreshWorkflow, err := engine.Define(flow.Definition{
+		Name:        "provider-refresh",
+		Version:     1,
+		Fingerprint: "1410bcee0067380b6170d94e1c7a8c540e316454a00529e931930323bec73dbe",
+		Concurrency: refreshSyncParallelism,
+		Timeout:     30 * time.Minute,
+		Steps: []workflow.StepSpec{
+			// A provider that fails keeps its last values, so its error is reported without stopping delivery.
+			workflow.Step("refresh", engine.Handler(func(ctx context.Context, _ flow.Task) (any, error) {
+				if refreshErr := s.providers.RefreshAll(ctx); refreshErr != nil {
+					return refreshErr.Error(), nil
+				}
+				return "", nil
+			})),
+			workflow.Step("environments", engine.Handler(func(ctx context.Context, _ flow.Task) (any, error) {
+				return s.syncTargets(ctx), nil
+			})),
+			workflow.ForEach("sync", engine.Handler(func(ctx context.Context, t flow.Task) (any, error) {
+				var target string
+				if decodeErr := t.DecodeItem(&target); decodeErr != nil {
+					return nil, decodeErr
+				}
+				// Checked before delivery so a resumed run, whose provider cache is cold, reports what the environment is missing.
+				_, unavailable, layersErr := s.providers.EffectiveLayers(ctx, target)
+				if layersErr != nil {
+					return nil, layersErr
+				}
+				if deliverErr := s.deliver(ctx, target); deliverErr != nil {
+					return nil, deliverErr
+				}
+				if len(unavailable) > 0 {
+					return nil, fmt.Errorf("secret provider values are not loaded (%s)", strings.Join(unavailable, ", "))
+				}
+				return nil, nil
+			}),
+				workflow.WithItemsFrom("environments"),
+				workflow.WithMaxParallel(refreshSyncParallelism),
+				workflow.WithFailurePolicy(workflow.TolerateFailures)),
+			workflow.Step("finalize", engine.Handler(func(_ context.Context, t flow.Task) (any, error) {
+				var refreshError string
+				if decodeErr := t.DecodeOutput("refresh", &refreshError); decodeErr != nil {
+					return nil, decodeErr
+				}
+				var targets []string
+				if decodeErr := t.DecodeOutput("environments", &targets); decodeErr != nil {
+					return nil, decodeErr
+				}
+				slots, resultsErr := flow.Results[any](t, "sync")
+				if resultsErr != nil {
+					return nil, resultsErr
+				}
+				var failed []types.TargetOutcome
+				for index, slot := range slots {
+					if slot.Err != "" {
+						failed = append(failed, types.TargetOutcome{
+							ResourceType: "environment",
+							ID:           targets[index],
+							Status:       types.RunStatusFailed,
+							Message:      slot.Err,
+						})
+					}
+				}
+				status := types.RunStatusSucceeded
+				switch {
+				case refreshError != "":
+					status = types.RunStatusFailed
+				case len(failed) > 0:
+					status = types.RunStatusPartial
+				}
+				return types.SchedulerOutcome{
+					Status:  status,
+					Message: cmp.Or(refreshError, fmt.Sprintf("Secret providers refreshed: %d environments synced, %d failed", len(targets)-len(failed), len(failed))),
+					Targets: failed,
+				}, nil
+			}), workflow.WithInputFrom("refresh", "environments")),
+		},
+	})
+	if err != nil {
+		return err
+	}
+	s.refreshWorkflow = refreshWorkflow
+	return nil
+}
+
+func (s *VariableService) RefreshWorkflow() *flow.Workflow { return s.refreshWorkflow }
+
 func (s *VariableService) SyncEnvironment(ctx context.Context, envID string) error {
 	err := s.syncEnvironment(ctx, envID)
 	s.recordSyncStatus(envID, err)
@@ -435,21 +528,26 @@ func (s *VariableService) syncEnvironments(ctx context.Context, targets []string
 	var wg sync.WaitGroup
 	for _, target := range targets {
 		wg.Go(func() {
-			if target != environmentInternal.LocalEnvironmentID {
-				acquireCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
-				_, err := s.tunnels.Acquire(acquireCtx, target, agent.AcquireOptions{})
-				cancel()
-				if err != nil {
-					s.recordSyncPending(target)
-					return
-				}
-			}
-			if err := s.SyncEnvironment(ctx, target); err != nil {
+			if err := s.deliver(ctx, target); err != nil {
 				slog.WarnContext(ctx, "Failed to sync global variables to environment", "environmentId", target, "error", err)
 			}
 		})
 	}
 	wg.Wait()
+}
+
+// deliver syncs one environment; an unreachable agent stays pending and is synced when it reconnects.
+func (s *VariableService) deliver(ctx context.Context, target string) error {
+	if target != environmentInternal.LocalEnvironmentID {
+		acquireCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
+		_, err := s.tunnels.Acquire(acquireCtx, target, agent.AcquireOptions{})
+		cancel()
+		if err != nil {
+			s.recordSyncPending(target)
+			return nil
+		}
+	}
+	return s.SyncEnvironment(ctx, target)
 }
 
 func (s *VariableService) SyncStatuses() []types.EnvironmentSyncStatus {

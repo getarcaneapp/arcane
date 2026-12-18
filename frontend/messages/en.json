@@ -5365,5 +5365,6 @@
   "no_error_recorded": "No error message was recorded.",
   "update_history_range": "Update history range",
   "last_updated": "Last updated",
-  "daily_update_counts": "{date}: {updated} applied, {failed} failed, {blocked} blocked"
+  "daily_update_counts": "{date}: {updated} applied, {failed} failed, {blocked} blocked",
+  "secret_provider_refresh": "Secret Provider Refresh"
 }
