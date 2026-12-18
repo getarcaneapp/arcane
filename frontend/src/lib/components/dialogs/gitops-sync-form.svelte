@@ -3,9 +3,14 @@
 
 	import { m } from '#lib/paraglide/messages.js';
 	import type { GitOpsSyncMode } from '#lib/types/gitops.js';
+	import type { FormInput } from '#lib/types/ui/form.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
-	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode) {
+	export type LockedLimits = Record<'files' | 'total' | 'binary', FormInput<number> | undefined>;
+
+	export function gitOpsSyncFormSchema(syncMode: () => GitOpsSyncMode, lockedLimits: () => LockedLimits) {
+		const limit = (key: keyof LockedLimits) =>
+			z.preprocess((draft) => lockedLimits()[key]?.value ?? draft, z.coerce.number().int().nonnegative());
 		return z
 			.object({
 				name: z.string().default(''),
@@ -23,9 +28,9 @@
 				syncDirectory: z.boolean().default(false),
 				pullImageAfterSync: z.boolean().default(false),
 				redeployPolicy: z.enum(['running', 'always', 'never']).default('running'),
-				maxSyncFiles: z.coerce.number().int().nonnegative(),
-				maxSyncTotalSizeMb: z.coerce.number().int().nonnegative(),
-				maxSyncBinarySizeMb: z.coerce.number().int().nonnegative(),
+				maxSyncFiles: limit('files'),
+				maxSyncTotalSizeMb: limit('total'),
+				maxSyncBinarySizeMb: limit('binary'),
 				autoSync: z.boolean().default(true),
 				syncInterval: z.number().min(1).default(5),
 				preDeployScriptPath: z.string().default(''),
@@ -227,22 +232,25 @@
 		};
 	}
 
+	function agentLimit(key: 'gitSyncMaxFiles' | 'gitSyncMaxTotalSizeMb' | 'gitSyncMaxBinarySizeMb') {
+		const meta = agentSettings.meta[key];
+		if (!meta || meta.source === 'default') return undefined;
+		return { value: settings[key], error: null };
+	}
+
+	const lockedLimits = $derived({
+		files: agentLimit('gitSyncMaxFiles'),
+		total: agentLimit('gitSyncMaxTotalSizeMb'),
+		binary: mode === 'bidirectional' ? undefined : agentLimit('gitSyncMaxBinarySizeMb')
+	});
 	const form = createForm<GitOpsSyncFormSchema>(
-		gitOpsSyncFormSchema(() => mode),
+		gitOpsSyncFormSchema(
+			() => mode,
+			() => lockedLimits
+		),
 		untrack(formValues)
 	);
 	const inputs = form.inputs;
-	const lockedLimits = $derived({
-		files: (agentSettings.meta.gitSyncMaxFiles?.source ?? 'default') !== 'default',
-		total: (agentSettings.meta.gitSyncMaxTotalSizeMb?.source ?? 'default') !== 'default',
-		binary: (agentSettings.meta.gitSyncMaxBinarySizeMb?.source ?? 'default') !== 'default'
-	});
-
-	$effect(() => {
-		if (lockedLimits.files) form.setValue('maxSyncFiles', settings.gitSyncMaxFiles);
-		if (lockedLimits.total) form.setValue('maxSyncTotalSizeMb', settings.gitSyncMaxTotalSizeMb);
-		if (lockedLimits.binary && mode !== 'bidirectional') form.setValue('maxSyncBinarySizeMb', settings.gitSyncMaxBinarySizeMb);
-	});
 
 	const repositoriesQuery = createQuery(() => ({
 		...gitRepositoryListQuery({ pagination: { page: 1, limit: 100 } }),

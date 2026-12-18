@@ -80,7 +80,7 @@
 
 	const schema = environmentSettingsSchema
 		.pick(Object.fromEntries(formKeys.map((key) => [key, true] as const)) as Partial<Record<SettingsFormKey, true>>)
-		.extend(Object.fromEntries(nullableKeys.map((key) => [key, environmentSettingsSchema.shape[key].nullable()])))
+		.extend(Object.fromEntries(nullableKeys.map((key) => [key, z.nullable(environmentSettingsSchema.shape[key]).default(null)])))
 		.superRefine((data, ctx) => {
 			if (!mixedKeys.includes('trivyServerUrl')) requireTrivyServerUrl(data, ctx);
 			requireDiskCriticalAboveWarning(
