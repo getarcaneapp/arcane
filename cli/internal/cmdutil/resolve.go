@@ -23,6 +23,7 @@ type (
 	// D is the detail shape and S is the list summary.
 	ResourceRef[D any, S any] struct {
 		GetPath          func(envID, identifier string) string
+		CanFetchDirectly func(identifier string) bool
 		ListPath         func(envID string) string
 		SearchCandidates func(context.Context, *client.Client, string) ([]S, error)
 		SelectCandidate  func([]S, string, bool) (*S, error)
@@ -211,7 +212,7 @@ func (ref ResourceRef[D, S]) candidates(ctx context.Context, c *client.Client, i
 }
 
 func (ref ResourceRef[D, S]) fetchByIdentifier(ctx context.Context, c *client.Client, identifier string) (*D, bool, error) {
-	if ref.GetPath == nil {
+	if ref.GetPath == nil || (ref.CanFetchDirectly != nil && !ref.CanFetchDirectly(identifier)) {
 		return nil, false, nil
 	}
 	resp, err := c.Request(ctx, http.MethodGet, ref.GetPath(c.EnvID(), identifier), nil)
