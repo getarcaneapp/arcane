@@ -3,6 +3,7 @@ package container
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -359,13 +360,11 @@ func (h *ContainerHandler) GetContainer(ctx context.Context, input *GetContainer
 }
 
 func (h *ContainerHandler) GetSwarmTaskHostnames(ctx context.Context, input *GetSwarmTaskHostnamesInput) (*handlerutil.Out[map[string]string], error) {
-	for _, containerID := range input.Body.ContainerIDs {
-		if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, containerID); err != nil {
-			return nil, err
-		}
-	}
-	hostnames, err := h.containerService.GetSwarmTaskHostnames(ctx, input.Body.ContainerIDs)
+	hostnames, err := h.containerService.GetSwarmTaskHostnames(ctx, input.EnvironmentID, input.Body.ContainerIDs)
 	if err != nil {
+		if statusErr, ok := errors.AsType[huma.StatusError](err); ok {
+			return nil, statusErr
+		}
 		return nil, huma.Error500InternalServerError("Failed to retrieve Swarm task hostnames", err)
 	}
 	return &handlerutil.Out[map[string]string]{

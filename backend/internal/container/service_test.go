@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
@@ -45,9 +46,11 @@ import (
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -1132,6 +1135,50 @@ func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
 	encoded, err := json.Marshal(items[4])
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"autoUpdateEnabled":false`, "false status must stay serialized")
+}
+
+func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
+	var inspections atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSuffix(strings.TrimPrefix(dockerTestPath(r.URL.Path), "/containers/"), "/json")
+		if id == "missing" {
+			http.NotFound(w, r)
+			return
+		}
+		inspections.Add(1)
+		project := "app"
+		if id == "denied" {
+			project = "other"
+		}
+		_, _ = fmt.Fprintf(w, `{"Id":%q,"Config":{"Hostname":%q,"Labels":{"com.docker.swarm.service.id":"svc","com.docker.compose.project":%q}}}`, id, "host-"+id, project)
+	}))
+	t.Cleanup(server.Close)
+	db := setupProjectTestDB(t)
+	require.NoError(t, db.Create(&projectInternal.Project{ID: "p1", Name: "app"}).Error)
+	var queries atomic.Int32
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_projects", func(*gorm.DB) { queries.Add(1) }))
+	svc := &ContainerService{db: db, dockerService: newSettingsDockerService(t, newTestDockerClient(t, server))}
+	ps := authz.NewPermissionSet()
+	ps.AddResource("env", authz.ResourceTypeProject, "p1", authz.PermContainersRead)
+	ctx := context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, ps)
+
+	hostnames, err := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", "b", "a"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"a": "host-a", "b": "host-b"}, hostnames)
+	require.Equal(t, int32(2), inspections.Load())
+	require.Equal(t, int32(1), queries.Load())
+
+	for _, id := range []string{"denied", "missing"} {
+		result, lookupErr := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", id})
+		statusErr, ok := errors.AsType[huma.StatusError](lookupErr)
+		require.True(t, ok)
+		require.Equal(t, http.StatusForbidden, statusErr.GetStatus())
+		require.Nil(t, result)
+	}
+
+	partial, err := svc.GetSwarmTaskHostnames(t.Context(), "env", []string{"a", "missing"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"a": "host-a"}, partial)
 }
 
 func TestContainerServiceGetContainerProcesses(t *testing.T) {

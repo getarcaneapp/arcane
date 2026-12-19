@@ -1561,11 +1561,16 @@ func (s *ContainerService) GetContainerByReference(ctx context.Context, ref stri
 	return new(containerInspect.Container), nil
 }
 
-// GetSwarmTaskHostnames omits failed inspections and returns an empty value for a task with a default hostname.
-func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, ids []string) (map[string]string, error) {
+// GetSwarmTaskHostnames requires access to the entire batch, but permits partial results for unrestricted callers.
+func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, envID string, ids []string) (map[string]string, error) {
 	batchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
+	allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(batchCtx, s.db, envID, authz.PermContainersRead)
+	if permErr != nil {
+		return nil, permErr
+	}
+	ps, _ := middleware.PermissionsFromContext(ctx)
 	hostnames := make(map[string]string, len(ids))
 	seen := make(map[string]struct{}, len(ids))
 	var mu sync.Mutex
@@ -1593,6 +1598,9 @@ func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, ids []stri
 				return err
 			}
 			inspected, err := s.GetContainerByReference(groupCtx, id)
+			if !unrestricted && (err != nil || !inspectedContainerPermitted(ps, envID, authz.PermContainersRead, inspected, allowedCompose)) {
+				return huma.Error403Forbidden("permission denied: " + authz.PermContainersRead)
+			}
 			if err != nil {
 				return groupCtx.Err()
 			}
@@ -1618,7 +1626,10 @@ func (s *ContainerService) GetSwarmTaskHostnames(ctx context.Context, ids []stri
 			return nil
 		})
 	}
-	if group.Wait() != nil {
+	if err := cmp.Or(group.Wait(), batchCtx.Err()); err != nil {
+		if !unrestricted {
+			return nil, err
+		}
 		// Return completed lookups when the batch budget is exhausted.
 		return hostnames, ctx.Err()
 	}
@@ -2045,17 +2056,21 @@ func (s *ContainerService) CheckContainerAccess(ctx context.Context, envID, perm
 	if err != nil {
 		return err
 	}
-	if !middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
+	if !inspectedContainerPermitted(ps, envID, perm, inspected, allowedCompose) {
+		return huma.Error403Forbidden("permission denied: " + perm)
+	}
+	return nil
+}
+
+func inspectedContainerPermitted(ps *authz.PermissionSet, envID, perm string, inspected *mobyContainer.InspectResponse, allowedCompose map[string]struct{}) bool {
+	return middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{ //exhaustruct:enforce
 		EnvID:          envID,
 		Permission:     perm,
 		ContainerID:    inspected.ID,
 		Names:          []string{inspected.Name},
 		Labels:         kit.FromPtr(inspected.Config).Labels,
 		AllowedCompose: allowedCompose,
-	}) {
-		return huma.Error403Forbidden("permission denied: " + perm)
-	}
-	return nil
+	})
 }
 
 func (s *ContainerService) ListContainersPaginated(
