@@ -902,15 +902,24 @@ func (s *BuildService) PruneHistory(ctx context.Context, retentionDays int) (int
 	expired := s.db.WithContext(ctx).Model(&ImageBuild{}).
 		Where("status IN ?", []ImageBuildStatus{ImageBuildStatusSuccess, ImageBuildStatusFailed}).
 		Where("COALESCE(completed_at, updated_at, created_at) < ?", time.Now().Add(-time.Duration(retentionDays)*24*time.Hour))
-	for _, image := range stamped.Items {
-		if len(image.RepoTags) > 0 {
-			expired = expired.Where("id <> ?", image.Labels[imageref.SourceBuildLabel])
-		}
-	}
 	var buildIDs []string
 	if err = expired.Pluck("id", &buildIDs).Error; err != nil {
 		return 0, fmt.Errorf("failed to find builds older than retention window: %w", err)
 	}
+	if len(buildIDs) == 0 {
+		return 0, nil
+	}
+
+	protected := make(map[string]struct{}, len(stamped.Items))
+	for _, image := range stamped.Items {
+		if len(image.RepoTags) > 0 {
+			protected[image.Labels[imageref.SourceBuildLabel]] = struct{}{}
+		}
+	}
+	buildIDs = slices.DeleteFunc(buildIDs, func(id string) bool {
+		_, keep := protected[id]
+		return keep
+	})
 
 	var deleted int64
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
