@@ -250,7 +250,10 @@ function isBatchImageCheck(activity: Activity): boolean {
 
 /** Tells apart operations that share a type and resource: a project's jobs, and check-all from partial image checks. */
 function activityScope(activity: Activity): string {
-	if (activity.type === 'project_job_run') return String(activity.metadata?.['job'] ?? '');
+	if (activity.type === 'project_job_run') {
+		const job = activity.metadata?.['job'];
+		return typeof job === 'string' ? job : '';
+	}
 	if (isBatchImageCheck(activity) && activity.metadata?.['all'] === true) return 'all';
 	return '';
 }
