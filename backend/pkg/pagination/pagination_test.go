@@ -9,8 +9,8 @@ import (
 func TestBuildResponse(t *testing.T) {
 	tests := []struct {
 		name     string
-		result   FilterResult[int]
 		params   QueryParams
+		result   FilterResult[int]
 		expected Response
 	}{
 		{
