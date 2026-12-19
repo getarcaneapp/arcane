@@ -183,14 +183,14 @@ func (s *Service) refresh(ctx context.Context, dockerClient *mobyClient.Client, 
 		return err
 	}
 	defer release()
-	password := entry.password
+	access := backupInternal.RepositoryAccess{Password: entry.password}
 	if entry.volume {
-		password, err = s.deps.Repository.RepositoryPassword(heldCtx, dockerClient, entry.repository, backupInternal.PasswordOptions{ReadOnly: true})
+		access, err = s.deps.Repository.Open(heldCtx, dockerClient, entry.repository, backupInternal.PasswordOptions{ReadOnly: true})
 		if err != nil {
 			return err
 		}
 	}
-	return s.deps.Engine.RefreshStats(heldCtx, dockerClient, entry.repository, password)
+	return s.deps.Engine.RefreshStats(heldCtx, dockerClient, entry.repository, access)
 }
 
 func (s *Service) targets(ctx context.Context, dockerClient *mobyClient.Client) ([]target, error) {
