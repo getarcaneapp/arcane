@@ -38,22 +38,24 @@ function createEnvironmentManagementStore() {
 		return sorted;
 	}
 
-	function _enabledEnvironments(): Environment[] {
-		return _availableEnvironments
-			.filter((env) => env.enabled)
-			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-	}
-
-	function _filterableEnvironments(): Environment[] {
-		return _enabledEnvironments().filter((env) => !isLocalDockerDisabled(env));
-	}
+	const _enabledEnvironments = $derived(
+		_availableEnvironments.filter((env) => env.enabled).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+	);
+	const _filterableEnvironments = $derived(_enabledEnvironments.filter((env) => !isLocalDockerDisabled(env)));
+	const _pickedIds = $derived.by(() => {
+		const ids = _filter.current;
+		return new Set(Array.isArray(ids) ? ids : []);
+	});
 
 	// Picks that no longer exist are ignored, and picking nothing or everything means no filter.
-	function _filteredIds(filterable: Environment[]): string[] {
-		const picked = Array.isArray(_filter.current) ? _filter.current : [];
-		const ids = filterable.filter((env) => picked.includes(env.id)).map((env) => env.id);
-		return ids.length === filterable.length ? [] : ids;
-	}
+	const _shownEnvironments = $derived.by(() => {
+		if (_pickedIds.size === 0) return _filterableEnvironments;
+		const picked = _filterableEnvironments.filter((env) => _pickedIds.has(env.id));
+		return picked.length === 0 ? _filterableEnvironments : picked;
+	});
+	const _shownIds = $derived(_shownEnvironments.map((env) => env.id));
+	const _filteredIds = $derived(_shownEnvironments.length === _filterableEnvironments.length ? [] : _shownIds);
+	const _shownKey = $derived(_shownIds.join(','));
 
 	return {
 		get available(): Environment[] {
@@ -61,28 +63,27 @@ function createEnvironmentManagementStore() {
 		},
 		/** Enabled environments, including a local environment whose Docker is turned off; use for permissions and settings. */
 		get enabled(): EnvironmentRef[] {
-			return _enabledEnvironments();
+			return _enabledEnvironments;
 		},
 		/** Environments whose Docker resources the UI can show; the global filter picks from these. */
 		get filterable(): Environment[] {
-			return _filterableEnvironments();
+			return _filterableEnvironments;
 		},
 		/** IDs the global filter narrows `shown` to; empty when every environment is shown. */
 		get filter(): string[] {
-			return _filteredIds(_filterableEnvironments());
+			return _filteredIds;
 		},
 		setFilter(environmentIds: string[]) {
+			const picked = new Set(environmentIds);
 			// Everything picked is stored as no filter, so an environment added later is shown too.
-			_filter.current = _filterableEnvironments().every((env) => environmentIds.includes(env.id)) ? [] : environmentIds;
+			_filter.current = _filterableEnvironments.every((env) => picked.has(env.id)) ? [] : environmentIds;
 		},
 		/** Environments whose Docker resources the UI shows: the filterable ones, narrowed by the global filter. */
 		get shown(): EnvironmentRef[] {
-			const filterable = _filterableEnvironments();
-			const ids = _filteredIds(filterable);
-			return ids.length === 0 ? filterable : filterable.filter((env) => ids.includes(env.id));
+			return _shownEnvironments;
 		},
 		get shownKey(): string {
-			return this.shown.map((env) => env.id).join(',');
+			return _shownKey;
 		},
 		initialize: async (environmentsData: Environment[]) => {
 			_updateAvailable(environmentsData);
