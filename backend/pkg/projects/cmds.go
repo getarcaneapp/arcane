@@ -275,7 +275,7 @@ func ComposeDown(ctx context.Context, opts types.ComposeDownOptions) error {
 }
 
 func ComposeLogs(ctx context.Context, dockerHost, projectName string, out io.Writer, opts types.LogStreamOptions) error {
-	c, err := NewClient(ctx, ClientConfig{DockerHost: dockerHost, DemuxLogs: true})
+	c, err := NewClient(ctx, ClientConfig{DockerHost: dockerHost, LogStream: &opts})
 	if err != nil {
 		return err
 	}
