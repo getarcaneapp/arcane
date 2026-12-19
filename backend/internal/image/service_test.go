@@ -37,6 +37,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -334,6 +335,77 @@ func TestImageService_GetImageDetail_ContainerFailureDoesNotBreakInspection(t *t
 	require.NotNil(t, detail)
 	assert.Equal(t, testID, detail.ID)
 	assert.Nil(t, detail.PinnedReferences)
+}
+
+func TestListImagesPaginatedScopesUpdateLookup(t *testing.T) {
+	db := setupImageProjectTestDB(t)
+	require.NoError(t, db.AutoMigrate(&vulnerabilityInternal.VulnerabilityScanRecord{}))
+	require.NoError(t, db.Create(&vulnerabilityInternal.VulnerabilityScanRecord{
+		ID:         "b",
+		Status:     vulnerabilityInternal.ScanStatusCompleted,
+		TotalCount: 3,
+	}).Error)
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+		ID:          "container:c",
+		ContainerID: "c",
+		ImageID:     "b",
+		UpdateType:  "tag",
+		HasUpdate:   true,
+	}).Error)
+	settings, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     db,
+		Config: &config.Config{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settings.Stop(context.WithoutCancel(t.Context()))) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch imageDockerTestPath(r.URL.Path) {
+		case "/images/json":
+			_ = json.MarshalWrite(w, []mobyImage.Summary{{ID: "a"}, {ID: "b"}})
+		case "/containers/json":
+			_ = json.MarshalWrite(w, []mobyContainer.Summary{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	svc := NewImageService(ImageServiceParams{
+		DB:            db,
+		DockerService: newImageTestDockerService(t, server),
+		VulnerabilityService: vulnerabilityInternal.NewVulnerabilityService(vulnerabilityInternal.VulnerabilityServiceParams{
+			DB: db, SettingsService: settings,
+		}),
+	})
+	var updateArgs []any
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:image_updates", func(tx *gorm.DB) {
+		if tx.Statement.Table == "image_updates" {
+			updateArgs = append(updateArgs, tx.Statement.Vars...)
+		}
+	}))
+
+	items, page, err := svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
+		Params:     pagination.Params{Limit: 1},
+		SortParams: pagination.SortParams{Sort: "vulnerabilities", Order: pagination.SortDesc},
+	})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "b", items[0].ID)
+	require.NotNil(t, items[0].UpdateInfo)
+	assert.True(t, items[0].UpdateInfo.HasUpdate)
+	assert.Equal(t, int64(2), page.TotalItems)
+	assert.Equal(t, []any{"b", "b"}, updateArgs)
+
+	items, page, err = svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
+		Params:  pagination.Params{Limit: 1},
+		Filters: map[string]string{"updates": "has_update"},
+	})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.Equal(t, "b", items[0].ID)
+	assert.Equal(t, int64(1), page.TotalItems)
+	assert.Equal(t, int64(2), page.GrandTotalItems)
 }
 
 func TestImagePaginationConfig_SearchesPinnedReferences(t *testing.T) {
