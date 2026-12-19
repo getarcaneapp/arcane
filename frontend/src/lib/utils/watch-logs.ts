@@ -3,25 +3,45 @@ import { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
 export function attachProjectLogsToWatch(projectId: string, sinceEpochSeconds: number, environmentId: string): () => void {
 	let active = true;
+	let lastTimestamp = '';
+	let resumeTimestamp = '';
+	const boundary = new Map<string, number>();
+	let replay = new Map<string, number>();
 
-	const client = new ReconnectingWebSocket<string>({
-		buildUrl: async () => {
+	const client = new ReconnectingWebSocket({
+		buildUrl: () => {
 			const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-			return `${protocol}://${window.location.host}/api/agents/${environmentId}/ws/projects/${projectId}/logs?follow=true&tail=all&since=${sinceEpochSeconds}&timestamps=false&format=json&batched=true`;
-		},
-		parseMessage: (evt) => {
-			if (typeof evt.data !== 'string') return null;
-			try {
-				return JSON.parse(evt.data);
-			} catch {
-				return null;
-			}
+			resumeTimestamp = lastTimestamp;
+			replay = new Map(boundary);
+			const since = encodeURIComponent(lastTimestamp || sinceEpochSeconds);
+			return `${protocol}://${window.location.host}/api/agents/${environmentId}/ws/projects/${projectId}/logs?follow=true&tail=all&since=${since}&timestamps=true&format=json&batched=true`;
 		},
 		onMessage: (payload) => {
-			if (!active || !payload) return;
-			const entries = Array.isArray(payload) ? payload : [payload];
+			if (!active) return;
+			const entries: unknown[] = Array.isArray(payload) ? payload : [payload];
 			for (const entry of entries) {
-				appendLogEntry(entry);
+				if (!entry || typeof entry !== 'object') continue;
+				const { service, message, timestamp, level } = entry as Record<string, unknown>;
+				if (typeof message !== 'string' || !message) continue;
+
+				const prefix = typeof service === 'string' && service ? `${service}  | ` : '';
+				const line = `${prefix}${message}`;
+				if (typeof timestamp === 'string' && timestamp && level !== 'error') {
+					// Compose's since is inclusive. Skip only occurrences seen before reconnecting.
+					const key = level === 'stderr' ? `stderr:${line}` : `stdout:${line}`;
+					const remaining = timestamp === resumeTimestamp && replay.get(key);
+					if (remaining) {
+						if (remaining === 1) replay.delete(key);
+						else replay.set(key, remaining - 1);
+						continue;
+					}
+					if (timestamp !== lastTimestamp) {
+						lastTimestamp = timestamp;
+						boundary.clear();
+					}
+					boundary.set(key, (boundary.get(key) ?? 0) + 1);
+				}
+				operationWatchStore.append(line);
 			}
 		},
 		shouldReconnect: () => active,
@@ -34,16 +54,4 @@ export function attachProjectLogsToWatch(projectId: string, sinceEpochSeconds: n
 		active = false;
 		client.close();
 	};
-}
-
-function appendLogEntry(entry: unknown) {
-	if (!entry || typeof entry !== 'object') {
-		return;
-	}
-	const { service, message } = entry as { service?: unknown; message?: unknown };
-	if (typeof message !== 'string' || message === '') {
-		return;
-	}
-	const prefix = typeof service === 'string' && service !== '' ? `${service}  | ` : '';
-	operationWatchStore.append(`${prefix}${message}`);
 }
