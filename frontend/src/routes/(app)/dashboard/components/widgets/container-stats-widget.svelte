@@ -36,7 +36,7 @@
 
 	let { widget }: { widget: DashboardWidget } = $props();
 
-	const statsManager = new ContainerStatsManager();
+	const statsManager = new ContainerStatsManager({ trackHistory: true });
 	onDestroy(() => statsManager.destroy());
 
 	const config = $derived(widget.config ?? {});
