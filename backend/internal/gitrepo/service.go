@@ -14,6 +14,7 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/builds/pkg/contextsource"
+	"kit.getarcane.app/cache"
 	"kit.getarcane.app/normalization"
 	"kit.getarcane.app/sys/crypto"
 
@@ -35,6 +36,7 @@ type (
 		*git.Client
 
 		db                    *database.DB
+		publicKeys            *cache.Cache[string, string]
 		eventService          *eventInternal.EventService
 		settingsService       *settingsInternal.SettingsService
 		queueSync             func(context.Context)
@@ -66,6 +68,7 @@ func NewGitRepositoryService(p GitRepositoryServiceParams) *GitRepositoryService
 	return &GitRepositoryService{
 		Client:                git.NewClient(p.WorkDir),
 		db:                    p.DB,
+		publicKeys:            &cache.Cache[string, string]{Capacity: 1024},
 		eventService:          p.EventService,
 		settingsService:       p.SettingsService,
 		checkRemoteReferences: p.CheckRemoteReferences,
