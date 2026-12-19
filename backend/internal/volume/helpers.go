@@ -25,6 +25,7 @@ import (
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/semver"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -36,9 +37,11 @@ type (
 	// inUse counts active holds so the reaper never removes a helper mid-request.
 	volumeHelper struct {
 		lastUsedAt time.Time
+		cleanup    func()
 		id         string
 		inUse      int
 		protocol   int
+		acfsFailed bool
 		listLimit  bool
 	}
 )
@@ -55,25 +58,32 @@ func (s *VolumeService) requireVolumeHelperACFS(ctx context.Context, volumeName,
 	}
 	s.helperMu.Unlock()
 
-	stdout, stderr, err := s.execInContainer(ctx, containerID, "", []string{"acfs", "version"})
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", "volume workspace requires an ACFS-capable tools image: "+strings.TrimSpace(stderr), err)
+	stdout, _, err := s.execInContainer(ctx, containerID, "", []string{"acfs", "version"})
+	if ctx.Err() != nil {
+		return false, ctx.Err()
 	}
 	var response acfs.VersionResponse
-	if unmarshalErr := json.Unmarshal([]byte(stdout), &response); unmarshalErr != nil {
-		return false, fmt.Errorf("parse ACFS tools-image capability: %w", unmarshalErr)
+	if err == nil {
+		err = json.Unmarshal([]byte(stdout), &response)
 	}
-	if response.Protocol < acfs.ProtocolVersion {
-		return false, fmt.Errorf("volume workspace requires ACFS protocol %d, tools image provides protocol %d", acfs.ProtocolVersion, response.Protocol)
+	if err == nil && response.Protocol < acfs.ProtocolVersion {
+		err = fmt.Errorf("volume workspace requires ACFS protocol %d, tools image provides protocol %d", acfs.ProtocolVersion, response.Protocol)
 	}
-	listLimit := semver.Compare(strings.TrimSpace(response.Version), "0.9.0") >= 0
+	listLimit := err == nil && semver.Compare(strings.TrimSpace(response.Version), "0.9.0") >= 0
 
 	s.helperMu.Lock()
-	if helper = s.helperByVolume[volumeName]; helper != nil && helper.id == containerID {
-		helper.protocol = response.Protocol
-		helper.listLimit = listLimit
+	if helper = s.helperByVolume[volumeName]; helper != nil && helper.id == containerID && helper.protocol == 0 {
+		helper.acfsFailed = err != nil
+		if err == nil {
+			helper.protocol = response.Protocol
+			helper.listLimit = listLimit
+		}
 	}
 	s.helperMu.Unlock()
+	if err != nil {
+		slog.WarnContext(ctx, "volume workspace ACFS check failed", "volume", volumeName, "containerId", containerID, "error", err)
+		return false, common.ErrVolumeWorkspaceHelperUnavailable
+	}
 	return listLimit, nil
 }
 
@@ -137,13 +147,13 @@ func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (s
 		createCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerImagePull)
 		defer cancel()
 
-		containerID, _, createErr := s.startHelperContainer(createCtx, volumeName)
+		containerID, cleanup, createErr := s.startHelperContainer(createCtx, volumeName)
 		if createErr != nil {
 			return nil, createErr
 		}
 
 		s.helperMu.Lock()
-		s.helperByVolume[volumeName] = &volumeHelper{id: containerID, lastUsedAt: time.Now()}
+		s.helperByVolume[volumeName] = &volumeHelper{id: containerID, lastUsedAt: time.Now(), cleanup: cleanup}
 		s.helperMu.Unlock()
 		return containerID, nil
 	})
@@ -182,11 +192,17 @@ func (s *VolumeService) acquireHelper(volumeName, containerID string) (func(), b
 
 	return func() {
 		s.helperMu.Lock()
-		defer s.helperMu.Unlock()
 		if current := s.helperByVolume[volumeName]; current == helper {
 			helper.inUse--
 			helper.lastUsedAt = time.Now()
+			if helper.inUse == 0 && helper.acfsFailed {
+				delete(s.helperByVolume, volumeName)
+				s.helperMu.Unlock()
+				helper.cleanup()
+				return
+			}
 		}
+		s.helperMu.Unlock()
 	}, true
 }
 
@@ -228,9 +244,11 @@ func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName str
 	}
 
 	cleanup := func() {
-		_, _ = s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
-			return dockerClient.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
-		})
+		if _, removeErr := s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
+			return cli.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
+		}); removeErr != nil && !errdefs.IsNotFound(removeErr) {
+			slog.WarnContext(ctx, "failed to remove volume helper container", "containerId", resp.ID, "error", removeErr)
+		}
 	}
 
 	return resp.ID, cleanup, nil
