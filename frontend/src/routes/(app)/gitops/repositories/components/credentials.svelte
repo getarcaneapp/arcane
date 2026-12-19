@@ -26,10 +26,15 @@
 	let method = $state<GitCredential['authType']>('http');
 
 	let publicKey = $state<{ name: string; key: string }>();
+	let publicKeyRequest = 0;
 
 	async function showPublicKey(item: GitCredential) {
+		const requestId = ++publicKeyRequest;
+		const result = await tryCatch(gitRepositoryService.credentialPublicKey(item.id));
+		if (requestId !== publicKeyRequest) return;
+
 		await handleApiResultWithCallbacks({
-			result: await tryCatch(gitRepositoryService.credentialPublicKey(item.id)),
+			result,
 			message: m.common_load_failed({ resource: m.ssh_public_key() }),
 			onSuccess: (key) => {
 				publicKey = { name: item.name, key };

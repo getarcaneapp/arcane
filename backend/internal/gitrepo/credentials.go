@@ -114,15 +114,20 @@ func (s *GitRepositoryService) CredentialPublicKey(ctx context.Context, id strin
 	if err != nil {
 		return "", err
 	}
-	input, err := credential.Decrypt()
-	if err != nil {
-		return "", err
-	}
-	signer, err := (git.AuthConfig{SSHKey: input.SSHKey, SSHKeyPassphrase: input.SSHKeyPassphrase}).SSHSigner()
-	if err != nil {
-		return "", errors.New("failed to read stored SSH key")
-	}
-	return string(ssh.MarshalAuthorizedKey(signer.PublicKey())), nil
+	// Key by the stored ciphertext so rotation and agent sync invalidate prior exports.
+	cacheKey := credential.Host + ":" + kit.SHA256Hex(credential.Secret)
+	key, _, err := s.publicKeys.GetOrLoad(cacheKey, func(string) (string, bool, error) {
+		input, decryptErr := credential.Decrypt()
+		if decryptErr != nil {
+			return "", false, decryptErr
+		}
+		signer, signErr := (git.AuthConfig{SSHKey: input.SSHKey, SSHKeyPassphrase: input.SSHKeyPassphrase}).SSHSigner()
+		if signErr != nil {
+			return "", false, errors.New("failed to read stored SSH key")
+		}
+		return string(ssh.MarshalAuthorizedKey(signer.PublicKey())), true, nil
+	})
+	return key, err
 }
 
 func (c GitCredential) Decrypt() (types.GitCredentialInput, error) {
