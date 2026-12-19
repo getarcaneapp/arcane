@@ -333,21 +333,20 @@ func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) 
 }
 
 func (s *MetricsService) ContainerHistory(ctx context.Context, containerID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
-	return s.resourceHistory(ctx, r, "container_id = ?", strings.TrimSpace(containerID))
+	return s.resourceHistory(ctx, r, containerHistoryQuery, strings.TrimSpace(containerID))
 }
 
 func (s *MetricsService) ProjectHistory(ctx context.Context, projectID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	if _, err := s.projectService.GetProjectFromDatabaseByID(ctx, projectID); err != nil {
 		return types.MetricsHistory[types.ResourceMetricPoint]{}, err
 	}
-	return s.resourceHistory(ctx, r, "project_id = ?", projectID)
+	return s.resourceHistory(ctx, r, projectHistoryQuery, projectID)
 }
 
-func (s *MetricsService) resourceHistory(ctx context.Context, r types.MetricsRange, filter string, value any) (types.MetricsHistory[types.ResourceMetricPoint], error) {
+func (s *MetricsService) resourceHistory(ctx context.Context, r types.MetricsRange, query, id string) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
 	var rows []resourceBucketRow
-	query := fmt.Sprintf(resourceHistoryQuery, filter)
-	if err := s.db.WithContext(ctx).Raw(query, window.bucketSeconds, window.bucketSeconds, value, window.from.Unix(), window.to.Unix()).Scan(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).Raw(query, window.bucketSeconds, window.bucketSeconds, id, window.from.Unix(), window.to.Unix()).Scan(&rows).Error; err != nil {
 		return types.MetricsHistory[types.ResourceMetricPoint]{}, fmt.Errorf("query container metrics: %w", err)
 	}
 	points := make([]types.ResourceMetricPoint, 0, len(rows))
