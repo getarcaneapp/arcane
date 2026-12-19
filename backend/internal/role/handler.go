@@ -72,9 +72,14 @@ func (h *RoleHandler) ListRoles(ctx context.Context, input *ListRolesInput) (*ha
 	if err != nil {
 		return nil, huma.Error500InternalServerError("failed to list roles: " + err.Error())
 	}
+	ids := make([]string, len(roles))
+	for i := range roles {
+		ids[i] = roles[i].ID
+	}
+	counts := h.roleService.AssignedUserCounts(ctx, ids...)
 	dtos := make([]types.Role, len(roles))
 	for i := range roles {
-		dtos[i] = h.toRoleDTO(ctx, &roles[i])
+		dtos[i] = toRoleDTO(&roles[i], counts[roles[i].ID])
 	}
 	return &handlerutil.Page[types.Role]{
 		Body: types.Paginated[types.Role]{
@@ -93,9 +98,7 @@ func (h *RoleHandler) GetRole(ctx context.Context, input *GetRoleInput) (*handle
 		}
 		return nil, huma.Error500InternalServerError("failed to get role: " + err.Error())
 	}
-	return &handlerutil.Out[types.Role]{
-		Body: types.ApiResponse[types.Role]{Success: true, Data: h.toRoleDTO(ctx, role)},
-	}, nil
+	return h.roleOutput(ctx, role), nil
 }
 
 func (h *RoleHandler) CreateRole(ctx context.Context, input *CreateRoleInput) (*handlerutil.Out[types.Role], error) {
@@ -109,9 +112,7 @@ func (h *RoleHandler) CreateRole(ctx context.Context, input *CreateRoleInput) (*
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
-	return &handlerutil.Out[types.Role]{
-		Body: types.ApiResponse[types.Role]{Success: true, Data: h.toRoleDTO(ctx, role)},
-	}, nil
+	return h.roleOutput(ctx, role), nil
 }
 
 func (h *RoleHandler) UpdateRole(ctx context.Context, input *UpdateRoleInput) (*handlerutil.Out[types.Role], error) {
@@ -141,9 +142,7 @@ func (h *RoleHandler) UpdateRole(ctx context.Context, input *UpdateRoleInput) (*
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
-	return &handlerutil.Out[types.Role]{
-		Body: types.ApiResponse[types.Role]{Success: true, Data: h.toRoleDTO(ctx, role)},
-	}, nil
+	return h.roleOutput(ctx, role), nil
 }
 
 func (h *RoleHandler) DeleteRole(ctx context.Context, input *DeleteRoleInput) (*handlerutil.Out[types.MessageResponse], error) {
@@ -221,20 +220,23 @@ func (h *RoleHandler) SetUserRoleAssignments(ctx context.Context, input *SetUser
 	}, nil
 }
 
-func (h *RoleHandler) toRoleDTO(ctx context.Context, r *Role) types.Role {
-	out := types.Role{
-		ID:          r.ID,
-		Name:        r.Name,
-		Description: r.Description,
-		Permissions: []string(r.Permissions),
-		BuiltIn:     r.BuiltIn,
-		CreatedAt:   r.CreatedAt,
-		UpdatedAt:   r.UpdatedAt,
+func (h *RoleHandler) roleOutput(ctx context.Context, r *Role) *handlerutil.Out[types.Role] {
+	counts := h.roleService.AssignedUserCounts(ctx, r.ID)
+	return handlerutil.OK(toRoleDTO(r, counts[r.ID]))
+}
+
+func toRoleDTO(r *Role, assignedUserCount int) types.Role {
+	//exhaustruct:enforce
+	return types.Role{
+		ID:                r.ID,
+		Name:              r.Name,
+		Description:       r.Description,
+		Permissions:       []string(r.Permissions),
+		BuiltIn:           r.BuiltIn,
+		CreatedAt:         r.CreatedAt,
+		UpdatedAt:         r.UpdatedAt,
+		AssignedUserCount: assignedUserCount,
 	}
-	if count, err := h.roleService.CountUsersAssignedToRole(ctx, r.ID); err == nil {
-		out.AssignedUserCount = count
-	}
-	return out
 }
 
 func toAssignmentDTO(r *UserRoleAssignment) types.RoleAssignment {
