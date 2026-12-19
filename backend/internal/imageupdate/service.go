@@ -21,6 +21,7 @@ import (
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
@@ -165,6 +166,7 @@ const (
 	imageCheckConcurrency        = 24
 	imageCheckAttempts           = 3
 	staleDigestRecordDeleteChunk = 500
+	notificationUpdateBatchSize  = 200 // Four parameters per record stay below SQLite's 999-variable limit.
 	releaseLinkConcurrency       = 8
 	releaseLinkCacheCapacity     = 512
 	releaseLinkCacheTTL          = 10 * time.Minute
@@ -1314,15 +1316,17 @@ func (s *ImageUpdateService) MarkUpdatesAsNotified(ctx context.Context, records 
 	}
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, record := range records {
-			if err := tx.Model(&ImageUpdateRecord{}).
-				Where(map[string]any{
-					"id":             record.ID,
-					"check_time":     record.CheckTime,
-					"latest_digest":  record.LatestDigest,
-					"latest_version": record.LatestVersion,
-				}).
-				Update("notification_sent", true).Error; err != nil {
+		for batch := range slices.Chunk(records, notificationUpdateBatchSize) {
+			matches := make([]clause.Expression, len(batch))
+			for i, record := range batch {
+				matches[i] = clause.And(
+					clause.Eq{Column: "id", Value: record.ID},
+					clause.Eq{Column: "check_time", Value: record.CheckTime},
+					clause.Eq{Column: "latest_digest", Value: record.LatestDigest},
+					clause.Eq{Column: "latest_version", Value: record.LatestVersion},
+				)
+			}
+			if err := tx.Model(&ImageUpdateRecord{}).Where(clause.Or(matches...)).Update("notification_sent", true).Error; err != nil {
 				return err
 			}
 		}

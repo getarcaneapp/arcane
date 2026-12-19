@@ -1957,49 +1957,41 @@ func TestImageUpdateService_GetUnnotifiedUpdates(t *testing.T) {
 	assert.NotContains(t, unnotified, "sha256:img3", "img3 has no update")
 }
 
-// TestMarkUpdatesAsNotified tests marking images as notified
 func TestImageUpdateService_MarkUpdatesAsNotified(t *testing.T) {
-	ctx := t.Context()
 	db := setupImageUpdateTestDB(t)
 	svc := &ImageUpdateService{db: db}
-
-	// Create test records
-	imageIDs := []string{"sha256:img1", "sha256:img2", "sha256:img3"}
-	for _, id := range imageIDs {
-		rec := ImageUpdateRecord{
-			ID:               id,
-			Repository:       "test/repo",
-			Tag:              "latest",
-			HasUpdate:        true,
-			NotificationSent: false,
-		}
-		err := db.Create(&rec).Error
-		require.NoError(t, err)
+	pending := []*ImageUpdateRecord{
+		{ID: "unchanged"},
+		{ID: "rechecked"},
+		{ID: "changed-digest"},
+		{ID: "changed-version", LatestVersion: new("")},
 	}
+	for i := range notificationUpdateBatchSize {
+		pending = append(pending, &ImageUpdateRecord{
+			ID:            fmt.Sprintf("sha256:img%d", i),
+			CheckTime:     time.Unix(100, 0).UTC(),
+			LatestDigest:  new("sha256:latest"),
+			LatestVersion: new("v2"),
+		})
+	}
+	require.NoError(t, db.CreateInBatches(pending, 25).Error)
+	require.NoError(t, db.Create(&ImageUpdateRecord{ID: "excluded"}).Error)
 
-	var pending []*ImageUpdateRecord
-	require.NoError(t, db.Where("id IN ?", []string{"sha256:img1", "sha256:img2"}).Find(&pending).Error)
+	// These rows changed while the notification was in flight.
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "rechecked").Update("check_time", time.Now()).Error)
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "changed-digest").Update("latest_digest", "").Error)
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "changed-version").Update("latest_version", nil).Error)
 
-	// Mark img1 and img2 as notified
-	err := svc.MarkUpdatesAsNotified(ctx, pending)
-	require.NoError(t, err)
+	updates := 0
+	require.NoError(t, db.Callback().Update().After("gorm:update").Register("count_updates", func(*gorm.DB) {
+		updates++
+	}))
+	require.NoError(t, svc.MarkUpdatesAsNotified(t.Context(), pending))
+	assert.Equal(t, 2, updates)
 
-	// Verify img1 and img2 are marked
-	var img1 ImageUpdateRecord
-	err = db.First(&img1, "id = ?", "sha256:img1").Error
-	require.NoError(t, err)
-	assert.True(t, img1.NotificationSent)
-
-	var img2 ImageUpdateRecord
-	err = db.First(&img2, "id = ?", "sha256:img2").Error
-	require.NoError(t, err)
-	assert.True(t, img2.NotificationSent)
-
-	// Verify img3 is still false
-	var img3 ImageUpdateRecord
-	err = db.First(&img3, "id = ?", "sha256:img3").Error
-	require.NoError(t, err)
-	assert.False(t, img3.NotificationSent)
+	var remaining []string
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("notification_sent = ?", false).Pluck("id", &remaining).Error)
+	assert.ElementsMatch(t, []string{"excluded", "rechecked", "changed-digest", "changed-version"}, remaining)
 }
 
 func TestImageUpdateService_CleanupOrphanedRecordsKeepsRefRecords(t *testing.T) {
