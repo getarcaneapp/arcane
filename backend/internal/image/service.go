@@ -1476,7 +1476,18 @@ func buildUpdateMap(records []imageupdateInternal.ImageUpdateRecord) map[string]
 	}
 	for i := range records {
 		record := &records[i]
-		if record.ImageID == "" || !record.HasUpdate {
+		if record.ImageID == "" {
+			continue
+		}
+		existing := updateMap[record.ImageID]
+		if existing == nil || !existing.HasUpdate {
+			// A clean digest check must not hide a tag candidate or a failed tag lookup.
+			if record.IsTagUpdate() && (record.HasUpdate || kit.FromPtr(record.LastError) != "") {
+				updateMap[record.ImageID] = record
+				continue
+			}
+		}
+		if !record.HasUpdate {
 			continue
 		}
 		// A shared image can have several container policies and target tags.
@@ -1485,7 +1496,7 @@ func buildUpdateMap(records []imageupdateInternal.ImageUpdateRecord) map[string]
 			HasUpdate:     true,
 			BlockedReason: kit.Ternary(unblocked[record.ImageID], nil, record.BlockedReason),
 			CheckTime: func() time.Time {
-				if existing := updateMap[record.ImageID]; existing != nil && existing.CheckTime.After(record.CheckTime) {
+				if existing != nil && existing.CheckTime.After(record.CheckTime) {
 					return existing.CheckTime
 				}
 				return record.CheckTime

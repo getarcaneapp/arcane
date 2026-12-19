@@ -428,10 +428,20 @@ func AttachContainerUpdates(results, containerUpdates map[string]*types.ImageUpd
 			scoped[id] = containerUpdates[id]
 		}
 		promoted := func() *types.ImageUpdateResponse {
-			if index := slices.IndexFunc(ids, func(id string) bool { return containerUpdates[id].HasUpdate }); !result.HasUpdate && index >= 0 {
-				return containerUpdates[ids[index]]
+			if result.HasUpdate {
+				return result
 			}
-			return result
+			selected := result
+			for _, id := range ids {
+				update := containerUpdates[id]
+				if update.HasUpdate {
+					return update
+				}
+				if selected.Error == "" && update.Error != "" {
+					selected = update
+				}
+			}
+			return selected
 		}()
 		attached[imageRef] = &types.ImageUpdateResponse{ //exhaustruct:enforce
 			ImageUpdate: cmp.Or(result.ImageUpdate, &types.ImageUpdateResponse{ //exhaustruct:enforce
@@ -469,7 +479,7 @@ func AttachContainerUpdates(results, containerUpdates map[string]*types.ImageUpd
 			LatestDigest:     result.LatestDigest,
 			CurrentCreated:   promoted.CurrentCreated,
 			LatestCreated:    promoted.LatestCreated,
-			Error:            result.Error,
+			Error:            cmp.Or(result.Error, promoted.Error),
 			BlockedReason:    promoted.BlockedReason,
 			AuthMethod:       result.AuthMethod,
 			AuthUsername:     result.AuthUsername,

@@ -739,7 +739,7 @@ func newImageRefResolutionServer(t *testing.T, containers []mobyContainer.Summar
 	}))
 }
 
-func TestImageUpdateService_GetImageRefByID_UsesContainerFallback(t *testing.T) {
+func TestImageUpdateService_GetImageRefsByID_UsesContainerFallback(t *testing.T) {
 	t.Parallel()
 
 	const imageID = "sha256:test-image-id"
@@ -775,16 +775,16 @@ func TestImageUpdateService_GetImageRefByID_UsesContainerFallback(t *testing.T) 
 				dockerService: newImageUpdateTestDockerService(t, server),
 			}
 
-			imageRef, err := svc.getImageRefByID(t.Context(), imageID)
+			imageRefs, err := svc.getImageRefsByID(t.Context(), imageID)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				require.ErrorContains(t, err, tt.wantErr)
-				assert.Empty(t, imageRef)
+				assert.Empty(t, imageRefs)
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantRef, imageRef)
+			assert.Equal(t, []string{tt.wantRef}, imageRefs)
 		})
 	}
 }
@@ -2829,6 +2829,7 @@ func (testProjectRow) TableName() string { return "projects" }
 
 func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	db := setupImageUpdateRegistryTestDB(t)
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	var tagListings atomic.Int64
 	registryServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if registryPing(w, r) {
@@ -2850,7 +2851,7 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	imageRef := registryURL.Host + "/team/app:1.0.0"
 	imageID := digest.FromString("shared").String()
 	values := map[string]map[string]string{
-		"one": {labels.LabelUpdateStrategy: "auto"},
+		"one": {labels.LabelUpdateStrategy: "auto", labels.LabelUpdateConstraint: "1.x", labels.LabelUpdateTagPattern: `(?P<version>\d+\.\d+\.\d+)`},
 		"two": {labels.LabelUpdateStrategy: "auto", labels.LabelUpdateConstraint: "2.x"},
 	}
 	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2881,7 +2882,7 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 				t,
 				json.MarshalWrite(w, mobyImage.InspectResponse{
 					ID:           imageID,
-					RepoTags:     []string{imageRef},
+					RepoTags:     []string{registryURL.Host + "/team/app:latest", imageRef},
 					RepoDigests:  []string{registryURL.Host + "/team/app@" + imageID},
 					Os:           "linux",
 					Architecture: "amd64",
@@ -2950,6 +2951,11 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	require.Equal(t, "1.1.0", single.LatestVersion, "the first container candidate promotes the image result")
 	require.NotEmpty(t, single.Error, "keep the old-tag digest error visible")
 	require.Len(t, single.ContainerUpdates, 2)
+	startCheckWorkflow(t, svc)
+	byID, byIDErr := svc.CheckImageUpdateByID(t.Context(), imageID)
+	require.NoError(t, byIDErr)
+	require.True(t, byID.HasUpdate, "the first local alias must not hide a tracked version tag")
+	require.Equal(t, single.LatestVersion, byID.LatestVersion)
 	// The image-level digest error is stored independently of container candidates.
 	require.NoError(t, db.Where("container_id = ?", "").Delete(&ImageUpdateRecord{}).Error)
 	// Changing one policy to an invalid expression clears its actionable state
