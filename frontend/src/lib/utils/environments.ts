@@ -117,6 +117,13 @@ export function acrossEnvironmentsNote(environments: EnvironmentRef[]): string {
 	return m.all_environments_confirm_note({ count: environments.length });
 }
 
+/** Partial results stand; a read every environment refused is an error. */
+export function throwIfAllFailed(failures: EnvironmentFailure[], total: number) {
+	if (failures.length > 0 && failures.length === total) {
+		throw new Error(failures.map(({ environment, message }) => `${environment.name}: ${message}`).join('\n'));
+	}
+}
+
 async function collectAcrossEnvironments<T>(
 	environments: EnvironmentRef[],
 	run: (environmentId: string, config: APIRequestConfig) => Promise<T>,
@@ -129,9 +136,7 @@ async function collectAcrossEnvironments<T>(
 	const failed = outcomes.filter((outcome) => outcome.result.error !== null);
 	if (failed.length === 1 && outcomes.length === 1 && !reportInline) throw failed[0]!.result.error;
 	const failures = failed.map(({ environment, result }) => ({ environment, message: extractApiErrorMessage(result.error) }));
-	if (failed.length > 0 && failed.length === outcomes.length) {
-		throw new Error(failures.map(({ environment, message }) => `${environment.name}: ${message}`).join('\n'));
-	}
+	throwIfAllFailed(failures, outcomes.length);
 	return {
 		values: outcomes.flatMap(({ environment, result }) => (result.error === null ? [{ environment, value: result.data }] : [])),
 		failures
@@ -200,9 +205,7 @@ export async function readAcrossEnvironments<T>(
 		environment: included.find((env) => env.id === environment.id) ?? environment,
 		message
 	}));
-	if (failures.length > 0 && failures.length === included.length) {
-		throw new Error(failures.map(({ environment, message }) => `${environment.name}: ${message}`).join('\n'));
-	}
+	throwIfAllFailed(failures, included.length);
 	return { value: result.data, failures, excluded };
 }
 
@@ -258,9 +261,7 @@ export async function readEachEnvironment<C extends object>(
 		const message = extractApiErrorMessage(result.error);
 		return chunk.map((environment) => ({ environment, message }));
 	});
-	if (failures.length > 0 && failures.length === environments.length) {
-		throw new Error(failures.map(({ environment, message }) => `${environment.name}: ${message}`).join('\n'));
-	}
+	throwIfAllFailed(failures, environments.length);
 	return {
 		byEnvironment: sums.flatMap(({ result }) => (result.error === null ? result.data.byEnvironment : [])),
 		failedEnvironments: failures

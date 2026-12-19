@@ -43,6 +43,35 @@
 	}
 </script>
 
+{#snippet environmentOption(environment: (typeof environments)[number])}
+	{@const isPicked = filter.includes(environment.id)}
+	<Command.Item
+		value={environment.id}
+		keywords={[environment.name]}
+		onSelect={() => toggle(environment.id)}
+		data-testid={`environment-filter-option-${environment.id}`}
+	>
+		<div
+			class={cn(
+				'flex size-4 shrink-0 items-center justify-center rounded-sm border border-primary',
+				isPicked ? 'bg-primary text-primary-foreground' : 'opacity-50 [&_svg]:invisible'
+			)}
+			aria-hidden="true"
+		>
+			<CheckIcon class="size-6 text-foreground" />
+		</div>
+		<span
+			class="size-2 shrink-0 rounded-full bg-(--environment-color)"
+			style:--environment-color={environmentColor(environment.id)}
+			aria-hidden="true"
+		></span>
+		<span class="min-w-0 flex-1 truncate">{environment.name}</span>
+		{#if !isEnvironmentOnline(environment)}
+			<span class="shrink-0 text-xs text-muted-foreground">{m.common_offline()}</span>
+		{/if}
+	</Command.Item>
+{/snippet}
+
 <!-- With one environment there is nothing to narrow. -->
 {#if environments.length > 1}
 	<Popover.Root bind:open>
@@ -124,32 +153,7 @@
 					<Command.Separator />
 					<Command.Group>
 						{#each environments as environment (environment.id)}
-							{@const isPicked = filter.includes(environment.id)}
-							<Command.Item
-								value={environment.id}
-								keywords={[environment.name]}
-								onSelect={() => toggle(environment.id)}
-								data-testid={`environment-filter-option-${environment.id}`}
-							>
-								<div
-									class={cn(
-										'flex size-4 shrink-0 items-center justify-center rounded-sm border border-primary',
-										isPicked ? 'bg-primary text-primary-foreground' : 'opacity-50 [&_svg]:invisible'
-									)}
-									aria-hidden="true"
-								>
-									<CheckIcon class="size-6 text-foreground" />
-								</div>
-								<span
-									class="size-2 shrink-0 rounded-full bg-(--environment-color)"
-									style:--environment-color={environmentColor(environment.id)}
-									aria-hidden="true"
-								></span>
-								<span class="min-w-0 flex-1 truncate">{environment.name}</span>
-								{#if !isEnvironmentOnline(environment)}
-									<span class="shrink-0 text-xs text-muted-foreground">{m.common_offline()}</span>
-								{/if}
-							</Command.Item>
+							{@render environmentOption(environment)}
 						{/each}
 					</Command.Group>
 				</Command.List>

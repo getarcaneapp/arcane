@@ -526,7 +526,6 @@
 			// via a blank save) and no add is in progress.
 			if (key === 'override') return overrideActive;
 			if (!key.startsWith('file:')) return false;
-			// fallow-ignore-next-line code-duplication -- workspace-entry predicate; script-level, diverges per page
 			const entry = projectWorkspaceEntries.find((file) => file.relativePath === key.slice(5));
 			return !!entry && !entry.isDirectory;
 		});
@@ -1974,21 +1973,15 @@
 								{/snippet}
 
 								{#snippet second()}
-									<!-- fallow-ignore-next-line code-duplication -- compose editor tree panel; per-page bindings/persistKey/file-rendering diverge -->
 									<EditorTabStrip tabs={treeTabs} activeKey={activeTreeTab} onSelect={openFileTab} onClose={closeFileTab}>
 										{#snippet actions()}
 											{#if activeTreeTab === 'compose' || activeTreeTab === 'override'}
 												{@render historyAction()}
 											{/if}
 											<ComposeFileEditorPanel
-												outlineOpen={treeOutlineOpen}
-												outlineLabel={m.compose_editor_toggle_outline()}
-												onToggleOutline={() => (treeOutlineOpen = !treeOutlineOpen)}
-												diffOpen={treeDiffOpen}
-												diffLabel={m.compose_editor_toggle_diff()}
-												onToggleDiff={() => (treeDiffOpen = !treeDiffOpen)}
-												commandPaletteLabel={m.compose_editor_command_palette()}
-												onOpenCommandPalette={() => (treeCommandPaletteOpen = true)}
+												bind:outlineOpen={treeOutlineOpen}
+												bind:diffOpen={treeDiffOpen}
+												bind:commandPaletteOpen={treeCommandPaletteOpen}
 											/>
 										{/snippet}
 										{@render activeWorkspaceEditor()}

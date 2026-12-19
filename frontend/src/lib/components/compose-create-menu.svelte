@@ -8,14 +8,12 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { TerminalIcon, TemplateIcon, AddIcon, ArrowDownIcon as ChevronDown, GitBranchIcon } from '#lib/icons/index.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { templateBtnClass } from '#lib/utils/compose-flow.js';
 	import type { ShortcutKey } from '#lib/utils/navigation.js';
 
 	interface Props {
 		tooltipOpen: boolean | undefined;
-		tooltipTitle: string;
-		tooltipDescription: string;
-		tooltipExample: string;
 		tooltipVisible: boolean;
 
 		showCreateButton?: boolean;
@@ -28,14 +26,10 @@
 
 		itemsDisabled: boolean;
 		showUseTemplate?: boolean;
-		useTemplateLabel: string;
-		onUseTemplate: () => void;
-		convertLabel: string;
-		onConvert: () => void;
-		fromGitLabel: string;
+		templateOpen: boolean;
+		converterOpen: boolean;
 		onFromGit: () => void | Promise<void>;
 
-		createTemplateLabel: string;
 		createTemplateDisabled: boolean;
 		createTemplateLoading: boolean;
 		onCreateTemplate: () => void;
@@ -44,9 +38,6 @@
 
 	let {
 		tooltipOpen,
-		tooltipTitle,
-		tooltipDescription,
-		tooltipExample,
 		tooltipVisible,
 		showCreateButton = true,
 		createDisabled,
@@ -57,13 +48,9 @@
 		onCreate,
 		itemsDisabled,
 		showUseTemplate = true,
-		useTemplateLabel,
-		onUseTemplate,
-		convertLabel,
-		onConvert,
-		fromGitLabel,
+		templateOpen = $bindable(),
+		converterOpen = $bindable(),
 		onFromGit,
-		createTemplateLabel,
 		createTemplateDisabled,
 		createTemplateLoading,
 		onCreateTemplate,
@@ -78,7 +65,7 @@
 		{:else}
 			<AddIcon class="size-4" />
 		{/if}
-		{createTemplateLabel}
+		{m.templates_create_template()}
 	</DropdownMenu.Item>
 {/snippet}
 
@@ -103,10 +90,10 @@
 			</ArcaneTooltip.Trigger>
 			<ArcaneTooltip.Content class="max-w-70">
 				{#if tooltipVisible}
-					<p class="mb-1 text-sm font-medium">{tooltipTitle}</p>
-					<p class="text-xs text-muted-foreground">{tooltipDescription}</p>
+					<p class="mb-1 text-sm font-medium">{m.compose_project_name_tooltip_title()}</p>
+					<p class="text-xs text-muted-foreground">{m.compose_project_name_tooltip_description()}</p>
 					<p class="mt-1.5 inline-block rounded-xl bg-muted px-1.5 py-0.5 font-mono text-xs">
-						{tooltipExample}
+						{m.compose_project_name_tooltip_example()}
 					</p>
 				{/if}
 			</ArcaneTooltip.Content>
@@ -128,18 +115,18 @@
 		<DropdownMenu.Content align="end" class="min-w-55">
 			<DropdownMenu.Group>
 				{#if showUseTemplate}
-					<DropdownMenu.Item disabled={itemsDisabled} onclick={onUseTemplate}>
+					<DropdownMenu.Item disabled={itemsDisabled} onclick={() => (templateOpen = true)}>
 						<TemplateIcon class="size-4" />
-						{useTemplateLabel}
+						{m.common_use_template()}
 					</DropdownMenu.Item>
 				{/if}
-				<DropdownMenu.Item onclick={onConvert}>
+				<DropdownMenu.Item onclick={() => (converterOpen = true)}>
 					<TerminalIcon class="size-4" />
-					{convertLabel}
+					{m.compose_convert_from_docker_run()}
 				</DropdownMenu.Item>
 				<DropdownMenu.Item onclick={onFromGit}>
 					<GitBranchIcon class="size-4" />
-					{fromGitLabel}
+					{m.git_from_git_repo()}
 				</DropdownMenu.Item>
 				{#if createTemplatePermission}
 					<IfPermitted perm={createTemplatePermission}>

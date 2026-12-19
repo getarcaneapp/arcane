@@ -22,11 +22,7 @@
 	} from '#lib/types/ui/federated.js';
 	import { parseList } from '#lib/utils/form-parsers.js';
 	import { plainDateFromInstant, plainDateToInstantString } from '#lib/utils/formatting.js';
-	import {
-		buildGlobalEnvironmentOptions,
-		createRoleEnvironmentLabelers,
-		GLOBAL_ENVIRONMENT_OPTION_ID
-	} from '#lib/utils/options.js';
+	import { GLOBAL_ENVIRONMENT_OPTION_ID } from '#lib/utils/options.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -51,9 +47,6 @@
 	];
 
 	const isEditMode = $derived(!!credentialToEdit);
-
-	const envOptions = $derived(buildGlobalEnvironmentOptions(environments, m.global()));
-	const selectedLabel = $derived(createRoleEnvironmentLabelers(roles, envOptions, m.common_select_option()));
 
 	const formSchema = z.object({
 		name: z.string().min(1, m.common_field_required({ field: m.common_name() })),
@@ -245,15 +238,12 @@
 		{/if}
 		<RoleScopeSelects
 			idPrefix="federated"
-			roleLabel={m.common_role()}
 			scopeLabel={m.common_scope()}
 			{roles}
-			{envOptions}
-			bind:roleValue={form.inputs.roleId.value}
-			bind:environmentValue={form.inputs.environmentId.value}
-			roleError={form.inputs.roleId.error}
-			roleSelectedLabel={selectedLabel.role}
-			envSelectedLabel={selectedLabel.environment}
+			globalLabel={m.global()}
+			{environments}
+			bind:role={form.inputs.roleId}
+			bind:environment={form.inputs.environmentId}
 			disabled={isLoading}
 			class="grid grid-cols-1 gap-4 sm:grid-cols-2"
 		/>
@@ -283,7 +273,6 @@
 					{m.federated_credential_enabled_description()}
 				</p>
 			</div>
-			<!-- fallow-ignore-next-line code-duplication -- per-sheet footer wrapper ({#snippet footer} -> shared SheetFooterActions); ResponsiveDialog requires a footer snippet in each sheet -->
 		</div>
 	</form>
 
@@ -291,12 +280,9 @@
 		<SheetFooterActions
 			bind:open
 			onCancel={() => handleOpenChange(false)}
-			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
-			submitDisabled={isLoading}
-			submitLoading={isLoading}
+			loading={isLoading}
+			editing={isEditMode}
 			onSubmit={handleSubmit}
-			submitLabel={isEditMode ? m.common_save() : m.common_create()}
 		/>
 	{/snippet}
 </ResponsiveDialog.Root>

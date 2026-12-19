@@ -4,13 +4,14 @@
 	import { createQueries, createQuery, hashKey } from '@tanstack/svelte-query';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	import { type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { DataTableViewOptions } from '#lib/components/arcane-table/index.js';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import PruneConfirmationDialog from '#lib/components/dialogs/prune-confirmation-dialog.svelte';
+	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
@@ -247,7 +248,8 @@
 	}
 
 	// Earlier totals bridge an agent going on or offline, never a change of the global filter: those are another set's numbers.
-	const filterByQuery = new SvelteMap<string, string>();
+	// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- Written while query options are computed; reactive state cannot be set there.
+	const filterByQuery = new Map<string, string>();
 	function keepWithinFilter(queryKey: readonly unknown[]) {
 		const filter = environmentStore.shownKey;
 		filterByQuery.set(hashKey(queryKey), filter);
@@ -806,7 +808,7 @@
 
 {#snippet environmentCard(environment: Environment)}
 	{@const overview = overviewById.get(environment.id) ?? createBaseEnvironmentOverview(environment)}
-	<svelte:boundary>
+	<RetryBoundary>
 		<EnvironmentCard
 			{overview}
 			systemStats={liveStats.get(environment.id)?.stats ?? null}
@@ -821,15 +823,7 @@
 			bind:upgradeOpen={upgradeDialogOpenById[environment.id]}
 			bind:upgradeLoading={upgradeDialogUpgradingById[environment.id]}
 		/>
-
-		{#snippet failed(_renderError: unknown, reset: () => void)}
-			<Alert.Root variant="destructive" icon={AlertIcon} heading={m.error_generic()}>
-				<div class="mt-3">
-					<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={reset} />
-				</div>
-			</Alert.Root>
-		{/snippet}
-	</svelte:boundary>
+	</RetryBoundary>
 {/snippet}
 
 <div class="flex flex-col gap-4 pb-6">

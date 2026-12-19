@@ -1,11 +1,5 @@
 <script lang="ts">
-	import {
-		DetailMetaStrip,
-		DetailSection,
-		KeyValueCard,
-		KeyValueGrid,
-		type DetailMetaItem
-	} from '#lib/components/resource-detail/index.js';
+	import { DetailMetaStrip, DetailSection, KeyValueSection, type DetailMetaItem } from '#lib/components/resource-detail/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
@@ -44,7 +38,7 @@
 		].flatMap((entry) => (entry.value ? [{ label: entry.label, value: entry.value }] : []))
 	);
 
-	const labels = $derived(Object.entries(pod.labels ?? {}));
+	const labels = $derived(Object.entries(pod.labels ?? {}).map(([label, value]) => ({ label, value })));
 	const createCommand = $derived(pod.createCommand?.join(' ') ?? '');
 	const createCommandLines = useHighlightedCode(
 		() => createCommand,
@@ -57,22 +51,10 @@
 		<Badge variant={podmanStateVariant(pod.state)} minWidth="20">{pod.state}</Badge>
 	</DetailMetaStrip>
 
-	<DetailSection title={m.common_overview()} icon={InfoIcon}>
-		<KeyValueGrid>
-			{#each details as entry (entry.label)}
-				<KeyValueCard label={entry.label} valueTitle={m.common_click_to_select()}>{entry.value}</KeyValueCard>
-			{/each}
-		</KeyValueGrid>
-	</DetailSection>
+	<KeyValueSection title={m.common_overview()} icon={InfoIcon} entries={details} valueTitle={m.common_click_to_select()} />
 
 	{#if labels.length > 0}
-		<DetailSection title={m.common_labels()} icon={TagIcon}>
-			<KeyValueGrid>
-				{#each labels as [key, value] (key)}
-					<KeyValueCard label={key} valueTitle={m.common_click_to_select()}>{value}</KeyValueCard>
-				{/each}
-			</KeyValueGrid>
-		</DetailSection>
+		<KeyValueSection title={m.common_labels()} icon={TagIcon} entries={labels} valueTitle={m.common_click_to_select()} />
 	{/if}
 
 	{#if createCommand}

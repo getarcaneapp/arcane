@@ -63,6 +63,15 @@ function normalizeSearch(value: unknown): string | undefined {
 	return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export function paginateRows<T>(rows: T[], { page, limit }: { page: number; limit: number }) {
+	const totalPages = limit > 0 ? Math.ceil(rows.length / limit) : 1;
+	const currentPage = Math.min(page, Math.max(1, totalPages));
+	return {
+		data: limit > 0 ? rows.slice((currentPage - 1) * limit, currentPage * limit) : rows,
+		pagination: { currentPage, totalPages, totalItems: rows.length, itemsPerPage: limit }
+	};
+}
+
 export function resolveInitialTableRequest(
 	persistKey: string,
 	defaults: SearchPaginationSortRequest,

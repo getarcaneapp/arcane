@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import { KeyValueSection } from '#lib/components/resource-detail/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { GlobeIcon, NetworksIcon, SettingsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -24,10 +24,10 @@
 
 	const portBindings = $derived(
 		Object.entries(infraConfig?.portBindings ?? {}).map(([containerPort, bindings]) => ({
-			containerPort,
-			hosts: (bindings ?? []).map(
-				(binding) => `${binding.hostIp ? `${binding.hostIp}:` : ''}${binding.hostPort} → ${containerPort}`
-			)
+			label: containerPort,
+			value: (bindings ?? [])
+				.map((binding) => `${binding.hostIp ? `${binding.hostIp}:` : ''}${binding.hostPort} → ${containerPort}`)
+				.join(', ')
 		}))
 	);
 
@@ -44,47 +44,35 @@
 		].flatMap((entry) => (entry.value ? [{ label: entry.label, value: entry.value }] : []))
 	);
 
-	const networkOptions = $derived(Object.entries(infraConfig?.networkOptions ?? {}));
+	const networkOptions = $derived(
+		Object.entries(infraConfig?.networkOptions ?? {}).map(([label, values]) => ({ label, value: values.join(', ') }))
+	);
 </script>
 
 {#if !infraConfig}
 	<EmptyState icon={NetworksIcon} title={m.podman_pod_no_network_config()} />
 {:else}
 	<div class="space-y-6">
-		<DetailSection title={m.podman_pod_section_networking()} icon={NetworksIcon}>
-			<KeyValueGrid>
-				{#each networking as entry (entry.label)}
-					<KeyValueCard label={entry.label} valueTitle={m.common_click_to_select()}>{entry.value}</KeyValueCard>
-				{/each}
-			</KeyValueGrid>
-		</DetailSection>
+		<KeyValueSection
+			title={m.podman_pod_section_networking()}
+			icon={NetworksIcon}
+			entries={networking}
+			valueTitle={m.common_click_to_select()}
+		/>
 
 		{#if portBindings.length > 0}
-			<DetailSection title={m.common_port_mappings()} icon={GlobeIcon}>
-				<KeyValueGrid>
-					{#each portBindings as binding (binding.containerPort)}
-						<KeyValueCard label={binding.containerPort}>{binding.hosts.join(', ')}</KeyValueCard>
-					{/each}
-				</KeyValueGrid>
-			</DetailSection>
+			<KeyValueSection title={m.common_port_mappings()} icon={GlobeIcon} entries={portBindings} />
 		{/if}
 
-		<DetailSection title={m.podman_pod_section_dns_hosts()} icon={GlobeIcon}>
-			<KeyValueGrid>
-				{#each dnsHosts as entry (entry.label)}
-					<KeyValueCard label={entry.label} valueTitle={m.common_click_to_select()}>{entry.value}</KeyValueCard>
-				{/each}
-			</KeyValueGrid>
-		</DetailSection>
+		<KeyValueSection
+			title={m.podman_pod_section_dns_hosts()}
+			icon={GlobeIcon}
+			entries={dnsHosts}
+			valueTitle={m.common_click_to_select()}
+		/>
 
 		{#if networkOptions.length > 0}
-			<DetailSection title={m.podman_pod_network_options()} icon={SettingsIcon}>
-				<KeyValueGrid>
-					{#each networkOptions as [key, values] (key)}
-						<KeyValueCard label={key}>{values.join(', ')}</KeyValueCard>
-					{/each}
-				</KeyValueGrid>
-			</DetailSection>
+			<KeyValueSection title={m.podman_pod_network_options()} icon={SettingsIcon} entries={networkOptions} />
 		{/if}
 	</div>
 {/if}

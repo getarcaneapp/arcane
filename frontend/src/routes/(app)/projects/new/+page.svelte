@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto, refreshAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
@@ -8,23 +8,21 @@
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import ComposeCreateMenu from '#lib/components/compose-create-menu.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
-	import DockerRunConverterDialog from '#lib/components/compose/docker-run-converter-dialog.svelte';
+	import ComposeCreateDialogs from '#lib/components/compose/compose-create-dialogs.svelte';
 	import { ComposeEditorSplit } from '#lib/components/compose/index.js';
+	import TemplateLoadNotices from '#lib/components/compose/template-load-notices.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import TemplateSelectionDialog from '#lib/components/dialogs/template-selection-dialog.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ProjectDirectorySelect from '#lib/components/form/project-directory-select.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon, CreateFileIcon, TrashIcon } from '#lib/icons/index.js';
-	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectDirectoriesQuery } from '#lib/query/projects.js';
 	import { projectTagsQuery } from '#lib/query/projects.js';
@@ -36,6 +34,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		composeTreeSplitProps,
+		composeWorkspaceTabs,
 		createComposeEditorSchema,
 		createComposeTemplateDialogFlow,
 		extractComposeYamlName,
@@ -53,12 +52,7 @@
 	} from '#lib/utils/template-editor.js';
 	import { globalVariablesToMap, templateLoadNotices } from '#lib/utils/template-load.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-	import {
-		planWorkspaceFileMove,
-		workspaceFileBasename,
-		workspaceFileLanguage,
-		workspaceReadOnlyMessage
-	} from '#lib/utils/workspace-files.js';
+	import { planWorkspaceFileMove, workspaceFileLanguage, workspaceReadOnlyMessage } from '#lib/utils/workspace-files.js';
 
 	import EditableName from '../components/editable-name.svelte';
 	import {
@@ -181,15 +175,7 @@
 		compose: 'text-info',
 		env: 'text-success'
 	};
-	const projectTabs = $derived(
-		openTabs.map((key) => ({
-			key,
-			label: fixedTabNames[key] ?? workspaceFileBasename(key.slice(5)),
-			title: fixedTabNames[key] ?? key.slice(5),
-			iconClass: fixedTabIconClass[key] ?? 'text-muted-foreground',
-			pending: false
-		}))
-	);
+	const projectTabs = $derived(composeWorkspaceTabs(openTabs, fixedTabNames, fixedTabIconClass));
 
 	const validationState = $derived(
 		getTemplateEditorValidationState(
@@ -270,7 +256,6 @@
 						if (error) toast.error(m.containers_remove_failed(), { description: extractApiErrorMessage(error) });
 					}
 				}
-				// fallow-ignore-next-line code-duplication -- create-success handler; navigation target diverges per page
 				if (leaveGuard.allowLeave()) {
 					goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}`, { projectId: project.id }), {
 						refreshAll: true
@@ -459,9 +444,6 @@
 				<ComposeCreateMenu
 					tooltipOpen={!effectiveName && !createMenuBusy ? undefined : false}
 					tooltipVisible={effectiveName === ''}
-					tooltipTitle={m.compose_project_name_tooltip_title()}
-					tooltipDescription={m.compose_project_name_tooltip_description()}
-					tooltipExample={m.compose_project_name_tooltip_example()}
 					showCreateButton={canCreateProject}
 					createDisabled={!effectiveName || !inputs.composeContent.value || hasEditorErrors || createMenuBusy}
 					createLoading={ui.saving}
@@ -471,16 +453,9 @@
 					onCreate={() => handleSubmit()}
 					itemsDisabled={createMenuBusy}
 					showUseTemplate={canUseTemplates}
-					useTemplateLabel={m.common_use_template()}
-					onUseTemplate={() => {
-						// fallow-ignore-next-line code-duplication -- shared ComposeCreateMenu wiring with swarm stack create; labels/handlers are page-specific
-						ui.showTemplateDialog = true;
-					}}
-					convertLabel={m.compose_convert_from_docker_run()}
-					onConvert={() => (ui.showConverterDialog = true)}
-					fromGitLabel={m.git_from_git_repo()}
+					bind:templateOpen={ui.showTemplateDialog}
+					bind:converterOpen={ui.showConverterDialog}
 					onFromGit={async () => goto(resolve(`/(app)/gitops?action=create&env=${encodeURIComponent(environmentId)}`))}
-					createTemplateLabel={m.templates_create_template()}
 					createTemplateDisabled={!inputs.name.value ||
 						!inputs.composeContent.value ||
 						hasEditorErrors ||
@@ -502,16 +477,7 @@
 					<ProjectTagEditor bind:tags={newProjectTags} availableTags={availableProjectTags} canEdit={!ui.saving} class="mt-2" />
 				</div>
 
-				{#if loadNotices.length > 0}
-					<Alert.Root variant="warning" size="sm">
-						<AlertIcon class="size-4" />
-						<Alert.Description>
-							{#each loadNotices as notice (notice)}
-								<p>{notice}</p>
-							{/each}
-						</Alert.Description>
-					</Alert.Root>
-				{/if}
+				<TemplateLoadNotices notices={loadNotices} />
 
 				{#if layoutMode === 'tree'}
 					<div class="flex min-h-0 flex-1 flex-col">
@@ -556,14 +522,9 @@
 								>
 									{#snippet actions()}
 										<ComposeFileEditorPanel
-											outlineOpen={treeOutlineOpen}
-											outlineLabel={m.compose_editor_toggle_outline()}
-											onToggleOutline={() => (treeOutlineOpen = !treeOutlineOpen)}
-											diffOpen={treeDiffOpen}
-											diffLabel={m.compose_editor_toggle_diff()}
-											onToggleDiff={() => (treeDiffOpen = !treeDiffOpen)}
-											commandPaletteLabel={m.compose_editor_command_palette()}
-											onOpenCommandPalette={() => (treeCommandPaletteOpen = true)}
+											bind:outlineOpen={treeOutlineOpen}
+											bind:diffOpen={treeDiffOpen}
+											bind:commandPaletteOpen={treeCommandPaletteOpen}
 										/>
 									{/snippet}
 									{@render newProjectWorkspaceEditor()}
@@ -605,22 +566,16 @@
 						{/snippet}
 					</ComposeEditorSplit>
 				{/if}
-				<!-- fallow-ignore-next-line code-duplication -- compose editor panel closing structure; ResizableSplit bindings/persistKey diverge per page -->
 			</div>
 		</div>
 	</div>
 </div>
 
-<DockerRunConverterDialog
-	bind:open={ui.showConverterDialog}
-	{environmentId}
+<ComposeCreateDialogs
+	bind:converterOpen={ui.showConverterDialog}
+	bind:templateOpen={ui.showTemplateDialog}
 	bind:converting={ui.converting}
-	onConverted={composeHandlers.handleDockerRunConverted}
-/>
-
-<TemplateSelectionDialog
-	bind:open={ui.showTemplateDialog}
+	{environmentId}
 	templates={data.composeTemplates || []}
-	onSelect={composeHandlers.handleTemplateSelect}
-	onDownloadSuccess={refreshAll}
+	handlers={composeHandlers}
 />

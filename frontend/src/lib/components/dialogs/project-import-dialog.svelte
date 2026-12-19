@@ -4,18 +4,14 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
-	import {
-		displaySize,
-		FileDropZone,
-		fileRejectedMessage,
-		type FileDropZoneProps
-	} from '#lib/components/ui/file-drop-zone/index.js';
+	import SelectedFileRow from '#lib/components/selected-file-row.svelte';
+	import { FileDropZone, fileRejectedMessage, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { CloseIcon, UploadIcon } from '#lib/icons/index.js';
+	import { UploadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import type { ChunkedUploadProgress } from '#lib/types/ui/upload.js';
@@ -120,20 +116,7 @@
 			variant="field"
 		/>
 		{#if file}
-			<div class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 p-3">
-				<div class="flex min-w-0 flex-col">
-					<span class="text-sm font-medium break-all">{file.name}</span>
-					<span class="text-xs text-muted-foreground">{displaySize(file.size)}</span>
-				</div>
-				<ArcaneButton
-					action="base"
-					tone="ghost"
-					size="icon"
-					onclick={() => (file = null)}
-					disabled={importing}
-					icon={CloseIcon}
-				/>
-			</div>
+			<SelectedFileRow {file} disabled={importing} onRemove={() => (file = null)} />
 		{:else}
 			<FileDropZone onUpload={onFile} {onFileRejected} accept=".tar.gz,.tgz" maxFiles={1} fileCount={0} disabled={importing} />
 		{/if}

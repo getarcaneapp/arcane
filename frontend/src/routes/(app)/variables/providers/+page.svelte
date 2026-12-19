@@ -12,14 +12,14 @@
 	import { providerListQuery } from '#lib/query/providers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { providerService } from '#lib/services/provider-service.js';
-	import type { EnvironmentSyncStatus } from '#lib/types/env.js';
 	import type { Provider, ProviderInput, ProviderUpdate } from '#lib/types/provider.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import ProviderTable from '../components/provider-table.svelte';
+	import { refreshProvider, reportSyncResults } from '../provider-sync.js';
 
 	type ProviderFormPayload = { mode: 'create'; provider: ProviderInput } | { mode: 'edit'; id: string; provider: ProviderUpdate };
 
@@ -37,17 +37,6 @@
 	const refreshingIds = $state<Record<string, boolean>>({});
 
 	const canCreateProviders = $derived(hasPermission('variables:providers:create', GLOBAL_SCOPE));
-
-	function reportSyncResults(results?: EnvironmentSyncStatus[]) {
-		const failed = results?.filter((result) => result.status === 'error') ?? [];
-		if (failed.length > 0) {
-			toast.warning(
-				m.sync_failed_environments({
-					envs: failed.map((result) => result.environmentName || result.environmentId).join(', ')
-				})
-			);
-		}
-	}
 
 	function openCreateProviderSheet() {
 		providerToEdit = null;
@@ -131,18 +120,7 @@
 	}
 
 	async function handleProviderRefresh(provider: Provider) {
-		if (refreshingIds[provider.id]) return;
-		refreshingIds[provider.id] = true;
-		const result = await tryCatch(providerService.refresh(provider.id));
-		refreshingIds[provider.id] = false;
-		await handleApiResultWithCallbacks({
-			result,
-			message: m.common_refresh_failed({ resource: provider.name }),
-			onSuccess: (response) => {
-				toast.success(m.common_refresh_success({ resource: provider.name }));
-				reportSyncResults(response.syncResults);
-			}
-		});
+		await refreshProvider(provider, refreshingIds);
 		await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
 	}
 

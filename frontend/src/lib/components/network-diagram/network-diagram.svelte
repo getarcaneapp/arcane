@@ -17,10 +17,10 @@
 	import { onMount } from 'svelte';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { AlertIcon, EyeOnIcon } from '#lib/icons/index.js';
+	import { EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { NetworkTopologyEdge } from '#lib/types/network.js';
 	import { cn } from '#lib/utils.js';
@@ -506,7 +506,7 @@
 			<p class="text-base font-medium text-foreground">{m.networks_topology_empty()}</p>
 		</div>
 	{:else if browser && isReady}
-		<svelte:boundary>
+		<RetryBoundary>
 			<div class="network-diagram-shell overflow-hidden rounded-3xl border">
 				<SvelteFlow
 					nodes={diagramNodes}
@@ -536,15 +536,7 @@
 					<Background variant={BackgroundVariant.Dots} gap={18} size={1.2} bgColor={canvasTheme.backgroundDots} />
 				</SvelteFlow>
 			</div>
-
-			{#snippet failed(_renderError: unknown, reset: () => void)}
-				<Alert.Root variant="destructive" icon={AlertIcon} heading={m.error_generic()}>
-					<div class="mt-3">
-						<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={reset} />
-					</div>
-				</Alert.Root>
-			{/snippet}
-		</svelte:boundary>
+		</RetryBoundary>
 	{/if}
 </div>
 

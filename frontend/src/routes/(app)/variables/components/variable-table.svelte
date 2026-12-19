@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
+	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import EnvironmentScopeCell, { scopeLabel } from '#lib/components/arcane-table/cells/scope-cell.svelte';
@@ -9,16 +10,22 @@
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { VariableIcon, LockIcon, EditIcon, ClockIcon, GlobeIcon, ContainersIcon } from '#lib/icons/index.js';
+	import { VariableIcon, LockIcon, EditIcon, ClockIcon, GlobeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { Paginated } from '#lib/types/base.js';
 	import type { GlobalVariable } from '#lib/types/env.js';
 	import type { Environment } from '#lib/types/environment.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { hasAnyPermission } from '#lib/utils/auth.js';
-	import { formatDateTime, instantEpochMilliseconds } from '#lib/utils/formatting.js';
+	import { formatDateTime } from '#lib/utils/formatting.js';
+
+	import InjectedBadge from './injected-badge.svelte';
+	import {
+		byTimestamp,
+		environmentNameMap,
+		hasVariableMutatePermission,
+		singlePageTableData,
+		sortRows
+	} from './table-helpers.js';
 
 	let {
 		variables,
@@ -35,9 +42,9 @@
 	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
 	let mobileFieldVisibility = $state<MobileFieldVisibility>({});
 
-	const canMutateVariables = $derived(hasAnyPermission(['variables:update', 'variables:delete'], GLOBAL_SCOPE));
+	const canMutateVariables = $derived(hasVariableMutatePermission());
 
-	const envNameById = $derived(new Map(environments.map((environment) => [environment.id, environment.name])));
+	const envNameById = $derived(environmentNameMap(environments));
 
 	function updatedTimestamp(variable: GlobalVariable): string {
 		return variable.updatedAt ?? variable.createdAt;
@@ -53,31 +60,13 @@
 			);
 		}
 
-		const sort = requestOptions.sort;
-		if (sort?.column === 'key') {
-			list.sort((a, b) => a.key.localeCompare(b.key));
-			if (sort.direction === 'desc') list.reverse();
-		} else if (sort?.column === 'updatedAt') {
-			const updatedMs = new Map(list.map((v) => [v, instantEpochMilliseconds(updatedTimestamp(v)) ?? 0]));
-			list.sort((a, b) => (updatedMs.get(a) ?? 0) - (updatedMs.get(b) ?? 0));
-			if (sort.direction === 'desc') list.reverse();
-		}
-		return list;
+		return sortRows(list, requestOptions.sort, {
+			key: (a, b) => a.key.localeCompare(b.key),
+			updatedAt: byTimestamp(updatedTimestamp)
+		});
 	});
 
-	function buildVariableTableData(items: GlobalVariable[]): Paginated<GlobalVariable> {
-		return {
-			data: items,
-			pagination: {
-				totalPages: 1,
-				totalItems: items.length,
-				currentPage: 1,
-				itemsPerPage: Math.max(items.length, 1)
-			}
-		};
-	}
-
-	const tableData = $derived(buildVariableTableData(filteredVariables));
+	const tableData = $derived(singlePageTableData(filteredVariables));
 
 	const columns = [
 		{ accessorKey: 'key', title: m.key(), sortable: true, cell: KeyCell },
@@ -123,12 +112,7 @@
 				{m.secret()}
 			</Badge>
 		{/if}
-		{#if item.injectIntoContainers}
-			<Badge variant="blue" size="sm" title={m.inject_into_all_containers()}>
-				<ContainersIcon class="size-3" />
-				{m.injected()}
-			</Badge>
-		{/if}
+		<InjectedBadge injected={item.injectIntoContainers} />
 	</div>
 {/snippet}
 
@@ -196,10 +180,7 @@
 {#snippet RowActions({ item }: { item: GlobalVariable })}
 	<RowActionsMenu name={item.key}>
 		<IfPermitted perm="variables:update" envId={GLOBAL_SCOPE}>
-			<DropdownMenu.Item onclick={() => onEdit(item)}>
-				<EditIcon class="size-4" />
-				{m.common_edit()}
-			</DropdownMenu.Item>
+			<ActionMenuItem icon={EditIcon} label={m.common_edit()} onclick={() => onEdit(item)} />
 		</IfPermitted>
 		<IfPermitted perm="variables:delete" envId={GLOBAL_SCOPE}>
 			<RemoveMenuItem onclick={() => onDelete(item)} label={m.common_delete()} />

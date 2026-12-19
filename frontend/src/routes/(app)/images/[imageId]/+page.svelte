@@ -79,7 +79,6 @@
 	});
 	const activeTab = $derived(urlTab.value);
 
-	// fallow-ignore-next-line code-duplication -- permission $derived declarations; script-level, no shared render surface
 	const canDeleteImage = $derived(hasPermission('images:delete', currentEnvId));
 	const canScanImage = $derived(vulnerabilityManagementEnabled && hasPermission('vulnerabilities:scan', currentEnvId));
 	const canPatchImage = $derived(hasPermission('images:patch', currentEnvId));

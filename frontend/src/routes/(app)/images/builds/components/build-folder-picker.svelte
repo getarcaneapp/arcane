@@ -98,7 +98,6 @@
 					expanded={openFolders[row.relativePath] === true}
 					selected={selectedPath === row.relativePath}
 					pending={row.pending}
-					pendingLabel={m.common_unsaved_changes()}
 					expandLabel={m.workspace_file_expand_folder({ name: row.name })}
 					collapseLabel={m.workspace_file_collapse_folder({ name: row.name })}
 					onToggle={() => (openFolders = { ...openFolders, [row.relativePath]: openFolders[row.relativePath] !== true })}

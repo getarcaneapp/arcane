@@ -4,6 +4,8 @@
 
 	import { cn, type WithElementRef } from '#lib/utils.js';
 
+	import SidebarButtonSlot from './sidebar-button-slot.svelte';
+
 	let {
 		ref = $bindable(null),
 		class: className,
@@ -11,7 +13,7 @@
 		children,
 		child,
 		...restProps
-	}: WithElementRef<HTMLButtonAttributes> & {
+	}: WithElementRef<HTMLButtonAttributes, HTMLButtonElement> & {
 		child?: Snippet<[{ props: Record<string, unknown> }]>;
 		showOnHover?: boolean;
 	} = $props();
@@ -35,11 +37,4 @@
 	});
 </script>
 
-<!-- fallow-ignore-next-line code-duplication -- vendored shadcn-svelte; keep in sync with sidebar-menu-button / sidebar-group-action upstream -->
-{#if child}
-	{@render child({ props: mergedProps })}
-{:else}
-	<button bind:this={ref} {...mergedProps}>
-		{@render children?.()}
-	</button>
-{/if}
+<SidebarButtonSlot bind:ref props={mergedProps} {child} {children} />
