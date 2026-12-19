@@ -140,6 +140,16 @@ function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
 	return Object.fromEntries(Object.entries(record).filter(([entryKey]) => entryKey !== key));
 }
 
+function retainKeys<T>(record: Record<string, T>, keys: Set<string>): Record<string, T> {
+	let kept = record;
+	for (const key in record) {
+		if (keys.has(key)) continue;
+		if (kept === record) kept = { ...record };
+		delete kept[key];
+	}
+	return kept;
+}
+
 type ActivityStoreState = {
 	environmentActivities: Record<string, Activity[]>;
 	details: Record<string, ActivityDetail>;
@@ -402,26 +412,42 @@ function createActivityStore() {
 	}
 
 	function rebuildActivities() {
-		const activities = sortActivities(Object.values(state.environmentActivities).flat());
-		setActivities(activities);
+		setActivities(sortActivities(Object.values(state.environmentActivities).flat()));
+		pruneActivityState();
+		notifyActivitySubscribers();
+	}
 
-		const present = new Set(activities.map((activity) => activity.id));
-		state = {
-			...state,
-			expandedActivityIds: Object.fromEntries(
-				Object.entries(state.expandedActivityIds)
-					.filter(([id, expanded]) => expanded && present.has(id))
-					.map(([id]) => [id, true])
-			)
-		};
-
+	function pruneActivityState() {
+		const present = new Set<string>();
+		const batches = new Set<string>();
+		for (const activity of _activities) {
+			present.add(activity.id);
+			if (activity.batchId) batches.add(activity.batchId);
+		}
 		for (const id of observedStatusById.keys()) {
 			if (!present.has(id)) {
 				observedStatusById.delete(id);
 				completionToastQueuedIds.delete(id);
 			}
 		}
-		notifyActivitySubscribers();
+
+		// History links can focus an activity outside the current list.
+		const key = state.focusedKey;
+		if (key?.startsWith('batch:')) {
+			batches.add(key.slice('batch:'.length));
+		} else if (key) {
+			present.add(key);
+			const batchId = state.details[key]?.activity.batchId;
+			if (batchId) batches.add(batchId);
+		}
+		requestedEnvironments = retainKeys(requestedEnvironments, present);
+		state = {
+			...state,
+			details: retainKeys(state.details, present),
+			detailErrors: retainKeys(state.detailErrors, present),
+			expandedActivityIds: retainKeys(state.expandedActivityIds, present),
+			expandedBatchIds: retainKeys(state.expandedBatchIds, batches)
+		};
 	}
 
 	function mergeActivity(activity: Activity) {
@@ -509,24 +535,22 @@ function createActivityStore() {
 		if (state.details[activityId] || state.detailLoadingIds[activityId]) {
 			return;
 		}
-		if (!userStore.hasPermission('activities:read', activityEnvironmentId(activityId))) {
+		const environmentId = activityEnvironmentId(activityId);
+		if (!userStore.hasPermission('activities:read', environmentId)) {
 			return;
 		}
 
 		const signal = session.signal;
 		state = { ...state, detailLoadingIds: { ...state.detailLoadingIds, [activityId]: true } };
 		try {
-			const detailResult = await tryCatch(
-				activityService.getActivity(activityId, activityEnvironmentId(activityId), ACTIVITY_DETAIL_LIMIT)
-			);
-			if (signal.aborted) {
+			const detailResult = await tryCatch(activityService.getActivity(activityId, environmentId, ACTIVITY_DETAIL_LIMIT));
+			if (signal.aborted || (state.focusedKey !== activityId && !_activities.some((item) => item.id === activityId))) {
 				return;
 			}
 			if (detailResult.error !== null) {
 				state = { ...state, detailErrors: { ...state.detailErrors, [activityId]: extractApiErrorMessage(detailResult.error) } };
 				return;
 			}
-			const environmentId = activityEnvironmentId(activityId);
 			const normalized = {
 				...detailResult.data,
 				activity: normalizeActivity(detailResult.data.activity, environmentId)
@@ -576,10 +600,15 @@ function createActivityStore() {
 		}
 	}
 
+	function setOpen(open: boolean) {
+		state = { ...state, open };
+		if (open) discardPendingActivityToasts();
+		else focus(null);
+	}
+
 	function openCenter(activityId?: string, batchId?: string, environmentId?: string) {
 		if (activityId && environmentId) requestedEnvironments = { ...requestedEnvironments, [activityId]: environmentId };
-		state = { ...state, open: true };
-		discardPendingActivityToasts();
+		setOpen(true);
 		focus(activityId ?? (batchId ? `batch:${batchId}` : null));
 		if (activityId) {
 			setActivityExpanded(activityId, true);
@@ -590,7 +619,11 @@ function createActivityStore() {
 	}
 
 	function focus(key: string | null) {
+		const previous = state.focusedKey;
 		state = { ...state, focusedKey: key };
+		if (previous && previous !== key && !_activities.some((item) => item.id === previous)) {
+			pruneActivityState();
+		}
 		if (key && !key.startsWith('batch:')) {
 			void loadDetail(key);
 		}
@@ -739,6 +772,8 @@ function createActivityStore() {
 				discardPendingActivityToasts();
 				setActivities([]);
 				state = initialState();
+			} else if (state.open) {
+				setOpen(false);
 			}
 			return wasStarted;
 		},
@@ -817,20 +852,9 @@ function createActivityStore() {
 		clearFilters: () => {
 			state = { ...state, searchTerm: '', statusFilters: [], typeFilters: [] };
 		},
-		setOpen: (open: boolean) => {
-			state = { ...state, open };
-			if (open) {
-				discardPendingActivityToasts();
-			}
-		},
+		setOpen,
 		openCenter,
-		toggleCenter: () => {
-			if (state.open) {
-				state = { ...state, open: false };
-				return;
-			}
-			openCenter();
-		},
+		toggleCenter: () => setOpen(!state.open),
 		retryLoadDetail: (activityId: string) => {
 			state = {
 				...state,
