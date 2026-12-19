@@ -16,6 +16,7 @@ import (
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
@@ -69,6 +70,8 @@ func TestCreateTempContainerReusesWritableHelper(t *testing.T) {
 			}); err != nil {
 				t.Errorf("encode container inspect response: %v", err)
 			}
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/containers/helper-1/exec"):
+			http.Error(w, "acfs not found", http.StatusInternalServerError)
 		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/containers/helper-1"):
 			removeCalls++
 			w.WriteHeader(http.StatusNoContent)
@@ -136,6 +139,40 @@ func TestCreateTempContainerReusesWritableHelper(t *testing.T) {
 	require.Equal(t, 2, createCalls)
 	require.Equal(t, "ghcr.io/getarcaneapp/tools:0.11.0", createRequest.Image)
 	require.Zero(t, service.helperByVolume["workspace-volume"].inUse)
+
+	t.Run("failed ACFS check drains both holds before replacement", func(t *testing.T) {
+		removalsBefore := removeCalls
+		helper := service.helperByVolume["workspace-volume"]
+		releaseA, ok := service.acquireHelper("workspace-volume", helper.id, helper.selectedImage)
+		require.True(t, ok)
+		releaseB, ok := service.acquireHelper("workspace-volume", helper.id, helper.selectedImage)
+		require.True(t, ok)
+		_, checkErr := service.requireVolumeHelperACFS(t.Context(), "workspace-volume", helper.id)
+		require.ErrorIs(t, checkErr, common.ErrVolumeWorkspaceHelperUnavailable)
+		require.NotNil(t, helper.drained)
+
+		releaseA()
+		require.Same(t, helper, service.helperByVolume["workspace-volume"])
+		select {
+		case <-helper.drained:
+			t.Fatal("helper drained with one hold remaining")
+		default:
+		}
+		releaseB()
+		select {
+		case <-helper.drained:
+		default:
+			t.Fatal("helper did not drain after the last release")
+		}
+		require.Equal(t, removalsBefore, removeCalls)
+
+		_, release, acquireErr := service.acquireVolumeHelper(t.Context(), "workspace-volume")
+		require.NoError(t, acquireErr)
+		defer release()
+		require.Equal(t, removalsBefore+1, removeCalls)
+		require.NotSame(t, helper, service.helperByVolume["workspace-volume"])
+		require.Equal(t, helper.selectedImage, createRequest.Image)
+	})
 }
 
 func TestCollectStaleHelperIDs(t *testing.T) {

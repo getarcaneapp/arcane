@@ -25,6 +25,7 @@ import (
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/semver"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -57,25 +58,38 @@ func (s *VolumeService) requireVolumeHelperACFS(ctx context.Context, volumeName,
 	}
 	s.helperMu.Unlock()
 
-	stdout, stderr, err := s.execInContainer(ctx, containerID, "", []string{"acfs", "version"})
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", "volume workspace requires an ACFS-capable tools image: "+strings.TrimSpace(stderr), err)
+	stdout, _, err := s.execInContainer(ctx, containerID, "", []string{"acfs", "version"})
+	if ctx.Err() != nil {
+		return false, ctx.Err()
 	}
 	var response acfs.VersionResponse
-	if unmarshalErr := json.Unmarshal([]byte(stdout), &response); unmarshalErr != nil {
-		return false, fmt.Errorf("parse ACFS tools-image capability: %w", unmarshalErr)
+	if err == nil {
+		err = json.Unmarshal([]byte(stdout), &response)
 	}
-	if response.Protocol < acfs.ProtocolVersion {
-		return false, fmt.Errorf("volume workspace requires ACFS protocol %d, tools image provides protocol %d", acfs.ProtocolVersion, response.Protocol)
+	if err == nil && response.Protocol < acfs.ProtocolVersion {
+		err = fmt.Errorf("volume workspace requires ACFS protocol %d, tools image provides protocol %d", acfs.ProtocolVersion, response.Protocol)
 	}
-	listLimit := semver.Compare(strings.TrimSpace(response.Version), "0.9.0") >= 0
+	listLimit := err == nil && semver.Compare(strings.TrimSpace(response.Version), "0.9.0") >= 0
 
 	s.helperMu.Lock()
-	if helper = s.helperByVolume[volumeName]; helper != nil && helper.id == containerID {
-		helper.protocol = response.Protocol
-		helper.listLimit = listLimit
+	if helper = s.helperByVolume[volumeName]; helper != nil && helper.id == containerID && helper.protocol == 0 {
+		switch {
+		case err == nil:
+			helper.protocol = response.Protocol
+			helper.listLimit = listLimit
+		case helper.drained == nil:
+			// Drain the failed helper so the next request replaces it, re-resolving the selected tools image.
+			helper.drained = make(chan struct{})
+			if helper.inUse == 0 {
+				close(helper.drained)
+			}
+		}
 	}
 	s.helperMu.Unlock()
+	if err != nil {
+		slog.WarnContext(ctx, "volume workspace ACFS check failed", "volume", volumeName, "containerId", containerID, "error", err)
+		return false, common.ErrVolumeWorkspaceHelperUnavailable
+	}
 	return listLimit, nil
 }
 
@@ -147,7 +161,11 @@ func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (s
 		}
 
 		s.helperMu.Lock()
-		s.helperByVolume[volumeName] = &volumeHelper{id: containerID, selectedImage: tools.Reference(), lastUsedAt: time.Now()}
+		s.helperByVolume[volumeName] = &volumeHelper{
+			id:            containerID,
+			selectedImage: tools.Reference(),
+			lastUsedAt:    time.Now(),
+		}
 		s.helperMu.Unlock()
 		return containerID, nil
 	})
