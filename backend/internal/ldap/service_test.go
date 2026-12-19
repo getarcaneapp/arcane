@@ -340,6 +340,36 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	assert.Equal(t, alice.ID, env.findUser(t, "ldap_id = ?", "u-alice").ID)
 }
 
+func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
+	fake := &fakeDirectory{
+		users: []*ldap.Entry{
+			entry("uid=old", map[string][]string{"entryUUID": {"old"}, "uid": {"old"}}),
+			entry("uid=next", map[string][]string{"entryUUID": {"next"}, "uid": {"next"}}),
+		},
+		groups: []*ldap.Entry{entry("cn=admins", map[string][]string{"cn": {"admins"}, "member": {"uid=next"}})},
+	}
+	env := newTestEnv(t, fake, nil)
+	ctx := t.Context()
+	env.createUser(t, userInternal.User{
+		ID:       "old",
+		Username: "old",
+		LdapID:   new("old"),
+	})
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "old", roleInternal.RoleAssignmentSourceLdap, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	require.NoError(t, env.db.AutoMigrate(&groupInternal.GroupIdpMapping{}))
+	require.NoError(t, env.db.Create(&groupInternal.GroupIdpMapping{GroupID: "team", ClaimValue: "admins"}).Error)
+	require.NoError(t, env.db.Create(&groupInternal.GroupRoleAssignment{GroupID: "team", RoleID: authz.BuiltInRoleAdmin}).Error)
+
+	require.NoError(t, env.service.SyncAll(ctx))
+	require.Empty(t, env.assignments(t, "old"))
+
+	fake.groups = nil
+	fake.users = fake.users[1:]
+	require.NoError(t, env.service.SyncAll(ctx))
+	assert.True(t, env.findUser(t, "id = ?", "old").Disabled)
+	require.NoError(t, env.roles.AssertGlobalAdminExists(ctx, env.db.DB))
+}
+
 func TestSyncAllHardDeleteKeepsLastGlobalAdmin(t *testing.T) {
 	fake := &fakeDirectory{
 		users: []*ldap.Entry{

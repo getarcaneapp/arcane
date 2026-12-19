@@ -205,12 +205,25 @@ func (s *LdapService) SyncAll(ctx context.Context) error {
 		if synced, stageErr = upsertUsers(ctx, tx, snapshot.users, existing, snapshot.memberships); stageErr != nil {
 			return stageErr
 		}
-		if snapshot.memberships != nil {
-			if rolesErr := s.assignRoles(ctx, tx, synced, mappings, roles); rolesErr != nil {
+		softDelete := cfg.LdapSoftDeleteUsers.IsTrue()
+		missing := slices.DeleteFunc(existing, func(u userInternal.User) bool {
+			_, present := snapshot.present[kit.FromPtr(u.LdapID)]
+			return present || (softDelete && u.Disabled)
+		})
+		syncRoles := snapshot.memberships != nil && len(synced) > 0
+		if !syncRoles && len(missing) == 0 {
+			return nil
+		}
+		admins, loadErr := roleInternal.GlobalAdminsInDB(ctx, tx)
+		if loadErr != nil {
+			return loadErr
+		}
+		if syncRoles {
+			if rolesErr := s.assignRoles(ctx, tx, synced, mappings, roles, admins); rolesErr != nil {
 				return rolesErr
 			}
 		}
-		removed, stageErr = s.deprovisionUsers(ctx, tx, cfg, snapshot.present, existing)
+		removed, stageErr = s.deprovisionUsers(ctx, tx, missing, softDelete, admins)
 		return stageErr
 	})
 	if err != nil {
@@ -461,13 +474,9 @@ func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existi
 	return synced, nil
 }
 
-func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, cfg *settingsInternal.Settings, inDirectory map[string]struct{}, existing []userInternal.User) ([]string, error) {
-	softDelete := cfg.LdapSoftDeleteUsers.IsTrue()
-	removed := make([]string, 0, len(existing))
-	for _, u := range existing {
-		if _, found := inDirectory[kit.FromPtr(u.LdapID)]; found || (softDelete && u.Disabled) {
-			continue
-		}
+func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, missing []userInternal.User, softDelete bool, admins roleInternal.GlobalAdminSet) ([]string, error) {
+	removed := make([]string, 0, len(missing))
+	for _, u := range missing {
 		if err := tx.SavePoint(syncSavepoint).Error; err != nil {
 			return nil, fmt.Errorf("failed to create savepoint: %w", err)
 		}
@@ -487,7 +496,7 @@ func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, cfg *se
 		} else if err := tx.Delete(&userInternal.User{}, "id = ?", u.ID).Error; err != nil {
 			return nil, fmt.Errorf("failed to delete LDAP user %s: %w", u.Username, err)
 		}
-		applied, err := settle(ctx, tx, u.Username, s.roleService.AssertGlobalAdminExists(ctx, tx))
+		applied, err := settle(ctx, tx, u.Username, admins.Remove(u.ID))
 		if err != nil {
 			return nil, fmt.Errorf("failed to remove LDAP user %s: %w", u.Username, err)
 		}
@@ -500,7 +509,14 @@ func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, cfg *se
 	return removed, nil
 }
 
-func (s *LdapService) assignRoles(ctx context.Context, tx *gorm.DB, synced []syncedUser, mappings []roleInternal.OidcRoleMapping, roles []roleInternal.Role) error {
+func (s *LdapService) assignRoles(
+	ctx context.Context,
+	tx *gorm.DB,
+	synced []syncedUser,
+	mappings []roleInternal.OidcRoleMapping,
+	roles []roleInternal.Role,
+	globalAdmins roleInternal.GlobalAdminSet,
+) error {
 	permissions := make(map[string][]string, len(roles))
 	for _, r := range roles {
 		permissions[r.ID] = r.Permissions
@@ -565,7 +581,7 @@ func (s *LdapService) assignRoles(ctx context.Context, tx *gorm.DB, synced []syn
 			})
 		}
 		if err == nil {
-			err = s.roleService.AssertGlobalAdminExists(ctx, tx)
+			err = globalAdmins.RefreshUser(ctx, tx, u.id)
 		}
 		if _, settleErr := settle(ctx, tx, u.username, err); settleErr != nil {
 			return fmt.Errorf("failed to sync roles for LDAP user %s: %w", u.username, settleErr)
