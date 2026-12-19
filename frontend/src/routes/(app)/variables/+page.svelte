@@ -156,7 +156,7 @@
 		});
 	}
 
-	async function handleProviderRefresh(provider: Provider) {
+	async function refreshProvider(provider: Provider) {
 		if (refreshingIds[provider.id]) return;
 		refreshingIds[provider.id] = true;
 		const result = await tryCatch(providerService.refresh(provider.id));
@@ -169,13 +169,17 @@
 				reportSyncResults(response.syncResults);
 			}
 		});
+	}
+
+	async function refreshProviders(targets: Provider[]) {
+		await Promise.all(targets.map(refreshProvider));
 		await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
 	}
 
 	const actionButtons = $derived.by<ActionButton[]>(() => {
 		const buttons: ActionButton[] = [];
+		const isSecretsTab = !showTabs || urlTab.value === 'secrets';
 		if (canCreateVariables) {
-			const isSecretsTab = urlTab.value === 'secrets';
 			buttons.push({
 				id: 'create',
 				action: 'create',
@@ -183,6 +187,20 @@
 				label: m.common_add_button({ resource: isSecretsTab ? m.secret() : m.variable() }),
 				onclick: () => openCreateSheet(isSecretsTab)
 			});
+		}
+		if (data.showProviders && isSecretsTab && hasPermission('variables:providers:refresh', GLOBAL_SCOPE)) {
+			const enabled = providers.filter((provider) => provider.enabled);
+			if (enabled.length > 0) {
+				const refreshing = enabled.some((provider) => refreshingIds[provider.id]);
+				buttons.push({
+					id: 'refresh-providers',
+					action: 'refresh',
+					label: enabled.length === 1 ? m.refresh_provider() : m.refresh_providers(),
+					loading: refreshing,
+					disabled: refreshing,
+					onclick: () => refreshProviders(enabled)
+				});
+			}
 		}
 		if (data.showProviders) {
 			buttons.push({
@@ -210,7 +228,7 @@
 		onEditVariable={openEditSheet}
 		onDeleteVariable={handleDelete}
 		onEditProvider={openProviderSettings}
-		onRefreshProvider={handleProviderRefresh}
+		onRefreshProvider={(provider) => refreshProviders([provider])}
 	/>
 {/snippet}
 

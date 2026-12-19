@@ -5369,5 +5369,6 @@
   "secret_provider_refresh": "Secret Provider Refresh",
   "docker_disk_usage": "Docker Disk Usage",
   "docker_disk_usage_description": "Calculate reclaimable space and volume sizes for the dashboard and cleanup. This can overload some QNAP Docker engines.",
-  "container_stats_description": "Collect CPU, memory, network, and disk activity for live container views and metrics. This can overload some QNAP Docker engines."
+  "container_stats_description": "Collect CPU, memory, network, and disk activity for live container views and metrics. This can overload some QNAP Docker engines.",
+  "refresh_providers": "Refresh Providers"
 }
