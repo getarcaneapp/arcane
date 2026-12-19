@@ -115,6 +115,7 @@ const (
 	changeWaitLimit           = timeouts.DefaultProxyRequest - 5*time.Second
 
 	daemonEventChanBuffer = 256
+	maxUnionTypes         = 16 // Bound query size for user-supplied type lists; larger groups use IN.
 )
 
 var (
@@ -500,7 +501,19 @@ func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, p
 			typeArgs = append(typeArgs, part+".%")
 		}
 	}
-	if len(exactTypes) > 0 {
+
+	environmentID := params.Filters["environmentId"]
+	singleEnvironment := environmentID != "" && !strings.Contains(environmentID, ",")
+	recent := params.SkipCount && params.Limit != -1 && params.Sort == "timestamp" && params.Order == pagination.SortDesc
+	// UNION ALL lets the database merge ordered index scans and stop at the page limit.
+	if recent && singleEnvironment && len(typeConds) == 0 && len(exactTypes) > 1 && len(exactTypes) <= maxUnionTypes {
+		var branches []string
+		for _, eventType := range kit.Unique(exactTypes) {
+			branches = append(branches, "SELECT * FROM events WHERE type = ?")
+			typeArgs = append(typeArgs, eventType)
+		}
+		q = q.Table("("+strings.Join(branches, " UNION ALL ")+") AS events", typeArgs...)
+	} else if len(exactTypes) > 0 {
 		typeConds = append(typeConds, "type IN ?")
 		typeArgs = append(typeArgs, exactTypes)
 	}

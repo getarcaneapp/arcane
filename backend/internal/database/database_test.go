@@ -1470,6 +1470,7 @@ func TestInitialize_CreatesQueryPerformanceIndexes(t *testing.T) {
 		"idx_image_builds_environment_status",
 		"idx_events_environment_timestamp",
 		"idx_events_environment_severity",
+		"idx_events_environment_type_timestamp",
 		"idx_image_updates_repository_tag",
 		"idx_vulnerability_scans_status_total_count",
 		"idx_vulnerability_ignores_env_created_at",
@@ -2100,6 +2101,26 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	}
 	require.NoError(t, rows.Err())
 	return strings.Join(steps, "\n")
+}
+
+func TestMigration00145_EventsEnvironmentTypeTimestampUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-recent-events.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 145))
+
+	plan := sqliteQueryPlan(t, rawDB, `SELECT * FROM (
+		SELECT * FROM events WHERE type = ? UNION ALL SELECT * FROM events WHERE type = ?
+	) AS events WHERE environment_id = ? ORDER BY timestamp DESC, events.id ASC LIMIT 51`, "container.oom", "container.die", "0")
+	assert.Contains(t, plan, "MERGE (UNION ALL)")
+	assert.Equal(t, 2, strings.Count(plan, "USING INDEX idx_events_environment_type_timestamp"))
+	assert.NotContains(t, plan, "TEMP B-TREE")
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 144))
+	const countIndex = `SELECT COUNT(*) FROM pragma_index_list('events') WHERE name = 'idx_events_environment_type_timestamp'`
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, countIndex).Scan(&count))
+	assert.Zero(t, count)
 }
 
 func TestMigration00144_EventsEnvironmentSeverityUpDown(t *testing.T) {
