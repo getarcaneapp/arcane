@@ -272,7 +272,6 @@
 				{/if}
 			</div>
 		</IfPermitted>
-		<!-- fallow-ignore-next-line code-duplication -- per-sheet footer wrapper ({#snippet footer} -> shared SheetFooterActions); ResponsiveDialog requires a footer snippet in each sheet -->
 	</form>
 
 	{#snippet footer()}
@@ -280,7 +279,7 @@
 			bind:open
 			onCancel={() => handleOpenChange(false)}
 			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
+			editing={isEditMode}
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}

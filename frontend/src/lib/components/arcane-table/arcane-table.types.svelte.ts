@@ -21,7 +21,6 @@ export type FieldSpec = {
 
 export type MobileFieldVisibility = Record<string, boolean>;
 export type SortDirection = 'asc' | 'desc';
-export type SortPreference = [string, SortDirection];
 export type SortState = { column: string; direction: SortDirection };
 export type TableViewMode = 'list' | 'grid';
 

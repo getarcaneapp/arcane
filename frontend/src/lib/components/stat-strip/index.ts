@@ -1,4 +1,2 @@
-import Item from './stat-strip-item.svelte';
-import Root from './stat-strip.svelte';
-
-export { Root, Item, Root as StatStrip, Item as StatStripItem };
+export { default as Root } from './stat-strip.svelte';
+export { default as Item } from './stat-strip-item.svelte';

@@ -27,18 +27,27 @@ func TestResolveHelperImage_UsesLocalToolsImage(t *testing.T) {
 			}
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/images/create"):
 			pullCalls.Add(1)
-			http.Error(w, "unexpected pull", http.StatusInternalServerError)
+			assert.Equal(t, "0.11.0", r.URL.Query().Get("tag"))
+			_, err := w.Write([]byte(`{"status":"pulled"}`))
+			if !assert.NoError(t, err) {
+				return
+			}
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(server.Close)
 
-	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage(""))
+	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{})
 
 	require.NoError(t, err)
-	require.Equal(t, ToolsImage(""), image)
+	require.Equal(t, ToolsImage{}.Reference(), image)
 	require.Zero(t, pullCalls.Load())
+
+	image, err = ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{Version: "0.11.0", AlwaysPull: true})
+	require.NoError(t, err)
+	require.Equal(t, "ghcr.io/getarcaneapp/tools:0.11.0", image)
+	require.EqualValues(t, 1, pullCalls.Load())
 }
 
 func TestResolveHelperImage_PullsToolsImageWhenMissing(t *testing.T) {
@@ -66,10 +75,10 @@ func TestResolveHelperImage_PullsToolsImageWhenMissing(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage(""))
+	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{})
 
 	require.NoError(t, err)
-	require.Equal(t, ToolsImage(""), image)
+	require.Equal(t, ToolsImage{}.Reference(), image)
 	require.EqualValues(t, 1, pullCalls.Load())
 }
 
@@ -103,7 +112,7 @@ func TestResolveHelperImage_FallsBackToArcaneRuntimeWhenToolsPullFails(t *testin
 	}))
 	t.Cleanup(server.Close)
 
-	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage(""))
+	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{})
 
 	require.NoError(t, err)
 	require.Equal(t, "arcane:local", image)
@@ -127,7 +136,7 @@ func TestResolveHelperImage_ReturnsPullErrorWhenNoFallbackExists(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage(""))
+	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{})
 
 	require.Error(t, err)
 	require.Empty(t, image)

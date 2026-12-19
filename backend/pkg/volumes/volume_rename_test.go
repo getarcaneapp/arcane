@@ -63,7 +63,7 @@ func TestPlanRenamePreservesStandaloneVolumeConfiguration(t *testing.T) {
 		DockerClient: newTestDockerClient(t, server),
 		OldName:      "source-data",
 		NewName:      "renamed-data",
-		ToolsImage:   ToolsImage(""),
+		ToolsImage:   ToolsImage{},
 	})
 	require.NoError(t, err)
 

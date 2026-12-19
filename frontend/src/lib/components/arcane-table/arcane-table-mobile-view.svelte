@@ -3,7 +3,7 @@
 
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Skeleton from '#lib/components/ui/skeleton/skeleton.svelte';
-	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
+	import { createEntryVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import { ArrowDownIcon, ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -75,19 +75,16 @@
 		return collapsed;
 	});
 	const entries = $derived(getTableDisplayEntries(table.getRowModel().rows, rowIndex, groupedRows, collapsedGroups));
-	const getItemKey = $derived.by(() => {
-		const displayed = entries;
-		return (index: number) => displayed[index]?.key ?? index;
-	});
-	const rowVirtualizer = createVirtualizer<HTMLElement, HTMLDivElement>(() => ({
-		count: entries.length,
-		getScrollElement: () => scrollElement ?? null,
-		estimateSize: (index) => (entries[index]?.kind === 'group' ? 90 : 160),
-		overscan: 10,
-		getItemKey,
-		initialOffset: initialScrollTop,
-		enabled: virtualize && !!scrollElement
-	}));
+	const rowVirtualizer = createEntryVirtualizer(
+		() => entries,
+		() => ({
+			getScrollElement: () => scrollElement ?? null,
+			estimateSize: (index) => (entries[index]?.kind === 'group' ? 90 : 160),
+			overscan: 10,
+			initialOffset: initialScrollTop,
+			enabled: virtualize && !!scrollElement
+		})
+	);
 
 	function toggleGroup(groupName: string) {
 		groupExpansion.current = {

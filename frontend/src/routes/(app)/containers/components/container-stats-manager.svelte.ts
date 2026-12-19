@@ -7,7 +7,7 @@ import type { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
 /** The server samples at most this many containers per environment stream. */
 const MAX_SUBSCRIBED_CONTAINERS = 500;
-export const SAMPLE_HISTORY_LIMIT = 60;
+const SAMPLE_HISTORY_LIMIT = 60;
 
 interface EnvironmentStream {
 	ws: ReconnectingWebSocket<ContainerResourceSampleBatch>;

@@ -15,18 +15,18 @@
 	import { providerListQuery } from '#lib/query/providers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { variableListQuery } from '#lib/query/variables.js';
-	import { providerService } from '#lib/services/provider-service.js';
 	import { variableService } from '#lib/services/variable-service.js';
-	import type { GlobalVariable, EnvironmentSyncStatus } from '#lib/types/env.js';
+	import type { GlobalVariable } from '#lib/types/env.js';
 	import type { Provider } from '#lib/types/provider.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { GlobalVariableCreate, GlobalVariableUpdate } from '#lib/types/ui/env.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SecretTable from './components/secret-table.svelte';
 	import VariableTable from './components/variable-table.svelte';
+	import { refreshProvider, reportSyncResults } from './provider-sync.js';
 
 	type VariableFormPayload =
 		| { mode: 'create'; variable: GlobalVariableCreate }
@@ -61,17 +61,6 @@
 	});
 
 	const canCreateVariables = $derived(hasPermission('variables:create', GLOBAL_SCOPE));
-
-	function reportSyncResults(results?: EnvironmentSyncStatus[]) {
-		const failed = results?.filter((result) => result.status === 'error') ?? [];
-		if (failed.length > 0) {
-			toast.warning(
-				m.sync_failed_environments({
-					envs: failed.map((result) => result.environmentName || result.environmentId).join(', ')
-				})
-			);
-		}
-	}
 
 	function openCreateSheet(asSecret = false) {
 		variableToEdit = null;
@@ -156,23 +145,8 @@
 		});
 	}
 
-	async function refreshProvider(provider: Provider) {
-		if (refreshingIds[provider.id]) return;
-		refreshingIds[provider.id] = true;
-		const result = await tryCatch(providerService.refresh(provider.id));
-		refreshingIds[provider.id] = false;
-		await handleApiResultWithCallbacks({
-			result,
-			message: m.common_refresh_failed({ resource: provider.name }),
-			onSuccess: (response) => {
-				toast.success(m.common_refresh_success({ resource: provider.name }));
-				reportSyncResults(response.syncResults);
-			}
-		});
-	}
-
 	async function refreshProviders(targets: Provider[]) {
-		await Promise.all(targets.map(refreshProvider));
+		await Promise.all(targets.map((provider) => refreshProvider(provider, refreshingIds)));
 		await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
 	}
 

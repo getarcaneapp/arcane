@@ -6,6 +6,7 @@
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
 	import RowListEditor from '#lib/components/form/row-list-editor.svelte';
+	import LabelsAccordionItem from '#lib/components/sheets/labels-accordion-item.svelte';
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -471,19 +472,12 @@
 					</Accordion.Content>
 				</Accordion.Item>
 
-				<Accordion.Item value="labels">
-					<Accordion.Trigger>{m.common_labels()}</Accordion.Trigger>
-					<Accordion.Content>
-						<div class="pt-6 pb-5">
-							<KeyValueEditor
-								bind:rows={form.labels}
-								keyPlaceholder={m.swarm_service_form_key_placeholder()}
-								addLabel={m.add_label()}
-								disabled={isLoading}
-							/>
-						</div>
-					</Accordion.Content>
-				</Accordion.Item>
+				<LabelsAccordionItem
+					bind:rows={form.labels}
+					keyPlaceholder={m.swarm_service_form_key_placeholder()}
+					disabled={isLoading}
+					class="pt-6 pb-5"
+				/>
 
 				<Accordion.Item value="advanced">
 					<Accordion.Trigger>{m.swarm_service_form_advanced()}</Accordion.Trigger>

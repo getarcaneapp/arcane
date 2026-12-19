@@ -6,7 +6,13 @@
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import { DetailMetaStrip, DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import {
+		DetailMetaStrip,
+		DetailSection,
+		KeyValueCard,
+		KeyValueGrid,
+		KeyValueSection
+	} from '#lib/components/resource-detail/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import {
@@ -304,13 +310,12 @@
 
 {#snippet keyValueSection(title: string, icon: IconType, values: Record<string, string> | null | undefined)}
 	{#if values && Object.keys(values).length > 0}
-		<DetailSection {title} {icon}>
-			<KeyValueGrid>
-				{#each Object.entries(values) as [key, value] (key)}
-					<KeyValueCard label={key} valueTitle={m.common_click_to_select()}>{value}</KeyValueCard>
-				{/each}
-			</KeyValueGrid>
-		</DetailSection>
+		<KeyValueSection
+			{title}
+			{icon}
+			entries={Object.entries(values).map(([label, value]) => ({ label, value }))}
+			valueTitle={m.common_click_to_select()}
+		/>
 	{/if}
 {/snippet}
 

@@ -20,7 +20,7 @@
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ResourceName from '#lib/components/resource-name.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { ContainersIcon, UpdateIcon, EyeOffIcon, EyeOnIcon, FileTextIcon } from '#lib/icons/index.js';
+	import { ContainersIcon, UpdateIcon, EyeOffIcon, EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { refetchEnvironmentSettings } from '#lib/query/environments.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -35,7 +35,7 @@
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
+	import { bulkContainerUpdateOptions, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
 	import { AUTO_UPDATE_LABEL, UPDATE_CHECK_LABEL, autoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
 	import { hasShownPermission, listScopes, rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
@@ -44,6 +44,7 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { getContainerDisplayName } from '../../containers/container-table.helpers';
+	import UpdateRowActions from './update-row-actions.svelte';
 
 	type ContainerRow = EnvironmentRow<ContainerSummary>;
 	type ContainerUpdateRow = {
@@ -238,17 +239,9 @@
 			title: m.updates_bulk_update_confirm_title({ count: ids.length }),
 			message: m.updates_bulk_update_confirm_message({ count: ids.length }),
 			confirmLabel: m.common_update(),
-			runInEnvironment: (id, environmentId) => containerService.updateContainer(id, environmentId),
-			messages: {
-				success: (count) => m.containers_bulk_update_accepted({ count }),
-				partial: (success, total, failed) => m.containers_bulk_update_accept_partial({ success, total, failed }),
-				failure: () => m.containers_bulk_update_accept_failed()
-			},
-			acceptanceOnly: true,
-			activityLink: hasShownPermission('activities:read'),
-			onItemSuccess: (_id, activity) => {
+			...bulkContainerUpdateOptions((activity) => {
 				if (updateTableMounted) updateActivities.accept(activity);
-			},
+			}),
 			setLoading: (loading) => (bulkUpdating = loading),
 			onComplete: () => (updateTableMounted && updateScope === scope && !tracksActivities ? refreshRows() : undefined),
 			clearSelection: () => (selectedIds = [])
@@ -336,45 +329,22 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ContainerUpdateRow })}
-	<IfPermitted perm={['image-updates:read', 'image-updates:apply', 'containers:autoupdate']} envId={item.environmentId}>
-		<div class="flex items-center justify-end gap-1">
-			{#if item.updateInfo?.hasUpdate}
-				<IfPermitted perm="image-updates:read" envId={item.environmentId}>
-					<ArcaneButton
-						action="base"
-						tone="ghost"
-						size="icon"
-						class="size-7"
-						icon={FileTextIcon}
-						customLabel={m.image_update_release_notes_button()}
-						title={m.image_update_release_notes_button()}
-						onclick={() => {
-							releaseNotesTarget = item;
-							releaseNotesOpen = true;
-						}}
-					/>
-				</IfPermitted>
-			{/if}
-
-			<IfPermitted perm="image-updates:apply" envId={item.environmentId}>
-				<ArcaneButton
-					action="base"
-					tone="ghost"
-					size="icon"
-					class="size-7"
-					icon={UpdateIcon}
-					customLabel={m.update_container()}
-					title={m.update_container()}
-					loading={!!updatingContainerIds[rowKey(item)]}
-					onclick={() => handleUpdateContainer(item.container)}
-				/>
-			</IfPermitted>
-
-			<IfPermitted perm="containers:autoupdate" envId={item.environmentId}>
-				{@render AutoUpdateButton({ item })}
-			</IfPermitted>
-		</div>
-	</IfPermitted>
+	<UpdateRowActions
+		environmentId={item.environmentId}
+		hasReleaseNotes={!!item.updateInfo?.hasUpdate}
+		onReleaseNotes={() => {
+			releaseNotesTarget = item;
+			releaseNotesOpen = true;
+		}}
+		updateLabel={m.update_container()}
+		updating={!!updatingContainerIds[rowKey(item)]}
+		onUpdate={() => handleUpdateContainer(item.container)}
+		extraPermissions={['containers:autoupdate']}
+	>
+		<IfPermitted perm="containers:autoupdate" envId={item.environmentId}>
+			{@render AutoUpdateButton({ item })}
+		</IfPermitted>
+	</UpdateRowActions>
 {/snippet}
 
 {#snippet ContainerUpdatesMobileCard({ item }: { item: ContainerUpdateRow })}

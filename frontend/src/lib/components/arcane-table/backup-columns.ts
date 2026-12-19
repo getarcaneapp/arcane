@@ -1,8 +1,10 @@
+import { DownloadIcon, InfoIcon, type IconType } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { BackupRun } from '#lib/types/ui/backup.js';
-import { backupManagementLabel } from '#lib/utils/backups.js';
+import { backupDestinationDisplay, backupManagementLabel, backupTriggerLabel } from '#lib/utils/backups.js';
+import { bytes } from '#lib/utils/formatting.js';
 
-import type { ColumnSpec } from './arcane-table.types.svelte';
+import type { ColumnSpec, MobileFieldVisibility } from './arcane-table.types.svelte';
 
 export function backupRunColumns<T extends BackupRun>(cells: {
 	status: ColumnSpec<T>['cell'];
@@ -29,4 +31,30 @@ export function backupRunMobileFields() {
 
 export function backupManagementBadge(item: Pick<BackupRun, 'type'>) {
 	return { variant: 'purple' as const, text: backupManagementLabel(item.type) };
+}
+
+export function backupRunCardFields(visibility: MobileFieldVisibility, triggerIcon: IconType) {
+	return {
+		trigger: {
+			label: m.volume_backup_trigger(),
+			getValue: (item: BackupRun) => backupTriggerLabel(item.trigger),
+			icon: triggerIcon,
+			iconVariant: 'gray' as const,
+			show: visibility['trigger'] ?? true
+		},
+		destination: {
+			label: m.backups_destination_label(),
+			getValue: (item: BackupRun) => backupDestinationDisplay(item),
+			icon: DownloadIcon,
+			iconVariant: 'gray' as const,
+			show: visibility['destination'] ?? true
+		},
+		size: {
+			label: m.common_size(),
+			getValue: (item: BackupRun) => bytes.format(item.size) ?? '-',
+			icon: InfoIcon,
+			iconVariant: 'gray' as const,
+			show: visibility['size'] ?? true
+		}
+	};
 }

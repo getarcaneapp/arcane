@@ -4,7 +4,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import FileTreeRow from '#lib/components/file-tree-row.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -13,7 +13,6 @@
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import {
-		AlertIcon,
 		ArrowDownIcon,
 		ArrowRightIcon,
 		CreateFileIcon,
@@ -756,7 +755,6 @@
 		checked={selectable && !!isChecked?.(row)}
 		disabled={selectable && !!isSelectionLocked?.(row)}
 		pending={row.pending}
-		pendingLabel={m.common_unsaved_changes()}
 		expandLabel={m.workspace_file_expand_folder({ name: row.name })}
 		collapseLabel={m.workspace_file_collapse_folder({ name: row.name })}
 		onToggle={() => toggleFolder(row.relativePath)}
@@ -1001,19 +999,9 @@
 	{#if readOnlyMessage}
 		<div class="px-2 pb-2 text-xs text-muted-foreground">{readOnlyMessage}</div>
 	{/if}
-	<svelte:boundary>
+	<RetryBoundary fallbackClass="p-2">
 		{@render workspaceTree()}
-
-		{#snippet failed(_renderError: unknown, reset: () => void)}
-			<div class="p-2">
-				<Alert.Root variant="destructive" icon={AlertIcon} heading={m.error_generic()}>
-					<div class="mt-3">
-						<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={reset} />
-					</div>
-				</Alert.Root>
-			</div>
-		{/snippet}
-	</svelte:boundary>
+	</RetryBoundary>
 </div>
 
 {@render workspaceDialog()}

@@ -5,7 +5,6 @@
 
 	import ArcaneTablePagination from '#lib/components/arcane-table/arcane-table-pagination.svelte';
 	import { templateTypeFilters } from '#lib/components/arcane-table/data.js';
-	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -22,6 +21,7 @@
 	import { tablePreferencesState } from '#lib/utils/user-preferences.js';
 	import { debounced } from '#lib/utils/ws.js';
 
+	import { confirmDeleteTemplate } from '../delete-template';
 	import TemplateCard from './template-card.svelte';
 
 	let {
@@ -89,30 +89,12 @@
 		requestOptions = { ...requestOptions, pagination: { page, limit: pageSize } };
 	}
 
-	async function handleDeleteTemplate(template: Template) {
-		openConfirmDialog({
-			title: m.common_delete_title({ resource: m.resource_template() }),
-			message: m.common_delete_confirm({ resource: `${m.resource_template()} "${template.name}"` }),
-			confirm: {
-				label: m.templates_delete_template(),
-				destructive: true,
-				action: async () => {
-					deletingId = template.id;
-
-					const result = await tryCatch(templateService.deleteTemplate(template.id));
-					await handleApiResultWithCallbacks({
-						result,
-						message: m.common_delete_failed({ resource: `${m.resource_template()} "${template.name}"` }),
-						setLoadingState: (value) => (value ? null : (deletingId = null)),
-						onSuccess: async () => {
-							toast.success(m.common_delete_success({ resource: `${m.resource_template()} "${template.name}"` }));
-							await queryClient.invalidateQueries({ queryKey: queryKeys.templates.all });
-							deletingId = null;
-						}
-					});
-				}
-			}
-		});
+	function handleDeleteTemplate(template: Template) {
+		confirmDeleteTemplate(
+			template,
+			(loading) => (deletingId = loading ? template.id : null),
+			() => queryClient.invalidateQueries({ queryKey: queryKeys.templates.all })
+		);
 	}
 
 	async function handleDownloadTemplate(template: Template) {

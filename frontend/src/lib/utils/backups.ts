@@ -261,3 +261,29 @@ export function backupStorageMetrics(
 		deduplicationRatio: rawBytes > 0 ? totalBytes / rawBytes : 1
 	};
 }
+
+export function refreshBackupHistory(refresh: Promise<unknown>): void {
+	void tryCatch(refresh).then((result) => {
+		if (result.error === null) return;
+		toast.error(m.common_refresh_failed({ resource: m.backup_history() }), {
+			description: extractApiErrorMessage(result.error)
+		});
+	});
+}
+
+export function backupBulkRemoveOptions(count: number) {
+	return {
+		title: m.remove_selected_backups_title({ count }),
+		message: m.remove_selected_backups_message(),
+		confirmLabel: m.common_remove(),
+		destructive: true,
+		messages: {
+			success: (succeeded: number) => m.common_bulk_remove_success({ count: succeeded, resource: m.backups() }),
+			partial: (success: number, total: number, failed: number) =>
+				m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
+			failure: () => m.common_bulk_remove_failed({ count, resource: m.backups() })
+		},
+		// Backup deletes hold a lease, so concurrent ones would reject each other.
+		sequential: true
+	};
+}

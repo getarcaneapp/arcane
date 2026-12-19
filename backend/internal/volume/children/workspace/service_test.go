@@ -493,7 +493,7 @@ func TestCreateVolumeWorkspaceMutationContainerUsesDedicatedBackupHelper(t *test
 			return "cached-helper", func() {}, nil
 		},
 		HelperImage: func(context.Context) (string, error) {
-			return volumes.ToolsImage(""), nil
+			return volumes.ToolsImage{}.Reference(), nil
 		},
 		BackupStorageMount: func(_ context.Context, _ *mobyClient.Client, target string, readOnly bool) (mobyMount.Mount, error) {
 			return mobyMount.Mount{Type: mobyMount.TypeVolume, Source: "arcane-backups", Target: target, ReadOnly: readOnly}, nil
@@ -533,7 +533,7 @@ func TestVolumeWorkspaceScriptsAgainstToolsImage(t *testing.T) {
 	}
 	runInVolume := func(volumeName, outerScript string, args ...string) string {
 		t.Helper()
-		dockerArgs := []string{"run", "--rm", "-v", volumeName + ":/volume", volumes.ToolsImage(""), "sh", "-c", outerScript, "sh"}
+		dockerArgs := []string{"run", "--rm", "-v", volumeName + ":/volume", volumes.ToolsImage{}.Reference(), "sh", "-c", outerScript, "sh"}
 		dockerArgs = append(dockerArgs, args...)
 		return runDocker(dockerArgs...)
 	}

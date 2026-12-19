@@ -286,10 +286,16 @@ func TestDownloadVolumeWorkspaceFileHoldsReadLockUntilClosed(t *testing.T) {
 
 	dockerService := newVolumeTestDockerService(t, newVolumeWorkspaceTestDockerClient(t, server))
 	service := NewVolumeService(VolumeServiceParams{
-		Config:        &config.Config{},
-		DockerService: dockerService,
+		Config:          &config.Config{},
+		DockerService:   dockerService,
+		SettingsService: newVolumeTestSettingsService(t),
 	})
-	service.helperByVolume["workspace-volume"] = &volumeHelper{id: "helper", lastUsedAt: time.Now(), protocol: acfs.ProtocolVersion}
+	service.helperByVolume["workspace-volume"] = &volumeHelper{
+		id:            "helper",
+		selectedImage: service.settingsService.GetSettingsConfig().ToolsImage().Reference(),
+		lastUsedAt:    time.Now(),
+		protocol:      acfs.ProtocolVersion,
+	}
 	reader, size, err := service.workspace.DownloadVolumeWorkspaceFile(t.Context(), "workspace-volume", "file.txt")
 	require.NoError(t, err)
 	require.EqualValues(t, 7, size)
@@ -371,7 +377,12 @@ func TestGetVolumeWorkspaceListsRequestedFolderUpToEntryLimit(t *testing.T) {
 		DockerService:   newVolumeTestDockerService(t, newVolumeWorkspaceTestDockerClient(t, server)),
 		SettingsService: settingsService,
 	})
-	service.helperByVolume["workspace-volume"] = &volumeHelper{id: "helper", lastUsedAt: time.Now(), protocol: acfs.ProtocolVersion}
+	service.helperByVolume["workspace-volume"] = &volumeHelper{
+		id:            "helper",
+		selectedImage: settingsService.GetSettingsConfig().ToolsImage().Reference(),
+		lastUsedAt:    time.Now(),
+		protocol:      acfs.ProtocolVersion,
+	}
 
 	folder, err := service.workspace.GetVolumeWorkspace(t.Context(), "workspace-volume", "config/")
 	require.NoError(t, err)

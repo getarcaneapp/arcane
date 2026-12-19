@@ -8,15 +8,13 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import {
-		containerFormSchema,
 		formValuesFromEditConfig,
-		hasContainerFormChanges,
 		rowsFromEditConfig,
 		toEditRequest
 	} from '#lib/components/containers/container-form/container-form-state.js';
 	import ContainerForm from '#lib/components/containers/container-form/container-form.svelte';
+	import { useContainerForm } from '#lib/components/containers/container-form/use-container-form.svelte.js';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
-	import { useUnsavedChangesGuard } from '#lib/hooks/use-unsaved-changes-guard.svelte.js';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -25,7 +23,6 @@
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { applyApiFieldError, extractApiErrorMessage } from '#lib/utils/api.js';
 	import { environmentHref } from '#lib/utils/environments.js';
-	import { createForm } from '#lib/utils/settings.svelte.js';
 
 	let { data } = $props();
 
@@ -33,12 +30,11 @@
 	// The form is intentionally seeded once from the load-time snapshot.
 	// svelte-ignore state_referenced_locally
 	const initialValues = formValuesFromEditConfig(data.editConfig);
-	const form = createForm<typeof containerFormSchema>(containerFormSchema, initialValues);
-	const initialRows = untrack(() => rowsFromEditConfig(data.editConfig));
-	const initialRowsSnapshot = JSON.stringify(initialRows);
-	let rows = $state(initialRows);
-	const hasChanges = $derived(hasContainerFormChanges(form.inputs, initialValues, rows, initialRowsSnapshot));
-	const leaveGuard = useUnsavedChangesGuard(() => hasChanges);
+	const containerForm = useContainerForm(
+		initialValues,
+		untrack(() => rowsFromEditConfig(data.editConfig))
+	);
+	const { form, leaveGuard } = containerForm;
 
 	const editContainerMutation = createMutation(() => ({
 		mutationFn: (request: ContainerEdit) => containerService.editContainer(data.containerId, request, data.envId),
@@ -60,7 +56,7 @@
 	function handleSubmit() {
 		const values = form.validate();
 		if (!values) return;
-		const request = toEditRequest(values, rows);
+		const request = toEditRequest(values, containerForm.rows);
 		openConfirmDialog({
 			title: m.edit_confirm_title(),
 			message: m.edit_confirm_message({ name: data.editConfig.name }),
@@ -101,7 +97,7 @@
 		<ContainerForm
 			mode="edit"
 			{form}
-			bind:rows
+			bind:rows={containerForm.rows}
 			cancelHref={environmentHref(`/containers/${data.containerId}`, data.envId)}
 			environmentId={data.envId}
 			hostnamePlaceholder={data.editConfig.id.slice(0, 12)}

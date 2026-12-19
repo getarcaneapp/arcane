@@ -32,6 +32,7 @@
 	} from '../../../containers/container-table.helpers';
 	import { shouldLoadEnvironment } from '../../overview.helpers';
 	import DashboardPanel from '../dashboard-panel.svelte';
+	import FailedEnvironmentsNote from '../failed-environments-note.svelte';
 	import { DEFAULT_RESOURCE_LIMIT, RESOURCE_KINDS } from './resource-kinds';
 
 	type ResourceRow = { key: string; name: string; status: string; variant: BadgeVariant; href: string; environmentId: string };
@@ -147,16 +148,6 @@
 	const failedEnvironments = $derived(resourcesQuery.data?.failedEnvironments ?? []);
 </script>
 
-{#snippet failedNote()}
-	{#if failedEnvironments.length > 0}
-		<p class="text-xs text-muted-foreground">
-			{m.all_environments_unavailable({
-				environments: failedEnvironments.map(({ environment, message }) => `${environment.name} (${message})`).join(', ')
-			})}
-		</p>
-	{/if}
-{/snippet}
-
 {#if config.display === 'list'}
 	<DashboardPanel {title}>
 		{#if !definition}
@@ -175,7 +166,7 @@
 			<p class="py-2 text-sm text-muted-foreground">{m.common_unavailable()}</p>
 		{:else if (resourcesQuery.data?.rows.length ?? 0) === 0}
 			<p class="py-2 text-sm text-muted-foreground">{m.common_no_results_found()}</p>
-			{@render failedNote()}
+			<FailedEnvironmentsNote {failedEnvironments} />
 		{:else}
 			<ul>
 				{#each resourcesQuery.data?.rows ?? [] as row (row.key)}
@@ -193,7 +184,7 @@
 					</li>
 				{/each}
 			</ul>
-			{@render failedNote()}
+			<FailedEnvironmentsNote {failedEnvironments} />
 		{/if}
 	</DashboardPanel>
 {:else}

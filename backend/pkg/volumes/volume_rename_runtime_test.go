@@ -25,10 +25,10 @@ func TestGetProjectVolumeCopyRuntimeInternal_UsesToolsImageWhenAvailable(t *test
 	}))
 	t.Cleanup(server.Close)
 
-	copyRuntime, err := getProjectVolumeCopyRuntime(t.Context(), newTestDockerClient(t, server), ToolsImage(""))
+	copyRuntime, err := getProjectVolumeCopyRuntime(t.Context(), newTestDockerClient(t, server), ToolsImage{})
 
 	require.NoError(t, err)
-	require.Equal(t, ToolsImage(""), copyRuntime.Image)
+	require.Equal(t, ToolsImage{}.Reference(), copyRuntime.Image)
 }
 
 func TestCreateProjectVolumeCopyHolderContainerInternal_UsesPassiveHolderCommand(t *testing.T) {

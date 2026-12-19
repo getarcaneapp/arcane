@@ -1,20 +1,18 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
+	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import TrendChart from '#lib/components/trend-chart.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RiskGauge from '#lib/components/vulnerability/risk-gauge.svelte';
 	import ShareBar from '#lib/components/vulnerability/share-bar.svelte';
-	import { AlertIcon, ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon } from '#lib/icons/index.js';
+	import { ArrowDownIcon, ArrowUpIcon, InfoIcon, SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { RiskDrivers, RiskImage } from '#lib/types/vulnerability.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import {
@@ -152,31 +150,7 @@
 	</ArcaneTooltip.Root>
 {/snippet}
 
-{#if overview.failedEnvironments.length > 0}
-	<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<Alert.Description>
-				{m.all_environments_unavailable({
-					environments: overview.failedEnvironments
-						.map(({ environment, message }) => `${environment.name} (${message})`)
-						.join(', ')
-				})}
-			</Alert.Description>
-			<ArcaneButton action="refresh" customLabel={m.common_retry()} onClickPromise={onRetry} />
-		</div>
-	</Alert.Root>
-{/if}
-
-{#if overview.excludedEnvironments.length > 0}
-	<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} class="mt-3">
-		<Alert.Description>
-			{m.all_environments_excluded({
-				count: overview.excludedEnvironments.length,
-				limit: settingsStore.current?.allEnvironmentsLimit ?? 0
-			})}
-		</Alert.Description>
-	</Alert.Root>
-{/if}
+<EnvironmentAlerts {overview} {onRetry} />
 
 {#if overview.drivers.imagesScanned === 0}
 	<EmptyState icon={SearchIcon} title={m.security_not_scanned_title()} description={m.security_not_scanned_description()} />

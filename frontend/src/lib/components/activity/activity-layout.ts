@@ -2,8 +2,6 @@ import { m } from '#lib/paraglide/messages.js';
 import type { ActivityCenterLayout } from '#lib/types/user.js';
 import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
-export type { ActivityCenterLayout };
-
 export const activityCenterLayout = userPreferenceState('activityCenterLayout', 'tray');
 
 export const activityCenterLayouts: { value: ActivityCenterLayout; label: () => string }[] = [

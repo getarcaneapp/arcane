@@ -1,28 +1,16 @@
 import type { Paginated } from './base';
+import type { ImageUpdateCheck } from './imageupdate';
 import type { VulnerabilityScanSummary } from './vulnerability';
 
 export interface ImageListResponse extends Paginated<ImageSummary> {
 	maxImageUploadSize?: number;
 }
 
-export interface ImageUpdateInfo {
-	checkTime: string;
-	updateType: string;
-	currentVersion: string;
+export interface ImageUpdateInfo extends ImageUpdateCheck {
 	latestVersion: string;
 	currentDigest: string;
 	latestDigest: string;
-	currentCreated?: string;
-	latestCreated?: string;
 	error: string;
-	authMethod?: 'none' | 'anonymous' | 'credential' | 'unknown';
-	authUsername?: string;
-	authRegistry?: string;
-	responseTimeMs: number;
-	hasUpdate: boolean;
-	blocked?: boolean;
-	blockedReason?: string;
-	usedCredential?: boolean;
 }
 
 export interface ImageUsedBy {

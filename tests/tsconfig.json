@@ -1,11 +1,10 @@
 {
 	"compilerOptions": {
 		"paths": { "*": ["./*"] },
-		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"lib": ["es2026", "DOM", "DOM.Iterable"],
 		"module": "ESNext",
 		"moduleResolution": "bundler",
-		"target": "ES2022",
-		"esModuleInterop": true,
+		"target": "es2026",
 		"noEmit": true,
 		"skipLibCheck": true,
 		"strict": true,

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
+
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import PruneModePicker from '#lib/components/prune/prune-mode-picker.svelte';
 	import SettingsPanels from '#lib/components/settings/settings-panels.svelte';
@@ -7,7 +9,9 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { toolsImageVersionsQuery } from '#lib/query/container-registries.js';
 	import type { UpdateCheckRegistry } from '#lib/types/settings.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import {
 		arcaneImageRegistryOptions,
 		arcaneToolsImage,
@@ -67,6 +71,17 @@
 	];
 
 	const registryOptions = arcaneImageRegistryOptions();
+	const toolsVersions = createQuery(() => ({
+		...toolsImageVersionsQuery(environmentId, formInputs.toolsImageRegistry.value),
+		enabled: !!environmentId && !!formInputs.toolsImageVersion && !mixed('toolsImageRegistry')
+	}));
+	const toolsVersionOptions = $derived.by(() => {
+		const versions = toolsVersions.data?.versions ?? [];
+		const selected = formInputs.toolsImageVersion.value;
+		const options = versions.map((version) => ({ value: version, label: version }));
+		if (selected && selected !== 'latest' && !versions.includes(selected)) options.push({ value: selected, label: selected });
+		return [{ value: 'latest', label: m.images_tag_latest(), badge: toolsVersions.data?.latest }, ...options];
+	});
 	const updateCheckRegistryOptions = arcaneUpdateCheckRegistryOptions();
 	const updateCheckImage = $derived(arcaneUpdateCheckImage(formInputs.updateCheckRegistry.value, environmentId === '0'));
 
@@ -180,10 +195,58 @@
 					aria-describedby={describedBy}
 				/>
 			{/snippet}
-			{#snippet helpText()}
-				<span class="font-mono">{arcaneToolsImage(formInputs.toolsImageRegistry.value)}</span>
-			{/snippet}
 		</SettingsRow>
+
+		{#if formInputs.toolsImageVersion && formInputs.toolsImageAlwaysPull}
+			<SettingsRow
+				for="toolsImageVersion"
+				label={m.tools_image_version()}
+				info={m.tools_image_version_description()}
+				mixed={mixed('toolsImageVersion')}
+			>
+				{#snippet children({ describedBy })}
+					<SelectWithLabel
+						id="toolsImageVersion"
+						name="toolsImageVersion"
+						hideLabel
+						bind:value={formInputs.toolsImageVersion.value}
+						label={m.tools_image_version()}
+						options={toolsVersionOptions}
+						placeholder={mixed('toolsImageVersion') ? m.mixed() : undefined}
+						aria-describedby={describedBy}
+					/>
+				{/snippet}
+				{#snippet helpText()}
+					{#if !mixed('toolsImageRegistry') && !mixed('toolsImageVersion')}
+						<span class="font-mono">
+							{arcaneToolsImage(formInputs.toolsImageRegistry.value, formInputs.toolsImageVersion.value)}
+						</span>
+					{/if}
+					{#if toolsVersions.isError}
+						<span role="alert" class="block text-destructive">{extractApiErrorMessage(toolsVersions.error)}</span>
+					{:else if toolsVersions.isLoading}
+						<span class="block">{m.image_update_querying_registry()}</span>
+					{/if}
+				{/snippet}
+			</SettingsRow>
+
+			<SettingsRow
+				for="toolsImageAlwaysPull"
+				label={m.always_pull_tools_image()}
+				description={m.always_pull_tools_image_description()}
+				layout="switch"
+				mixed={mixed('toolsImageAlwaysPull')}
+			>
+				{#snippet children({ describedBy })}
+					<Switch
+						id="toolsImageAlwaysPull"
+						bind:checked={formInputs.toolsImageAlwaysPull.value}
+						aria-describedby={describedBy}
+						data-mixed={!!mixed('toolsImageAlwaysPull') || undefined}
+					/>
+				{/snippet}
+			</SettingsRow>
+		{/if}
 
 		<SettingsRow
 			for="updateCheckRegistry"

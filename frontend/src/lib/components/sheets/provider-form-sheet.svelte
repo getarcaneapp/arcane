@@ -437,7 +437,7 @@
 		<SheetFooterActions
 			bind:open
 			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
+			editing={isEditMode}
 			submitDisabled={isLoading || validating}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
@@ -490,19 +490,11 @@
 						/>
 					</div>
 				{/if}
-			{:else if field.multiline}
-				<Textarea
-					{id}
-					rows={4}
-					mono
-					class="mt-2"
-					placeholder={field.placeholder ?? field.default ?? ''}
-					bind:value={() => inputValues[field.key] ?? '', (value) => (inputValues[field.key] = value)}
-				/>
 			{:else}
-				<Input
+				{@const Field = field.multiline ? Textarea : Input}
+				<Field
 					{id}
-					type="text"
+					rows={field.multiline ? 4 : undefined}
 					mono
 					class="mt-2"
 					placeholder={field.placeholder ?? field.default ?? ''}

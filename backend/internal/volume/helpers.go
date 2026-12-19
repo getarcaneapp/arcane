@@ -35,11 +35,13 @@ import (
 type (
 	// inUse counts active holds so the reaper never removes a helper mid-request.
 	volumeHelper struct {
-		lastUsedAt time.Time
-		id         string
-		inUse      int
-		protocol   int
-		listLimit  bool
+		drained       chan struct{}
+		lastUsedAt    time.Time
+		id            string
+		selectedImage string
+		inUse         int
+		protocol      int
+		listLimit     bool
 	}
 )
 
@@ -77,15 +79,16 @@ func (s *VolumeService) requireVolumeHelperACFS(ctx context.Context, volumeName,
 	return listLimit, nil
 }
 
-func (s *VolumeService) getVolumeHelperImage(ctx context.Context) (string, error) {
+func (s *VolumeService) getVolumeHelperImage(ctx context.Context, tools volumes.ToolsImage) (string, error) {
 	slog.DebugContext(ctx, "volume service: resolve helper image")
-	toolsImage := volumes.ToolsImage(s.settingsService.GetSettingsConfig().ToolsImageRegistry.Value)
-
-	if _, imageInspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-		return dockerClient.ImageInspect(ctx, toolsImage)
-	}); imageInspectErr == nil {
-		slog.InfoContext(ctx, "volume service: helper image strategy selected", "strategy", "tools-local", "image", toolsImage)
-		return toolsImage, nil
+	toolsImage := tools.Reference()
+	if !tools.AlwaysPull {
+		if _, imageInspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			return dockerClient.ImageInspect(ctx, toolsImage)
+		}); imageInspectErr == nil {
+			slog.InfoContext(ctx, "volume service: helper image strategy selected", "strategy", "tools-local", "image", toolsImage)
+			return toolsImage, nil
+		}
 	}
 
 	pullErr := s.imageService.PullImage(ctx, toolsImage, io.Discard, types.SystemUser, nil)
@@ -116,7 +119,7 @@ func (s *VolumeService) acquireVolumeHelper(ctx context.Context, volumeName stri
 		if resolveHelperErr != nil {
 			return "", nil, resolveHelperErr
 		}
-		if release, ok := s.acquireHelper(volumeName, containerID); ok {
+		if release, ok := s.acquireHelper(volumeName, containerID, s.settingsService.GetSettingsConfig().ToolsImage().Reference()); ok {
 			return containerID, release, nil
 		}
 	}
@@ -125,7 +128,12 @@ func (s *VolumeService) acquireVolumeHelper(ctx context.Context, volumeName stri
 
 func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (string, error) {
 	resultCh := s.helperGroup.DoChan(volumeName, func() (any, error) {
-		helper, err := s.getReusableHelper(ctx, volumeName)
+		// Bound the shared work independently of any caller waiting for it.
+		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerImagePull)
+		defer cancel()
+
+		tools := s.settingsService.GetSettingsConfig().ToolsImage()
+		helper, err := s.getReusableHelper(sharedCtx, volumeName, tools.Reference())
 		if err != nil {
 			return nil, err
 		}
@@ -133,22 +141,17 @@ func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (s
 			return containerID, nil
 		}
 
-		// Detached so one caller leaving does not abort the shared create, but bounded so a hung pull cannot wedge the key.
-		createCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerImagePull)
-		defer cancel()
-
-		containerID, _, createErr := s.startHelperContainer(createCtx, volumeName)
+		containerID, createErr := s.startHelperContainer(sharedCtx, volumeName, tools)
 		if createErr != nil {
 			return nil, createErr
 		}
 
 		s.helperMu.Lock()
-		s.helperByVolume[volumeName] = &volumeHelper{id: containerID, lastUsedAt: time.Now()}
+		s.helperByVolume[volumeName] = &volumeHelper{id: containerID, selectedImage: tools.Reference(), lastUsedAt: time.Now()}
 		s.helperMu.Unlock()
 		return containerID, nil
 	})
 
-	// DoChan lets a canceled caller return at once while the shared create finishes for the others.
 	var shared any
 	select {
 	case <-ctx.Done():
@@ -168,12 +171,12 @@ func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (s
 }
 
 // Release refreshes the idle clock so the timeout counts from the end of the last request.
-func (s *VolumeService) acquireHelper(volumeName, containerID string) (func(), bool) {
+func (s *VolumeService) acquireHelper(volumeName, containerID, selectedImage string) (func(), bool) {
 	s.helperMu.Lock()
 	defer s.helperMu.Unlock()
 
 	helper := s.helperByVolume[volumeName]
-	if helper == nil || helper.id != containerID {
+	if helper == nil || helper.id != containerID || helper.selectedImage != selectedImage || helper.drained != nil {
 		return nil, false
 	}
 
@@ -183,17 +186,18 @@ func (s *VolumeService) acquireHelper(volumeName, containerID string) (func(), b
 	return func() {
 		s.helperMu.Lock()
 		defer s.helperMu.Unlock()
-		if current := s.helperByVolume[volumeName]; current == helper {
-			helper.inUse--
-			helper.lastUsedAt = time.Now()
+		helper.inUse--
+		helper.lastUsedAt = time.Now()
+		if helper.inUse == 0 && helper.drained != nil {
+			close(helper.drained)
 		}
 	}, true
 }
 
-func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName string) (string, func(), error) {
-	helperImage, err := s.getVolumeHelperImage(ctx)
+func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName string, tools volumes.ToolsImage) (string, error) {
+	helperImage, err := s.getVolumeHelperImage(ctx, tools)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 
 	config := &mobyContainer.Config{
@@ -212,7 +216,7 @@ func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName str
 		})
 	})
 	if err != nil {
-		return "", nil, fmt.Errorf("failed to create temp container: %w", err)
+		return "", fmt.Errorf("failed to create temp container: %w", err)
 	}
 
 	if _, containerStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
@@ -222,26 +226,36 @@ func (s *VolumeService) startHelperContainer(ctx context.Context, volumeName str
 		if _, cleanupErr := s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return cli.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
 		}); cleanupErr != nil && !errdefs.IsNotFound(cleanupErr) {
-			return "", nil, errors.Join(startErr, fmt.Errorf("failed to remove temp container after start failure: %w", cleanupErr))
+			return "", errors.Join(startErr, fmt.Errorf("failed to remove temp container after start failure: %w", cleanupErr))
 		}
-		return "", nil, startErr
+		return "", startErr
 	}
 
-	cleanup := func() {
-		_, _ = s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
-			return dockerClient.ContainerRemove(ctx, resp.ID, volumes.RemoveOptions())
-		})
-	}
-
-	return resp.ID, cleanup, nil
+	return resp.ID, nil
 }
 
-func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName string) (kit.Option[string], error) {
+func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName, selectedImage string) (kit.Option[string], error) {
 	s.helperMu.Lock()
 	helper := s.helperByVolume[volumeName]
-	s.helperMu.Unlock()
 	if helper == nil || helper.id == "" {
+		s.helperMu.Unlock()
 		return kit.None[string](), nil
+	}
+	// Reject late acquisitions before waiting for existing holds to finish.
+	if helper.selectedImage != selectedImage && helper.drained == nil {
+		helper.drained = make(chan struct{})
+		if helper.inUse == 0 {
+			close(helper.drained)
+		}
+	}
+	drained := helper.drained
+	s.helperMu.Unlock()
+	if drained != nil {
+		select {
+		case <-ctx.Done():
+			return kit.None[string](), ctx.Err()
+		case <-drained:
+		}
 	}
 
 	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
@@ -250,13 +264,13 @@ func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName string
 	if err != nil && !errdefs.IsNotFound(err) {
 		return kit.None[string](), fmt.Errorf("failed to inspect volume helper container: %w", err)
 	}
-	running := err == nil && kit.FromPtr(inspect.Container.State).Running
+	running := drained == nil && err == nil && kit.FromPtr(inspect.Container.State).Running
 	if err == nil && !running {
 		_, removeErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 			return dockerClient.ContainerRemove(ctx, helper.id, volumes.RemoveOptions())
 		})
 		if removeErr != nil && !errdefs.IsNotFound(removeErr) {
-			return kit.None[string](), fmt.Errorf("failed to remove stopped volume helper container: %w", removeErr)
+			return kit.None[string](), fmt.Errorf("failed to remove volume helper container: %w", removeErr)
 		}
 	}
 	if !running {

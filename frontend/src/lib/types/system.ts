@@ -235,18 +235,6 @@ export interface GPUStats {
 	memoryTotal: number;
 }
 
-export interface TemperatureSensor {
-	key: string;
-	temperature: number;
-}
-
-export interface HostTemperatures {
-	cpuTemperature?: number;
-	memoryTemperature?: number;
-	diskTemperature?: number;
-	sensors?: TemperatureSensor[];
-}
-
 export interface SystemStats {
 	architecture: string;
 	platform: string;
@@ -263,13 +251,11 @@ export interface SystemStats {
 	disks?: HostDiskUsage[];
 	cpuCount: number;
 	gpuCount: number;
-	/** Load average and network counters are absent from v3.3.1 and older agents. */
 	loadAverage1?: number;
 	loadAverage5?: number;
 	loadAverage15?: number;
 	networkRxBytes?: number;
 	networkTxBytes?: number;
-	/** When the counters were read; absent from older agents. */
 	sampledAt?: string;
 }
 

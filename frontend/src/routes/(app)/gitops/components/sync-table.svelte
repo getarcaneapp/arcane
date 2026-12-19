@@ -41,7 +41,7 @@
 	import { cn } from '#lib/utils.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
+	import { bulkConfirmAndRun, bulkRemoveOptions, confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { toGitRouteUrl } from '#lib/utils/navigation.js';
@@ -161,17 +161,8 @@
 
 	async function handleDeleteSelected(ids: string[]) {
 		bulkConfirmAndRun({
-			ids,
-			title: m.common_remove_title({ resource: `${ids.length} ${m.resource_sync()}(s)` }),
-			message: m.common_remove_message({ resource: `${ids.length} ${m.resource_sync()}(s)` }),
-			confirmLabel: m.common_remove(),
-			destructive: true,
+			...bulkRemoveOptions(ids, m.resource_sync()),
 			runInEnvironment: (id, environmentId) => gitOpsSyncService.deleteSync(environmentId, id),
-			messages: {
-				success: (count) => m.common_delete_success({ resource: `${count} ${m.resource_sync()}(s)` }),
-				partial: (_success, _total, failed) => m.common_delete_failed({ resource: `${failed} items` }),
-				failure: () => m.common_delete_failed({ resource: `${ids.length} items` })
-			},
 			setLoading: (loading) => (isLoading.removing = loading),
 			onItemFailure: (key) => {
 				const sync = syncs.data.find((item) => rowKey(item) === key);
@@ -180,8 +171,7 @@
 			onComplete: async (result) => {
 				if (result.success > 0) await invalidateSyncs();
 			},
-			clearSelection: () => (selectedIds = []),
-			sequential: true
+			clearSelection: () => (selectedIds = [])
 		});
 	}
 
@@ -525,6 +515,20 @@
 	/>
 {/snippet}
 
+{#snippet BackupHistoryItems(item: SyncRow, canResolveItem: boolean)}
+	<DropdownMenu.Item onclick={() => openBackupHistory(item)} disabled={!canPush(item)}>
+		<ClockIcon class="size-4" />
+		{m.history()}
+	</DropdownMenu.Item>
+
+	{#if item.backupState === 'needs_attention' && canResolveItem}
+		<DropdownMenu.Item onclick={() => openBackupResolve(item)}>
+			<AlertIcon class="size-4" />
+			{m.resolve()}
+		</DropdownMenu.Item>
+	{/if}
+{/snippet}
+
 {#snippet RowActions({ item }: { item: SyncRow })}
 	<RowActionsMenu name={item.name}>
 		{#if isBackup(item)}
@@ -533,17 +537,7 @@
 				{m.back_up_now()}
 			</DropdownMenu.Item>
 
-			<DropdownMenu.Item onclick={() => openBackupHistory(item)} disabled={!canPush(item)}>
-				<ClockIcon class="size-4" />
-				{m.history()}
-			</DropdownMenu.Item>
-
-			{#if item.backupState === 'needs_attention' && canPush(item)}
-				<DropdownMenu.Item onclick={() => openBackupResolve(item)}>
-					<AlertIcon class="size-4" />
-					{m.resolve()}
-				</DropdownMenu.Item>
-			{/if}
+			{@render BackupHistoryItems(item, canPush(item))}
 
 			<DropdownMenu.Item onclick={() => onEditSync(item)} disabled={!canEditPush(item)}>
 				<SettingsIcon class="size-4" />
@@ -572,17 +566,7 @@
 			</DropdownMenu.Item>
 
 			{#if pushesToGit(item)}
-				<DropdownMenu.Item onclick={() => openBackupHistory(item)} disabled={!canPush(item)}>
-					<ClockIcon class="size-4" />
-					{m.history()}
-				</DropdownMenu.Item>
-
-				{#if item.backupState === 'needs_attention' && canResolve(item)}
-					<DropdownMenu.Item onclick={() => openBackupResolve(item)}>
-						<AlertIcon class="size-4" />
-						{m.resolve()}
-					</DropdownMenu.Item>
-				{/if}
+				{@render BackupHistoryItems(item, canResolve(item))}
 			{/if}
 
 			<DropdownMenu.Item onclick={() => onEditSync(item)} disabled={pushesToGit(item) && !canEditPush(item)}>

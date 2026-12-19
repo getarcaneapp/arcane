@@ -18,7 +18,7 @@
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
 		createTemplateContentSchema,
-		getTemplateEditorSaveState,
+		hasTemplateEditorErrors,
 		resetTemplateEditorFields,
 		runTemplateEditorSave
 	} from '#lib/utils/template-editor.js';
@@ -56,13 +56,11 @@
 		form.inputs.composeContent.value !== originalComposeContent || form.inputs.envContent.value !== originalEnvContent
 	);
 	useUnsavedChangesGuard(() => hasChanges);
-	const saveState = $derived(getTemplateEditorSaveState(validation, hasChanges));
-	const validationState = $derived(saveState.validationState);
-	const canSave = $derived(saveState.canSave);
+	const canSave = $derived(hasChanges && !hasTemplateEditorErrors(validation));
 
 	async function handleSave() {
 		await runTemplateEditorSave({
-			validationState,
+			validationState: validation,
 			validate: form.validate,
 			save: ({ composeContent, envContent }) => templateService.saveDefaultTemplates(composeContent, envContent),
 			failureMessage: m.templates_save_failed(),

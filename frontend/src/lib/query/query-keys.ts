@@ -150,6 +150,8 @@ export const queryKeys = {
 		all: ['container-registries'] as const,
 		list: (options: SearchPaginationSortRequest) => ['container-registries', stableSerialize(options)] as const,
 		pullUsage: () => ['container-registries', 'pull-usage'] as const,
+		toolsVersions: (environmentId: string, registry: string) =>
+			['container-registries', 'tools-versions', environmentId, registry] as const,
 		detail: (registryId: string) => ['container-registries', 'detail', registryId] as const,
 		repositoriesPrefix: (registryId: string) => ['container-registries', 'repositories', registryId] as const,
 		repositories: (registryId: string, options: SearchPaginationSortRequest) =>

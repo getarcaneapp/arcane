@@ -1,11 +1,11 @@
 <script lang="ts">
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import SettingsPanels from '../settings-panels.svelte';
+	import NumberSettingRow from './number-setting-row.svelte';
 	import type { LockableFormTabProps } from './tab-props';
 
 	let { formInputs = $bindable(), lock, mixed }: LockableFormTabProps = $props();
@@ -30,30 +30,16 @@
 {/snippet}
 
 {#snippet numberRow(key: MetricsNumberKey, id: string, label: string, description: string, min: number, max: number)}
-	<SettingsRow
-		for={id}
+	<NumberSettingRow
+		{id}
 		{label}
-		layout="switch"
 		info={description}
-		error={formInputs[key].error}
+		{min}
+		{max}
+		bind:input={formInputs[key]}
 		lock={lock(key)}
 		mixed={mixed(key)}
-	>
-		{#snippet children({ describedBy, errorId })}
-			<Input
-				{id}
-				class="w-28"
-				type="number"
-				{min}
-				{max}
-				bind:value={formInputs[key].value}
-				aria-invalid={!!formInputs[key].error}
-				placeholder={mixed(key) ? m.mixed() : undefined}
-				aria-describedby={describedBy}
-				aria-errormessage={errorId}
-			/>
-		{/snippet}
-	</SettingsRow>
+	/>
 {/snippet}
 
 {#snippet history()}

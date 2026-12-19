@@ -5,20 +5,22 @@
 	import { toast } from 'svelte-sonner';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import type { BulkAction, ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
+	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { EditIcon, ShieldAlertIcon, TrashIcon, UsersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
 	import { groupService } from '#lib/services/group-service.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Group } from '#lib/types/group.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
+
+	import { removeSelectedAction } from '../../remove-selected-action.js';
+	import { invalidateGroupQueries } from '../group-data.js';
 
 	let {
 		groups,
@@ -60,12 +62,7 @@
 			setLoading: (loading) => (isLoading.removing = loading),
 			onComplete: async ({ success }) => {
 				if (success > 0) {
-					await Promise.all([
-						queryClient.invalidateQueries({ queryKey: queryKeys.groups.root }),
-						queryClient.invalidateQueries({ queryKey: queryKeys.users.all }),
-						queryClient.invalidateQueries({ queryKey: queryKeys.roles.root }),
-						queryClient.invalidateQueries({ queryKey: queryKeys.auth.currentUser() })
-					]);
+					await invalidateGroupQueries(queryClient);
 				}
 			},
 			clearSelection: () => (selectedIds = []),
@@ -85,12 +82,7 @@
 			failureMessage: m.common_delete_failed({ resource: `${m.group()} "${safeName}"` }),
 			onSuccess: async () => {
 				toast.success(m.common_delete_success({ resource: `${m.group()} "${safeName}"` }));
-				await Promise.all([
-					queryClient.invalidateQueries({ queryKey: queryKeys.groups.root }),
-					queryClient.invalidateQueries({ queryKey: queryKeys.users.all }),
-					queryClient.invalidateQueries({ queryKey: queryKeys.roles.root }),
-					queryClient.invalidateQueries({ queryKey: queryKeys.auth.currentUser() })
-				]);
+				await invalidateGroupQueries(queryClient);
 			}
 		});
 	}
@@ -114,16 +106,13 @@
 		{ id: 'roleAssignments', label: m.group_role_assignments(), defaultVisible: true }
 	];
 
-	const bulkActions = $derived.by<BulkAction[]>(() => [
-		{
-			id: 'remove',
-			label: m.common_remove_selected_count({ count: selectedIds?.length ?? 0 }),
-			action: 'remove',
+	const bulkActions = $derived([
+		removeSelectedAction({
+			count: selectedIds?.length ?? 0,
 			onclick: handleDeleteSelected,
 			loading: isLoading.removing,
-			disabled: isLoading.removing || (selectedIds?.length ?? 0) === 0 || !isAdmin,
-			icon: TrashIcon
-		}
+			disabled: isLoading.removing || (selectedIds?.length ?? 0) === 0 || !isAdmin
+		})
 	]);
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});

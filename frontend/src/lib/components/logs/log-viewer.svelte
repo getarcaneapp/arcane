@@ -6,11 +6,11 @@
 	import { SvelteSet } from 'svelte/reactivity';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import RetryBoundary from '#lib/components/retry-boundary.svelte';
 	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
-	import { AlertIcon, ArrowDownIcon } from '#lib/icons/index.js';
+	import { ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { ansiToHtml, nowInstantString } from '#lib/utils/formatting.js';
@@ -551,7 +551,7 @@
 				</div>
 			{/if}
 		{:else}
-			<svelte:boundary>
+			<RetryBoundary fallbackClass="p-4">
 				{#if shouldVirtualize}
 					<VirtualRows virtualizer={rowVirtualizer} rows={displayLogs} row={logRow} />
 				{:else}
@@ -559,17 +559,7 @@
 						{@render logRow(displayLog, index)}
 					{/each}
 				{/if}
-
-				{#snippet failed(_renderError: unknown, reset: () => void)}
-					<div class="p-4">
-						<Alert.Root variant="destructive" icon={AlertIcon} heading={m.error_generic()}>
-							<div class="mt-3">
-								<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={reset} />
-							</div>
-						</Alert.Root>
-					</div>
-				{/snippet}
-			</svelte:boundary>
+			</RetryBoundary>
 		{/if}
 	</div>
 

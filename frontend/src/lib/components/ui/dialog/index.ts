@@ -1,37 +1,9 @@
-import { Dialog as DialogPrimitive } from 'bits-ui';
+import { Dialog } from 'bits-ui';
 
-import Close from './dialog-close.svelte';
-import Content from './dialog-content.svelte';
-import Description from './dialog-description.svelte';
-import Footer from './dialog-footer.svelte';
-import Header from './dialog-header.svelte';
-import Overlay from './dialog-overlay.svelte';
-import Title from './dialog-title.svelte';
-import Trigger from './dialog-trigger.svelte';
-
-const Root = DialogPrimitive.Root;
-const Portal = DialogPrimitive.Portal;
-
-export {
-	Root,
-	Title,
-	Portal,
-	Footer,
-	Header,
-	Trigger,
-	Overlay,
-	Content,
-	Description,
-	Close,
-	//
-	Root as Dialog,
-	Title as DialogTitle,
-	Portal as DialogPortal,
-	Footer as DialogFooter,
-	Header as DialogHeader,
-	Trigger as DialogTrigger,
-	Overlay as DialogOverlay,
-	Content as DialogContent,
-	Description as DialogDescription,
-	Close as DialogClose
-};
+export const Root = Dialog.Root;
+export { default as Content } from './dialog-content.svelte';
+export { default as Description } from './dialog-description.svelte';
+export { default as Footer } from './dialog-footer.svelte';
+export { default as Header } from './dialog-header.svelte';
+export { default as Title } from './dialog-title.svelte';
+export { default as Trigger } from './dialog-trigger.svelte';

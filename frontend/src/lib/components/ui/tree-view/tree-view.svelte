@@ -1,9 +1,9 @@
 <script lang="ts">
+	import type { HTMLAttributes } from 'svelte/elements';
+
 	import { cn } from '#lib/utils.js';
 
-	import type { TreeViewRootProps } from './types';
-
-	let { children, class: className }: TreeViewRootProps = $props();
+	let { children, class: className }: HTMLAttributes<HTMLDivElement> = $props();
 </script>
 
 <div class={cn('flex flex-col', className)}>

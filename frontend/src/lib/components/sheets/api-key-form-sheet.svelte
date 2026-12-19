@@ -195,7 +195,7 @@
 			onCancel={() => handleOpenChange(false)}
 			cancelDisabled={isLoading}
 			showSubmit={!isReadOnlyApiKey}
-			submitAction={isEditMode ? 'save' : 'create'}
+			editing={isEditMode}
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}

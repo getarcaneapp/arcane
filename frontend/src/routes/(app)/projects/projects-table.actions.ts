@@ -8,7 +8,7 @@ import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
+import { bulkConfirmAndRun, bulkConfirmTableAction } from '#lib/utils/bulk-actions.js';
 import { rowKey } from '#lib/utils/environments.js';
 import type { TableActionConfig, TableBulkActionConfig } from '#lib/utils/table-action-types.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -207,23 +207,8 @@ export function createProjectActions({
 	}
 
 	async function runBulkAction(ids: string[], config: BulkActionConfig): Promise<void> {
-		if (!ids || ids.length === 0) return;
-
-		bulkConfirmAndRun({
-			ids,
-			title: config.title(ids.length),
-			message: config.message(ids.length),
-			confirmLabel: config.label,
-			destructive: config.destructive ?? false,
-			runInEnvironment: (id, environmentId) => config.run(id, environmentId),
-			messages: {
-				success: config.success,
-				partial: config.partial,
-				failure: config.failure
-			},
-			setLoading: (loading) => {
-				isBulkLoading[config.loadingKey] = loading;
-			},
+		bulkConfirmTableAction(ids, config, {
+			setLoading: (key, loading) => (isBulkLoading[key] = loading),
 			onComplete: () => refreshProjects(getRequestOptions()),
 			clearSelection: () => setSelectedIds([])
 		});

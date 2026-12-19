@@ -2,9 +2,9 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 
 import { isRecord } from '#lib/utils/payload.js';
 
-export const MOBILE_PASSKEY_BRIDGE_VERSION = 2;
-export const MOBILE_PASSKEY_MAX_REQUEST_BYTES = 65_536;
-export const MOBILE_PASSKEY_MAX_RESPONSE_BYTES = 65_536;
+const MOBILE_PASSKEY_BRIDGE_VERSION = 2;
+const MOBILE_PASSKEY_MAX_REQUEST_BYTES = 65_536;
+const MOBILE_PASSKEY_MAX_RESPONSE_BYTES = 65_536;
 
 const CALLBACK_URL = 'arcane-mobile://passkey-callback';
 const REQUEST_FRAGMENT_PARAMETER = 'request';

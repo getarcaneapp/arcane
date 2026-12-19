@@ -10,6 +10,7 @@ import type { Template } from '#lib/types/template.js';
 import type { ProjectEditorLayout } from '#lib/types/user.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
+import { workspaceFileBasename } from '#lib/utils/workspace-files.js';
 
 export type ConvertedDockerRun = {
 	dockerCompose: string;
@@ -51,6 +52,17 @@ export const composeTreeSplitProps = {
 	stackBelow: 'auto',
 	fitFirst: true
 } as const;
+
+// Tab keys are fixed names (compose, env, ...) or `file:<relativePath>`.
+export function composeWorkspaceTabs(keys: string[], fixedNames: Record<string, string>, fixedIconClass: Record<string, string>) {
+	return keys.map((key) => ({
+		key,
+		label: fixedNames[key] ?? workspaceFileBasename(key.slice(5)),
+		title: fixedNames[key] ?? key.slice(5),
+		iconClass: fixedIconClass[key] ?? 'text-muted-foreground',
+		pending: false
+	}));
+}
 
 export type ProjectEditorLayoutMode = Exclude<ProjectEditorLayout, 'auto'>;
 
