@@ -2367,7 +2367,7 @@ func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updater.TagCan
 	if err != nil {
 		return false, err
 	}
-	platform, err := registryInternal.ImagePlatform(ctx, dockerClient, candidate)
+	platform, err := registryInternal.ImagePlatform(ctx, dockerClient, candidate, nil)
 	if err != nil {
 		return false, err
 	}
