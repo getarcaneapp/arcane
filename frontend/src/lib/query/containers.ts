@@ -9,6 +9,8 @@ import { fetchAcrossEnvironments } from '#lib/utils/environments.js';
 export function containerListQuery(scope: string, environments: EnvironmentRef[], requestOptions: ContainerListRequestOptions) {
 	return queryOptions({
 		queryKey: queryKeys.containers.list(scope, requestOptions),
+		// Deep structural sharing would copy changed rows separately in data and groups on refetch.
+		structuralSharing: !requestOptions.groupByProject,
 		queryFn: () =>
 			fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
 				containerService.getContainersForEnvironment(id, request, config)
