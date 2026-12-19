@@ -16,6 +16,7 @@ import {
 	fetchAcrossEnvironments,
 	readAcrossEnvironments,
 	readEachEnvironment,
+	throwIfAllFailed,
 	type EnvironmentFailure
 } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -112,9 +113,7 @@ export function volumeBackupVolumeNamesQuery(scope: string, environments: Enviro
 				)
 			]);
 			const failures = reads.flatMap((read) => read.failures);
-			if (failures.length > 0 && failures.length === environments.length) {
-				throw new Error(failures.map(({ environment, message }) => `${environment.name}: ${message}`).join('\n'));
-			}
+			throwIfAllFailed(failures, environments.length);
 			return { names: new Map(reads.flatMap((read) => read.names)), failures };
 		}
 	});

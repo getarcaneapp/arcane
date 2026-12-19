@@ -5,8 +5,11 @@
 	interface Props {
 		open?: boolean;
 		onCancel?: () => void;
+		loading?: boolean;
 		cancelDisabled?: boolean;
 		showSubmit?: boolean;
+		/** The sheet edits an existing item, so the submit button saves instead of creating. */
+		editing?: boolean;
 		submitAction?: Action;
 		submitTone?: ArcaneButtonTone;
 		submitLabel?: string;
@@ -19,9 +22,11 @@
 	let {
 		open = $bindable(),
 		onCancel,
+		loading = false,
 		cancelDisabled = false,
 		showSubmit = true,
-		submitAction = 'create',
+		editing = false,
+		submitAction,
 		submitTone,
 		submitLabel,
 		submitDisabled = false,
@@ -29,6 +34,8 @@
 		submitForm,
 		onSubmit
 	}: Props = $props();
+
+	const action = $derived(submitAction ?? (editing ? 'save' : 'create'));
 
 	function handleCancel() {
 		if (onCancel) {
@@ -40,16 +47,23 @@
 </script>
 
 <div class="flex w-full flex-row gap-2">
-	<ArcaneButton action="cancel" tone="outline" type="button" class="flex-1" onclick={handleCancel} disabled={cancelDisabled} />
+	<ArcaneButton
+		action="cancel"
+		tone="outline"
+		type="button"
+		class="flex-1"
+		onclick={handleCancel}
+		disabled={cancelDisabled || loading}
+	/>
 	{#if showSubmit}
 		<ArcaneButton
-			action={submitAction}
+			{action}
 			tone={submitTone}
 			type="submit"
 			form={submitForm}
 			class="flex-1"
-			disabled={submitDisabled}
-			loading={submitLoading}
+			disabled={submitDisabled || loading}
+			loading={submitLoading || loading}
 			onclick={onSubmit}
 			customLabel={submitLabel}
 		/>

@@ -41,6 +41,7 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import {
+		backupBulkRemoveOptions,
 		backupManagementFilterOptions,
 		backupStatusLabel,
 		backupStatusVariant,
@@ -140,19 +141,9 @@
 		const rows = selectedRows;
 		bulkConfirmAndRun({
 			ids,
-			title: m.remove_selected_backups_title({ count: ids.length }),
-			message: m.remove_selected_backups_message(),
-			confirmLabel: m.common_remove(),
-			destructive: true,
+			...backupBulkRemoveOptions(ids.length),
 			runInEnvironment: (id, environmentId) =>
 				deleteRow(rows.get(rowKey({ id, environmentId, environmentTagged: true })) as BackupRow),
-			messages: {
-				success: (count) => m.common_bulk_remove_success({ count, resource: m.backups() }),
-				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
-				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.backups() })
-			},
-			// System deletes share one run lease, so concurrent ones would reject each other.
-			sequential: true,
 			setLoading: (loading) => (deletingSelected = loading),
 			onComplete: onRetry,
 			clearSelection: () => (selectedRows = new Map())
@@ -192,6 +183,12 @@
 		{item.error || '-'}
 	</span>{/snippet}
 
+{#snippet RestoreItem(item: BackupRow, unavailable: boolean, restore: (item: BackupRow) => void)}
+	<DropdownMenu.Item onclick={() => restore(item)} disabled={unavailable || item.status !== 'succeeded'}>
+		<RestartIcon class="size-4" />{m.volumes_backups_restore()}
+	</DropdownMenu.Item>
+{/snippet}
+
 {#snippet RowActions({ item }: { item: BackupRow })}
 	<!-- Every action on a manager row runs through the manager's own Docker. -->
 	{@const unavailable = localDockerDisabled && item.environmentId === LOCAL_DOCKER_ENVIRONMENT_ID}
@@ -199,9 +196,7 @@
 		{#if item.resourceType === 'system'}
 			{#if canRestoreBackups}
 				{#if item.environmentId === LOCAL_DOCKER_ENVIRONMENT_ID}
-					<DropdownMenu.Item onclick={() => onRestore(item)} disabled={unavailable || item.status !== 'succeeded'}>
-						<RestartIcon class="size-4" />{m.volumes_backups_restore()}
-					</DropdownMenu.Item>
+					{@render RestoreItem(item, unavailable, onRestore)}
 				{/if}
 				<DropdownMenu.Item onclick={() => onRestoreFiles(item)} disabled={unavailable || item.status !== 'succeeded'}>
 					<FileTextIcon class="size-4" />{m.volume_restore_files()}
@@ -237,9 +232,7 @@
 			</DropdownMenu.Item>
 		{:else}
 			{#if onRestoreVolume && hasPermission('volumes:backup', item.environmentId)}
-				<DropdownMenu.Item onclick={() => onRestoreVolume(item)} disabled={unavailable || item.status !== 'succeeded'}>
-					<RestartIcon class="size-4" />{m.volumes_backups_restore()}
-				</DropdownMenu.Item>
+				{@render RestoreItem(item, unavailable, onRestoreVolume)}
 			{/if}
 			<DropdownMenu.Item onclick={() => onOpenVolume(item)} disabled={unavailable}>
 				<VolumesIcon class="size-4" />{m.backups_open_volume()}

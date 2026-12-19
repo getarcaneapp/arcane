@@ -334,7 +334,7 @@
 		<SheetFooterActions
 			bind:open
 			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
+			editing={isEditMode}
 			submitDisabled={isLoading}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}

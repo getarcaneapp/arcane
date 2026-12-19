@@ -7,14 +7,15 @@
 	import ImageRegistrySearchDialog from '#lib/components/dialogs/image-registry-search-dialog.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import PruneModePicker from '#lib/components/prune/prune-mode-picker.svelte';
+	import SelectedFileRow from '#lib/components/selected-file-row.svelte';
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import ImagePullSheet from '#lib/components/sheets/image-pull-sheet.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { displaySize, FileDropZone, MEGABYTE, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
+	import { FileDropZone, MEGABYTE, type FileDropZoneProps } from '#lib/components/ui/file-drop-zone/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { CloseIcon, VolumesIcon, LocalFolderComputerIcon, SearchIcon } from '#lib/icons/index.js';
+	import { VolumesIcon, LocalFolderComputerIcon, SearchIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageListQuery, imageUsageCountsQuery } from '#lib/query/images.js';
@@ -380,20 +381,11 @@
 					{#if uploadedFiles.length > 0}
 						<div class="flex flex-col gap-2">
 							{#each uploadedFiles as file, i (file.name)}
-								<div class="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 p-3">
-									<div class="flex flex-col">
-										<span class="text-sm font-medium">{file.name}</span>
-										<span class="text-xs text-muted-foreground">{displaySize(file.size)}</span>
-									</div>
-									<ArcaneButton
-										action="base"
-										tone="ghost"
-										size="icon"
-										onclick={() => (uploadedFiles = [...uploadedFiles.slice(0, i), ...uploadedFiles.slice(i + 1)])}
-										disabled={isUploading}
-										icon={CloseIcon}
-									/>
-								</div>
+								<SelectedFileRow
+									{file}
+									disabled={isUploading}
+									onRemove={() => (uploadedFiles = [...uploadedFiles.slice(0, i), ...uploadedFiles.slice(i + 1)])}
+								/>
 							{/each}
 						</div>
 					{/if}

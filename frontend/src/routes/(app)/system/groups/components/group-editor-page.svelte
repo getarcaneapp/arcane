@@ -24,14 +24,10 @@
 	import type { Role, UserRoleAssignmentInput } from '#lib/types/role.js';
 	import type { User } from '#lib/types/user.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { changedFields } from '#lib/utils/payload.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	type SubmitPayload = {
-		name: string;
-		description: string | null;
-		memberUserIds: string[];
-		roleAssignments: UserRoleAssignmentInput[];
-	};
+	import { invalidateGroupQueries } from '../group-data.js';
 
 	type Props = {
 		title: string;
@@ -42,22 +38,9 @@
 		users: User[];
 		roles: Role[];
 		environments: Environment[];
-		isLoading?: boolean;
-		onSubmit: (payload: SubmitPayload, allowLeave: () => boolean) => void | Promise<void>;
 	};
 
-	let {
-		title,
-		group,
-		members = [],
-		roleAssignments = [],
-		idpMappings = [],
-		users,
-		roles,
-		environments,
-		isLoading = false,
-		onSubmit
-	}: Props = $props();
+	let { title, group, members = [], roleAssignments = [], idpMappings = [], users, roles, environments }: Props = $props();
 
 	const queryClient = useQueryClient();
 
@@ -67,6 +50,7 @@
 	let mappings = $state<GroupIdpMapping[]>(untrack(() => [...idpMappings]));
 	let newClaimValue = $state('');
 	let isUpdatingMappings = $state(false);
+	let isLoading = $state(false);
 
 	async function handleAddIdpMapping() {
 		const claim = newClaimValue.trim();
@@ -170,15 +154,26 @@
 		const trimmedName = name.trim();
 		if (!trimmedName) return;
 		const trimmedDesc = description.trim();
-		await onSubmit(
-			{
-				name: trimmedName,
-				description: trimmedDesc ? trimmedDesc : null,
-				memberUserIds: selectedUserIds,
-				roleAssignments: manualRoleAssignments
-			},
-			leaveGuard.allowLeave
-		);
+		const fields = { name: trimmedName, description: trimmedDesc ? trimmedDesc : null };
+		const resource = `${m.group()} "${trimmedName}"`;
+		isLoading = true;
+		await handleApiResultWithCallbacks({
+			result: await tryCatch(saveGroup(fields)),
+			message: group ? m.common_update_failed({ resource }) : m.common_create_failed({ resource }),
+			setLoadingState: (value) => (isLoading = value),
+			onSuccess: async () => {
+				await invalidateGroupQueries(queryClient);
+				toast.success(group ? m.common_update_success({ resource }) : m.common_create_success({ resource }));
+				if (leaveGuard.allowLeave()) await goto(resolve('/(app)/system/groups'));
+			}
+		});
+	}
+
+	function saveGroup(fields: { name: string; description: string | null }) {
+		const assignments = { memberUserIds: selectedUserIds, roleAssignments: manualRoleAssignments };
+		if (!group) return groupService.create({ ...fields, ...assignments });
+		const original = { name: group.name, description: group.description ?? null };
+		return groupService.update(group.id, { ...changedFields(original, fields), ...assignments });
 	}
 </script>
 

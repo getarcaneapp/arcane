@@ -358,7 +358,7 @@
 			onCancel={() => handleOpenChange(false)}
 			bind:open
 			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
+			editing={isEditMode}
 			submitForm="git-repository-form"
 			submitDisabled={isLoading || (!!credentialId && !saved)}
 			submitLoading={isLoading}

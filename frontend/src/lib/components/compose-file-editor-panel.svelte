@@ -1,29 +1,22 @@
 <script lang="ts">
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { ArrowsUpDownIcon, FileTextIcon, SearchIcon } from '#lib/icons/index.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	interface Props {
 		outlineOpen: boolean;
-		outlineLabel: string;
-		onToggleOutline: () => void;
 		showDiff?: boolean;
 		diffOpen?: boolean;
-		diffLabel?: string;
-		onToggleDiff?: () => void;
-		commandPaletteLabel: string;
-		onOpenCommandPalette: () => void;
+		commandPaletteOpen: boolean;
+		buttonClass?: string;
 	}
 
 	let {
-		outlineOpen,
-		outlineLabel,
-		onToggleOutline,
+		outlineOpen = $bindable(),
 		showDiff = true,
-		diffOpen = false,
-		diffLabel,
-		onToggleDiff,
-		commandPaletteLabel,
-		onOpenCommandPalette
+		diffOpen = $bindable(false),
+		commandPaletteOpen = $bindable(),
+		buttonClass = 'size-6'
 	}: Props = $props();
 </script>
 
@@ -31,33 +24,33 @@
 	action="base"
 	tone={outlineOpen ? 'outline-primary' : 'ghost'}
 	size="icon"
-	class="size-6"
+	class={buttonClass}
 	showLabel={false}
 	icon={FileTextIcon}
-	customLabel={outlineLabel}
+	customLabel={m.compose_editor_toggle_outline()}
 	aria-pressed={outlineOpen}
-	onclick={onToggleOutline}
+	onclick={() => (outlineOpen = !outlineOpen)}
 />
 {#if showDiff}
 	<ArcaneButton
 		action="base"
 		tone={diffOpen ? 'outline-primary' : 'ghost'}
 		size="icon"
-		class="size-6"
+		class={buttonClass}
 		showLabel={false}
 		icon={ArrowsUpDownIcon}
-		customLabel={diffLabel}
+		customLabel={m.compose_editor_toggle_diff()}
 		aria-pressed={diffOpen}
-		onclick={onToggleDiff}
+		onclick={() => (diffOpen = !diffOpen)}
 	/>
 {/if}
 <ArcaneButton
 	action="base"
 	tone="ghost"
 	size="icon"
-	class="size-6"
+	class={buttonClass}
 	showLabel={false}
 	icon={SearchIcon}
-	customLabel={commandPaletteLabel}
-	onclick={onOpenCommandPalette}
+	customLabel={m.compose_editor_command_palette()}
+	onclick={() => (commandPaletteOpen = true)}
 />

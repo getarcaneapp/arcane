@@ -7,10 +7,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { roleService } from '#lib/services/role-service.js';
-	import type { Role } from '#lib/types/role.js';
-	import type { RoleCreate, RoleWritable } from '#lib/types/ui/role.js';
+	import type { RoleCreate } from '#lib/types/ui/role.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { changedFields } from '#lib/utils/payload.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import RoleEditorPage from '../components/role-editor-page.svelte';
@@ -19,23 +17,6 @@
 	const queryClient = useQueryClient();
 
 	let isLoading = $state(false);
-
-	async function handleSubmit(payload: Pick<Role, RoleWritable>) {
-		isLoading = true;
-		const safeName = payload.name.trim() || data.role.name || m.common_unknown();
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(
-				roleService.update(data.role.id, changedFields({ ...data.role, description: data.role.description ?? null }, payload))
-			),
-			message: m.common_update_failed({ resource: `${m.resource_role()} "${safeName}"` }),
-			setLoadingState: (value) => (isLoading = value),
-			onSuccess: async () => {
-				await queryClient.invalidateQueries({ queryKey: queryKeys.roles.root });
-				toast.success(m.common_update_success({ resource: `${m.resource_role()} "${safeName}"` }));
-				await goto(resolve('/(app)/system/roles'));
-			}
-		});
-	}
 
 	async function handleClone() {
 		isLoading = true;
@@ -63,7 +44,6 @@
 	title={m.roles_edit_title()}
 	role={data.role}
 	manifest={data.permissionsManifest}
-	{isLoading}
-	onSubmit={handleSubmit}
+	bind:isLoading
 	onClone={handleClone}
 />

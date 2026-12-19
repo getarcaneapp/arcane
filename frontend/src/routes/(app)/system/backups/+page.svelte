@@ -67,6 +67,7 @@
 	import {
 		backupDestinationOptions,
 		backupPolicyDestinationDisplay,
+		refreshBackupHistory,
 		runAutomaticBackupDiscovery,
 		s3DestinationOptions
 	} from '#lib/utils/backups.js';
@@ -577,6 +578,46 @@
 		() => 'scheduled-project-backup'
 	);
 
+	const runBlocked = $derived(isReadOnly || !canCreateBackups || runningPolicyId !== null);
+	const scheduleSections = $derived([
+		{
+			type: 'system' as const,
+			title: m.system(),
+			description: m.arcane_only_backup_description(),
+			showStopContainers: false,
+			editDisabled: isReadOnly || !canUpdateBackupPolicies,
+			policies: policyCollection.policies.map((policy) => ({
+				policy,
+				runDisabled:
+					(localDockerDisabled && selectionIncludesLocal(policy.selectionMode, policy.environmentIds)) ||
+					!policyCollection.recoveryKeyStored ||
+					backupActivity.activeIds.length > 0
+			}))
+		},
+		{
+			type: 'project' as const,
+			title: m.projects_title(),
+			description: m.back_up_selected_projects(),
+			showStopContainers: true,
+			editDisabled: isReadOnly || !canUpdateBackupPolicies,
+			policies: projectPolicyCollection.policies.map((policy) => ({
+				policy,
+				runDisabled: !policy.enabled || projectActivity.activeIds.length > 0
+			}))
+		},
+		{
+			type: 'volume' as const,
+			title: m.resource_volumes_cap(),
+			description: m.system_backups_type_volume_description(),
+			showStopContainers: true,
+			editDisabled: isReadOnly || !canUpdateBackupPolicies || localDockerDisabled,
+			policies: systemVolumePolicyCollection.policies.map((policy) => ({
+				policy,
+				runDisabled: localDockerDisabled || backupActivity.activeIds.length > 0
+			}))
+		}
+	]);
+
 	async function startPolicyRun(type: ScheduleType, policyId: string): Promise<string | undefined> {
 		if (type === 'system') return extractActivityId(await systemBackupService.create({ policyId, recoveryKey: '' }));
 		if (type === 'project') return (await systemBackupService.runProjectBackups(policyId)).activityId;
@@ -637,14 +678,9 @@
 		}
 		actionOpen = false;
 		loading = false;
-		void tryCatch(
+		refreshBackupHistory(
 			queryClient.invalidateQueries({ queryKey: queryKeys.systemBackups.historyPrefix() }, { throwOnError: true })
-		).then((result) => {
-			if (result.error === null) return;
-			toast.error(m.common_refresh_failed({ resource: m.backup_history() }), {
-				description: extractApiErrorMessage(result.error)
-			});
-		});
+		);
 	}
 
 	async function performAction() {
@@ -1132,87 +1168,29 @@
 
 				<Tabs.Content value="schedules" class="mt-6">
 					<div class="space-y-8">
-						<SettingsSection title={m.system()} description={m.arcane_only_backup_description()} variant="plain">
-							{#snippet actions()}{@render addScheduleAction('system')}{/snippet}
-							{#if policyCollection.policies.length}
-								<div class="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground lg:grid-cols-2">
-									{#each policyCollection.policies as policy (policy.id)}
-										<BackupPolicyCard
-											{policy}
-											resourceType="system"
-											onEdit={() => openSchedule('system', policy.id)}
-											editDisabled={isReadOnly || !canUpdateBackupPolicies}
-											onRun={() => runPolicy('system', policy.id)}
-											runDisabled={isReadOnly ||
-												!canCreateBackups ||
-												(localDockerDisabled && selectionIncludesLocal(policy.selectionMode, policy.environmentIds)) ||
-												!policyCollection.recoveryKeyStored ||
-												backupActivity.activeIds.length > 0 ||
-												runningPolicyId !== null}
-											running={runningPolicyId === policy.id}
-										/>
-									{/each}
-								</div>
-							{:else}
-								<p class="text-sm text-muted-foreground">{m.system_backups_no_schedules()}</p>
-							{/if}
-						</SettingsSection>
-
-						<SettingsSection title={m.projects_title()} description={m.back_up_selected_projects()} variant="plain">
-							{#snippet actions()}{@render addScheduleAction('project')}{/snippet}
-							{#if projectPolicyCollection.policies.length}
-								<div class="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground lg:grid-cols-2">
-									{#each projectPolicyCollection.policies as policy (policy.id)}
-										<BackupPolicyCard
-											{policy}
-											resourceType="project"
-											showStopContainers
-											onEdit={() => openSchedule('project', policy.id)}
-											editDisabled={isReadOnly || !canUpdateBackupPolicies}
-											onRun={() => runPolicy('project', policy.id)}
-											runDisabled={isReadOnly ||
-												!canCreateBackups ||
-												!policy.enabled ||
-												projectActivity.activeIds.length > 0 ||
-												runningPolicyId !== null}
-											running={runningPolicyId === policy.id}
-										/>
-									{/each}
-								</div>
-							{:else}
-								<p class="text-sm text-muted-foreground">{m.system_backups_no_schedules()}</p>
-							{/if}
-						</SettingsSection>
-
-						<SettingsSection
-							title={m.resource_volumes_cap()}
-							description={m.system_backups_type_volume_description()}
-							variant="plain"
-						>
-							{#snippet actions()}{@render addScheduleAction('volume')}{/snippet}
-							{#if systemVolumePolicyCollection.policies.length}
-								<div class="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground lg:grid-cols-2">
-									{#each systemVolumePolicyCollection.policies as policy (policy.id)}
-										<BackupPolicyCard
-											{policy}
-											resourceType="volume"
-											showStopContainers
-											onEdit={() => openSchedule('volume', policy.id)}
-											editDisabled={isReadOnly || !canUpdateBackupPolicies || localDockerDisabled}
-											onRun={() => runPolicy('volume', policy.id)}
-											runDisabled={isReadOnly ||
-												!canCreateBackups ||
-												localDockerDisabled ||
-												backupActivity.activeIds.length > 0 ||
-												runningPolicyId !== null}
-											running={runningPolicyId === policy.id}
-										/>
-									{/each}
-								</div>
-							{:else}
-								<p class="text-sm text-muted-foreground">{m.system_backups_no_schedules()}</p>
-							{/if}
-						</SettingsSection>
+						{#each scheduleSections as section (section.type)}
+							<SettingsSection title={section.title} description={section.description} variant="plain">
+								{#snippet actions()}{@render addScheduleAction(section.type)}{/snippet}
+								{#if section.policies.length}
+									<div class="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground lg:grid-cols-2">
+										{#each section.policies as { policy, runDisabled } (policy.id)}
+											<BackupPolicyCard
+												{policy}
+												resourceType={section.type}
+												showStopContainers={section.showStopContainers}
+												onEdit={() => openSchedule(section.type, policy.id)}
+												editDisabled={section.editDisabled}
+												onRun={() => runPolicy(section.type, policy.id)}
+												runDisabled={runBlocked || runDisabled}
+												running={runningPolicyId === policy.id}
+											/>
+										{/each}
+									</div>
+								{:else}
+									<p class="text-sm text-muted-foreground">{m.system_backups_no_schedules()}</p>
+								{/if}
+							</SettingsSection>
+						{/each}
 
 						{#if unmanagedBackupRetentionDays !== undefined}
 							<p class="text-sm text-muted-foreground">

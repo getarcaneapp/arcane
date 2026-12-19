@@ -1,16 +1,9 @@
-export interface ImageUpdateResponse {
+export interface ImageUpdateCheck {
 	checkTime: string;
-	imageUpdate?: ImageUpdateResponse;
-	containerUpdates?: Record<string, ImageUpdateResponse>;
-	activityId?: string;
 	updateType: string;
 	currentVersion: string;
-	latestVersion?: string;
-	currentDigest?: string;
-	latestDigest?: string;
 	currentCreated?: string;
 	latestCreated?: string;
-	error?: string;
 	authMethod?: 'none' | 'anonymous' | 'credential' | 'unknown';
 	authUsername?: string;
 	authRegistry?: string;
@@ -19,4 +12,14 @@ export interface ImageUpdateResponse {
 	usedCredential?: boolean;
 	blocked?: boolean;
 	blockedReason?: string;
+}
+
+export interface ImageUpdateResponse extends ImageUpdateCheck {
+	imageUpdate?: ImageUpdateResponse;
+	containerUpdates?: Record<string, ImageUpdateResponse>;
+	activityId?: string;
+	latestVersion?: string;
+	currentDigest?: string;
+	latestDigest?: string;
+	error?: string;
 }

@@ -3,12 +3,12 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import ProjectOptionsGate from '#lib/components/dialogs/project-options-gate.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import ProjectVolumeChecklist from '#lib/components/project-volume-checklist.svelte';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import { AlertIcon, DownloadIcon } from '#lib/icons/index.js';
+	import { DownloadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectExportOptionsQuery } from '#lib/query/projects.js';
 	import { projectService } from '#lib/services/project-service.js';
@@ -93,49 +93,43 @@
 	dismissible={!exporting}
 >
 	<div class="grid min-w-0 gap-y-4 py-4" data-testid="project-export-dialog">
-		{#if optionsError}
-			<Alert.Root variant="destructive">
-				<AlertIcon class="size-4" />
-				<Alert.Description>{optionsError}</Alert.Description>
-			</Alert.Root>
-		{:else if !options}
-			<div class="flex items-center gap-2 text-sm text-muted-foreground">
-				<Spinner class="size-4" />
-				<span>{m.common_loading()}</span>
-			</div>
-		{:else if options.volumes.length === 0}
-			<p class="text-sm text-muted-foreground">{m.export_no_volumes()}</p>
-		{:else}
-			<div class="min-w-0 space-y-2">
-				<p class="text-sm font-medium">{m.include_volume_data()}</p>
-				{#if !canBackupVolumes}
-					<p class="text-xs text-muted-foreground">{m.export_volumes_permission_required()}</p>
+		<ProjectOptionsGate {options} error={optionsError}>
+			{#snippet children(loaded)}
+				{#if loaded.volumes.length === 0}
+					<p class="text-sm text-muted-foreground">{m.export_no_volumes()}</p>
+				{:else}
+					<div class="min-w-0 space-y-2">
+						<p class="text-sm font-medium">{m.include_volume_data()}</p>
+						{#if !canBackupVolumes}
+							<p class="text-xs text-muted-foreground">{m.export_volumes_permission_required()}</p>
+						{/if}
+						<ProjectVolumeChecklist
+							volumes={loaded.volumes}
+							bind:overrides={checkedOverrides}
+							{selectable}
+							notes={{
+								backupStore: m.backup_store_not_exported(),
+								missing: m.volume_not_created_yet(),
+								driverOpts: m.volume_kind_driver_opts(),
+								external: m.volume_kind_external()
+							}}
+							idPrefix="export-volume"
+							disabled={exporting}
+						/>
+					</div>
+					{#if showStop}
+						<LabeledSwitch
+							id="export-stop-project"
+							checked={stopProject}
+							label={m.stop_project_during_export()}
+							description={canStop ? m.stop_project_during_export_description() : m.stop_project_permission_required()}
+							disabled={!canStop || exporting}
+							onCheckedChange={(next) => (stopOverride = next)}
+						/>
+					{/if}
 				{/if}
-				<ProjectVolumeChecklist
-					volumes={options.volumes}
-					bind:overrides={checkedOverrides}
-					{selectable}
-					notes={{
-						backupStore: m.backup_store_not_exported(),
-						missing: m.volume_not_created_yet(),
-						driverOpts: m.volume_kind_driver_opts(),
-						external: m.volume_kind_external()
-					}}
-					idPrefix="export-volume"
-					disabled={exporting}
-				/>
-			</div>
-			{#if showStop}
-				<LabeledSwitch
-					id="export-stop-project"
-					checked={stopProject}
-					label={m.stop_project_during_export()}
-					description={canStop ? m.stop_project_during_export_description() : m.stop_project_permission_required()}
-					disabled={!canStop || exporting}
-					onCheckedChange={(next) => (stopOverride = next)}
-				/>
-			{/if}
-		{/if}
+			{/snippet}
+		</ProjectOptionsGate>
 
 		{#if exporting}
 			<div class="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">

@@ -294,15 +294,18 @@
 		isAddLabelDialogOpen = true;
 	}
 
-	async function addLabel(key: string, value: string) {
-		const node = nodeToLabel;
-		if (!node) return;
-		const labels = { ...node.labels, [key]: value };
-		await mutateNode(
+	function updateLabels(node: NodeRow, labels: Record<string, string>) {
+		return mutateNode(
 			() => swarmService.updateNode(node.id, { labels }, node.environmentId),
 			m.common_update_success({ resource: m.swarm_node() }),
 			m.swarm_node_update_failed({ name: node.hostname })
 		);
+	}
+
+	async function addLabel(key: string, value: string) {
+		const node = nodeToLabel;
+		if (!node) return;
+		await updateLabels(node, { ...node.labels, [key]: value });
 	}
 
 	function removeLabel(node: NodeRow, key: string) {
@@ -315,11 +318,7 @@
 				action: async () => {
 					const labels = { ...node.labels };
 					delete labels[key];
-					await mutateNode(
-						() => swarmService.updateNode(node.id, { labels }, node.environmentId),
-						m.common_update_success({ resource: m.swarm_node() }),
-						m.swarm_node_update_failed({ name: node.hostname })
-					);
+					await updateLabels(node, labels);
 				}
 			}
 		});

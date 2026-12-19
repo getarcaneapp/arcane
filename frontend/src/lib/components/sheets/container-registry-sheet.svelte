@@ -217,16 +217,13 @@
 				bind:checked={form.inputs.insecure.value}
 			/>
 		{/if}
-		<!-- fallow-ignore-next-line code-duplication -- per-sheet footer wrapper ({#snippet footer} -> shared SheetFooterActions); ResponsiveDialog requires a footer snippet in each sheet -->
 	</form>
 
 	{#snippet footer()}
 		<SheetFooterActions
 			bind:open
-			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
-			submitDisabled={isLoading}
-			submitLoading={isLoading}
+			loading={isLoading}
+			editing={isEditMode}
 			onSubmit={handleSubmit}
 			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.common_registry() })}
 		/>

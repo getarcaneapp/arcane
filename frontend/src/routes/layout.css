@@ -940,28 +940,27 @@ input:autofill:active {
 	inherits: false;
 }
 
-@utility scroll-fade-b {
-	--scroll-fade-b: transparent;
+/* Each edge utility only flips its own stop; the mask itself is shared. */
+@utility edge-fade-mask {
 	mask-image:
 		linear-gradient(to bottom, #000 calc(100% - 1.5rem), var(--scroll-fade-b)),
 		linear-gradient(to right, var(--scroll-fade-l), #000 1rem, #000 calc(100% - 1rem), var(--scroll-fade-r));
 	mask-composite: intersect;
+}
+
+@utility scroll-fade-b {
+	--scroll-fade-b: transparent;
+	@apply edge-fade-mask;
 }
 
 @utility scroll-fade-l {
 	--scroll-fade-l: transparent;
-	mask-image:
-		linear-gradient(to bottom, #000 calc(100% - 1.5rem), var(--scroll-fade-b)),
-		linear-gradient(to right, var(--scroll-fade-l), #000 1rem, #000 calc(100% - 1rem), var(--scroll-fade-r));
-	mask-composite: intersect;
+	@apply edge-fade-mask;
 }
 
 @utility scroll-fade-r {
 	--scroll-fade-r: transparent;
-	mask-image:
-		linear-gradient(to bottom, #000 calc(100% - 1.5rem), var(--scroll-fade-b)),
-		linear-gradient(to right, var(--scroll-fade-l), #000 1rem, #000 calc(100% - 1rem), var(--scroll-fade-r));
-	mask-composite: intersect;
+	@apply edge-fade-mask;
 }
 
 @property --border-beam-angle {

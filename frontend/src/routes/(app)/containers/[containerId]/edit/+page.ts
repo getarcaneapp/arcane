@@ -1,14 +1,13 @@
 import { redirect } from '@sveltejs/kit';
 
 import { containerEditConfigQuery } from '#lib/query/containers.js';
-import { environmentHref, resolveDetailEnvironmentId } from '#lib/utils/environments.js';
+import { environmentHref } from '#lib/utils/environments.js';
 
+import { containerLoadContext } from '../load-context.js';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ params, parent, url }) => {
-	const { queryClient } = await parent();
-	const envId = await resolveDetailEnvironmentId(url);
-	const containerId = params.containerId;
+export const load: PageLoad = async (event) => {
+	const { queryClient, envId, containerId } = await containerLoadContext(event);
 
 	const editConfig = await queryClient.query(containerEditConfigQuery(envId, containerId));
 

@@ -5,6 +5,8 @@
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import KeyValueEditor from '#lib/components/form/key-value-editor.svelte';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
+	import LabelsField from '#lib/components/sheets/labels-field.svelte';
+	import { describeExisting } from '#lib/components/sheets/sheet-description.js';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import * as Accordion from '#lib/components/ui/accordion/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -18,7 +20,6 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { destinationEnvironmentId, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { keyValueRowsToRecord, recordToKeyValueRows } from '#lib/utils/form-parsers.js';
-	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -49,18 +50,15 @@
 	const canManage = $derived(hasPermission(existing ? 'podman-secrets:update' : 'podman-secrets:create', environmentId));
 	const valueLabel = $derived(existing ? m.podman_secrets_new_value_label() : m.value());
 
-	const description = $derived.by(() => {
-		if (!existing) return m.podman_secrets_subtitle();
-		return [
-			existing.spec.name,
-			existing.environmentName,
-			existing.spec.driver.name,
-			`${m.common_created()} ${formatRelativeTime(existing.createdAt) || m.common_unknown()}`,
-			`${m.common_updated()} ${formatRelativeTime(existing.updatedAt) || m.common_unknown()}`
-		]
-			.filter(Boolean)
-			.join(' · ');
-	});
+	const description = $derived(
+		existing
+			? describeExisting(
+					[existing.spec.name, existing.environmentName, existing.spec.driver.name],
+					existing.createdAt,
+					existing.updatedAt
+				)
+			: m.podman_secrets_subtitle()
+	);
 
 	async function handleSubmit() {
 		const trimmedName = name.trim();
@@ -171,19 +169,7 @@
 							/>
 						</div>
 
-						<div class="space-y-2.5">
-							<div>
-								<Label>{m.common_labels()}</Label>
-								<p class="mt-0.5 text-xs text-muted-foreground">{m.common_labels_description({ resource: m.swarm_secret() })}</p>
-							</div>
-							<KeyValueEditor
-								bind:rows={labels}
-								keyPlaceholder={m.swarm_secrets_label_key_placeholder()}
-								valuePlaceholder={m.swarm_secrets_label_value_placeholder()}
-								addLabel={m.add_label()}
-								disabled={submitting || !canManage}
-							/>
-						</div>
+						<LabelsField bind:rows={labels} resource={m.swarm_secret()} disabled={submitting || !canManage} />
 					</div>
 				</Accordion.Content>
 			</Accordion.Item>
@@ -195,7 +181,7 @@
 			bind:open
 			cancelDisabled={submitting}
 			showSubmit={canManage}
-			submitAction={existing ? 'save' : 'create'}
+			editing={!!existing}
 			submitDisabled={submitting || !name.trim() || !value}
 			submitLoading={submitting}
 			onSubmit={handleSubmit}

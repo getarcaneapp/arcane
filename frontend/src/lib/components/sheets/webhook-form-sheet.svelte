@@ -315,7 +315,7 @@
 			bind:open
 			cancelDisabled={isLoading}
 			submitDisabled={isLoading || !hasTarget}
-			submitAction={existing ? 'save' : 'create'}
+			editing={!!existing}
 			submitLoading={isLoading}
 			onSubmit={handleSubmit}
 			submitLabel={existing ? m.common_save_changes() : m.create_webhook()}

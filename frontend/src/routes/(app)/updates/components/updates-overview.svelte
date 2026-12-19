@@ -16,6 +16,7 @@
 	import type { RecentUpdate, UpdatedResource } from '#lib/types/updater.js';
 	import { ENVIRONMENT_FILTER, environmentFilterIds, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
+	import { paginateRows } from '#lib/utils/tables.js';
 
 	import UpdateActivity from './update-activity.svelte';
 
@@ -83,13 +84,7 @@
 				return order * sign;
 			});
 		}
-		const { page, limit } = options.pagination!;
-		const totalPages = limit > 0 ? Math.ceil(matches.length / limit) : 1;
-		const currentPage = Math.min(page, Math.max(1, totalPages));
-		return {
-			data: limit > 0 ? matches.slice((currentPage - 1) * limit, currentPage * limit) : matches,
-			pagination: { currentPage, totalPages, totalItems: matches.length, itemsPerPage: limit }
-		};
+		return paginateRows(matches, options.pagination!);
 	}
 
 	const rankedRows = $derived<RankedRow[]>(

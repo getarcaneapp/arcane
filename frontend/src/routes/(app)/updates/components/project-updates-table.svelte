@@ -2,7 +2,6 @@
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
 	import CheckedAtCell from '#lib/components/arcane-table/cells/checked-at-cell.svelte';
@@ -15,9 +14,8 @@
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
-	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { ProjectsIcon, ImagesIcon, UpdateIcon, FileTextIcon } from '#lib/icons/index.js';
+	import { ProjectsIcon, ImagesIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -29,6 +27,8 @@
 	import { hasShownPermission, rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { blockedUpdateTitle, formatImageUpdateCheckedAt, formatImageUpdateValue } from '#lib/utils/image-updates.js';
 	import { applyScopedUpdate, summarizeUpdateResults, throwOnUpdateFailure } from '#lib/utils/update-actions.js';
+
+	import UpdateRowActions from './update-row-actions.svelte';
 
 	type ProjectRow = EnvironmentRow<Project>;
 	type ProjectUpdateRow = {
@@ -226,41 +226,17 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ProjectUpdateRow })}
-	<IfPermitted perm={['image-updates:read', 'image-updates:apply']} envId={item.environmentId}>
-		<div class="flex items-center justify-end gap-1">
-			{#if item.releaseNotesRef}
-				<IfPermitted perm="image-updates:read" envId={item.environmentId}>
-					<ArcaneButton
-						action="base"
-						tone="ghost"
-						size="icon"
-						class="size-7"
-						icon={FileTextIcon}
-						customLabel={m.image_update_release_notes_button()}
-						title={m.image_update_release_notes_button()}
-						onclick={() => {
-							releaseNotesTarget = item;
-							releaseNotesOpen = true;
-						}}
-					/>
-				</IfPermitted>
-			{/if}
-
-			<IfPermitted perm="image-updates:apply" envId={item.environmentId}>
-				<ArcaneButton
-					action="base"
-					tone="ghost"
-					size="icon"
-					class="size-7"
-					icon={UpdateIcon}
-					customLabel={m.common_update()}
-					title={m.common_update()}
-					loading={!!updatingProjectIds[rowKey(item)]}
-					onclick={() => handleUpdateProject(item)}
-				/>
-			</IfPermitted>
-		</div>
-	</IfPermitted>
+	<UpdateRowActions
+		environmentId={item.environmentId}
+		hasReleaseNotes={!!item.releaseNotesRef}
+		onReleaseNotes={() => {
+			releaseNotesTarget = item;
+			releaseNotesOpen = true;
+		}}
+		updateLabel={m.common_update()}
+		updating={!!updatingProjectIds[rowKey(item)]}
+		onUpdate={() => handleUpdateProject(item)}
+	/>
 {/snippet}
 
 {#snippet ProjectUpdatesMobileCard({ item }: { item: ProjectUpdateRow })}

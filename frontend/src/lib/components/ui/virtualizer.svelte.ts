@@ -84,3 +84,15 @@ export function createVirtualizer<TScroll extends Element, TItem extends Element
 		}
 	};
 }
+
+/** Virtualizes keyed entries, so a measured size follows its entry when the list reorders. */
+export function createEntryVirtualizer<TEntry extends { key: string }>(
+	entries: () => readonly TEntry[],
+	options: () => Omit<CreateVirtualizerOptions<HTMLElement, HTMLDivElement>, 'count' | 'getItemKey'>
+) {
+	const getItemKey = $derived.by(() => {
+		const displayed = entries();
+		return (index: number) => displayed[index]?.key ?? index;
+	});
+	return createVirtualizer<HTMLElement, HTMLDivElement>(() => ({ ...options(), count: entries().length, getItemKey }));
+}

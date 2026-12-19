@@ -4,7 +4,7 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
-	import { backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
+	import { backupRunCardFields, backupRunColumns, backupRunMobileFields } from '#lib/components/arcane-table/backup-columns.js';
 	import BackupDestinationCell from '#lib/components/arcane-table/cells/backup-destination-cell.svelte';
 	import BackupSizeCell from '#lib/components/arcane-table/cells/backup-size-cell.svelte';
 	import BackupStatusCell from '#lib/components/arcane-table/cells/backup-status-cell.svelte';
@@ -18,7 +18,9 @@
 	} from '#lib/components/arcane-table/index.js';
 	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
+	import BackupS3DestinationsAlert from '#lib/components/backup-s3-destinations-alert.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import ProjectOptionsGate from '#lib/components/dialogs/project-options-gate.svelte';
 	import ProjectRestoreAsNewDialog from '#lib/components/dialogs/project-restore-as-new-dialog.svelte';
 	import RowActionsMenu from '#lib/components/file-browser/row-actions-menu.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
@@ -38,7 +40,6 @@
 		BackupIcon,
 		ClockIcon,
 		CopyIcon,
-		DownloadIcon,
 		InfoIcon,
 		RestartIcon,
 		TrashIcon,
@@ -65,16 +66,15 @@
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
-		backupDestinationDisplay,
+		backupBulkRemoveOptions,
 		backupDestinationOptions,
 		backupPolicyUpdateFromPolicy,
 		backupStatusLabel,
-		backupTriggerLabel,
 		restorableVolumes,
 		s3DestinationOptions
 	} from '#lib/utils/backups.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
+	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -302,18 +302,8 @@
 	function handleDeleteSelected(ids: string[]) {
 		bulkConfirmAndRun({
 			ids,
-			title: m.remove_selected_backups_title({ count: ids.length }),
-			message: m.remove_selected_backups_message(),
-			confirmLabel: m.common_remove(),
-			destructive: true,
+			...backupBulkRemoveOptions(ids.length),
 			run: (id) => projectService.deleteBackup(projectId, id, environmentId),
-			messages: {
-				success: (count) => m.common_bulk_remove_success({ count, resource: m.backups() }),
-				partial: (success, total, failed) => m.common_bulk_remove_partial({ success, total, failed, resource: m.backups() }),
-				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.backups() })
-			},
-			// Deletes hold the project's backup lease, so concurrent ones would reject each other.
-			sequential: true,
 			setLoading: (loading) => (deletingSelected = loading),
 			onComplete: invalidateBackups,
 			clearSelection: () => (selectedIds = [])
@@ -488,6 +478,7 @@
 	item: ProjectBackup;
 	mobileFieldVisibility: MobileFieldVisibility;
 })}
+	{@const card = backupRunCardFields(mobileFieldVisibility, InfoIcon)}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: VolumesIcon, variant: 'blue' }}
@@ -500,13 +491,7 @@
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['status'] ?? true
 			},
-			{
-				label: m.volume_backup_trigger(),
-				getValue: (item) => backupTriggerLabel(item.trigger),
-				icon: InfoIcon,
-				iconVariant: 'gray',
-				show: mobileFieldVisibility['trigger'] ?? true
-			},
+			card.trigger,
 			{
 				label: m.resource_volumes_cap(),
 				getValue: includedVolumes,
@@ -514,20 +499,8 @@
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['volumes'] ?? true
 			},
-			{
-				label: m.backups_destination_label(),
-				getValue: backupDestinationDisplay,
-				icon: DownloadIcon,
-				iconVariant: 'gray',
-				show: mobileFieldVisibility['destination'] ?? true
-			},
-			{
-				label: m.common_size(),
-				getValue: (item) => bytes.format(item.size) ?? '-',
-				icon: InfoIcon,
-				iconVariant: 'gray',
-				show: mobileFieldVisibility['size'] ?? true
-			},
+			card.destination,
+			card.size,
 			{
 				label: m.common_error(),
 				getValue: (item) => item.error,
@@ -627,65 +600,38 @@
 	dismissible={!creating}
 >
 	<div class="grid min-w-0 gap-y-4 py-4" data-testid="project-backup-dialog">
-		{#if optionsError}
-			<Alert.Root variant="destructive">
-				<AlertIcon class="size-4" />
-				<Alert.Description>{optionsError}</Alert.Description>
-			</Alert.Root>
-		{:else if !options}
-			<div class="flex items-center gap-2 text-sm text-muted-foreground">
-				<Spinner class="size-4" />
-				<span>{m.common_loading()}</span>
-			</div>
-		{:else}
-			{#if options.volumes.length === 0}
-				<p class="text-sm text-muted-foreground">{m.no_volumes_files_only()}</p>
-			{:else}
-				<div class="min-w-0 space-y-2">
-					<p class="text-sm font-medium">{m.include_volume_data()}</p>
-					<ProjectVolumeChecklist
-						volumes={options.volumes}
-						bind:overrides={checkedOverrides}
-						selectable={backupSelectable}
-						notes={backupVolumeNotes}
-						idPrefix="project-backup-volume"
-						disabled={creating}
-					/>
-				</div>
-			{/if}
-			<LabeledSwitch
-				id="project-backup-stop-containers"
-				checked={stopContainers}
-				label={m.volume_backup_stop_containers()}
-				description={m.stop_containers_during_snapshot()}
-				disabled={creating}
-				onCheckedChange={(next) => (stopContainers = next)}
-			/>
-			{#if s3DestinationsError}
-				<Alert.Root variant="destructive" size="sm">
-					<AlertIcon class="size-4" />
-					<Alert.Description>{m.s3_destinations_load_failed()}: {s3DestinationsError}</Alert.Description>
-				</Alert.Root>
-			{/if}
-			<SelectWithLabel
-				id="project-backup-destination"
-				value={destination}
-				onValueChange={(value) => (destination = value as SystemBackupDestination)}
-				label={m.backups_destination_label()}
-				options={backupDestinationOptions(s3Destinations.length > 0)}
-				disabled={creating}
-			/>
-			{#if needsS3Destination}
+		<ProjectOptionsGate {options} error={optionsError}>
+			{#snippet children(loaded)}
+				{@render VolumeSection(loaded.volumes, false)}
+				<LabeledSwitch
+					id="project-backup-stop-containers"
+					checked={stopContainers}
+					label={m.volume_backup_stop_containers()}
+					description={m.stop_containers_during_snapshot()}
+					disabled={creating}
+					onCheckedChange={(next) => (stopContainers = next)}
+				/>
+				<BackupS3DestinationsAlert error={s3DestinationsError} />
 				<SelectWithLabel
-					id="project-backup-s3-destination"
-					value={s3DestinationId}
-					onValueChange={(value) => (s3DestinationId = value)}
-					label={m.volume_backup_s3_destination_label()}
-					options={s3DestinationOptions(s3Destinations)}
+					id="project-backup-destination"
+					value={destination}
+					onValueChange={(value) => (destination = value as SystemBackupDestination)}
+					label={m.backups_destination_label()}
+					options={backupDestinationOptions(s3Destinations.length > 0)}
 					disabled={creating}
 				/>
-			{/if}
-		{/if}
+				{#if needsS3Destination}
+					<SelectWithLabel
+						id="project-backup-s3-destination"
+						value={s3DestinationId}
+						onValueChange={(value) => (s3DestinationId = value)}
+						label={m.volume_backup_s3_destination_label()}
+						options={s3DestinationOptions(s3Destinations)}
+						disabled={creating}
+					/>
+				{/if}
+			{/snippet}
+		</ProjectOptionsGate>
 	</div>
 
 	{#snippet footer()}
@@ -712,21 +658,34 @@
 			<AlertIcon class="size-4" />
 			<Alert.Description>{extractApiErrorMessage(scheduleOptionsQuery.error)}</Alert.Description>
 		</Alert.Root>
-	{:else if scheduleOptionsQuery.data?.volumes.length === 0}
+	{:else}
+		{@render VolumeSection(scheduleOptionsQuery.data?.volumes ?? [], true)}
+	{/if}
+{/snippet}
+
+{#snippet VolumeSection(volumes: ProjectVolume[], schedule: boolean)}
+	{#if volumes.length === 0}
 		<p class="text-sm text-muted-foreground">{m.no_volumes_files_only()}</p>
 	{:else}
 		<div class="min-w-0 space-y-2">
 			<p class="text-sm font-medium">{m.include_volume_data()}</p>
-			{#if scheduleFollowsProject}
+			{#if schedule && scheduleFollowsProject}
 				<p class="text-xs text-muted-foreground">{m.volumes_added_later_included()}</p>
 			{/if}
 			<ProjectVolumeChecklist
-				volumes={scheduleOptionsQuery.data?.volumes ?? []}
-				bind:overrides={scheduleOverrides}
+				{volumes}
+				bind:overrides={
+					() => (schedule ? scheduleOverrides : checkedOverrides),
+					(next) => {
+						if (schedule) scheduleOverrides = next;
+						else checkedOverrides = next;
+					}
+				}
 				selectable={backupSelectable}
-				checkedByDefault={scheduleDefault}
+				checkedByDefault={schedule ? scheduleDefault : undefined}
 				notes={backupVolumeNotes}
-				idPrefix="project-backup-policy-volume"
+				idPrefix={schedule ? 'project-backup-policy-volume' : 'project-backup-volume'}
+				disabled={!schedule && creating}
 			/>
 		</div>
 	{/if}

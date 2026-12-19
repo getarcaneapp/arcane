@@ -28,6 +28,7 @@
 		rowKey,
 		type EnvironmentRow
 	} from '#lib/utils/environments.js';
+	import { paginateRows } from '#lib/utils/tables.js';
 
 	type Deployment = EnvironmentRow<PatchDeployment> & { from: string; to: string };
 	let { environments }: { environments: EnvironmentRef[] } = $props();
@@ -90,15 +91,7 @@
 		}
 		return filtered;
 	});
-	const items = $derived.by(() => {
-		const { page, limit } = requestOptions.pagination!;
-		const totalPages = limit > 0 ? Math.ceil(matches.length / limit) : 1;
-		const currentPage = Math.min(page, Math.max(1, totalPages));
-		return {
-			data: limit > 0 ? matches.slice((currentPage - 1) * limit, currentPage * limit) : matches,
-			pagination: { currentPage, totalPages, totalItems: matches.length, itemsPerPage: limit }
-		};
-	});
+	const items = $derived(paginateRows(matches, requestOptions.pagination!));
 	const columns = $derived([
 		...environmentColumns<Deployment>(environments),
 		{ accessorKey: 'workload', title: m.workload(), sortable: true, card: 'title' },

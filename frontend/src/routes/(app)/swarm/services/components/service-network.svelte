@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import { DetailCard, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { NetworksIcon, GlobeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SwarmServiceNetworkDetail, SwarmServicePort } from '#lib/types/swarm.js';
@@ -196,49 +195,24 @@
 {/snippet}
 
 <div class="space-y-6">
-	<Card.Root>
-		<Card.Header icon={GlobeIcon}>
-			<div class="flex flex-col space-y-1.5">
-				<Card.Title>
-					<h2>{m.common_port_mappings()}</h2>
-				</Card.Title>
-			</div>
-		</Card.Header>
-		<Card.Content>
-			{#if ports.length > 0}
-				<div class="flex flex-wrap gap-2">
-					{#each ports as port (`${port.publishedPort ?? 'internal'}:${port.targetPort}/${port.protocol}:${port.publishMode ?? ''}`)}
-						<Badge variant="gray">{formatPort(port)}</Badge>
-					{/each}
-				</div>
-			{:else}
-				<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-					<div class="text-sm">{m.containers_no_ports()}</div>
-				</div>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+	<DetailCard icon={GlobeIcon} title={m.common_port_mappings()} empty={ports.length === 0} emptyMessage={m.containers_no_ports()}>
+		<div class="flex flex-wrap gap-2">
+			{#each ports as port (`${port.publishedPort ?? 'internal'}:${port.targetPort}/${port.protocol}:${port.publishMode ?? ''}`)}
+				<Badge variant="gray">{formatPort(port)}</Badge>
+			{/each}
+		</div>
+	</DetailCard>
 
-	<Card.Root>
-		<Card.Header icon={NetworksIcon}>
-			<div class="flex flex-col space-y-1.5">
-				<Card.Title>
-					<h2>{m.resource_networks_cap()}</h2>
-				</Card.Title>
-			</div>
-		</Card.Header>
-		<Card.Content>
-			{#if networks.length > 0 || virtualIPs.length > 0}
-				<div class="divide-y divide-border/60">
-					{#each networks as network (network.target)}
-						{@render networkAttachment(network)}
-					{/each}
-				</div>
-			{:else}
-				<div class="rounded-lg border border-dashed py-12 text-center text-muted-foreground">
-					<div class="text-sm">{m.containers_no_networks_connected()}</div>
-				</div>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+	<DetailCard
+		icon={NetworksIcon}
+		title={m.resource_networks_cap()}
+		empty={networks.length === 0 && virtualIPs.length === 0}
+		emptyMessage={m.containers_no_networks_connected()}
+	>
+		<div class="divide-y divide-border/60">
+			{#each networks as network (network.target)}
+				{@render networkAttachment(network)}
+			{/each}
+		</div>
+	</DetailCard>
 </div>

@@ -15,6 +15,7 @@
 
 	import SettingsPanels from '../settings-panels.svelte';
 	import { environmentSettingsSchema } from './environment-form-schema';
+	import NumberSettingRow from './number-setting-row.svelte';
 	import type { StorageTabProps } from './tab-props';
 
 	let { formInputs = $bindable(), settings, mixed, lock, environmentId }: StorageTabProps = $props();
@@ -45,22 +46,7 @@
 	label: string,
 	info: string
 )}
-	<SettingsRow for={id} {label} layout="switch" {info} error={formInputs[key].error} lock={lock(key)} mixed={mixed(key)}>
-		{#snippet children({ describedBy, errorId })}
-			<Input
-				{id}
-				class="w-28"
-				type="number"
-				min={0}
-				max={100}
-				bind:value={formInputs[key].value}
-				aria-invalid={!!formInputs[key].error}
-				placeholder={mixed(key) ? m.mixed() : undefined}
-				aria-describedby={describedBy}
-				aria-errormessage={errorId}
-			/>
-		{/snippet}
-	</SettingsRow>
+	<NumberSettingRow {id} {label} {info} min={0} max={100} bind:input={formInputs[key]} lock={lock(key)} mixed={mixed(key)} />
 {/snippet}
 {#snippet paths()}
 	<SettingsSection>

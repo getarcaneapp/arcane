@@ -4,7 +4,7 @@
 
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Skeleton from '#lib/components/ui/skeleton/skeleton.svelte';
-	import { createVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
+	import { createEntryVirtualizer } from '#lib/components/ui/virtualizer.svelte.js';
 	import VirtualRows from '#lib/components/virtual-rows.svelte';
 	import { ArrowDownIcon, ArrowRightIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -172,19 +172,16 @@
 			(layoutCounts.fields > 0 ? 24 + layoutCounts.fields * 26 : 0) +
 			(layoutCounts.footer > 0 ? 38 : 0)
 	);
-	const getItemKey = $derived.by(() => {
-		const displayed = entries;
-		return (index: number) => displayed[index]?.key ?? index;
-	});
-	const rowVirtualizer = createVirtualizer<HTMLElement, HTMLDivElement>(() => ({
-		count: entries.length,
-		getScrollElement: () => scrollElement ?? null,
-		estimateSize: (index) => (entries[index]?.kind === 'group' ? 48 : cardHeightEstimate),
-		overscan: 4,
-		getItemKey,
-		initialOffset: initialScrollTop,
-		enabled: shouldVirtualize && !!scrollElement
-	}));
+	const rowVirtualizer = createEntryVirtualizer(
+		() => entries,
+		() => ({
+			getScrollElement: () => scrollElement ?? null,
+			estimateSize: (index) => (entries[index]?.kind === 'group' ? 48 : cardHeightEstimate),
+			overscan: 4,
+			initialOffset: initialScrollTop,
+			enabled: shouldVirtualize && !!scrollElement
+		})
+	);
 
 	$effect(() => {
 		if (!shouldVirtualize) return;

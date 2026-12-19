@@ -10,6 +10,7 @@
 
 	import { totalReclaimableBytes } from '../overview.helpers';
 	import DashboardPanel from './dashboard-panel.svelte';
+	import FailedEnvironmentsNote from './failed-environments-note.svelte';
 
 	const ENVIRONMENT_LIMIT = 3;
 
@@ -58,16 +59,6 @@
 	);
 </script>
 
-{#snippet failedNote()}
-	{#if failedEnvironments.length > 0}
-		<p class="text-xs text-muted-foreground">
-			{m.all_environments_unavailable({
-				environments: failedEnvironments.map(({ environment, message }) => `${environment.name} (${message})`).join(', ')
-			})}
-		</p>
-	{/if}
-{/snippet}
-
 <DashboardPanel title={m.reclaimable_space()}>
 	{#snippet actions()}
 		{#if onPrune}
@@ -84,7 +75,7 @@
 			<p class="text-sm text-muted-foreground">
 				{failed || (usage.length === 0 && failedEnvironments.length > 0) ? m.common_unavailable() : m.nothing_to_reclaim()}
 			</p>
-			{@render failedNote()}
+			<FailedEnvironmentsNote {failedEnvironments} />
 		</div>
 	{:else}
 		<div class="space-y-4">
@@ -131,7 +122,7 @@
 					{/each}
 				</ul>
 			{/if}
-			{@render failedNote()}
+			<FailedEnvironmentsNote {failedEnvironments} />
 		</div>
 	{/if}
 </DashboardPanel>
