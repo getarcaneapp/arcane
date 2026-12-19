@@ -241,10 +241,17 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 		}
 	}
 
+	projectNames := make(map[string]struct{})
+	for id, sample := range samples {
+		if name := docker.ComposeProjectLabel(running[id].Labels); sample != nil && name != "" {
+			projectNames[name] = struct{}{}
+		}
+	}
+	// Samples keep the project ID, so history survives a compose rename; untracked projects stay nil.
+	projectIDs := s.projectService.ProjectIDsByComposeName(ctx, slices.Collect(maps.Keys(projectNames)))
+
 	current := make(map[string]containerCounters, len(samples))
 	rows := make([]ContainerMetricSample, 0, len(samples))
-	// Samples keep the project ID, so history survives a compose rename; untracked projects stay nil.
-	projectIDs := map[string]*string{}
 	for id, sample := range samples {
 		if sample == nil {
 			continue
@@ -262,18 +269,10 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 			blockRead:  sample.BlockReadBytes,
 			blockWrite: sample.BlockWriteBytes,
 		}
-		label := docker.ComposeProjectLabel(running[id].Labels)
-		projectID, resolved := projectIDs[label]
-		if !resolved && label != "" {
-			if projectModel, lookupErr := s.projectService.GetProjectByComposeName(ctx, label); lookupErr == nil {
-				projectID = new(projectModel.ID)
-			}
-			projectIDs[label] = projectID
-		}
 		//exhaustruct:enforce
 		rows = append(rows, ContainerMetricSample{
 			BaseModel:      database.BaseModel{ID: "", CreatedAt: now, UpdatedAt: nil},
-			ProjectID:      projectID,
+			ProjectID:      projectIDs[docker.ComposeProjectLabel(running[id].Labels)],
 			NetRxRate:      rate(previous.rx, sample.NetworkRxBytes, elapsed),
 			NetTxRate:      rate(previous.tx, sample.NetworkTxBytes, elapsed),
 			BlockReadRate:  rate(previous.blockRead, sample.BlockReadBytes, elapsed),

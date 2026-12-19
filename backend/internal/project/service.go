@@ -3236,6 +3236,16 @@ func (s *ProjectService) CountProjectsWithPendingUpdates(ctx context.Context, al
 	return count + s.listing.CountDiscoveredUpdates(ctx, visibleContainers, known, IconCatalogForContext(ctx))
 }
 
+// ProjectIDsByComposeName omits names without a tracked project.
+func (s *ProjectService) ProjectIDsByComposeName(ctx context.Context, names []string) map[string]*string {
+	matched := s.resolveProjectsByComposeNames(ctx, names)
+	ids := make(map[string]*string, len(matched))
+	for name, proj := range matched {
+		ids[name] = new(proj.ID)
+	}
+	return ids
+}
+
 // ComposeMetadataByName resolves compose project names the way GetProjectByComposeName does, loading only matched rows.
 // Names without a tracked project are omitted.
 func (s *ProjectService) ComposeMetadataByName(ctx context.Context, names []string) map[string]projects.ArcaneComposeMetadata {
