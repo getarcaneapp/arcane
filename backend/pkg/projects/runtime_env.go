@@ -44,6 +44,12 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 	}
 
 	runtimeGlobalEnv.mu.Lock()
+	defer runtimeGlobalEnv.mu.Unlock()
+	// Periodic re-syncs resend the same set; leaving the generation alone keeps cached compose projects valid.
+	if runtimeGlobalEnv.generation > 0 && maps.Equal(runtimeGlobalEnv.values, values) &&
+		maps.Equal(runtimeGlobalEnv.noInjectKeys, noInjectKeys) && slices.Equal(runtimeGlobalEnv.unavailable, unavailable) {
+		return
+	}
 	current := slices.Collect(maps.Values(values))
 	for _, old := range runtimeGlobalEnv.values {
 		if !slices.Contains(current, old) {
@@ -58,7 +64,6 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 	runtimeGlobalEnv.unavailable = unavailable
 	runtimeGlobalEnv.updatedAt = time.Now()
 	runtimeGlobalEnv.generation++
-	runtimeGlobalEnv.mu.Unlock()
 }
 
 func mergeRuntimeGlobalEnv(envMap, injectionVars EnvMap) {

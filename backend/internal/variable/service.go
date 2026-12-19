@@ -80,6 +80,8 @@ const (
 	agentVariablesPath              = "/api/agents/0/templates/variables"
 	variableSyncTimeout             = 15 * time.Second
 	refreshSyncParallelism          = 4
+	// An agent holds provider secrets only in memory, so an unchanged set is still resent this often.
+	variableResendInterval = 5 * time.Minute
 )
 
 var (
@@ -99,7 +101,7 @@ func validateVariableKey(key string) error {
 
 func NewVariableService(p VariableServiceParams) *VariableService {
 	return &VariableService{
-		syncGate:        concurrency.SyncGate{Expiry: environmentInternal.SyncDeliveryExpiry},
+		syncGate:        concurrency.SyncGate{Expiry: variableResendInterval},
 		db:              p.DB,
 		environments:    p.Environments,
 		tunnels:         p.Tunnels,
