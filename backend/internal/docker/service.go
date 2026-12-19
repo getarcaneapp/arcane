@@ -262,6 +262,14 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	return nil
 }
 
+func (s *DockerClientService) Hostname(ctx context.Context) string {
+	// Best-effort lookup: ignore errors so callers can fall back on an empty hostname.
+	info, _ := s.Call(ctx, TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return cli.Info(ctx, mobyClient.InfoOptions{})
+	})
+	return strings.TrimSpace(info.Info.Name)
+}
+
 func (s *DockerClientService) Engine(ctx context.Context) (compat.EngineCompatibilityInfo, error) {
 	s.mu.Lock()
 	if s.engineClient != nil && s.engineClient == s.Client {
@@ -749,6 +757,16 @@ func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summ
 	return counts
 }
 
+func (s *DockerClientService) ListNetworks(ctx context.Context) ([]mobyNetwork.Summary, error) {
+	return s.Call(ctx, TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
+		networkList, listErr := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
+		if listErr != nil {
+			return nil, fmt.Errorf("failed to list Docker networks: %w", listErr)
+		}
+		return networkList.Items, nil
+	})
+}
+
 func (s *DockerClientService) GetAllNetworks(ctx context.Context) ([]mobyNetwork.Summary, int, int, int, error) {
 	g, groupCtx := errgroup.WithContext(ctx)
 	var containers []mobyContainer.Summary
@@ -762,13 +780,7 @@ func (s *DockerClientService) GetAllNetworks(ctx context.Context) ([]mobyNetwork
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "network list worker")
 		var err error
-		networks, err = s.Call(groupCtx, TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
-			networkList, listErr := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
-			if listErr != nil {
-				return nil, fmt.Errorf("failed to list Docker networks: %w", listErr)
-			}
-			return networkList.Items, nil
-		})
+		networks, err = s.ListNetworks(groupCtx)
 		return err
 	})
 	if err := g.Wait(); err != nil {

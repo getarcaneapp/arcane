@@ -23,6 +23,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
@@ -91,8 +92,11 @@ func setupVariableServiceTest(t *testing.T, environments environmentInternal.Rem
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.UpdateSetting(t.Context(), "projectsDirectory", projectsDir))
 
+	createVariableTestEnvironment(t, dbWrap, "0")
+	t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil, nil) })
 	service := NewVariableService(VariableServiceParams{
 		DB:              dbWrap,
+		DockerService:   dockerInternal.NewDockerClientService(t.Context(), dbWrap, settingsSvc, dockerInternal.ClientServiceOptions{LocalDockerDisabled: true}),
 		Environments:    environments,
 		Tunnels:         agent.NewTunnelRegistry(),
 		SettingsService: settingsSvc,
@@ -214,11 +218,17 @@ func TestResolveEffectiveVariables_EnvScopedOverridesAllEnv(t *testing.T) {
 
 	forA, err := service.resolveEffectiveVariables(ctx, "env-a")
 	require.NoError(t, err)
-	require.Equal(t, []types.EnvVariable{{Key: "REGION", Value: "eu-west", NoInject: true}}, forA.Variables)
+	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "env-env-a", NoInject: true, InMemory: true, Builtin: true},
+		{Key: "REGION", Value: "eu-west", NoInject: true},
+	}, forA.Variables)
 
 	forB, err := service.resolveEffectiveVariables(ctx, "env-b")
 	require.NoError(t, err)
-	require.Equal(t, []types.EnvVariable{{Key: "REGION", Value: "default", NoInject: true}}, forB.Variables)
+	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "env-env-b", NoInject: true, InMemory: true, Builtin: true},
+		{Key: "REGION", Value: "default", NoInject: true},
+	}, forB.Variables)
 }
 
 func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T) {
@@ -247,6 +257,7 @@ func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T)
 	forA, err := service.resolveEffectiveVariables(ctx, "env-a")
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "env-env-a", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "TZ", Value: "Europe/Paris", NoInject: true},
 		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
 	}, forA.Variables)
@@ -254,6 +265,7 @@ func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T)
 	forB, err := service.resolveEffectiveVariables(ctx, "env-b")
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "env-env-b", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "TZ", Value: "UTC"},
 		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
 	}, forB.Variables)
@@ -388,11 +400,26 @@ func TestSyncEnvironment_LocalSkipsInjectionForInterpolationOnlyVariables(t *tes
 	require.NoError(t, os.MkdirAll(workdir, fs.DirPerm))
 	envMap, injectionVars, err := projects.NewEnvLoader(projectsDir, workdir, false).LoadEnvironment(ctx)
 	require.NoError(t, err)
+	require.Equal(t, "env-0", envMap["ARCANE_AGENT_NAME"])
+	require.NotContains(t, envMap, "ARCANE_AGENT_IP")
 	require.Equal(t, "hunter2", envMap["DB_PASSWORD"], "interpolation-only variables stay available for ${VAR}")
+	require.Equal(t, projects.EnvMap{"TZ": "UTC"}, injectionVars)
+
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "HOST_IP", Value: "$ARCANE_AGENT_IP", AllEnvironments: true})
+	require.NoError(t, err)
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "LAN_IP", Value: "10.11.12.10", AllEnvironments: true})
+	require.NoError(t, err)
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "ARCANE_AGENT_IP", Value: "$LAN_IP", EnvironmentIDs: []string{"0"}})
+	require.NoError(t, err)
+	require.NoError(t, service.SyncEnvironment(ctx, "0"))
+	envMap, injectionVars, err = projects.NewEnvLoader(projectsDir, workdir, false).LoadEnvironment(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "10.11.12.10", envMap["ARCANE_AGENT_IP"])
+	require.Equal(t, "10.11.12.10", envMap["HOST_IP"])
 	require.Equal(t, projects.EnvMap{"TZ": "UTC"}, injectionVars)
 }
 
-func TestSyncEnvironment_AgentPayloadOmitsNoInjectWhenAllInjected(t *testing.T) {
+func TestSyncEnvironment_AgentPayloadOmitsNoInjectForInjectedVariables(t *testing.T) {
 	var putBodies [][]byte
 	service, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{
 		proxyJSON: func(_ context.Context, _, method, _ string, body []byte, response any) error {
@@ -427,10 +454,11 @@ func TestSyncEnvironment_AgentPayloadOmitsNoInjectWhenAllInjected(t *testing.T) 
 	require.NoError(t, service.SyncEnvironment(ctx, "env-agent"))
 
 	require.Len(t, putBodies, 2)
-	require.NotContains(t, string(putBodies[0]), "noInject")
+	require.Contains(t, string(putBodies[0]), `{"key":"TZ","value":"UTC"}`)
 	var materialized types.EnvSummary
 	require.NoError(t, json.Unmarshal(putBodies[1], &materialized))
 	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "Agent", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "TZ", Value: "UTC"},
 		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
 	}, materialized.Variables)
@@ -468,6 +496,14 @@ func TestSyncEnvironment_AgentMaterializesSecretsThroughAgentRoute(t *testing.T)
 		Enabled:     true,
 		AccessToken: &token,
 	}).Error)
+	registered, err := service.tunnels.RegisterSession(t.Context(), agent.NewAgentTunnel(agent.AgentTunnelConfig{
+		Conn:          agent.NewGRPCManagerTunnelConn(nil),
+		EnvironmentID: "env-agent",
+		RemoteAddr:    "10.11.12.13",
+	}))
+	require.NoError(t, err)
+	require.True(t, registered.Accepted)
+	t.Cleanup(func() { service.tunnels.Unregister("env-agent") })
 	createMaterializedSecretVariable(t, service)
 
 	require.NoError(t, service.SyncEnvironment(t.Context(), "env-agent"))
@@ -505,7 +541,11 @@ func requireMaterializationRequests(t *testing.T, requests []capturedVariableSyn
 	require.Equal(t, token, requests[1].Headers[agent.HeaderAgentToken])
 	var materialized types.EnvSummary
 	require.NoError(t, json.Unmarshal(requests[1].Body, &materialized))
-	require.Equal(t, []types.EnvVariable{{Key: "API_TOKEN", Value: "super-secret", NoInject: true}}, materialized.Variables)
+	require.Equal(t, []types.EnvVariable{
+		{Key: "ARCANE_AGENT_NAME", Value: "Agent", NoInject: true, InMemory: true, Builtin: true},
+		{Key: "ARCANE_AGENT_IP", Value: "10.11.12.13", NoInject: true, InMemory: true, Builtin: true},
+		{Key: "API_TOKEN", Value: "super-secret", NoInject: true},
+	}, materialized.Variables)
 }
 
 func (p *variableTestRemoteProxy) ProxyJSONRequest(ctx context.Context, envID, method, path string, body []byte, out any) error {
