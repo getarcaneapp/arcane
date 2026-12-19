@@ -476,10 +476,8 @@ func (s *VariableService) ForgetSyncState(envID string) {
 }
 
 func (s *VariableService) syncEnvironment(ctx context.Context, envID string, load variableLoader) error {
-	// Serialize resolution with delivery so an older batch cannot overwrite a newer one.
-	waitCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
-	unlock, err := s.syncLocks.LockContext(waitCtx, envID)
-	cancel()
+	// Wait for the previous sync, including provider fetches that can outlast the delivery timeout.
+	unlock, err := s.syncLocks.LockContext(ctx, envID)
 	if err == nil {
 		defer unlock()
 		err = s.applyVariables(ctx, envID, load)
