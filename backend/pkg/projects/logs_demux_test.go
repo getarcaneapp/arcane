@@ -97,11 +97,11 @@ func TestLogsDemuxClientContainerLogsDecision(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			body := &fakeResponseBody{Reader: bytes.NewReader(muxed)}
 			inner := &logsDemuxDockerClient{
-				APIClient:    &stubLogAPIClient{resp: body},
-				containerTty: make(map[string]bool, 8),
+				APIClient: &stubLogAPIClient{resp: body},
+				sources:   make(map[string]logSource),
 			}
 			if tt.containerKnown {
-				inner.recordContainerTTY(" CTR-1 ", tt.ttyRecorded)
+				inner.sources["ctr-1"] = logSource{tty: tt.ttyRecorded}
 			}
 
 			got, err := inner.ContainerLogs(t.Context(), "ctr-1", mobyClient.ContainerLogsOptions{ShowStdout: tt.showStdout, ShowStderr: tt.showStderr})

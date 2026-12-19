@@ -7,18 +7,23 @@ export function attachProjectLogsToWatch(
 	append: (line: string) => void
 ): () => void {
 	let active = true;
-	let lastTimestamp = '';
-	let resumeTimestamp = '';
-	const boundary = new Map<string, number>();
-	let replay = new Map<string, number>();
+	const cursors = new Map<string, { timestamp: string; boundary: Map<string, number>; replay?: Map<string, number> }>();
 
 	const client = new ReconnectingWebSocket({
 		buildUrl: () => {
 			const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-			resumeTimestamp = lastTimestamp;
-			replay = new Map(boundary);
-			const since = encodeURIComponent(lastTimestamp || sinceEpochSeconds);
-			return `${protocol}://${window.location.host}/api/agents/${environmentId}/ws/projects/${projectId}/logs?follow=true&tail=all&since=${since}&timestamps=true&format=json&batched=true`;
+			const url = new URL(
+				`${protocol}://${window.location.host}/api/agents/${environmentId}/ws/projects/${projectId}/logs?follow=true&tail=all&since=${sinceEpochSeconds}&timestamps=true&format=json&batched=true`
+			);
+			if (cursors.size) {
+				const resume = new Map<string, string>();
+				for (const [source, cursor] of cursors) {
+					resume.set(source, cursor.timestamp);
+					cursor.replay = new Map(cursor.boundary);
+				}
+				url.searchParams.set('resume', JSON.stringify(Object.fromEntries(resume)));
+			}
+			return url.href;
 		},
 		onMessage: (payload) => {
 			if (!active) return;
@@ -28,24 +33,27 @@ export function attachProjectLogsToWatch(
 				const { service, message, timestamp, level } = entry as Record<string, unknown>;
 				if (typeof message !== 'string' || !message) continue;
 
-				const prefix = typeof service === 'string' && service ? `${service}  | ` : '';
-				const line = `${prefix}${message}`;
-				if (typeof timestamp === 'string' && timestamp && level !== 'error') {
+				const source = typeof service === 'string' ? service : '';
+				if (source && typeof timestamp === 'string' && timestamp && level !== 'error') {
+					let cursor = cursors.get(source);
+					if (!cursor) {
+						cursor = { timestamp, boundary: new Map() };
+						cursors.set(source, cursor);
+					} else if (cursor.timestamp !== timestamp) {
+						cursor.timestamp = timestamp;
+						cursor.boundary.clear();
+						cursor.replay = undefined;
+					}
 					// Compose's since is inclusive. Skip only occurrences seen before reconnecting.
-					const key = level === 'stderr' ? `stderr:${line}` : `stdout:${line}`;
-					const remaining = timestamp === resumeTimestamp && replay.get(key);
+					const key = level === 'stderr' ? `stderr:${message}` : `stdout:${message}`;
+					const remaining = cursor.replay?.get(key);
 					if (remaining) {
-						if (remaining === 1) replay.delete(key);
-						else replay.set(key, remaining - 1);
+						cursor.replay?.set(key, remaining - 1);
 						continue;
 					}
-					if (timestamp !== lastTimestamp) {
-						lastTimestamp = timestamp;
-						boundary.clear();
-					}
-					boundary.set(key, (boundary.get(key) ?? 0) + 1);
+					cursor.boundary.set(key, (cursor.boundary.get(key) ?? 0) + 1);
 				}
-				append(line);
+				append(source ? `${source}  | ${message}` : message);
 			}
 		},
 		shouldReconnect: () => active,
