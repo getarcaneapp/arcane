@@ -390,9 +390,12 @@ func (s *Service) Perform(ctx context.Context, localSync *projectInternal.GitOps
 		return PerformResult{Result: result}, s.failBackup(ctx, localSync, result, actor, backupFailureReason(err), "Failed to snapshot project files", err, false)
 	}
 
-	lock := s.branchLock(localSync.RepositoryID, localSync.Branch)
-	lock.Lock()
-	defer lock.Unlock()
+	// A bidirectional plan already holds this lock from checkout through push.
+	if opts.Plan == nil {
+		lock := s.branchLock(localSync.RepositoryID, localSync.Branch)
+		lock.Lock()
+		defer lock.Unlock()
+	}
 
 	for attempt := opts.Attempt + 1; attempt <= BackupPushAttempts; attempt++ {
 		outcome, retry, commitBackupErr := s.commitBackup(ctx, localSync, project, actor, result, authConfig, identity, snapshot, baseline, opts, startedAt)
