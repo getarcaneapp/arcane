@@ -1,7 +1,7 @@
-import { swarmService } from '#lib/services/swarm-service.js';
-import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import type { SwarmRuntimeStatus } from '#lib/types/swarm.js';
 import { hasPermission } from '#lib/utils/auth.js';
-import { readableEnvironments, sumAcrossEnvironments, type EnvironmentFailure } from '#lib/utils/environments.js';
+import { environmentScope, readableEnvironments, type EnvironmentFailure, type EnvironmentSum } from '#lib/utils/environments.js';
 
 export type SwarmEnvironments = {
 	environments: EnvironmentRef[];
@@ -14,12 +14,10 @@ export function swarmReadableEnvironments(permission: string): EnvironmentRef[] 
 	return readableEnvironments(permission).filter((environment) => hasPermission('swarm:read', environment.id));
 }
 
-export async function loadSwarmEnvironments(permission: string): Promise<SwarmEnvironments> {
-	await environmentStore.ready;
-	const readable = swarmReadableEnvironments(permission);
-	const status = await sumAcrossEnvironments(readable, (scope, config) => swarmService.getSwarmStatus(scope, config), {
-		enabled: false
-	});
+export function selectSwarmEnvironments(
+	readable: EnvironmentRef[],
+	status: EnvironmentSum<SwarmRuntimeStatus>
+): SwarmEnvironments {
 	const clusterIds = new Map(status.byEnvironment.map((entry) => [entry.environment.id, entry.data.clusterId]));
 	const managers = readable.filter((environment) => clusterIds.get(environment.id));
 	const clusters = new Set<string>();
@@ -33,6 +31,6 @@ export async function loadSwarmEnvironments(permission: string): Promise<SwarmEn
 		environments,
 		managers,
 		failedEnvironments: status.failedEnvironments,
-		scope: environments.map((environment) => environment.id).join(',')
+		scope: environmentScope(environments)
 	};
 }
