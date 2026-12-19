@@ -197,11 +197,16 @@ func applyPatch(res *types.ScimUser, req types.ScimPatchRequest) error {
 			if err := json.Unmarshal(op.Value, &values); err != nil {
 				return newScimError(http.StatusBadRequest, "invalidValue", "a patch value without a path must be an object")
 			}
+			var displayName string
 			for _, key := range slices.Sorted(maps.Keys(values)) {
 				if err := patchAttribute(res, kind, key, values[key]); err != nil {
 					return err
 				}
+				if strings.EqualFold(stripSchema(strings.TrimSpace(key)), "displayName") {
+					displayName = strings.TrimSpace(res.DisplayName)
+				}
 			}
+			res.DisplayName = cmp.Or(displayName, res.DisplayName)
 			continue
 		}
 		if err := patchAttribute(res, kind, op.Path, op.Value); err != nil {
