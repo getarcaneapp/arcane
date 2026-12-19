@@ -2085,17 +2085,9 @@ func TestMigration00134_HostTemperaturesUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
-func TestMigration00142_ActivityListOrderUpDown(t *testing.T) {
-	ctx := t.Context()
-	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-activity-list-order.db")
-	rawDB.SetMaxOpenConns(1)
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 142))
-
-	rows, err := rawDB.QueryContext(ctx, `EXPLAIN QUERY PLAN
-		SELECT * FROM activities WHERE environment_id = ?
-		ORDER BY CASE WHEN status IN ('queued', 'running') THEN 0 ELSE 1 END ASC,
-			COALESCE(ended_at, created_at) DESC, id DESC
-		LIMIT 50`, "0")
+func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) string {
+	t.Helper()
+	rows, err := rawDB.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var steps []string
@@ -2106,7 +2098,37 @@ func TestMigration00142_ActivityListOrderUpDown(t *testing.T) {
 		steps = append(steps, detail)
 	}
 	require.NoError(t, rows.Err())
-	plan := strings.Join(steps, "\n")
+	return strings.Join(steps, "\n")
+}
+
+func TestMigration00143_UsersLowerEmailUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-users-lower-email.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 143))
+
+	plan := sqliteQueryPlan(t, rawDB, `SELECT id FROM users
+		WHERE id <> ? AND (username = ? OR LOWER(email) = LOWER(?)) LIMIT 1`, "", "alice", "Alice@example.com")
+	assert.Contains(t, plan, "idx_users_lower_email")
+	assert.NotContains(t, plan, "SCAN users")
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 142))
+	const countIndex = `SELECT COUNT(*) FROM pragma_index_list('users') WHERE name = 'idx_users_lower_email'`
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, countIndex).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestMigration00142_ActivityListOrderUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-activity-list-order.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 142))
+
+	plan := sqliteQueryPlan(t, rawDB, `SELECT * FROM activities WHERE environment_id = ?
+		ORDER BY CASE WHEN status IN ('queued', 'running') THEN 0 ELSE 1 END ASC,
+			COALESCE(ended_at, created_at) DESC, id DESC
+		LIMIT 50`, "0")
 	assert.Contains(t, plan, "USING INDEX idx_activities_environment_list_order")
 	assert.NotContains(t, plan, "TEMP B-TREE")
 
