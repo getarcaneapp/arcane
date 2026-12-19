@@ -21,6 +21,7 @@ import (
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
+	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
 
@@ -39,6 +40,22 @@ import (
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/types/v3"
 )
+
+func TestVolumeContainerNamesOnlyIncludesReadableAttachments(t *testing.T) {
+	reader := authz.NewPermissionSet()
+	reader.AddEnv("0", authz.PermContainersList)
+	reader.AddResource("0", authz.ResourceTypeContainer, "web", authz.PermContainersRead)
+	reader.AddResource("0", authz.ResourceTypeContainer, "other", authz.PermContainersRead)
+	ctx := context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, reader)
+	containers := []mobyContainer.Summary{
+		{ID: "a", Names: []string{"/web"}},
+		{ID: "b", Names: []string{"/private"}},
+		{ID: "other", Names: []string{"/unattached"}},
+	}
+
+	names := (&VolumeService{}).volumeContainerNames(ctx, "0", containers, []string{"a", "b"})
+	require.Equal(t, map[string]string{"a": "web"}, names)
+}
 
 func TestEnrichVolumesWithUsageData(t *testing.T) {
 	tests := []struct {

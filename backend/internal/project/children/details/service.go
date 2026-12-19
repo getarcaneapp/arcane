@@ -15,6 +15,7 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
+	"golang.org/x/sync/errgroup"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 
@@ -22,6 +23,7 @@ import (
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/updater/labels"
+	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
@@ -338,18 +340,30 @@ func MergeProjectContainerUpdateInfo(base map[string]*types.ImageUpdateInfo, ser
 	return result
 }
 
-func (s *Service) ConfiguredRuntimeServices(ctx context.Context, services []types.ProjectRuntimeService) []types.ProjectRuntimeService {
+func (s *Service) ConfiguredRuntimeServices(ctx context.Context, runtime ...[]types.ProjectRuntimeService) [][]types.ProjectRuntimeService {
 	cli, err := s.dockerService.GetClient(ctx)
 	if err != nil {
-		return services
+		return runtime
 	}
-	resolved := slices.Clone(services)
-	for i := range resolved {
-		resolved[i].Image = imageref.ConfiguredImage(ctx, cli, mobyContainer.Summary{
-			ID:    resolved[i].ContainerID,
-			Image: resolved[i].Image,
-		})
+	resolved := make([][]types.ProjectRuntimeService, len(runtime))
+	var inspections errgroup.Group
+	inspections.SetLimit(8)
+	for i, services := range runtime {
+		resolved[i] = slices.Clone(services)
+		for j, service := range services {
+			if !refs.IsImageIDLikeReference(service.Image) || ctx.Err() != nil {
+				continue
+			}
+			inspections.Go(func() error {
+				resolved[i][j].Image = imageref.ConfiguredImage(ctx, cli, mobyContainer.Summary{
+					ID:    service.ContainerID,
+					Image: service.Image,
+				})
+				return nil
+			})
+		}
 	}
+	_ = inspections.Wait()
 	return resolved
 }
 

@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/hex"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -148,13 +147,28 @@ type (
 	}
 
 	DiscoveredSnapshot struct {
-		ID      string    `json:"id"`
+		ID string `json:"id"`
+		snapshotDetails
+	}
+
+	snapshotDetails struct {
 		Time    time.Time `json:"time"`
 		Label   string    `json:"label"`
 		Tags    []string  `json:"tags"`
 		Summary struct {
 			TotalBytesProcessed int64 `json:"total_bytes_processed"`
 		} `json:"summary"`
+	}
+
+	// Embedded pointers distinguish absent keys from explicit nulls or empty IDs.
+	snapshotEntry struct {
+		Snapshot *struct {
+			ID string `json:"id"`
+		} `json:",embed"`
+		Group *struct {
+			Snapshots []*snapshotEntry `json:"snapshots"`
+		} `json:",embed"`
+		snapshotDetails
 	}
 
 	DiscoveredRecords[T any] struct {
@@ -721,60 +735,47 @@ func decodeSnapshots(output string) ([]DiscoveredSnapshot, error) {
 	if trimmedOutput == "" || trimmedOutput[0] != '[' {
 		return nil, errors.New("invalid Rustic snapshot listing: expected an array")
 	}
-	var entries []jsontext.Value
-	if err := json.Unmarshal([]byte(output), &entries); err != nil {
+	var entries []*snapshotEntry
+	if err := json.UnmarshalRead(strings.NewReader(output), &entries); err != nil {
 		return nil, fmt.Errorf("failed to decode Rustic snapshots: %w", err)
 	}
 
 	snapshots := make([]DiscoveredSnapshot, 0, len(entries))
-	grouped := false
 	for index, entry := range entries {
-		if entry.Kind() != '{' {
+		if entry == nil {
 			return nil, fmt.Errorf("invalid Rustic snapshot listing entry %d: expected an object", index)
 		}
-		var fields map[string]jsontext.Value
-		if err := json.Unmarshal(entry, &fields); err != nil {
-			return nil, fmt.Errorf("failed to decode Rustic snapshot listing entry %d: %w", index, err)
-		}
-		_, hasID := fields["id"]
-		groupEntries, hasSnapshots := fields["snapshots"]
-		if hasID == hasSnapshots {
+		grouped := entry.Group != nil
+		if (entry.Snapshot != nil) == grouped {
 			return nil, fmt.Errorf("invalid Rustic snapshot listing entry %d: expected an ID or snapshot group", index)
 		}
-		if index > 0 && grouped != hasSnapshots {
+		if grouped != (entries[0].Group != nil) {
 			return nil, errors.New("invalid Rustic snapshot listing: mixed flat and grouped entries")
 		}
-		grouped = hasSnapshots
-		members := []jsontext.Value{entry}
-		if hasSnapshots {
-			if groupEntries.Kind() != '[' {
+		members := []*snapshotEntry{entry}
+		if grouped {
+			members = entry.Group.Snapshots
+			if members == nil {
 				return nil, fmt.Errorf("invalid Rustic snapshot group %d: expected a snapshots array", index)
-			}
-			members = nil
-			if err := json.Unmarshal(groupEntries, &members); err != nil {
-				return nil, fmt.Errorf("failed to decode Rustic snapshot group %d: %w", index, err)
 			}
 		}
 		for memberIndex, member := range members {
-			location := kit.Ternary(hasSnapshots, fmt.Sprintf("group %d entry %d", index, memberIndex), fmt.Sprintf("listing entry %d", index))
-			var memberFields map[string]jsontext.Value
-			if member.Kind() != '{' {
-				return nil, fmt.Errorf("invalid Rustic snapshot %s: expected a snapshot object", location)
+			if member == nil {
+				return nil, fmt.Errorf("invalid Rustic snapshot group %d entry %d: expected a snapshot object", index, memberIndex)
 			}
-			if err := json.Unmarshal(member, &memberFields); err != nil {
-				return nil, fmt.Errorf("invalid Rustic snapshot %s: failed to decode Rustic snapshot fields: %w", location, err)
+			if member.Group != nil {
+				return nil, fmt.Errorf("invalid Rustic snapshot group %d entry %d: expected a flat snapshot object", index, memberIndex)
 			}
-			if _, nested := memberFields["snapshots"]; nested {
-				return nil, fmt.Errorf("invalid Rustic snapshot %s: expected a flat snapshot object", location)
+			if member.Snapshot == nil || !fullSnapshotID(member.Snapshot.ID) {
+				if grouped {
+					return nil, fmt.Errorf("invalid Rustic snapshot group %d entry %d: invalid full snapshot ID", index, memberIndex)
+				}
+				return nil, fmt.Errorf("invalid Rustic snapshot listing entry %d: invalid full snapshot ID", index)
 			}
-			var snapshot DiscoveredSnapshot
-			if err := json.Unmarshal(member, &snapshot); err != nil {
-				return nil, fmt.Errorf("invalid Rustic snapshot %s: failed to decode Rustic snapshot payload: %w", location, err)
-			}
-			if !fullSnapshotID(snapshot.ID) {
-				return nil, fmt.Errorf("invalid Rustic snapshot %s: invalid full snapshot ID", location)
-			}
-			snapshots = append(snapshots, snapshot)
+			snapshots = append(snapshots, DiscoveredSnapshot{ //exhaustruct:enforce
+				ID:              member.Snapshot.ID,
+				snapshotDetails: member.snapshotDetails,
+			})
 		}
 	}
 	return snapshots, nil

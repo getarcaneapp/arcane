@@ -172,6 +172,86 @@ func TestDeleteUserAllowsDeletingAdminWhenAnotherAdminExists(t *testing.T) {
 	require.ErrorIs(t, err, common.ErrUserNotFound)
 }
 
+func TestListUsersPaginatedBatchesAccessQueries(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&groupInternal.Group{}))
+	roles := roleInternal.NewRoleService(db)
+	t.Cleanup(roles.Stop)
+	require.NoError(t, roles.EnsureBuiltInRoles(t.Context()))
+	svc := userInternal.NewUserService(userInternal.UserServiceParams{DB: db, RoleService: roles})
+	t.Cleanup(svc.Stop)
+	scoped, roleErr := roles.CreateRole(t.Context(), "Container list", nil, []string{authz.PermContainersList})
+	require.NoError(t, roleErr)
+	for i := range 50 {
+		id := fmt.Sprintf("user-%02d", i)
+		createTestUser(t, svc, id, id)
+		assignment := roleInternal.UserRoleAssignment{UserID: id, RoleID: authz.BuiltInRoleMonitor, Source: "manual"}
+		switch id {
+		case "user-02":
+			assignment = roleInternal.UserRoleAssignment{UserID: id, RoleID: scoped.ID, Source: "manual", EnvironmentID: new("env-a")}
+		case "user-03":
+			assignment = roleInternal.UserRoleAssignment{
+				UserID:        id,
+				RoleID:        scoped.ID,
+				Source:        "manual",
+				EnvironmentID: new("env-b"),
+				ResourceType:  new(authz.ResourceTypeContainer),
+				ResourceID:    new("container-1"),
+			}
+		}
+		require.NoError(t, db.Create(&assignment).Error)
+	}
+	group := groupInternal.Group{Name: "Admins"}
+	require.NoError(t, db.Create(&group).Error)
+	require.NoError(t, db.Create(&groupInternal.GroupMember{GroupID: group.ID, UserID: "user-01", Source: "manual"}).Error)
+	require.NoError(t, db.Create(&groupInternal.GroupRoleAssignment{GroupID: group.ID, RoleID: authz.BuiltInRoleAdmin}).Error)
+
+	queries := 0
+	count := func(*gorm.DB) { queries++ }
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_queries", count))
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_rows", count))
+	list := func(limit int) int {
+		queries = 0
+		users, _, err := svc.ListUsersPaginated(t.Context(), pagination.QueryParams{Limit: limit, Sort: "Username", Order: "asc"})
+		require.NoError(t, err)
+		require.Len(t, users, limit)
+		for _, u := range users {
+			require.Len(t, u.RoleAssignments, 1)
+			require.NotEmpty(t, u.RoleAssignments[0].RoleName)
+			require.Equal(t, u.ID == "user-01", u.IsGlobalAdmin)
+			if u.IsGlobalAdmin {
+				require.Len(t, u.Groups, 1)
+				require.Equal(t, group.Name, u.Groups[0].Name)
+			} else {
+				require.Empty(t, u.Groups)
+			}
+			switch u.ID {
+			case "user-02":
+				require.Equal(t, map[string][]string{"env-a": {authz.PermContainersList}}, u.PermissionsByEnv)
+				require.Empty(t, u.ResourcePermissions)
+			case "user-03":
+				require.Empty(t, u.PermissionsByEnv)
+				require.Equal(t, map[string][]types.ResourceGrant{
+					"env-b": {{Type: authz.ResourceTypeContainer, ID: "container-1", Permissions: []string{authz.PermContainersList}}},
+				}, u.ResourcePermissions)
+			default:
+				require.Len(t, u.PermissionsByEnv, 1)
+				want := authz.BuiltInMonitorPermissions()
+				if u.IsGlobalAdmin {
+					want = authz.AllPermissions()
+				}
+				require.ElementsMatch(t, want, u.PermissionsByEnv["global"])
+				require.Empty(t, u.ResourcePermissions)
+			}
+		}
+		t.Logf("%d users: %d queries", limit, queries)
+		return queries
+	}
+	cold := list(1)
+	require.Equal(t, cold, list(50))
+	require.Equal(t, cold-2, list(50))
+}
+
 func TestListUsersPaginatedSetsCanDeleteFromGlobalAdminCount(t *testing.T) {
 	userSvc, roleSvc := setupUserAndRoleServices(t)
 	ctx := t.Context()

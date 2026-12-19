@@ -18,7 +18,7 @@
 
 	const environments = $derived(environmentStore.filterable);
 	const filter = $derived(environmentStore.filter);
-	const picked = $derived(environments.filter((env) => filter.includes(env.id)));
+	const picked = $derived(filter.length === 0 ? [] : environmentStore.shown);
 	const title = $derived(picked.length === 0 ? m.all_environments() : picked.map((env) => env.name).join(', '));
 	const subtitle = $derived(
 		picked.length === 0
