@@ -41,7 +41,7 @@ type (
 		getClient     func(context.Context) (*mobyClient.Client, error)
 		dockerHost    func() (string, error)
 		cache         *cache.Cache[string, cachedStats]
-		inspectCache  *cache.Cache[string, mobyContainer.InspectResponse]
+		inspectCache  *cache.Cache[string, *inspectMetrics]
 		history       stats.Store
 		sampleTimeout time.Duration
 		batchTimeout  time.Duration
@@ -63,8 +63,13 @@ type (
 		rx, tx, read, write uint64
 	}
 
+	inspectMetrics struct {
+		startedAt    *time.Time
+		restartCount int64
+	}
+
 	resourceSample struct {
-		inspect *mobyContainer.InspectResponse
+		inspect *inspectMetrics
 		stats   mobyContainer.StatsResponse
 	}
 
@@ -107,7 +112,7 @@ func New(p Params) *Service {
 			JanitorInterval: p.CacheTTL,
 		},
 		// Restart count and start time only change on restart, so metrics reuse inspects for a minute.
-		inspectCache: &cache.Cache[string, mobyContainer.InspectResponse]{
+		inspectCache: &cache.Cache[string, *inspectMetrics]{
 			Capacity:        ContainerResourceSampleCacheSize,
 			TTL:             time.Minute,
 			JanitorInterval: time.Minute,
@@ -405,9 +410,9 @@ func (s *Service) ObserveResources(meter metric.Meter, list func(context.Context
 			}
 			return resourceSample{
 				stats: sample.stats,
-				inspect: func() *mobyContainer.InspectResponse {
+				inspect: func() *inspectMetrics {
 					if cached, ok, _ := s.inspectCache.Get(id); ok {
-						return &cached
+						return cached
 					}
 					dockerClient, clientErr := s.getClient(ctx)
 					if clientErr != nil {
@@ -417,11 +422,16 @@ func (s *Service) ObserveResources(meter metric.Meter, list func(context.Context
 					if inspectErr != nil {
 						return nil
 					}
-					s.inspectCache.Set(cache.Entry[string, mobyContainer.InspectResponse]{
+					startedAt, parseErr := time.Parse(time.RFC3339Nano, kit.FromPtr(inspect.Container.State).StartedAt)
+					metrics := &inspectMetrics{ //exhaustruct:enforce
+						startedAt:    kit.Ternary(parseErr == nil, &startedAt, nil),
+						restartCount: int64(inspect.Container.RestartCount),
+					}
+					s.inspectCache.Set(cache.Entry[string, *inspectMetrics]{
 						Key:   id,
-						Value: inspect.Container,
+						Value: metrics,
 					})
-					return &inspect.Container
+					return metrics
 				}(),
 			}, nil
 		})
@@ -469,9 +479,9 @@ func (r *resourceInstruments) observe(o metric.Observer, c mobyContainer.Summary
 	if sample.inspect == nil {
 		return
 	}
-	o.ObserveInt64(r.restarts, int64(sample.inspect.RestartCount), labels)
-	if startedAt, err := time.Parse(time.RFC3339Nano, kit.FromPtr(sample.inspect.State).StartedAt); err == nil {
-		o.ObserveFloat64(r.uptime, time.Since(startedAt).Seconds(), labels)
+	o.ObserveInt64(r.restarts, sample.inspect.restartCount, labels)
+	if startedAt := sample.inspect.startedAt; startedAt != nil {
+		o.ObserveFloat64(r.uptime, time.Since(*startedAt).Seconds(), labels)
 	}
 }
 
