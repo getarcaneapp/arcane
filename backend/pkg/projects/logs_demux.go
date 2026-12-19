@@ -98,10 +98,20 @@ func (c *logsDemuxDockerClient) ContainerLogs(ctx context.Context, containerID s
 	source, known := c.sources[strings.ToLower(strings.TrimSpace(containerID))]
 	c.mu.RUnlock()
 	// Leave Compose's own restart cursors and unseen containers alone.
-	if since := c.options.SinceBySource[source.name]; known && since != "" && options.Since == c.options.Since {
-		options.Since = since
+	since := options.Since
+	if resume := c.options.SinceBySource[source.name]; known && resume != "" && since == c.options.Since {
+		since = resume
 	}
-	resp, err := c.APIClient.ContainerLogs(ctx, containerID, options)
+	resp, err := c.APIClient.ContainerLogs(ctx, containerID, mobyClient.ContainerLogsOptions{ //exhaustruct:enforce
+		ShowStdout: options.ShowStdout,
+		ShowStderr: options.ShowStderr,
+		Since:      since,
+		Until:      options.Until,
+		Timestamps: options.Timestamps,
+		Follow:     options.Follow,
+		Tail:       options.Tail,
+		Details:    options.Details,
+	})
 	if err != nil {
 		return resp, err
 	}

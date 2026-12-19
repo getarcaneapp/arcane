@@ -17,6 +17,7 @@
 	import { containerService } from '#lib/services/container-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
+	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import { operationWatchStore, type OperationWatch } from '#lib/stores/operation-watch.store.svelte.js';
 	import type { MessageResponse } from '#lib/types/base.js';
 	import type { ContainerDetails } from '#lib/types/container.js';
@@ -90,6 +91,16 @@
 	} = $props();
 
 	const environmentSettings = useEnvironmentSettings(() => environmentId);
+	const supportsProjectWatch = $derived(
+		environmentId === LOCAL_DOCKER_ENVIRONMENT_ID ||
+			(type === 'project' &&
+				environmentStore.available.some(
+					(env) => env.id === environmentId && env.agentCapabilities?.includes('project-log-resume-v1')
+				))
+	);
+	const projectWatchLabel = $derived(
+		supportsProjectWatch ? m.watch_output() : `${m.watch_output()} — ${m.metrics_history_agent_outdated()}`
+	);
 	const queryClient = useQueryClient();
 
 	const isLoading = $state<LoadingStates>({
@@ -685,7 +696,7 @@
 	});
 </script>
 
-{#snippet watchItem(onWatch: () => void, disabled: boolean, label = m.watch_output())}
+{#snippet watchItem(onWatch: () => void, disabled: boolean, label: string)}
 	<DropdownMenu.Item onclick={onWatch} {disabled}>
 		<TerminalIcon class="size-4" />
 		{label}
@@ -695,13 +706,13 @@
 {#snippet upMenu(disabled: boolean)}
 	<DeployOptionsMenuItems />
 	<DropdownMenu.Separator />
-	{@render watchItem(() => confirmDeploy(true), disabled)}
+	{@render watchItem(() => confirmDeploy(true), disabled || !supportsProjectWatch, projectWatchLabel)}
 {/snippet}
 
 {#snippet redeployMenu(disabled: boolean)}
 	<DeployOptionsMenuItems />
 	<DropdownMenu.Separator />
-	{@render watchItem(() => confirmRedeploy(true), disabled)}
+	{@render watchItem(() => confirmRedeploy(true), disabled || !supportsProjectWatch, projectWatchLabel)}
 {/snippet}
 
 {#snippet pullMenu(disabled: boolean)}
