@@ -2,9 +2,10 @@ package types
 
 type (
 	LogStreamOptions struct {
-		Tail       string
-		Since      string
-		Follow     bool
-		Timestamps bool
+		SinceBySource map[string]string
+		Tail          string
+		Since         string
+		Follow        bool
+		Timestamps    bool
 	}
 )

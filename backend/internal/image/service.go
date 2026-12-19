@@ -1226,9 +1226,8 @@ func (s *ImageService) CheckImageAccess(ctx context.Context, envID, perm, imageR
 
 func (s *ImageService) ListImagesPaginated(ctx context.Context, params pagination.QueryParams) ([]types.ImageSummary, pagination.Response, error) {
 	var (
-		dockerImages  []mobyImage.Summary
-		containers    []mobyContainer.Summary
-		updateRecords []imageupdateInternal.ImageUpdateRecord
+		dockerImages []mobyImage.Summary
+		containers   []mobyContainer.Summary
 	)
 
 	g, groupCtx := errgroup.WithContext(ctx)
@@ -1280,12 +1279,6 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 		imageIDs = append(imageIDs, img.ID)
 	}
 
-	if len(imageIDs) > 0 {
-		if err := s.db.WithContext(ctx).Where("id IN ? OR image_id IN ?", imageIDs, imageIDs).Find(&updateRecords).Error; err != nil {
-			return nil, pagination.Response{}, fmt.Errorf("failed to fetch image update records: %w", err)
-		}
-	}
-
 	vulnerabilityMap, err := func() (map[string]*types.VulnerabilityScanSummary, error) {
 		if len(imageIDs) == 0 {
 			return nil, nil
@@ -1296,13 +1289,37 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 		return nil, pagination.Response{}, err
 	}
 
+	pageFirst := params.Limit > 0 && strings.TrimSpace(params.Filters["updates"]) == ""
+	var updates map[string]*imageupdateInternal.ImageUpdateRecord
+	if !pageFirst {
+		updates, err = s.loadImageUpdateMap(ctx, imageIDs)
+		if err != nil {
+			return nil, pagination.Response{}, err
+		}
+	}
+
 	result := s.getImagePaginationConfig().SearchOrderAndPaginate(MapDockerImagesToDTOs(
 		dockerImages,
 		containers,
 		BuildVolumeUsageMap(containers, s.BuildProjectIDMap(ctx, containers)),
-		buildUpdateMap(updateRecords),
+		updates,
 		vulnerabilityMap,
 	), params)
+	if pageFirst {
+		pageIDs := imageIDs[:len(result.Items)]
+		for i := range result.Items {
+			pageIDs[i] = result.Items[i].ID
+		}
+		updates, err = s.loadImageUpdateMap(ctx, pageIDs)
+		if err != nil {
+			return nil, pagination.Response{}, err
+		}
+		for i := range result.Items {
+			if record := updates[result.Items[i].ID]; record != nil {
+				result.Items[i].UpdateInfo = record.UpdateInfo() // keep: enriches the paginated rows in place
+			}
+		}
+	}
 
 	return result.Items, pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params), nil
 }
@@ -1459,6 +1476,17 @@ func BuildVolumeUsageMap(containers []mobyContainer.Summary, projectIDByName map
 	}
 
 	return usageMap
+}
+
+func (s *ImageService) loadImageUpdateMap(ctx context.Context, imageIDs []string) (map[string]*imageupdateInternal.ImageUpdateRecord, error) {
+	if len(imageIDs) == 0 {
+		return nil, nil
+	}
+	var records []imageupdateInternal.ImageUpdateRecord
+	if err := s.db.WithContext(ctx).Where("id IN ? OR image_id IN ?", imageIDs, imageIDs).Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("failed to fetch image update records: %w", err)
+	}
+	return buildUpdateMap(records), nil
 }
 
 func buildUpdateMap(records []imageupdateInternal.ImageUpdateRecord) map[string]*imageupdateInternal.ImageUpdateRecord {

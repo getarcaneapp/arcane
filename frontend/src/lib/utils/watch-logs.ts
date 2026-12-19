@@ -7,25 +7,53 @@ export function attachProjectLogsToWatch(
 	append: (line: string) => void
 ): () => void {
 	let active = true;
+	const cursors = new Map<string, { timestamp: string; boundary: Map<string, number>; replay?: Map<string, number> }>();
 
-	const client = new ReconnectingWebSocket<string>({
-		buildUrl: async () => {
+	const client = new ReconnectingWebSocket({
+		buildUrl: () => {
 			const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-			return `${protocol}://${window.location.host}/api/agents/${environmentId}/ws/projects/${projectId}/logs?follow=true&tail=all&since=${sinceEpochSeconds}&timestamps=false&format=json&batched=true`;
-		},
-		parseMessage: (evt) => {
-			if (typeof evt.data !== 'string') return null;
-			try {
-				return JSON.parse(evt.data);
-			} catch {
-				return null;
+			const url = new URL(
+				`${protocol}://${window.location.host}/api/agents/${environmentId}/ws/projects/${projectId}/logs?follow=true&tail=all&since=${sinceEpochSeconds}&timestamps=true&format=json&batched=true`
+			);
+			if (cursors.size) {
+				const resume = new Map<string, string>();
+				for (const [source, cursor] of cursors) {
+					resume.set(source, cursor.timestamp);
+					cursor.replay = new Map(cursor.boundary);
+				}
+				url.searchParams.set('resume', JSON.stringify(Object.fromEntries(resume)));
 			}
+			return url.href;
 		},
 		onMessage: (payload) => {
-			if (!active || !payload) return;
-			const entries = Array.isArray(payload) ? payload : [payload];
+			if (!active) return;
+			const entries: unknown[] = Array.isArray(payload) ? payload : [payload];
 			for (const entry of entries) {
-				appendLogEntry(entry, append);
+				if (!entry || typeof entry !== 'object') continue;
+				const { service, message, timestamp, level } = entry as Record<string, unknown>;
+				if (typeof message !== 'string' || !message) continue;
+
+				const source = typeof service === 'string' ? service : '';
+				if (source && typeof timestamp === 'string' && timestamp && level !== 'error') {
+					let cursor = cursors.get(source);
+					if (!cursor) {
+						cursor = { timestamp, boundary: new Map() };
+						cursors.set(source, cursor);
+					} else if (cursor.timestamp !== timestamp) {
+						cursor.timestamp = timestamp;
+						cursor.boundary.clear();
+						cursor.replay = undefined;
+					}
+					// Compose's since is inclusive. Skip only occurrences seen before reconnecting.
+					const key = level === 'stderr' ? `stderr:${message}` : `stdout:${message}`;
+					const remaining = cursor.replay?.get(key);
+					if (remaining) {
+						cursor.replay?.set(key, remaining - 1);
+						continue;
+					}
+					cursor.boundary.set(key, (cursor.boundary.get(key) ?? 0) + 1);
+				}
+				append(source ? `${source}  | ${message}` : message);
 			}
 		},
 		shouldReconnect: () => active,
@@ -38,16 +66,4 @@ export function attachProjectLogsToWatch(
 		active = false;
 		client.close();
 	};
-}
-
-function appendLogEntry(entry: unknown, append: (line: string) => void) {
-	if (!entry || typeof entry !== 'object') {
-		return;
-	}
-	const { service, message } = entry as { service?: unknown; message?: unknown };
-	if (typeof message !== 'string' || message === '') {
-		return;
-	}
-	const prefix = typeof service === 'string' && service !== '' ? `${service}  | ` : '';
-	append(`${prefix}${message}`);
 }

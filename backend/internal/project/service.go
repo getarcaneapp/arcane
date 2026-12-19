@@ -2683,7 +2683,7 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 			if !opts.IncludeUpdateInfo {
 				return nil
 			}
-			configured := s.details.ConfiguredRuntimeServices(ctx, runtimeServices)
+			configured := s.details.ConfiguredRuntimeServices(ctx, runtimeServices)[0]
 			imageRefs := projects.ImageRefsFrom(composeServices, func(svc composeTypes.ServiceConfig) string { return svc.Image })
 			if len(imageRefs) == 0 {
 				imageRefs = projects.ImageRefsFrom(configured, func(svc types.ProjectRuntimeService) string { return svc.Image })
@@ -2826,10 +2826,7 @@ func (s *ProjectService) enrichProjectsWithUpdateInfo(
 	for _, record := range s.details.ServiceUpdateRecords(ctx, projectIDs) {
 		recordsByProjectID[record.ProjectID] = append(recordsByProjectID[record.ProjectID], record)
 	}
-	configuredByIndex := make([][]types.ProjectRuntimeService, len(runtimeByIndex))
-	for i, runtime := range runtimeByIndex {
-		configuredByIndex[i] = s.details.ConfiguredRuntimeServices(ctx, runtime)
-	}
+	configuredByIndex := s.details.ConfiguredRuntimeServices(ctx, runtimeByIndex...)
 	scoped := s.details.ContainerUpdateInfo(ctx, slices.Concat(configuredByIndex...))
 	out := make([]types.Project, 0, len(details))
 	for i, d := range details {
