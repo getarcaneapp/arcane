@@ -249,6 +249,7 @@ function createActivityStore() {
 			switch (event.type) {
 				case 'snapshot':
 					replaceEnvironmentSnapshot(environmentId, event.activities ?? []);
+					rebuildActivities();
 					break;
 				case 'activity':
 					if (event.activity) {
@@ -345,18 +346,21 @@ function createActivityStore() {
 			}
 		} else {
 			const rows = result.data.value.data ?? [];
+			const rowsByEnvironment = included.length > 1 ? Map.groupBy(rows, (row) => row.environmentId) : undefined;
+			const previousSnapshots = state.environmentActivities;
 			for (const environment of included) {
 				const failure = result.data.failures.find((entry) => entry.environment.id === environment.id);
 				if (failure) {
 					setSnapshotError(environment.id, new Error(failure.message));
 					continue;
 				}
-				const environmentRows = included.length > 1 ? rows.filter((row) => row.environmentId === environment.id) : rows;
-				const arrivedLive = (state.environmentActivities[environment.id] ?? []).filter(
+				const environmentRows = rowsByEnvironment ? (rowsByEnvironment.get(environment.id) ?? []) : rows;
+				const arrivedLive = (previousSnapshots[environment.id] ?? []).filter(
 					(activity) => !knownBefore.has(activity.id) && !environmentRows.some((row) => row.id === activity.id)
 				);
 				replaceEnvironmentSnapshot(environment.id, [...arrivedLive, ...environmentRows]);
 			}
+			if (state.environmentActivities !== previousSnapshots) rebuildActivities();
 		}
 
 		await fetchSnapshots(
@@ -408,7 +412,6 @@ function createActivityStore() {
 			streamError: false,
 			errorMessage: undefined
 		}));
-		rebuildActivities();
 	}
 
 	function rebuildActivities() {
