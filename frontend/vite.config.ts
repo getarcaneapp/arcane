@@ -7,6 +7,8 @@ import Icons from 'unplugin-icons/vite';
 import { defineConfig, searchForWorkspaceRoot, lazyPlugins } from 'vite-plus';
 import { z } from 'zod';
 
+import { shadcnRules, uiRules } from './shadcn-lint';
+
 const backend = process.env['DEV_BACKEND_URL'] || 'http://localhost:3552';
 const { protocol, hostname } = new URL(backend);
 const localHTTPS = protocol === 'https:' && ['localhost', '127.0.0.1'].includes(hostname);
@@ -16,6 +18,12 @@ const insecureTLS = z
 	.parse(process.env['DEV_BACKEND_INSECURE_TLS']?.trim());
 
 export default defineConfig(({ command }) => ({
+	lint: {
+		overrides: [
+			{ files: ['src/**/*.ts'], jsPlugins: ['@shadcn/lint'], rules: shadcnRules },
+			{ files: ['src/lib/components/ui/**/*.ts'], rules: uiRules }
+		]
+	},
 	plugins: lazyPlugins(() => [
 		tailwindcss(),
 		sveltekit({

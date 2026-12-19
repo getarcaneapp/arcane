@@ -5,7 +5,7 @@ set working-directory := '..'
 list:
     @{{ just_executable() }} --justfile {{ justfile() }} --list deps
 
-# Install dependencies: frontend, tests, node, backend, cli, types, go, all
+# Install dependencies: frontend, oxvelte, tests, node, backend, cli, types, go, all
 mod install 'deps/install.just'
 
 # Update dependencies: frontend, go [--patch], all

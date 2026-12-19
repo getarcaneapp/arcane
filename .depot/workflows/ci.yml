@@ -152,11 +152,11 @@ jobs:
       - name: Build frontend
         run: just build single frontend
 
-      - name: Run workspace type checks
-        run: just lint js
+      - name: Install Oxvelte
+        run: just deps install oxvelte
 
-      - name: Run shadcn lint
-        run: vp -C frontend run lint
+      - name: Run workspace type checks and lint
+        run: just lint js
 
   e2e-tests:
     name: E2E Tests (${{ matrix.database.name }})
@@ -165,7 +165,6 @@ jobs:
     runs-on:
       size: 4x16
       image: g7r5wqb57k.registry.depot.dev/ci:latest
-    # Passing runs finish in about 17 minutes; a broken stack must not grind through retries for hours.
     timeout-minutes: 45
     permissions:
       contents: read

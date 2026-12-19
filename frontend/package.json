@@ -14,7 +14,8 @@
 		"format": "vp fmt ./src",
 		"format:check": "vp fmt --check ./src",
 		"fallow": "fallow",
-		"lint": "eslint src && oxvelte lint src/"
+		"lint": "vp lint src/ && oxvelte lint src/ && eslint 'src/**/*.svelte'",
+		"lint:fix": "vp lint --fix src/ && oxvelte lint --fix src/ && eslint --fix 'src/**/*.svelte'"
 	},
 	"dependencies": {
 		"@codemirror/autocomplete": "^6.20.4",
@@ -90,7 +91,6 @@
 		"eslint": "^10.17.0",
 		"fallow": "^3.59.0",
 		"isomorphic-dompurify": "^4.10.0",
-		"oxlint": "^1.98.0",
 		"paneforge": "^1.0.2",
 		"shadcn-svelte": "^1.8.2",
 		"shiki": "^4.6.1",
