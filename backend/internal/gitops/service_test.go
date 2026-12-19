@@ -2911,11 +2911,27 @@ func TestGitOpsBidirectional_CountsAndFilters(t *testing.T) {
 	env := setupGitOpsBackupTestService(t)
 	syncRecord := env.createBackup(t, types.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
 
-	syncs, _, counts, err := env.service.GetSyncsPaginated(t.Context(), "0", pagination.QueryParams{
+	syncQueries := 0
+	countQuery := func(tx *gorm.DB) {
+		if tx.Statement.Table == syncRecord.TableName() {
+			syncQueries++
+		}
+	}
+	require.NoError(t, env.db.Callback().Row().Before("gorm:row").Register("count_sync_rows", countQuery))
+	require.NoError(t, env.db.Callback().Query().Before("gorm:query").Register("count_sync_queries", countQuery))
+
+	syncs, page, counts, err := env.service.GetSyncsPaginated(t.Context(), "0", pagination.QueryParams{
 		Filters: map[string]string{"mode": types.GitOpsSyncModeBidirectional},
 		Params:  pagination.Params{Limit: 20},
 	})
 	require.NoError(t, err)
+	assert.Equal(t, 2, syncQueries, "one status aggregate and one page query")
+	assert.Equal(t, pagination.Response{
+		TotalPages:   1,
+		TotalItems:   1,
+		CurrentPage:  1,
+		ItemsPerPage: 20,
+	}, page)
 	require.Len(t, syncs, 1)
 	assert.Equal(t, syncRecord.ID, syncs[0].ID)
 	assert.Equal(t, types.GitOpsSyncCounts{
