@@ -161,7 +161,11 @@ func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (s
 		}
 
 		s.helperMu.Lock()
-		s.helperByVolume[volumeName] = &volumeHelper{id: containerID, selectedImage: tools.Reference(), lastUsedAt: time.Now()}
+		s.helperByVolume[volumeName] = &volumeHelper{
+			id:            containerID,
+			selectedImage: tools.Reference(),
+			lastUsedAt:    time.Now(),
+		}
 		s.helperMu.Unlock()
 		return containerID, nil
 	})
