@@ -154,6 +154,7 @@ func TestTunnelClient_GRPC_EndToEnd(t *testing.T) {
 		return tunnels.Active(envID).IsPresent()
 	}, 5*time.Second, 20*time.Millisecond)
 	assert.Contains(t, tunnels.Active(envID).MustGet().Capabilities, tunnelCapabilityMuxWindowPrefix+"16")
+	assert.Contains(t, tunnels.Active(envID).MustGet().Capabilities, TunnelCapabilityVolumeContainerNames)
 
 	proxyCtx, proxyCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer proxyCancel()

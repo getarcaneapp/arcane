@@ -12,19 +12,19 @@ import (
 
 type (
 	Volume struct {
-		Options    map[string]string     `json:"options" required:"false"`
-		Labels     map[string]string     `json:"labels" required:"false"`
-		UsageData  *mobyVolume.UsageData `json:"usageData,omitempty" readOnly:"true"`
-		ActivityID *string               `json:"activityId,omitempty" readOnly:"true"`
+		Options        map[string]string     `json:"options" required:"false"`
+		Labels         map[string]string     `json:"labels" required:"false"`
+		ContainerNames map[string]string     `json:"containerNames,omitempty" readOnly:"true"`
+		UsageData      *mobyVolume.UsageData `json:"usageData,omitempty" readOnly:"true"`
+		ActivityID     *string               `json:"activityId,omitempty" readOnly:"true"`
 		EnvironmentTag
-		ID             string            `json:"id" readOnly:"true"`
-		Name           string            `json:"name" required:"false"`
-		Driver         string            `json:"driver" required:"false"`
-		Mountpoint     string            `json:"mountpoint" readOnly:"true"`
-		Scope          string            `json:"scope" readOnly:"true"`
-		CreatedAt      string            `json:"createdAt" readOnly:"true"`
-		Containers     []string          `json:"containers" readOnly:"true"`
-		ContainerNames map[string]string `json:"containerNames,omitempty" readOnly:"true"`
+		ID         string   `json:"id" readOnly:"true"`
+		Name       string   `json:"name" required:"false"`
+		Driver     string   `json:"driver" required:"false"`
+		Mountpoint string   `json:"mountpoint" readOnly:"true"`
+		Scope      string   `json:"scope" readOnly:"true"`
+		CreatedAt  string   `json:"createdAt" readOnly:"true"`
+		Containers []string `json:"containers" readOnly:"true"`
 
 		Size  int64 `json:"size" readOnly:"true"`
 		InUse bool  `json:"inUse" readOnly:"true"`

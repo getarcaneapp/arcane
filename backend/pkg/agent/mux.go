@@ -27,6 +27,7 @@ const (
 	TunnelCapabilityProjectTransfer      = "project-transfer-v2"
 	tunnelCapabilityProjectTransferV1    = "project-transfer-v1"
 	TunnelCapabilityDiagnosticsProfiling = "diagnostics-profiling-v1"
+	TunnelCapabilityVolumeContainerNames = "volume-container-names-v1"
 	tunnelCapabilityMuxWindowPrefix      = "mux-window-mib:"
 	tunnelCapabilityReadinessLease       = "readiness-lease-v1"
 
