@@ -353,32 +353,25 @@
 	const canConvertToCompose = $derived(
 		hasShownPermission('projects:create') && settingsStore.current?.experimentalFeaturesEnabled === true
 	);
-	const selectedEnvironmentIds = $derived(
-		new Set(containers.data?.filter((c) => selectedIds?.includes(rowKey(c))).map((c) => c.environmentId))
-	);
+	const updatableIds = $derived(new Set(containers.data.filter((c) => c.updateInfo?.hasUpdate).map(rowKey)));
+	const selectedUpdatableIds = $derived(selectedIds.filter((id) => updatableIds.has(id)));
+	const selectedContainers = $derived.by(() => {
+		if (!selectedIds.length) return [];
+		const ids = new Set(selectedIds);
+		return containers.data.filter((c) => ids.has(rowKey(c)));
+	});
+	const selectedEnvironmentIds = $derived(new Set(selectedContainers.map((c) => c.environmentId)));
 
-	function handleBulkConvert(ids: string[]) {
-		const convertible = (containers.data ?? []).filter((c) => ids.includes(rowKey(c)) && !c.labels?.[COMPOSE_PROJECT_LABEL]);
+	function handleBulkConvert() {
+		const convertible = selectedContainers.filter((c) => !c.labels?.[COMPOSE_PROJECT_LABEL]);
 		if (convertible.length === 0) return;
 		const fromEnv = encodeURIComponent(convertible[0]!.environmentId);
 		goto(resolve(`/(app)/projects/new?fromContainers=${convertible.map((c) => c.id).join(',')}&fromEnv=${fromEnv}`));
 	}
 
-	function filterUpdatableContainerIds() {
-		return selectedIds?.filter((id) => {
-			const container = containers.data?.find((c) => rowKey(c) === id);
-			return container?.updateInfo?.hasUpdate;
-		});
-	}
-
 	function handleSelectedBulkUpdate(ids: string[]) {
-		const validUpdateIds = filterUpdatableContainerIds();
-
-		if (!validUpdateIds?.length) {
-			return;
-		}
-
-		handleBulkUpdate(validUpdateIds, ids);
+		if (!selectedUpdatableIds.length) return;
+		handleBulkUpdate(selectedUpdatableIds, ids);
 	}
 
 	// Mounted only while a row is targeted, so each open gets fresh state.
@@ -600,12 +593,10 @@
 				icon: PlayIcon
 			});
 		}
-		if (canUpdateContainers && filterUpdatableContainerIds()?.length > 0) {
+		if (canUpdateContainers && selectedUpdatableIds.length > 0) {
 			actions.push({
 				id: 'update',
-				label: m.containers_bulk_update({
-					count: filterUpdatableContainerIds()?.length ?? 0
-				}),
+				label: m.containers_bulk_update({ count: selectedUpdatableIds.length }),
 				action: 'update',
 				onclick: handleSelectedBulkUpdate,
 				loading: isBulkLoading.update,
