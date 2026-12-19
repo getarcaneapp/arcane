@@ -828,6 +828,14 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, byRef["example:3.1.0"].HasUpdate)
 	require.Empty(t, byRef["example:3.1.0"].LatestVersion)
+	require.Equal(t, firstTarget, buildUpdateMap(records[:2])["shared-image"].UpdateInfo().LatestVersion)
+	failed := imageupdateInternal.ImageUpdateRecord{
+		ImageID:     "shared-image",
+		ContainerID: "first",
+		UpdateType:  imageupdateInternal.UpdateTypeTag,
+		LastError:   new("tag listing failed"),
+	}
+	require.Equal(t, "tag listing failed", buildUpdateMap([]imageupdateInternal.ImageUpdateRecord{records[0], failed})["shared-image"].UpdateInfo().Error)
 	for _, ordered := range [][]imageupdateInternal.ImageUpdateRecord{records, {records[2], records[1], records[0]}} {
 		aggregate := buildUpdateMap(ordered)["shared-image"]
 		require.True(t, aggregate.HasUpdate)
