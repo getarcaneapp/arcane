@@ -3035,21 +3035,19 @@ func TestContainerTagChecksSkipTagsWithoutPlatformManifest(t *testing.T) {
 	imageRef := registryURL.Host + "/team/app:1.0.0"
 	imageID := digest.FromString("current").String()
 	containerLabels := map[string]string{labels.LabelUpdateStrategy: "auto"}
+	var inspections atomic.Int64
 	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			if !assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
-				{
-					ID:      "one",
-					Image:   imageRef,
-					ImageID: imageID,
-					Labels:  containerLabels,
-				},
+				{ID: "one", Image: imageRef, ImageID: imageID, Labels: containerLabels},
+				{ID: "two", Image: imageRef, ImageID: imageID, Labels: containerLabels},
 			})) {
 				return
 			}
 		case strings.Contains(r.URL.Path, "/images/"):
+			inspections.Add(1)
 			if !assert.NoError(t, json.MarshalWrite(w, mobyImage.InspectResponse{
 				ID:           imageID,
 				RepoTags:     []string{imageRef},
@@ -3060,7 +3058,7 @@ func TestContainerTagChecksSkipTagsWithoutPlatformManifest(t *testing.T) {
 			}
 		case strings.Contains(r.URL.Path, "/containers/"):
 			if !assert.NoError(t, json.MarshalWrite(w, mobyContainer.InspectResponse{
-				ID:    "one",
+				ID:    kit.Ternary(strings.Contains(r.URL.Path, "/two/"), "two", "one"),
 				Image: imageID,
 				Config: &mobyContainer.Config{
 					Image:  imageRef,
@@ -3097,9 +3095,12 @@ func TestContainerTagChecksSkipTagsWithoutPlatformManifest(t *testing.T) {
 	})
 	checks, err := svc.checkContainerTagUpdates(t.Context(), []string{imageRef}, nil, nil)
 	require.NoError(t, err)
-	require.Len(t, checks, 1)
-	require.True(t, checks["one"].HasUpdate)
-	require.Equal(t, "1.1.0", checks["one"].LatestVersion)
+	require.Len(t, checks, 2)
+	for _, check := range checks {
+		require.True(t, check.HasUpdate)
+		require.Equal(t, "1.1.0", check.LatestVersion)
+	}
+	require.EqualValues(t, 1, inspections.Load(), "replicas and candidate tags share one platform inspection per image ID")
 }
 
 func TestContainerTagChecksSeparateMonitoringFromInstallation(t *testing.T) {
