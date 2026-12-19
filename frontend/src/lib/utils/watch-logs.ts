@@ -1,7 +1,11 @@
-import { operationWatchStore } from '#lib/stores/operation-watch.store.svelte.js';
 import { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
-export function attachProjectLogsToWatch(projectId: string, sinceEpochSeconds: number, environmentId: string): () => void {
+export function attachProjectLogsToWatch(
+	projectId: string,
+	sinceEpochSeconds: number,
+	environmentId: string,
+	append: (line: string) => void
+): () => void {
 	let active = true;
 
 	const client = new ReconnectingWebSocket<string>({
@@ -21,7 +25,7 @@ export function attachProjectLogsToWatch(projectId: string, sinceEpochSeconds: n
 			if (!active || !payload) return;
 			const entries = Array.isArray(payload) ? payload : [payload];
 			for (const entry of entries) {
-				appendLogEntry(entry);
+				appendLogEntry(entry, append);
 			}
 		},
 		shouldReconnect: () => active,
@@ -36,7 +40,7 @@ export function attachProjectLogsToWatch(projectId: string, sinceEpochSeconds: n
 	};
 }
 
-function appendLogEntry(entry: unknown) {
+function appendLogEntry(entry: unknown, append: (line: string) => void) {
 	if (!entry || typeof entry !== 'object') {
 		return;
 	}
@@ -45,5 +49,5 @@ function appendLogEntry(entry: unknown) {
 		return;
 	}
 	const prefix = typeof service === 'string' && service !== '' ? `${service}  | ` : '';
-	operationWatchStore.append(`${prefix}${message}`);
+	append(`${prefix}${message}`);
 }

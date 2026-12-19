@@ -33,15 +33,13 @@
 
 	async function runJob(job: ProjectJob) {
 		runningJob = job.name;
-		operationWatchStore.start(`${m.run()} — ${job.name}`);
-		const result = await tryCatch(
-			projectService.runProjectJob(projectId, job.name, (frame) => operationWatchStore.onLine(frame), environmentId)
-		);
+		const session = operationWatchStore.start(`${m.run()} — ${job.name}`);
+		const result = await tryCatch(projectService.runProjectJob(projectId, job.name, session.onLine, environmentId));
 		runningJob = '';
 		if (result.error === null) return;
 		const message = result.error.message || m.job_run_failed();
-		if (operationWatchStore.open) {
-			operationWatchStore.fail(message);
+		if (session.active) {
+			session.fail(message);
 		} else {
 			toast.error(m.job_run_failed(), { description: message });
 		}
