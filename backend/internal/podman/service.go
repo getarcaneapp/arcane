@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/compat"
 
@@ -23,6 +25,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/arcane/v3/pkg/podman"
+	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
@@ -47,11 +50,17 @@ type (
 	detector struct {
 		config     Config
 		conn       *hostClient
+		flight     singleflight.Group
 		cachedAt   time.Time
 		cachedHost string
 		cached     podman.Runtime
 
 		mu sync.Mutex
+	}
+
+	detection struct {
+		info    *types.PodmanInfo
+		runtime podman.Runtime
 	}
 
 	hostClient struct {
@@ -127,11 +136,14 @@ func (s *Service) AggregateStatus(ctx context.Context) (types.ApiResponse[types.
 }
 
 func (s *Service) Info(ctx context.Context) (types.PodmanInfo, error) {
-	rt, err := s.detect(ctx)
+	result, err := s.detectWithInfo(ctx)
 	if err != nil {
 		return types.PodmanInfo{}, err
 	}
-	return rt.Client.Info(ctx)
+	if result.info != nil {
+		return *result.info, nil
+	}
+	return result.runtime.Client.Info(ctx)
 }
 
 func (s *Service) ContainerTop(ctx context.Context, containerID string) (types.ContainerProcesses, error) {
@@ -343,23 +355,52 @@ func (s *Service) AutoUpdate(ctx context.Context, opts types.PodmanAutoUpdateOpt
 }
 
 func (s *detector) detect(ctx context.Context) (podman.Runtime, error) {
+	result, err := s.detectWithInfo(ctx)
+	return result.runtime, err
+}
+
+func (s *detector) detectWithInfo(ctx context.Context) (detection, error) {
 	host, err := s.config.Host()
 	if err != nil {
-		return podman.Runtime{}, err
+		return detection{}, err
 	}
 	s.mu.Lock()
-	cached, fresh := s.cached, s.cachedHost == host && time.Since(s.cachedAt) < detectionTTL
-	s.mu.Unlock()
-	if fresh {
-		return cached, nil
+	if s.cachedHost == host && time.Since(s.cachedAt) < detectionTTL {
+		cached := s.cached
+		s.mu.Unlock()
+		return detection{runtime: cached}, nil
 	}
 
+	// Join the flight before unlocking so a refresh cannot finish between the miss and registration.
+	results := s.flight.DoChan(host, func() (any, error) {
+		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+		defer cancel()
+		return s.probe(probeCtx, host)
+	})
+	s.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return detection{}, ctx.Err()
+	case result := <-results:
+		if result.Err != nil {
+			return detection{}, result.Err
+		}
+		detected, ok := result.Val.(detection)
+		if !ok {
+			return detection{}, errors.New("unexpected Podman detection result")
+		}
+		return detected, nil
+	}
+}
+
+func (s *detector) probe(ctx context.Context, host string) (detection, error) {
 	engine, err := s.config.Engine(ctx)
 	if err != nil {
-		return podman.Runtime{}, err
+		return detection{}, err
 	}
 	if engine.Name != "podman" {
-		return podman.Runtime{}, common.ErrPodmanNotDetected
+		return detection{}, common.ErrPodmanNotDetected
 	}
 	s.mu.Lock()
 	if s.conn == nil || s.conn.host != host {
@@ -373,16 +414,16 @@ func (s *detector) detect(ctx context.Context) (podman.Runtime, error) {
 	conn := s.conn
 	s.mu.Unlock()
 	if conn.err != nil {
-		return podman.Runtime{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, conn.err)
+		return detection{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, conn.err)
 	}
 
 	version, err := conn.client.Version(ctx)
 	if err != nil {
-		return podman.Runtime{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, err)
+		return detection{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, err)
 	}
 	info, err := conn.client.Info(ctx)
 	if err != nil {
-		return podman.Runtime{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, err)
+		return detection{}, fmt.Errorf("%w: %w", common.ErrPodmanAPIUnavailable, err)
 	}
 
 	rt := podman.Runtime{
@@ -395,7 +436,7 @@ func (s *detector) detect(ctx context.Context) (podman.Runtime, error) {
 	s.mu.Lock()
 	s.cached, s.cachedAt, s.cachedHost = rt, time.Now(), host
 	s.mu.Unlock()
-	return rt, nil
+	return detection{info: &info, runtime: rt}, nil
 }
 
 func (s *detector) quadletRuntime(ctx context.Context) (quadlets.Runtime, error) {
