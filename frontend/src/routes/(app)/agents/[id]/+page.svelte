@@ -2,6 +2,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
@@ -86,6 +87,13 @@
 
 	let currentStatus = $derived(resolveEnvironmentStatus(runtimeEnvironment));
 	let isCurrentlyOnline = $derived(isEnvironmentOnline(runtimeEnvironment));
+
+	// The detail query can resolve before the agent appears in the live list.
+	const onlineAgentId = $derived(liveEnvironment?.enabled && isCurrentlyOnline ? liveEnvironment.id : undefined);
+	$effect(() => {
+		const id = onlineAgentId;
+		if (id) untrack(() => void featureStore.load([id]));
+	});
 
 	const versionQuery = createQuery(() => {
 		const environmentId = environment.id;
