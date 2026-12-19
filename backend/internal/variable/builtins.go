@@ -22,15 +22,10 @@ func (s *VariableService) agentIP(ctx context.Context, envID string) string {
 		return ""
 	}
 
-	// Only query qualified names: the bare hostname can resolve to the manager container itself.
-	domains := searchDomains()
-	if len(domains) == 0 {
-		return ""
-	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	host, _, _ := strings.Cut(s.dockerService.Hostname(ctx), ".")
-	if host == "" {
+	hosts := dockerHostnames(s.dockerService.Hostname(ctx))
+	if len(hosts) == 0 {
 		return ""
 	}
 	networks, err := s.dockerService.ListNetworks(ctx)
@@ -46,8 +41,8 @@ func (s *VariableService) agentIP(ctx context.Context, envID string) string {
 			bridges = append(bridges, config.Subnet)
 		}
 	}
-	for _, domain := range domains {
-		ips, lookupErr := net.DefaultResolver.LookupNetIP(ctx, "ip", host+"."+domain+".")
+	for _, host := range hosts {
+		ips, lookupErr := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		if lookupErr != nil {
 			continue
 		}
@@ -61,26 +56,33 @@ func (s *VariableService) agentIP(ctx context.Context, envID string) string {
 	return ""
 }
 
-func searchDomains() []string {
+func dockerHostnames(host string) []string {
+	if host == "" || host == "." {
+		return nil
+	}
+	// Never replace Docker's own domain with the manager's search domain.
+	if strings.Contains(host, ".") {
+		return []string{strings.TrimSuffix(host, ".") + "."}
+	}
 	data, err := os.ReadFile("/etc/resolv.conf")
 	if err != nil {
 		return nil
 	}
-	var domains []string
+	var hosts []string
 	for line := range strings.Lines(string(data)) {
 		fields := strings.Fields(line)
 		if len(fields) < 2 || (fields[0] != "search" && fields[0] != "domain") {
 			continue
 		}
-		domains = nil
+		hosts = nil
 		for _, field := range fields[1:] {
 			if strings.HasPrefix(field, "#") || strings.HasPrefix(field, ";") {
 				break
 			}
 			if domain := strings.TrimSuffix(field, "."); domain != "" {
-				domains = append(domains, domain)
+				hosts = append(hosts, host+"."+domain+".")
 			}
 		}
 	}
-	return domains
+	return hosts
 }

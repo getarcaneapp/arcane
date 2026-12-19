@@ -407,11 +407,14 @@ func TestSyncEnvironment_LocalSkipsInjectionForInterpolationOnlyVariables(t *tes
 
 	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "HOST_IP", Value: "$ARCANE_AGENT_IP", AllEnvironments: true})
 	require.NoError(t, err)
-	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "ARCANE_AGENT_IP", Value: "10.11.12.10", EnvironmentIDs: []string{"0"}})
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "LAN_IP", Value: "10.11.12.10", AllEnvironments: true})
+	require.NoError(t, err)
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{Key: "ARCANE_AGENT_IP", Value: "$LAN_IP", EnvironmentIDs: []string{"0"}})
 	require.NoError(t, err)
 	require.NoError(t, service.SyncEnvironment(ctx, "0"))
 	envMap, injectionVars, err = projects.NewEnvLoader(projectsDir, workdir, false).LoadEnvironment(ctx)
 	require.NoError(t, err)
+	require.Equal(t, "10.11.12.10", envMap["ARCANE_AGENT_IP"])
 	require.Equal(t, "10.11.12.10", envMap["HOST_IP"])
 	require.Equal(t, projects.EnvMap{"TZ": "UTC"}, injectionVars)
 }

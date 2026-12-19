@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/italypaleale/francis/builtin/workflow"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
@@ -326,14 +328,13 @@ func explicitVariables(ctx context.Context, variables []GlobalVariable, envID st
 
 func (s *VariableService) mergeVariableLayers(ctx context.Context, env environmentInternal.Environment, layers ...[]types.EnvVariable) []types.EnvVariable {
 	const name, ip = "ARCANE_AGENT_NAME", "ARCANE_AGENT_IP"
-	// Keep overrides ahead of globals that reference them, even when detection fails.
-	keys := []string{name, ip}
+	var keys []string
 	values := map[string]types.EnvVariable{
 		name: {Key: name, Value: env.Name, NoInject: true, InMemory: true, Builtin: true},
 	}
 	for _, layer := range layers {
 		for _, entry := range layer {
-			if _, exists := values[entry.Key]; !exists && entry.Key != ip {
+			if _, exists := values[entry.Key]; !exists {
 				keys = append(keys, entry.Key)
 			}
 			values[entry.Key] = entry
@@ -345,6 +346,24 @@ func (s *VariableService) mergeVariableLayers(ctx context.Context, env environme
 		}
 	}
 	merged := make([]types.EnvVariable, 0, len(values))
+	// Dotenv expands in file order. Emit only the overrides and their dependencies early.
+	var emit func(string)
+	emit = func(key string) {
+		entry, ok := values[key]
+		if !ok {
+			return
+		}
+		delete(values, key) // Also stops cyclic references.
+		if !entry.InMemory && strings.Contains(entry.Value, "$") {
+			refs := template.ExtractVariables(map[string]any{key: entry.Value}, nil)
+			for _, ref := range slices.Sorted(maps.Keys(refs)) {
+				emit(ref)
+			}
+		}
+		merged = append(merged, entry)
+	}
+	emit(name)
+	emit(ip)
 	for _, key := range keys {
 		if entry, ok := values[key]; ok {
 			merged = append(merged, entry)
