@@ -107,6 +107,7 @@
 			containerClass="size-9 shrink-0"
 		/>
 		<div class="min-w-0 flex-1 space-y-1">
+			<!-- oxvelte-disable-next-line svelte/no-navigation-without-resolve -- The summary receives a resolved URL. -->
 			<a {href} class="block truncate text-sm font-medium hover:underline" title={name}>{name}</a>
 			<Badge {variant} size="sm">{status}</Badge>
 		</div>

@@ -65,7 +65,7 @@
 							{meta.label}
 						</span>
 						<span class="min-w-0 flex-1">
-							{#each entry.tokens as token}
+							{#each entry.tokens as token (token)}
 								<span class={token.class}>{token.content}</span>
 							{/each}
 						</span>

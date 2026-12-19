@@ -93,85 +93,83 @@
 				lock={lock('projectsDirectories')}
 				mixed={mixed('projectsDirectories')}
 			>
-				{#snippet children()}
-					<Button
-						type="button"
-						variant="outline"
-						onclick={() => {
-							draft = formInputs.projectsDirectories.value.map((row) => ({ ...row }));
-							open = true;
-						}}
-					>
-						{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}
-					</Button>
-					{#each formInputs.projectsDirectories.value as directory (directory)}
-						{@const path = directory.path.trim()}
-						{#if readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)}
-							<p class="mt-1 text-xs break-all text-muted-foreground">
-								{path} · {directory.enabled ? m.common_enabled() : m.common_disabled()}
-								{#if missingPaths.has(path)}<span class="text-warning">{m.directory_not_found_in_container()}</span>
-								{:else if notMountedPaths.has(path)}<span class="text-warning">
-										{m.directory_not_mounted_in_container()}
-									</span>{/if}
-							</p>
-						{/if}
-					{/each}
-					{#if open && !readOnly?.() && !lock('projectsDirectories')?.locked}
-						<ResponsiveDialog
-							bind:open
-							variant="sheet"
-							title={m.additional_project_directories()}
-							description={m.additional_project_directories_description()}
-							contentClass="sm:max-w-xl"
-						>
-							<RowListEditor bind:rows={draft} createRow={() => ({ path: '', enabled: true })} addLabel={m.add_directory()}>
-								{#snippet children(row)}
-									<div class="min-w-0 flex-1">
-										<Input
-											type="text"
-											bind:value={row.path}
-											aria-label={m.general_projects_directory_label()}
-											aria-invalid={!!formInputs.projectsDirectories.error}
-											placeholder={mixed('projectsDirectories') ? m.mixed() : undefined}
-											mono
-										/>
-										{#if missingPaths.has(row.path.trim())}
-											<p class="mt-1.5 text-xs text-warning">{m.directory_not_found_in_container()}</p>
-										{:else if notMountedPaths.has(row.path.trim())}
-											<p class="mt-1.5 text-xs text-warning">{m.directory_not_mounted_in_container()}</p>
-										{/if}
-									</div>
-									<Switch bind:checked={row.enabled} aria-label={m.common_enabled()} />
-								{/snippet}
-							</RowListEditor>
-							{#if !validation.success}<p role="alert" class="mt-2 text-sm text-destructive">
-									{validation.error.issues[0]?.message}
-								</p>{/if}
-							{#snippet footer()}
-								<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
-								<Button
-									disabled={!validation.success}
-									onclick={() => {
-										if (validation.success) {
-											formInputs.projectsDirectories.value = validation.data;
-											open = false;
-										}
-									}}
-								>
-									{m.apply()}
-								</Button>
-							{/snippet}
-						</ResponsiveDialog>
-					{/if}
-					{#if directoriesQuery.error}
-						<p class="mt-1.5 text-xs text-warning">
-							{m.compose_optional_resource_load_failed({
-								resource: m.additional_project_directories(),
-								message: extractApiErrorMessage(directoriesQuery.error)
-							})}
+				<Button
+					type="button"
+					variant="outline"
+					onclick={() => {
+						draft = formInputs.projectsDirectories.value.map((row) => ({ ...row }));
+						open = true;
+					}}
+				>
+					{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}
+				</Button>
+				{#each formInputs.projectsDirectories.value as directory (directory)}
+					{@const path = directory.path.trim()}
+					{#if readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)}
+						<p class="mt-1 text-xs break-all text-muted-foreground">
+							{path} · {directory.enabled ? m.common_enabled() : m.common_disabled()}
+							{#if missingPaths.has(path)}<span class="text-warning">{m.directory_not_found_in_container()}</span>
+							{:else if notMountedPaths.has(path)}<span class="text-warning">
+									{m.directory_not_mounted_in_container()}
+								</span>{/if}
 						</p>
 					{/if}
-				{/snippet}
+				{/each}
+				{#if open && !readOnly?.() && !lock('projectsDirectories')?.locked}
+					<ResponsiveDialog
+						bind:open
+						variant="sheet"
+						title={m.additional_project_directories()}
+						description={m.additional_project_directories_description()}
+						contentClass="sm:max-w-xl"
+					>
+						<RowListEditor bind:rows={draft} createRow={() => ({ path: '', enabled: true })} addLabel={m.add_directory()}>
+							{#snippet children(row)}
+								<div class="min-w-0 flex-1">
+									<Input
+										type="text"
+										bind:value={row.path}
+										aria-label={m.general_projects_directory_label()}
+										aria-invalid={!!formInputs.projectsDirectories.error}
+										placeholder={mixed('projectsDirectories') ? m.mixed() : undefined}
+										mono
+									/>
+									{#if missingPaths.has(row.path.trim())}
+										<p class="mt-1.5 text-xs text-warning">{m.directory_not_found_in_container()}</p>
+									{:else if notMountedPaths.has(row.path.trim())}
+										<p class="mt-1.5 text-xs text-warning">{m.directory_not_mounted_in_container()}</p>
+									{/if}
+								</div>
+								<Switch bind:checked={row.enabled} aria-label={m.common_enabled()} />
+							{/snippet}
+						</RowListEditor>
+						{#if !validation.success}<p role="alert" class="mt-2 text-sm text-destructive">
+								{validation.error.issues[0]?.message}
+							</p>{/if}
+						{#snippet footer()}
+							<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
+							<Button
+								disabled={!validation.success}
+								onclick={() => {
+									if (validation.success) {
+										formInputs.projectsDirectories.value = validation.data;
+										open = false;
+									}
+								}}
+							>
+								{m.apply()}
+							</Button>
+						{/snippet}
+					</ResponsiveDialog>
+				{/if}
+				{#if directoriesQuery.error}
+					<p class="mt-1.5 text-xs text-warning">
+						{m.compose_optional_resource_load_failed({
+							resource: m.additional_project_directories(),
+							message: extractApiErrorMessage(directoriesQuery.error)
+						})}
+					</p>
+				{/if}
 			</SettingsRow>
 		{/if}
 		<SettingsRow

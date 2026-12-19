@@ -1,6 +1,7 @@
 import { createQueries, hashKey, useQueryClient, type CreateQueryOptions, type QueryKey } from '@tanstack/svelte-query';
 import { tick } from 'svelte';
 import { toast } from 'svelte-sonner';
+import { SvelteSet } from 'svelte/reactivity';
 
 import { m } from '#lib/paraglide/messages.js';
 import type { Workspace, WorkspaceFileEntry } from '#lib/types/workspace.js';
@@ -41,11 +42,11 @@ export function useWorkspaceFolders<TQueryKey extends QueryKey>({
 	}));
 	const files = $derived(queries.flatMap((query) => query.data?.files ?? []));
 	const displayFiles = $derived(applyWorkspaceFileChangesForDisplay(files, changes?.() ?? []));
-	const loadedPaths = $derived(new Set(paths.filter((_, index) => queries[index]?.data)));
+	const loadedPaths = $derived(new SvelteSet(paths.filter((_, index) => queries[index]?.data)));
 	const loaded = $derived.by(() => {
 		if (!changes) return loadedPaths;
 		const staged = changes();
-		return new Set(
+		return new SvelteSet(
 			displayFiles
 				.filter((file) => {
 					if (!file.isDirectory) return false;
@@ -58,7 +59,7 @@ export function useWorkspaceFolders<TQueryKey extends QueryKey>({
 	const truncated = $derived(queries.some((query) => query.data?.fileTreeTruncated));
 
 	function setPaths(next: string[]) {
-		opened = { scope, paths: [...new Set(next)] };
+		opened = { scope, paths: [...new SvelteSet(next)] };
 	}
 
 	return {

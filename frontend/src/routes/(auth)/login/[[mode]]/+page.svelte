@@ -67,17 +67,21 @@
 	const oidcButtonLabel = $derived(oidcProviderName || m.common_oidc());
 
 	// Only an explicit redirect goes to OIDC so the saved landing preference still wins.
-	const oidcLoginHref = $derived.by(() => {
-		if (!data.redirectTo) {
-			return resolve('/(auth)/oidc/login');
-		}
-		return resolve(`/(auth)/oidc/login?redirect=${encodeURIComponent(data.redirectTo)}`);
-	});
+	function startOidcLogin() {
+		if (!data.redirectTo) return goto(resolve('/(auth)/oidc/login'));
+		return goto(resolve(`/(auth)/oidc/login?redirect=${encodeURIComponent(data.redirectTo)}`));
+	}
+
+	async function finishLogin() {
+		await queryClient.invalidateQueries({ queryKey: queryKeys.auth.all });
+		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Both destinations are already resolved.
+		await goto(data.redirectTo ?? getEffectiveLandingPage(), { replace: true });
+	}
 
 	const oidcLoginMutation = createMutation(() => ({
 		mutationFn: async () => {
 			error = null;
-			await goto(oidcLoginHref);
+			await startOidcLogin();
 		}
 	}));
 
@@ -85,11 +89,7 @@
 		mutationFn: () => authService.login({ username, password }),
 		onSuccess: async (user) => {
 			await userStore.setUser(user);
-			await queryClient.invalidateQueries({
-				queryKey: queryKeys.auth.all
-			});
-			const redirectTo = data.redirectTo ?? getEffectiveLandingPage();
-			await goto(redirectTo, { replace: true });
+			await finishLogin();
 		},
 		onError: (err) => {
 			if (err instanceof MFARequiredError) {
@@ -114,14 +114,7 @@
 				mfaChallenge = response.mfa;
 				return;
 			}
-			await authService.completeAuthentication(response);
-			await refreshAll();
-			await queryClient.invalidateQueries({
-				queryKey: queryKeys.auth.all
-			});
-			await goto(data.redirectTo ?? getEffectiveLandingPage(), {
-				replace: true
-			});
+			await completeAuthentication(response);
 		},
 		onError: (err) => {
 			if (err instanceof Error && err.name === 'NotAllowedError') {
@@ -150,7 +143,7 @@
 	function handleOidcLogin() {
 		oidcLoginMutation.mutate(undefined, {
 			onError: () => {
-				void goto(oidcLoginHref);
+				void startOidcLogin();
 			}
 		});
 	}
@@ -167,13 +160,10 @@
 		loginMutation.mutate();
 	}
 
-	async function completeMFA(response: AuthenticationResponse) {
+	async function completeAuthentication(response: AuthenticationResponse) {
 		await authService.completeAuthentication(response);
 		await refreshAll();
-		await queryClient.invalidateQueries({ queryKey: queryKeys.auth.all });
-		await goto(data.redirectTo ?? getEffectiveLandingPage(), {
-			replace: true
-		});
+		await finishLogin();
 	}
 
 	const showProviderRow = $derived(showOidcLoginButton || showPasskeyLoginButton);
@@ -259,7 +249,7 @@
 						{#if mfaChallenge}
 							<MFAChallenge
 								challenge={mfaChallenge}
-								onComplete={completeMFA}
+								onComplete={completeAuthentication}
 								onCancel={() => {
 									mfaChallenge = null;
 									error = null;

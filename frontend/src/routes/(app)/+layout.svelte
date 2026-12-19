@@ -113,6 +113,7 @@
 		if (!match) return;
 
 		event.preventDefault();
+		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Navigation items contain resolved URLs.
 		goto(match.url);
 	}
 

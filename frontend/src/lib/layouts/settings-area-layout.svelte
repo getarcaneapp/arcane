@@ -50,6 +50,7 @@
 	useUnsavedChangesGuard(() => Boolean(formState?.hasChanges));
 
 	function goBackToRoot() {
+		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- rootUrl is a ResolvedPathname.
 		goto(rootUrl);
 	}
 

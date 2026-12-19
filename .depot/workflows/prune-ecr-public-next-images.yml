@@ -2,7 +2,7 @@ name: Prune ECR Public Next Images
 
 on:
   schedule:
-    - cron: "17 4 * * *"
+    - cron: '17 4 * * *'
   workflow_dispatch:
 
 concurrency:

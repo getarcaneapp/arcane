@@ -111,6 +111,7 @@
 
 	function activate(target: { onclick?: () => void; href?: ResolvedPathname }) {
 		if (target.href) {
+			// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Actions supply a ResolvedPathname.
 			void goto(target.href);
 			return;
 		}

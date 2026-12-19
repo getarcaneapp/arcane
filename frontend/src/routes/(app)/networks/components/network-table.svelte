@@ -1,6 +1,4 @@
 <script module lang="ts">
-	import { resolve } from '$app/paths';
-
 	import type { NetworkSummary } from '#lib/types/network.js';
 	import type { NetworksPaginatedResponse } from '#lib/types/ui/network.js';
 
@@ -11,6 +9,7 @@
 
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 

@@ -17,6 +17,7 @@ function createEnvironmentManagementStore() {
 	let _initialized = false;
 	// Per browser and per tab on purpose: a phone and a desktop, or two tabs, can focus on different environments.
 	const _filter = new PersistedState<string[]>('arcane-environment-filter', [], { syncTabs: false });
+	// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- Listener registration is not UI state.
 	const _availableListeners = new Set<(environments: Environment[]) => void>();
 
 	let _resolveReadyPromiseFunction: () => void;

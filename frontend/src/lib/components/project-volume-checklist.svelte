@@ -23,7 +23,7 @@
 		note = volumeNote
 	}: {
 		volumes: ProjectVolume[];
-		// The user's choices by volume key; a volume without one follows checkedByDefault.
+		// The user's choices by volume key. A volume without one follows checkedByDefault.
 		overrides?: Record<string, boolean>;
 		selectable: (volume: ProjectVolume) => boolean;
 		notes?: VolumeNotes;
@@ -31,7 +31,7 @@
 		disabled?: boolean;
 		// Whether a selectable volume without a choice is checked.
 		checkedByDefault?: (volume: ProjectVolume) => boolean;
-		// The note under a volume; by default why its data is left out, from notes.
+		// Defaults to the note explaining why the volume's data is excluded.
 		note?: (volume: ProjectVolume) => string | null;
 	} = $props();
 

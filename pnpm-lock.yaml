@@ -522,6 +522,10 @@ snapshots:
 					"specifier": "^4.10.0",
 					"version": "4.10.0",
 				},
+				"oxlint": {
+					"specifier": "^1.98.0",
+					"version": "1.98.0",
+				},
 				"paneforge": {
 					"specifier": "^1.0.2",
 					"version": "1.0.2",

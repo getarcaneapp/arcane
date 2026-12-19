@@ -73,7 +73,7 @@
 	const sortNames = new Intl.Collator(undefined, { numeric: true });
 	const names = $derived.by(() => {
 		if (!open) return [];
-		const names = new Set(listed);
+		const names = new SvelteSet(listed);
 		if (projects) {
 			for (const name of Object.keys(stored.data ?? {})) names.add(name);
 			for (const project of projectQuery.data?.data ?? []) names.add(project.composeName || project.name);

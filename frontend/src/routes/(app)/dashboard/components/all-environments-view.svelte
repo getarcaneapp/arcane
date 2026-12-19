@@ -4,7 +4,7 @@
 	import { createQueries, createQuery, hashKey } from '@tanstack/svelte-query';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { MediaQuery, SvelteMap } from 'svelte/reactivity';
 
 	import { type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -247,7 +247,7 @@
 	}
 
 	// Earlier totals bridge an agent going on or offline, never a change of the global filter: those are another set's numbers.
-	const filterByQuery = new Map<string, string>();
+	const filterByQuery = new SvelteMap<string, string>();
 	function keepWithinFilter(queryKey: readonly unknown[]) {
 		const filter = environmentStore.shownKey;
 		filterByQuery.set(hashKey(queryKey), filter);

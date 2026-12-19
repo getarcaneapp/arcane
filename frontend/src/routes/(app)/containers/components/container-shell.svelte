@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { SvelteURLSearchParams } from 'svelte/reactivity';
 
 	import TerminalControls from '#lib/components/terminal/terminal-controls.svelte';
 	import Terminal from '#lib/components/terminal/terminal.svelte';
@@ -63,7 +64,7 @@
 		const base = `${protocol}//${page.url.host}/api/agents/${environmentId}/ws/containers/${containerId}`;
 		if (attachMode) return `${base}/attach`;
 		if (!selectedShell || selectedShell === 'custom') return '';
-		const query = new URLSearchParams({ shell: selectedShell });
+		const query = new SvelteURLSearchParams({ shell: selectedShell });
 		if (selectedUser) query.set('user', selectedUser);
 		return `${base}/terminal?${query}`;
 	});

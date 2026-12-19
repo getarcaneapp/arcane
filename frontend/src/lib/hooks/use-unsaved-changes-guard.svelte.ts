@@ -74,6 +74,7 @@ function proceedToTarget(targetUrl: URL, willUnload: boolean, popDelta: number |
 		window.history.go(popDelta);
 		return;
 	}
+	// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Resume SvelteKit's original URL.
 	return goto(targetUrl);
 }
 
@@ -97,7 +98,7 @@ export function guardUnsavedNavigation(navigation: BeforeNavigate): boolean {
 	releasedGuards.clear();
 	if (!navigation.to) return true;
 
-	const targetUrl = new URL(navigation.to.url.href);
+	const targetUrl = navigation.to.url;
 	const popDelta = navigation.type === 'popstate' ? navigation.delta : undefined;
 	const willUnload = navigation.willUnload;
 

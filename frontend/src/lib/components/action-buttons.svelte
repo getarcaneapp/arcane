@@ -298,7 +298,7 @@
 								}
 								if (page.url.pathname !== originPathname || page.url.searchParams.get('env') !== originEnv) return;
 								if (onBeforeRemoveNavigate && !onBeforeRemoveNavigate()) return;
-								goto(type === 'project' ? resolve('/(app)/projects') : resolve('/(app)/containers'));
+								goto(resolve(type === 'project' ? '/(app)/projects' : '/(app)/containers'));
 							}
 						});
 					}

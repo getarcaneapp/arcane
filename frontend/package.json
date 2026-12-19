@@ -14,7 +14,7 @@
 		"format": "vp fmt ./src",
 		"format:check": "vp fmt --check ./src",
 		"fallow": "fallow",
-		"lint": "eslint src"
+		"lint": "eslint src && oxvelte lint src/"
 	},
 	"dependencies": {
 		"@codemirror/autocomplete": "^6.20.4",
@@ -90,6 +90,7 @@
 		"eslint": "^10.17.0",
 		"fallow": "^3.59.0",
 		"isomorphic-dompurify": "^4.10.0",
+		"oxlint": "^1.98.0",
 		"paneforge": "^1.0.2",
 		"shadcn-svelte": "^1.8.2",
 		"shiki": "^4.6.1",

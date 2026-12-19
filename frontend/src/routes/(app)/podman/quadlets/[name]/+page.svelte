@@ -336,7 +336,9 @@
 									)?.[1]}
 									{#if file}<a
 											class="block font-mono text-sm hover:underline"
-											href={environmentHref(`/podman/quadlets/${encodeURIComponent(file)}`, envId)}
+											href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(envId)}`, {
+												name: encodeURIComponent(file)
+											})}
 										>
 											{value}
 										</a>

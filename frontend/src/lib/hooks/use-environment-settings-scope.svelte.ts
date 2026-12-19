@@ -1,6 +1,7 @@
 import { refreshAll } from '$app/navigation';
 import { page } from '$app/state';
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+import { SvelteSet } from 'svelte/reactivity';
 
 import { environmentSettingsAcrossQuery } from '#lib/query/environments.js';
 import { queryKeys } from '#lib/query/query-keys.js';
@@ -26,7 +27,7 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 	const candidates = $derived(permitted.filter((env) => !selectedId || env.id === selectedId));
 	// Settings remain available on a manager without local Docker.
 	const offlineIds = $derived(
-		new Set(permitted.filter((env) => !isEnvironmentOnline(env) && !isLocalDockerDisabled(env)).map((env) => env.id))
+		new SvelteSet(permitted.filter((env) => !isEnvironmentOnline(env) && !isLocalDockerDisabled(env)).map((env) => env.id))
 	);
 	const online = $derived(candidates.filter((env) => !offlineIds.has(env.id)));
 	const onlineScope = $derived(online.map((env) => env.id).join(','));
@@ -47,7 +48,7 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 		})
 	);
 	const environments = $derived.by(() => {
-		const unavailable = new Set(offlineIds);
+		const unavailable = new SvelteSet(offlineIds);
 		if (!pending) {
 			for (const env of online) {
 				if (!entries.some((entry) => entry.environment.id === env.id)) unavailable.add(env.id);

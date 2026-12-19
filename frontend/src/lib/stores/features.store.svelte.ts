@@ -10,8 +10,10 @@ import { environmentName, limitEnvironments, sumAcrossEnvironments, type Environ
 import { isFeatureEnabled, isSwarmFeatureEnabled, isVulnerabilityQuery, resolveFeatures } from '#lib/utils/features.js';
 
 let environments = $state.raw<Record<string, EnvironmentFeatures>>({});
+/* oxvelte-disable svelte/prefer-svelte-reactivity -- Track subscriptions without invalidating their owning effects. */
 const unsubscribers = new Map<string, () => void>();
 const appliedAt = new Map<string, number>();
+/* oxvelte-enable svelte/prefer-svelte-reactivity */
 let unsubscribeRefresh: (() => void) | undefined;
 let queryClient: QueryClient | undefined;
 

@@ -223,6 +223,7 @@ class AuthService extends BaseAPIService {
 
 		const user = await this.completeAuthentication(data);
 		await refreshAll();
+		// oxvelte-disable-next-line svelte/no-navigation-without-resolve -- The landing page is already resolved.
 		void goto(getEffectiveLandingPage());
 
 		return user;

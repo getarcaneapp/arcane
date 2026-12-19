@@ -36,6 +36,7 @@
 	};
 
 	const loadedLanguageExtensions = new SvelteMap<CodeLanguage, Extension[]>([['plaintext', []]]);
+	// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- Loading a language must not retrigger editor effects.
 	const languageExtensionPromises = new Map<CodeLanguage, Promise<Extension[]>>();
 
 	function loadLanguageExtension(lang: CodeLanguage): Promise<Extension[]> {

@@ -116,15 +116,15 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser-pro
-          version: "~> v2"
+          version: '~> v2'
           args: release --clean --nightly --skip=announce,validate,homebrew
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-          BUILD_NEXT: "true"
-          SKIP_RELEASE: "true"
-          SKIP_CHANGELOG: "true"
+          BUILD_NEXT: 'true'
+          SKIP_RELEASE: 'true'
+          SKIP_CHANGELOG: 'true'
           NEXT_IMAGE_VERSION: ${{ needs.next-version.outputs.version }}
           GORELEASER_PREVIOUS_TAG: ${{ needs.next-version.outputs.previous-tag }}
           NODE_VERSION: ${{ steps.frontend-versions.outputs.node_version }}

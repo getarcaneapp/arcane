@@ -87,7 +87,7 @@
 		environmentId: string;
 		// Whether the project runs decides if the restore stops it and offers to deploy it again.
 		running: boolean;
-		// Called when a restore ends, so the page reloads what it shows; files says the project files were restored.
+		// Reload after a restore. The files flag indicates whether project files were restored.
 		onRestored?: (restored: { files: boolean; succeeded: boolean }) => Promise<unknown>;
 	} = $props();
 

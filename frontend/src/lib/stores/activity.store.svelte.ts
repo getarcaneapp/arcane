@@ -182,9 +182,11 @@ function createActivityStore() {
 	let _activeUpdateKeys = $state.raw<ReadonlySet<string>>(new Set());
 	let session = new AbortController();
 	let requestedEnvironments: Record<string, string> = {};
+	/* oxvelte-disable svelte/prefer-svelte-reactivity -- Notification bookkeeping must not invalidate subscribers. */
 	const observedStatusById = new Map<string, ActivityStatus>();
 	const completionToastQueuedIds = new Set<string>();
 	const activitySubscribers = new Set<(activities: readonly Activity[]) => void>();
+	/* oxvelte-enable svelte/prefer-svelte-reactivity */
 
 	function setActivities(activities: Activity[]) {
 		_activities = activities;

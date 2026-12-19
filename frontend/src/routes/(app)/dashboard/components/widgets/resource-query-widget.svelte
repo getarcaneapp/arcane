@@ -180,6 +180,7 @@
 			<ul>
 				{#each resourcesQuery.data?.rows ?? [] as row (row.key)}
 					<li>
+						<!-- oxvelte-disable-next-line svelte/no-navigation-without-resolve -- Each resource resolves its row URL. -->
 						<a href={row.href} class="-mx-2 grid grid-cols-content-action items-center gap-3 rounded-md hover-glow px-2 py-2.5">
 							<span class="min-w-0 space-y-1">
 								<span class="block truncate text-sm font-medium">{row.name}</span>

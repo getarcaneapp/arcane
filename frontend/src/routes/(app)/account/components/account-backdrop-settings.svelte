@@ -152,21 +152,19 @@
 
 {#if backdropUrl}
 	<SettingsRow label={m.uploaded_background()} description={m.uploaded_background_description({ maxSizeMb })}>
-		{#snippet children()}
-			<div class="flex flex-wrap items-center gap-3">
-				<img src={backdropUrl} alt={m.uploaded_background()} class="h-13 w-21 rounded-xl border border-border/70 object-cover" />
-				<ArcaneButton
-					action="base"
-					size="sm"
-					icon={UploadIcon}
-					customLabel={m.replace()}
-					loading={uploading}
-					disabled={uploading || removing}
-					onclick={() => fileInput?.click()}
-				/>
-				<ArcaneButton action="remove" size="sm" loading={removing} disabled={uploading || removing} onclick={remove} />
-			</div>
-		{/snippet}
+		<div class="flex flex-wrap items-center gap-3">
+			<img src={backdropUrl} alt={m.uploaded_background()} class="h-13 w-21 rounded-xl border border-border/70 object-cover" />
+			<ArcaneButton
+				action="base"
+				size="sm"
+				icon={UploadIcon}
+				customLabel={m.replace()}
+				loading={uploading}
+				disabled={uploading || removing}
+				onclick={() => fileInput?.click()}
+			/>
+			<ArcaneButton action="remove" size="sm" loading={removing} disabled={uploading || removing} onclick={remove} />
+		</div>
 	</SettingsRow>
 {/if}
 

@@ -795,7 +795,7 @@
 					{/snippet}
 				</SettingsRow>
 				<SettingsRow label={m.jobs_schedule()} layout="switch">
-					{#snippet children()}{@render scheduleControl(schedule, label)}{/snippet}
+					{@render scheduleControl(schedule, label)}
 				</SettingsRow>
 				{#if options}
 					<div class="flex flex-col gap-5 px-5 py-4">{@render options()}</div>
