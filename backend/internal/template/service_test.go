@@ -442,6 +442,14 @@ services:
 	require.NotNil(t, stored.Metadata)
 	require.NotNil(t, stored.Metadata.IconURL)
 	require.Equal(t, "https://cdn.example/local.png", *stored.Metadata.IconURL)
+
+	var queries, updates int
+	require.NoError(t, service.db.Callback().Query().After("gorm:query").Register("count_queries", func(*gorm.DB) { queries++ }))
+	require.NoError(t, service.db.Callback().Update().After("gorm:update").Register("count_updates", func(*gorm.DB) { updates++ }))
+	service.lastFsSync = time.Time{}
+	require.NoError(t, service.SyncLocalTemplatesFromFilesystem(t.Context()))
+	require.Equal(t, 1, queries, "unchanged templates only need the catalog query")
+	require.Zero(t, updates)
 }
 
 func TestGetTemplate_ForceRefreshesRemoteCacheOnMiss(t *testing.T) {
