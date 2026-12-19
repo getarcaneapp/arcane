@@ -642,7 +642,7 @@ func (s *Service) snapshot(
 	if err != nil {
 		return backupInternal.Snapshot{}, err
 	}
-	image, err := volumes.ResolveHelperImage(ctx, dockerClient, volumes.ToolsImage(s.deps.Settings.GetSettingsConfig().ToolsImageRegistry.Value))
+	image, err := volumes.ResolveHelperImage(ctx, dockerClient, s.deps.Settings.GetSettingsConfig().ToolsImage())
 	if err != nil {
 		return backupInternal.Snapshot{}, err
 	}

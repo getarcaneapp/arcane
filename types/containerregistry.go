@@ -54,6 +54,11 @@ type (
 		Enabled            bool     `json:"enabled" required:"false"`
 	}
 
+	ToolsImageVersions struct {
+		Latest   string   `json:"latest"`
+		Versions []string `json:"versions"`
+	}
+
 	ContainerRegistryPullUsageResponse struct {
 		Registries []ContainerRegistryPullUsage `json:"registries"`
 	}

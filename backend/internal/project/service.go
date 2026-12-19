@@ -70,7 +70,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
-	"getarcane.dev/arcane/v3/pkg/volumes"
 	workspacepkg "getarcane.dev/arcane/v3/pkg/workspace"
 	"getarcane.dev/types/v3"
 )
@@ -4433,7 +4432,7 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 		ComposeProject: composeProject,
 		OldComposeName: oldComposeName,
 		NewComposeName: newComposeName,
-		ToolsImage:     volumes.ToolsImage(s.settingsService.GetSettingsConfig().ToolsImageRegistry.Value),
+		ToolsImage:     s.settingsService.GetSettingsConfig().ToolsImage(),
 	})
 }
 

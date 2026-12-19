@@ -49,6 +49,7 @@ import (
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/normalization"
 	kitregistry "kit.getarcane.app/registry"
+	"kit.getarcane.app/semver"
 	"kit.getarcane.app/sys/crypto"
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/digest"
@@ -67,6 +68,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/update"
 	"getarcane.dev/arcane/v3/pkg/validation"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -1654,6 +1656,26 @@ func IsRateLimitErrorString(msg string) bool {
 	return slices.ContainsFunc([]string{"toomanyrequests", "rate limit", "too many requests", "status: 429", "status 429", "retry-after"}, func(indicator string) bool {
 		return strings.Contains(strings.ToLower(msg), indicator)
 	})
+}
+
+func (s *ContainerRegistryService) ListToolsImageVersions(ctx context.Context, host string) (types.ToolsImageVersions, error) {
+	image := volumes.ToolsImage{Registry: host}.Reference()
+	tags, err := s.ListImageTags(ctx, image, nil)
+	if err != nil {
+		return types.ToolsImageVersions{}, err
+	}
+	versions := slices.DeleteFunc(tags, func(tag string) bool { return !volumes.IsToolsVersion(tag) })
+	semver.Sort(versions)
+	slices.Reverse(versions)
+
+	var latest string
+	cfg, configErr := s.ImageConfig(ctx, image, ImageConfigOptions{})
+	if configErr != nil {
+		slog.WarnContext(ctx, "Failed to resolve latest tools image version", "image", image, "error", configErr)
+	} else {
+		latest = cfg.Config.Labels[OCIImageVersionLabel]
+	}
+	return types.ToolsImageVersions{Latest: latest, Versions: versions}, nil //exhaustruct:enforce
 }
 
 func (s *ContainerRegistryService) ListImageTags(ctx context.Context, imageRef string, externalCreds []types.ContainerRegistryCredential) (tagList []string, tagsErr error) {
