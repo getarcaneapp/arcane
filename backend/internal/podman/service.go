@@ -25,13 +25,13 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/notifications"
 	"getarcane.dev/arcane/v3/pkg/podman"
-	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Config struct {
 		Engine          func(context.Context) (compat.EngineCompatibilityInfo, error)
+		ProbeTimeout    func() time.Duration
 		ContainerLabels func(ctx context.Context, containerRef string) (map[string]string, error)
 		NewSystemd      func(rootless bool) podman.Systemd
 		NotifyUpdates   func(context.Context, []notifications.ContainerUpdateBatchEntry) error
@@ -373,7 +373,7 @@ func (s *detector) detectWithInfo(ctx context.Context) (detection, error) {
 
 	// Join the flight before unlocking so a refresh cannot finish between the miss and registration.
 	results := s.flight.DoChan(host, func() (any, error) {
-		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
+		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.config.ProbeTimeout())
 		defer cancel()
 		return s.probe(probeCtx, host)
 	})

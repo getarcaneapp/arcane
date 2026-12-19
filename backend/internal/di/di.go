@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"time"
 
 	"go.uber.org/fx"
 
@@ -216,6 +217,9 @@ var (
 			func(localDocker *dockerInternal.DockerClientService, notificationService *notificationInternal.NotificationService) *podmanInternal.Service {
 				return podmanInternal.NewService(podmanInternal.Config{
 					Engine: localDocker.Engine,
+					ProbeTimeout: func() time.Duration {
+						return localDocker.CallTimeout(dockerInternal.TimeoutDockerAPI)
+					},
 					ContainerLabels: func(ctx context.Context, containerRef string) (map[string]string, error) {
 						inspect, err := localDocker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
 							return dockerClient.ContainerInspect(ctx, containerRef, mobyClient.ContainerInspectOptions{})
