@@ -180,10 +180,26 @@ func TestListUsersPaginatedBatchesAccessQueries(t *testing.T) {
 	require.NoError(t, roles.EnsureBuiltInRoles(t.Context()))
 	svc := userInternal.NewUserService(userInternal.UserServiceParams{DB: db, RoleService: roles})
 	t.Cleanup(svc.Stop)
+	scoped, roleErr := roles.CreateRole(t.Context(), "Container list", nil, []string{authz.PermContainersList})
+	require.NoError(t, roleErr)
 	for i := range 50 {
 		id := fmt.Sprintf("user-%02d", i)
 		createTestUser(t, svc, id, id)
-		require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: id, RoleID: authz.BuiltInRoleMonitor, Source: "manual"}).Error)
+		assignment := roleInternal.UserRoleAssignment{UserID: id, RoleID: authz.BuiltInRoleMonitor, Source: "manual"}
+		switch id {
+		case "user-02":
+			assignment = roleInternal.UserRoleAssignment{UserID: id, RoleID: scoped.ID, Source: "manual", EnvironmentID: new("env-a")}
+		case "user-03":
+			assignment = roleInternal.UserRoleAssignment{
+				UserID:        id,
+				RoleID:        scoped.ID,
+				Source:        "manual",
+				EnvironmentID: new("env-b"),
+				ResourceType:  new(authz.ResourceTypeContainer),
+				ResourceID:    new("container-1"),
+			}
+		}
+		require.NoError(t, db.Create(&assignment).Error)
 	}
 	group := groupInternal.Group{Name: "Admins"}
 	require.NoError(t, db.Create(&group).Error)
@@ -208,6 +224,24 @@ func TestListUsersPaginatedBatchesAccessQueries(t *testing.T) {
 				require.Equal(t, group.Name, u.Groups[0].Name)
 			} else {
 				require.Empty(t, u.Groups)
+			}
+			switch u.ID {
+			case "user-02":
+				require.Equal(t, map[string][]string{"env-a": {authz.PermContainersList}}, u.PermissionsByEnv)
+				require.Empty(t, u.ResourcePermissions)
+			case "user-03":
+				require.Empty(t, u.PermissionsByEnv)
+				require.Equal(t, map[string][]types.ResourceGrant{
+					"env-b": {{Type: authz.ResourceTypeContainer, ID: "container-1", Permissions: []string{authz.PermContainersList}}},
+				}, u.ResourcePermissions)
+			default:
+				require.Len(t, u.PermissionsByEnv, 1)
+				want := authz.BuiltInMonitorPermissions()
+				if u.IsGlobalAdmin {
+					want = authz.AllPermissions()
+				}
+				require.ElementsMatch(t, want, u.PermissionsByEnv["global"])
+				require.Empty(t, u.ResourcePermissions)
 			}
 		}
 		t.Logf("%d users: %d queries", limit, queries)
