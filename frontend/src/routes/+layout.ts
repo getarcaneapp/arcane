@@ -215,7 +215,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 					featureEnvironments.filter(isEnvironmentOnline).map((env) => env.id),
 					rootQuery.staleTime === 0
 				),
-				...featureEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => featureStore.markUnavailable(env.id))
+				featureStore.markUnavailable(featureEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => env.id))
 			]),
 			afterDiscoveryTimeout()
 		]);

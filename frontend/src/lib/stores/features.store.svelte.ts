@@ -1,4 +1,4 @@
-import { QueryObserver, type QueryClient } from '@tanstack/svelte-query';
+import { hashKey, QueryObserver, type QueryClient } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { publicSettingsQuery } from '#lib/query/settings.js';
@@ -17,21 +17,26 @@ const appliedAt = new Map<string, number>();
 let unsubscribeRefresh: (() => void) | undefined;
 let queryClient: QueryClient | undefined;
 
-async function clearVulnerabilityQueries(environmentId: string): Promise<void> {
+async function clearVulnerabilityQueries(environmentIds: string[]): Promise<void> {
 	if (!queryClient) return;
-	const filters = { predicate: (query: { queryKey: readonly unknown[] }) => isVulnerabilityQuery(query.queryKey, environmentId) };
+	const ids = new Set(environmentIds);
+	const filters = { predicate: (query: { queryKey: readonly unknown[] }) => isVulnerabilityQuery(query.queryKey, ids) };
 	await queryClient.cancelQueries(filters);
 	queryClient.removeQueries(filters);
 }
 
-async function setUnavailable(environmentId: string): Promise<void> {
-	environments = { ...environments, [environmentId]: { status: 'unavailable', features: {} } };
-	await clearVulnerabilityQueries(environmentId);
+async function setUnavailable(environmentIds: string[]): Promise<void> {
+	const next = { ...environments };
+	for (const id of environmentIds) next[id] = { status: 'unavailable', features: {} };
+	environments = next;
+	await clearVulnerabilityQueries(environmentIds);
 }
 
-async function markUnavailable(environmentId: string): Promise<void> {
-	await queryClient?.cancelQueries({ queryKey: queryKeys.settings.public(environmentId), exact: true });
-	await setUnavailable(environmentId);
+async function markUnavailable(environmentIds: string[]): Promise<void> {
+	if (environmentIds.length === 0) return;
+	const publicSettings = new Set(environmentIds.map((id) => hashKey(queryKeys.settings.public(id))));
+	await queryClient?.cancelQueries({ predicate: ({ queryHash }) => publicSettings.has(queryHash) });
+	await setUnavailable(environmentIds);
 }
 
 async function apply(environmentId: string): Promise<void> {
@@ -40,12 +45,12 @@ async function apply(environmentId: string): Promise<void> {
 	if (!state || updatedAt === 0 || appliedAt.get(environmentId) === updatedAt) return;
 	appliedAt.set(environmentId, updatedAt);
 	if (state.status === 'error' || !state.data) {
-		await setUnavailable(environmentId);
+		await setUnavailable([environmentId]);
 		return;
 	}
 	const features = resolveFeatures(state.data.values);
 	environments = { ...environments, [environmentId]: features };
-	if (!isFeatureEnabled(features, 'vulnerabilityManagement')) await clearVulnerabilityQueries(environmentId);
+	if (!isFeatureEnabled(features, 'vulnerabilityManagement')) await clearVulnerabilityQueries([environmentId]);
 }
 
 function observe(client: QueryClient, environmentId: string) {
