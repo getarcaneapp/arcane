@@ -1,6 +1,7 @@
 package volumes
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,12 +21,19 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
+	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
 type (
+	ToolsImage struct {
+		Registry   string
+		Version    string
+		AlwaysPull bool
+	}
+
 	HelperHost struct {
 		Image       string
 		NetworkMode mobyContainer.NetworkMode
@@ -51,8 +59,18 @@ const (
 
 var owner atomic.Pointer[string]
 
-func ToolsImage(registrySetting string) string {
-	return registry.ArcaneRegistryHost(registrySetting) + "/" + toolsRepoPath + ":latest"
+func (image ToolsImage) Reference() string {
+	return registry.ArcaneRegistryHost(image.Registry) + "/" + toolsRepoPath + ":" + cmp.Or(image.Version, "latest")
+}
+
+func IsToolsVersion(tag string) bool {
+	version, err := semver.ParseStrict(tag)
+	return err == nil && version.IsStable() && version.Metadata() == "" && tag == version.String()
+}
+
+func IsToolsImage(tag string) bool {
+	name, err := ref.ParseNormalizedNamed(tag)
+	return err == nil && ref.Path(name) == toolsRepoPath && (ref.Domain(name) == registry.GHCRRegistryHost || ref.Domain(name) == registry.DefaultRegistryDomain)
 }
 
 func SetOwner(instanceID string) {
@@ -122,9 +140,12 @@ func HostConfig(host HelperHost) *mobyContainer.HostConfig {
 	}
 }
 
-func ResolveHelperImage(ctx context.Context, dockerClient *mobyClient.Client, toolsImage string) (string, error) {
-	if _, err := dockerClient.ImageInspect(ctx, toolsImage); err == nil {
-		return toolsImage, nil
+func ResolveHelperImage(ctx context.Context, dockerClient *mobyClient.Client, tools ToolsImage) (string, error) {
+	toolsImage := tools.Reference()
+	if !tools.AlwaysPull {
+		if _, err := dockerClient.ImageInspect(ctx, toolsImage); err == nil {
+			return toolsImage, nil
+		}
 	}
 
 	pullReader, pullErr := dockerClient.ImagePull(ctx, toolsImage, mobyClient.ImagePullOptions{})

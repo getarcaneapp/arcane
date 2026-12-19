@@ -1145,7 +1145,7 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 		UsageCache:   s.dockerService.VolumeUsage,
 		OldName:      oldName,
 		NewName:      newName,
-		ToolsImage:   volumes.ToolsImage(s.settingsService.GetSettingsConfig().ToolsImageRegistry.Value),
+		ToolsImage:   s.settingsService.GetSettingsConfig().ToolsImage(),
 	})
 	if err != nil {
 		s.logVolumeRenameError(ctx, oldName, newName, user, "plan", err)

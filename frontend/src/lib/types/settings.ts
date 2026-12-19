@@ -103,6 +103,8 @@ export type Settings = {
 	authPasswordRequireSymbol: boolean;
 	hstsEnabled: boolean;
 	toolsImageRegistry: 'ghcr.io' | 'docker.io';
+	toolsImageVersion: string;
+	toolsImageAlwaysPull: boolean;
 	updateCheckRegistry: UpdateCheckRegistry;
 	trivyDbRegistry: 'ghcr.io' | 'docker.io';
 	trivyNetwork: string;

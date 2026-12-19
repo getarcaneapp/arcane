@@ -27,6 +27,10 @@ class ContainerRegistryService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/registries/${id}`));
 	}
 
+	async getToolsImageVersions(environmentId: string, registry: string): Promise<{ latest: string; versions: string[] }> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/registries/tools/versions`, { params: { registry } }));
+	}
+
 	async getPullUsage(): Promise<ContainerRegistryPullUsageResponse> {
 		return this.handleResponse(this.api.get('/registries/usage'));
 	}

@@ -15,6 +15,7 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/app/version", CommandName: "system.version"},
 		{Method: http.MethodGet, PathPattern: "/api/swarm/identity", CommandName: "swarm.node_identity"},
 		{Method: http.MethodPost, PathPattern: "/api/registries/sync", CommandName: "container_registry.sync"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/registries/tools/versions", CommandName: "container_registry.tools_versions"},
 		{Method: http.MethodPost, PathPattern: "/api/git/repositories/sync", CommandName: "git_repository.sync"},
 		{Method: http.MethodPost, PathPattern: "/api/backups/s3/sync", CommandName: "s3_destination.sync"},
 		{Method: http.MethodGet, PathPattern: "/api/backups/s3/{id}/usage", CommandName: "s3_destination.in_use"},

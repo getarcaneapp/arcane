@@ -79,13 +79,15 @@ func (s *VolumeService) requireVolumeHelperACFS(ctx context.Context, volumeName,
 
 func (s *VolumeService) getVolumeHelperImage(ctx context.Context) (string, error) {
 	slog.DebugContext(ctx, "volume service: resolve helper image")
-	toolsImage := volumes.ToolsImage(s.settingsService.GetSettingsConfig().ToolsImageRegistry.Value)
-
-	if _, imageInspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-		return dockerClient.ImageInspect(ctx, toolsImage)
-	}); imageInspectErr == nil {
-		slog.InfoContext(ctx, "volume service: helper image strategy selected", "strategy", "tools-local", "image", toolsImage)
-		return toolsImage, nil
+	tools := s.settingsService.GetSettingsConfig().ToolsImage()
+	toolsImage := tools.Reference()
+	if !tools.AlwaysPull {
+		if _, imageInspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+			return dockerClient.ImageInspect(ctx, toolsImage)
+		}); imageInspectErr == nil {
+			slog.InfoContext(ctx, "volume service: helper image strategy selected", "strategy", "tools-local", "image", toolsImage)
+			return toolsImage, nil
+		}
 	}
 
 	pullErr := s.imageService.PullImage(ctx, toolsImage, io.Discard, types.SystemUser, nil)

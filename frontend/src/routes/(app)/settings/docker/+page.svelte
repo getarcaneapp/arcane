@@ -11,6 +11,8 @@
 		'defaultShell',
 		'defaultDeployPullPolicy',
 		'toolsImageRegistry',
+		'toolsImageVersion',
+		'toolsImageAlwaysPull',
 		'updateCheckRegistry',
 		'baseServerUrl',
 		'autoInjectEnv',

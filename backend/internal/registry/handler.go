@@ -21,6 +21,11 @@ type (
 		syncRemoteRegistries func(context.Context)
 	}
 
+	ListToolsImageVersionsInput struct {
+		types.EnvironmentInput
+		Registry string `query:"registry" enum:"ghcr.io,docker.io" default:"ghcr.io"`
+	}
+
 	ListContainerRegistriesInput struct {
 		Search string `query:"search" doc:"Search query"`
 		Sort   string `query:"sort" doc:"Column to sort by"`
@@ -73,6 +78,14 @@ func (h *ContainerRegistryHandler) ListRegistries(ctx context.Context, input *Li
 			Pagination: handlerutil.PaginationResponse(paginationResp),
 		},
 	}, nil
+}
+
+func (h *ContainerRegistryHandler) ListToolsImageVersions(ctx context.Context, input *ListToolsImageVersionsInput) (*handlerutil.Out[types.ToolsImageVersions], error) {
+	versions, err := h.registryService.ListToolsImageVersions(ctx, input.Registry)
+	if err != nil {
+		return nil, huma.Error502BadGateway("Failed to list tools image versions: " + err.Error())
+	}
+	return handlerutil.OK(versions), nil
 }
 
 func (h *ContainerRegistryHandler) GetPullUsage(ctx context.Context, input *struct{}) (*handlerutil.Out[types.ContainerRegistryPullUsageResponse], error) {

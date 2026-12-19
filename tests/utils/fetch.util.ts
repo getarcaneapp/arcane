@@ -1,8 +1,7 @@
 import { expect, type APIRequestContext, type Page } from 'playwright/test';
 import { expect as vitestExpect } from 'vite-plus/test';
-import { ContainerSummary } from 'types/containers.type';
 import { ImageSummary, ImageUsageCounts } from 'types/image.type';
-import { NetworkSummary, NetworkUsageCounts } from 'types/networks.type';
+import { NetworkUsageCounts } from 'types/networks.type';
 import { Project, ProjectStatusCounts } from 'types/project.type';
 import { VolumeUsageCounts } from 'types/volumes.type';
 import { ApiKey } from 'types/api-key.type';

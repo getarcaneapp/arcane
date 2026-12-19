@@ -53,6 +53,15 @@ func (m *Module) RegisterRoutes(api huma.API) {
 
 func RegisterContainerRegistries(api huma.API, h *ContainerRegistryHandler) {
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "listToolsImageVersions",
+		Method:      "GET",
+		Path:        "/agents/{id}/registries/tools/versions",
+		Summary:     "List Arcane tools image versions",
+		Tags:        []string{"Container Registries"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermEnvironmentSettingsRead, h.ListToolsImageVersions)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "listContainerRegistries",
 		Method:      "GET",
 		Path:        "/registries",
