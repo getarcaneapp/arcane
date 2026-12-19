@@ -154,7 +154,7 @@ func (h *VolumeHandler) GetVolume(ctx context.Context, input *GetVolumeInput) (*
 	if err := h.volumeService.CheckVolumeAccess(ctx, input.EnvironmentID, authz.PermVolumesRead, input.VolumeName); err != nil {
 		return nil, err
 	}
-	vol, err := h.volumeService.GetVolumeByName(ctx, input.VolumeName)
+	vol, err := h.volumeService.GetVolumeByName(ctx, input.EnvironmentID, input.VolumeName)
 	if err != nil {
 		return nil, huma.Error404NotFound("Volume not found: " + err.Error())
 	}

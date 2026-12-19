@@ -421,7 +421,7 @@ func (s *VolumeService) listBackups(ctx context.Context, volumeName string, para
 	return records, page, nil
 }
 
-func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*types.Volume, error) {
+func (s *VolumeService) GetVolumeByName(ctx context.Context, envID, name string) (*types.Volume, error) {
 	slog.DebugContext(ctx, "volume service: get volume", "volume", name)
 	volResult, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
@@ -442,9 +442,49 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, name string) (*type
 		v.Containers = containerIDs
 		// A cached RefCount can outlive the containers it counted, so the current containers decide.
 		v.InUse = len(containerIDs) > 0
+		if v.InUse {
+			v.ContainerNames = s.volumeContainerNames(ctx, envID, containers, containerIDs)
+		}
 	}
 
 	return &v, nil
+}
+
+func (s *VolumeService) volumeContainerNames(ctx context.Context, envID string, containers []mobyContainer.Summary, ids []string) map[string]string {
+	ps, ok := middleware.PermissionsFromContext(ctx)
+	if !ok {
+		return nil
+	}
+	allowedCompose, unrestricted, err := middleware.AllowedComposeProjects(ctx, s.db, envID, authz.PermContainersRead)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to resolve container read permissions", "error", err)
+		return nil
+	}
+	attached := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		attached[id] = true
+	}
+	names := make(map[string]string, len(ids))
+	for _, c := range containers {
+		if !attached[c.ID] {
+			continue
+		}
+		name := docker.ContainerNameFromNames(c.Names)
+		if name == "" {
+			continue
+		}
+		if unrestricted || middleware.ContainerPermitted(ps, middleware.ContainerAccessInput{
+			EnvID:          envID,
+			Permission:     authz.PermContainersRead,
+			ContainerID:    c.ID,
+			Names:          []string{name},
+			Labels:         c.Labels,
+			AllowedCompose: allowedCompose,
+		}) {
+			names[c.ID] = name
+		}
+	}
+	return names
 }
 
 func (s *VolumeService) CreateVolume(ctx context.Context, options mobyClient.VolumeCreateOptions, user types.Actor) (*types.Volume, error) {
@@ -1192,7 +1232,7 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 	s.takeHelperID(oldName)
 	s.dockerService.VolumeUsage.Invalidate(dockerClient)
 
-	renamed, err := s.GetVolumeByName(ctx, newName)
+	renamed, err := s.GetVolumeByName(ctx, types.LocalDockerEnvironmentID, newName)
 	if err != nil {
 		s.logVolumeRenameError(ctx, oldName, newName, user, "inspect-renamed", err)
 		return nil, fmt.Errorf("inspect renamed volume: %w", err)

@@ -86,6 +86,7 @@ export interface Volume {
 	scope: string;
 	createdAt: string;
 	containers: string[];
+	containerNames?: Record<string, string>;
 	size: number;
 	inUse: boolean;
 }

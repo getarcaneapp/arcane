@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -9857,6 +9858,46 @@ func TestProjectTagSummaryDoesNotMutateSharedReferenceResults(t *testing.T) {
 	merged = projectdetails.MergeProjectContainerUpdateInfo(known, []types.ProjectRuntimeService{{ContainerID: "a", Image: "example:3.1.0", ContainerLabels: unmonitored}}, nil)
 	require.NotContains(t, merged, "example:3.1.0")
 	require.True(t, known["example:3.1.0"].HasUpdate)
+}
+
+func TestConfiguredRuntimeServicesBoundsInspectionsAcrossProjects(t *testing.T) {
+	var calls, active atomic.Int32
+	second := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.LessOrEqual(t, active.Add(1), int32(8))
+		defer active.Add(-1)
+		switch calls.Add(1) {
+		case 1:
+			select {
+			case <-second:
+			case <-time.After(5 * time.Second):
+				t.Error("inspections did not overlap across projects")
+			}
+		case 2:
+			close(second)
+		}
+		id := filepath.Base(filepath.Dir(r.URL.Path))
+		if id == "0" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"Config":{"Image":"app:%s"}}`, id)
+	}))
+	defer server.Close()
+	details := projectdetails.New(nil, newSettingsDockerService(t, newTestDockerClient(t, server)), nil)
+	imageID := "sha256:" + strings.Repeat("a", 64)
+	runtimeByIndex := make([][]types.ProjectRuntimeService, 100)
+	for i := range runtimeByIndex {
+		runtimeByIndex[i] = []types.ProjectRuntimeService{{Image: "redis:latest"}, {ContainerID: strconv.Itoa(i), Image: imageID}}
+	}
+	resolved := details.ConfiguredRuntimeServices(t.Context(), runtimeByIndex...)
+	require.Equal(t, int32(100), calls.Load())
+	for i := range runtimeByIndex {
+		require.Equal(t, "redis:latest", resolved[i][0].Image)
+		require.Equal(t, kit.Ternary(i == 0, imageID, fmt.Sprintf("app:%d", i)), resolved[i][1].Image)
+		require.Equal(t, imageID, runtimeByIndex[i][1].Image)
+	}
 }
 
 func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
