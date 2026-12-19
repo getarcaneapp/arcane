@@ -1375,7 +1375,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		if !generated {
 			continue
 		}
-		built, existsErr := s.imageService.ImageExistsLocally(ctx, imageName)
+		built, _, existsErr := s.imageService.InspectLocalImage(ctx, imageName)
 		if existsErr != nil {
 			return tagsSaved, existsErr
 		}
@@ -1579,8 +1579,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		ResolveImages: func(ctx context.Context) (types.ComposeImageOperations, error) {
 			operations := s.deployment.ImageOperations(&user, nil, nil)
 			return types.ComposeImageOperations{
-				Exists:     operations.Exists,
-				LastTagged: operations.LastTagged,
+				Inspect: operations.Inspect,
 				// Deployment pulls are recorded as system actions; builds retain the requesting actor.
 				Pull:          s.deployment.ImageOperations(nil, nil, nil).Pull,
 				Build:         operations.Build,

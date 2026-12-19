@@ -100,6 +100,28 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 	if err != nil {
 		return err
 	}
+	// Arcane already refreshed these images. Only Compose pulls for a requested platform.
+	if opts.ImagesPrepared && selected.Environment["DOCKER_DEFAULT_PLATFORM"] == "" {
+		prepared := func(spec composeTypes.ContainerSpec) bool {
+			if spec.Platform != "" || spec.Image == "" || spec.PullPolicy == "" {
+				return false
+			}
+			policy, _, policyErr := (composeTypes.ServiceConfig{ContainerSpec: spec}).GetPullPolicy()
+			return policyErr == nil && (policy == composeTypes.PullPolicyAlways || policy == composeTypes.PullPolicyRefresh)
+		}
+		for name, svc := range selected.Services {
+			if prepared(svc.ContainerSpec) {
+				svc.PullPolicy = composeTypes.PullPolicyMissing
+				selected.Services[name] = svc
+			}
+		}
+		for name, job := range selected.Jobs {
+			if job.Build == nil && prepared(job.ContainerSpec) {
+				job.PullPolicy = composeTypes.PullPolicyMissing
+				selected.Jobs[name] = job
+			}
+		}
+	}
 	waitTimeout := kit.Ternary(opts.WaitTimeout > 0, opts.WaitTimeout, timeouts.DefaultDeployWait)
 
 	// Selection errors were already surfaced at load, so parse best-effort here.

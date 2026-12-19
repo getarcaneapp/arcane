@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"testing"
+	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/go-openapi/testify/v2/assert"
@@ -94,6 +95,44 @@ func TestNamespaceDependents(t *testing.T) {
 	}
 }
 
+func TestPrepareImagesForDeploySharesOnlyEquivalentWork(t *testing.T) {
+	t.Parallel()
+
+	project := &composeTypes.Project{
+		Services: composeTypes.Services{
+			"api": {
+				Image:      "app:1",
+				PullPolicy: "always",
+				Volumes:    []composeTypes.ServiceVolumeConfig{{Type: composeTypes.VolumeTypeImage, Source: "app:1"}},
+				PreStart:   []composeTypes.PreStartHook{{Image: "init:1", Platform: "linux/arm64"}, {Image: "init:1"}},
+			},
+			"worker":  {Image: "app:1", PullPolicy: "always"},
+			"arm":     {Image: "app:1", PullPolicy: "always", Platform: "linux/arm64"},
+			"db":      {Image: "db:1", PullPolicy: "daily"},
+			"replica": {Image: "db:1", PullPolicy: "daily"},
+		},
+		Jobs: composeTypes.Jobs{"migrate": {Image: "app:1", PullPolicy: "always"}},
+	}
+	var inspected, pulled []string
+	operations := types.ComposeImageOperations{
+		Inspect: func(_ context.Context, ref string) (bool, time.Time, error) {
+			inspected = append(inspected, ref)
+			return true, time.Now(), nil
+		},
+		Pull: func(_ context.Context, ref string, _ io.Writer) error {
+			pulled = append(pulled, ref)
+			return nil
+		},
+	}
+	coordinator := &composeCoordinator{}
+	for range 2 {
+		inspected, pulled = nil, nil
+		require.NoError(t, coordinator.PrepareImagesForDeploy(t.Context(), "demo", project, io.Discard, operations, "", false))
+		assert.Equal(t, []string{"db:1"}, inspected)
+		assert.Equal(t, []string{"app:1", "app:1", "init:1", "init:1"}, pulled)
+	}
+}
+
 func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 	t.Parallel()
 
@@ -173,8 +212,8 @@ func TestCoordinatorUpdateServicesKeepsLocalImageWhenPullFails(t *testing.T) {
 			Services:        []string{"app"},
 			KeepLocalImages: keepLocalImages,
 			Images: types.ComposeImageOperations{
-				Pull:   func(context.Context, string, io.Writer) error { return pullErr },
-				Exists: func(context.Context, string) (bool, error) { return local, nil },
+				Pull:    func(context.Context, string, io.Writer) error { return pullErr },
+				Inspect: func(context.Context, string) (bool, time.Time, error) { return local, time.Time{}, nil },
 			},
 		})
 	}

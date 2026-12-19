@@ -560,7 +560,7 @@ func (h *ContainerHandler) CommitContainer(ctx context.Context, input *CommitCon
 	}
 	if repository := strings.TrimSpace(input.Body.Repository); repository != "" {
 		reference := strings.TrimSuffix(repository+":"+strings.TrimSpace(input.Body.Tag), ":")
-		if exists, existsErr := h.containerService.imageService.ImageExistsLocally(ctx, reference); existsErr != nil || exists {
+		if exists, _, existsErr := h.containerService.imageService.InspectLocalImage(ctx, reference); existsErr != nil || exists {
 			if accessErr := h.containerService.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesCommit, reference); accessErr != nil {
 				return nil, accessErr
 			}
