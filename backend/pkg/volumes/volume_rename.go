@@ -32,7 +32,7 @@ type (
 		usageCache     *docker.VolumeUsageCache
 		oldComposeName string
 		newComposeName string
-		toolsImage     string
+		toolsImage     ToolsImage
 		entries        []types.VolumeRenameEntry
 		createdNew     []types.VolumeRenameEntry
 		removedOld     []types.VolumeRenameEntry
@@ -47,7 +47,7 @@ type (
 		UsageCache   *docker.VolumeUsageCache
 		OldProject   string
 		NewProject   string
-		ToolsImage   string
+		ToolsImage   ToolsImage
 		Entries      []types.VolumeRenameEntry
 	}
 
@@ -56,7 +56,7 @@ type (
 		UsageCache   *docker.VolumeUsageCache
 		OldName      string
 		NewName      string
-		ToolsImage   string
+		ToolsImage   ToolsImage
 	}
 )
 
@@ -451,7 +451,7 @@ func createProjectVolumeCopyHolderContainer(ctx context.Context,
 	return resp.ID, cleanup, nil
 }
 
-func getProjectVolumeCopyRuntime(ctx context.Context, dockerClient *mobyClient.Client, toolsImage string) (projectVolumeCopyRuntime, error) {
+func getProjectVolumeCopyRuntime(ctx context.Context, dockerClient *mobyClient.Client, toolsImage ToolsImage) (projectVolumeCopyRuntime, error) {
 	image, err := ResolveHelperImage(ctx, dockerClient, toolsImage)
 	if err != nil {
 		return projectVolumeCopyRuntime{}, err

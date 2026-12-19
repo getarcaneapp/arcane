@@ -49,7 +49,7 @@ type (
 		ComposeProject *composeTypes.Project
 		OldComposeName string
 		NewComposeName string
-		ToolsImage     string
+		ToolsImage     volumes.ToolsImage
 	}
 )
 

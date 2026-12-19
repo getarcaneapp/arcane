@@ -49,6 +49,8 @@ export const environmentSettingsSchema = z.object({
 	pruneBuildCacheUntil: z.string(),
 	vulnerabilityScanEnabled: z.boolean(),
 	toolsImageRegistry: z.enum(['ghcr.io', 'docker.io']),
+	toolsImageVersion: z.string(),
+	toolsImageAlwaysPull: z.boolean(),
 	updateCheckRegistry: z.enum(['auto', 'ghcr.io', 'docker.io', 'public.ecr.aws']),
 	trivyDbRegistry: z.enum(['ghcr.io', 'docker.io']),
 	trivyNetwork: z.string(),

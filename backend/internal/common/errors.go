@@ -108,7 +108,7 @@ var (
 	ErrProjectWorkspaceForbidden               = Classify(ErrForbidden, errors.New("Forbidden project workspace path"))
 	ErrProjectWorkspaceBadRequest              = Classify(ErrBadRequest, errors.New("Invalid project workspace request"))
 	ErrProjectWorkspaceNotFound                = Classify(ErrNotFound, errors.New("Project workspace file not found"))
-	ErrVolumeWorkspaceHelperUnavailable        = Classify(ErrUnavailable, errors.New("Volume workspace could not verify ACFS. Check the logs and pull the latest Arcane tools image."))
+	ErrVolumeWorkspaceHelperUnavailable        = Classify(ErrUnavailable, errors.New("Volume workspace could not verify ACFS. Check the logs and the selected Arcane tools image version."))
 	ErrVolumeWorkspaceConflict                 = Classify(ErrConflict, errors.New("Volume workspace changed; refresh it and try again"))
 	ErrVolumeWorkspaceForbidden                = Classify(ErrForbidden, errors.New("Forbidden volume workspace path"))
 	ErrVolumeWorkspaceBadRequest               = Classify(ErrBadRequest, errors.New("Invalid volume workspace request"))

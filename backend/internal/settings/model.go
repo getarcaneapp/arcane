@@ -20,6 +20,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	"getarcane.dev/arcane/v3/pkg/validation"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -100,6 +101,8 @@ type (
 		AutoInjectEnv                         SettingVariable `key:"autoInjectEnv" default:"false" meta:"label=Auto Inject Env Variables;type=boolean;keywords=auto,inject,env,environment,variables,interpolation;category=docker;description=Automatically inject project .env variables into all containers"`
 		ComposeHistoryLimit                   SettingVariable `key:"composeHistoryLimit" default:"10" meta:"label=Compose History Limit;type=integer;min=0;max=100;keywords=compose,projects,history,revisions,limit;category=docker;description=Maximum number of Compose file revisions to keep per project. Set to 0 to disable history."`
 		DefaultDeployPullPolicy               SettingVariable `key:"defaultDeployPullPolicy" default:"missing" meta:"label=Default Deploy Pull Policy;type=select;values=missing|always|never;keywords=deploy,pull,policy,compose,up,missing,always;category=docker;description=Default image pull policy when deploying projects"`
+		ToolsImageVersion                     SettingVariable `key:"toolsImageVersion" default:"latest" meta:"label=Tools Image Version;type=text;keywords=tools,image,version,tag,helper;category=docker;description=Version of the Arcane tools helper image"`
+		ToolsImageAlwaysPull                  SettingVariable `key:"toolsImageAlwaysPull" default:"false" meta:"label=Always Pull Tools Image;type=boolean;keywords=tools,image,pull,cache,helper;category=docker;description=Pull the selected tools image even when it exists locally"`
 		ToolsImageRegistry                    SettingVariable `key:"toolsImageRegistry" default:"ghcr.io" meta:"label=Tools Image Registry;type=select;values=ghcr.io|docker.io;keywords=tools,image,registry,ghcr,docker,hub,helper,volume;category=docker;description=Container registry used to pull the Arcane tools helper image"`
 		UpdateCheckRegistry                   SettingVariable `key:"updateCheckRegistry" default:"auto" meta:"label=Update Check Registry;type=select;values=auto|ghcr.io|docker.io|public.ecr.aws;keywords=update,check,registry,ghcr,docker,hub,ecr,self,image,digest;category=docker;description=Registry queried when checking whether the Arcane image has a newer digest"`
 		ScheduledPruneEnabled                 SettingVariable `key:"scheduledPruneEnabled" default:"false" meta:"label=Scheduled Prune Enabled;type=boolean;keywords=prune,cleanup,maintenance,schedule,automatic;category=internal;description=Enable scheduled pruning of unused Docker resources"`
@@ -418,6 +421,8 @@ func validateValue(meta settingFieldMeta, value string) error {
 	}
 
 	switch {
+	case meta.key == "toolsImageVersion" && value != "latest" && !volumes.IsToolsVersion(value):
+		return invalid("%s must be latest or a release version", meta.key)
 	case meta.valueType == "boolean" && value != "true" && value != "false":
 		return invalid("%s must be true or false", meta.key)
 	case meta.valueType == "cron" && value != "" && cronErr != nil:
@@ -436,6 +441,14 @@ func validateValue(meta settingFieldMeta, value string) error {
 		return invalid("%s must be at most %g", meta.key, meta.max.MustGet())
 	default:
 		return nil
+	}
+}
+
+func (s *Settings) ToolsImage() volumes.ToolsImage {
+	return volumes.ToolsImage{ //exhaustruct:enforce
+		Registry:   s.ToolsImageRegistry.Value,
+		Version:    s.ToolsImageVersion.Value,
+		AlwaysPull: s.ToolsImageAlwaysPull.IsTrue(),
 	}
 }
 
