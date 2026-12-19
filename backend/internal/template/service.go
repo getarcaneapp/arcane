@@ -1143,6 +1143,17 @@ func (s *TemplateService) SyncLocalTemplatesFromFilesystem(ctx context.Context) 
 		return fmt.Errorf("query existing templates: %w", findErr)
 	}
 
+	// Keep the first row in ID order for either the compose path or the imported folder name.
+	byDescription := make(map[string]int, len(localTemplates))
+	byName := make(map[string]int, len(localTemplates))
+	for i := range slices.Backward(localTemplates) {
+		tpl := &localTemplates[i]
+		if strings.HasPrefix(tpl.Description, "Imported from ") {
+			byDescription[tpl.Description] = i
+			byName[tpl.Name] = i
+		}
+	}
+
 	for _, ent := range entries {
 		// Only process directories; root-level compose files are ignored to prevent duplication.
 		if !ent.IsDirectory {
@@ -1153,41 +1164,15 @@ func (s *TemplateService) SyncLocalTemplatesFromFilesystem(ctx context.Context) 
 			continue
 		}
 		if folderErr == nil {
-			iconURL := projects.ResolveTemplateIconURL(ctx, compose, kit.FromPtr(envPtr))
-			folderErr = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-				// Match on description (the absolute compose path) or, for disk imports, the folder name so
-				// directory reconfigurations and compose renames keep a single row.
-				existingIndex := slices.IndexFunc(localTemplates, func(t ComposeTemplate) bool {
-					return t.Description == desc || (t.Name == ent.Name && strings.HasPrefix(t.Description, "Imported from "))
-				})
-				exists := existingIndex >= 0
-				tpl := &ComposeTemplate{ID: uuid.New().String()}
-				if exists {
-					// Reload inside the transaction so a concurrent download's metadata isn't overwritten by the preloaded copy.
-					tpl = &ComposeTemplate{}
-					if loadErr := tx.Where("id = ?", localTemplates[existingIndex].ID).First(tpl).Error; loadErr != nil {
-						return fmt.Errorf("reload template %s: %w", localTemplates[existingIndex].ID, loadErr)
-					}
-				}
-				tpl.Name = ent.Name
-				tpl.Description = desc
-				tpl.Content = compose
-				tpl.EnvContent = envPtr
-				tpl.IsCustom = true
-				tpl.IsRemote = false
-				setTemplateIconURL(tpl, iconURL)
-
-				if exists {
-					if saveErr := tx.Save(tpl).Error; saveErr != nil {
-						return fmt.Errorf("update template %s: %w", tpl.ID, saveErr)
-					}
-					return nil
-				}
-				if createErr := tx.Create(tpl).Error; createErr != nil {
-					return fmt.Errorf("insert template %s: %w", ent.Name, createErr)
-				}
-				return nil
-			})
+			index, exists := byDescription[desc]
+			if i, ok := byName[ent.Name]; ok && (!exists || i < index) {
+				index, exists = i, true
+			}
+			var existing *ComposeTemplate
+			if exists {
+				existing = &localTemplates[index]
+			}
+			folderErr = s.syncFolderTemplate(ctx, existing, ent.Name, desc, compose, envPtr)
 		}
 		if folderErr != nil {
 			failed++
@@ -1199,6 +1184,52 @@ func (s *TemplateService) SyncLocalTemplatesFromFilesystem(ctx context.Context) 
 
 	s.lastFsSync = time.Now()
 	return nil
+}
+
+func (s *TemplateService) syncFolderTemplate(ctx context.Context, existing *ComposeTemplate, name, desc, compose string, envContent *string) error {
+	iconURL := projects.ResolveTemplateIconURL(ctx, compose, kit.FromPtr(envContent))
+	if existing != nil {
+		meta := kit.FromPtr(existing.Metadata)
+		if existing.IsCustom && existing.Name == name && existing.Description == desc &&
+			existing.Content == compose && kit.PointerToOption(existing.EnvContent) == kit.PointerToOption(envContent) &&
+			kit.PointerToOption(meta.IconURL) == kit.PointerToOption(cmp.Or(iconURL, meta.RegistryIconURL)) {
+			return nil
+		}
+	}
+
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var current ComposeTemplate
+		if existing != nil {
+			// Reload inside the transaction to preserve concurrent metadata updates.
+			if err := tx.Where("id = ?", existing.ID).First(&current).Error; err != nil {
+				return fmt.Errorf("reload template %s: %w", existing.ID, err)
+			}
+		}
+		tpl := &ComposeTemplate{ //exhaustruct:enforce
+			BaseModel:   current.BaseModel,
+			EnvContent:  envContent,
+			RegistryID:  current.RegistryID,
+			Registry:    current.Registry,
+			Metadata:    current.Metadata,
+			Name:        name,
+			Description: desc,
+			Content:     compose,
+			IsCustom:    true,
+			IsRemote:    false,
+		}
+		setTemplateIconURL(tpl, iconURL)
+
+		if existing != nil {
+			if err := tx.Save(tpl).Error; err != nil {
+				return fmt.Errorf("update template %s: %w", tpl.ID, err)
+			}
+			return nil
+		}
+		if err := tx.Create(tpl).Error; err != nil {
+			return fmt.Errorf("insert template %s: %w", name, err)
+		}
+		return nil
+	})
 }
 
 func setTemplateIconURL(template *ComposeTemplate, iconURL *string) {
