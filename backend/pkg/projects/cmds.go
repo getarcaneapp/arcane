@@ -110,14 +110,16 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 			return policyErr == nil && (policy == composeTypes.PullPolicyAlways || policy == composeTypes.PullPolicyRefresh)
 		}
 		for name, svc := range selected.Services {
-			if prepared(svc.ContainerSpec) {
-				svc.PullPolicy = composeTypes.PullPolicyMissing
+			if prepared(svc.ContainerSpec) && !slices.ContainsFunc(svc.PreStart, func(hook composeTypes.PreStartHook) bool {
+				return hook.Platform != ""
+			}) {
+				svc.PullPolicy = composeTypes.PullPolicyNever
 				selected.Services[name] = svc
 			}
 		}
 		for name, job := range selected.Jobs {
 			if job.Build == nil && prepared(job.ContainerSpec) {
-				job.PullPolicy = composeTypes.PullPolicyMissing
+				job.PullPolicy = composeTypes.PullPolicyNever
 				selected.Jobs[name] = job
 			}
 		}
