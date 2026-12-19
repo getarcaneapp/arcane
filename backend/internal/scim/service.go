@@ -92,7 +92,10 @@ func (s *ScimService) GetConfig(ctx context.Context) (types.ScimConfig, error) {
 	if err != nil {
 		return types.ScimConfig{}, err
 	}
-	return types.ScimConfig{Token: token, BaseURL: s.baseURL}, nil
+	return types.ScimConfig{ //exhaustruct:enforce
+		Token:   token,
+		BaseURL: s.baseURL,
+	}, nil
 }
 
 func (s *ScimService) RotateToken(ctx context.Context) (*types.ApiKeyCreatedDto, error) {
@@ -144,9 +147,12 @@ func (s *ScimService) ListUsers(ctx context.Context, opts ListOptions) (types.Sc
 }
 
 func (s *ScimService) GetUser(ctx context.Context, id string) (types.ScimUser, error) {
-	u, err := s.loadUser(ctx, id)
+	u, err := s.userService.GetUserByID(ctx, id)
 	if err != nil {
 		return types.ScimUser{}, err
+	}
+	if u.IsServiceAccount {
+		return types.ScimUser{}, common.ErrUserNotFound
 	}
 	return toResource(u, s.baseURL), nil
 }
@@ -156,10 +162,7 @@ func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types
 	if err != nil {
 		return types.ScimUser{}, err
 	}
-	if availableErr := s.ensureUsernameAvailable(ctx, desired.Username, ""); availableErr != nil {
-		return types.ScimUser{}, availableErr
-	}
-	created, err := s.userService.CreateUser(ctx, &desired)
+	created, err := s.userService.CreateUser(ctx, &desired, userInternal.ScimProvisioning)
 	if err != nil {
 		return types.ScimUser{}, err
 	}
@@ -169,30 +172,23 @@ func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types
 
 // RFC 7644 §3.5.1: attributes missing from a PUT body are cleared and readOnly ones are ignored.
 func (s *ScimService) ReplaceUser(ctx context.Context, id string, res types.ScimUser) (types.ScimUser, error) {
-	current, err := s.loadUser(ctx, id)
-	if err != nil {
-		return types.ScimUser{}, err
-	}
-	return s.apply(ctx, current, res)
+	return s.apply(ctx, id, func(_ *userInternal.User) (userInternal.User, error) {
+		return fromResource(res)
+	})
 }
 
 func (s *ScimService) PatchUser(ctx context.Context, id string, req types.ScimPatchRequest) (types.ScimUser, error) {
-	current, err := s.loadUser(ctx, id)
-	if err != nil {
-		return types.ScimUser{}, err
-	}
-	res := toResource(current, s.baseURL)
-	if patchErr := applyPatch(&res, req); patchErr != nil {
-		return types.ScimUser{}, patchErr
-	}
-	return s.apply(ctx, current, res)
+	return s.apply(ctx, id, func(current *userInternal.User) (userInternal.User, error) {
+		res := toResource(current, s.baseURL)
+		if err := applyPatch(&res, req); err != nil {
+			return userInternal.User{}, err
+		}
+		return fromResource(res)
+	})
 }
 
 func (s *ScimService) DeleteUser(ctx context.Context, id string) error {
-	if _, err := s.loadUser(ctx, id); err != nil {
-		return err
-	}
-	if err := s.userService.DeleteUser(ctx, id, nil); err != nil {
+	if err := s.userService.DeleteUser(ctx, id, nil, userInternal.ScimProvisioning); err != nil {
 		return err
 	}
 	s.invalidateUser(id)
@@ -200,56 +196,11 @@ func (s *ScimService) DeleteUser(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *ScimService) loadUser(ctx context.Context, id string) (*userInternal.User, error) {
-	u, err := s.userService.GetUserByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if u.IsServiceAccount {
-		return nil, common.ErrUserNotFound
-	}
-	return u, nil
-}
-
-// The username index is case-sensitive, but SCIM userName uniqueness is not.
-func (s *ScimService) ensureUsernameAvailable(ctx context.Context, username, userID string) error {
-	var ids []string
-	if err := s.db.WithContext(ctx).Model(&userInternal.User{}).
-		Where("LOWER(username) = LOWER(?) AND id <> ?", username, userID).
-		Limit(1).
-		Pluck("id", &ids).Error; err != nil {
-		return fmt.Errorf("failed to check username availability: %w", err)
-	}
-	return kit.Ternary[error](len(ids) > 0, userInternal.ErrUsernameTaken, nil)
-}
-
-func (s *ScimService) apply(ctx context.Context, current *userInternal.User, res types.ScimUser) (types.ScimUser, error) {
-	desired, err := fromResource(res)
+func (s *ScimService) apply(ctx context.Context, id string, prepare func(*userInternal.User) (userInternal.User, error)) (types.ScimUser, error) {
+	updated, err := s.userService.UpdateProvisionedUser(ctx, id, prepare)
 	if err != nil {
 		return types.ScimUser{}, err
 	}
-	if availableErr := s.ensureUsernameAvailable(ctx, desired.Username, current.ID); availableErr != nil {
-		return types.ScimUser{}, availableErr
-	}
-	updated, err := s.userService.UpdateProvisionedUser(ctx, &userInternal.User{
-		BaseModel:   current.BaseModel,
-		Username:    desired.Username,
-		DisplayName: desired.DisplayName,
-		Email:       desired.Email,
-		Locale:      current.Locale,
-		TimeFormat:  current.TimeFormat,
-		FontSize:    current.FontSize,
-		Preferences: current.Preferences,
-	}, userInternal.AccountState{
-		ScimExternalID: desired.ScimExternalID,
-		Disabled:       desired.Disabled,
-	})
-	if err != nil {
-		return types.ScimUser{}, err
-	}
-	s.invalidateUser(current.ID)
-	if desired.Disabled != current.Disabled {
-		slog.InfoContext(ctx, "SCIM user active state changed", "userId", current.ID, "active", !desired.Disabled)
-	}
+	s.invalidateUser(id)
 	return toResource(updated, s.baseURL), nil
 }

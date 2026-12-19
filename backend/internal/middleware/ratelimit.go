@@ -109,7 +109,7 @@ func (l *ipRateLimiter) evictOldestEntries(count int, protectedKey string) {
 	}
 }
 
-func PerIPRateLimit(perMinute, burst int) echo.MiddlewareFunc {
+func NewPerIPRateLimiter(perMinute, burst int) func(*echo.Context) bool {
 	if perMinute <= 0 {
 		perMinute = 10
 	}
@@ -117,12 +117,20 @@ func PerIPRateLimit(perMinute, burst int) echo.MiddlewareFunc {
 		burst = perMinute
 	}
 	limiter := newIPRateLimiter(rate.Every(time.Minute/time.Duration(perMinute)), burst)
+	return func(c *echo.Context) bool {
+		if limiter.allow(clientIPForRateLimit(c)) {
+			return true
+		}
+		c.Response().Header().Set("Retry-After", "60")
+		return false
+	}
+}
 
+func PerIPRateLimit(perMinute, burst int) echo.MiddlewareFunc {
+	allow := NewPerIPRateLimiter(perMinute, burst)
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			key := clientIPForRateLimit(c)
-			if !limiter.allow(key) {
-				c.Response().Header().Set("Retry-After", "60")
+			if !allow(c) {
 				return c.JSON(http.StatusTooManyRequests, map[string]any{"error": "rate limit exceeded"})
 			}
 			return next(c)

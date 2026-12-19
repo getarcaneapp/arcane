@@ -25,13 +25,13 @@
 
 	function rotate() {
 		confirmAndRun({
-			title: token ? m.scim_rotate_token() : m.scim_generate_token(),
-			message: token ? m.scim_rotate_token_message() : m.scim_generate_token_message(),
-			confirmLabel: token ? m.scim_rotate_token() : m.scim_generate_token(),
+			title: token ? m.rotate_token() : m.generate_token(),
+			message: token ? m.rotate_token_message() : m.generate_token_message(),
+			confirmLabel: token ? m.rotate_token() : m.generate_token(),
 			destructive: !!token,
 			setLoading: (loading) => (busy = loading),
 			run: () => scimService.rotateToken(),
-			failureMessage: m.scim_token_failed(),
+			failureMessage: m.failed_to_update_the_scim_token(),
 			onSuccess: async (created) => {
 				createdToken = created;
 				await configQuery.refetch();
@@ -41,13 +41,13 @@
 
 	function revoke() {
 		confirmAndRun({
-			title: m.scim_revoke_token(),
-			message: m.scim_revoke_token_message(),
-			confirmLabel: m.scim_revoke_token(),
+			title: m.revoke_token(),
+			message: m.revoke_token_message(),
+			confirmLabel: m.revoke_token(),
 			destructive: true,
 			setLoading: (loading) => (busy = loading),
 			run: () => scimService.revokeToken(),
-			failureMessage: m.scim_token_failed(),
+			failureMessage: m.failed_to_update_the_scim_token(),
 			onSuccess: async () => {
 				createdToken = null;
 				toast.success(m.scim_token_revoked());
@@ -60,8 +60,8 @@
 {#if !mergeAccounts}
 	<Alert.Root variant="warning-subtle">
 		<InfoIcon class="h-4 w-4 text-warning" />
-		<Alert.Title>{m.scim_merge_accounts_title()}</Alert.Title>
-		<Alert.Description>{m.scim_merge_accounts_description()}</Alert.Description>
+		<Alert.Title>{m.oidc_account_merging_is_off()}</Alert.Title>
+		<Alert.Description>{m.oidc_account_merging_description()}</Alert.Description>
 	</Alert.Root>
 {/if}
 
@@ -80,7 +80,7 @@
 			</div>
 		</SettingsRow>
 
-		<SettingsRow label={m.scim_token()} description={m.scim_token_description()}>
+		<SettingsRow label={m.bearer_token()} description={m.bearer_token_description()}>
 			<div class="space-y-3">
 				{#if token}
 					<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -90,14 +90,14 @@
 						<span>{m.last_used()} {formatRelativeTime(token.lastUsedAt) || m.common_never()}</span>
 					</div>
 				{:else}
-					<p class="text-xs text-muted-foreground">{m.scim_no_token()}</p>
+					<p class="text-xs text-muted-foreground">{m.no_token_yet()}</p>
 				{/if}
 				<div class="flex flex-wrap gap-2">
 					<ArcaneButton
 						action="create"
 						tone="outline"
 						icon={RefreshIcon}
-						customLabel={token ? m.scim_rotate_token() : m.scim_generate_token()}
+						customLabel={token ? m.rotate_token() : m.generate_token()}
 						loading={busy}
 						disabled={busy}
 						onclick={rotate}
@@ -107,7 +107,7 @@
 							action="remove"
 							tone="ghost"
 							icon={TrashIcon}
-							customLabel={m.scim_revoke_token()}
+							customLabel={m.revoke_token()}
 							disabled={busy}
 							onclick={revoke}
 						/>

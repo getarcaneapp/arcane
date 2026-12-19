@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humaecho"
+	"github.com/labstack/echo/v5"
 
 	kit "kit.getarcane.app"
 
@@ -25,6 +26,7 @@ import (
 type (
 	ScimHandler struct {
 		service *ScimService
+		allow   func(*echo.Context) bool
 	}
 
 	ListUsersInput struct {
@@ -83,6 +85,11 @@ const realm = `Bearer realm="arcane-scim"`
 
 // The body is bounded here so oversized requests get a SCIM 413 instead of Huma's problem+json.
 func (h *ScimHandler) authenticate(ctx huma.Context, next func(huma.Context)) {
+	c := humaecho.Unwrap(ctx)
+	if !h.allow(c) {
+		writeError(ctx, newScimError(http.StatusTooManyRequests, "", "rate limit exceeded"))
+		return
+	}
 	scheme, token, found := strings.Cut(ctx.Header("Authorization"), " ")
 	hasBearer := found && strings.EqualFold(scheme, "Bearer") && strings.TrimSpace(token) != ""
 	err := ErrInvalidToken
@@ -97,7 +104,7 @@ func (h *ScimHandler) authenticate(ctx huma.Context, next func(huma.Context)) {
 		writeError(ctx, scimErr)
 		return
 	}
-	req := humaecho.Unwrap(ctx).Request()
+	req := c.Request()
 	body, err := io.ReadAll(io.LimitReader(req.Body, maxBodyBytes+1))
 	switch {
 	case err != nil:
@@ -111,10 +118,11 @@ func (h *ScimHandler) authenticate(ctx huma.Context, next func(huma.Context)) {
 }
 
 func writeError(ctx huma.Context, scimErr *scimError) {
-	body, _ := json.Marshal(scimErr)
 	ctx.SetHeader("Content-Type", contentType)
 	ctx.SetStatus(scimErr.status)
-	_, _ = ctx.BodyWriter().Write(body)
+	if err := json.MarshalWrite(ctx.BodyWriter(), scimErr); err != nil {
+		slog.WarnContext(ctx.Context(), "failed to write SCIM error response", "status", scimErr.status, "error", err)
+	}
 }
 
 // RFC 7644 §3.12: scimType is only defined for 400 and 409.

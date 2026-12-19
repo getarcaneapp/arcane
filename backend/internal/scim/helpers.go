@@ -131,7 +131,7 @@ func toResource(u *userInternal.User, baseURL string) types.ScimUser {
 		Name:        kit.Ternary(displayName == "", nil, &types.ScimName{Formatted: displayName, GivenName: "", FamilyName: ""}),
 		Emails:      emails,
 		Active:      new(!u.Disabled),
-		Meta: &types.ScimMeta{
+		Meta: &types.ScimMeta{ //exhaustruct:enforce
 			ResourceType: "User",
 			Created:      u.CreatedAt.UTC(),
 			LastModified: cmp.Or(kit.FromPtr(u.UpdatedAt), u.CreatedAt).UTC(),
@@ -263,6 +263,7 @@ func setValue(res *types.ScimUser, kind string, path patchPath, value jsontext.V
 	case "username":
 		return json.Unmarshal(value, &res.UserName)
 	case "displayname":
+		res.Name = nil
 		return json.Unmarshal(value, &res.DisplayName)
 	case "externalid":
 		return json.Unmarshal(value, &res.ExternalID)
@@ -275,6 +276,7 @@ func setValue(res *types.ScimUser, kind string, path patchPath, value jsontext.V
 		res.Name = &name
 		switch path.sub {
 		case "formatted":
+			res.DisplayName = ""
 			return json.Unmarshal(value, &name.Formatted)
 		case "givenname":
 			return json.Unmarshal(value, &name.GivenName)
@@ -282,7 +284,13 @@ func setValue(res *types.ScimUser, kind string, path patchPath, value jsontext.V
 			return json.Unmarshal(value, &name.FamilyName)
 		default:
 			// RFC 7644 §3.5.2.3: sub-attributes missing from the value are left unchanged.
-			return json.Unmarshal(value, &name, caseInsensitive)
+			if err := json.Unmarshal(value, &name, caseInsensitive); err != nil {
+				return err
+			}
+			if name.Formatted != "" {
+				res.DisplayName = name.Formatted
+			}
+			return nil
 		}
 	default:
 		return setEmails(res, kind, path, value)
@@ -343,10 +351,14 @@ func removeValue(res *types.ScimUser, path patchPath) error {
 	case "active":
 		res.Active = nil
 	case "displayname":
+		res.Name = nil
 		res.DisplayName = ""
 	case "externalid":
 		res.ExternalID = ""
 	case "name":
+		if path.sub == "" || path.sub == "formatted" {
+			res.DisplayName = ""
+		}
 		if path.sub == "" || res.Name == nil {
 			res.Name = nil
 			return nil
@@ -516,7 +528,7 @@ func pickSubAttributes(value any, subs []string, keep bool) any {
 }
 
 func listResponse[T any](resources []T, total, startIndex int) types.ScimListResponse[T] {
-	return types.ScimListResponse[T]{
+	return types.ScimListResponse[T]{ //exhaustruct:enforce
 		Schemas:      []string{types.ScimSchemaListResponse},
 		TotalResults: total,
 		StartIndex:   startIndex,

@@ -688,6 +688,19 @@ func (s *ApiKeyService) ReconcileDefaultAdminAPIKey(ctx context.Context, usernam
 	return nil
 }
 
+func (s *ApiKeyService) revokeManagedKeys(tx *gorm.DB, managedBy string) ([]string, error) {
+	if tx.Name() == "postgres" {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('api_keys.managed_by'), hashtext(?))", managedBy).Error; err != nil {
+			return nil, fmt.Errorf("failed to lock managed API keys: %w", err)
+		}
+	}
+	var ids []string
+	if err := tx.Model(&ApiKey{}).Where("managed_by = ?", managedBy).Pluck("id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("failed to load managed API keys: %w", err)
+	}
+	return ids, s.deleteManagedAPIKeysByIDs(tx, ids)
+}
+
 func (s *ApiKeyService) ReplaceManagedApiKey(ctx context.Context, opts ManagedApiKey) (*types.ApiKeyCreatedDto, error) {
 	rawKey, err := s.generateApiKey()
 	if err != nil {
@@ -696,11 +709,9 @@ func (s *ApiKeyService) ReplaceManagedApiKey(ctx context.Context, opts ManagedAp
 	var created *types.ApiKeyCreatedDto
 	var revokedIDs []string
 	if txErr := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if pluckErr := tx.Model(&ApiKey{}).Where("managed_by = ?", opts.ManagedBy).Pluck("id", &revokedIDs).Error; pluckErr != nil {
-			return fmt.Errorf("failed to load managed API keys: %w", pluckErr)
-		}
-		if deleteErr := s.deleteManagedAPIKeysByIDs(tx, revokedIDs); deleteErr != nil {
-			return deleteErr
+		var revokeErr error
+		if revokedIDs, revokeErr = s.revokeManagedKeys(tx, opts.ManagedBy); revokeErr != nil {
+			return revokeErr
 		}
 		var createErr error
 		if created, createErr = s.createAPIKeyWithRawKey(ctx, tx, nil, rawKey, types.ApiKey{Name: opts.Name}, &opts.ManagedBy, nil, ApiKeyKindScoped); createErr != nil {
@@ -721,10 +732,11 @@ func (s *ApiKeyService) ReplaceManagedApiKey(ctx context.Context, opts ManagedAp
 
 func (s *ApiKeyService) DeleteManagedApiKeys(ctx context.Context, managedBy string) error {
 	var ids []string
-	if err := s.db.WithContext(ctx).Model(&ApiKey{}).Where("managed_by = ?", managedBy).Pluck("id", &ids).Error; err != nil {
-		return fmt.Errorf("failed to load managed API keys: %w", err)
-	}
-	if err := s.deleteManagedAPIKeysByIDs(s.db.WithContext(ctx), ids); err != nil {
+	if err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var revokeErr error
+		ids, revokeErr = s.revokeManagedKeys(tx, managedBy)
+		return revokeErr
+	}); err != nil {
 		return err
 	}
 	s.invalidateValidatedKeys(ids...)

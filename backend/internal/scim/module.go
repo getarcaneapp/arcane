@@ -1,6 +1,7 @@
 package scim
 
 import (
+	"cmp"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -25,7 +26,10 @@ func New(service *ScimService) *Module {
 }
 
 func (m *Module) RegisterRoutes(api huma.API) {
-	h := &ScimHandler{service: kit.FromPtr(m).service}
+	h := &ScimHandler{
+		service: kit.FromPtr(m).service,
+		allow:   middleware.NewPerIPRateLimiter(600, 100),
+	}
 
 	// SCIM routes skip session and API key auth; only the SCIM bearer token is accepted.
 	protocol := func(operationID, method, path, summary string, status int) huma.Operation {
@@ -33,7 +37,8 @@ func (m *Module) RegisterRoutes(api huma.API) {
 			OperationID:   operationID,
 			Method:        method,
 			Path:          basePath + path,
-			Summary:       summary,
+			Summary:       cmp.Or(summary, "Unsupported SCIM endpoint"),
+			Hidden:        summary == "",
 			Tags:          []string{"SCIM"},
 			DefaultStatus: status,
 			Security:      []map[string][]string{},
@@ -57,18 +62,13 @@ func (m *Module) RegisterRoutes(api huma.API) {
 	huma.Register(api, protocol("scim-delete-user", http.MethodDelete, "/Users/{id}", "Delete a SCIM user", http.StatusNoContent), h.DeleteUser)
 
 	// Unsupported features answer with SCIM errors instead of the router's generic 404.
-	unsupported := func(operationID, method, path string) huma.Operation {
-		op := protocol(operationID, method, path, "Unsupported SCIM endpoint", http.StatusOK)
-		op.Hidden = true
-		return op
-	}
-	huma.Register(api, unsupported("scim-bulk", http.MethodPost, "/Bulk"), notImplemented("bulk operations are not supported; see /ServiceProviderConfig"))
+	huma.Register(api, protocol("scim-bulk", http.MethodPost, "/Bulk", "", http.StatusOK), notImplemented("bulk operations are not supported; see /ServiceProviderConfig"))
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-		huma.Register(api, unsupported("scim-me-"+method, method, "/Me"), notImplemented("the /Me endpoint is not supported"))
-		huma.Register(api, unsupported("scim-groups-"+method+"-item", method, "/Groups/{id}"), groupsNotFound[UnsupportedInput])
+		huma.Register(api, protocol("scim-me-"+method, method, "/Me", "", http.StatusOK), notImplemented("the /Me endpoint is not supported"))
+		huma.Register(api, protocol("scim-groups-"+method+"-item", method, "/Groups/{id}", "", http.StatusOK), groupsNotFound[UnsupportedInput])
 	}
-	huma.Register(api, unsupported("scim-groups-get", http.MethodGet, "/Groups"), groupsNotFound[struct{}])
-	huma.Register(api, unsupported("scim-groups-post", http.MethodPost, "/Groups"), groupsNotFound[struct{}])
+	huma.Register(api, protocol("scim-groups-get", http.MethodGet, "/Groups", "", http.StatusOK), groupsNotFound[struct{}])
+	huma.Register(api, protocol("scim-groups-post", http.MethodPost, "/Groups", "", http.StatusOK), groupsNotFound[struct{}])
 
 	middleware.RegisterWithPermission(api, middleware.RequireGlobalAdmin(api, huma.Operation{
 		OperationID: "get-scim-config",
