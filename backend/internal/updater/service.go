@@ -1437,11 +1437,12 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 			return nil, listErr
 		}
 		matched := make([]eligibleContainer, 0, len(listed.Items))
+		policyCtx := buildInternal.WithSourceBuildCache(ctx)
 		for _, cnt := range listed.Items {
 			configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 				return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 			})
-			resolved, policyErr := tagpolicy.Resolve(configured, s.deps.Builds.TagPolicy(ctx, configured, cnt.Labels))
+			resolved, policyErr := tagpolicy.Resolve(configured, s.deps.Builds.TagPolicy(policyCtx, configured, cnt.Labels))
 			if policyErr != nil || resolved.Strategy == "tag" {
 				continue
 			}
@@ -1560,6 +1561,7 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 	if err != nil {
 		return err
 	}
+	policyCtx := buildInternal.WithSourceBuildCache(ctx)
 	for _, cnt := range listed.Items {
 		if cnt.Labels[api.HookLabel] != "" || cnt.Labels[projects.JobRunLabel] != "" {
 			continue
@@ -1571,7 +1573,7 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 		configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
 			return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 		})
-		resolved, policyErr := tagpolicy.Resolve(configured, s.deps.Builds.TagPolicy(ctx, configured, cnt.Labels))
+		resolved, policyErr := tagpolicy.Resolve(configured, s.deps.Builds.TagPolicy(policyCtx, configured, cnt.Labels))
 		if !isProject && (policyErr != nil || resolved.Strategy == "tag") {
 			continue
 		}

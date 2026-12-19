@@ -633,11 +633,23 @@ func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testi
 		imageref.SourceRevisionLabel: "0123456789abcdef",
 	}
 
-	assert.Equal(t, "digest", svc.TagPolicy(t.Context(), "app:1.2.3", stamped).Strategy)
+	queries := 0
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_source_builds", func(*gorm.DB) {
+		queries++
+	}))
+	ctx := WithSourceBuildCache(t.Context())
+	assert.Equal(t, "digest", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
 	// An image built from the stamped base inherits its labels but is not a tag of its build.
-	assert.Equal(t, "tag", svc.TagPolicy(t.Context(), "registry.example.com/derived:2.0.0", stamped).Strategy)
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "registry.example.com/derived:2.0.0", stamped).Strategy)
+	assert.Equal(t, "digest", svc.TagPolicy(WithSourceBuildCache(ctx), "app:1.2.3", stamped).Strategy)
+	assert.Equal(t, 1, queries)
 	stamped[imageref.SourceBuildLabel] = "other-environment-build"
-	assert.Equal(t, "tag", svc.TagPolicy(t.Context(), "app:1.2.3", stamped).Strategy)
+	for range 2 {
+		assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	}
+	assert.Equal(t, 2, queries)
+	assert.Equal(t, "tag", svc.TagPolicy(WithSourceBuildCache(t.Context()), "app:1.2.3", stamped).Strategy)
+	assert.Equal(t, 3, queries)
 }
 
 func setupBuildHistoryTestDB() (*database.DB, error) {

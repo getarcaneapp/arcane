@@ -1065,6 +1065,7 @@ func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers
 	digestImageRefs := make(map[string]string, len(containers))
 	tagContainerIDs := make([]string, 0, len(containers))
 	policies := make(map[string]string, len(containers))
+	ctx = buildInternal.WithSourceBuildCache(ctx)
 	for _, cnt := range containers {
 		if cnt.ID == "" || imageref.IsUpdateCheckDisabled(cnt.Labels) {
 			continue
