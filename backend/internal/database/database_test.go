@@ -1469,6 +1469,7 @@ func TestInitialize_CreatesQueryPerformanceIndexes(t *testing.T) {
 		"idx_image_builds_environment_created_at",
 		"idx_image_builds_environment_status",
 		"idx_events_environment_timestamp",
+		"idx_events_environment_severity",
 		"idx_image_updates_repository_tag",
 		"idx_vulnerability_scans_status_total_count",
 		"idx_vulnerability_ignores_env_created_at",
@@ -2099,6 +2100,24 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	}
 	require.NoError(t, rows.Err())
 	return strings.Join(steps, "\n")
+}
+
+func TestMigration00144_EventsEnvironmentSeverityUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-events-environment-severity.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 144))
+
+	plan := sqliteQueryPlan(t, rawDB, `SELECT severity, COUNT(*) AS count FROM events
+		WHERE environment_id = ? GROUP BY severity`, "0")
+	assert.Contains(t, plan, "USING COVERING INDEX idx_events_environment_severity")
+	assert.NotContains(t, plan, "TEMP B-TREE")
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 143))
+	const countIndex = `SELECT COUNT(*) FROM pragma_index_list('events') WHERE name = 'idx_events_environment_severity'`
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, countIndex).Scan(&count))
+	assert.Zero(t, count)
 }
 
 func TestMigration00143_UsersLowerEmailUpDown(t *testing.T) {
