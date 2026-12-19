@@ -1,3 +1,39 @@
+## v3.4.1
+
+### Bug fixes
+
+- apply configured sync limits to existing syncs ([\#5458](https://github.com/getarcaneapp/arcane/pull/5458) by @kmendell)
+- reclaim leftover actor host registration on startup ([\#5459](https://github.com/getarcaneapp/arcane/pull/5459) by @kmendell)
+- refresh secret providers on a schedule ([5eee503](https://github.com/getarcaneapp/arcane/commit/5eee503442df537c2954254739d0a5e7011acd70) by @kmendell)
+- copy scanned map when replacing compose name cache ([\#5463](https://github.com/getarcaneapp/arcane/pull/5463) by @kmendell)
+- disable disk usage and stats by default on QNAP Docker ([\#5466](https://github.com/getarcaneapp/arcane/pull/5466) by @kmendell)
+- hide recovered repeated failures from attention list ([\#5464](https://github.com/getarcaneapp/arcane/pull/5464) by @kmendell)
+- resync agent variables immediately on tunnel reconnect ([\#5467](https://github.com/getarcaneapp/arcane/pull/5467) by @kmendell)
+- add refresh all providers button to secrets page ([a7d2901](https://github.com/getarcaneapp/arcane/commit/a7d290103afc1587b71a01a72bf4f1e7ac037572) by @kmendell)
+- send MD5 checksums for S3 uploads to support Object Lock ([\#5470](https://github.com/getarcaneapp/arcane/pull/5470) by @kmendell)
+- allow selecting tools image version ([\#5471](https://github.com/getarcaneapp/arcane/pull/5471) by @kmendell)
+- report volume workspace ACFS check failures as 503 ([\#5472](https://github.com/getarcaneapp/arcane/pull/5472) by @kmendell)
+- check every local image tag alias for updates ([\#5473](https://github.com/getarcaneapp/arcane/pull/5473) by @kmendell)
+- virtualize operation watch log lines to cap memory ([\#5476](https://github.com/getarcaneapp/arcane/pull/5476) by @kmendell)
+- resume project watch logs after reconnect ([\#5477](https://github.com/getarcaneapp/arcane/pull/5477) by @kmendell)
+
+### Performance improvements
+
+- build log viewer display entries incrementally ([\#5479](https://github.com/getarcaneapp/arcane/pull/5479) by @kmendell)
+- add activity list order index ([\#5480](https://github.com/getarcaneapp/arcane/pull/5480) by @kmendell)
+- stream vulnerability risk rows instead of loading all ([\#5478](https://github.com/getarcaneapp/arcane/pull/5478) by @kmendell)
+- cache slim inspect metrics for container resources ([\#5481](https://github.com/getarcaneapp/arcane/pull/5481) by @kmendell)
+- bound project runtime image inspections across projects ([\#5483](https://github.com/getarcaneapp/arcane/pull/5483) by @kmendell)
+- batch user list role, group, and permission queries ([\#5482](https://github.com/getarcaneapp/arcane/pull/5482) by @kmendell)
+- load image update records for the current page only ([\#5484](https://github.com/getarcaneapp/arcane/pull/5484) by @kmendell)
+- decode Rustic snapshot listings in a single pass ([\#5485](https://github.com/getarcaneapp/arcane/pull/5485) by @kmendell)
+- return volume container names in detail response ([\#5486](https://github.com/getarcaneapp/arcane/pull/5486) by @kmendell)
+- derive environment store values once ([\#5487](https://github.com/getarcaneapp/arcane/pull/5487) by @kmendell)
+- batch role and group count queries in list endpoints ([\#5488](https://github.com/getarcaneapp/arcane/pull/5488) by @kmendell)
+- batch image update notified writes ([\#5489](https://github.com/getarcaneapp/arcane/pull/5489) by @kmendell)
+- reuse known total when paginating gitops syncs ([\#5490](https://github.com/getarcaneapp/arcane/pull/5490) by @kmendell)
+
+**Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.4.0...v3.4.1
 ## v3.4.0
 
 ### New features
