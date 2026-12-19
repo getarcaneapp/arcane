@@ -1245,6 +1245,15 @@ func (s *EnvironmentService) UpdateEnvironmentConnectionState(ctx context.Contex
 	}
 
 	if status == EnvironmentStatusOnline {
+		// A restarted agent lost its in-memory secrets, and the health check may still be backing off from the outage.
+		if s.tunnels.Readiness(id).State == agent.ReadinessReady {
+			syncCtx := context.WithoutCancel(ctx)
+			go func() {
+				if err := s.variableSyncer.SyncEnvironment(syncCtx, id); err != nil {
+					slog.WarnContext(syncCtx, "Failed to sync global variables to reconnected agent", "environmentId", id, "error", err)
+				}
+			}()
+		}
 		if err := s.submitHealthCheck(ctx, id); err != nil {
 			slog.WarnContext(ctx, "Agent variable sync deferred to next health check", "environmentId", id, "error", err)
 		}

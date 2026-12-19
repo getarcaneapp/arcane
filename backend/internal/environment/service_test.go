@@ -50,6 +50,7 @@ import (
 type (
 	environmentTestVariableSyncer struct {
 		forgotten []string
+		synced    atomic.Int32
 	}
 
 	environmentTestScheduler struct {
@@ -939,6 +940,17 @@ func TestEnvironmentService_UpdateEnvironmentConnectionState(t *testing.T) {
 	require.Equal(t, []string{"agent-runtime", "agent-runtime"}, syncer.forgotten)
 	require.Len(t, jobs.submitted, 2)
 	require.Equal(t, svc.jobs.JobName("agent-runtime"), jobs.submitted[1].JobID)
+	require.Zero(t, syncer.synced.Load(), "nothing to deliver to without a ready tunnel")
+
+	// A reachable agent gets its variables at once instead of waiting for the health check.
+	registered, registerErr := tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
+		Conn:          agent.NewGRPCManagerTunnelConn(nil),
+		EnvironmentID: "agent-runtime",
+	}))
+	require.NoError(t, registerErr)
+	require.True(t, registered.Accepted)
+	require.NoError(t, svc.UpdateEnvironmentConnectionState(ctx, "agent-runtime", EnvironmentStatusOnline))
+	require.Eventually(t, func() bool { return syncer.synced.Load() == 1 }, time.Second, 5*time.Millisecond)
 
 	var env Environment
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-runtime").First(&env).Error)
@@ -2174,7 +2186,8 @@ func TestEnvironmentService_DeleteEnvironment_RemovesBoundEnrollmentTokens(t *te
 	require.NoError(t, err, "unbound tokens survive environment deletion")
 }
 
-func (*environmentTestVariableSyncer) SyncEnvironment(context.Context, string) error {
+func (s *environmentTestVariableSyncer) SyncEnvironment(context.Context, string) error {
+	s.synced.Add(1)
 	return nil
 }
 
