@@ -2089,12 +2089,30 @@ func TestMigration00142_ActivityListOrderUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-activity-list-order.db")
 	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 142))
+
+	rows, err := rawDB.QueryContext(ctx, `EXPLAIN QUERY PLAN
+		SELECT * FROM activities WHERE environment_id = ?
+		ORDER BY CASE WHEN status IN ('queued', 'running') THEN 0 ELSE 1 END ASC,
+			COALESCE(ended_at, created_at) DESC, id DESC
+		LIMIT 50`, "0")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
+	var steps []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		steps = append(steps, detail)
+	}
+	require.NoError(t, rows.Err())
+	plan := strings.Join(steps, "\n")
+	assert.Contains(t, plan, "USING INDEX idx_activities_environment_list_order")
+	assert.NotContains(t, plan, "TEMP B-TREE")
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 141))
 	const countIndex = `SELECT COUNT(*) FROM pragma_index_list('activities') WHERE name = 'idx_activities_environment_list_order'`
 	var count int
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 142))
-	require.NoError(t, rawDB.QueryRowContext(ctx, countIndex).Scan(&count))
-	assert.Equal(t, 1, count)
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 141))
 	require.NoError(t, rawDB.QueryRowContext(ctx, countIndex).Scan(&count))
 	assert.Zero(t, count)
 }
