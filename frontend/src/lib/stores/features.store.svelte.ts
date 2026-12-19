@@ -3,6 +3,7 @@ import { hashKey, QueryObserver, type QueryClient } from '@tanstack/svelte-query
 import { queryKeys } from '#lib/query/query-keys.js';
 import { publicSettingsQuery } from '#lib/query/settings.js';
 import { emptySettings, settingsService } from '#lib/services/settings-service.js';
+import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { FeatureID } from '#lib/types/features.js';
 import type { EnvironmentFeatures } from '#lib/types/ui/features.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
@@ -13,16 +14,35 @@ let environments = $state.raw<Record<string, EnvironmentFeatures>>({});
 /* oxvelte-disable svelte/prefer-svelte-reactivity -- Track subscriptions without invalidating their owning effects. */
 const unsubscribers = new Map<string, () => void>();
 const appliedAt = new Map<string, number>();
+const availableIds = new Set<string>();
 /* oxvelte-enable svelte/prefer-svelte-reactivity */
+let unsubscribeAvailable: (() => void) | undefined;
 let unsubscribeRefresh: (() => void) | undefined;
 let queryClient: QueryClient | undefined;
 
+function reconcile(available: EnvironmentRef[]) {
+	availableIds.clear();
+	for (const env of available) availableIds.add(env.id);
+
+	const removed = Object.keys(environments).filter((id) => !availableIds.has(id));
+	if (removed.length === 0) return;
+	const next = { ...environments };
+	for (const id of removed) {
+		unsubscribers.get(id)?.();
+		unsubscribers.delete(id);
+		appliedAt.delete(id);
+		delete next[id];
+	}
+	environments = next;
+}
+
 async function clearVulnerabilityQueries(environmentIds: string[]): Promise<void> {
-	if (!queryClient) return;
+	const client = queryClient;
+	if (!client) return;
 	const ids = new Set(environmentIds);
 	const filters = { predicate: (query: { queryKey: readonly unknown[] }) => isVulnerabilityQuery(query.queryKey, ids) };
-	await queryClient.cancelQueries(filters);
-	queryClient.removeQueries(filters);
+	await client.cancelQueries(filters);
+	client.removeQueries(filters);
 }
 
 async function setUnavailable(environmentIds: string[]): Promise<void> {
@@ -36,7 +56,8 @@ async function markUnavailable(environmentIds: string[]): Promise<void> {
 	if (environmentIds.length === 0) return;
 	const publicSettings = new Set(environmentIds.map((id) => hashKey(queryKeys.settings.public(id))));
 	await queryClient?.cancelQueries({ predicate: ({ queryHash }) => publicSettings.has(queryHash) });
-	await setUnavailable(environmentIds);
+	const remaining = environmentIds.filter((id) => availableIds.has(id));
+	if (remaining.length > 0) await setUnavailable(remaining);
 }
 
 async function apply(environmentId: string): Promise<void> {
@@ -115,6 +136,7 @@ async function load(environmentIds: string[], force = false): Promise<void> {
 	const client = queryClient;
 	if (!client) return;
 	const pending = environmentIds.filter((id) => {
+		if (!availableIds.has(id)) return false;
 		const status = environments[id]?.status;
 		return force || (status !== 'ready' && status !== 'unavailable');
 	});
@@ -127,9 +149,11 @@ async function load(environmentIds: string[], force = false): Promise<void> {
 		};
 	}
 	await fetchFeatures(client, pending, force);
-	for (const id of pending) observe(client, id);
+	const remaining = pending.filter((id) => availableIds.has(id));
+	if (remaining.length === 0) return;
+	for (const id of remaining) observe(client, id);
 	watch(client);
-	await Promise.all(pending.map((id) => apply(id)));
+	await Promise.all(remaining.map(apply));
 }
 
 export const featureStore = {
@@ -144,14 +168,17 @@ export const featureStore = {
 		environments[environmentId]?.status === 'ready' && environments[environmentId]?.features[id]?.supported === true,
 	connect(client: QueryClient) {
 		queryClient = client;
+		if (unsubscribeAvailable) return;
+		reconcile(environmentStore.available);
+		unsubscribeAvailable = environmentStore.subscribeAvailable(reconcile);
 	},
 	clear() {
-		for (const unsubscribe of unsubscribers.values()) unsubscribe();
-		unsubscribers.clear();
+		unsubscribeAvailable?.();
+		unsubscribeAvailable = undefined;
+		reconcile([]);
 		unsubscribeRefresh?.();
 		unsubscribeRefresh = undefined;
 		queryClient?.removeQueries({ queryKey: queryKeys.settings.publicAcross, exact: true });
-		appliedAt.clear();
-		environments = {};
+		queryClient = undefined;
 	}
 };
