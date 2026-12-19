@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/spf13/cobra"
 
@@ -70,6 +71,10 @@ var ProjectRef = cmdutil.ResourceRef[types.Project, types.Project]{
 	GetPath:           clitypes.Project,
 	IdentifierOf:      func(data types.Project) string { return data.ID },
 	ListPath:          clitypes.Projects,
+	CanFetchDirectly: func(identifier string) bool {
+		_, err := uuid.Parse(identifier)
+		return err == nil
+	},
 	Matches: func(item types.Project, identifierLower, original string) bool {
 		return strings.Contains(strings.ToLower(item.ID), identifierLower) ||
 			strings.Contains(strings.ToLower(item.Name), identifierLower) || strings.EqualFold(item.Name, original) ||
