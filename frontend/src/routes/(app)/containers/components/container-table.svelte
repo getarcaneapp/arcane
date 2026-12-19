@@ -54,7 +54,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
@@ -105,7 +105,6 @@
 		containers,
 		selectedIds = $bindable(),
 		requestOptions = $bindable(),
-		groupByProject = $bindable(false),
 		withoutFilters = false,
 		loading = false,
 		onRetry,
@@ -115,8 +114,7 @@
 		scope: string;
 		containers: ContainerPage;
 		selectedIds: string[];
-		requestOptions: SearchPaginationSortRequest;
-		groupByProject?: boolean;
+		requestOptions: ContainerListRequestOptions;
 		withoutFilters?: boolean;
 		loading?: boolean;
 		onRetry: () => Promise<unknown>;
@@ -162,7 +160,7 @@
 	const ENVIRONMENT_GROUP_PREFIX = 'environment:';
 	const defaultSort: SortState = { column: 'created', direction: 'desc' };
 
-	function isResourceSort(sort: SearchPaginationSortRequest['sort']): boolean {
+	function isResourceSort(sort: ContainerListRequestOptions['sort']): boolean {
 		return sort?.column === 'cpuUsage' || sort?.column === 'memoryUsage';
 	}
 
@@ -177,7 +175,7 @@
 		return requestOptions;
 	});
 
-	function withSupportedSort(next: SearchPaginationSortRequest): SearchPaginationSortRequest {
+	function withSupportedSort(next: ContainerListRequestOptions): ContainerListRequestOptions {
 		if (containers.resourceSortSupported === true || !isResourceSort(next?.sort)) return next;
 		tablePreferences?.persistSort(defaultSort);
 		return {
@@ -196,9 +194,7 @@
 		requestKey: 'includeInternal' | 'includeHidden',
 		value: boolean
 	) {
-		const currentSetting = (customSettings[settingsKey] as boolean) ?? false;
-		const currentRequest = requestOptions?.[requestKey] ?? false;
-		if (value === currentSetting && value === currentRequest) return;
+		if (value === requestOptions[requestKey]) return;
 
 		customSettings = { ...customSettings, [settingsKey]: value };
 		tablePreferences?.persistCustomSettings(customSettings);
@@ -242,10 +238,7 @@
 		persistSort(sort: SortState | undefined): void;
 	}>();
 	let customSettings = $state<Record<string, unknown>>({});
-	let showInternal = $derived.by(() => {
-		return (customSettings['showInternalContainers'] as boolean) ?? false;
-	});
-	let showHidden = $derived((customSettings['showHiddenContainers'] as boolean) ?? false);
+	const groupByProject = $derived(requestOptions.groupByProject === true);
 	const showSwarmTaskHostnames = $derived(customSettings['showSwarmTaskHostnames'] === true);
 	const groupByEnvironment = $derived(customSettings['groupByEnvironment'] === true);
 	let hideExposedPorts = $derived.by(() => {
@@ -388,22 +381,6 @@
 		tablePreferencesReady = ready;
 		if (!ready || wasReady) return;
 
-		const persistedInternal = (customSettings['showInternalContainers'] as boolean) ?? false;
-		const persistedHidden = (customSettings['showHiddenContainers'] as boolean) ?? false;
-		const includeFlagsChanged =
-			persistedInternal !== (requestOptions?.includeInternal ?? false) ||
-			persistedHidden !== (requestOptions?.includeHidden ?? false);
-		const persistedGroupByProject = (customSettings['groupByProject'] as boolean) ?? false;
-		groupByProject = persistedGroupByProject;
-
-		if (includeFlagsChanged || persistedGroupByProject) {
-			requestOptions = {
-				...requestOptions,
-				includeInternal: persistedInternal,
-				includeHidden: persistedHidden,
-				pagination: { page: 1, limit: getCurrentLimit() }
-			};
-		}
 		requestOptions = withSupportedSort(requestOptions);
 	}
 
@@ -423,9 +400,9 @@
 		// The two groupings are mutually exclusive.
 		customSettings = { ...customSettings, groupByProject: value, ...(value && { groupByEnvironment: false }) };
 		tablePreferences?.persistCustomSettings(customSettings);
-		groupByProject = value;
 		requestOptions = {
 			...requestOptions,
+			groupByProject: value,
 			pagination: { page: 1, limit: getCurrentLimit() }
 		};
 	}
@@ -1365,13 +1342,13 @@
 		</span>
 	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
-		checked={showInternal}
+		checked={requestOptions.includeInternal}
 		onCheckedChange={(v) => setIncludeFlag('showInternalContainers', 'includeInternal', !!v)}
 	>
 		{`${m.common_show()} ${m.internal()} ${m.containers()}`}
 	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
-		checked={showHidden}
+		checked={requestOptions.includeHidden}
 		onCheckedChange={(v) => setIncludeFlag('showHiddenContainers', 'includeHidden', !!v)}
 	>
 		{`${m.common_show()} ${m.hidden()} ${m.containers()}`}

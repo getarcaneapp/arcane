@@ -23,7 +23,6 @@
 
 	const pageState = new ResourceListPageState(untrack(() => data.containerRequestOptions));
 	let containerTable: { retryHostnames(): Promise<void> } | undefined = $state();
-	let groupByProject = $state(false);
 	let hasSeenEnvironmentSync = $state(false);
 	let isApplyingUpdates = $state(false);
 
@@ -37,7 +36,7 @@
 
 	const containersQuery = createQuery(() => {
 		const scope = pageState.scope;
-		const options = { ...pageState.requestOptions, groupByProject };
+		const options = pageState.requestOptions;
 		return {
 			...containerListQuery(scope, readableEnvironments('containers:list'), options),
 			placeholderData: (previous, query) => {
@@ -174,7 +173,6 @@
 				{containers}
 				bind:selectedIds={pageState.selectedIds}
 				bind:requestOptions={pageState.requestOptions}
-				bind:groupByProject
 				loading={containersQuery.isPlaceholderData}
 				onRetry={refreshContainers}
 				refreshError={containersQuery.error}
