@@ -21,6 +21,7 @@ import (
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
@@ -165,6 +166,7 @@ const (
 	imageCheckConcurrency        = 24
 	imageCheckAttempts           = 3
 	staleDigestRecordDeleteChunk = 500
+	notificationUpdateBatchSize  = 200 // Four parameters per record stay below SQLite's 999-variable limit.
 	releaseLinkConcurrency       = 8
 	releaseLinkCacheCapacity     = 512
 	releaseLinkCacheTTL          = 10 * time.Minute
@@ -565,7 +567,7 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		_ = s.SendBatchUpdateNotifications(ctx)
 	}
 
-	s.completeImageUpdateActivity(ctx, activityID, true, kit.Ternary(result.HasUpdate, "Image update available", "Image update check completed"))
+	s.completeImageUpdateActivity(ctx, activityID, result.Error == "", cmp.Or(result.Error, kit.Ternary(result.HasUpdate, "Image update available", "Image update check completed")))
 	return result, nil
 }
 
@@ -671,52 +673,43 @@ func (s *ImageUpdateService) parseImageReference(imageRef string) *ImageParts {
 	}
 }
 
-func (s *ImageUpdateService) getImageRefByID(ctx context.Context, imageID string) (string, error) {
+func (s *ImageUpdateService) getImageRefsByID(ctx context.Context, imageID string) ([]string, error) {
 	imageID = strings.TrimPrefix(imageID, "sha256:")
-
-	if imageRef, ok := func() (string, bool) {
-		inspectResponse, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-			return dockerClient.ImageInspect(ctx, imageID)
-		})
-		if inspectErr != nil {
-			return "", false
+	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		return dockerClient.ImageInspect(ctx, imageID)
+	})
+	if err == nil {
+		// A container's tag policy can belong to any alias, not just Docker's first tag.
+		tagged, pinned := imageref.SplitRepositoryReferences(inspect.RepoTags, nil)
+		tagged = slices.DeleteFunc(tagged, func(tag string) bool { return tag == "" || tag == "<none>:<none>" })
+		if len(tagged) > 0 {
+			return tagged, nil
 		}
-		// Prefer a real tag over a digest name kept by the containerd image store.
-		for _, pinned := range []bool{false, true} {
-			for _, tag := range inspectResponse.RepoTags {
-				if tag != "<none>:<none>" && refs.IsDigestPinnedReference(tag) == pinned {
-					return tag, true
-				}
-			}
+		if len(pinned) > 0 {
+			return pinned[:1], nil
 		}
-		if repo, found := imageref.RepoDigestRepository(inspectResponse.RepoDigests); found {
-			return repo + ":latest", true
+		if repo, found := imageref.RepoDigestRepository(inspect.RepoDigests); found {
+			return []string{repo + ":latest"}, nil
 		}
-		return "", false
-	}(); ok {
-		return imageRef, nil
 	}
 
 	// Pruned images: look up the reference from containers started from this image ID.
-	if imageRef, ok := func() (string, bool) {
-		containers, listErr := s.dockerService.ListContainers(ctx, false)
-		if listErr != nil {
-			return "", false
-		}
+	if containers, listErr := s.dockerService.ListContainers(ctx, false); listErr == nil {
+		var tagged []string
 		for _, c := range containers {
 			if c.ImageID != "sha256:"+imageID && c.ImageID != imageID {
 				continue
 			}
 			if c.Image != "" && !strings.HasPrefix(c.Image, "sha256:") && !strings.Contains(c.Image, "@sha256:") {
-				return c.Image, true
+				tagged = append(tagged, c.Image)
 			}
 		}
-		return "", false
-	}(); ok {
-		return imageRef, nil
+		if len(tagged) > 0 {
+			return kit.Unique(tagged), nil
+		}
 	}
 
-	return "", common.Classify(common.ErrNotFound, fmt.Errorf("image not found: no local image or running container found for %s", imageID))
+	return nil, common.Classify(common.ErrNotFound, fmt.Errorf("image not found: no local image or running container found for %s", imageID))
 }
 
 func (s *ImageUpdateService) getAllImageRefs(ctx context.Context, limit int) ([]string, error) {
@@ -855,7 +848,7 @@ func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imag
 }
 
 func (s *ImageUpdateService) CheckImageUpdateByID(ctx context.Context, imageID string) (*types.ImageUpdateResponse, error) {
-	imageRef, err := s.getImageRefByID(ctx, imageID)
+	imageRefs, err := s.getImageRefsByID(ctx, imageID)
 	if err != nil {
 		if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 			Type:          eventInternal.EventTypeImageScan,
@@ -874,6 +867,30 @@ func (s *ImageUpdateService) CheckImageUpdateByID(ctx context.Context, imageID s
 		}
 		return nil, fmt.Errorf("failed to get image reference: %w", err)
 	}
+	if len(imageRefs) > 1 {
+		results, checkErr := s.CheckImages(ctx, types.ImageUpdateCheckRequest{ImageRefs: imageRefs}, nil)
+		if checkErr != nil {
+			return nil, checkErr
+		}
+		var selected *types.ImageUpdateResponse
+		for _, ref := range imageRefs {
+			result := results[ref]
+			if result == nil {
+				continue
+			}
+			if result.HasUpdate && result.UpdateType == UpdateTypeTag {
+				return result, nil
+			}
+			if selected == nil || result.HasUpdate || (!selected.HasUpdate && result.Error != "") {
+				selected = result
+			}
+		}
+		if selected == nil {
+			return nil, errors.New("image update check returned no results")
+		}
+		return selected, nil
+	}
+	imageRef := imageRefs[0]
 	result, err := s.CheckImageUpdate(ctx, imageRef)
 	if err != nil {
 		return nil, err
@@ -1299,15 +1316,17 @@ func (s *ImageUpdateService) MarkUpdatesAsNotified(ctx context.Context, records 
 	}
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, record := range records {
-			if err := tx.Model(&ImageUpdateRecord{}).
-				Where(map[string]any{
-					"id":             record.ID,
-					"check_time":     record.CheckTime,
-					"latest_digest":  record.LatestDigest,
-					"latest_version": record.LatestVersion,
-				}).
-				Update("notification_sent", true).Error; err != nil {
+		for batch := range slices.Chunk(records, notificationUpdateBatchSize) {
+			matches := make([]clause.Expression, len(batch))
+			for i, record := range batch {
+				matches[i] = clause.And(
+					clause.Eq{Column: "id", Value: record.ID},
+					clause.Eq{Column: "check_time", Value: record.CheckTime},
+					clause.Eq{Column: "latest_digest", Value: record.LatestDigest},
+					clause.Eq{Column: "latest_version", Value: record.LatestVersion},
+				)
+			}
+			if err := tx.Model(&ImageUpdateRecord{}).Where(clause.Or(matches...)).Update("notification_sent", true).Error; err != nil {
 				return err
 			}
 		}

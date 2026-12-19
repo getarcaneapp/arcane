@@ -275,6 +275,47 @@ func TestReplaceUserAssignmentsOidcRejectsUnknownEnvironment(t *testing.T) {
 	require.ErrorIs(t, err, common.ErrInvalidRoleAssignment)
 }
 
+func TestRoleAndGroupCountsBatchAssignments(t *testing.T) {
+	ctx := t.Context()
+	db, roles := setupUserAndRoleServices(t)
+	t.Cleanup(roles.Stop)
+	groups := groupInternal.NewGroupService(db, roles)
+	require.NoError(t, db.Create(&[]roleInternal.UserRoleAssignment{
+		{RoleID: authz.BuiltInRoleViewer, UserID: "alice"},
+		{RoleID: authz.BuiltInRoleEditor, UserID: "alice"},
+	}).Error)
+	require.NoError(t, db.Create(&[]groupInternal.GroupMember{
+		{GroupID: "team", UserID: "alice"},
+		{GroupID: "team", UserID: "alice", Source: groupInternal.SourceOidc},
+		{GroupID: "team", UserID: "bob"},
+		{GroupID: "other", UserID: "bob"},
+	}).Error)
+	require.NoError(t, db.Create(&[]groupInternal.GroupRoleAssignment{
+		{GroupID: "team", RoleID: authz.BuiltInRoleViewer},
+		{GroupID: "team", RoleID: authz.BuiltInRoleViewer, EnvironmentID: new("env")},
+		{GroupID: "other", RoleID: authz.BuiltInRoleViewer},
+	}).Error)
+
+	queries := 0
+	count := func(*gorm.DB) { queries++ }
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_queries", count))
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_rows", count))
+	users := roles.AssignedUserCounts(ctx, authz.BuiltInRoleViewer, authz.BuiltInRoleEditor, authz.BuiltInRoleAdmin)
+	require.Equal(t, 2, users[authz.BuiltInRoleViewer])
+	require.Equal(t, 1, users[authz.BuiltInRoleEditor])
+	require.Zero(t, users[authz.BuiltInRoleAdmin])
+	require.Equal(t, 1, queries)
+
+	counts, err := groups.Counts(ctx, "team", "other", "empty")
+	require.NoError(t, err)
+	require.Equal(t, 2, counts["team"].MemberCount)
+	require.Equal(t, 2, counts["team"].RoleAssignmentCount)
+	require.Equal(t, 1, counts["other"].MemberCount)
+	require.Equal(t, 1, counts["other"].RoleAssignmentCount)
+	require.Zero(t, counts["empty"])
+	require.Equal(t, 2, queries)
+}
+
 func TestEffectiveGlobalAdminCountIncludesCustomAllPermissionsRole(t *testing.T) {
 	ctx := t.Context()
 	userSvc, roleSvc := setupUserAndRoleServices(t)

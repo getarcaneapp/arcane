@@ -23,6 +23,8 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
+
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -34,11 +36,11 @@ type (
 
 	ClientConfig struct {
 		AuthConfigs    map[string]mobyRegistry.AuthConfig
+		LogStream      *types.LogStreamOptions
 		DockerHost     string
 		MaxConcurrency int
 		Timeout        time.Duration
 		AcceptPrompts  bool
-		DemuxLogs      bool
 	}
 
 	plainComposeClientEntry struct {
@@ -85,8 +87,8 @@ func NewClient(ctx context.Context, config ClientConfig) (*Client, error) {
 	}
 
 	composeCLI := wrapDockerCLIWithInspectCompatibility(cli)
-	if config.DemuxLogs {
-		composeCLI = wrapDockerCLIWithLogsDemux(cli)
+	if config.LogStream != nil {
+		composeCLI = wrapDockerCLIWithLogsDemux(cli, *config.LogStream)
 	}
 
 	var logWriter io.WriteCloser

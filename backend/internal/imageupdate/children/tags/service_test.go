@@ -35,4 +35,10 @@ func TestContainerAggregationPreservesImageResult(t *testing.T) {
 	require.Equal(t, string(updater.UpdateTypeDigest), attached.ImageUpdate.UpdateType)
 	require.Nil(t, attached.ImageUpdate.ContainerUpdates)
 	require.Nil(t, attached.ImageUpdate.ImageUpdate, "snapshot must not create recursive JSON")
+
+	failed := AttachContainerUpdates(results, map[string]*types.ImageUpdateResponse{
+		"tagged": {ImageRef: scoped.ImageRef, Error: "tag listing failed"},
+	})["alpine:3.20.0"]
+	require.Equal(t, "tag listing failed", failed.Error)
+	require.Empty(t, failed.ImageUpdate.Error)
 }

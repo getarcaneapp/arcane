@@ -80,13 +80,17 @@ func (h *GroupHandler) ListGroups(ctx context.Context, input *ListGroupsInput) (
 	if err != nil {
 		return nil, huma.Error500InternalServerError("failed to list groups: " + err.Error())
 	}
+	ids := make([]string, len(groups))
+	for i := range groups {
+		ids[i] = groups[i].ID
+	}
+	counts, err := h.groupService.Counts(ctx, ids...)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("failed to load group counts: " + err.Error())
+	}
 	dtos := make([]types.Group, len(groups))
 	for i := range groups {
-		dto, dtoErr := h.toGroupDTO(ctx, &groups[i])
-		if dtoErr != nil {
-			return nil, huma.Error500InternalServerError("failed to load group counts: " + dtoErr.Error())
-		}
-		dtos[i] = dto
+		dtos[i] = toGroupDTO(&groups[i], counts[groups[i].ID])
 	}
 	return &handlerutil.Page[types.Group]{
 		Body: types.Paginated[types.Group]{
@@ -105,13 +109,7 @@ func (h *GroupHandler) GetGroup(ctx context.Context, input *GetGroupInput) (*han
 		}
 		return nil, huma.Error500InternalServerError("failed to get group: " + err.Error())
 	}
-	dto, err := h.toGroupDTO(ctx, group)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("failed to load group counts: " + err.Error())
-	}
-	return &handlerutil.Out[types.Group]{
-		Body: types.ApiResponse[types.Group]{Success: true, Data: dto},
-	}, nil
+	return h.groupOutput(ctx, group)
 }
 
 func (h *GroupHandler) CreateGroup(ctx context.Context, input *CreateGroupInput) (*handlerutil.Out[types.Group], error) {
@@ -135,13 +133,7 @@ func (h *GroupHandler) CreateGroup(ctx context.Context, input *CreateGroupInput)
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
-	dto, err := h.toGroupDTO(ctx, group)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("failed to load group counts: " + err.Error())
-	}
-	return &handlerutil.Out[types.Group]{
-		Body: types.ApiResponse[types.Group]{Success: true, Data: dto},
-	}, nil
+	return h.groupOutput(ctx, group)
 }
 
 func (h *GroupHandler) UpdateGroup(ctx context.Context, input *UpdateGroupInput) (*handlerutil.Out[types.Group], error) {
@@ -174,13 +166,7 @@ func (h *GroupHandler) UpdateGroup(ctx context.Context, input *UpdateGroupInput)
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
-	dto, err := h.toGroupDTO(ctx, group)
-	if err != nil {
-		return nil, huma.Error500InternalServerError("failed to load group counts: " + err.Error())
-	}
-	return &handlerutil.Out[types.Group]{
-		Body: types.ApiResponse[types.Group]{Success: true, Data: dto},
-	}, nil
+	return h.groupOutput(ctx, group)
 }
 
 func (h *GroupHandler) DeleteGroup(ctx context.Context, input *DeleteGroupInput) (*handlerutil.Out[types.MessageResponse], error) {
@@ -271,15 +257,15 @@ func toGroupRoleAssignmentModels(inputs []types.UserRoleAssignmentInput) []Group
 	return desired
 }
 
-func (h *GroupHandler) toGroupDTO(ctx context.Context, g *Group) (types.Group, error) {
-	memberCount, err := h.groupService.CountMembers(ctx, g.ID)
+func (h *GroupHandler) groupOutput(ctx context.Context, g *Group) (*handlerutil.Out[types.Group], error) {
+	counts, err := h.groupService.Counts(ctx, g.ID)
 	if err != nil {
-		return types.Group{}, err
+		return nil, huma.Error500InternalServerError("failed to load group counts: " + err.Error())
 	}
-	roleCount, err := h.groupService.CountRoleAssignments(ctx, g.ID)
-	if err != nil {
-		return types.Group{}, err
-	}
+	return handlerutil.OK(toGroupDTO(g, counts[g.ID])), nil
+}
+
+func toGroupDTO(g *Group, counts GroupCounts) types.Group {
 	//exhaustruct:enforce
 	return types.Group{
 		ID:                  g.ID,
@@ -287,11 +273,11 @@ func (h *GroupHandler) toGroupDTO(ctx context.Context, g *Group) (types.Group, e
 		Description:         g.Description,
 		MemberUserIDs:       nil,
 		RoleAssignments:     nil,
-		MemberCount:         memberCount,
-		RoleAssignmentCount: roleCount,
+		MemberCount:         counts.MemberCount,
+		RoleAssignmentCount: counts.RoleAssignmentCount,
 		CreatedAt:           g.CreatedAt,
 		UpdatedAt:           g.UpdatedAt,
-	}, nil
+	}
 }
 
 func toGroupMemberDTO(m *GroupMemberDetail) types.GroupMember {

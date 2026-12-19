@@ -739,7 +739,7 @@ func newImageRefResolutionServer(t *testing.T, containers []mobyContainer.Summar
 	}))
 }
 
-func TestImageUpdateService_GetImageRefByID_UsesContainerFallback(t *testing.T) {
+func TestImageUpdateService_GetImageRefsByID_UsesContainerFallback(t *testing.T) {
 	t.Parallel()
 
 	const imageID = "sha256:test-image-id"
@@ -775,16 +775,16 @@ func TestImageUpdateService_GetImageRefByID_UsesContainerFallback(t *testing.T) 
 				dockerService: newImageUpdateTestDockerService(t, server),
 			}
 
-			imageRef, err := svc.getImageRefByID(t.Context(), imageID)
+			imageRefs, err := svc.getImageRefsByID(t.Context(), imageID)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				require.ErrorContains(t, err, tt.wantErr)
-				assert.Empty(t, imageRef)
+				assert.Empty(t, imageRefs)
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantRef, imageRef)
+			assert.Equal(t, []string{tt.wantRef}, imageRefs)
 		})
 	}
 }
@@ -1957,49 +1957,41 @@ func TestImageUpdateService_GetUnnotifiedUpdates(t *testing.T) {
 	assert.NotContains(t, unnotified, "sha256:img3", "img3 has no update")
 }
 
-// TestMarkUpdatesAsNotified tests marking images as notified
 func TestImageUpdateService_MarkUpdatesAsNotified(t *testing.T) {
-	ctx := t.Context()
 	db := setupImageUpdateTestDB(t)
 	svc := &ImageUpdateService{db: db}
-
-	// Create test records
-	imageIDs := []string{"sha256:img1", "sha256:img2", "sha256:img3"}
-	for _, id := range imageIDs {
-		rec := ImageUpdateRecord{
-			ID:               id,
-			Repository:       "test/repo",
-			Tag:              "latest",
-			HasUpdate:        true,
-			NotificationSent: false,
-		}
-		err := db.Create(&rec).Error
-		require.NoError(t, err)
+	pending := []*ImageUpdateRecord{
+		{ID: "unchanged"},
+		{ID: "rechecked"},
+		{ID: "changed-digest"},
+		{ID: "changed-version", LatestVersion: new("")},
 	}
+	for i := range notificationUpdateBatchSize {
+		pending = append(pending, &ImageUpdateRecord{
+			ID:            fmt.Sprintf("sha256:img%d", i),
+			CheckTime:     time.Unix(100, 0).UTC(),
+			LatestDigest:  new("sha256:latest"),
+			LatestVersion: new("v2"),
+		})
+	}
+	require.NoError(t, db.CreateInBatches(pending, 25).Error)
+	require.NoError(t, db.Create(&ImageUpdateRecord{ID: "excluded"}).Error)
 
-	var pending []*ImageUpdateRecord
-	require.NoError(t, db.Where("id IN ?", []string{"sha256:img1", "sha256:img2"}).Find(&pending).Error)
+	// These rows changed while the notification was in flight.
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "rechecked").Update("check_time", time.Now()).Error)
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "changed-digest").Update("latest_digest", "").Error)
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("id = ?", "changed-version").Update("latest_version", nil).Error)
 
-	// Mark img1 and img2 as notified
-	err := svc.MarkUpdatesAsNotified(ctx, pending)
-	require.NoError(t, err)
+	updates := 0
+	require.NoError(t, db.Callback().Update().After("gorm:update").Register("count_updates", func(*gorm.DB) {
+		updates++
+	}))
+	require.NoError(t, svc.MarkUpdatesAsNotified(t.Context(), pending))
+	assert.Equal(t, 2, updates)
 
-	// Verify img1 and img2 are marked
-	var img1 ImageUpdateRecord
-	err = db.First(&img1, "id = ?", "sha256:img1").Error
-	require.NoError(t, err)
-	assert.True(t, img1.NotificationSent)
-
-	var img2 ImageUpdateRecord
-	err = db.First(&img2, "id = ?", "sha256:img2").Error
-	require.NoError(t, err)
-	assert.True(t, img2.NotificationSent)
-
-	// Verify img3 is still false
-	var img3 ImageUpdateRecord
-	err = db.First(&img3, "id = ?", "sha256:img3").Error
-	require.NoError(t, err)
-	assert.False(t, img3.NotificationSent)
+	var remaining []string
+	require.NoError(t, db.Model(&ImageUpdateRecord{}).Where("notification_sent = ?", false).Pluck("id", &remaining).Error)
+	assert.ElementsMatch(t, []string{"excluded", "rechecked", "changed-digest", "changed-version"}, remaining)
 }
 
 func TestImageUpdateService_CleanupOrphanedRecordsKeepsRefRecords(t *testing.T) {
@@ -2829,6 +2821,7 @@ func (testProjectRow) TableName() string { return "projects" }
 
 func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	db := setupImageUpdateRegistryTestDB(t)
+	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	var tagListings atomic.Int64
 	registryServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if registryPing(w, r) {
@@ -2850,7 +2843,7 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	imageRef := registryURL.Host + "/team/app:1.0.0"
 	imageID := digest.FromString("shared").String()
 	values := map[string]map[string]string{
-		"one": {labels.LabelUpdateStrategy: "auto"},
+		"one": {labels.LabelUpdateStrategy: "auto", labels.LabelUpdateConstraint: "1.x", labels.LabelUpdateTagPattern: `(?P<version>\d+\.\d+\.\d+)`},
 		"two": {labels.LabelUpdateStrategy: "auto", labels.LabelUpdateConstraint: "2.x"},
 	}
 	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2881,7 +2874,7 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 				t,
 				json.MarshalWrite(w, mobyImage.InspectResponse{
 					ID:           imageID,
-					RepoTags:     []string{imageRef},
+					RepoTags:     []string{registryURL.Host + "/team/app:latest", imageRef},
 					RepoDigests:  []string{registryURL.Host + "/team/app@" + imageID},
 					Os:           "linux",
 					Architecture: "amd64",
@@ -2950,6 +2943,11 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 	require.Equal(t, "1.1.0", single.LatestVersion, "the first container candidate promotes the image result")
 	require.NotEmpty(t, single.Error, "keep the old-tag digest error visible")
 	require.Len(t, single.ContainerUpdates, 2)
+	startCheckWorkflow(t, svc)
+	byID, byIDErr := svc.CheckImageUpdateByID(t.Context(), imageID)
+	require.NoError(t, byIDErr)
+	require.True(t, byID.HasUpdate, "the first local alias must not hide a tracked version tag")
+	require.Equal(t, single.LatestVersion, byID.LatestVersion)
 	// The image-level digest error is stored independently of container candidates.
 	require.NoError(t, db.Where("container_id = ?", "").Delete(&ImageUpdateRecord{}).Error)
 	// Changing one policy to an invalid expression clears its actionable state
