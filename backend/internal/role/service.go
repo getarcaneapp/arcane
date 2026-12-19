@@ -425,11 +425,11 @@ func (s *RoleService) CountUsersAssignedToRole(ctx context.Context, roleID strin
 	return len(seen), nil
 }
 
-func (s *RoleService) ListUserAssignments(ctx context.Context, userID string) ([]UserRoleAssignment, error) {
+func (s *RoleService) ListUserAssignments(ctx context.Context, userIDs ...string) ([]UserRoleAssignment, error) {
 	var out []UserRoleAssignment
 	if err := s.db.WithContext(ctx).
 		Preload("Role").
-		Where("user_id = ?", userID).
+		Where("user_id IN ?", userIDs).
 		Order("source ASC, role_id ASC").
 		Find(&out).Error; err != nil {
 		return nil, fmt.Errorf("failed to list user assignments: %w", err)
@@ -631,31 +631,50 @@ func (s *RoleService) CountGlobalAdmins(ctx context.Context, tx *gorm.DB, exclud
 }
 
 func (s *RoleService) ResolvePermissions(ctx context.Context, userID string) (*authz.PermissionSet, error) {
-	if userID == "" {
-		return authz.NewPermissionSet(), nil
-	}
-	if ps, ok, _ := s.userCache.Get(userID); ok {
-		return ps, nil
-	}
-	gen := s.userCacheGen.Load()
-	ps, err := s.ResolveUserPermissionsInDB(ctx, s.db.WithContext(ctx), userID)
-	if err != nil {
-		return nil, err
-	}
-	s.cacheFillMu.Lock()
-	if s.userCacheGen.Load() == gen {
-		s.userCache.Set(cache.Entry[string, *authz.PermissionSet]{
-			Key:   userID,
-			Value: ps,
-		})
-	}
-	s.cacheFillMu.Unlock()
-	return ps, nil
+	sets, err := s.ResolvePermissionsForUsers(ctx, []string{userID})
+	return sets[userID], err
 }
 
-func (s *RoleService) ResolveUserPermissionsInDB(_ context.Context, tx *gorm.DB, userID string) (*authz.PermissionSet, error) {
+func (s *RoleService) ResolvePermissionsForUsers(ctx context.Context, userIDs []string) (map[string]*authz.PermissionSet, error) {
+	sets := make(map[string]*authz.PermissionSet, len(userIDs))
+	var missing []string
+	gen := s.userCacheGen.Load()
+	for _, id := range userIDs {
+		if id == "" {
+			sets[id] = authz.NewPermissionSet()
+		} else if ps, ok, _ := s.userCache.Get(id); ok {
+			sets[id] = ps
+		} else {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return sets, nil
+	}
+	resolved, err := resolveUserPermissions(s.db.WithContext(ctx), missing)
+	if err != nil {
+		return sets, err
+	}
+	s.cacheFillMu.Lock()
+	defer s.cacheFillMu.Unlock()
+	for id, ps := range resolved {
+		sets[id] = ps
+		if s.userCacheGen.Load() == gen {
+			s.userCache.Set(cache.Entry[string, *authz.PermissionSet]{Key: id, Value: ps})
+		}
+	}
+	return sets, nil
+}
+
+func (s *RoleService) ResolveUserPermissionsInDB(ctx context.Context, tx *gorm.DB, userID string) (*authz.PermissionSet, error) {
+	sets, err := resolveUserPermissions(tx.WithContext(ctx), []string{userID})
+	return sets[userID], err
+}
+
+func resolveUserPermissions(tx *gorm.DB, userIDs []string) (map[string]*authz.PermissionSet, error) {
 	// Scan permissions as a raw string; GORM cannot wire StringSlice on anonymous structs.
 	type row struct {
+		UserID        string
 		EnvironmentID *string `gorm:"column:environment_id"`
 		ResourceType  *string `gorm:"column:resource_type"`
 		ResourceID    *string `gorm:"column:resource_id"`
@@ -663,24 +682,28 @@ func (s *RoleService) ResolveUserPermissionsInDB(_ context.Context, tx *gorm.DB,
 	}
 	var rows []row
 	if err := tx.Table("user_role_assignments AS ura").
-		Select("r.permissions AS permissions, ura.environment_id AS environment_id, ura.resource_type AS resource_type, ura.resource_id AS resource_id").
+		Select("ura.user_id, r.permissions, ura.environment_id, ura.resource_type, ura.resource_id").
 		Joins("INNER JOIN roles r ON r.id = ura.role_id").
-		Where("ura.user_id = ?", userID).
+		Where("ura.user_id IN ?", userIDs).
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to resolve user permissions: %w", err)
 	}
 	var groupRows []row
 	if err := tx.Table("group_members AS gm").
-		Select("r.permissions AS permissions, gra.environment_id AS environment_id, gra.resource_type AS resource_type, gra.resource_id AS resource_id").
+		Select("gm.user_id, r.permissions, gra.environment_id, gra.resource_type, gra.resource_id").
 		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
 		Joins("INNER JOIN roles r ON r.id = gra.role_id").
-		Where("gm.user_id = ?", userID).
+		Where("gm.user_id IN ?", userIDs).
 		Scan(&groupRows).Error; err != nil {
 		return nil, fmt.Errorf("failed to resolve group permissions: %w", err)
 	}
 	rows = append(rows, groupRows...)
-	ps := authz.NewPermissionSet()
+	sets := make(map[string]*authz.PermissionSet, len(userIDs))
+	for _, id := range userIDs {
+		sets[id] = authz.NewPermissionSet()
+	}
 	for _, r := range rows {
+		ps := sets[r.UserID]
 		perms, err := decodePermissionsJSON(r.Permissions)
 		if err != nil {
 			return nil, fmt.Errorf("failed to decode role permissions: %w", err)
@@ -694,7 +717,7 @@ func (s *RoleService) ResolveUserPermissionsInDB(_ context.Context, tx *gorm.DB,
 			ps.AddGlobal(perms...)
 		}
 	}
-	return ps, nil
+	return sets, nil
 }
 
 func decodePermissionsJSON(raw string) ([]string, error) {
