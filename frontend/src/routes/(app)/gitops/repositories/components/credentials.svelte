@@ -2,15 +2,18 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import ResponsiveDialog from '#lib/components/ui/responsive-dialog/responsive-dialog.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { DownloadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitCredentialsQuery } from '#lib/query/git-repositories.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
 	import type { GitCredential, GitCredentialInput } from '#lib/types/gitops.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { downloadBlob } from '#lib/utils/browser-download.js';
 	import { confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
@@ -21,6 +24,18 @@
 	let open = $state(false);
 	let saving = $state(false);
 	let method = $state<GitCredential['authType']>('http');
+
+	let publicKey = $state<{ name: string; key: string }>();
+
+	async function showPublicKey(item: GitCredential) {
+		await handleApiResultWithCallbacks({
+			result: await tryCatch(gitRepositoryService.credentialPublicKey(item.id)),
+			message: m.common_load_failed({ resource: m.ssh_public_key() }),
+			onSuccess: (key) => {
+				publicKey = { name: item.name, key };
+			}
+		});
+	}
 
 	function edit(item?: GitCredential) {
 		current = item;
@@ -97,6 +112,9 @@
 					</Table.Cell>
 					<Table.Cell>
 						<div class="flex gap-2">
+							{#if item.authType === 'ssh'}
+								<ArcaneButton action="inspect" customLabel={m.ssh_public_key()} onClickPromise={() => showPublicKey(item)} />
+							{/if}
 							{#if hasShownPermission('git-repositories:update')}<ArcaneButton action="edit" onclick={() => edit(item)} />{/if}
 							{#if hasShownPermission('git-repositories:delete')}<ArcaneButton
 									action="remove"
@@ -109,6 +127,29 @@
 			{/each}
 		</Table.Body>
 	</Table.Root>
+{/if}
+
+{#if publicKey}
+	{@const { name, key } = publicKey}
+	<ResponsiveDialog
+		open
+		title={m.ssh_public_key()}
+		description={name}
+		onOpenChange={(visible) => {
+			if (!visible) publicKey = undefined;
+		}}
+	>
+		<Textarea readonly mono rows={6} class="select-all" aria-label={m.ssh_public_key()} value={key.trim()} />
+		<div class="flex justify-end gap-2 pb-4">
+			<CopyButton text={key.trim()} variant="outline" tabindex={0}>{m.common_copy()}</CopyButton>
+			<ArcaneButton
+				action="base"
+				icon={DownloadIcon}
+				customLabel={m.common_download()}
+				onclick={() => downloadBlob(key, `${name}.pub`)}
+			/>
+		</div>
+	</ResponsiveDialog>
 {/if}
 
 {#if open}

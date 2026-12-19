@@ -18,6 +18,10 @@ class GitRepositoryService extends BaseAPIService {
 		return this.handleResponse(this.api.get('/gitops/credentials'));
 	}
 
+	async credentialPublicKey(id: string): Promise<string> {
+		return this.handleResponse(this.api.get(`/gitops/credentials/${id}/public-key`));
+	}
+
 	async saveCredential(input: GitCredentialInput, id?: string): Promise<GitCredential> {
 		if (id) return this.handleResponse(this.api.patch(`/gitops/credentials/${id}`, input));
 		return this.handleResponse(this.api.post('/gitops/credentials', input));
