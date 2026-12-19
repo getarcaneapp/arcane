@@ -56,6 +56,8 @@ func NewHandler(
 
 func volumeWorkspaceHTTPError(err error) error {
 	switch {
+	case errors.Is(err, common.ErrVolumeWorkspaceHelperUnavailable):
+		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, common.ErrVolumeWorkspaceConflict):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, common.ErrVolumeWorkspaceForbidden):
