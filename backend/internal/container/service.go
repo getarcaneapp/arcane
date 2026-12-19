@@ -2096,6 +2096,7 @@ func (s *ContainerService) ListContainersPaginated(
 			})
 		})
 	}
+	ctx = buildInternal.WithSourceBuildCache(ctx)
 	// Only the updates filter needs update info for every row; otherwise only the returned page loads it.
 	filterByUpdates := strings.TrimSpace(params.Filters["updates"]) != ""
 	var updateInfoMap map[string]*types.ImageUpdateInfo
