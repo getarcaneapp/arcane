@@ -2750,6 +2750,40 @@ func TestGitOpsBidirectional_RunMergesPerFile(t *testing.T) {
 	}
 }
 
+func TestGitOpsBidirectional_ReplansWhenRemoteChangesAfterPull(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	writeBackupProjectFile(t, env.projectPath, "app.conf", "initial\n")
+	record := env.createBackup(t, types.GitOpsSync{
+		Mode:        types.GitOpsSyncModeBidirectional,
+		BackupPaths: []string{"app.conf"},
+	})
+	pushRemoteBackupFiles(t, env, "first edit", map[string]string{"app.conf": "first\n"}, nil)
+	compose := "services:\n  app:\n    image: nginx:1.29-alpine\n"
+	writeBackupProjectFile(t, env.projectPath, "compose.yaml", compose)
+
+	var once sync.Once
+	require.NoError(t, env.db.Callback().Update().After("gorm:update").Register("test:advance_remote", func(tx *gorm.DB) {
+		updates, _ := tx.Statement.Dest.(map[string]any)
+		if updates["last_sync_status"] == backup.BackupStatusRunning {
+			once.Do(func() {
+				pushRemoteBackupFiles(t, env, "second edit", map[string]string{"app.conf": "second\n"}, nil)
+			})
+		}
+	}))
+
+	result, err := env.service.PerformSync(t.Context(), SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        record.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	want := map[string]string{"app.conf": "second\n", "compose.yaml": compose}
+	assertFileContents(t, env.projectPath, want)
+	assertFileContents(t, filepath.Join(env.checkoutRemote(t), "backups", "demo"), want)
+	assert.Equal(t, env.remoteHead(t), kit.FromPtr(env.reload(t, record.ID).LastSyncCommit))
+}
+
 func TestGitOpsBidirectional_DirectorySyncPushesEditsToPulledFiles(t *testing.T) {
 	env := setupGitOpsBackupTestService(t)
 	syncRecord := env.createBackup(t, types.GitOpsSync{

@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -71,8 +72,9 @@ type (
 	}
 
 	PerformOptions struct {
-		Baseline   map[string]string
+		Plan       *PullPlan
 		BeforePush func(context.Context) error
+		Attempt    int
 		Adopt      bool
 	}
 
@@ -99,7 +101,7 @@ type (
 	PullPlan struct {
 		Baseline map[string]string
 		Expected map[string]string
-		Commit   string
+		Checkout *git.WriteCheckout
 		Files    []projects.SyncFile
 		Removed  []string
 	}
@@ -379,7 +381,10 @@ func (s *Service) Perform(ctx context.Context, localSync *projectInternal.GitOps
 		slog.ErrorContext(ctx, "Failed to mark git backup running", "error", markBackupRunningErr, "syncId", localSync.ID)
 	}
 
-	baseline := kit.Ternary(opts.Baseline != nil, opts.Baseline, localSync.BackupSnapshot())
+	baseline := kit.FromPtr(opts.Plan).Baseline
+	if baseline == nil {
+		baseline = localSync.BackupSnapshot()
+	}
 	snapshot, err := s.snapshotLiveProject(ctx, localSync, project, slices.Collect(maps.Keys(baseline)))
 	if err != nil {
 		return PerformResult{Result: result}, s.failBackup(ctx, localSync, result, actor, backupFailureReason(err), "Failed to snapshot project files", err, false)
@@ -389,13 +394,19 @@ func (s *Service) Perform(ctx context.Context, localSync *projectInternal.GitOps
 	lock.Lock()
 	defer lock.Unlock()
 
-	for attempt := 1; attempt <= BackupPushAttempts; attempt++ {
+	for attempt := opts.Attempt + 1; attempt <= BackupPushAttempts; attempt++ {
 		outcome, retry, commitBackupErr := s.commitBackup(ctx, localSync, project, actor, result, authConfig, identity, snapshot, baseline, opts, startedAt)
-		if retry {
-			slog.InfoContext(ctx, "git backup push rejected; retrying with a fresh checkout", "syncId", localSync.ID, "attempt", attempt, "error", commitBackupErr)
-			continue
+		if !retry {
+			return outcome, commitBackupErr
 		}
-		return outcome, commitBackupErr
+		if attempt == BackupPushAttempts {
+			break
+		}
+		slog.InfoContext(ctx, "git backup push rejected; retrying with a fresh checkout", "syncId", localSync.ID, "attempt", attempt, "error", commitBackupErr)
+		// Bidirectional sync must replan the pull before trying another push.
+		if opts.Plan != nil {
+			return outcome, commitBackupErr
+		}
 	}
 	return PerformResult{Result: result}, s.failBackup(
 		ctx,
@@ -432,7 +443,8 @@ func (s *Service) snapshotLiveProject(ctx context.Context, localSync *projectInt
 	return s.buildBackupSnapshot(ctx, localSync, project, tracked)
 }
 
-func (s *Service) Plan(ctx context.Context, req PlanRequest) (*PullPlan, error) {
+// Plan transfers ownership of the checkout to the caller on success.
+func (s *Service) Plan(ctx context.Context, req PlanRequest) (plan *PullPlan, err error) {
 	project, err := s.loadBackupProject(ctx, req.Sync, req.Actor, req.Result)
 	if err != nil {
 		return nil, err
@@ -445,7 +457,11 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*PullPlan, error) 
 	if err != nil {
 		return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, backupFailureReason(err), "Failed to prepare repository checkout", err, false)
 	}
-	defer s.repoService.DiscardCheckout(ctx, checkout)
+	defer func() {
+		if err != nil {
+			s.repoService.DiscardCheckout(ctx, checkout)
+		}
+	}()
 
 	selection, overrides, err := s.backupSelection(ctx, req.Sync, project)
 	if err != nil {
@@ -461,8 +477,8 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*PullPlan, error) 
 		return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, backupFailureReason(err), "Failed to snapshot project files", err, false)
 	}
 
-	merge := mergeBackupStates(checkout.HeadCommit, req.Strategy, remote, snapshot.hashes, baseline)
-	plan := merge.plan
+	merge := mergeBackupStates(checkout, req.Strategy, remote, snapshot.hashes, baseline)
+	plan = merge.plan
 	collisions, err := pullCollisions(ctx, project.Path, plan)
 	if err != nil {
 		return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, types.GitOpsBackupFailureUnreadableFiles, "Failed to inspect project files", err, false)
@@ -483,12 +499,12 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*PullPlan, error) 
 	return plan, nil
 }
 
-func mergeBackupStates(commit, strategy string, remote map[string]projects.SyncFile, local, baseline map[string]string) pullMerge {
+func mergeBackupStates(checkout *git.WriteCheckout, strategy string, remote map[string]projects.SyncFile, local, baseline map[string]string) pullMerge {
 	merge := pullMerge{
 		plan: &PullPlan{
 			Baseline: make(map[string]string, len(remote)),
 			Expected: make(map[string]string),
-			Commit:   commit,
+			Checkout: checkout,
 		},
 	}
 	for file, content := range remote {
@@ -644,11 +660,27 @@ func (
 	bool,
 	error,
 ) {
-	checkout, err := s.repoService.CheckoutForWrite(ctx, localSync.Repository.URL, localSync.Branch, authConfig)
-	if err != nil {
-		return PerformResult{Result: result}, false, s.failBackup(ctx, localSync, result, actor, backupFailureReason(err), "Failed to prepare repository checkout", err, false)
+	checkout := kit.FromPtr(opts.Plan).Checkout
+	if checkout == nil {
+		var err error
+		checkout, err = s.repoService.CheckoutForWrite(ctx, localSync.Repository.URL, localSync.Branch, authConfig)
+		if err != nil {
+			return PerformResult{Result: result}, false, s.failBackup(ctx, localSync, result, actor, backupFailureReason(err), "Failed to prepare repository checkout", err, false)
+		}
+		defer s.repoService.DiscardCheckout(ctx, checkout)
+	} else {
+		head, exists, err := s.repoService.RemoteBranchHead(ctx, localSync.Repository.URL, localSync.Branch, authConfig)
+		if err == nil && !exists && !checkout.BranchExists {
+			// A new branch starts from the default branch, or no commit on an empty remote.
+			head, _, err = s.repoService.RemoteRefHead(ctx, localSync.Repository.URL, "HEAD", authConfig)
+		}
+		if err != nil {
+			return PerformResult{Result: result}, false, s.failBackup(ctx, localSync, result, actor, backupFailureReason(err), "Failed to verify repository checkout", err, false)
+		}
+		if exists != checkout.BranchExists || head != checkout.HeadCommit {
+			return PerformResult{Result: result}, true, git.ErrPushRejected
+		}
 	}
-	defer s.repoService.DiscardCheckout(ctx, checkout)
 
 	analysis, err := analyzeBackup(ctx, checkout.RepoPath, localSync.BackupDirectory, snapshot, baseline, opts.Adopt)
 	if err != nil {
@@ -829,7 +861,8 @@ func (s *Service) RecordPull(ctx context.Context, req RecordPullRequest) error {
 	if err != nil {
 		return s.failBackup(ctx, req.Sync, req.Result, req.Actor, types.GitOpsBackupFailureSnapshot, "Failed to record pulled files", fmt.Errorf("failed to encode backup snapshot: %w", err), false)
 	}
-	if updateErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", req.Sync.ID).Update("last_backup_snapshot", string(encoded)).Error; updateErr != nil {
+	// Update the in-memory baseline too, so a retry recognizes files already pulled.
+	if updateErr := s.db.WithContext(ctx).Model(req.Sync).Omit(clause.Associations).Update("last_backup_snapshot", string(encoded)).Error; updateErr != nil {
 		return s.failBackup(ctx, req.Sync, req.Result, req.Actor, types.GitOpsBackupFailureSnapshot, "Failed to record pulled files", updateErr, false)
 	}
 	return nil
@@ -926,7 +959,7 @@ func (s *Service) Preview(previewCtx context.Context, syncRecord *projectInterna
 		}, nil
 	}
 
-	merge := mergeBackupStates(checkout.HeadCommit, "", remote, snapshot.hashes, baseline)
+	merge := mergeBackupStates(checkout, "", remote, snapshot.hashes, baseline)
 	collisions, err := pullCollisions(previewCtx, project.Path, merge.plan)
 	if err != nil {
 		return nil, err

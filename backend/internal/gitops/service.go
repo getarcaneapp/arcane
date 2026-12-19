@@ -1117,34 +1117,36 @@ func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (s
 func (s *GitOpsSyncService) performBidirectional(
 	ctx, syncCtx context.Context, syncRecord *projectInternal.GitOpsSync, req SyncRequest, result *types.GitOpsSyncResult,
 ) (*types.GitOpsSyncResult, error) {
-	hadBaseline := syncRecord.BackupSnapshot() != nil
+	willDeployOnPush := syncRecord.BackupSnapshot() != nil || req.Resolve == types.GitOpsBackupConflictUseArcane
 	pendingBefore := syncRecord.PendingRedeploy
-	pulled := gitopssync.PullResult{Result: result}
-	var pullErr error
-	for range backup.BackupSnapshotMaxRetry {
+	strategy := req.Resolve
+	var changed, needsDeploy bool
+	for attempt := range backup.BackupPushAttempts {
 		plan, err := s.backup.Plan(syncCtx, backup.PlanRequest{
 			Sync:     syncRecord,
 			Actor:    req.Actor,
 			Result:   result,
-			Strategy: req.Resolve,
+			Strategy: strategy,
 		})
 		if err != nil {
 			return result, err
 		}
-		pulled, pullErr = s.sync.Pull(ctx, syncCtx, gitopssync.PullRequest{
+		commit := plan.Checkout.HeadCommit
+		pulled, pullErr := s.sync.Pull(ctx, syncCtx, gitopssync.PullRequest{
 			Sync:        syncRecord,
 			Actor:       req.Actor,
 			Result:      &types.GitOpsSyncResult{SyncedAt: result.SyncedAt},
 			Expected:    plan.Expected,
-			Commit:      plan.Commit,
+			Commit:      commit,
 			Files:       plan.Files,
 			Removed:     plan.Removed,
 			DeferDeploy: true,
 		})
-		switch {
-		case errors.Is(pullErr, common.ErrConflict) && !errors.Is(pullErr, common.ErrProjectLocked):
-			continue
-		case pullErr != nil:
+		if pullErr != nil {
+			s.repoService.DiscardCheckout(syncCtx, plan.Checkout)
+			if attempt+1 < backup.BackupPushAttempts && errors.Is(pullErr, common.ErrConflict) && !errors.Is(pullErr, common.ErrProjectLocked) {
+				continue
+			}
 			return pulled.Result, pullErr
 		}
 		if recordErr := s.backup.RecordPull(syncCtx, backup.RecordPullRequest{
@@ -1153,11 +1155,14 @@ func (s *GitOpsSyncService) performBidirectional(
 			Result: result,
 			Plan:   plan,
 		}); recordErr != nil {
+			s.repoService.DiscardCheckout(syncCtx, plan.Checkout)
 			return result, recordErr
 		}
-		willDeployOnPush := hadBaseline || req.Resolve == types.GitOpsBackupConflictUseArcane
+		changed = changed || pulled.Changed
+		needsDeploy = needsDeploy || pulled.NeedsDeploy
 		pushed, pushErr := s.backup.Perform(syncCtx, syncRecord, req.Actor, result, backup.PerformOptions{
-			Baseline: plan.Baseline,
+			Plan:    plan,
+			Attempt: attempt,
 			BeforePush: func(pushCtx context.Context) error {
 				if !willDeployOnPush {
 					return nil
@@ -1165,16 +1170,22 @@ func (s *GitOpsSyncService) performBidirectional(
 				return s.sync.MarkPendingRedeploy(pushCtx, syncRecord)
 			},
 		})
+		s.repoService.DiscardCheckout(syncCtx, plan.Checkout)
+		if errors.Is(pushErr, git.ErrPushRejected) {
+			// A manual resolution must not overwrite changes that arrived after planning.
+			strategy = ""
+			continue
+		}
 		if pushErr != nil {
-			if pulled.Changed {
-				deployErr := s.sync.Deploy(ctx, syncRecord, req.Actor, pulled.Result, plan.Commit)
+			if changed {
+				deployErr := s.sync.Deploy(ctx, syncRecord, req.Actor, pulled.Result, commit)
 				return pushed.Result, errors.Join(pushErr, deployErr)
 			}
 			return pushed.Result, pushErr
 		}
 		var deployErr error
-		if pulled.NeedsDeploy || (pushed.Committed && willDeployOnPush) {
-			deployErr = s.sync.Deploy(ctx, syncRecord, req.Actor, pushed.Result, cmp.Or(pushed.Commit, plan.Commit))
+		if needsDeploy || (pushed.Committed && willDeployOnPush) {
+			deployErr = s.sync.Deploy(ctx, syncRecord, req.Actor, pushed.Result, cmp.Or(pushed.Commit, commit))
 		} else if syncRecord.PendingRedeploy && !pendingBefore {
 			s.sync.ClearPendingRedeploy(ctx, syncRecord)
 		}
@@ -1186,7 +1197,7 @@ func (s *GitOpsSyncService) performBidirectional(
 			Error:    errMsg,
 		}, deployErr
 	}
-	return pulled.Result, pullErr
+	return result, git.ErrPushRejected
 }
 
 func (s *GitOpsSyncService) GetSyncStatus(ctx context.Context, input GetSyncStatusInput) (*types.GitOpsSyncStatus, error) {
