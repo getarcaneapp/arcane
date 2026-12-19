@@ -93,6 +93,11 @@ type (
 		UpdateTimeFormat  bool
 		UpdateFontSize    bool
 	}
+
+	AccountState struct {
+		ScimExternalID *string
+		Disabled       bool
+	}
 )
 
 const (
@@ -110,6 +115,7 @@ var (
 	ErrLdapManaged            = common.Classify(common.ErrForbidden, errors.New("this account is managed by LDAP; change it in the directory"))
 	ErrServiceAccountPassword = common.Classify(common.ErrForbidden, errors.New("service accounts cannot have local passwords"))
 	ErrLdapUserNotDisabled    = common.Classify(common.ErrForbidden, errors.New("LDAP users must be disabled before they can be deleted"))
+	ErrExternalIDTaken        = common.Classify(common.ErrConflict, errors.New("external ID already in use"))
 	ErrBackdropTooLarge       = common.Classify(common.ErrValidation, fmt.Errorf("background image must be %d MB or smaller", BackdropMaxBytes>>20))
 	ErrBackdropUnsupported    = common.Classify(common.ErrValidation, errors.New("unsupported image format: only PNG, JPEG and WebP are accepted"))
 )
@@ -270,10 +276,7 @@ func (s *UserService) CreateUser(ctx context.Context, localUser *User) (*User, e
 			}
 		}
 		if createUserErr := tx.Create(localUser).Error; createUserErr != nil {
-			if database.IsDuplicateKeyError(tx, createUserErr) {
-				return ErrUsernameTaken
-			}
-			return fmt.Errorf("failed to create user: %w", createUserErr)
+			return duplicateUserError(tx, createUserErr, "failed to create user")
 		}
 		return nil
 	})
@@ -377,12 +380,24 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 	}
 	updated, err := s.updateUserInTx(ctx, localUser.ID, actorPerms, func(_ *User) (*User, error) {
 		return localUser, nil
-	})
+	}, nil)
 	if err != nil {
 		return nil, err
 	}
 	*localUser = *updated
 	return localUser, nil
+}
+
+func (s *UserService) UpdateProvisionedUser(ctx context.Context, localUser *User, state AccountState) (*User, error) {
+	if err := normalization.Normalize(localUser); err != nil {
+		return nil, err
+	}
+	if err := validateUserPreferences(&localUser.Preferences); err != nil {
+		return nil, err
+	}
+	return s.updateUserInTx(ctx, localUser.ID, nil, func(_ *User) (*User, error) {
+		return localUser, nil
+	}, &state)
 }
 
 // UpdateProfile applies submitted profile fields and merges preferences against the locked DB row.
@@ -409,12 +424,21 @@ func (s *UserService) UpdateProfile(ctx context.Context, userID string, patch Pr
 			return nil, err
 		}
 		return next, nil
-	})
+	}, nil)
 }
 
-func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPerms *authz.PermissionSet, prepare func(current *User) (*User, error)) (*User, error) {
+func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPerms *authz.PermissionSet, prepare func(current *User) (*User, error), state *AccountState) (*User, error) {
+	columns := []string{"username", "display_name", "email", "locale", "time_format", "font_size", "preferences", "updated_at"}
+	if state != nil {
+		columns = append(columns, "scim_external_id", "disabled")
+	}
 	var updated User
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if state != nil {
+			if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+				return err
+			}
+		}
 		if err := s.checkTargetPrivilege(ctx, tx, actorPerms, userID); err != nil {
 			return err
 		}
@@ -436,7 +460,8 @@ func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPe
 		if strings.EqualFold(kit.FromPtr(current.Email), trimmedEmail) {
 			localUser.Email = kit.Ternary(trimmedEmail == "", nil, &trimmedEmail)
 		} else {
-			if s.settingsService.GetBoolSetting(ctx, "oidcMergeAccounts") {
+			// IdP pushes own the email like OIDC logins do, so only local edits are blocked while merging.
+			if state == nil && s.settingsService.GetBoolSetting(ctx, "oidcMergeAccounts") {
 				return ErrEmailChangeBlocked
 			}
 			email, normalizeErr := normalizeOptionalEmail(localUser.Email)
@@ -450,34 +475,55 @@ func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPe
 		}
 		if updateErr := tx.Model(&User{}).
 			Where("id = ?", userID).
-			Select("username", "display_name", "email", "locale", "time_format", "font_size", "preferences", "updated_at").
+			Select(columns).
 			Updates(&User{
 				BaseModel: database.BaseModel{
 					UpdatedAt: new(time.Now()),
 				},
-				Username:    localUser.Username,
-				DisplayName: localUser.DisplayName,
-				Email:       localUser.Email,
-				Locale:      localUser.Locale,
-				TimeFormat:  localUser.TimeFormat,
-				FontSize:    localUser.FontSize,
-				Preferences: localUser.Preferences,
+				Username:       localUser.Username,
+				DisplayName:    localUser.DisplayName,
+				Email:          localUser.Email,
+				Locale:         localUser.Locale,
+				TimeFormat:     localUser.TimeFormat,
+				FontSize:       localUser.FontSize,
+				Preferences:    localUser.Preferences,
+				ScimExternalID: kit.FromPtr(state).ScimExternalID,
+				Disabled:       kit.FromPtr(state).Disabled,
 			}).Error; updateErr != nil {
-			if database.IsDuplicateKeyError(tx, updateErr) {
-				return ErrUsernameTaken
+			return duplicateUserError(tx, updateErr, "failed to update user")
+		}
+		if kit.FromPtr(state).Disabled {
+			if revokeErr := s.revokeSessionsExcept(ctx, tx, userID, ""); revokeErr != nil {
+				return revokeErr
 			}
-			return fmt.Errorf("failed to update user: %w", updateErr)
+			if adminErr := s.roleService.AssertGlobalAdminExists(ctx, tx); adminErr != nil {
+				return adminErr
+			}
 		}
 		if reloadErr := tx.Where("id = ?", userID).First(&updated).Error; reloadErr != nil {
 			return fmt.Errorf("failed to reload user: %w", reloadErr)
 		}
 		return nil
 	})
+	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
+		return nil, ErrCannotRemoveLastAdmin
+	}
 	if err != nil {
 		return nil, err
 	}
 	s.InvalidateUser(updated.ID)
 	return &updated, nil
+}
+
+func duplicateUserError(tx *gorm.DB, err error, action string) error {
+	switch {
+	case !database.IsDuplicateKeyError(tx, err):
+		return fmt.Errorf("%s: %w", action, err)
+	case strings.Contains(err.Error(), "scim_external_id"):
+		return ErrExternalIDTaken
+	default:
+		return ErrUsernameTaken
+	}
 }
 
 func normalizeOptionalEmail(email *string) (*string, error) {

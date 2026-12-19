@@ -166,6 +166,7 @@ export type Settings = {
 	ldapAttributeGroupName: string;
 	ldapSoftDeleteUsers: boolean;
 	ldapSyncInterval: string;
+	scimEnabled: boolean;
 	providerRefreshEnabled?: boolean;
 	providerRefreshInterval?: string;
 

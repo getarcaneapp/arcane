@@ -87,6 +87,7 @@ const (
 	EndpointAccessAgentToken        = "agentToken"
 	EndpointAccessWebhookToken      = "webhookToken"
 	EndpointAccessSubjectToken      = "subjectToken"
+	EndpointAccessScimToken         = "scimToken"
 )
 
 func (r *OperationRecorder) DocumentOperation(op *huma.Operation) {

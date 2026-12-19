@@ -21,6 +21,7 @@ import (
 	passkeyInternal "getarcane.dev/arcane/v3/internal/passkey"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler"
+	scimInternal "getarcane.dev/arcane/v3/internal/scim"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	templateInternal "getarcane.dev/arcane/v3/internal/template"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
@@ -37,12 +38,14 @@ var (
 			providePasskeyService,
 			enrollmentInternal.NewEnrollmentService,
 			oidcInternal.NewOidcService,
+			scimInternal.NewScimService,
 			provideJWKSetManager,
 		),
 		fx.Provide(
 			roleInternal.New,
 			groupInternal.New,
 			ldapInternal.New,
+			scimInternal.New,
 			apikeyInternal.New,
 			templateInternal.New,
 			environmentInternal.New,
