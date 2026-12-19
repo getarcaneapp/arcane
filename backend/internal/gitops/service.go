@@ -477,8 +477,17 @@ func (s *GitOpsSyncService) GetSyncsPaginated(ctx context.Context, environmentID
 		BidirectionalSyncs: int(row.Bidirectional),
 	}
 
-	params.KnownTotal = &row.Total
-	paginationResp, err := pagination.PaginateAndSortDB(params, q.Preload("Repository").Preload("Project"), &syncs)
+	paginationResp, err := pagination.PaginateAndSortDB(pagination.QueryParams{ //exhaustruct:enforce
+		Filters:     params.Filters,
+		SortParams:  params.SortParams,
+		SearchQuery: params.SearchQuery,
+		Params: pagination.Params{ //exhaustruct:enforce
+			KnownTotal: &row.Total,
+			Start:      params.Start,
+			Limit:      params.Limit,
+			SkipCount:  params.SkipCount,
+		},
+	}, q.Preload("Repository").Preload("Project"), &syncs)
 	if err != nil {
 		return nil, pagination.Response{}, types.GitOpsSyncCounts{}, fmt.Errorf("failed to paginate gitops syncs: %w", err)
 	}
