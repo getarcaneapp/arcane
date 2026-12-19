@@ -32,6 +32,44 @@ import (
 	"getarcane.dev/types/v3"
 )
 
+func TestDecodeSnapshots(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	first := `{"id":"` + id + `","label":"data","tags":["arcane-run:1"],"summary":{"total_bytes_processed":42}}`
+	second := `{"id":"` + strings.Repeat("B", 64) + `"}`
+	flat, err := decodeSnapshots(`[` + first + `,` + second + `]`)
+	require.NoError(t, err)
+	require.Len(t, flat, 2)
+	require.Equal(t, id, flat[0].ID)
+	require.Equal(t, "data", flat[0].Label)
+	require.Equal(t, "1", flat[0].RunID())
+	require.Equal(t, int64(42), flat[0].Summary.TotalBytesProcessed)
+
+	grouped, err := decodeSnapshots(`[{"snapshots":[]},{"snapshots":[` + first + `]},{"snapshots":[` + second + `]}]`)
+	require.NoError(t, err)
+	require.Equal(t, flat, grouped)
+
+	for _, listing := range []string{
+		`null`, `[null]`, `[{}]`, `[] []`,
+		`[{"id":"short"}]`,
+		`[{"id":"` + strings.Repeat("z", 64) + `"}]`,
+		`[{"id":"` + id + `","time":"invalid"}]`,
+		`[{"id":null,"snapshots":[]}]`,
+		`[{"id":"","snapshots":[]}]`,
+		`[{"id":"` + id + `","snapshots":null}]`,
+		`[{"snapshots":null}]`,
+		`[{"snapshots":{}}]`,
+		`[{"snapshots":[null]}]`,
+		`[{"snapshots":[{"id":"short"}]}]`,
+		`[{"snapshots":[{"id":"` + id + `","snapshots":[]}]}]`,
+		`[{"snapshots":[]},` + first + `]`,
+		`[` + first + `,{"snapshots":[]}]`,
+	} {
+		snapshots, decodeErr := decodeSnapshots(listing)
+		require.Error(t, decodeErr, listing)
+		require.Nil(t, snapshots, listing)
+	}
+}
+
 func TestMarkSnapshotDirectories(t *testing.T) {
 	files := []string{"/volume", "/volume/folder", "/volume/file.txt", "/volume/link"}
 	longOutput := "drwxr-xr-x root root 0 1 Jan 2026 00:00 \"/volume\"\r\ndrwxr-xr-x root root 0 1 Jan 2026 00:00 \"/volume/" +
