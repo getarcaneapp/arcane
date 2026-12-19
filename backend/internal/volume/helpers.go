@@ -128,8 +128,12 @@ func (s *VolumeService) acquireVolumeHelper(ctx context.Context, volumeName stri
 
 func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (string, error) {
 	resultCh := s.helperGroup.DoChan(volumeName, func() (any, error) {
+		// Bound the shared work independently of any caller waiting for it.
+		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerImagePull)
+		defer cancel()
+
 		tools := s.settingsService.GetSettingsConfig().ToolsImage()
-		helper, err := s.getReusableHelper(ctx, volumeName, tools.Reference())
+		helper, err := s.getReusableHelper(sharedCtx, volumeName, tools.Reference())
 		if err != nil {
 			return nil, err
 		}
@@ -137,11 +141,7 @@ func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (s
 			return containerID, nil
 		}
 
-		// Detached so one caller leaving does not abort the shared create, but bounded so a hung pull cannot wedge the key.
-		createCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerImagePull)
-		defer cancel()
-
-		containerID, createErr := s.startHelperContainer(createCtx, volumeName, tools)
+		containerID, createErr := s.startHelperContainer(sharedCtx, volumeName, tools)
 		if createErr != nil {
 			return nil, createErr
 		}
@@ -152,7 +152,6 @@ func (s *VolumeService) resolveHelper(ctx context.Context, volumeName string) (s
 		return containerID, nil
 	})
 
-	// DoChan lets a canceled caller return at once while the shared create finishes for the others.
 	var shared any
 	select {
 	case <-ctx.Done():

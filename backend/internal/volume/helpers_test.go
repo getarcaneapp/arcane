@@ -104,9 +104,11 @@ func TestCreateTempContainerReusesWritableHelper(t *testing.T) {
 	require.Contains(t, service.helperByVolume, "workspace-volume")
 
 	require.NoError(t, service.settingsService.UpdateSetting(t.Context(), "toolsImageVersion", "0.11.0"))
+	callerCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, release, acquireErr := service.acquireVolumeHelper(t.Context(), "workspace-volume")
+		_, release, acquireErr := service.acquireVolumeHelper(callerCtx, "workspace-volume")
 		if acquireErr == nil {
 			release()
 		}
@@ -117,10 +119,19 @@ func TestCreateTempContainerReusesWritableHelper(t *testing.T) {
 		defer service.helperMu.Unlock()
 		return service.helperByVolume["workspace-volume"].drained != nil
 	}, time.Second, time.Millisecond)
+	// Join the pending resolution synchronously before canceling its first caller.
+	waiting := service.helperGroup.DoChan("workspace-volume", func() (any, error) {
+		t.Error("expected to join the existing helper resolution")
+		return nil, nil
+	})
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
 	releaseFirst()
 	require.Zero(t, removeCalls)
 	releaseSecond()
-	require.NoError(t, <-done)
+	result := <-waiting
+	require.NoError(t, result.Err)
+	require.Equal(t, "helper-1", result.Val)
 	require.Equal(t, 1, removeCalls)
 	require.Equal(t, 2, createCalls)
 	require.Equal(t, "ghcr.io/getarcaneapp/tools:0.11.0", createRequest.Image)
