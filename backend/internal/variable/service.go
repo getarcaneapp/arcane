@@ -46,6 +46,7 @@ import (
 type (
 	VariableService struct {
 		db              *database.DB
+		dockerService   *dockerInternal.DockerClientService
 		environments    environmentInternal.RemoteProxy
 		tunnels         *agent.TunnelRegistry
 		settingsService *settingsInternal.SettingsService
@@ -103,6 +104,7 @@ func NewVariableService(p VariableServiceParams) *VariableService {
 	return &VariableService{
 		syncGate:        concurrency.SyncGate{Expiry: variableResendInterval},
 		db:              p.DB,
+		dockerService:   p.DockerService,
 		environments:    p.Environments,
 		tunnels:         p.Tunnels,
 		settingsService: p.SettingsService,
@@ -282,9 +284,13 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 	if err != nil {
 		return types.EnvSummary{}, fmt.Errorf("failed to resolve providers: %w", err)
 	}
+	var env environmentInternal.Environment
+	if loadErr := s.db.WithContext(ctx).Select("id", "name").Where("id = ?", envID).Take(&env).Error; loadErr != nil {
+		return types.EnvSummary{}, fmt.Errorf("load variable environment: %w", loadErr)
+	}
 	global, scoped := explicitVariables(ctx, variables, envID)
 	return types.EnvSummary{ //exhaustruct:enforce
-		Variables:   mergeVariableLayers(append(layers, global, scoped)...),
+		Variables:   s.mergeVariableLayers(ctx, env, append(layers, global, scoped)...),
 		Unavailable: unavailable,
 	}, nil
 }
@@ -318,16 +324,29 @@ func explicitVariables(ctx context.Context, variables []GlobalVariable, envID st
 	return global, scoped
 }
 
-func mergeVariableLayers(layers ...[]types.EnvVariable) []types.EnvVariable {
-	var merged []types.EnvVariable
-	positions := make(map[string]int)
+func (s *VariableService) mergeVariableLayers(ctx context.Context, env environmentInternal.Environment, layers ...[]types.EnvVariable) []types.EnvVariable {
+	const name, ip = "ARCANE_AGENT_NAME", "ARCANE_AGENT_IP"
+	// Keep overrides ahead of globals that reference them, even when detection fails.
+	keys := []string{name, ip}
+	values := map[string]types.EnvVariable{
+		name: {Key: name, Value: env.Name, NoInject: true, InMemory: true, Builtin: true},
+	}
 	for _, layer := range layers {
 		for _, entry := range layer {
-			if index, ok := positions[entry.Key]; ok {
-				merged[index] = entry
-				continue
+			if _, exists := values[entry.Key]; !exists && entry.Key != ip {
+				keys = append(keys, entry.Key)
 			}
-			positions[entry.Key] = len(merged)
+			values[entry.Key] = entry
+		}
+	}
+	if _, overridden := values[ip]; !overridden {
+		if address := s.agentIP(ctx, env.ID); address != "" {
+			values[ip] = types.EnvVariable{Key: ip, Value: address, NoInject: true, InMemory: true, Builtin: true}
+		}
+	}
+	merged := make([]types.EnvVariable, 0, len(values))
+	for _, key := range keys {
+		if entry, ok := values[key]; ok {
 			merged = append(merged, entry)
 		}
 	}

@@ -382,11 +382,8 @@ func (s *EnvironmentService) ResolveEnvironmentName(ctx context.Context, environ
 
 func (s *EnvironmentService) EnsureLocalEnvironment(ctx context.Context, appUrl string) error {
 	hostName := func() string {
-		info, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
-			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
-		})
 		osHostName, _ := os.Hostname()
-		return cmp.Or(strings.TrimSpace(info.Info.Name), strings.TrimSpace(osHostName), localEnvironmentFallbackName)
+		return cmp.Or(s.dockerService.Hostname(ctx), strings.TrimSpace(osHostName), localEnvironmentFallbackName)
 	}
 
 	var existingEnv Environment
