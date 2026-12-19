@@ -17,7 +17,6 @@
 
 	let {
 		table,
-		rowIndex,
 		mobileCard,
 		mobileFieldVisibility,
 		groupedRows = null,
@@ -35,7 +34,6 @@
 		empty
 	}: {
 		table: ArcaneSvelteTable<TData>;
-		rowIndex: ReadonlyMap<string, { row: ArcaneRow<TData>; index: number }>;
 		mobileCard: Snippet<
 			[{ row: ArcaneRow<TData>; item: TData; mobileFieldVisibility: Record<string, boolean>; expander?: Snippet }]
 		>;
@@ -74,7 +72,7 @@
 		}
 		return collapsed;
 	});
-	const entries = $derived(getTableDisplayEntries(table.getRowModel().rows, rowIndex, groupedRows, collapsedGroups));
+	const entries = $derived(getTableDisplayEntries(table.getRowModel(), groupedRows, collapsedGroups));
 	const rowVirtualizer = createEntryVirtualizer(
 		() => entries,
 		() => ({

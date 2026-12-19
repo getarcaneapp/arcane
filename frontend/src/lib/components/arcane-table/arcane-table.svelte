@@ -627,14 +627,6 @@
 		}))
 	);
 
-	let builtRowIndex: { rows: ArcaneRow<TData>[]; index: Map<string, { row: ArcaneRow<TData>; index: number }> } | undefined;
-	const rowIndex = $derived.by(() => {
-		const rows = table.getRowModel().rows;
-		if (builtRowIndex?.rows !== rows)
-			builtRowIndex = { rows, index: new Map(rows.map((row, index) => [row.id, { row, index }])) };
-		return builtRowIndex.index;
-	});
-
 	const effectiveGroupedRows = $derived.by((): GroupedData<TData>[] | null => {
 		if (groupedRows) return groupedRows;
 		if (!groupBy) return null;
@@ -647,9 +639,10 @@
 
 	const orderedRowIds = $derived.by((): string[] => {
 		const groups = effectiveGroupedRows;
-		if (!groups || groups.length === 0) return table.getRowModel().rows.map((row) => row.id);
+		const { rows, rowsById } = table.getRowModel();
+		if (!groups || groups.length === 0) return rows.map((row) => row.id);
 		return groups.flatMap((group) =>
-			(groupCollapsedState[group.groupName] ?? true) ? [] : getTableRowsForItems(rowIndex, group.items).map((row) => row.id)
+			(groupCollapsedState[group.groupName] ?? true) ? [] : getTableRowsForItems(rowsById, group.items).map((row) => row.id)
 		);
 	});
 
@@ -886,7 +879,6 @@
 	<ArcaneTableMobileView
 		scrollElement={mobileScrollEl}
 		initialScrollTop={scrollPositions.mobile.top}
-		{rowIndex}
 		{table}
 		{mobileCard}
 		{mobileFieldVisibility}
@@ -956,7 +948,6 @@
 				<ArcaneTableGridView
 					scrollElement={gridScrollEl}
 					initialScrollTop={scrollPositions.grid.top}
-					{rowIndex}
 					{table}
 					{selectedIdSet}
 					{selectionDisabled}
@@ -984,7 +975,6 @@
 				class="isolate h-full min-h-0 flex-1 overflow-auto"
 			>
 				<ArcaneTableDesktopView
-					{rowIndex}
 					{table}
 					{selectedIdSet}
 					initialScrollTop={scrollPositions.desktop.top}

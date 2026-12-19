@@ -28,7 +28,6 @@
 
 	let {
 		table,
-		rowIndex,
 		selectedIdSet,
 		initialScrollTop = 0,
 		columnsCount,
@@ -50,7 +49,6 @@
 		wrapText = false
 	}: {
 		table: ArcaneSvelteTable<TData>;
-		rowIndex: ReadonlyMap<string, { row: ArcaneRow<TData>; index: number }>;
 		selectedIdSet: ReadonlySet<string>;
 		initialScrollTop?: number;
 		columnsCount: number;
@@ -103,9 +101,9 @@
 	let tableElement = $state<HTMLTableElement | null>(null);
 	let bodyElement = $state<HTMLTableSectionElement | null>(null);
 	let scrollMargin = $state(0);
-	const flatRows = $derived(table.getRowModel().rows);
+	const rowModel = $derived(table.getRowModel());
 	const entries = $derived(
-		getTableDisplayEntries(flatRows, rowIndex, groupedRows, groupCollapsedState, hasExpand ? expandedRows : undefined)
+		getTableDisplayEntries(rowModel, groupedRows, groupCollapsedState, hasExpand ? expandedRows : undefined)
 	);
 	const shouldVirtualize = $derived(entries.length > VIRTUALIZE_THRESHOLD);
 	let mountedCount = $state(
@@ -164,7 +162,7 @@
 	let layoutWidth = $state(0);
 	const settleKey = $derived(`${columnKey}:${layoutWidth}`);
 	const minWidths = $derived.by(() => {
-		if (flatRows.length === 0) return {};
+		if (rowModel.rows.length === 0) return {};
 		if (settledWidths.key === settleKey) return settledWidths.widths;
 		return settledWidthsCache.get(settleKey) ?? {};
 	});
@@ -183,7 +181,7 @@
 		const tableNode = tableElement;
 		const key = settleKey;
 		const allMounted = mountedEntries === entries;
-		if (!tableNode || columnWidths || flatRows.length === 0) return;
+		if (!tableNode || columnWidths || rowModel.rows.length === 0) return;
 		const frame = requestAnimationFrame(() => {
 			const previous = settledWidths.key === key ? settledWidths.widths : {};
 			const next = { ...previous };
