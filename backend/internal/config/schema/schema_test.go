@@ -236,6 +236,7 @@ var (
 		"registryTimeout",
 		"scheduledPruneEnabled",
 		"scheduledPruneInterval",
+		"scimEnabled",
 		"swarmOperationTimeout",
 		"swarmStackSourcesDirectory",
 		"templatesDirectory",

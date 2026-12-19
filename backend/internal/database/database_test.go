@@ -2085,6 +2085,26 @@ func TestMigration00134_HostTemperaturesUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
+func TestMigration00143_ScimUsersUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-scim-users.db")
+	rawDB.SetMaxOpenConns(1)
+	const schemaObjects = `SELECT
+		(SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'scim_external_id') +
+		(SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_users_scim_external_id')`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 143))
+	require.NoError(t, rawDB.QueryRowContext(ctx, schemaObjects).Scan(&count))
+	assert.Equal(t, 2, count)
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, scim_external_id) VALUES ('s1', 'alice', '', 'ext-1')`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, scim_external_id) VALUES ('s2', 'bob', '', 'ext-1')`)
+	require.Error(t, err)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 142))
+	require.NoError(t, rawDB.QueryRowContext(ctx, schemaObjects).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00142_ActivityListOrderUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-activity-list-order.db")

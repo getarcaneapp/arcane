@@ -259,6 +259,7 @@ func cloneUser(u User) User {
 		OidcAccessTokenExpiresAt: u.OidcAccessTokenExpiresAt,
 		BackdropHash:             u.BackdropHash,
 		LdapID:                   u.LdapID,
+		ScimExternalID:           u.ScimExternalID,
 		Username:                 u.Username,
 		PasswordHash:             u.PasswordHash,
 		TimeFormat:               u.TimeFormat,

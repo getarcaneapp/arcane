@@ -172,6 +172,9 @@ export const queryKeys = {
 		all: ['oidc-mappings'] as const,
 		list: () => ['oidc-mappings', 'list'] as const
 	},
+	scim: {
+		config: () => ['scim', 'config'] as const
+	},
 	systemBackups: {
 		historyPrefix: () => ['system-backups', 'history'] as const,
 		history: (scope: string, options: SearchPaginationSortRequest) =>
