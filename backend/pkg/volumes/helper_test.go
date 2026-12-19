@@ -28,7 +28,10 @@ func TestResolveHelperImage_UsesLocalToolsImage(t *testing.T) {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/images/create"):
 			pullCalls.Add(1)
 			assert.Equal(t, "0.11.0", r.URL.Query().Get("tag"))
-			_, _ = w.Write([]byte(`{"status":"pulled"}`))
+			_, err := w.Write([]byte(`{"status":"pulled"}`))
+			if !assert.NoError(t, err) {
+				return
+			}
 		default:
 			http.NotFound(w, r)
 		}

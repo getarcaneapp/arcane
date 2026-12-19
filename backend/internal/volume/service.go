@@ -125,6 +125,9 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		policies:        p.Policies,
 		helperByVolume:  make(map[string]*volumeHelper),
 	}
+	helperImage := func(ctx context.Context) (string, error) {
+		return service.getVolumeHelperImage(ctx, p.SettingsService.GetSettingsConfig().ToolsImage())
+	}
 	backupDeps := volumebackup.Dependencies{
 		Store:            service.backupStore(),
 		DB:               p.DB,
@@ -141,7 +144,7 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		Locks:            &service.workspaceLocks,
 		AlreadyRunning:   ErrVolumeBackupAlreadyRunning,
 		PolicyOverridden: ErrVolumeBackupPolicyOverridden,
-		HelperImage:      service.getVolumeHelperImage,
+		HelperImage:      helperImage,
 		AcquireHelper:    service.acquireVolumeHelper,
 		StopHelper:       service.StopHelper,
 		Exec:             service.execInContainer,
@@ -157,7 +160,7 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		AcquireHelper:      service.acquireVolumeHelper,
 		RequireACFS:        service.requireVolumeHelperACFS,
 		Exec:               service.execInContainer,
-		HelperImage:        service.getVolumeHelperImage,
+		HelperImage:        helperImage,
 		BackupStorageMount: p.Repository.StorageMount,
 		RestoreFile:        service.backup.RestoreFile,
 		Settings:           p.SettingsService,
@@ -209,7 +212,7 @@ func (s *VolumeService) CreateSystemManagedBackup(
 }
 
 func (s *VolumeService) ArchiveVolumes(ctx context.Context, parts []mobyMount.Mount, add func(ctx context.Context, part mobyMount.Mount, size int64, body io.Reader) error) error {
-	helperImage, err := s.getVolumeHelperImage(ctx)
+	helperImage, err := s.getVolumeHelperImage(ctx, s.settingsService.GetSettingsConfig().ToolsImage())
 	if err != nil {
 		return err
 	}

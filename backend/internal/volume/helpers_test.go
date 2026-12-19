@@ -38,6 +38,7 @@ func TestCreateTempContainerReusesWritableHelper(t *testing.T) {
 	var createCalls, startCalls, removeCalls int
 	var createRequest struct {
 		HostConfig      *mobyContainer.HostConfig `json:"HostConfig"`
+		Image           string                    `json:"Image"`
 		NetworkDisabled bool                      `json:"NetworkDisabled"`
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,8 +103,27 @@ func TestCreateTempContainerReusesWritableHelper(t *testing.T) {
 	require.Empty(t, service.collectStaleHelperIDs(time.Now(), time.Minute))
 	require.Contains(t, service.helperByVolume, "workspace-volume")
 
+	require.NoError(t, service.settingsService.UpdateSetting(t.Context(), "toolsImageVersion", "0.11.0"))
+	done := make(chan error, 1)
+	go func() {
+		_, release, acquireErr := service.acquireVolumeHelper(t.Context(), "workspace-volume")
+		if acquireErr == nil {
+			release()
+		}
+		done <- acquireErr
+	}()
+	require.Eventually(t, func() bool {
+		service.helperMu.Lock()
+		defer service.helperMu.Unlock()
+		return service.helperByVolume["workspace-volume"].drained != nil
+	}, time.Second, time.Millisecond)
 	releaseFirst()
+	require.Zero(t, removeCalls)
 	releaseSecond()
+	require.NoError(t, <-done)
+	require.Equal(t, 1, removeCalls)
+	require.Equal(t, 2, createCalls)
+	require.Equal(t, "ghcr.io/getarcaneapp/tools:0.11.0", createRequest.Image)
 	require.Zero(t, service.helperByVolume["workspace-volume"].inUse)
 }
 
@@ -135,7 +155,7 @@ func TestCollectStaleHelperIDsSkipsInUseHelpers(t *testing.T) {
 		},
 	}
 
-	release, ok := s.acquireHelper("vol-a", "c-a")
+	release, ok := s.acquireHelper("vol-a", "c-a", "")
 	require.True(t, ok)
 
 	require.Empty(t, s.collectStaleHelperIDs(now, 10*time.Minute),
@@ -150,7 +170,7 @@ func TestCollectStaleHelperIDsSkipsInUseHelpers(t *testing.T) {
 
 	// Acquiring a helper that was reaped (or replaced) since resolve must fail
 	// so the caller re-resolves instead of using a dead container.
-	_, ok = s.acquireHelper("vol-a", "c-a")
+	_, ok = s.acquireHelper("vol-a", "c-a", "")
 	require.False(t, ok)
 }
 
