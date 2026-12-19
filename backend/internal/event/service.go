@@ -31,7 +31,6 @@ import (
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
 	"kit.getarcane.app/docker/streams/bus"
-	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -531,12 +530,29 @@ func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, p
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate events: %w", err)
 	}
 
-	eventDtos, mapErr := mapping.MapSlice[Event, types.Event](eventRecords)
-	if mapErr != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to map events: %w", mapErr)
+	events := make([]types.Event, len(eventRecords))
+	for i := range eventRecords {
+		record := &eventRecords[i]
+		events[i] = types.Event{ //exhaustruct:enforce
+			Timestamp:     record.Timestamp,
+			CreatedAt:     record.CreatedAt,
+			ResourceType:  record.ResourceType,
+			ResourceID:    record.ResourceID,
+			ResourceName:  record.ResourceName,
+			UserID:        record.UserID,
+			Username:      record.Username,
+			EnvironmentID: record.EnvironmentID,
+			Metadata:      record.Metadata,
+			UpdatedAt:     record.UpdatedAt,
+			ID:            record.ID,
+			Type:          string(record.Type),
+			Severity:      string(record.Severity),
+			Title:         record.Title,
+			Description:   record.Description,
+		}
 	}
 
-	return eventDtos, paginationResp, nil
+	return events, paginationResp, nil
 }
 
 func (s *EventService) GetEventSeverityCounts(ctx context.Context, environmentID string) (types.EventSeverityCounts, error) {
