@@ -252,26 +252,20 @@ func (s *RoleService) CreateRole(ctx context.Context, name string, description *
 	return role, nil
 }
 
+func assignedUsers(db *gorm.DB, roleIDs []string) *gorm.DB {
+	return db.Table(`(
+		SELECT role_id, user_id FROM user_role_assignments WHERE role_id IN ?
+		UNION
+		SELECT gra.role_id, gm.user_id FROM group_role_assignments gra
+		JOIN group_members gm ON gm.group_id = gra.group_id
+		WHERE gra.role_id IN ?
+	) AS assigned_users`, roleIDs, roleIDs)
+}
+
 func lockAssignedUserRows(tx *gorm.DB, roleID string) ([]string, error) {
 	var ids []string
-	if err := tx.Model(&UserRoleAssignment{}).
-		Where("role_id = ?", roleID).
-		Distinct("user_id").
-		Pluck("user_id", &ids).Error; err != nil {
+	if err := assignedUsers(tx, []string{roleID}).Pluck("user_id", &ids).Error; err != nil {
 		return nil, fmt.Errorf("failed to list users assigned to role: %w", err)
-	}
-	var groupUserIDs []string
-	if err := tx.Table("group_members AS gm").
-		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
-		Where("gra.role_id = ?", roleID).
-		Distinct("gm.user_id").
-		Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
-		return nil, fmt.Errorf("failed to list group users assigned to role: %w", err)
-	}
-	for _, id := range groupUserIDs {
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
 	}
 	if len(ids) == 0 {
 		return ids, nil
@@ -398,31 +392,24 @@ func (s *RoleService) DeleteRole(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *RoleService) CountUsersAssignedToRole(ctx context.Context, roleID string) (int, error) {
-	db := s.db.WithContext(ctx)
-	var directIDs []string
-	if err := db.Model(&UserRoleAssignment{}).
-		Distinct("user_id").
-		Where("role_id = ?", roleID).
-		Pluck("user_id", &directIDs).Error; err != nil {
-		return 0, fmt.Errorf("failed to count users assigned to role: %w", err)
+func (s *RoleService) AssignedUserCounts(ctx context.Context, roleIDs ...string) map[string]int {
+	if len(roleIDs) == 0 {
+		return nil
 	}
-	var groupUserIDs []string
-	if err := db.Table("group_members AS gm").
-		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id").
-		Where("gra.role_id = ?", roleID).
-		Distinct("gm.user_id").
-		Pluck("gm.user_id", &groupUserIDs).Error; err != nil {
-		return 0, fmt.Errorf("failed to count group users assigned to role: %w", err)
+	var rows []struct {
+		RoleID string
+		Count  int
 	}
-	seen := make(map[string]struct{}, len(directIDs)+len(groupUserIDs))
-	for _, id := range directIDs {
-		seen[id] = struct{}{}
+	if err := assignedUsers(s.db.WithContext(ctx), roleIDs).
+		Select("role_id, COUNT(*) AS count").Group("role_id").Scan(&rows).Error; err != nil {
+		slog.ErrorContext(ctx, "failed to count users assigned to roles", "error", err)
+		return nil
 	}
-	for _, id := range groupUserIDs {
-		seen[id] = struct{}{}
+	counts := make(map[string]int, len(rows))
+	for _, row := range rows {
+		counts[row.RoleID] = row.Count
 	}
-	return len(seen), nil
+	return counts
 }
 
 func (s *RoleService) ListUserAssignments(ctx context.Context, userIDs ...string) ([]UserRoleAssignment, error) {

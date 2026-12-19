@@ -28,6 +28,12 @@ type (
 		roleService *roleInternal.RoleService
 	}
 
+	GroupCounts struct {
+		GroupID             string
+		MemberCount         int
+		RoleAssignmentCount int
+	}
+
 	GroupMemberDetail struct {
 		CreatedAt   time.Time `gorm:"column:created_at"`
 		DisplayName *string   `gorm:"column:display_name"`
@@ -240,27 +246,26 @@ func (s *GroupService) DeleteGroup(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *GroupService) CountMembers(ctx context.Context, groupID string) (int, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).
-		Model(&GroupMember{}).
-		Distinct("user_id").
-		Where("group_id = ?", groupID).
-		Count(&count).Error; err != nil {
-		return 0, fmt.Errorf("failed to count group members: %w", err)
+func (s *GroupService) Counts(ctx context.Context, groupIDs ...string) (map[string]GroupCounts, error) {
+	if len(groupIDs) == 0 {
+		return nil, nil
 	}
-	return int(count), nil
-}
-
-func (s *GroupService) CountRoleAssignments(ctx context.Context, groupID string) (int, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).
-		Model(&GroupRoleAssignment{}).
-		Where("group_id = ?", groupID).
-		Count(&count).Error; err != nil {
-		return 0, fmt.Errorf("failed to count group role assignments: %w", err)
+	var rows []GroupCounts
+	if err := s.db.WithContext(ctx).Raw(`
+		SELECT group_id, COUNT(DISTINCT user_id) AS member_count, COUNT(role_id) AS role_assignment_count
+		FROM (
+			SELECT group_id, user_id, NULL AS role_id FROM group_members WHERE group_id IN ?
+			UNION ALL
+			SELECT group_id, NULL, role_id FROM group_role_assignments WHERE group_id IN ?
+		) AS assignments
+		GROUP BY group_id`, groupIDs, groupIDs).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("failed to count group members and role assignments: %w", err)
 	}
-	return int(count), nil
+	counts := make(map[string]GroupCounts, len(rows))
+	for _, row := range rows {
+		counts[row.GroupID] = row
+	}
+	return counts, nil
 }
 
 func (s *GroupService) ListMembers(ctx context.Context, groupID string) ([]GroupMemberDetail, error) {
