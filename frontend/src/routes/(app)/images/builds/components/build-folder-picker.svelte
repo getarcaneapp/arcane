@@ -5,11 +5,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { FolderOpenIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import {
-		compareWorkspaceFileEntries,
-		workspaceFileParentPath,
-		type WorkspaceDisplayEntry
-	} from '#lib/utils/workspace-files.js';
+	import { flattenWorkspaceRows, groupWorkspaceFileEntries, workspaceFileParentPath } from '#lib/utils/workspace-files.js';
 
 	import type { BuildWorkspaceDraft } from '../build-workspace-draft.svelte';
 
@@ -27,21 +23,8 @@
 	let selectedPath = $state('');
 	let openFolders = $state<Record<string, boolean>>({});
 
-	const rows = $derived.by(() => {
-		const byParent = Map.groupBy(
-			workspace.entries.filter((entry) => entry.isDirectory).toSorted(compareWorkspaceFileEntries),
-			(entry) => workspaceFileParentPath(entry.relativePath)
-		);
-		const result: (WorkspaceDisplayEntry & { depth: number })[] = [];
-		const append = (parentPath: string, depth: number) => {
-			for (const entry of byParent.get(parentPath) ?? []) {
-				result.push({ ...entry, depth });
-				if (openFolders[entry.relativePath] === true) append(entry.relativePath, depth + 1);
-			}
-		};
-		append('', 1);
-		return result;
-	});
+	const foldersByParent = $derived(groupWorkspaceFileEntries(workspace.entries.filter((entry) => entry.isDirectory)));
+	const rows = $derived(flattenWorkspaceRows(foldersByParent, openFolders, 1));
 
 	function show() {
 		const expanded: Record<string, boolean> = {};
