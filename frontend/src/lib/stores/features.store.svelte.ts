@@ -3,10 +3,12 @@ import { hashKey, QueryObserver, type QueryClient } from '@tanstack/svelte-query
 import { queryKeys } from '#lib/query/query-keys.js';
 import { publicSettingsQuery } from '#lib/query/settings.js';
 import { emptySettings, settingsService } from '#lib/services/settings-service.js';
-import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+import type { Environment } from '#lib/types/environment.js';
 import type { FeatureID } from '#lib/types/features.js';
 import type { EnvironmentFeatures } from '#lib/types/ui/features.js';
 import type { ResolvedSettings } from '#lib/types/ui/settings.js';
+import { isEnvironmentOnline } from '#lib/utils/docker.js';
 import { environmentName, limitEnvironments, sumAcrossEnvironments, type EnvironmentSum } from '#lib/utils/environments.js';
 import { isFeatureEnabled, isSwarmFeatureEnabled, isVulnerabilityQuery, resolveFeatures } from '#lib/utils/features.js';
 
@@ -14,14 +16,22 @@ let environments = $state.raw<Record<string, EnvironmentFeatures>>({});
 /* oxvelte-disable svelte/prefer-svelte-reactivity -- Track subscriptions without invalidating their owning effects. */
 const unsubscribers = new Map<string, () => void>();
 const appliedAt = new Map<string, number>();
-let availableIds = new Set<string>();
+const availableIds = new Set<string>();
+const deferredLoads = new Set<string>();
 /* oxvelte-enable svelte/prefer-svelte-reactivity */
 let unsubscribeAvailable: (() => void) | undefined;
 let unsubscribeRefresh: (() => void) | undefined;
 let queryClient: QueryClient | undefined;
 
-function reconcile(available: EnvironmentRef[]) {
-	availableIds = new Set(available.map(({ id }) => id));
+function reconcile(available: Environment[]) {
+	availableIds.clear();
+	const retry: string[] = [];
+	for (const env of available) {
+		availableIds.add(env.id);
+		if (deferredLoads.delete(env.id) && env.enabled && isEnvironmentOnline(env)) retry.push(env.id);
+	}
+	if (retry.length > 0) void load(retry, true);
+
 	const removed = Object.keys(environments).filter((id) => !availableIds.has(id));
 	if (removed.length === 0) return;
 	const next = { ...environments };
@@ -134,7 +144,11 @@ async function load(environmentIds: string[], force = false): Promise<void> {
 	const client = queryClient;
 	if (!client) return;
 	const pending = environmentIds.filter((id) => {
-		if (!availableIds.has(id)) return false;
+		// An agent detail request can see a new agent before the environment snapshot does.
+		if (!availableIds.has(id)) {
+			deferredLoads.add(id);
+			return false;
+		}
 		const status = environments[id]?.status;
 		return force || (status !== 'ready' && status !== 'unavailable');
 	});
@@ -173,6 +187,7 @@ export const featureStore = {
 	clear() {
 		unsubscribeAvailable?.();
 		unsubscribeAvailable = undefined;
+		deferredLoads.clear();
 		reconcile([]);
 		unsubscribeRefresh?.();
 		unsubscribeRefresh = undefined;
