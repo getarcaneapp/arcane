@@ -309,9 +309,7 @@ func (s *ImageService) GetImageDetail(ctx context.Context, id string) (*types.Im
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "image worker")
 
-		inspectResult, inspectImageErr := s.dockerService.Call(gctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-			return dockerClient.ImageInspect(ctx, id)
-		})
+		inspectResult, inspectImageErr := s.inspectImage(gctx, id)
 		if inspectImageErr != nil {
 			return fmt.Errorf("inspect not found: %w", inspectImageErr)
 		}
@@ -428,9 +426,7 @@ func (s *ImageService) PruneAfterUpdate(ctx context.Context, previousByName map[
 }
 
 func (s *ImageService) RemoveImage(ctx context.Context, id string, options RemoveOptions, user types.Actor) error {
-	imageDetails, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-		return dockerClient.ImageInspect(ctx, id)
-	})
+	imageDetails, inspectErr := s.inspectImage(ctx, id)
 	if options.AfterUpdate {
 		if inspectErr != nil {
 			return fmt.Errorf("inspect previous image: %w", inspectErr)
@@ -640,16 +636,6 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 	}
 
 	return nil
-}
-
-func (s *ImageService) ImageLastTagTime(ctx context.Context, imageName string) (time.Time, error) {
-	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-		return dockerClient.ImageInspect(ctx, imageName)
-	})
-	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to inspect image %s: %w", imageName, err)
-	}
-	return inspect.Metadata.LastTagTime, nil
 }
 
 func (s *ImageService) Pull(ctx context.Context, req PullRequest) error {
@@ -916,26 +902,29 @@ func (s *ImageService) RequireLocalImage(ctx context.Context, ref, expectedID st
 	return nil
 }
 
-func (s *ImageService) LocalImageID(ctx context.Context, imageName string) (string, error) {
-	inspect, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+func (s *ImageService) inspectImage(ctx context.Context, imageName string) (mobyClient.ImageInspectResult, error) {
+	return s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 		return dockerClient.ImageInspect(ctx, imageName)
 	})
+}
+
+func (s *ImageService) LocalImageID(ctx context.Context, imageName string) (string, error) {
+	inspect, err := s.inspectImage(ctx, imageName)
 	if err != nil {
 		return "", err
 	}
 	return inspect.ID, nil
 }
 
-func (s *ImageService) ImageExistsLocally(ctx context.Context, imageName string) (bool, error) {
-	_, err := s.LocalImageID(ctx, imageName)
-	if err == nil {
-		return true, nil
-	}
-
+func (s *ImageService) InspectLocalImage(ctx context.Context, imageName string) (bool, time.Time, error) {
+	inspect, err := s.inspectImage(ctx, imageName)
 	if errdefs.IsNotFound(err) {
-		return false, nil
+		return false, time.Time{}, nil
 	}
-	return false, fmt.Errorf("failed to inspect image %s: %w", imageName, err)
+	if err != nil {
+		return false, time.Time{}, fmt.Errorf("failed to inspect image %s: %w", imageName, err)
+	}
+	return true, inspect.Metadata.LastTagTime, nil
 }
 
 func (s *ImageService) PullOptionsWithAuth(ctx context.Context, imageRef string, externalCreds []types.ContainerRegistryCredential) iter.Seq[mobyClient.ImagePullOptions] {
@@ -1209,9 +1198,7 @@ func (s *ImageService) CheckImageAccess(ctx context.Context, envID, perm, imageR
 	if !ok || ps.AllowsResource(perm, envID, authz.ResourceTypeImage, imageRef) {
 		return nil
 	}
-	inspected, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-		return dockerClient.ImageInspect(ctx, imageRef)
-	})
+	inspected, err := s.inspectImage(ctx, imageRef)
 	if err != nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}
