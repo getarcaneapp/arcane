@@ -2085,6 +2085,20 @@ func TestMigration00134_HostTemperaturesUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
+func TestMigration00142_ActivityListOrderUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-activity-list-order.db")
+	rawDB.SetMaxOpenConns(1)
+	const countIndex = `SELECT COUNT(*) FROM pragma_index_list('activities') WHERE name = 'idx_activities_environment_list_order'`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 142))
+	require.NoError(t, rawDB.QueryRowContext(ctx, countIndex).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 141))
+	require.NoError(t, rawDB.QueryRowContext(ctx, countIndex).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00141_GitOpsCommitMessageUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-gitops-commit-message.db")
