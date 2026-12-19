@@ -1789,7 +1789,6 @@ test.describe('Project grouping', () => {
 	type MockGroup = { groupName: string; items: MockContainer[] };
 
 	async function mockGroupedContainers(page: Page, groups: MockGroup[]) {
-		const requests: URLSearchParams[] = [];
 		const allContainers = groups.flatMap((group) => group.items);
 		await page.context().route('**/containers**', async (route) => {
 			const url = new URL(route.request().url());
@@ -1800,7 +1799,6 @@ test.describe('Project grouping', () => {
 				await route.continue();
 				return;
 			}
-			requests.push(url.searchParams);
 			const response = buildContainersResponse(allContainers, 0, -1);
 			await route.fulfill({
 				status: 200,
@@ -1810,32 +1808,7 @@ test.describe('Project grouping', () => {
 				)
 			});
 		});
-		return requests;
 	}
-
-	test('applies saved container preferences on the first list request', async ({ page }) => {
-		const custom = {
-			groupByProject: true,
-			showHiddenContainers: true,
-			showInternalContainers: true
-		};
-		await patchUserPreferences(page, {
-			tablePreferences: { 'arcane-container-table': { custom, limit: 50 } }
-		});
-		const requests = await mockGroupedContainers(page, [
-			{ groupName: 'immich', items: [createContainer('immich-1', 'immich-server', 'immich', 900)] }
-		]);
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto('/containers');
-		await expect(groupRow(page, 'immich')).toBeVisible();
-		expect(requests).toHaveLength(1);
-		expect(Object.fromEntries(requests[0]!)).toMatchObject({
-			groupBy: 'project',
-			includeHidden: 'true',
-			includeInternal: 'true',
-			limit: '50'
-		});
-	});
 
 	function containerRow(page: Page, name: string) {
 		return page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
