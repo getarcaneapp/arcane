@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"path"
 	"slices"
@@ -304,14 +305,30 @@ func (s *Service) GetVolumeWorkspaceFile(ctx context.Context, volumeName, relati
 	}
 
 	previewLimit := maxFileSizeBytes
-	if previewLimit < int64(^uint64(0)>>1) {
+	if previewLimit < math.MaxInt64 {
 		previewLimit++
 	}
 	reader, size, err := s.startVolumeWorkspaceRead(ctx, containerID, rel, previewLimit, func() {})
 	if err != nil {
 		return nil, fmt.Errorf("read volume workspace file: %w", err)
 	}
-	content, readErr := io.ReadAll(reader)
+	content, err := readVolumeWorkspaceContent(reader, size)
+	if err != nil {
+		return nil, err
+	}
+	if size > maxFileSizeBytes {
+		return volumeWorkspaceFileContentResponse(rel, "regular", size, nil, maxFileSizeBytes)
+	}
+	return volumeWorkspaceFileContentResponse(rel, "regular", size, content, maxFileSizeBytes)
+}
+
+func readVolumeWorkspaceContent(reader io.ReadCloser, size int64) ([]byte, error) {
+	content := make([]byte, size)
+	_, readErr := io.ReadFull(reader, content)
+	if readErr == nil {
+		// The stream checks for trailing bytes and exec errors on the read after the payload.
+		_, readErr = io.Copy(io.Discard, reader)
+	}
 	closeErr := reader.Close()
 	if readErr != nil {
 		return nil, fmt.Errorf("read volume workspace file content: %w", readErr)
@@ -319,10 +336,7 @@ func (s *Service) GetVolumeWorkspaceFile(ctx context.Context, volumeName, relati
 	if closeErr != nil {
 		return nil, fmt.Errorf("close volume workspace file content: %w", closeErr)
 	}
-	if size > maxFileSizeBytes {
-		return volumeWorkspaceFileContentResponse(rel, "regular", size, nil, maxFileSizeBytes)
-	}
-	return volumeWorkspaceFileContentResponse(rel, "regular", size, content, maxFileSizeBytes)
+	return content, nil
 }
 
 func (s *Service) DownloadVolumeWorkspaceFile(ctx context.Context, volumeName, relativePath string) (io.ReadCloser, int64, error) {
@@ -442,7 +456,7 @@ func (s *Service) startVolumeWorkspaceRead(ctx context.Context, containerID, rel
 		}
 		return nil, 0, fmt.Errorf("parse volume workspace read header: %w", err)
 	}
-	if payloadSize > uint64(1<<63-1) {
+	if payloadSize > math.MaxInt64 || (limit > 0 && payloadSize > uint64(min(limit, math.MaxInt))) {
 		cancel()
 		_ = pipeReader.Close()
 		if execErr := <-done; execErr != nil && !errors.Is(execErr, context.Canceled) {
@@ -611,17 +625,16 @@ func (s *Service) verifyVolumeWorkspaceBaselines(ctx context.Context, containerI
 			continue
 		}
 		baseline := uploads[*change.BaselineIndex]
-		reader, _, err := s.startVolumeWorkspaceRead(ctx, containerID, rel, int64(len(baseline))+1, func() {})
+		reader, size, err := s.startVolumeWorkspaceRead(ctx, containerID, rel, int64(len(baseline))+1, func() {})
 		if errors.Is(err, common.ErrVolumeWorkspaceNotFound) {
 			return common.Classify(common.ErrVolumeWorkspaceConflict, fmt.Errorf("file %s was removed since it was loaded; refresh it and try again", rel))
 		}
 		if err != nil {
 			return fmt.Errorf("read volume workspace file: %w", err)
 		}
-		current, readErr := io.ReadAll(reader)
-		closeErr := reader.Close()
-		if contentErr := cmp.Or(readErr, closeErr); contentErr != nil {
-			return fmt.Errorf("read volume workspace file content: %w", contentErr)
+		current, err := readVolumeWorkspaceContent(reader, size)
+		if err != nil {
+			return err
 		}
 		if !bytes.Equal(current, baseline) {
 			return common.Classify(common.ErrVolumeWorkspaceConflict, fmt.Errorf("file %s changed since it was loaded; refresh it and try again", rel))
