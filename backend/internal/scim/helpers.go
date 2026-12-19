@@ -308,7 +308,11 @@ func setEmails(res *types.ScimUser, kind string, path patchPath, value jsontext.
 		if err := json.Unmarshal(value, &emails, caseInsensitive); err != nil {
 			return err
 		}
-		res.Emails = kit.Ternary(kind == "add", append(res.Emails, emails...), emails)
+		if kind == "add" {
+			addEmails(res, emails...)
+		} else {
+			res.Emails = emails
+		}
 		return nil
 	}
 	matched := false
@@ -330,8 +334,17 @@ func setEmails(res *types.ScimUser, kind string, path patchPath, value jsontext.
 	if err := setEmailField(&entry, path.sub, value); err != nil {
 		return err
 	}
-	res.Emails = append(res.Emails, entry)
+	addEmails(res, entry)
 	return nil
+}
+
+func addEmails(res *types.ScimUser, emails ...types.ScimEmail) {
+	if slices.ContainsFunc(emails, func(email types.ScimEmail) bool { return email.Primary }) {
+		for i := range res.Emails {
+			res.Emails[i].Primary = false
+		}
+	}
+	res.Emails = append(res.Emails, emails...)
 }
 
 func setEmailField(email *types.ScimEmail, sub string, value jsontext.Value) error {

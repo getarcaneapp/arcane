@@ -7,7 +7,7 @@
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import { CopyIcon, InfoIcon, RefreshIcon, TrashIcon } from '#lib/icons/index.js';
+	import { InfoIcon, RefreshIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { scimConfigQuery } from '#lib/query/scim.js';
 	import { scimService } from '#lib/services/scim-service.js';
@@ -126,16 +126,17 @@
 		</div>
 		<code class="block truncate rounded-xl border bg-background px-3 py-2 font-mono text-xs">{createdToken.key}</code>
 		<div class="flex flex-wrap justify-end gap-2">
-			<ArcaneButton
-				action="base"
-				tone="outline"
-				customLabel={m.common_copy()}
-				icon={CopyIcon}
-				onclick={() => {
-					void navigator.clipboard.writeText(createdToken!.key);
-					toast.success(m.common_key_copied());
+			<CopyButton
+				text={createdToken.key}
+				variant="outline"
+				tabindex={0}
+				onCopy={(status) => {
+					if (status === 'success') toast.success(m.common_key_copied());
+					else toast.error(m.common_copy_failed());
 				}}
-			/>
+			>
+				{m.common_copy()}
+			</CopyButton>
 			<ArcaneButton action="cancel" tone="ghost" customLabel={m.common_ive_saved_it()} onclick={() => (createdToken = null)} />
 		</div>
 	</div>
