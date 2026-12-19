@@ -385,9 +385,8 @@
 				id: 'select',
 				header: ({ table }) => {
 					const pageIds = table.getRowModel().rows.map((r) => r.id);
-					const selectedSet = new Set(selectedIds ?? []);
 					const total = pageIds.length;
-					const selectedOnPage = pageIds.filter((id) => selectedSet.has(id)).length;
+					const selectedOnPage = pageIds.filter((id) => selectedIdSet.has(id)).length;
 					const checked = total > 0 && selectedOnPage === total;
 					const indeterminate = selectedOnPage > 0 && selectedOnPage < total;
 
@@ -402,7 +401,7 @@
 				cell: ({ row }) => {
 					const id = row.id;
 					return renderComponent(TableCheckbox, {
-						checked: (selectedIds ?? []).includes(id),
+						checked: selectedIdSet.has(id),
 						onCheckedChange: (value, modifiers) => onToggleRow(!!value, id, modifiers),
 						'aria-label': m.common_select_row()
 					});

@@ -34,6 +34,7 @@
 - reuse known total when paginating gitops syncs ([\#5490](https://github.com/getarcaneapp/arcane/pull/5490) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.4.0...v3.4.1
+
 ## v3.4.0
 
 ### New features
