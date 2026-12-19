@@ -13,6 +13,27 @@ import (
 	"getarcane.dev/cli/v3/internal/testutil"
 )
 
+func TestProjectGetByNameUsesIDForDetails(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000001"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/agents/0/projects":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"` + id + `","name":"certbot"}]}`))
+		case "/api/agents/0/projects/" + id:
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":"` + id + `","name":"certbot","status":"running"}}`))
+		default:
+			t.Errorf("unexpected request: %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	configPath := testutil.WriteConfig(t, srv.URL)
+	out, diagnostics, err := testutil.Execute(t, []string{"--config", configPath, "--agent", "0", "projects", "get", "certbot", "--json"})
+	require.NoError(t, err, diagnostics)
+	require.Contains(t, out, "running")
+}
+
 func TestProjectsListAllIncludesArchived(t *testing.T) {
 	var (
 		mu       sync.Mutex
