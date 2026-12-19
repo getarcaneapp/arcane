@@ -378,10 +378,10 @@ func TestListImagesPaginatedScopesUpdateLookup(t *testing.T) {
 			DB: db, SettingsService: settings,
 		}),
 	})
-	var updateArgs []any
+	var updateQueries [][]any
 	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:image_updates", func(tx *gorm.DB) {
 		if tx.Statement.Table == "image_updates" {
-			updateArgs = append(updateArgs, tx.Statement.Vars...)
+			updateQueries = append(updateQueries, slices.Clone(tx.Statement.Vars))
 		}
 	}))
 
@@ -395,7 +395,18 @@ func TestListImagesPaginatedScopesUpdateLookup(t *testing.T) {
 	require.NotNil(t, items[0].UpdateInfo)
 	assert.True(t, items[0].UpdateInfo.HasUpdate)
 	assert.Equal(t, int64(2), page.TotalItems)
-	assert.Equal(t, []any{"b", "b"}, updateArgs)
+	require.Len(t, updateQueries, 1)
+	assert.Equal(t, []any{"b", "b"}, updateQueries[0])
+
+	updateQueries = nil
+	items, page, err = svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
+		Params: pagination.Params{Start: 3, Limit: 1},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, items)
+	assert.Equal(t, int64(2), page.TotalItems)
+	assert.Equal(t, int64(2), page.GrandTotalItems)
+	assert.Empty(t, updateQueries)
 
 	items, page, err = svc.ListImagesPaginated(t.Context(), pagination.QueryParams{
 		Params:  pagination.Params{Limit: 1},
