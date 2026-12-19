@@ -1,105 +1,84 @@
-/**
- * Backs the operation watch dialog: a terminal-style view of a single running
- * Docker operation's raw CLI output. Streamed operations feed it via their
- * NDJSON {"log":...} frames. Interactive operations (docker compose up without
- * -d) attach follow-up log streaming and register an onClose hook that stops
- * the project when the dialog is dismissed — the Ctrl-C equivalent.
- */
+/** One operation owns the watch dialog and its streamed output at a time. */
 function createOperationWatchStore() {
-	let _open = $state(false);
-	let _title = $state('');
-	let _lines = $state<string[]>([]);
-	let _error = $state('');
-	let _onClose: (() => void) | null = null;
-	let _closeRequestHandler: (() => void) | null = null;
+	let session = $state.raw<symbol>();
+	let title = $state('');
+	let lines = $state<string[]>([]);
+	let error = $state('');
+	let onClose: (() => void) | undefined;
+	let requestClose: ((confirm: () => void) => void) | undefined;
 
-	function runCloseHook() {
-		const hook = _onClose;
-		_onClose = null;
+	function dismiss() {
+		const hook = onClose;
+		onClose = undefined;
+		session = undefined;
+		lines = [];
+		error = '';
 		hook?.();
 	}
 
 	return {
 		get open() {
-			return _open;
+			return !!session;
 		},
 		set open(value: boolean) {
-			const closing = _open && !value;
-			if (closing && _onClose && _closeRequestHandler) {
-				// An attached session's close is the Ctrl-C that stops the project —
-				// veto the dismissal (X, Escape, outside click) and ask first.
-				_closeRequestHandler();
+			if (value || !session) return;
+			if (onClose && requestClose) {
+				// Dismissing an attached session stops the project. Confirm only that session.
+				const current = session;
+				requestClose(() => {
+					if (session === current) dismiss();
+				});
 				return;
 			}
-			_open = value;
-			if (closing) {
-				runCloseHook();
-			}
+			dismiss();
+		},
+		get session() {
+			return session;
 		},
 		get title() {
-			return _title;
+			return title;
 		},
 		get lines() {
-			return _lines;
+			return lines;
 		},
 		get error() {
-			return _error;
+			return error;
 		},
 
-		start(title: string) {
-			runCloseHook();
-			_title = title;
-			_lines = [];
-			_error = '';
-			_open = true;
-		},
+		start(name: string) {
+			dismiss();
+			const current = Symbol();
+			session = current;
+			title = name;
 
-		append(line: string) {
-			_lines.push(line);
-		},
-
-		onLine(data: unknown) {
-			if (!data || typeof data !== 'object') {
-				return;
+			function append(line: string) {
+				if (session === current) lines.push(line);
 			}
-			const frame = data as { log?: unknown };
-			if (typeof frame.log === 'string') {
-				_lines.push(frame.log);
-			}
+
+			return {
+				get active() {
+					return session === current;
+				},
+				append,
+				onLine(data: unknown) {
+					if (data && typeof data === 'object' && 'log' in data && typeof data.log === 'string') {
+						append(data.log);
+					}
+				},
+				fail(message: string) {
+					if (session === current) error = message;
+				},
+				setOnClose(hook: () => void) {
+					if (session === current) onClose = hook;
+				}
+			};
 		},
 
-		fail(message: string) {
-			_error = message;
-			// A failed operation has nothing to stop or detach from.
-			_onClose = null;
-		},
-
-		/**
-		 * Registers cleanup for the current session, invoked exactly once when
-		 * the dialog closes (or a new session replaces this one).
-		 */
-		setOnClose(hook: () => void) {
-			_onClose = hook;
-		},
-
-		/**
-		 * Registers the dialog's confirm-before-close prompt, invoked instead of
-		 * closing while a session close hook is armed.
-		 */
-		setCloseRequestHandler(handler: () => void) {
-			_closeRequestHandler = handler;
-		},
-
-		close() {
-			this.open = false;
-		},
-
-		/** Closes without the confirm prompt, running the session close hook. */
-		forceClose() {
-			_open = false;
-			runCloseHook();
+		setCloseRequestHandler(handler: (confirm: () => void) => void) {
+			requestClose = handler;
 		}
 	};
 }
 
 export const operationWatchStore = createOperationWatchStore();
+export type OperationWatch = ReturnType<typeof operationWatchStore.start>;

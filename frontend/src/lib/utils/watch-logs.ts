@@ -1,7 +1,11 @@
-import { operationWatchStore } from '#lib/stores/operation-watch.store.svelte.js';
 import { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
-export function attachProjectLogsToWatch(projectId: string, sinceEpochSeconds: number, environmentId: string): () => void {
+export function attachProjectLogsToWatch(
+	projectId: string,
+	sinceEpochSeconds: number,
+	environmentId: string,
+	append: (line: string) => void
+): () => void {
 	let active = true;
 	let lastTimestamp = '';
 	let resumeTimestamp = '';
@@ -41,7 +45,7 @@ export function attachProjectLogsToWatch(projectId: string, sinceEpochSeconds: n
 					}
 					boundary.set(key, (boundary.get(key) ?? 0) + 1);
 				}
-				operationWatchStore.append(line);
+				append(line);
 			}
 		},
 		shouldReconnect: () => active,
