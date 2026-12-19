@@ -1,19 +1,17 @@
 <script lang="ts">
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
+	import EnvironmentAlerts from '#lib/components/environment-alerts.svelte';
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
 	import { AlertIcon, ArrowDownIcon, ContainersIcon, ImagesIcon, ProjectsIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { MergedUpdaterOverview } from '#lib/query/images.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { RecentUpdate, UpdatedResource } from '#lib/types/updater.js';
 	import { ENVIRONMENT_FILTER, environmentFilterIds, type EnvironmentRow } from '#lib/utils/environments.js';
@@ -147,31 +145,7 @@
 	const projectsPartial = $derived(anyProjectsUnavailable && hasProjectData);
 </script>
 
-{#if overview.failedEnvironments.length > 0}
-	<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<Alert.Description>
-				{m.all_environments_unavailable({
-					environments: overview.failedEnvironments
-						.map(({ environment, message }) => `${environment.name} (${message})`)
-						.join(', ')
-				})}
-			</Alert.Description>
-			<ArcaneButton action="refresh" customLabel={m.common_retry()} onClickPromise={onRetry} />
-		</div>
-	</Alert.Root>
-{/if}
-
-{#if overview.excludedEnvironments.length > 0}
-	<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} class="mt-3">
-		<Alert.Description>
-			{m.all_environments_excluded({
-				count: overview.excludedEnvironments.length,
-				limit: settingsStore.current?.allEnvironmentsLimit ?? 0
-			})}
-		</Alert.Description>
-	</Alert.Root>
-{/if}
+<EnvironmentAlerts {overview} {onRetry} />
 
 {#snippet relativeTimeCell({ value }: { value: unknown })}
 	<time datetime={String(value)} title={formatDateTime(String(value))}>{formatRelativeTime(String(value))}</time>

@@ -1,18 +1,6 @@
-import { Accordion as AccordionPrimitive } from 'bits-ui';
+import { Accordion } from 'bits-ui';
 
-import Content from './accordion-content.svelte';
-import Item from './accordion-item.svelte';
-import Trigger from './accordion-trigger.svelte';
-const Root = AccordionPrimitive.Root;
-
-export {
-	Root,
-	Content,
-	Item,
-	Trigger,
-	//
-	Root as Accordion,
-	Content as AccordionContent,
-	Item as AccordionItem,
-	Trigger as AccordionTrigger
-};
+export const Root = Accordion.Root;
+export { default as Content } from './accordion-content.svelte';
+export { default as Item } from './accordion-item.svelte';
+export { default as Trigger } from './accordion-trigger.svelte';

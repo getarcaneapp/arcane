@@ -42,7 +42,7 @@ export function getRoleBadge(environment: Environment): { text: string; variant:
 	return { text: m.agent(), variant: 'gray' };
 }
 
-export function getResolvedStatusLabel(environment: Environment): string {
+function getResolvedStatusLabel(environment: Environment): string {
 	switch (resolveEnvironmentStatus(environment)) {
 		case 'online':
 			return m.common_online();

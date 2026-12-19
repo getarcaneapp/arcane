@@ -1,13 +1,3 @@
-import Content from './collapsible-content.svelte';
-import Trigger from './collapsible-trigger.svelte';
-import Root from './collapsible.svelte';
-
-export {
-	Root,
-	Content,
-	Trigger,
-	//
-	Root as Collapsible,
-	Content as CollapsibleContent,
-	Trigger as CollapsibleTrigger
-};
+export { default as Root } from './collapsible.svelte';
+export { default as Content } from './collapsible-content.svelte';
+export { default as Trigger } from './collapsible-trigger.svelte';

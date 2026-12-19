@@ -9,7 +9,12 @@ import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.s
 import userStore from '#lib/stores/user-store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import type { DashboardWidgetType } from '#lib/types/ui/user.js';
-import type { DashboardResourceKind, DashboardWidgetConfig, DashboardWidgetLayout } from '#lib/types/user.js';
+import type {
+	DashboardResourceKind,
+	DashboardWidgetConfig,
+	DashboardWidgetLayout,
+	EnvironmentsBoardViewPref
+} from '#lib/types/user.js';
 import { ENVIRONMENT_FILTER, environmentFilterIds } from '#lib/utils/environments.js';
 import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 
@@ -55,7 +60,6 @@ export const DASHBOARD_WIDGET_TYPES: Record<DashboardWidgetType, DashboardWidget
 const WIDGET_TYPES = Object.keys(DASHBOARD_WIDGET_TYPES) as DashboardWidgetType[];
 
 export type EnvironmentsBoardView = 'cards' | 'table';
-export type EnvironmentsBoardViewPref = 'auto' | EnvironmentsBoardView;
 
 export interface EnvironmentsLayoutOptions {
 	view?: EnvironmentsBoardView;
