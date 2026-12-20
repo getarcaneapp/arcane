@@ -351,10 +351,6 @@ func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activi
 		return 0, pending, err
 	}
 	attributes := kit.FromPtr(activity.Attributes)
-	body := ""
-	if activity.Event == "start" {
-		body = truncate(activity.ContentState.Phase+" · "+attributes.EnvironmentName, maxBodyLen)
-	}
 	if pending == nil {
 		for batch := range slices.Chunk(recipients, 500) {
 			pending = append(pending, liveBatch{eventID: uuid.New().String(), recipients: batch})
@@ -385,7 +381,7 @@ func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activi
 			EnvironmentID:   environmentID,
 			EnvironmentName: attributes.EnvironmentName,
 			Title:           attributes.Title,
-			Body:            body,
+			Body:            kit.Ternary(activity.Event == "start", truncate(activity.ContentState.Phase+" · "+attributes.EnvironmentName, maxBodyLen), ""),
 			LiveActivity:    &activity,
 		})
 		if marshalErr != nil {
@@ -427,24 +423,28 @@ func activityTitle(item types.Activity) string {
 
 func activityState(item types.Activity) types.ApnsActivityState {
 	phase, state := cmp.Or(strings.TrimSpace(item.Step), "Running"), "running"
-	var progress *float64
-	if item.Progress != nil {
-		progress = new(float64(min(max(*item.Progress, 0), 100)) / 100)
-	}
 	switch item.Status {
 	case types.ActivityStatusQueued:
 		phase = "Queued"
 	case types.ActivityStatusRunning:
 	case types.ActivityStatusSuccess:
-		phase, state, progress = "Complete", "success", new(1.0)
+		phase, state = "Complete", "success"
 	case types.ActivityStatusFailed:
 		phase, state = "Failed", "failure"
 	case types.ActivityStatusCancelled:
 		phase, state = "Cancelled", "failure"
 	}
 	return types.ApnsActivityState{ //exhaustruct:enforce
-		Phase:    truncate(phase, 100),
-		State:    state,
-		Progress: progress,
+		Phase: truncate(phase, 100),
+		State: state,
+		Progress: func() *float64 {
+			if item.Status == types.ActivityStatusSuccess {
+				return new(1.0)
+			}
+			if progress, ok := kit.PointerToOption(item.Progress).Get(); ok {
+				return new(float64(min(max(progress, 0), 100)) / 100)
+			}
+			return nil
+		}(),
 	}
 }
