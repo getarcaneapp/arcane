@@ -149,6 +149,7 @@
 	});
 
 	const canUpdateProject = $derived(hasPermission('projects:update', envId));
+	const canSyncFromGit = $derived(hasPermission('gitops:sync', envId));
 	const canArchiveProject = $derived(hasPermission('projects:archive', envId));
 	const canViewProjectLogs = $derived(hasPermission('projects:logs', envId));
 	let transferOpen = $state(false);
@@ -2374,7 +2375,7 @@
 				</div>
 				<div class="flex shrink-0 flex-wrap items-center gap-2">
 					{@render gitRepositoryLink()}
-					{#if canUpdateProject}
+					{#if canSyncFromGit}
 						<ArcaneButton
 							action="base"
 							tone="outline-primary"
