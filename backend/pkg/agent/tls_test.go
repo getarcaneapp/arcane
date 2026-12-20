@@ -73,8 +73,17 @@ func TestMTLSServer_GeneratesManagerCA(t *testing.T) {
 		AppURL:    "https://manager.example.com",
 	})
 
-	_, err := cfg.Server(t.Context())
+	server, err := cfg.Server(t.Context())
 	require.NoError(t, err)
+	require.NotNil(t, server.GetConfigForClient)
+	web, err := server.GetConfigForClient(&tls.ClientHelloInfo{SignatureSchemes: []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256, tls.PSSWithSHA256}})
+	require.NoError(t, err)
+	require.NotNil(t, web)
+	require.Equal(t, tls.NoClientCert, web.ClientAuth)
+	agentConfig, err := server.GetConfigForClient(&tls.ClientHelloInfo{SignatureSchemes: []tls.SignatureScheme{tls.MLDSA87}})
+	require.NoError(t, err)
+	require.Nil(t, agentConfig, "agents use the original server config")
+	require.Equal(t, tls.VerifyClientCertIfGiven, server.ClientAuth)
 	require.NotEmpty(t, cfg.CAFile)
 	require.FileExists(t, cfg.CAFile)
 
@@ -719,6 +728,7 @@ func TestMTLSServer_MigratesLegacyP384CA(t *testing.T) {
 	require.False(t, generated)
 	require.True(t, supportedGeneratedKey(ca.Leaf.PublicKey), "the P-384 CA must be replaced with ML-DSA-87")
 	require.NoError(t, verifies(serverTLS), "the not yet migrated agent must still connect")
+	require.Nil(t, serverTLS.GetConfigForClient, "legacy clients still need a certificate request")
 
 	_, csr := newTestClientKey(t)
 	assets, err := manager.IssueClient(t.Context(), IssueClientOptions{EnvironmentID: "env-old", CSR: csr})

@@ -88,7 +88,8 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 	}
 	var legacy *x509.Certificate
 	// A configured path to the Arcane-managed CA is migrated here too, before the pool is built.
-	if m.UsesGeneratedCA(ctx) {
+	generated := m.UsesGeneratedCA(ctx)
+	if generated {
 		assetsDir, err := m.assetsDir(ctx, managerMTLSDirName)
 		if err != nil {
 			return nil, err
@@ -120,11 +121,26 @@ func (m *MTLS) Server(ctx context.Context) (*tls.Config, error) {
 		caPool.AddCert(legacy)
 	}
 	// Agents enroll before owning a certificate, so even "required" mode verifies only given certificates.
-	return &tls.Config{
+	server := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		ClientAuth: tls.VerifyClientCertIfGiven,
 		ClientCAs:  caPool,
-	}, nil
+	}
+	if generated && legacy == nil {
+		// Browsers can abort WebSocket handshakes on a client certificate prompt.
+		// Only ML-DSA-87 clients can present a certificate from this CA.
+		server.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			if slices.Contains(hello.SignatureSchemes, tls.MLDSA87) {
+				return nil, nil
+			}
+			web := server.Clone()
+			web.ClientAuth = tls.NoClientCert
+			web.ClientCAs = nil
+			web.GetConfigForClient = nil
+			return web, nil
+		}
+	}
+	return server, nil
 }
 
 // refreshLegacyCA keeps a replaced pre-ML-DSA CA trusted until a startup finds no remaining legacy client certs.
