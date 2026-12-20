@@ -14,6 +14,9 @@ import { baseURL } from '../utils/report';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
 import { setCodeMirrorValue } from '../utils/playwright.util';
 
+const PASSWORD_REQUIREMENTS =
+	'At least 12 characters with an uppercase letter, a lowercase letter, a number, and a symbol.';
+
 type TestRole = {
 	id: string;
 	name: string;
@@ -136,7 +139,6 @@ async function createRestrictedUserThroughUI(
 	await expect(dialog).toBeVisible();
 
 	await dialog.getByLabel('Username', { exact: true }).fill(username);
-	await dialog.getByLabel('Password *', { exact: true }).fill(password);
 	await dialog.getByLabel('Display Name', { exact: true }).fill('Scoped Browser User');
 	await dialog.getByLabel('Email', { exact: true }).fill(`${username}@example.test`);
 
@@ -154,13 +156,10 @@ async function createRestrictedUserThroughUI(
 	page.on('request', countCreateRequests);
 
 	await dialog.getByLabel('Username', { exact: true }).fill('   ');
-	await dialog.getByLabel('Password *', { exact: true }).fill('short');
 	await dialog.getByLabel('Display Name', { exact: true }).fill('x'.repeat(256));
 	await dialog.getByRole('button', { name: 'Create User', exact: true }).click();
 	await expect(dialog.getByText('Username is required', { exact: true })).toBeVisible();
-	await expect(
-		dialog.getByText('Password must be at least 8 characters', { exact: true })
-	).toBeVisible();
+	await expect(dialog.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 	await expect(
 		dialog.getByText('Display Name must be 255 characters or fewer', { exact: true })
 	).toBeVisible();
@@ -194,12 +193,7 @@ async function createRestrictedUserThroughUI(
 		status: 400,
 		type: 'urn:arcane:problem:password-policy'
 	});
-	await expect(
-		page.getByText(
-			'At least 12 characters with an uppercase letter, a lowercase letter, a number, and a symbol.',
-			{ exact: true }
-		)
-	).toBeVisible();
+	await expect(page.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 
 	await dialog.getByLabel('Password *', { exact: true }).fill(password);
 
@@ -239,7 +233,7 @@ async function editUserThroughUI(page: Page, user: TestUser) {
 
 	const dialog = page.getByRole('dialog', { name: 'Edit User' });
 	await expect(dialog).toBeVisible();
-	await dialog.getByLabel('Password', { exact: true }).fill('short');
+	await dialog.getByLabel('Password', { exact: true }).fill('abcdefgh');
 
 	let profileUpdateRequests = 0;
 	const countProfileUpdateRequests = (request: Request) => {
@@ -252,14 +246,12 @@ async function editUserThroughUI(page: Page, user: TestUser) {
 	};
 	page.on('request', countProfileUpdateRequests);
 	await dialog.getByRole('button', { name: 'Save Changes', exact: true }).click();
-	await expect(
-		dialog.getByText('Password must be at least 8 characters', { exact: true })
-	).toBeVisible();
+	await expect(dialog.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 	await expect.poll(() => profileUpdateRequests).toBe(0);
 	page.off('request', countProfileUpdateRequests);
 
 	await dialog.getByLabel('Display Name', { exact: true }).fill('Discarded Browser Edit');
-	await dialog.getByLabel('Password', { exact: true }).fill('abcdefgh');
+	await dialog.getByLabel('Password', { exact: true }).fill('abcdefghijkl');
 	const policyResponsePromise = page.waitForResponse(
 		(response) =>
 			response.status() === 400 &&
@@ -272,12 +264,7 @@ async function editUserThroughUI(page: Page, user: TestUser) {
 		status: 400,
 		type: 'urn:arcane:problem:password-policy'
 	});
-	await expect(
-		page.getByText(
-			'At least 12 characters with an uppercase letter, a lowercase letter, a number, and a symbol.',
-			{ exact: true }
-		)
-	).toBeVisible();
+	await expect(page.getByText(PASSWORD_REQUIREMENTS, { exact: true })).toBeVisible();
 
 	await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 	await expect(dialog).toBeHidden();

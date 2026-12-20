@@ -15,6 +15,7 @@
 	import type { Role, UserRoleAssignmentInput } from '#lib/types/role.js';
 	import type { UserUpdate } from '#lib/types/ui/user.js';
 	import type { User } from '#lib/types/user.js';
+	import { passwordRequirements } from '#lib/utils/password-policy.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -71,7 +72,6 @@
 	let oidcAssignments = $derived(userToEdit?.roleAssignments?.filter((a) => a.source !== 'manual') ?? []);
 	let userGroups = $derived(userToEdit?.groups ?? []);
 	const userFieldMaxLength = 255;
-	const passwordMinLength = 8;
 
 	const formSchema = z.object({
 		username: z
@@ -84,9 +84,7 @@
 			)
 			// Legacy usernames may contain @; only new or changed usernames are restricted
 			.refine((value) => value === userToEdit?.username.trim() || !value.includes('@'), m.users_username_no_at()),
-		password: z
-			.string()
-			.refine((value) => (isEditMode && value === '') || [...value].length >= passwordMinLength, m.first_login_error_length()),
+		password: z.string(),
 		displayName: z
 			.string()
 			.trim()
@@ -128,8 +126,13 @@
 	}
 
 	async function handleSubmit() {
-		const password = form.inputs.password.value;
 		const data = form.validate();
+		// Form validation trims strings, but spaces count toward password length.
+		const password = form.inputs.password.value;
+		if ((!isEditMode || password !== '') && [...password].length < (settingsStore.current?.authPasswordMinLength ?? 12)) {
+			form.inputs.password.error = passwordRequirements();
+			return;
+		}
 		if (!data) return;
 
 		if (isExternallyManaged) {
