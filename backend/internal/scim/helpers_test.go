@@ -22,7 +22,7 @@ func TestPatchAddPrimaryEmail(t *testing.T) {
 			Value: []byte(`[{"value":"new@example.com","primary":true}]`),
 		}},
 	}))
-	user, err := fromResource(res)
+	user, err := fromResource(res, "")
 	require.NoError(t, err)
 	require.Equal(t, "new@example.com", *user.Email)
 	require.False(t, res.Emails[0].Primary)
@@ -37,7 +37,23 @@ func TestPathlessPatchPrefersExplicitDisplayName(t *testing.T) {
 			Value: []byte(`{"displayName":"Ace","name":{"formatted":"Alice"}}`),
 		}},
 	}))
-	user, err := fromResource(res)
+	user, err := fromResource(res, "")
 	require.NoError(t, err)
 	require.Equal(t, "Ace", *user.DisplayName)
+}
+
+func TestPatchRemoveDisplayName(t *testing.T) {
+	res := types.ScimUser{
+		Schemas:     []string{types.ScimSchemaUser},
+		UserName:    "alice",
+		DisplayName: "Alice",
+		Name:        &types.ScimName{Formatted: "Alice"},
+	}
+	require.NoError(t, applyPatch(&res, types.ScimPatchRequest{
+		Schemas:    []string{types.ScimSchemaPatchOp},
+		Operations: []types.ScimPatchOperation{{Op: "remove", Path: "displayName"}},
+	}))
+	user, err := fromResource(res, "")
+	require.NoError(t, err)
+	require.Nil(t, user.DisplayName)
 }

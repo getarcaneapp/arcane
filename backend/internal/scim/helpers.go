@@ -48,7 +48,7 @@ const (
 )
 
 var (
-	filterPattern      = regexp.MustCompile(`(?i)^\s*(?:urn:ietf:params:scim:schemas:core:2\.0:User:)?(userName|externalId)\s+eq\s+"((?:[^"\\]|\\.)*)"\s*$`)
+	filterPattern      = regexp.MustCompile(`(?i)^\s*(?:urn:ietf:params:scim:schemas:core:2\.0:User:)?(userName|externalId)\s+eq\s+("(?:[^"\\]|\\.)*")\s*$`)
 	pathPattern        = regexp.MustCompile(`^([A-Za-z][\w$-]*)(?:\[([^\]]+)\])?(?:\.([A-Za-z][\w$-]*))?$`)
 	emailFilterPattern = regexp.MustCompile(`(?i)^\s*(type|value|primary)\s+eq\s+("(?:[^"\\]|\\.)*"|true|false)\s*$`)
 	caseInsensitive    = json.MatchCaseInsensitiveNames(true)
@@ -109,8 +109,8 @@ func parseFilter(filter string) (string, string, error) {
 	if match == nil {
 		return "", "", newScimError(http.StatusBadRequest, "invalidFilter", `only 'userName eq "value"' and 'externalId eq "value"' filters are supported`)
 	}
-	value, err := strconv.Unquote(`"` + match[2] + `"`)
-	if err != nil {
+	var value string
+	if err := json.Unmarshal([]byte(match[2]), &value); err != nil {
 		return "", "", newScimError(http.StatusBadRequest, "invalidFilter", "filter value is not a valid string")
 	}
 	return strings.ToLower(match[1]), value, nil
@@ -141,7 +141,7 @@ func toResource(u *userInternal.User, baseURL string) types.ScimUser {
 }
 
 // shortcut: only a display name and one email are stored, so name parts and extra emails are not round-tripped.
-func fromResource(res types.ScimUser) (userInternal.User, error) {
+func fromResource(res types.ScimUser, fallbackName string) (userInternal.User, error) {
 	if !containsFold(res.Schemas, types.ScimSchemaUser) {
 		return userInternal.User{}, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaUser)
 	}
@@ -162,11 +162,11 @@ func fromResource(res types.ScimUser) (userInternal.User, error) {
 	}
 	return userInternal.User{
 		Username: username,
-		DisplayName: new(cmp.Or(
+		DisplayName: kit.NonZeroPtr(cmp.Or(
 			strings.TrimSpace(res.DisplayName),
 			strings.TrimSpace(name.Formatted),
 			strings.TrimSpace(name.GivenName+" "+name.FamilyName),
-			username,
+			strings.TrimSpace(fallbackName),
 		)),
 		Email:          kit.NonZeroPtr(email),
 		ScimExternalID: kit.NonZeroPtr(strings.TrimSpace(res.ExternalID)),
@@ -245,8 +245,10 @@ func parsePatchPath(raw string) (patchPath, error) {
 			return patchPath{}, newScimError(http.StatusBadRequest, "invalidPath", "unsupported value filter in path "+strconv.Quote(raw))
 		}
 		value := filter[2]
-		if unquoted, err := strconv.Unquote(value); err == nil {
-			value = unquoted
+		if strings.HasPrefix(value, `"`) {
+			if err := json.Unmarshal([]byte(value), &value); err != nil {
+				return patchPath{}, newScimError(http.StatusBadRequest, "invalidPath", "invalid string in email filter")
+			}
 		}
 		path.filter = &emailFilter{attribute: strings.ToLower(filter[1]), value: value}
 	}

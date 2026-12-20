@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"go.uber.org/fx"
 	"gorm.io/gorm"
@@ -67,7 +68,7 @@ func NewScimService(p ScimServiceParams) *ScimService {
 		apiKeyService:   p.ApiKeyService,
 		settingsService: p.SettingsService,
 		invalidateUser:  p.InvalidateUser,
-		baseURL:         p.Config.GetAppURL() + "/api/scim/v2",
+		baseURL:         strings.TrimRight(p.Config.GetAppURL(), "/") + "/api/scim/v2",
 	}
 }
 
@@ -158,7 +159,7 @@ func (s *ScimService) GetUser(ctx context.Context, id string) (types.ScimUser, e
 }
 
 func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types.ScimUser, error) {
-	desired, err := fromResource(res)
+	desired, err := fromResource(res, res.UserName)
 	if err != nil {
 		return types.ScimUser{}, err
 	}
@@ -173,7 +174,7 @@ func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types
 // RFC 7644 §3.5.1: attributes missing from a PUT body are cleared and readOnly ones are ignored.
 func (s *ScimService) ReplaceUser(ctx context.Context, id string, res types.ScimUser) (types.ScimUser, error) {
 	return s.apply(ctx, id, func(_ *userInternal.User) (userInternal.User, error) {
-		return fromResource(res)
+		return fromResource(res, "")
 	})
 }
 
@@ -183,7 +184,7 @@ func (s *ScimService) PatchUser(ctx context.Context, id string, req types.ScimPa
 		if err := applyPatch(&res, req); err != nil {
 			return userInternal.User{}, err
 		}
-		return fromResource(res)
+		return fromResource(res, "")
 	})
 }
 
