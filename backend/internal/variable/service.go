@@ -334,10 +334,11 @@ func explicitVariables(ctx context.Context, variables []GlobalVariable, envID st
 			}
 			value = decrypted
 		}
-		entry := types.EnvVariable{
+		entry := types.EnvVariable{ //exhaustruct:enforce
 			Key:      variable.Key,
 			Value:    value,
 			NoInject: !variable.InjectIntoContainers,
+			InMemory: variable.IsSecret,
 		}
 		if variable.AllEnvironments {
 			global = append(global, entry)
