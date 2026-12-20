@@ -29,6 +29,22 @@ func TestSubscribeMarksMissedEventsWhenBufferFull(t *testing.T) {
 	require.False(t, missedEvents())
 }
 
+func TestSubscriberClearsRemovedQueueSlots(t *testing.T) {
+	sub := &subscriber{}
+	for range 3 {
+		sub.enqueue(types.ActivityStreamEvent{Type: "message"})
+	}
+	slots := sub.queue
+
+	sub.next()
+	require.Nil(t, slots[0])
+
+	sub.mu.Lock()
+	sub.dropOldestMessageLocked()
+	sub.mu.Unlock()
+	require.Nil(t, slots[2])
+}
+
 func TestSubscriberCoalescesProgressEvents(t *testing.T) {
 	service := NewService(concurrency.NewSignal[types.Activity]())
 
