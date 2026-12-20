@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -238,11 +239,22 @@ func (r *TunnelRegistry) RuntimeState(envID string) kit.Option[*TunnelRuntimeSta
 	})
 }
 
+// MarkSessionSynced reports a reconnect since the previous health check.
+func (r *TunnelRegistry) MarkSessionSynced(envID string) bool {
+	history, ok := r.history.Get(envID)
+	if !ok {
+		return false
+	}
+	previous := history.lastSynced.Swap(int64(history.Sessions))
+	return previous != 0 && previous != int64(history.Sessions)
+}
+
 func (r *TunnelRegistry) recordSession(ctx context.Context, envID string) {
 	if err := r.history.Apply(ctx, "record agent tunnel session", func(history map[string]TunnelHistory) (bool, error) {
 		previous := history[envID]
 		history[envID] = TunnelHistory{
 			LastDisconnectAt:     previous.LastDisconnectAt,
+			lastSynced:           cmp.Or(previous.lastSynced, new(atomic.Int64)),
 			LastDisconnectReason: previous.LastDisconnectReason,
 			Sessions:             previous.Sessions + 1,
 		}
@@ -261,6 +273,7 @@ func (r *TunnelRegistry) recordDisconnect(ctx context.Context, tunnel *AgentTunn
 		}
 		history[tunnel.EnvironmentID] = TunnelHistory{
 			LastDisconnectAt:     time.Now(),
+			lastSynced:           previous.lastSynced,
 			LastDisconnectReason: reason,
 			Sessions:             previous.Sessions,
 		}
@@ -285,6 +298,11 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 	}
 
 	result, err := r.tunnels.ApplyTyped(ctx, "register agent tunnel session", func(tunnels map[string]*AgentTunnel) (registerSessionResult, bool, error) {
+		if identity, authenticated := ctx.Value(streamIdentityKey{}).(*streamIdentity); authenticated {
+			if id, pending := r.pending.LoadAndDelete(identity); !pending || id != envID {
+				return registerSessionResult{Reason: "agent registration expired"}, false, nil
+			}
+		}
 		existing := tunnels[envID]
 		existingMetadata := existing.MetadataSnapshot()
 		sameAgentInstance := existingMetadata.AgentInstance != "" && existingMetadata.AgentInstance == tunnel.MetadataSnapshot().AgentInstance
@@ -329,6 +347,13 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 func (r *TunnelRegistry) Forget(ctx context.Context, envID string) {
 	ctx = context.WithoutCancel(ctx)
 	tunnel, err := r.tunnels.ApplyTyped(ctx, "forget agent tunnel", func(tunnels map[string]*AgentTunnel) (*AgentTunnel, bool, error) {
+		r.deletions.Add(1)
+		r.pending.Range(func(key, id any) bool {
+			if id == envID {
+				r.pending.Delete(key)
+			}
+			return true
+		})
 		current, ok := tunnels[envID]
 		delete(tunnels, envID)
 		r.leases.Delete(envID)

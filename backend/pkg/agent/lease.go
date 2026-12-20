@@ -93,10 +93,19 @@ func (s *TunnelServer) muxLeaseHandler(ctx context.Context, tunnel *AgentTunnel)
 	return func(w http.ResponseWriter, r *http.Request) {
 		tunnel.leaseMu.Lock()
 		defer tunnel.leaseMu.Unlock()
-		// A late renewal must not recreate a deleted lease or extend a replacement's lease.
-		expiry, _ := s.registry.leases.Load(tunnel.EnvironmentID)
-		current, _ := s.registry.tunnels.Get(tunnel.EnvironmentID)
-		if current != tunnel || !s.registry.leases.CompareAndSwap(tunnel.EnvironmentID, expiry, time.Now().Add(leaseDuration)) {
+		renewed, err := s.registry.tunnels.ApplyTyped(ctx, "renew agent readiness lease", func(tunnels map[string]*AgentTunnel) (bool, bool, error) {
+			if tunnels[tunnel.EnvironmentID] != tunnel || !slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease) {
+				return false, false, nil
+			}
+			s.registry.GrantLeases([]string{tunnel.EnvironmentID})
+			return true, false, nil
+		})
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to renew agent readiness lease", "environmentId", tunnel.EnvironmentID, "error", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if !renewed {
 			w.WriteHeader(http.StatusGone)
 			return
 		}

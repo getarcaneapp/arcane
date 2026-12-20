@@ -101,10 +101,22 @@ func TestTunnelRegistryForgetIgnoresLateCallbacks(t *testing.T) {
 	registry := NewTunnelRegistry()
 	tunnel := newLeaseTestTunnel(t, "deleted", true)
 	registerTestTunnel(t, registry, tunnel)
-	server := &TunnelServer{registry: registry}
+	server := &TunnelServer{
+		registry: registry,
+		resolver: func(context.Context, string) (string, error) { return tunnel.EnvironmentID, nil },
+		MTLS:     NewMTLS(MTLSConfig{}),
+	}
 	renew := server.muxLeaseHandler(t.Context(), tunnel)
+	identity, err := server.resolveEnvironment(t.Context(), "valid-token", nil)
+	require.NoError(t, err)
+	ctx := context.WithValue(t.Context(), streamIdentityKey{}, identity)
 
 	registry.Forget(t.Context(), tunnel.EnvironmentID)
+	late := newLeaseTestTunnel(t, tunnel.EnvironmentID, true)
+	result, err := registry.RegisterSession(ctx, late)
+	require.NoError(t, err)
+	assert.False(t, result.Accepted)
+	assert.False(t, registry.MarkSessionSynced(tunnel.EnvironmentID))
 	registry.recordDisconnect(t.Context(), tunnel)
 	recorder := httptest.NewRecorder()
 	renew.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, muxLeasePath, http.NoBody))
