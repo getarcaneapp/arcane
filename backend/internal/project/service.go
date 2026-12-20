@@ -529,7 +529,7 @@ func (s *ProjectService) RecoverStuckProjectStatuses(ctx context.Context) error 
 				slog.WarnContext(ctx, "Leaving interrupted project status unchanged: runtime status unknown", "projectId", proj.ID, "status", proj.Status)
 				return nil
 			}
-			if updateErr := s.updateProjectStatusAndCounts(ctx, proj.ID, kit.Some(status)); updateErr != nil {
+			if updateErr := s.persistProjectStatusAndCounts(ctx, proj.ID, services, kit.Some(status)); updateErr != nil {
 				return updateErr
 			}
 			recovered++
@@ -2511,6 +2511,10 @@ func (s *ProjectService) updateProjectStatusAndCounts(ctx context.Context, proje
 		return nil
 	}
 
+	return s.persistProjectStatusAndCounts(ctx, projectID, services, status)
+}
+
+func (s *ProjectService) persistProjectStatusAndCounts(ctx context.Context, projectID string, services []types.ProjectRuntimeService, status kit.Option[ProjectStatus]) error {
 	serviceCount, runningCount := listing.ServiceCounts(services)
 	updates := map[string]any{
 		"service_count": serviceCount,
@@ -2532,16 +2536,8 @@ func (s *ProjectService) updateRuntimeProjectStatus(ctx context.Context, project
 		slog.ErrorContext(ctx, "loading project services failed during status update", "projectId", projectID, "error", err)
 		return s.updateProjectStatus(ctx, projectID, fallback)
 	}
-	serviceCount, runningCount := listing.ServiceCounts(services)
-	if updateErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", projectID).Updates(map[string]any{
-		"service_count": serviceCount,
-		"running_count": runningCount,
-		"status":        ProjectStatus(listing.ProjectStatus(services)),
-		"updated_at":    time.Now(),
-	}).Error; updateErr != nil {
-		return fmt.Errorf("failed to update project status and counts: %w", updateErr)
-	}
-	return nil
+	status := ProjectStatus(listing.ProjectStatus(services))
+	return s.persistProjectStatusAndCounts(ctx, projectID, services, kit.Some(status))
 }
 
 func (s *ProjectService) restoreRuntimeProjectStatus(ctx context.Context, projectID string) {
