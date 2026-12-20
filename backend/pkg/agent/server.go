@@ -108,25 +108,21 @@ func (s *TunnelServer) GRPCServerOptions() []grpc.ServerOption {
 		if token == "" {
 			return status.Error(codes.Unauthenticated, errAgentTokenRequired)
 		}
-		envID, err := s.resolveEnvironment(ctx, token)
-		if err != nil {
-			return status.Error(codes.Unauthenticated, "invalid agent token")
-		}
-
 		p, _ := peer.FromContext(ctx)
 		tlsInfo, isTLS := kit.FromPtr(p).AuthInfo.(credentials.TLSInfo)
 		state := kit.Ternary(isTLS, &tlsInfo.State, nil)
-		if identityErr := s.requireCertificateIdentity(state, envID); identityErr != nil {
+		identity, err := s.resolveEnvironment(ctx, token, state)
+		if err != nil {
+			return status.Error(codes.Unauthenticated, "invalid agent token")
+		}
+		defer s.registry.pending.Delete(identity)
+		if identityErr := s.requireCertificateIdentity(state, identity.environmentID); identityErr != nil {
 			return status.Error(codes.Unauthenticated, identityErr.Error())
 		}
 
 		return handler(srv, &contextualServerStream{
 			ServerStream: ss,
-			ctx: context.WithValue(ctx, streamIdentityKey{}, streamIdentity{
-				environmentID: envID,
-				securityMode:  kit.Ternary(hasVerifiedPeerCertificate(state), "mtls", "token"),
-				currentCA:     s.presentsCurrentCA(state),
-			}),
+			ctx:          context.WithValue(ctx, streamIdentityKey{}, identity),
 		})
 	}
 
@@ -205,22 +201,23 @@ func (s *TunnelServer) HandleConnect(c *echo.Context) error {
 		return reject(errAgentTokenRequired)
 	}
 
-	envID, err := s.resolveEnvironment(ctx, token)
+	identity, err := s.resolveEnvironment(ctx, token, req.TLS)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to resolve agent token", "error", err)
 		return reject("invalid agent token")
 	}
-	if identityErr := s.requireCertificateIdentity(req.TLS, envID); identityErr != nil {
-		slog.WarnContext(ctx, "Rejected websocket agent tunnel with mismatched client certificate", "environmentId", envID, "error", identityErr)
+	defer s.registry.pending.Delete(identity)
+	if identityErr := s.requireCertificateIdentity(req.TLS, identity.environmentID); identityErr != nil {
+		slog.WarnContext(ctx, "Rejected websocket agent tunnel with mismatched client certificate", "environmentId", identity.environmentID, "error", identityErr)
 		return reject("client certificate does not match environment")
 	}
 	conn.SetReadLimit(maxWebSocketTunnelMessageSize)
 
-	s.manageConnectedTunnel(ctx, registerMsg, AgentTunnelConfig{
+	s.manageConnectedTunnel(context.WithValue(ctx, streamIdentityKey{}, identity), registerMsg, AgentTunnelConfig{
 		Conn:          tunnelConn,
-		EnvironmentID: envID,
-		SecurityMode:  kit.Ternary(hasVerifiedPeerCertificate(req.TLS), "mtls", "token"),
-		currentCA:     s.presentsCurrentCA(req.TLS),
+		EnvironmentID: identity.environmentID,
+		SecurityMode:  identity.securityMode,
+		currentCA:     identity.currentCA,
 		RemoteAddr:    c.RealIP(),
 	})
 	return nil
@@ -242,8 +239,8 @@ func (s *TunnelServer) Connect(stream grpc.BidiStreamingServer[tunnelpb.AgentMes
 		return status.Error(codes.Unauthenticated, "first message must be register")
 	}
 
-	identity, _ := ctx.Value(streamIdentityKey{}).(streamIdentity)
-	if strings.TrimSpace(identity.environmentID) == "" {
+	identity, _ := ctx.Value(streamIdentityKey{}).(*streamIdentity)
+	if identity == nil || strings.TrimSpace(identity.environmentID) == "" {
 		return status.Error(codes.Unauthenticated, "authenticated environment is missing from stream context")
 	}
 
@@ -269,15 +266,32 @@ func grpcPeerHost(ctx context.Context) string {
 	return host
 }
 
-func (s *TunnelServer) resolveEnvironment(ctx context.Context, token string) (string, error) {
+func (s *TunnelServer) resolveEnvironment(ctx context.Context, token string, state *tls.ConnectionState) (*streamIdentity, error) {
 	if s.resolver == nil {
-		return "", errors.New("agent resolver is not configured")
+		return nil, errors.New("agent resolver is not configured")
 	}
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return "", errors.New(errAgentTokenRequired)
+		return nil, errors.New(errAgentTokenRequired)
 	}
-	return s.resolver(ctx, token)
+	for {
+		revision := s.registry.deletions.Load()
+		envID, err := s.resolver(ctx, token)
+		if err != nil {
+			return nil, err
+		}
+		identity := &streamIdentity{
+			environmentID: envID,
+			securityMode:  kit.Ternary(hasVerifiedPeerCertificate(state), "mtls", "token"),
+			currentCA:     s.presentsCurrentCA(state),
+		}
+		s.registry.pending.Store(identity, envID)
+		// Retry if a deletion could have missed this handshake during token resolution.
+		if revision == s.registry.deletions.Load() {
+			return identity, nil
+		}
+		s.registry.pending.Delete(identity)
+	}
 }
 
 func agentToken(values func(key string) []string) (string, string) {
