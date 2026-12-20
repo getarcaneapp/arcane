@@ -49,6 +49,7 @@
 		LayersIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { invalidateContainerUpdateQueries } from '#lib/query/containers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
@@ -70,7 +71,6 @@
 		type EnvironmentRow,
 		environmentName,
 		hasShownPermission,
-		listScopes,
 		rowKey
 	} from '#lib/utils/environments.js';
 	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
@@ -138,14 +138,7 @@
 		() => environmentStore.shown.map((env) => env.id),
 		() => {
 			if (!updateTableMounted || scope !== environmentStore.shownKey) return;
-			for (const listScope of listScopes(environmentStore.shown.map((env) => env.id))) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(listScope) });
-				void queryClient.invalidateQueries({ queryKey: queryKeys.projects.listPrefix(listScope) });
-			}
-			for (const env of environmentStore.shown) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.containers.environment(env.id) });
-				void queryClient.invalidateQueries({ queryKey: queryKeys.projects.environment(env.id) });
-			}
+			void invalidateContainerUpdateQueries(queryClient, 'containers');
 		}
 	);
 
