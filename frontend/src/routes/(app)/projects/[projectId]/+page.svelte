@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { createMutation, createQuery, matchQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
 	import { PersistedState, watch } from 'runed';
 	import { onMount, tick, untrack } from 'svelte';
@@ -1429,12 +1429,12 @@
 		};
 		const unsubscribe = cache.subscribe((event) => {
 			if (event.type !== 'updated' || (event.action.type !== 'success' && event.action.type !== 'error')) return;
-			const workspace = cache.findAll({ queryKey: queryKeys.projects.workspace(envId, projectId) });
-			const detail = cache.find({
-				queryKey: queryKeys.projects.detail(envId, projectId),
-				exact: true
-			});
-			if (workspace.includes(event.query) || event.query === detail) void loadAfterUpdate();
+			if (
+				matchQuery({ queryKey: queryKeys.projects.workspace(envId, projectId) }, event.query) ||
+				matchQuery({ queryKey: queryKeys.projects.detail(envId, projectId), exact: true }, event.query)
+			) {
+				void loadAfterUpdate();
+			}
 		});
 		void loadAfterUpdate();
 		return () => {
