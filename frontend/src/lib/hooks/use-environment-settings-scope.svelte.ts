@@ -1,6 +1,6 @@
 import { refreshAll } from '$app/navigation';
 import { page } from '$app/state';
-import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+import { createQuery, hashKey, useQueryClient } from '@tanstack/svelte-query';
 import { SvelteSet } from 'svelte/reactivity';
 
 import { environmentSettingsAcrossQuery } from '#lib/query/environments.js';
@@ -77,16 +77,18 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 				);
 			}
 		);
-		await Promise.all(
-			entries.map(({ environment }) =>
-				queryClient.invalidateQueries({ queryKey: queryKeys.environments.settings(environment.id) })
-			)
-		);
+		const environmentIds = entries.map(({ environment }) => environment.id);
+		const settingsKeys = new SvelteSet<string>();
+		for (const id of environmentIds) {
+			settingsKeys.add(hashKey(queryKeys.environments.settings(id)));
+			if (id !== onlineScope) settingsKeys.add(hashKey(queryKeys.environments.settingsAcross(id)));
+		}
+		await queryClient.invalidateQueries({ predicate: ({ queryHash }) => settingsKeys.has(queryHash) });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.environments.settingsAcross(onlineScope) });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.environments.all });
 		// Public settings also carry values other pages read, such as the dashboard disk thresholds.
-		await featureStore.refresh(entries.map(({ environment }) => environment.id));
+		await featureStore.refresh(environmentIds);
 		await refreshAll();
 		revision++;
 	}

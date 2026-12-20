@@ -225,8 +225,9 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 	}
 
 	stackName := strings.TrimSpace(req.Name)
-	if stackName == "" {
-		return nil, errors.New("stack name is required")
+	_, err := swarm.NormalizeResolveImageMode(req.ResolveImage)
+	if err = cmp.Or(swarm.ValidateStackName(stackName), err); err != nil {
+		return nil, classifySwarmStackError(fmt.Errorf("%w: %w", swarm.ErrInvalidStack, err))
 	}
 
 	dockerClient, err := s.docker.GetClient(ctx)

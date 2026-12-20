@@ -1904,14 +1904,26 @@ func (s *ContainerRegistryService) ImageConfig(ctx context.Context, imageRef str
 	return cfg, nil
 }
 
-func ImagePlatform(ctx context.Context, dockerClient *mobyClient.Client, candidate updater.TagCandidate) (ocispec.Platform, error) {
-	inspected, inspectErr := dockerClient.ImageInspect(ctx, cmp.Or(candidate.ImageID, candidate.CurrentRef))
-	if inspectErr == nil && inspected.Os != "" && inspected.Architecture != "" {
+func ImagePlatform(ctx context.Context, dockerClient *mobyClient.Client, candidate updater.TagCandidate, imagePlatforms *cache.Cache[string, ocispec.Platform]) (ocispec.Platform, error) {
+	inspect := func(ref string) (ocispec.Platform, bool, error) {
+		inspected, err := dockerClient.ImageInspect(ctx, ref)
+		if err != nil || inspected.Os == "" || inspected.Architecture == "" {
+			return ocispec.Platform{}, false, err
+		}
 		return ocispec.Platform{
 			OS:           inspected.Os,
 			Architecture: inspected.Architecture,
 			Variant:      inspected.Variant,
-		}, nil
+		}, true, nil
+	}
+	platform, found, inspectErr := func() (ocispec.Platform, bool, error) {
+		if imagePlatforms != nil && refs.IsImageIDLikeReference(candidate.ImageID) {
+			return imagePlatforms.GetOrLoad(candidate.ImageID, inspect)
+		}
+		return inspect(cmp.Or(candidate.ImageID, candidate.CurrentRef))
+	}()
+	if found {
+		return platform, nil
 	}
 	version, err := dockerClient.ServerVersion(ctx, mobyClient.ServerVersionOptions{})
 	if err != nil {

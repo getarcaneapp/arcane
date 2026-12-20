@@ -60,6 +60,18 @@ export function createVirtualizer<TScroll extends Element, TItem extends Element
 		instance._willUpdate();
 		virtualItems = instance.getVirtualItems();
 		totalSize = instance.getTotalSize();
+
+		// Rolling lists retire keys continuously. Only sweep once at least half the cache is stale.
+		const { itemSizeCache } = instance;
+		const { count, getItemKey } = instance.options;
+		if (!itemSizeCache.size || itemSizeCache.size < count * 2) return;
+
+		// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- This lookup lives only for the current sweep.
+		const liveKeys = new Set<VirtualItem['key']>();
+		for (let i = 0; i < count; i++) liveKeys.add(getItemKey(i));
+		for (const key of itemSizeCache.keys()) {
+			if (!liveKeys.has(key)) itemSizeCache.delete(key);
+		}
 	});
 
 	// Attach scroll/resize observers after the DOM (and the bound scroll element) exists.

@@ -2,6 +2,7 @@ package pagination
 
 import (
 	"cmp"
+	"slices"
 
 	kit "kit.getarcane.app"
 
@@ -48,15 +49,21 @@ func MergeEnvironmentPages[T Environmental, PT interface {
 	*T
 	SetEnvironment(types.EnvironmentRef)
 }](config Config[T], pages []EnvironmentPage[T], params QueryParams) ([]T, Response) {
-	var all []T
+	var itemCount int
 	var total, totalAvailable int64
 	for _, page := range pages {
-		for _, item := range page.Items {
-			PT(&item).SetEnvironment(page.Environment)
-			all = append(all, item)
-		}
+		itemCount += len(page.Items)
 		total += cmp.Or(page.Total, int64(len(page.Items)))
 		totalAvailable += page.TotalAvailable
+	}
+
+	all := slices.Grow([]T(nil), itemCount)
+	for _, page := range pages {
+		start := len(all)
+		all = append(all, page.Items...)
+		for i := range page.Items {
+			PT(&all[start+i]).SetEnvironment(page.Environment)
+		}
 	}
 	if params.Limit > 0 && int64(params.Start) >= total {
 		params.Start = int(max(total-1, 0)) / params.Limit * params.Limit

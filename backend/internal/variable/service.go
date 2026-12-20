@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -54,14 +55,18 @@ type (
 		refreshWorkflow *flow.Workflow
 		syncStatus      map[string]types.EnvironmentSyncStatus
 
-		importLocks concurrency.KeyedMutex
+		syncLocks concurrency.KeyedMutex
 
 		// syncGate skips the agent PUT when the effective variable set is unchanged.
 		syncGate concurrency.SyncGate
 
+		variableRevision atomic.Uint64
+
 		statusMu  sync.RWMutex
 		envFileMu sync.Mutex
 	}
+
+	variableLoader func(context.Context) ([]GlobalVariable, error)
 
 	VariableServiceParams struct {
 		fx.In
@@ -171,6 +176,7 @@ func (s *VariableService) CreateVariable(ctx context.Context, req types.GlobalVa
 		return nil, wrapVariableMutationError(err)
 	}
 
+	s.variableRevision.Add(1)
 	variable.Environments = environmentsFromIDs(envIDs)
 	dto := globalVariableToDTO(variable)
 	return &dto, nil
@@ -229,6 +235,7 @@ func (s *VariableService) UpdateVariable(ctx context.Context, id string, req typ
 		return nil, wrapVariableMutationError(err)
 	}
 
+	s.variableRevision.Add(1)
 	variable.Environments = environmentsFromIDs(envIDs)
 	dto := globalVariableToDTO(variable)
 	return &dto, nil
@@ -270,11 +277,34 @@ func (s *VariableService) DeleteVariable(ctx context.Context, id string) error {
 	if err := variableScope.Delete(ctx, s.db, id, errVariableNotFound); err != nil {
 		return wrapVariableMutationError(err)
 	}
+	s.variableRevision.Add(1)
 	return nil
 }
 
-func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID string) (types.EnvSummary, error) {
-	variables, err := s.loadVariables(ctx)
+// Share only stored values within a batch. An edit or legacy import invalidates the snapshot.
+func (s *VariableService) batchLoader() variableLoader {
+	var mu sync.Mutex
+	var revision uint64
+	var variables []GlobalVariable
+	return func(ctx context.Context) ([]GlobalVariable, error) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		current := s.variableRevision.Load()
+		if variables != nil && revision == current {
+			return variables, nil
+		}
+		loaded, err := s.loadVariables(ctx)
+		if err != nil {
+			return nil, err
+		}
+		variables, revision = loaded, current
+		return variables, nil
+	}
+}
+
+func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID string, load variableLoader) (types.EnvSummary, error) {
+	variables, err := load(ctx)
 	if err != nil {
 		return types.EnvSummary{}, err
 	}
@@ -375,7 +405,7 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 				if layersErr != nil {
 					return nil, layersErr
 				}
-				if deliverErr := s.deliver(ctx, target); deliverErr != nil {
+				if deliverErr := s.deliver(ctx, target, s.loadVariables); deliverErr != nil {
 					return nil, deliverErr
 				}
 				if len(unavailable) > 0 {
@@ -435,9 +465,7 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 func (s *VariableService) RefreshWorkflow() *flow.Workflow { return s.refreshWorkflow }
 
 func (s *VariableService) SyncEnvironment(ctx context.Context, envID string) error {
-	err := s.syncEnvironment(ctx, envID)
-	s.recordSyncStatus(envID, err)
-	return err
+	return s.syncEnvironment(ctx, envID, s.loadVariables)
 }
 
 func (s *VariableService) ForgetSyncState(envID string) {
@@ -447,7 +475,18 @@ func (s *VariableService) ForgetSyncState(envID string) {
 	s.statusMu.Unlock()
 }
 
-func (s *VariableService) syncEnvironment(ctx context.Context, envID string) error {
+func (s *VariableService) syncEnvironment(ctx context.Context, envID string, load variableLoader) error {
+	// Wait for the previous sync, including provider fetches that can outlast the delivery timeout.
+	unlock, err := s.syncLocks.LockContext(ctx, envID)
+	if err == nil {
+		defer unlock()
+		err = s.applyVariables(ctx, envID, load)
+	}
+	s.recordSyncStatus(envID, err)
+	return err
+}
+
+func (s *VariableService) applyVariables(ctx context.Context, envID string, load variableLoader) error {
 	if envID != environmentInternal.LocalEnvironmentID {
 		importCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
 		importErr := s.importRemoteLegacyVarsOnce(importCtx, envID)
@@ -457,7 +496,7 @@ func (s *VariableService) syncEnvironment(ctx context.Context, envID string) err
 		}
 	}
 
-	summary, err := s.resolveEffectiveVariables(ctx, envID)
+	summary, err := s.resolveEffectiveVariables(ctx, envID, load)
 	if err != nil {
 		return err
 	}
@@ -504,12 +543,13 @@ func (s *VariableService) SyncAll(ctx context.Context) []types.EnvironmentSyncSt
 	for _, target := range targets {
 		s.ForgetSyncState(target)
 	}
-	s.syncEnvironments(ctx, targets)
+	s.syncEnvironments(ctx, targets, s.batchLoader())
 	return s.SyncStatuses()
 }
 
 func (s *VariableService) SyncAllBackground(ctx context.Context) []types.EnvironmentSyncStatus {
-	if err := s.SyncEnvironment(ctx, environmentInternal.LocalEnvironmentID); err != nil {
+	load := s.batchLoader()
+	if err := s.syncEnvironment(ctx, environmentInternal.LocalEnvironmentID, load); err != nil {
 		slog.WarnContext(ctx, "Failed to sync global variables locally", "error", err)
 	}
 
@@ -521,16 +561,16 @@ func (s *VariableService) SyncAllBackground(ctx context.Context) []types.Environ
 	}
 
 	bgCtx := context.WithoutCancel(ctx)
-	go s.syncEnvironments(bgCtx, remotes)
+	go s.syncEnvironments(bgCtx, remotes, load)
 
 	return s.SyncStatuses()
 }
 
-func (s *VariableService) syncEnvironments(ctx context.Context, targets []string) {
+func (s *VariableService) syncEnvironments(ctx context.Context, targets []string, load variableLoader) {
 	var wg sync.WaitGroup
 	for _, target := range targets {
 		wg.Go(func() {
-			if err := s.deliver(ctx, target); err != nil {
+			if err := s.deliver(ctx, target, load); err != nil {
 				slog.WarnContext(ctx, "Failed to sync global variables to environment", "environmentId", target, "error", err)
 			}
 		})
@@ -539,7 +579,7 @@ func (s *VariableService) syncEnvironments(ctx context.Context, targets []string
 }
 
 // deliver syncs one environment; an unreachable agent stays pending and is synced when it reconnects.
-func (s *VariableService) deliver(ctx context.Context, target string) error {
+func (s *VariableService) deliver(ctx context.Context, target string, load variableLoader) error {
 	if target != environmentInternal.LocalEnvironmentID {
 		acquireCtx, cancel := context.WithTimeout(ctx, variableSyncTimeout)
 		_, err := s.tunnels.Acquire(acquireCtx, target, agent.AcquireOptions{})
@@ -549,7 +589,7 @@ func (s *VariableService) deliver(ctx context.Context, target string) error {
 			return nil
 		}
 	}
-	return s.SyncEnvironment(ctx, target)
+	return s.syncEnvironment(ctx, target, load)
 }
 
 func (s *VariableService) SyncStatuses() []types.EnvironmentSyncStatus {
@@ -754,12 +794,6 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, summary types.E
 }
 
 func (s *VariableService) importRemoteLegacyVarsOnce(ctx context.Context, envID string) error {
-	unlock, err := s.importLocks.LockContext(ctx, envID)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-
 	flag := globalVariablesImportedKVPrefix + envID
 	imported, err := s.kvService.GetBool(ctx, flag, false)
 	if err != nil {
@@ -825,6 +859,7 @@ func (s *VariableService) importVariables(ctx context.Context, vars []types.EnvV
 		if transactionErr != nil {
 			return fmt.Errorf("failed to import legacy variable %q: %w", key, transactionErr)
 		}
+		s.variableRevision.Add(1)
 		covered[key] = true
 		slog.InfoContext(ctx, "Imported legacy global variable", "key", key, "environmentId", scopeEnvID)
 	}

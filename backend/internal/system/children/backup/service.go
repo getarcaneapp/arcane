@@ -1050,9 +1050,10 @@ func (s *Service) DiscoverBackups(ctx context.Context, request types.DiscoverSys
 	if err != nil {
 		return 0, fmt.Errorf("failed to open system recovery repository: %w", err)
 	}
+	known := backupInternal.SnapshotIDSet(knownIDs)
 	var candidates []*types.SystemBackupRun
 	for _, snapshot := range listedSnapshots {
-		if strings.TrimSpace(snapshot.ID) == "" || slices.Contains(knownIDs, snapshot.ID) {
+		if _, exists := known[snapshot.ID]; exists || strings.TrimSpace(snapshot.ID) == "" {
 			continue
 		}
 		candidates = append(candidates, discoveredRun(kit.Ternary(request.Destination == types.SystemBackupDestinationLocal, "", request.S3DestinationID), snapshot))

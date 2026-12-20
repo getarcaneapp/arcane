@@ -999,9 +999,15 @@ func (s *Service) Targets(ctx context.Context, envID string) ([]Target, error) {
 	if storeErr := s.requireContainerdImageStore(ctx); storeErr != nil {
 		return nil, storeErr
 	}
-	var scans []vulnerabilityInternal.VulnerabilityScanRecord
+	recentPatch := s.db.Model(&ImagePatchRecord{}).
+		Select("1").
+		Where("environment_id = ? AND original_image_id = vulnerability_scans.id", envID).
+		Where("status IN ? AND created_at >= vulnerability_scans.scan_time", []types.PatchStatus{types.PatchStatusCompleted, types.PatchStatusPatching})
+	var scans []struct{ ID, ImageName string }
 	if scansErr := s.currentSourceScans(ctx).
+		Select("id", "image_name").
 		Where("fixable_count > 0").
+		Where("NOT EXISTS (?)", recentPatch).
 		Find(&scans).Error; scansErr != nil {
 		return nil, fmt.Errorf("failed to list vulnerability scans: %w", scansErr)
 	}
@@ -1011,18 +1017,8 @@ func (s *Service) Targets(ctx context.Context, envID string) ([]Target, error) {
 	}
 
 	targets := make([]Target, 0, len(scans))
-	for i := range scans {
-		scan := &scans[i]
+	for _, scan := range scans {
 		if _, isPatchOutput := patchedRefs[scan.ImageName]; isPatchOutput {
-			continue
-		}
-		// Skip images already patched, or being patched, since their latest scan.
-		var recent int64
-		if countErr := s.db.WithContext(ctx).
-			Model(&ImagePatchRecord{}).
-			Where("environment_id = ? AND original_image_id = ? AND status IN ? AND created_at >= ?",
-				envID, scan.ID, []string{string(types.PatchStatusCompleted), string(types.PatchStatusPatching)}, scan.ScanTime).
-			Count(&recent).Error; countErr == nil && recent > 0 {
 			continue
 		}
 		targets = append(targets, Target{ImageID: scan.ID, ImageName: scan.ImageName})

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
+	mobyImage "github.com/moby/moby/api/types/image"
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/builds/api"
@@ -547,7 +549,19 @@ func TestBuildService_PruneHistory_DeletesOnlyOldTerminalBuilds(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `[{"Id":"sha256:stamped","RepoTags":["hello:local"],"Labels":{"`+imageref.SourceBuildLabel+`":"old-stamped"}}]`)
+		images := []mobyImage.Summary{
+			{RepoTags: []string{"hello:local"}, Labels: map[string]string{imageref.SourceBuildLabel: "old-stamped"}},
+			{Labels: map[string]string{imageref.SourceBuildLabel: "old-success"}},
+		}
+		// One SQL exclusion per tagged image would exceed SQLite's expression depth limit.
+		for i := range 1000 {
+			id := strconv.Itoa(i)
+			images = append(images, mobyImage.Summary{
+				RepoTags: []string{"hello:" + id},
+				Labels:   map[string]string{imageref.SourceBuildLabel: id},
+			})
+		}
+		_ = json.MarshalWrite(w, images)
 	}))
 	t.Cleanup(server.Close)
 	dockerClient, err := mobyClient.New(
@@ -633,11 +647,23 @@ func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testi
 		imageref.SourceRevisionLabel: "0123456789abcdef",
 	}
 
-	assert.Equal(t, "digest", svc.TagPolicy(t.Context(), "app:1.2.3", stamped).Strategy)
+	queries := 0
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_source_builds", func(*gorm.DB) {
+		queries++
+	}))
+	ctx := WithSourceBuildCache(t.Context())
+	assert.Equal(t, "digest", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
 	// An image built from the stamped base inherits its labels but is not a tag of its build.
-	assert.Equal(t, "tag", svc.TagPolicy(t.Context(), "registry.example.com/derived:2.0.0", stamped).Strategy)
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "registry.example.com/derived:2.0.0", stamped).Strategy)
+	assert.Equal(t, "digest", svc.TagPolicy(WithSourceBuildCache(ctx), "app:1.2.3", stamped).Strategy)
+	assert.Equal(t, 1, queries)
 	stamped[imageref.SourceBuildLabel] = "other-environment-build"
-	assert.Equal(t, "tag", svc.TagPolicy(t.Context(), "app:1.2.3", stamped).Strategy)
+	for range 2 {
+		assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	}
+	assert.Equal(t, 2, queries)
+	assert.Equal(t, "tag", svc.TagPolicy(WithSourceBuildCache(t.Context()), "app:1.2.3", stamped).Strategy)
+	assert.Equal(t, 3, queries)
 }
 
 func setupBuildHistoryTestDB() (*database.DB, error) {

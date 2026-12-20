@@ -32,7 +32,6 @@
 
 	let {
 		table,
-		rowIndex,
 		selectedIdSet,
 		selectionDisabled = false,
 		onToggleRowSelection,
@@ -51,7 +50,6 @@
 		empty
 	}: {
 		table: ArcaneSvelteTable<TData>;
-		rowIndex: ReadonlyMap<string, { row: ArcaneRow<TData>; index: number }>;
 		selectedIdSet: ReadonlySet<string>;
 		selectionDisabled?: boolean;
 		onToggleRowSelection: (id: string, selected: boolean, modifiers?: SelectionModifiers) => void;
@@ -140,7 +138,7 @@
 		return () => observer.disconnect();
 	});
 
-	const displayEntries = $derived(getTableDisplayEntries(table.getRowModel().rows, rowIndex, groupedRows, groupCollapsedState));
+	const displayEntries = $derived(getTableDisplayEntries(table.getRowModel(), groupedRows, groupCollapsedState));
 
 	const entries = $derived.by((): GridEntry[] => {
 		const out: GridEntry[] = [];

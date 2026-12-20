@@ -218,7 +218,7 @@ func (h *ImageHandler) TagImage(ctx context.Context, input *TagImageInput) (*han
 		return nil, huma.Error400BadRequest("repository is required")
 	}
 	target := strings.TrimSuffix(strings.TrimSpace(input.Body.Repository)+":"+strings.TrimSpace(input.Body.Tag), ":")
-	if exists, existsErr := h.imageService.ImageExistsLocally(ctx, target); existsErr != nil || exists {
+	if exists, _, existsErr := h.imageService.InspectLocalImage(ctx, target); existsErr != nil || exists {
 		if accessErr := h.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesTag, target); accessErr != nil {
 			return nil, accessErr
 		}

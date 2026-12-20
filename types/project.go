@@ -577,8 +577,7 @@ type (
 	}
 
 	ComposeImageOperations struct {
-		Exists        func(context.Context, string) (bool, error)
-		LastTagged    func(context.Context, string) (time.Time, error)
+		Inspect       func(context.Context, string) (exists bool, lastTagged time.Time, err error)
 		Pull          func(context.Context, string, io.Writer) error
 		Build         func(context.Context, BuildRequest, io.Writer, string) error
 		BuildProvider string
@@ -627,6 +626,7 @@ type (
 		AuthConfigs map[string]mobyRegistry.AuthConfig
 		ComposeTarget
 		WaitTimeout     time.Duration
+		ImagesPrepared  bool
 		RemoveOrphans   bool
 		ForceRecreate   bool
 		RecreateVolumes bool

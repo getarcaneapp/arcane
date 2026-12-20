@@ -13,18 +13,12 @@
 	import { ArrowDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
-	import { ansiToHtml, nowInstantString } from '#lib/utils/formatting.js';
+	import { nowInstantString } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { ReconnectingWebSocket } from '#lib/utils/ws.js';
 
 	import LogRow from './log-row.svelte';
-	import {
-		buildLogDisplayEntries,
-		getStructuredLog,
-		tintLogLevel,
-		type LogViewerDisplayEntry,
-		type LogViewerEntry
-	} from './log-viewer.utils';
+	import { buildLogDisplayEntries, getStructuredLog, type LogViewerDisplayEntry, type LogViewerEntry } from './log-viewer.utils';
 
 	interface Props {
 		class?: string;
@@ -366,7 +360,6 @@
 			timestamp: logData.timestamp || nowInstantString(),
 			level: logData.level as LogViewerEntry['level'],
 			message: logData.message,
-			html: tintLogLevel(ansiToHtml(logData.message)),
 			service: logData.service,
 			containerId: logData.containerId ?? (type === 'container' ? (containerId ?? undefined) : undefined)
 		};

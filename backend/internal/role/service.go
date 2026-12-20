@@ -32,6 +32,8 @@ import (
 )
 
 type (
+	GlobalAdminSet map[string]struct{}
+
 	RoleService struct {
 		db             *database.DB
 		userCache      *cache.Cache[string, *authz.PermissionSet]
@@ -560,39 +562,34 @@ func VerifyIDsExist(query *gorm.DB, idSet map[string]struct{}, kind string) erro
 }
 
 func (s *RoleService) CountGlobalAdmins(ctx context.Context, tx *gorm.DB, excludedUserID string) (int, error) {
+	if strings.TrimSpace(excludedUserID) != "" {
+		tx = tx.Where("u.id <> ?", excludedUserID)
+	}
+	admins, err := GlobalAdminsInDB(ctx, tx)
+	return len(admins), err
+}
+
+func GlobalAdminsInDB(ctx context.Context, tx *gorm.DB) (GlobalAdminSet, error) {
 	type globalPermissionRow struct {
 		UserID      string `gorm:"column:user_id"`
 		Permissions string `gorm:"column:permissions"`
 	}
 
 	var rows []globalPermissionRow
-	query := tx.WithContext(ctx).
-		Table("users AS u").
+	if err := tx.WithContext(ctx).Table(`(
+		SELECT user_id, role_id FROM user_role_assignments WHERE environment_id IS NULL
+		UNION ALL
+		SELECT gm.user_id, gra.role_id FROM group_members gm
+		JOIN group_role_assignments gra ON gra.group_id = gm.group_id
+		WHERE gra.environment_id IS NULL
+	) AS assignments`).
 		Select("u.id AS user_id, r.permissions AS permissions").
-		Joins("INNER JOIN user_role_assignments ura ON ura.user_id = u.id AND ura.environment_id IS NULL").
-		Joins("INNER JOIN roles r ON r.id = ura.role_id").
-		Where("u.is_service_account = ? AND u.disabled = ?", false, false)
-	if strings.TrimSpace(excludedUserID) != "" {
-		query = query.Where("u.id <> ?", excludedUserID)
+		Joins("JOIN users AS u ON u.id = assignments.user_id").
+		Joins("JOIN roles AS r ON r.id = assignments.role_id").
+		Where("u.is_service_account = ? AND u.disabled = ?", false, false).
+		Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("failed to list global role permissions for admin count: %w", err)
 	}
-	if err := query.Scan(&rows).Error; err != nil {
-		return 0, fmt.Errorf("failed to list global role permissions for admin count: %w", err)
-	}
-	var groupRows []globalPermissionRow
-	groupQuery := tx.WithContext(ctx).
-		Table("users AS u").
-		Select("u.id AS user_id, r.permissions AS permissions").
-		Joins("INNER JOIN group_members gm ON gm.user_id = u.id").
-		Joins("INNER JOIN group_role_assignments gra ON gra.group_id = gm.group_id AND gra.environment_id IS NULL").
-		Joins("INNER JOIN roles r ON r.id = gra.role_id").
-		Where("u.is_service_account = ? AND u.disabled = ?", false, false)
-	if strings.TrimSpace(excludedUserID) != "" {
-		groupQuery = groupQuery.Where("u.id <> ?", excludedUserID)
-	}
-	if err := groupQuery.Scan(&groupRows).Error; err != nil {
-		return 0, fmt.Errorf("failed to list group global role permissions for admin count: %w", err)
-	}
-	rows = append(rows, groupRows...)
 
 	permissionsByUser := make(map[string]*authz.PermissionSet, len(rows))
 	for _, r := range rows {
@@ -603,18 +600,40 @@ func (s *RoleService) CountGlobalAdmins(ctx context.Context, tx *gorm.DB, exclud
 		}
 		perms, err := decodePermissionsJSON(r.Permissions)
 		if err != nil {
-			return 0, fmt.Errorf("failed to decode role permissions: %w", err)
+			return nil, fmt.Errorf("failed to decode role permissions: %w", err)
 		}
 		ps.AddGlobal(perms...)
 	}
 
-	count := 0
-	for _, ps := range permissionsByUser {
+	admins := make(GlobalAdminSet)
+	for id, ps := range permissionsByUser {
 		if ps.IsGlobalAdmin() {
-			count++
+			admins[id] = struct{}{}
 		}
 	}
-	return count, nil
+	return admins, nil
+}
+
+// RefreshUser checks only the changed user while the transaction holds the global admin guard.
+func (admins GlobalAdminSet) RefreshUser(ctx context.Context, tx *gorm.DB, userID string) error {
+	current, err := GlobalAdminsInDB(ctx, tx.Where("u.id = ?", userID))
+	if err != nil {
+		return err
+	}
+	if _, ok := current[userID]; !ok {
+		return admins.Remove(userID)
+	}
+	admins[userID] = struct{}{}
+	return nil
+}
+
+func (admins GlobalAdminSet) Remove(userID string) error {
+	// Rejected changes roll back to a savepoint, so keep the previous set intact.
+	if _, ok := admins[userID]; len(admins) == 0 || (ok && len(admins) == 1) {
+		return common.ErrNoGlobalAdminRemains
+	}
+	delete(admins, userID)
+	return nil
 }
 
 func (s *RoleService) ResolvePermissions(ctx context.Context, userID string) (*authz.PermissionSet, error) {

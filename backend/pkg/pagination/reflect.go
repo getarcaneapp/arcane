@@ -48,18 +48,10 @@ func PaginateAndSortDB[M any](params QueryParams, query *gorm.DB, result *[]M) (
 		query = query.Clauses(clause.OrderBy{Columns: orderColumns})
 	}
 
-	limit := params.Limit
-	// limit = -1 means "show all" - skip pagination
-	if limit == -1 {
+	if params.Limit == -1 {
 		return paginateDBAll(query, result)
 	}
-	if limit <= 0 {
-		limit = 20
-	} else if limit > 100 {
-		limit = 100
-	}
-
-	return paginateDB(params.Start, limit, query, result, params.SkipCount)
+	return paginateDB(params.Params, query, result)
 }
 
 func orderedByID(query *gorm.DB) bool {
@@ -102,12 +94,11 @@ func paginateDBAll[M any](query *gorm.DB, result *[]M) (Response, error) {
 	}, nil
 }
 
-func paginateDB[M any](offset, pageSize int, query *gorm.DB, result *[]M, skipCount bool) (Response, error) {
-	if offset < 0 {
-		offset = 0
-	}
-	if pageSize < 1 {
-		pageSize = 1
+func paginateDB[M any](params Params, query *gorm.DB, result *[]M) (Response, error) {
+	offset := max(params.Start, 0)
+	pageSize := min(params.Limit, 100)
+	if pageSize <= 0 {
+		pageSize = 20
 	}
 
 	// CurrentPage is a display value derived from the offset; the query itself
@@ -115,18 +106,18 @@ func paginateDB[M any](offset, pageSize int, query *gorm.DB, result *[]M, skipCo
 	// is honoured rather than rounded.
 	page := (offset / pageSize) + 1
 
-	var totalItems int64
-	if !skipCount {
+	totalItems := kit.FromPtr(params.KnownTotal)
+	if !params.SkipCount && params.KnownTotal == nil {
 		if err := query.Count(&totalItems).Error; err != nil {
 			return Response{}, err
 		}
 	}
 
-	if err := query.Offset(offset).Limit(pageSize + kit.Ternary(skipCount, 1, 0)).Find(result).Error; err != nil {
+	if err := query.Offset(offset).Limit(pageSize + kit.Ternary(params.SkipCount, 1, 0)).Find(result).Error; err != nil {
 		return Response{}, err
 	}
 
-	if skipCount {
+	if params.SkipCount {
 		hasNextPage := len(*result) > pageSize
 		*result = (*result)[:min(len(*result), pageSize)]
 		return Response{

@@ -74,11 +74,21 @@ WHERE sampled_at >= ? AND sampled_at <= ?
 GROUP BY bucket
 ORDER BY bucket`
 
-	// Containers sampled in one tick share sampled_at, so the inner query totals a project per tick before bucketing.
-	resourceHistoryQuery = `SELECT (t.sampled_at / ?) * ? AS bucket,
+	resourceHistorySelect = `SELECT (t.sampled_at / ?) * ? AS bucket,
 	AVG(t.cpu_percent) AS cpu_percent, AVG(t.memory_used) AS memory_used, AVG(t.memory_limit) AS memory_limit,
 	AVG(t.net_rx_rate) AS net_rx_rate, AVG(t.net_tx_rate) AS net_tx_rate,
-	AVG(t.block_read_rate) AS block_read_rate, AVG(t.block_write_rate) AS block_write_rate,
+	AVG(t.block_read_rate) AS block_read_rate, AVG(t.block_write_rate) AS block_write_rate,`
+
+	// Each container has at most one sample per tick.
+	containerHistoryQuery = resourceHistorySelect + `
+	1 AS containers
+FROM container_metric_samples AS t
+WHERE container_id = ? AND sampled_at >= ? AND sampled_at <= ?
+GROUP BY bucket
+ORDER BY bucket`
+
+	// Containers sampled in one tick share sampled_at, so the inner query totals a project per tick before bucketing.
+	projectHistoryQuery = resourceHistorySelect + `
 	MAX(t.containers) AS containers
 FROM (
 	SELECT sampled_at,
@@ -87,7 +97,7 @@ FROM (
 		SUM(block_read_rate) AS block_read_rate, SUM(block_write_rate) AS block_write_rate,
 		COUNT(*) AS containers
 	FROM container_metric_samples
-	WHERE %s AND sampled_at >= ? AND sampled_at <= ?
+	WHERE project_id = ? AND sampled_at >= ? AND sampled_at <= ?
 	GROUP BY sampled_at
 ) AS t
 GROUP BY bucket

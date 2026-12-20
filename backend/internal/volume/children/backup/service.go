@@ -772,9 +772,9 @@ func (s *Service) expiredUnmanagedBackupIDs(ctx context.Context, sweep types.Unm
 	if len(listed.Warnings) > 0 {
 		return nil, fmt.Errorf("docker volume list is incomplete: %s", strings.Join(listed.Warnings, "; "))
 	}
-	volumeNames := make([]string, 0, len(listed.Items))
+	volumeNames := make(map[string]bool, len(listed.Items))
 	for _, item := range listed.Items {
-		volumeNames = append(volumeNames, item.Name)
+		volumeNames[item.Name] = true
 	}
 	policyIDs, err := s.deps.Policies.IDs(ctx, backupInternal.PolicyVolume)
 	if err != nil {
@@ -791,18 +791,23 @@ func (s *Service) expiredUnmanagedBackupIDs(ctx context.Context, sweep types.Unm
 }
 
 // Manual backups outlive their schedule, so only their volume decides.
-func orphanedVolumeBackupIDs(candidates []unmanagedCandidate, volumeNames, policyIDs []string) []string {
+func orphanedVolumeBackupIDs(candidates []unmanagedCandidate, volumeNames map[string]bool, policyIDs []string) []string {
+	activePolicyIDs := make(map[string]bool, len(policyIDs))
+	for _, id := range policyIDs {
+		activePolicyIDs[id] = true
+	}
+
 	var orphaned []string
 	for _, candidate := range candidates {
 		if candidate.Trigger == types.VolumeBackupTriggerDiscovered {
 			continue
 		}
-		managed := candidate.PolicyID == "" || candidate.Trigger == types.VolumeBackupTriggerManual || slices.Contains(policyIDs, candidate.PolicyID)
+		managed := candidate.PolicyID == "" || candidate.Trigger == types.VolumeBackupTriggerManual || activePolicyIDs[candidate.PolicyID]
 		if series, ok := strings.CutPrefix(candidate.PolicyID, types.SystemVolumePolicyPrefix); ok && candidate.Trigger != types.VolumeBackupTriggerManual {
 			owner, _, _ := strings.Cut(series, ":")
-			managed = owner == types.SystemVolumeManualSeriesOwner || slices.Contains(policyIDs, owner)
+			managed = owner == types.SystemVolumeManualSeriesOwner || activePolicyIDs[owner]
 		}
-		if !managed || !slices.Contains(volumeNames, candidate.VolumeName) {
+		if !managed || !volumeNames[candidate.VolumeName] {
 			orphaned = append(orphaned, candidate.ID)
 		}
 	}
@@ -1045,9 +1050,10 @@ func (s *Service) discoverLocalBackups(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	known := backupInternal.SnapshotIDSet(knownIDs)
 	var entries []*types.VolumeBackup
 	for _, snapshot := range snapshots {
-		if slices.Contains(knownIDs, snapshot.ID) {
+		if _, exists := known[snapshot.ID]; exists {
 			continue
 		}
 		if entry := discoveredVolumeBackup("", "", snapshot); entry != nil {
@@ -1085,10 +1091,7 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 	if err != nil {
 		return 0, nil, err
 	}
-	known := make(map[string]struct{}, len(knownIDs))
-	for _, id := range knownIDs {
-		known[id] = struct{}{}
-	}
+	known := backupInternal.SnapshotIDSet(knownIDs)
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
 	if err != nil {
 		return 0, nil, err

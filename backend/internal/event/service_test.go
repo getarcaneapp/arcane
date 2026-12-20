@@ -355,6 +355,21 @@ func TestEventService_ListEventsPaginated_TypeCategoryFilter(t *testing.T) {
 	require.ElementsMatch(t, []string{"container.start", "container.stop"}, listWithTypeFilter("container"))
 	require.ElementsMatch(t, []string{"image.pull"}, listWithTypeFilter("image.pull"))
 	require.ElementsMatch(t, []string{"container.start", "container.stop", "image.pull"}, listWithTypeFilter("container,image.pull"))
+
+	tied := time.Unix(1700000000, 0).UTC()
+	require.NoError(t, db.Create(&[]Event{
+		{ID: "a", Timestamp: tied.Add(-time.Second), EnvironmentID: new("env-a"), Type: EventTypeContainerDie},
+		{ID: "c", Timestamp: tied, EnvironmentID: new("env-a"), Type: EventTypeContainerOOM},
+		{ID: "b", Timestamp: tied, EnvironmentID: new("env-a"), Type: EventTypeContainerDie},
+		{ID: "d", Timestamp: tied.Add(time.Second), EnvironmentID: new("env-b"), Type: EventTypeContainerOOM},
+		{ID: "e", Timestamp: tied.Add(time.Second), EnvironmentID: new("env-a"), Type: EventTypeContainerStart},
+	}).Error)
+
+	recent, err := svc.ListRecentEnvironmentEvents(ctx, "env-a", []string{"container.oom,container.die,container.die"}, 2)
+	require.NoError(t, err)
+	require.Len(t, recent, 2)
+	require.Equal(t, "b", recent[0].ID)
+	require.Equal(t, "c", recent[1].ID)
 }
 
 func TestIngestAgentEventAuthenticatedEnvironment(t *testing.T) {
