@@ -17,7 +17,7 @@ import (
 
 type (
 	Service struct {
-		changes           *concurrency.Signal[string]
+		changes           *concurrency.Signal[types.Activity]
 		subscribers       map[int]*subscriber
 		terminalPublished map[string]time.Time
 		nextSubID         int
@@ -51,7 +51,7 @@ const (
 	subscriberMessageQueueLimit = 256
 )
 
-func NewService(changes *concurrency.Signal[string]) *Service {
+func NewService(changes *concurrency.Signal[types.Activity]) *Service {
 	return &Service{
 		changes:           changes,
 		subscribers:       map[int]*subscriber{},
@@ -200,7 +200,7 @@ func (s *Service) PublishActivity(item types.Activity) {
 		Activity:   &item,
 		Timestamp:  time.Now(),
 	})
-	s.changes.Publish(item.EnvironmentID)
+	s.changes.Publish(item)
 }
 
 func (s *Service) PublishMessage(environmentID string, activityType types.ActivityType, message types.ActivityMessage) {

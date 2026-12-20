@@ -49,12 +49,13 @@
 		LayersIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { invalidateContainerUpdateQueries } from '#lib/query/containers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
-	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
@@ -70,7 +71,6 @@
 		type EnvironmentRow,
 		environmentName,
 		hasShownPermission,
-		listScopes,
 		rowKey
 	} from '#lib/utils/environments.js';
 	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
@@ -105,7 +105,6 @@
 		containers,
 		selectedIds = $bindable(),
 		requestOptions = $bindable(),
-		groupByProject = $bindable(false),
 		withoutFilters = false,
 		loading = false,
 		onRetry,
@@ -115,8 +114,7 @@
 		scope: string;
 		containers: ContainerPage;
 		selectedIds: string[];
-		requestOptions: SearchPaginationSortRequest;
-		groupByProject?: boolean;
+		requestOptions: ContainerListRequestOptions;
 		withoutFilters?: boolean;
 		loading?: boolean;
 		onRetry: () => Promise<unknown>;
@@ -140,14 +138,7 @@
 		() => environmentStore.shown.map((env) => env.id),
 		() => {
 			if (!updateTableMounted || scope !== environmentStore.shownKey) return;
-			for (const listScope of listScopes(environmentStore.shown.map((env) => env.id))) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(listScope) });
-				void queryClient.invalidateQueries({ queryKey: queryKeys.projects.listPrefix(listScope) });
-			}
-			for (const env of environmentStore.shown) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.containers.environment(env.id) });
-				void queryClient.invalidateQueries({ queryKey: queryKeys.projects.environment(env.id) });
-			}
+			void invalidateContainerUpdateQueries(queryClient, 'containers');
 		}
 	);
 
@@ -162,7 +153,7 @@
 	const ENVIRONMENT_GROUP_PREFIX = 'environment:';
 	const defaultSort: SortState = { column: 'created', direction: 'desc' };
 
-	function isResourceSort(sort: SearchPaginationSortRequest['sort']): boolean {
+	function isResourceSort(sort: ContainerListRequestOptions['sort']): boolean {
 		return sort?.column === 'cpuUsage' || sort?.column === 'memoryUsage';
 	}
 
@@ -177,7 +168,7 @@
 		return requestOptions;
 	});
 
-	function withSupportedSort(next: SearchPaginationSortRequest): SearchPaginationSortRequest {
+	function withSupportedSort(next: ContainerListRequestOptions): ContainerListRequestOptions {
 		if (containers.resourceSortSupported === true || !isResourceSort(next?.sort)) return next;
 		tablePreferences?.persistSort(defaultSort);
 		return {
@@ -196,9 +187,7 @@
 		requestKey: 'includeInternal' | 'includeHidden',
 		value: boolean
 	) {
-		const currentSetting = (customSettings[settingsKey] as boolean) ?? false;
-		const currentRequest = requestOptions?.[requestKey] ?? false;
-		if (value === currentSetting && value === currentRequest) return;
+		if (value === requestOptions[requestKey]) return;
 
 		customSettings = { ...customSettings, [settingsKey]: value };
 		tablePreferences?.persistCustomSettings(customSettings);
@@ -242,10 +231,7 @@
 		persistSort(sort: SortState | undefined): void;
 	}>();
 	let customSettings = $state<Record<string, unknown>>({});
-	let showInternal = $derived.by(() => {
-		return (customSettings['showInternalContainers'] as boolean) ?? false;
-	});
-	let showHidden = $derived((customSettings['showHiddenContainers'] as boolean) ?? false);
+	const groupByProject = $derived(requestOptions.groupByProject === true);
 	const showSwarmTaskHostnames = $derived(customSettings['showSwarmTaskHostnames'] === true);
 	const groupByEnvironment = $derived(customSettings['groupByEnvironment'] === true);
 	let hideExposedPorts = $derived.by(() => {
@@ -353,32 +339,25 @@
 	const canConvertToCompose = $derived(
 		hasShownPermission('projects:create') && settingsStore.current?.experimentalFeaturesEnabled === true
 	);
-	const selectedEnvironmentIds = $derived(
-		new Set(containers.data?.filter((c) => selectedIds?.includes(rowKey(c))).map((c) => c.environmentId))
-	);
+	const updatableIds = $derived(new Set(containers.data.filter((c) => c.updateInfo?.hasUpdate).map(rowKey)));
+	const selectedUpdatableIds = $derived(selectedIds.filter((id) => updatableIds.has(id)));
+	const selectedContainers = $derived.by(() => {
+		if (!selectedIds.length) return [];
+		const ids = new Set(selectedIds);
+		return containers.data.filter((c) => ids.has(rowKey(c)));
+	});
+	const selectedEnvironmentIds = $derived(new Set(selectedContainers.map((c) => c.environmentId)));
 
-	function handleBulkConvert(ids: string[]) {
-		const convertible = (containers.data ?? []).filter((c) => ids.includes(rowKey(c)) && !c.labels?.[COMPOSE_PROJECT_LABEL]);
+	function handleBulkConvert() {
+		const convertible = selectedContainers.filter((c) => !c.labels?.[COMPOSE_PROJECT_LABEL]);
 		if (convertible.length === 0) return;
 		const fromEnv = encodeURIComponent(convertible[0]!.environmentId);
 		goto(resolve(`/(app)/projects/new?fromContainers=${convertible.map((c) => c.id).join(',')}&fromEnv=${fromEnv}`));
 	}
 
-	function filterUpdatableContainerIds() {
-		return selectedIds?.filter((id) => {
-			const container = containers.data?.find((c) => rowKey(c) === id);
-			return container?.updateInfo?.hasUpdate;
-		});
-	}
-
 	function handleSelectedBulkUpdate(ids: string[]) {
-		const validUpdateIds = filterUpdatableContainerIds();
-
-		if (!validUpdateIds?.length) {
-			return;
-		}
-
-		handleBulkUpdate(validUpdateIds, ids);
+		if (!selectedUpdatableIds.length) return;
+		handleBulkUpdate(selectedUpdatableIds, ids);
 	}
 
 	// Mounted only while a row is targeted, so each open gets fresh state.
@@ -395,22 +374,6 @@
 		tablePreferencesReady = ready;
 		if (!ready || wasReady) return;
 
-		const persistedInternal = (customSettings['showInternalContainers'] as boolean) ?? false;
-		const persistedHidden = (customSettings['showHiddenContainers'] as boolean) ?? false;
-		const includeFlagsChanged =
-			persistedInternal !== (requestOptions?.includeInternal ?? false) ||
-			persistedHidden !== (requestOptions?.includeHidden ?? false);
-		const persistedGroupByProject = (customSettings['groupByProject'] as boolean) ?? false;
-		groupByProject = persistedGroupByProject;
-
-		if (includeFlagsChanged || persistedGroupByProject) {
-			requestOptions = {
-				...requestOptions,
-				includeInternal: persistedInternal,
-				includeHidden: persistedHidden,
-				pagination: { page: 1, limit: getCurrentLimit() }
-			};
-		}
 		requestOptions = withSupportedSort(requestOptions);
 	}
 
@@ -430,9 +393,9 @@
 		// The two groupings are mutually exclusive.
 		customSettings = { ...customSettings, groupByProject: value, ...(value && { groupByEnvironment: false }) };
 		tablePreferences?.persistCustomSettings(customSettings);
-		groupByProject = value;
 		requestOptions = {
 			...requestOptions,
+			groupByProject: value,
 			pagination: { page: 1, limit: getCurrentLimit() }
 		};
 	}
@@ -600,12 +563,10 @@
 				icon: PlayIcon
 			});
 		}
-		if (canUpdateContainers && filterUpdatableContainerIds()?.length > 0) {
+		if (canUpdateContainers && selectedUpdatableIds.length > 0) {
 			actions.push({
 				id: 'update',
-				label: m.containers_bulk_update({
-					count: filterUpdatableContainerIds()?.length ?? 0
-				}),
+				label: m.containers_bulk_update({ count: selectedUpdatableIds.length }),
 				action: 'update',
 				onclick: handleSelectedBulkUpdate,
 				loading: isBulkLoading.update,
@@ -1374,13 +1335,13 @@
 		</span>
 	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
-		checked={showInternal}
+		checked={requestOptions.includeInternal}
 		onCheckedChange={(v) => setIncludeFlag('showInternalContainers', 'includeInternal', !!v)}
 	>
 		{`${m.common_show()} ${m.internal()} ${m.containers()}`}
 	</DropdownMenu.CheckboxItem>
 	<DropdownMenu.CheckboxItem
-		checked={showHidden}
+		checked={requestOptions.includeHidden}
 		onCheckedChange={(v) => setIncludeFlag('showHiddenContainers', 'includeHidden', !!v)}
 	>
 		{`${m.common_show()} ${m.hidden()} ${m.containers()}`}

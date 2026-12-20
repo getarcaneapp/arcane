@@ -31,20 +31,19 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import {
-		compareWorkspaceFileEntries,
+		compareWorkspaceNames,
+		flattenWorkspaceRows,
+		groupWorkspaceFileEntries,
 		joinWorkspaceFilePath,
 		workspaceFileBasename,
 		workspaceFileParentPath,
 		workspaceFilePathMatches,
 		validateWorkspaceFileName,
-		type WorkspaceDisplayEntry
+		type WorkspaceDisplayEntry,
+		type WorkspaceTreeRow as TreeRow
 	} from '#lib/utils/workspace-files.js';
 
 	type DialogMode = 'create_file' | 'create_folder' | 'rename' | 'move' | 'upload';
-	type TreeRow = WorkspaceDisplayEntry & {
-		depth: number;
-		hasChildren: boolean;
-	};
 	type WorkspaceTreeMenuItem = {
 		id: string;
 		label: string;
@@ -165,7 +164,8 @@
 		if (selectedWorkspaceEntry?.isDirectory) return selectedWorkspaceEntry.relativePath;
 		return workspaceFileParentPath(selectedWorkspacePath);
 	});
-	const rows = $derived.by(() => flattenRows(entries, openFolders));
+	const entriesByParent = $derived(groupWorkspaceFileEntries(entries));
+	const rows = $derived(flattenWorkspaceRows(entriesByParent, openFolders));
 	const hasDirectories = $derived(entries.some((entry) => entry.isDirectory));
 	const canCreateFile = $derived(!!onCreateFile);
 	const canCreateFolder = $derived(!!onCreateFolder);
@@ -216,27 +216,6 @@
 		};
 	}
 
-	function flattenRows(files: WorkspaceDisplayEntry[], folderStates: Record<string, boolean>): TreeRow[] {
-		const byParent = Map.groupBy(files, (entry) => workspaceFileParentPath(entry.relativePath));
-		for (const siblings of byParent.values()) {
-			siblings.sort(compareWorkspaceFileEntries);
-		}
-
-		const result: TreeRow[] = [];
-		const appendRows = (parentPath: string, depth: number) => {
-			for (const entry of byParent.get(parentPath) ?? []) {
-				const hasChildren = (byParent.get(entry.relativePath) ?? []).length > 0;
-				result.push({ ...entry, depth, hasChildren });
-				if (entry.isDirectory && folderStates[entry.relativePath] === true) {
-					appendRows(entry.relativePath, depth + 1);
-				}
-			}
-		};
-
-		appendRows('', 0);
-		return result;
-	}
-
 	function openCreateDialog(mode: Extract<DialogMode, 'create_file' | 'create_folder'>, parentPath = selectedParentPath) {
 		if (disabled) return;
 		dialogMode = mode;
@@ -270,13 +249,8 @@
 		const length = Math.min(aSegments.length, bSegments.length);
 
 		for (let index = 0; index < length; index += 1) {
-			const aSegment = aSegments[index] ?? '';
-			const bSegment = bSegments[index] ?? '';
-			const baseComparison = aSegment.localeCompare(bSegment, undefined, { sensitivity: 'base' });
-			if (baseComparison !== 0) return baseComparison;
-
-			const exactComparison = aSegment.localeCompare(bSegment);
-			if (exactComparison !== 0) return exactComparison;
+			const comparison = compareWorkspaceNames(aSegments[index] ?? '', bSegments[index] ?? '');
+			if (comparison !== 0) return comparison;
 		}
 
 		return aSegments.length - bSegments.length;

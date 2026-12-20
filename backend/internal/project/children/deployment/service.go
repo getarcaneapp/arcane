@@ -107,8 +107,7 @@ func (s *Service) RebuildSourceServices(ctx context.Context, compProj *composeTy
 
 func (s *Service) ImageOperations(user *types.Actor, credentials []types.ContainerRegistryCredential, pinnedImages map[string]string) types.ComposeImageOperations {
 	return types.ComposeImageOperations{
-		Exists:     s.imageService.ImageExistsLocally,
-		LastTagged: s.imageService.ImageLastTagTime,
+		Inspect: s.imageService.InspectLocalImage,
 		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
 			pinned := pinnedImages[refs.NormalizeImageUpdateRef(ref)]
 			if refs.IsImageIDLikeReference(pinned) {

@@ -25,7 +25,6 @@
 		dashboardDiskUsageQuery,
 		dashboardImageCountsQuery,
 		dashboardJobsQuery,
-		dashboardPodmanStatusQuery,
 		dashboardProjectCountsQuery,
 		dashboardRecentEventsQuery,
 		dashboardRiskQuery,
@@ -34,6 +33,7 @@
 		EMPTY_CONTAINER_COUNTS,
 		EMPTY_IMAGE_COUNTS
 	} from '#lib/query/dashboard.js';
+	import { podmanStatusQuery } from '#lib/query/podman.js';
 	import { publicSettingsQuery } from '#lib/query/settings.js';
 	import { emptySettings, settingsService } from '#lib/services/settings-service.js';
 	import { systemService } from '#lib/services/system-service.js';
@@ -294,7 +294,7 @@
 	});
 
 	const podmanQuery = createQuery(() => {
-		const options = dashboardPodmanStatusQuery(loadableEnvironments('podman:read'));
+		const options = podmanStatusQuery(loadableEnvironments('podman:read'));
 		return {
 			...options,
 			placeholderData: keepWithinFilter(options.queryKey)

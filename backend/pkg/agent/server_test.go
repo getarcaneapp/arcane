@@ -289,9 +289,9 @@ func TestTunnelServer_resolveEnvironment_TrimsToken(t *testing.T) {
 		MTLS: NewMTLS(MTLSConfig{}),
 	})
 
-	envID, err := server.resolveEnvironment(t.Context(), "  valid-token  ")
+	identity, err := server.resolveEnvironment(t.Context(), "  valid-token  ", nil)
 	require.NoError(t, err)
-	assert.Equal(t, "env-trimmed", envID)
+	assert.Equal(t, "env-trimmed", identity.environmentID)
 	assert.Equal(t, "valid-token", resolvedToken)
 }
 
@@ -303,7 +303,7 @@ func TestTunnelServer_resolveEnvironment_Errors(t *testing.T) {
 			MTLS:            NewMTLS(MTLSConfig{}),
 			StreamWindowMiB: testStreamWindowMiB,
 		})
-		_, err := server.resolveEnvironment(t.Context(), "token")
+		_, err := server.resolveEnvironment(t.Context(), "token", nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "agent resolver is not configured")
 	})
@@ -318,7 +318,7 @@ func TestTunnelServer_resolveEnvironment_Errors(t *testing.T) {
 			MTLS: NewMTLS(MTLSConfig{}),
 		})
 
-		_, err := server.resolveEnvironment(t.Context(), "   ")
+		_, err := server.resolveEnvironment(t.Context(), "   ", nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "agent token required")
 	})

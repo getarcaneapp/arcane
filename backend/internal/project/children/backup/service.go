@@ -1272,10 +1272,10 @@ func (s *Service) DiscoverBackups(ctx context.Context, opts DiscoverOptions) (in
 	}
 	var found []foundSnapshot
 	for index, repository := range repositories {
-		password, snapshotsErr := s.deps.Repository.RepositoryPassword(ctx, dockerClient, repository, backupInternal.PasswordOptions{ReadOnly: instanceIDs[index] != ""})
-		var listed []backupInternal.DiscoveredSnapshot
-		if snapshotsErr == nil {
-			listed, snapshotsErr = s.deps.Engine.ListSnapshots(ctx, dockerClient, repository, password)
+		access, snapshotsErr := s.deps.Repository.Open(ctx, dockerClient, repository, backupInternal.PasswordOptions{ReadOnly: instanceIDs[index] != ""})
+		listed := access.Snapshots
+		if snapshotsErr == nil && listed == nil {
+			listed, snapshotsErr = s.deps.Engine.ListSnapshots(ctx, dockerClient, repository, access.Password)
 		}
 		switch {
 		case snapshotsErr == nil:
@@ -1297,7 +1297,7 @@ func (s *Service) DiscoverBackups(ctx context.Context, opts DiscoverOptions) (in
 					snapshot:        snapshot,
 					s3DestinationID: destinationIDs[index],
 					instanceID:      instanceIDs[index],
-					source:          snapshotSource{password: password, id: snapshot.ID, repository: repository},
+					source:          snapshotSource{password: access.Password, id: snapshot.ID, repository: repository},
 				})
 			}
 		}
@@ -2210,12 +2210,12 @@ func (s *Service) open(ctx context.Context, dockerClient *mobyClient.Client, ent
 			errs = append(errs, err)
 			continue
 		}
-		password, err := s.deps.Repository.RepositoryPassword(ctx, dockerClient, repository, backupInternal.PasswordOptions{ReadOnly: remote && entry.RemoteInstanceID != ""})
+		access, err := s.deps.Repository.Open(ctx, dockerClient, repository, backupInternal.PasswordOptions{ReadOnly: remote && entry.RemoteInstanceID != ""})
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		source := snapshotSource{repository: repository, password: password, id: id}
+		source := snapshotSource{repository: repository, password: access.Password, id: id}
 		manifest, err := s.readManifest(ctx, dockerClient, source)
 		if err == nil {
 			return source, manifest, nil

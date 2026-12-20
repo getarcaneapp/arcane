@@ -19,6 +19,7 @@ import (
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
+	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
@@ -68,8 +69,9 @@ type (
 
 	// scanDockerClient shares one timeout-bounded Docker client across a tag scan.
 	scanDockerClient struct {
-		client *mobyClient.Client
-		mu     sync.Mutex
+		client         *mobyClient.Client
+		imagePlatforms cache.Cache[string, platforms.Platform]
+		mu             sync.Mutex
 	}
 
 	// scanRegistryMemo memoizes successful lookups for one scan and coalesces concurrent misses per key.
@@ -300,7 +302,7 @@ func (r tagRegistry) AcceptTag(ctx context.Context, candidate updater.TagCandida
 	if err != nil {
 		return false, err
 	}
-	platform, err := registryInternal.ImagePlatform(ctx, dockerClient, candidate)
+	platform, err := registryInternal.ImagePlatform(ctx, dockerClient, candidate, &r.dockerClient.imagePlatforms)
 	if err != nil {
 		return false, err
 	}

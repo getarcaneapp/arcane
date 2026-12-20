@@ -1,8 +1,10 @@
 package types
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"fmt"
+	"strconv"
 	"time"
 
 	mobySwarm "github.com/moby/moby/api/types/swarm"
@@ -635,9 +637,9 @@ func NewSwarmServiceInspect(service mobySwarm.Service) SwarmServiceInspect {
 }
 
 func NewSwarmTaskSummary(task mobySwarm.Task, serviceName, nodeName string) SwarmTaskSummary {
-	name := ""
-	if task.Name != "" {
-		name = task.Name
+	instance := task.NodeID
+	if task.Slot != 0 {
+		instance = strconv.Itoa(task.Slot)
 	}
 
 	image := ""
@@ -650,26 +652,19 @@ func NewSwarmTaskSummary(task mobySwarm.Task, serviceName, nodeName string) Swar
 		containerID = task.Status.ContainerStatus.ContainerID
 	}
 
-	errorMessage := task.Status.Err
-	if errorMessage == "" {
-		errorMessage = task.Status.Message
-	}
-
-	slot := task.Slot
-
 	return SwarmTaskSummary{
 		ID:           task.ID,
-		Name:         name,
+		Name:         cmp.Or(task.Name, cmp.Or(serviceName, task.ServiceID)+"."+instance),
 		ServiceID:    task.ServiceID,
 		ServiceName:  serviceName,
 		NodeID:       task.NodeID,
 		NodeName:     nodeName,
 		DesiredState: string(task.DesiredState),
 		CurrentState: string(task.Status.State),
-		Error:        errorMessage,
+		Error:        task.Status.Err,
 		ContainerID:  containerID,
 		Image:        image,
-		Slot:         slot,
+		Slot:         task.Slot,
 		CreatedAt:    task.CreatedAt,
 		UpdatedAt:    task.UpdatedAt,
 	}

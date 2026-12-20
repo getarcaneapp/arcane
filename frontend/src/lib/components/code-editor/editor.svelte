@@ -502,9 +502,8 @@
 
 	const composeCompletionSource = async (context: CompletionContext) => {
 		if (language !== 'yaml' || effectiveValidationMode !== 'compose' || readOnly) return null;
-		const source = context.state.doc.toString();
 		const analysisModule = await loadComposeAnalysisModule();
-		const yamlContext = analysisModule.findYamlPositionContext(source, context.pos);
+		const yamlContext = analysisModule.findYamlPositionContext(context.state.doc, context.pos);
 		if (!yamlContext) return null;
 
 		const before = context.matchBefore(/[\w.-]*/);
@@ -556,9 +555,9 @@
 	const yamlHover = hoverTooltip(
 		async (view, position) => {
 			if (language !== 'yaml' || effectiveValidationMode !== 'compose' || isSchemaHoverSuppressed(view)) return null;
-			const source = view.state.doc.toString();
+			const text = view.state.doc;
 			const analysisModule = await loadComposeAnalysisModule();
-			const variableRef = analysisModule.resolveVariableSourceAtPosition(source, position, effectiveEditorContext);
+			const variableRef = analysisModule.resolveVariableSourceAtPosition(text, position, effectiveEditorContext);
 			if (variableRef) {
 				return {
 					pos: position,
@@ -571,7 +570,7 @@
 				};
 			}
 
-			const yamlContext = analysisModule.findYamlPositionContext(source, position);
+			const yamlContext = analysisModule.findYamlPositionContext(text, position);
 			if (!yamlContext || !yamlContext.currentKey) return null;
 
 			const schemaModule = await loadComposeSchemaModule();

@@ -1045,9 +1045,10 @@ func (s *Service) discoverLocalBackups(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	known := backupInternal.SnapshotIDSet(knownIDs)
 	var entries []*types.VolumeBackup
 	for _, snapshot := range snapshots {
-		if slices.Contains(knownIDs, snapshot.ID) {
+		if _, exists := known[snapshot.ID]; exists {
 			continue
 		}
 		if entry := discoveredVolumeBackup("", "", snapshot); entry != nil {
@@ -1085,10 +1086,7 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 	if err != nil {
 		return 0, nil, err
 	}
-	known := make(map[string]struct{}, len(knownIDs))
-	for _, id := range knownIDs {
-		known[id] = struct{}{}
-	}
+	known := backupInternal.SnapshotIDSet(knownIDs)
 	dockerClient, err := s.deps.Docker.GetClient(ctx)
 	if err != nil {
 		return 0, nil, err
