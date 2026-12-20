@@ -40,7 +40,7 @@
 		onRootLoad?: (state: BackupFileRootLoadState) => void;
 	} = $props();
 
-	let pages = $state<Record<string, FolderPageState>>({});
+	let pages = $state.raw<Record<string, FolderPageState>>({});
 	const expandedFolders = new SvelteSet<string>();
 	const selectedDirectoryPaths = new SvelteSet<string>();
 	let debouncedSearch = $state(untrack(() => search.trim()));
