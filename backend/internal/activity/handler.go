@@ -480,8 +480,7 @@ func (h *ActivityHandler) listRemoteActivities(
 	fetch func(string) (*types.Paginated[types.Activity], error),
 ) (*handlerutil.Page[types.Activity], error) {
 	params := normalizeRemoteActivityParams(activityListParams(input))
-	window := params.FetchWindow()
-	remoteActivities, remoteTotal, remoteErr := collectActivityWindow(window, func(start, limit int) ([]types.Activity, int64, error) {
+	remoteActivities, remotePage, remoteErr := collectActivityWindow(params.Params, func(start, limit int) ([]types.Activity, pagination.Response, error) {
 		query := url.Values{
 			"start": {strconv.Itoa(start)},
 			"limit": {strconv.Itoa(limit)},
@@ -501,13 +500,13 @@ func (h *ActivityHandler) listRemoteActivities(
 		}
 		remote, err := fetch("/api/agents/0/activities?" + query.Encode())
 		if err != nil {
-			return nil, 0, err
+			return nil, pagination.Response{}, err
 		}
-		return remote.Data, max(remote.Pagination.TotalItems, 0), nil
+		return remote.Data, pagination.Response(remote.Pagination), nil
 	})
 	// The proxy may have exhausted its timeout; manager summaries still need
 	// to be read so an offline environment's queued work remains visible.
-	activities, page, err := h.activityService.ListRemoteActivities(ctx, input.EnvironmentID, remoteActivities, remoteTotal, params)
+	activities, page, err := h.activityService.ListRemoteActivities(ctx, input.EnvironmentID, remoteActivities, remotePage, params)
 	if err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}

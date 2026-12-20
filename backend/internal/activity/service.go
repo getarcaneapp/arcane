@@ -1203,44 +1203,40 @@ func normalizeRemoteActivityParams(params pagination.QueryParams) pagination.Que
 	return params
 }
 
-func collectActivityWindow(window int, fetchPage func(start, limit int) ([]types.Activity, int64, error)) ([]types.Activity, int64, error) {
-	if window == -1 {
+func collectActivityWindow(params pagination.Params, fetchPage func(start, limit int) ([]types.Activity, pagination.Response, error)) ([]types.Activity, pagination.Response, error) {
+	if params.Limit == -1 {
 		return fetchPage(0, -1)
 	}
+	window := params.Start + params.Limit
 	var rows []types.Activity
-	var total int64
+	var page pagination.Response
 	for len(rows) < window {
 		limit := min(remoteActivityPageCeiling, window-len(rows))
-		page, pageTotal, err := fetchPage(len(rows), limit)
+		items, metadata, err := fetchPage(len(rows), limit)
 		if err != nil {
-			return nil, 0, err
+			return nil, pagination.Response{}, err
 		}
-		rows = append(rows, page...)
-		total = pageTotal
-		if len(page) < limit {
+		rows = append(rows, items...)
+		page = metadata
+		if len(items) < limit || !page.HasNextPage {
 			break
 		}
 	}
-	return rows, total, nil
+	return rows, page, nil
 }
 
 func (s *ActivityService) ListRemoteActivities(
 	ctx context.Context,
 	environmentID string,
 	remote []types.Activity,
-	remoteTotal int64,
+	remotePage pagination.Response,
 	params pagination.QueryParams,
 ) ([]types.Activity, pagination.Response, error) {
 	params = normalizeRemoteActivityParams(params)
-	window := params.FetchWindow()
-	activities, localTotal, err := collectActivityWindow(window, func(start, limit int) ([]types.Activity, int64, error) {
+	activities, localPage, err := collectActivityWindow(params.Params, func(start, limit int) ([]types.Activity, pagination.Response, error) {
 		local := params
 		local.Start, local.Limit = start, limit
-		rows, page, err := s.ListActivitiesPaginated(ctx, environmentID, local)
-		if err != nil {
-			return nil, 0, err
-		}
-		return rows, page.TotalItems, nil
+		return s.ListActivitiesPaginated(ctx, environmentID, local)
 	})
 	if err != nil {
 		return nil, pagination.Response{}, err
@@ -1249,11 +1245,11 @@ func (s *ActivityService) ListRemoteActivities(
 		item.EnvironmentID = environmentID
 		activities = append(activities, item)
 	}
-	total := remoteTotal + localTotal
+	total := max(remotePage.TotalItems, 0) + localPage.TotalItems
 	config := pagination.Config[types.Activity]{SortBindings: []pagination.SortBinding[types.Activity]{{
 		Fn: func(a, b types.Activity) int { return compareActivities(a, b, params) },
 	}}}
-	hasNextPage := params.Limit != -1 && len(activities) > params.Start+params.Limit
+	hasNextPage := remotePage.HasNextPage || localPage.HasNextPage || len(activities) > params.Start+params.Limit
 	pageParams := params
 	pageParams.Order = pagination.SortAsc
 	activities = config.OrderAndPaginate(activities, pageParams)
