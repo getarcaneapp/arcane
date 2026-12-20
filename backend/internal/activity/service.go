@@ -37,7 +37,7 @@ import (
 
 type (
 	ActivityService struct {
-		Changes *concurrency.Signal[string]
+		Changes *concurrency.Signal[types.Activity]
 		db      *database.DB
 		pubsub  *pubsub.Service
 		slots   *slots.Service
@@ -75,7 +75,7 @@ var (
 )
 
 func NewActivityService(db *database.DB, settingsService *settingsInternal.SettingsService) *ActivityService {
-	changes := concurrency.NewSignal[string]()
+	changes := concurrency.NewSignal[types.Activity]()
 	return &ActivityService{
 		Changes: changes,
 		db:      db,

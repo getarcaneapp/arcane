@@ -98,12 +98,15 @@ type (
 		tunnels    *concurrency.StateMap[string, *AgentTunnel]
 		history    *concurrency.StateMap[string, TunnelHistory]
 		registered *concurrency.Signal[string]
+		pending    sync.Map // *streamIdentity -> environment ID until registration
 		leases     sync.Map
+		deletions  atomic.Uint64
 		stopped    atomic.Bool
 	}
 
 	TunnelHistory struct {
 		LastDisconnectAt     time.Time
+		lastSynced           *atomic.Int64
 		LastDisconnectReason string
 		Sessions             int
 	}

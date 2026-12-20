@@ -49,19 +49,42 @@ type (
 		ID            string `json:"id,omitempty"`
 	}
 
+	ApnsLiveActivity struct {
+		Attributes     *ApnsActivityAttributes `json:"attributes,omitempty"`
+		Event          string                  `json:"event"`
+		ActivityID     string                  `json:"activityId,omitempty"`
+		AttributesType string                  `json:"attributesType,omitempty"`
+		ContentState   ApnsActivityState       `json:"contentState"`
+		DismissalDate  int64                   `json:"dismissalDate,omitzero"`
+	}
+
+	ApnsActivityAttributes struct {
+		ActivityID      string `json:"activityId"`
+		Title           string `json:"title"`
+		SymbolName      string `json:"symbolName"`
+		EnvironmentName string `json:"environmentName"`
+	}
+
+	ApnsActivityState struct {
+		Progress *float64 `json:"progress,omitempty"`
+		Phase    string   `json:"phase"`
+		State    string   `json:"state"`
+	}
+
 	ApnsEnvelope struct {
-		OccurredAt      time.Time     `json:"occurredAt"`
-		Resource        *ApnsResource `json:"resource,omitempty"`
-		Route           ApnsRoute     `json:"route"`
-		EventID         string        `json:"eventId"`
-		Type            string        `json:"type"`
-		Severity        string        `json:"severity"`
-		EnvironmentID   string        `json:"environmentId"`
-		EnvironmentName string        `json:"environmentName"`
-		Title           string        `json:"title"`
-		Body            string        `json:"body"`
-		ChannelID       string        `json:"channelId"`
-		RecipientIDs    []string      `json:"recipientIds"`
-		Version         int           `json:"v"`
+		OccurredAt      time.Time         `json:"occurredAt"`
+		LiveActivity    *ApnsLiveActivity `json:"liveActivity,omitempty"`
+		Resource        *ApnsResource     `json:"resource,omitempty"`
+		Route           ApnsRoute         `json:"route"`
+		EventID         string            `json:"eventId"`
+		Type            string            `json:"type"`
+		Severity        string            `json:"severity"`
+		EnvironmentID   string            `json:"environmentId"`
+		EnvironmentName string            `json:"environmentName"`
+		Title           string            `json:"title"`
+		Body            string            `json:"body"`
+		ChannelID       string            `json:"channelId"`
+		RecipientIDs    []string          `json:"recipientIds"`
+		Version         int               `json:"v"`
 	}
 )
