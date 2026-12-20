@@ -159,6 +159,7 @@ export function podmanKubeGenerateSourcesQuery(environmentId: string) {
 				canListVolumes ? volumeService.getVolumesForEnvironment(environmentId, LIST_ALL) : { data: [] }
 			]);
 			const infraIds = new Set(pods.data.map((pod) => pod.infraId));
+			const seenNames = new Set<string>();
 			return [
 				...pods.data
 					.filter((pod) => pod.containers?.some((member) => member.id !== pod.infraId))
@@ -170,7 +171,11 @@ export function podmanKubeGenerateSourcesQuery(environmentId: string) {
 						return { value: name, label: name, hint: m.resource_container() };
 					}),
 				...volumes.data.map((volume) => ({ value: volume.name, label: volume.name, hint: m.resource_volume() }))
-			].filter((item, index, all) => all.findIndex((other) => other.value === item.value) === index);
+			].filter(({ value }) => {
+				if (seenNames.has(value)) return false;
+				seenNames.add(value);
+				return true;
+			});
 		}
 	});
 }
