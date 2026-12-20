@@ -59,6 +59,8 @@ func (s *Service) Probe(ctx context.Context, id string, authenticated func(conte
 		return "online", nil
 	case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden:
 		return "error", fmt.Errorf("environment rejected the access token: status code %d", statusCode)
+	case statusCode == http.StatusServiceUnavailable:
+		return "error", common.Classify(common.ErrUnavailable, errors.New("agent reported that its Docker daemon is not responsive"))
 	default:
 		return "error", fmt.Errorf("unexpected status code: %d", statusCode)
 	}
