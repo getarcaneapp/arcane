@@ -97,6 +97,26 @@ func TestTunnelRegistry(t *testing.T) {
 	assert.True(t, tunnel.Conn.IsClosed())
 }
 
+func TestTunnelRegistryForgetIgnoresLateCallbacks(t *testing.T) {
+	registry := NewTunnelRegistry()
+	tunnel := newLeaseTestTunnel(t, "deleted", true)
+	registerTestTunnel(t, registry, tunnel)
+	server := &TunnelServer{registry: registry}
+	renew := server.muxLeaseHandler(t.Context(), tunnel)
+
+	registry.Forget(t.Context(), tunnel.EnvironmentID)
+	registry.recordDisconnect(t.Context(), tunnel)
+	recorder := httptest.NewRecorder()
+	renew.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, muxLeasePath, http.NoBody))
+
+	assert.Equal(t, http.StatusGone, recorder.Code)
+	assert.True(t, tunnel.Conn.IsClosed())
+	assert.True(t, registry.Get(tunnel.EnvironmentID).IsAbsent())
+	assert.True(t, registry.History(tunnel.EnvironmentID).IsAbsent())
+	_, leased := registry.leases.Load(tunnel.EnvironmentID)
+	assert.False(t, leased)
+}
+
 func TestTunnelRegistry_RegisterSessionRejectsCompetingAgent(t *testing.T) {
 	r := NewTunnelRegistry()
 	envID := "env-session-reject"

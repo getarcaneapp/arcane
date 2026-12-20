@@ -255,10 +255,14 @@ func (r *TunnelRegistry) recordSession(ctx context.Context, envID string) {
 func (r *TunnelRegistry) recordDisconnect(ctx context.Context, tunnel *AgentTunnel) {
 	reason := tunnel.MetadataSnapshot().DisconnectReason
 	if err := r.history.Apply(ctx, "record agent tunnel disconnect", func(history map[string]TunnelHistory) (bool, error) {
+		previous, ok := history[tunnel.EnvironmentID]
+		if !ok { // The environment was deleted while the tunnel was closing.
+			return false, nil
+		}
 		history[tunnel.EnvironmentID] = TunnelHistory{
 			LastDisconnectAt:     time.Now(),
 			LastDisconnectReason: reason,
-			Sessions:             history[tunnel.EnvironmentID].Sessions,
+			Sessions:             previous.Sessions,
 		}
 		return true, nil
 	}); err != nil {
@@ -294,6 +298,11 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 			return registerSessionResult{Reason: "another agent session is already active"}, false, nil
 		}
 
+		// Publish session state under the same lock as Forget, before closing any old tunnel.
+		r.recordSession(ctx, envID)
+		if slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease) {
+			r.GrantLeases([]string{envID})
+		}
 		tunnels[envID] = tunnel
 		return registerSessionResult{
 			Accepted: true,
@@ -308,16 +317,28 @@ func (r *TunnelRegistry) RegisterSession(ctx context.Context, tunnel *AgentTunne
 		_ = result.previous.CloseWithReason("replaced by newer agent tunnel session")
 		r.recordDisconnect(ctx, result.previous)
 	}
-	if result.stored && slices.Contains(tunnel.Capabilities, tunnelCapabilityReadinessLease) {
-		r.GrantLeases([]string{envID})
-	}
 	if result.stored {
-		r.recordSession(ctx, envID)
 		r.registered.Publish(envID)
 	}
 	metadata := tunnel.MetadataSnapshot()
 	slog.InfoContext(ctx, "Agent tunnel registered", "environmentId", envID, "sessionId", metadata.SessionID, "securityMode", metadata.SecurityMode)
 	return result.RegisterResult, nil
+}
+
+// Forget discards all tunnel state for a permanently deleted environment.
+func (r *TunnelRegistry) Forget(ctx context.Context, envID string) {
+	ctx = context.WithoutCancel(ctx)
+	tunnel, err := r.tunnels.ApplyTyped(ctx, "forget agent tunnel", func(tunnels map[string]*AgentTunnel) (*AgentTunnel, bool, error) {
+		current, ok := tunnels[envID]
+		delete(tunnels, envID)
+		r.leases.Delete(envID)
+		_, _, removeErr := r.history.Remove(ctx, "forget agent tunnel history", envID)
+		return current, ok, removeErr
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "Failed to forget agent tunnel", "environmentId", envID, "error", err)
+	}
+	_ = tunnel.CloseWithReason("")
 }
 
 func (r *TunnelRegistry) Unregister(envID string) {

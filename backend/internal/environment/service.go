@@ -626,7 +626,8 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 
 	s.agentTokens.sync(id, "")
 	s.accessTokenIndex.sync(id, "")
-	s.tunnels.Unregister(id)
+	s.tunnels.Forget(ctx, id)
+	s.syncedSessions.Delete(id)
 	s.ForgetSyncState(id)
 	s.remoteEnvs.mu.Lock()
 	delete(s.remoteEnvs.envs, id)
