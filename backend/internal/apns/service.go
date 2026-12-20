@@ -66,6 +66,12 @@ type (
 		HTTPClient      *http.Client
 	}
 
+	relayResult struct {
+		UnknownRecipientIDs []string `json:"unknownRecipientIds"`
+		Queued              int      `json:"queued"`
+		Duplicate           bool     `json:"duplicate"`
+	}
+
 	relaySigner struct {
 		algorithm string
 		sign      func([]byte) ([]byte, error)
@@ -686,21 +692,18 @@ func (s *ApnsService) drainOutbox(ctx context.Context) error {
 	return nil
 }
 
-func (s *ApnsService) postEvent(ctx context.Context, raw []byte, signer *relaySigner) (int, []byte, int, error) {
+func (s *ApnsService) postEvent(ctx context.Context, raw []byte, signer *relaySigner) (int, []byte, relayResult, error) {
 	status, respBody, err := s.relayRequest(ctx, http.MethodPost, "/v1/events", raw, signer)
 	switch {
 	case err == nil && (status == http.StatusAccepted || status == http.StatusOK):
-		var parsed struct {
-			UnknownRecipientIDs []string `json:"unknownRecipientIds"`
-			Queued              int      `json:"queued"`
-		}
+		var parsed relayResult
 		if json.Unmarshal(respBody, &parsed) == nil && len(parsed.UnknownRecipientIDs) > 0 {
 			if deleteUnknownDevicesErr := s.db.WithContext(ctx).Where("recipient_id IN ?", parsed.UnknownRecipientIDs).Delete(&Device{}).Error; deleteUnknownDevicesErr != nil {
 				slog.WarnContext(ctx, "Failed to prune stale push devices", "error", deleteUnknownDevicesErr)
 			}
 			s.notifyDevicesChanged()
 		}
-		return status, respBody, parsed.Queued, nil
+		return status, respBody, parsed, nil
 	case err == nil && status == http.StatusGone:
 		if updateSettingErr := s.settings.UpdateSetting(ctx, "apnsChannelId", ""); updateSettingErr != nil {
 			slog.WarnContext(ctx, "Failed to clear revoked push channel", "error", updateSettingErr)
@@ -710,7 +713,7 @@ func (s *ApnsService) postEvent(ctx context.Context, raw []byte, signer *relaySi
 		}
 		s.notifyDevicesChanged()
 	}
-	return status, respBody, 0, err
+	return status, respBody, relayResult{}, err
 }
 
 func (s *ApnsService) sendOutboxEntry(ctx context.Context, entry OutboxEntry, channelID string, signer *relaySigner) bool {

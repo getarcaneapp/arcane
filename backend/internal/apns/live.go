@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -14,10 +15,14 @@ import (
 	"uuid"
 
 	kit "kit.getarcane.app"
+	"kit.getarcane.app/cache"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/common"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
@@ -25,7 +30,8 @@ type (
 	liveTracker struct {
 		service     *ApnsService
 		resolveName func(context.Context, string) string
-		runs        map[liveKey]*liveRun
+		runs        map[liveKey]liveRun
+		finished    cache.Cache[liveKey, time.Time]
 		mu          sync.Mutex
 	}
 
@@ -35,8 +41,9 @@ type (
 	}
 
 	liveRun struct {
-		updated time.Time
-		updates chan types.ApnsActivityState
+		updated    time.Time
+		updates    chan types.ApnsActivityState
+		stopLookup context.CancelFunc
 	}
 )
 
@@ -82,19 +89,36 @@ func (s *ApnsService) RunLiveActivities(ctx context.Context, activities *activit
 			tracker := &liveTracker{
 				service:     s,
 				resolveName: environments.Service().ResolveEnvironmentName,
-				runs:        make(map[liveKey]*liveRun),
+				runs:        map[liveKey]liveRun{},
+				finished:    cache.Cache[liveKey, time.Time]{Capacity: 8192},
 			}
-			unsub := activities.Service().Changes.Subscribe(func(item types.Activity) { tracker.publish(watchCtx, item) })
+			unsub := tracker.subscribe(watchCtx, activities.Service())
 			stop = func() { unsub(); cancel() }
 			go tracker.watchRemote(watchCtx, activities.Handler(), environments.Handler())
 		}
 	}
 }
 
+func (l *liveTracker) subscribe(ctx context.Context, activities *activityInternal.ActivityService) func() {
+	unsubscribe := activities.Changes.Subscribe(func(item types.Activity) { l.publish(ctx, item) })
+	items, _, err := activities.ListActivitiesPaginated(ctx, environmentInternal.LocalEnvironmentID, pagination.QueryParams{
+		Limit:   -1,
+		Filters: map[string]string{"status": "queued,running"},
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to load active local activities", "error", err)
+	}
+	for _, item := range items {
+		l.publish(ctx, item)
+	}
+	return unsubscribe
+}
+
 func (l *liveTracker) watchRemote(ctx context.Context, activities *activityInternal.ActivityHandler, environments *environmentInternal.EnvironmentHandler) {
 	// Share the manager's stream pollers even without an open client. Each send checks the recipient's own grants.
 	permissions := authz.NewPermissionSet()
-	permissions.AddGlobal(authz.PermEnvironmentsList, authz.PermActivitiesList)
+	permissions.AddGlobal(authz.PermEnvironmentsList, authz.PermActivitiesList, authz.PermActivitiesRead)
+	ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, permissions)
 	events := make(chan types.ActivityStreamEvent)
 	go environments.RunRemoteChangePollers(ctx, permissions)
 	go activities.RunRemoteStreamPollers(ctx, permissions, 100, events)
@@ -103,48 +127,106 @@ func (l *liveTracker) watchRemote(ctx context.Context, activities *activityInter
 		case <-ctx.Done():
 			return
 		case event := <-events:
-			for _, item := range event.Activities {
-				l.publish(ctx, item)
+			l.remoteSnapshot(ctx, activities, event)
+		}
+	}
+}
+
+func (l *liveTracker) remoteSnapshot(ctx context.Context, activities *activityInternal.ActivityHandler, event types.ActivityStreamEvent) {
+	visible := map[string]bool{}
+	for _, item := range event.Activities {
+		visible[item.ID] = true
+		l.publish(ctx, item)
+	}
+	if event.Type != "snapshot" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for key, run := range l.runs {
+		if key.environmentID != event.EnvironmentID {
+			continue
+		}
+		if visible[key.id] {
+			if run.stopLookup != nil {
+				run.stopLookup()
+				l.runs[key] = liveRun{updated: run.updated, updates: run.updates}
 			}
+		} else if run.stopLookup == nil {
+			lookupCtx, cancel := context.WithCancel(ctx)
+			l.runs[key] = liveRun{updated: run.updated, updates: run.updates, stopLookup: cancel}
+			go l.followMissing(lookupCtx, activities, key)
+		}
+	}
+}
+
+// A displaced row can still be running, and unchanged first pages produce no further snapshots.
+func (l *liveTracker) followMissing(ctx context.Context, activities *activityInternal.ActivityHandler, key liveKey) {
+	for ctx.Err() == nil {
+		lookupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		detail, err := activities.GetActivity(lookupCtx, &activityInternal.GetActivityInput{
+			EnvironmentID: key.environmentID, ActivityID: key.id, Limit: 1,
+		})
+		cancel()
+		if err == nil && detail.Body.Data.Activity.ID == key.id {
+			l.publish(ctx, detail.Body.Data.Activity)
+		} else if err != nil && ctx.Err() == nil {
+			slog.DebugContext(ctx, "Failed to look up displaced Live Activity", "activityId", key.id, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
 		}
 	}
 }
 
 func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
-	if item.ID == "" || item.EnvironmentID == "" || ctx.Err() != nil {
+	if item.ID == "" || item.EnvironmentID == "" {
 		return
 	}
 	key := liveKey{environmentID: item.EnvironmentID, id: item.ID}
-	updated := cmp.Or(kit.FromPtr(item.UpdatedAt), item.StartedAt)
+	updated := cmp.Or(kit.FromPtr(item.UpdatedAt), kit.FromPtr(item.EndedAt), item.StartedAt)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	run := l.runs[key]
-	active := item.Status == types.ActivityStatusQueued || item.Status == types.ActivityStatusRunning
-	if run == nil && !active {
-		return // Completed history in a remote snapshot is not a new activity.
+	run, exists := l.runs[key]
+	if ctx.Err() != nil || updated.Before(run.updated) {
+		return
 	}
-	if run != nil && updated.Before(run.updated) {
+	// A shared snapshot may arrive after the terminal callback. Only a newer retry can reopen the ID.
+	if ended, ok := l.finished.Peek(key); ok && !updated.After(ended) {
 		return
 	}
 	state := activityState(item)
-	if run == nil {
-		run = &liveRun{updated: updated, updates: make(chan types.ApnsActivityState, 1)}
-		l.runs[key] = run
+	switch {
+	case item.Status != types.ActivityStatusQueued && item.Status != types.ActivityStatusRunning:
+		l.finished.Set(cache.Entry[liveKey, time.Time]{Key: key, Value: updated})
+		if !exists {
+			return
+		}
+		if run.stopLookup != nil {
+			run.stopLookup()
+		}
+		delete(l.runs, key)
+	case !exists:
+		updates := make(chan types.ApnsActivityState, 1)
+		l.runs[key] = liveRun{updated: updated, updates: updates}
 		title := activityTitle(item)
 		go func() {
-			l.deliver(ctx, key, title, state, run.updates)
+			l.deliver(ctx, key, title, state, updates)
 			l.mu.Lock()
-			if l.runs[key] == run {
+			if current := l.runs[key]; current.updates == updates {
+				if current.stopLookup != nil {
+					current.stopLookup()
+				}
 				delete(l.runs, key)
 			}
 			l.mu.Unlock()
 		}()
 		return
+	default:
+		l.runs[key] = liveRun{updated: updated, updates: run.updates, stopLookup: run.stopLookup}
 	}
-	if !active {
-		delete(l.runs, key) // A retried job may immediately reuse the same activity ID.
-	}
-	run.updated = updated
 	// Never wait for the relay under an activity's publish lock. Only the newest pending state matters.
 	select {
 	case <-run.updates:
@@ -153,29 +235,56 @@ func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
 	run.updates <- state
 }
 
-func (l *liveTracker) deliver(ctx context.Context, key liveKey, title string, initial types.ApnsActivityState, updates <-chan types.ApnsActivityState) {
+func (l *liveTracker) deliver(ctx context.Context, key liveKey, title string, state types.ApnsActivityState, updates <-chan types.ApnsActivityState) {
 	ctx, cancel := context.WithTimeout(ctx, liveLifetime)
 	defer cancel()
 	id := uuid.New().String()
 	name := truncate(l.resolveName(ctx, key.environmentID), 100)
-	started, err := l.service.sendLive(ctx, key.environmentID, types.ApnsLiveActivity{
-		Event:          "start",
-		AttributesType: "DeployActivityAttributes",
-		Attributes: &types.ApnsActivityAttributes{ //exhaustruct:enforce
-			ActivityID:      id,
-			Title:           title,
-			SymbolName:      "waveform.path.ecg",
-			EnvironmentName: name,
-		},
-		ContentState: initial,
-	})
-	if err != nil && ctx.Err() == nil {
+	attributes := &types.ApnsActivityAttributes{ //exhaustruct:enforce
+		ActivityID:      id,
+		Title:           title,
+		SymbolName:      "waveform.path.ecg",
+		EnvironmentName: name,
+	}
+	started := 0
+	var send <-chan time.Time
+start:
+	for backoff := time.Second; ; backoff = min(backoff*2, 30*time.Second) {
+		queued, err := l.service.sendLive(ctx, key.environmentID, types.ApnsLiveActivity{
+			Event:          "start",
+			AttributesType: "DeployActivityAttributes",
+			Attributes:     attributes,
+			ContentState:   state,
+		})
+		started = max(started, queued)
+		if err == nil || ctx.Err() != nil {
+			break
+		}
 		slog.WarnContext(ctx, "Failed to start Live Activity", "activityId", key.id, "error", err)
+		if !errors.Is(err, common.ErrApnsRelay) {
+			break
+		}
+		retry := time.After(backoff)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case state = <-updates:
+				if state.State != "running" {
+					if started == 0 {
+						return
+					}
+					// End any batches that succeeded before the failure.
+					send = time.After(time.Second)
+					break start
+				}
+			case <-retry:
+				continue start
+			}
+		}
 	}
 	// ActivityKit orders by whole seconds. Keep the latest progress while waiting for the next send.
-	state := initial
 	next := time.Now().Add(time.Second)
-	var send <-chan time.Time
 	retries := 0
 	for {
 		select {
@@ -239,12 +348,20 @@ func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activi
 	if activity.Event == "start" {
 		body = truncate(activity.ContentState.Phase+" · "+attributes.EnvironmentName, maxBodyLen)
 	}
-	total := 0
+	total, batchIndex := 0, 0
 	for batch := range slices.Chunk(recipients, 500) {
+		var eventID string
+		if activity.Event == "start" {
+			// The relay may already have accepted a timed-out start.
+			eventID = fmt.Sprintf("%s:%d", attributes.ActivityID, batchIndex)
+			batchIndex++
+		} else {
+			eventID = uuid.New().String()
+		}
 		raw, marshalErr := json.Marshal(types.ApnsEnvelope{
 			Version:         1,
 			Type:            liveActivityType,
-			EventID:         uuid.New().String(),
+			EventID:         eventID,
 			ChannelID:       channelID,
 			OccurredAt:      time.Now().UTC(),
 			RecipientIDs:    batch,
@@ -257,14 +374,22 @@ func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activi
 		if marshalErr != nil {
 			return total, fmt.Errorf("marshal Live Activity: %w", marshalErr)
 		}
-		status, _, queued, postErr := s.postEvent(ctx, raw, signer)
+		status, _, result, postErr := s.postEvent(ctx, raw, signer)
 		if postErr != nil {
 			return total, postErr
+		}
+		if status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= 500 {
+			return total, fmt.Errorf("live activity relay returned %d: %w", status, common.ErrApnsRelay)
 		}
 		if status != http.StatusAccepted && status != http.StatusOK {
 			return total, fmt.Errorf("live activity relay returned %d", status)
 		}
-		total += queued
+		if activity.Event == "start" && result.Duplicate {
+			// Duplicate acknowledgements omit the original count. Keep sending updates and the end.
+			total++
+		} else {
+			total += result.Queued
+		}
 	}
 	return total, nil
 }

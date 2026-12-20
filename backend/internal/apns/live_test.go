@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,17 +41,20 @@ func TestLiveActivityLifecycle(t *testing.T) {
 		&roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
 	require.NoError(t, db.Create(&[]userInternal.User{{ID: "viewer", Username: "viewer"}, {ID: "other", Username: "other"}}).Error)
 	require.NoError(t, db.Create(&roleInternal.Role{ID: "observer", Name: "Observer", Permissions: database.StringSlice{authz.PermActivitiesList}}).Error)
-	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: "viewer", RoleID: "observer", EnvironmentID: new("remote")}).Error)
+	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: "viewer", RoleID: "observer"}).Error)
 	require.NoError(t, db.Create(&[]Device{
 		{UserID: "viewer", RecipientID: "allowed", Events: map[string]bool{}},
-		{UserID: "viewer", RecipientID: "filtered", EnvironmentIDs: database.StringSlice{"0"}},
+		{UserID: "viewer", RecipientID: "filtered", EnvironmentIDs: database.StringSlice{"other"}},
 		{UserID: "other", RecipientID: "denied"},
 	}).Error)
 
 	requests := make(chan types.ApnsEnvelope, 8)
+	var firstStart atomic.Bool
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/channels" {
-			_, _ = io.WriteString(w, `{"channelId":"paired"}`)
+			if _, writeErr := io.WriteString(w, `{"channelId":"paired"}`); writeErr != nil {
+				t.Errorf("write channel reply: %v", writeErr)
+			}
 			return
 		}
 		var envelope types.ApnsEnvelope
@@ -59,8 +63,14 @@ func TestLiveActivityLifecycle(t *testing.T) {
 			return
 		}
 		requests <- envelope
+		if firstStart.CompareAndSwap(false, true) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
-		_, _ = io.WriteString(w, `{"queued":1}`)
+		if _, writeErr := io.WriteString(w, `{"queued":1}`); writeErr != nil {
+			t.Errorf("write event reply: %v", writeErr)
+		}
 	}))
 	t.Cleanup(relay.Close)
 	cfg := &config.Config{ApnsRelayUrl: relay.URL}
@@ -78,11 +88,12 @@ func TestLiveActivityLifecycle(t *testing.T) {
 			HTTPClient:      relay.Client(),
 		}),
 		resolveName: func(context.Context, string) string { return "Production" },
-		runs:        make(map[liveKey]*liveRun),
+		runs:        map[liveKey]liveRun{},
 	}
 	activities := activityInternal.NewActivityService(db, store)
-	unsubscribe := activities.Changes.Subscribe(func(item types.Activity) { tracker.publish(ctx, item) })
-	defer unsubscribe()
+	local, err := activities.StartActivity(ctx, activityInternal.StartActivityRequest{Type: types.ActivityTypeImagePull})
+	require.NoError(t, err)
+	unsubscribe := tracker.subscribe(ctx, activities)
 	next := func(event string) types.ApnsEnvelope {
 		t.Helper()
 		select {
@@ -98,6 +109,15 @@ func TestLiveActivityLifecycle(t *testing.T) {
 			return types.ApnsEnvelope{}
 		}
 	}
+	failed := next("start")
+	require.Equal(t, "0", failed.EnvironmentID)
+	retry := next("start")
+	require.Equal(t, failed.EventID, retry.EventID)
+	require.Equal(t, failed.LiveActivity.Attributes, retry.LiveActivity.Attributes)
+	_, err = activities.CompleteActivity(ctx, local.ID, types.ActivityStatusSuccess, "", nil)
+	require.NoError(t, err)
+	require.Equal(t, retry.LiveActivity.Attributes.ActivityID, next("end").LiveActivity.ActivityID)
+
 	item, err := activities.StartActivity(ctx, activityInternal.StartActivityRequest{
 		EnvironmentID: "remote",
 		Type:          types.ActivityTypeResourceAction,
@@ -113,7 +133,7 @@ func TestLiveActivityLifecycle(t *testing.T) {
 	require.Equal(t, "Queued", start.LiveActivity.ContentState.Phase)
 	id := start.LiveActivity.Attributes.ActivityID
 	require.NotEmpty(t, id)
-	_, err = activities.UpdateActivity(ctx, item.ID, activityInternal.UpdateActivityRequest{
+	running, err := activities.UpdateActivity(ctx, item.ID, activityInternal.UpdateActivityRequest{
 		Status:   types.ActivityStatusRunning,
 		Step:     new("Archiving"),
 		Progress: new(42),
@@ -124,11 +144,24 @@ func TestLiveActivityLifecycle(t *testing.T) {
 	require.Nil(t, update.LiveActivity.Attributes)
 	require.Equal(t, id, update.LiveActivity.ActivityID)
 	require.Equal(t, 0.42, *update.LiveActivity.ContentState.Progress)
-	_, err = activities.CompleteActivity(ctx, item.ID, types.ActivityStatusCancelled, "", nil)
+	// Only the detail lookup can observe completion after this row leaves the remote page.
+	unsubscribe()
+	completed, err := activities.CompleteActivity(ctx, item.ID, types.ActivityStatusCancelled, "", nil)
 	require.NoError(t, err)
+	handler := activityInternal.NewHandler(activities, activityInternal.EnvironmentDependencies{})
+	tracker.remoteSnapshot(ctx, handler, types.ActivityStreamEvent{Type: "snapshot", EnvironmentID: "remote"})
 	end := next("end")
 	require.NotEqual(t, update.EventID, end.EventID)
 	require.Equal(t, id, end.LiveActivity.ActivityID)
 	require.Equal(t, "Cancelled", end.LiveActivity.ContentState.Phase)
 	require.Equal(t, "failure", end.LiveActivity.ContentState.State)
+
+	tracker.publish(ctx, *running)
+	tracker.publish(ctx, types.Activity{ID: item.ID, EnvironmentID: "remote", Status: types.ActivityStatusRunning, UpdatedAt: completed.UpdatedAt})
+	tracker.mu.Lock()
+	_, reopened := tracker.runs[liveKey{environmentID: "remote", id: item.ID}]
+	tracker.mu.Unlock()
+	require.False(t, reopened)
+	tracker.publish(ctx, types.Activity{ID: item.ID, EnvironmentID: "remote", Status: types.ActivityStatusRunning, UpdatedAt: new(completed.UpdatedAt.Add(time.Second))})
+	require.NotEqual(t, id, next("start").LiveActivity.Attributes.ActivityID)
 }
