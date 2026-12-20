@@ -219,13 +219,23 @@ func TestLiveActivityLifecycle(t *testing.T) {
 		BatchID:       new("scan-all"),
 		Progress:      new(20),
 	}
-	// The first wave finishes before the next two images are submitted.
+	// The first wave's grace period straddles the delayed start.
 	early, err := activities.StartActivity(ctx, scan)
 	require.NoError(t, err)
-	tracker.publish(ctx, *early)
+	missed, err := activities.StartActivity(ctx, scan)
+	require.NoError(t, err)
+	missedDone, err := activities.CompleteActivity(ctx, missed.ID, types.ActivityStatusSuccess, "", nil)
+	require.NoError(t, err)
+	tracker.remoteSnapshot(ctx, handler, types.ActivityStreamEvent{
+		Type:          "snapshot",
+		EnvironmentID: "remote",
+		Activities:    []types.Activity{*missedDone, *early},
+	})
+	time.Sleep(liveStartDelay - scanBatchGrace/2)
 	earlyDone, err := activities.CompleteActivity(ctx, early.ID, types.ActivityStatusSuccess, "", nil)
 	require.NoError(t, err)
 	tracker.publish(ctx, *earlyDone)
+	nextWave := time.After(3 * scanBatchGrace / 4)
 	one, err := activities.StartActivity(ctx, scan)
 	require.NoError(t, err)
 	two, err := activities.StartActivity(ctx, scan)
@@ -233,14 +243,21 @@ func TestLiveActivityLifecycle(t *testing.T) {
 	snapshot := types.ActivityStreamEvent{
 		Type:          "snapshot",
 		EnvironmentID: "remote",
-		Activities:    []types.Activity{*one, *two},
+		Activities:    []types.Activity{*one, *two, *missedDone, *earlyDone},
 	}
+	select {
+	case envelope := <-requests:
+		t.Fatalf("unexpected %s while all scans were finished", envelope.LiveActivity.Event)
+	case <-nextWave:
+	}
+	resumed := time.Now()
 	tracker.remoteSnapshot(ctx, handler, snapshot)
 	tracker.remoteSnapshot(ctx, handler, snapshot)
 	scans := next("start")
+	require.Less(t, time.Since(resumed), liveStartDelay)
 	require.Equal(t, "Vulnerability scans", scans.Title)
-	require.Equal(t, "1 of 3 scans finished", scans.LiveActivity.ContentState.Phase)
-	require.Equal(t, 140.0/300, *scans.LiveActivity.ContentState.Progress)
+	require.Equal(t, "2 of 4 scans finished", scans.LiveActivity.ContentState.Phase)
+	require.Equal(t, 0.6, *scans.LiveActivity.ContentState.Progress)
 	_, err = activities.CompleteActivity(ctx, one.ID, types.ActivityStatusFailed, "", new("scan failed"))
 	require.NoError(t, err)
 	tracker.remoteSnapshot(ctx, handler, types.ActivityStreamEvent{
@@ -250,8 +267,8 @@ func TestLiveActivityLifecycle(t *testing.T) {
 	})
 	progress := next("update")
 	require.Equal(t, scans.LiveActivity.Attributes.ActivityID, progress.LiveActivity.ActivityID)
-	require.Equal(t, 220.0/300, *progress.LiveActivity.ContentState.Progress)
-	require.Equal(t, "2 of 3 scans finished", progress.LiveActivity.ContentState.Phase)
+	require.Equal(t, 0.8, *progress.LiveActivity.ContentState.Progress)
+	require.Equal(t, "3 of 4 scans finished", progress.LiveActivity.ContentState.Phase)
 	last, err := activities.CompleteActivity(ctx, two.ID, types.ActivityStatusSuccess, "", nil)
 	require.NoError(t, err)
 	tracker.publish(ctx, *last)

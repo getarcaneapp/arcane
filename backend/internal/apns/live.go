@@ -62,6 +62,7 @@ type (
 	liveSession struct {
 		updates               chan types.ApnsActivityState
 		scanKey               liveScanKey
+		start                 sync.Once
 		total, done, progress int
 		failed, cancelled     int
 	}
@@ -156,16 +157,16 @@ func (l *liveTracker) watchRemote(ctx context.Context, activities *activityInter
 }
 
 func (l *liveTracker) remoteSnapshot(ctx context.Context, activities *activityInternal.ActivityHandler, event types.ActivityStreamEvent) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	visible := map[string]bool{}
 	for _, item := range event.Activities {
 		visible[item.ID] = true
-		l.publish(ctx, item)
+		l.record(ctx, item)
 	}
 	if event.Type != "snapshot" {
 		return
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	for key, run := range l.runs {
 		if key.environmentID != event.EnvironmentID {
 			continue
@@ -214,31 +215,49 @@ func (l *liveTracker) followMissing(ctx context.Context, activities *activityInt
 }
 
 func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.record(ctx, item)
+}
+
+// Hold l.mu across a snapshot so a waking watcher sees the entire batch.
+func (l *liveTracker) record(ctx context.Context, item types.Activity) {
 	if item.ID == "" || item.EnvironmentID == "" {
 		return
 	}
 	key := liveKey{environmentID: item.EnvironmentID, id: item.ID}
 	updated := cmp.Or(kit.FromPtr(item.UpdatedAt), kit.FromPtr(item.EndedAt), item.StartedAt)
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	run, exists := l.runs[key]
 	if ctx.Err() != nil || updated.Before(run.updated) {
 		return
 	}
 	// A shared snapshot may arrive after the terminal callback. Only a newer retry can reopen the ID.
-	if ended, ok := l.finished.Peek(key); ok && !updated.After(ended) {
+	ended, finished := l.finished.Peek(key)
+	if finished && !updated.After(ended) {
 		return
 	}
-	session := run.session
-	progress := min(max(kit.FromPtr(item.Progress), 0), 100)
-	if item.Status == types.ActivityStatusQueued || item.Status == types.ActivityStatusRunning {
-		if !exists {
-			session = l.startSession(ctx, key, item)
-			if session == nil {
-				return
-			}
-			session.total++
+	active := item.Status == types.ActivityStatusQueued || item.Status == types.ActivityStatusRunning
+	if !active {
+		l.finished.Set(cache.Entry[liveKey, time.Time]{Key: key, Value: updated})
+		// Remote snapshots can first show a batch member after it has finished.
+		if !exists && (finished || item.Type != types.ActivityTypeVulnerabilityScan || kit.FromPtr(item.BatchID) == "") {
+			return
 		}
+	}
+
+	session := run.session
+	if !exists {
+		session = l.sessionFor(item)
+		if session == nil {
+			return
+		}
+		session.total++
+		if active {
+			session.start.Do(func() { go l.watch(ctx, key, activityTitle(item), session) })
+		}
+	}
+	progress := min(max(kit.FromPtr(item.Progress), 0), 100)
+	if active {
 		l.runs[key] = liveRun{
 			updated:    updated,
 			session:    session,
@@ -246,10 +265,6 @@ func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
 			progress:   progress,
 		}
 	} else {
-		l.finished.Set(cache.Entry[liveKey, time.Time]{Key: key, Value: updated})
-		if !exists {
-			return
-		}
 		if run.stopLookup != nil {
 			run.stopLookup()
 		}
@@ -268,6 +283,11 @@ func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
 	if session.total > 1 {
 		state = session.scanState()
 	}
+	// Discard stale progress even while the final state is held for the next wave.
+	select {
+	case <-session.updates:
+	default:
+	}
 	if session.done == session.total && session.scanKey.userID != "" {
 		if session.scanKey.batchID != "" {
 			// Scan All submits requests in waves. A brief gap need not end the batch.
@@ -277,17 +297,17 @@ func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
 				defer l.mu.Unlock()
 				if l.scans[session.scanKey] == session && session.total == total {
 					delete(l.scans, session.scanKey)
-					session.enqueue(state)
+					session.updates <- state
 				}
 			})
 			return
 		}
 		delete(l.scans, session.scanKey)
 	}
-	session.enqueue(state)
+	session.updates <- state
 }
 
-func (l *liveTracker) startSession(ctx context.Context, key liveKey, item types.Activity) *liveSession {
+func (l *liveTracker) sessionFor(item types.Activity) *liveSession {
 	userID := strings.TrimSpace(kit.FromPtr(item.StartedBy).UserID)
 	if userID == "" || userID == "agent" || (item.Type == types.ActivityTypeJobRun && item.Metadata["trigger"] != "manual") {
 		return nil
@@ -296,7 +316,7 @@ func (l *liveTracker) startSession(ctx context.Context, key liveKey, item types.
 	if item.Type == types.ActivityTypeVulnerabilityScan {
 		// Clients without batch IDs share one session for overlapping scans by the same user.
 		scanKey = liveScanKey{
-			environmentID: key.environmentID,
+			environmentID: item.EnvironmentID,
 			userID:        userID,
 			batchID:       kit.FromPtr(item.BatchID),
 		}
@@ -308,17 +328,7 @@ func (l *liveTracker) startSession(ctx context.Context, key liveKey, item types.
 	if item.Type == types.ActivityTypeVulnerabilityScan {
 		l.scans[scanKey] = session
 	}
-	go l.watch(ctx, key, activityTitle(item), session)
 	return session
-}
-
-func (s *liveSession) enqueue(state types.ApnsActivityState) {
-	// Never wait for the relay under an activity's publish lock. Only the newest pending state matters.
-	select {
-	case <-s.updates:
-	default:
-	}
-	s.updates <- state
 }
 
 func (s *liveSession) scanState() types.ApnsActivityState {
@@ -347,17 +357,34 @@ func (l *liveTracker) watch(ctx context.Context, key liveKey, title string, sess
 	case <-time.After(liveStartDelay):
 	}
 
-	l.mu.Lock()
-	if ctx.Err() == nil && session.done < session.total {
+	// During the grace period wait for the next wave or the delayed end.
+	for ctx.Err() == nil {
+		var state types.ApnsActivityState
+		select {
+		case <-ctx.Done():
+			continue
+		case state = <-session.updates:
+		}
+		if state.State != "running" {
+			break
+		}
+		l.mu.Lock()
+		if session.done == session.total {
+			l.mu.Unlock()
+			continue
+		}
 		if session.total > 1 || session.scanKey.batchID != "" {
 			title = "Vulnerability scans"
 		}
-		l.mu.Unlock()
-		if state := <-session.updates; state.State == "running" {
-			l.deliver(ctx, key, title, state, session.updates)
+		if session.total > 1 {
+			state = session.scanState()
 		}
-		l.mu.Lock()
+		l.mu.Unlock()
+		l.deliver(ctx, key, title, state, session.updates)
+		break
 	}
+
+	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.scans[session.scanKey] == session {
 		delete(l.scans, session.scanKey)
