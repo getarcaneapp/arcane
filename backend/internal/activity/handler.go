@@ -21,6 +21,7 @@ import (
 	"kit.getarcane.app/docker/streams/agg"
 
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -208,7 +209,8 @@ func (h *ActivityHandler) CancelActivity(ctx context.Context, input *ActivityAct
 	// Prefer the authenticated user; a proxying manager forwards its user's name.
 	requestedBy := strings.TrimSpace(input.RequestedBy)
 	if user, ok := handlerutil.CurrentUserFromContext(ctx); ok && user != nil {
-		requestedBy = cmp.Or(strings.TrimSpace(kit.FromPtr(user.DisplayName)), strings.TrimSpace(user.Username), requestedBy)
+		requester := activity.RecordedActor(ctx, *user)
+		requestedBy = cmp.Or(strings.TrimSpace(kit.FromPtr(requester.DisplayName)), strings.TrimSpace(requester.Username), requestedBy)
 	}
 	cancelled, err := h.activityService.CancelActivity(ctx, input.EnvironmentID, input.ActivityID, requestedBy)
 	if err != nil {
