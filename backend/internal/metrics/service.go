@@ -298,12 +298,15 @@ func (s *MetricsService) Prune(ctx context.Context, retentionDays int) (int64, e
 	cutoff := time.Now().AddDate(0, 0, -retentionDays).Unix()
 	var deleted int64
 	for _, model := range []any{&ContainerMetricSample{}, &HostMetricSample{}} {
-		var oldest *int64
-		if err := s.db.WithContext(ctx).Model(model).Select("MIN(sampled_at)").Scan(&oldest).Error; err != nil {
-			return deleted, fmt.Errorf("find oldest metric sample: %w", err)
-		}
-		for bound := kit.FromPtr(oldest); oldest != nil && bound < cutoff; {
-			bound = min(bound+int64(pruneStep.Seconds()), cutoff)
+		for {
+			var oldest *int64
+			if err := s.db.WithContext(ctx).Model(model).Select("MIN(sampled_at)").Scan(&oldest).Error; err != nil {
+				return deleted, fmt.Errorf("find oldest metric sample: %w", err)
+			}
+			if oldest == nil || *oldest >= cutoff {
+				break
+			}
+			bound := min(*oldest+int64(pruneStep.Seconds()), cutoff)
 			result := s.db.WithContext(ctx).Where("sampled_at < ?", bound).Delete(model)
 			if result.Error != nil {
 				return deleted, fmt.Errorf("delete metric samples: %w", result.Error)
