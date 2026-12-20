@@ -263,7 +263,7 @@ func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T)
 	require.Equal(t, []types.EnvVariable{
 		{Key: "ARCANE_AGENT_NAME", Value: "env-env-a", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "TZ", Value: "Europe/Paris", NoInject: true},
-		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
+		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true, InMemory: true},
 	}, forA.Variables)
 
 	forB, err := service.resolveEffectiveVariables(ctx, "env-b", load)
@@ -271,7 +271,7 @@ func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T)
 	require.Equal(t, []types.EnvVariable{
 		{Key: "ARCANE_AGENT_NAME", Value: "env-env-b", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "TZ", Value: "UTC"},
-		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
+		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true, InMemory: true},
 	}, forB.Variables)
 }
 
@@ -365,20 +365,22 @@ func TestWriteLocalEnvFile_PreservesExistingFileMode(t *testing.T) {
 	require.Contains(t, string(content), "A=2")
 }
 
-func TestSyncEnvironment_LocalWritesEnvGlobalFile(t *testing.T) {
+func TestSyncEnvironment_LocalKeepsSecretsInMemory(t *testing.T) {
 	service, _, projectsDir := setupVariableServiceTest(t, &variableTestRemoteProxy{})
 	ctx := t.Context()
 
 	_, err := service.CreateVariable(ctx, types.GlobalVariable{
-		Key: "DB_PASSWORD", Value: "hunter2", IsSecret: true, AllEnvironments: true,
+		Key: "DB_PASSWORD", Value: "hunter2", IsSecret: true, AllEnvironments: true, InjectIntoContainers: true,
 	})
 	require.NoError(t, err)
 
 	require.NoError(t, service.SyncEnvironment(ctx, "0"))
+	_, statErr := os.Stat(filepath.Join(projectsDir, ".env.global"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
 
-	content, err := os.ReadFile(filepath.Join(projectsDir, ".env.global"))
+	_, injectionVars, err := projects.NewEnvLoader(projectsDir, filepath.Join(projectsDir, "app"), false).LoadEnvironment(ctx)
 	require.NoError(t, err)
-	require.Contains(t, string(content), "DB_PASSWORD=hunter2", "materialized file must contain the decrypted secret")
+	require.Equal(t, "hunter2", injectionVars["DB_PASSWORD"])
 
 	statuses := service.SyncStatuses()
 	require.Len(t, statuses, 1)
@@ -398,7 +400,15 @@ func TestSyncEnvironment_LocalSkipsInjectionForInterpolationOnlyVariables(t *tes
 	})
 	require.NoError(t, err)
 
+	envPath := filepath.Join(projectsDir, ".env.global")
+	require.NoError(t, os.WriteFile(envPath, []byte("DB_PASSWORD=hunter2\n"), 0o600))
 	require.NoError(t, service.SyncEnvironment(ctx, "0"))
+
+	content, err := os.ReadFile(envPath)
+	require.NoError(t, err)
+	require.Contains(t, string(content), "TZ=UTC")
+	require.NotContains(t, string(content), "DB_PASSWORD")
+	require.NotContains(t, string(content), "hunter2")
 
 	workdir := filepath.Join(projectsDir, "app")
 	require.NoError(t, os.MkdirAll(workdir, fs.DirPerm))
@@ -548,7 +558,7 @@ func requireMaterializationRequests(t *testing.T, requests []capturedVariableSyn
 	require.Equal(t, []types.EnvVariable{
 		{Key: "ARCANE_AGENT_NAME", Value: "Agent", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "ARCANE_AGENT_IP", Value: "10.11.12.13", NoInject: true, InMemory: true, Builtin: true},
-		{Key: "API_TOKEN", Value: "super-secret", NoInject: true},
+		{Key: "API_TOKEN", Value: "super-secret", NoInject: true, InMemory: true},
 	}, materialized.Variables)
 }
 
@@ -574,6 +584,7 @@ func TestSyncAllSharesExplicitVariables(t *testing.T) {
 	}
 	service, db, _ := setupVariableServiceTest(t, proxy)
 	for _, id := range proxy.ids {
+		createVariableTestEnvironment(t, db, id)
 		_, err := service.tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
 			EnvironmentID: id,
 			Conn:          agent.NewGRPCManagerTunnelConn(nil),

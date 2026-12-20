@@ -4597,7 +4597,7 @@ func (s *ProjectService) resolveServiceImageEnv(ctx context.Context, projectPath
 	if err != nil {
 		return nil, "", fmt.Errorf("check project .env: %w", err)
 	}
-	globalEnv, err := projects.ParseValidationEnvFile(ctx, filepath.Join(projectsDirectory, projects.GlobalEnvFileName), nil)
+	globalEnv, err := projects.BuildGlobalValidationEnvironment(ctx, projectsDirectory, projectPath)
 	if err != nil {
 		return nil, "", fmt.Errorf("check project .env: %w", err)
 	}

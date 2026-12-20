@@ -781,16 +781,6 @@ func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summ
 	return counts
 }
 
-func (s *DockerClientService) ListNetworks(ctx context.Context) ([]mobyNetwork.Summary, error) {
-	return s.Call(ctx, TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
-		networkList, listErr := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
-		if listErr != nil {
-			return nil, fmt.Errorf("failed to list Docker networks: %w", listErr)
-		}
-		return networkList.Items, nil
-	})
-}
-
 func (s *DockerClientService) GetAllNetworks(ctx context.Context) ([]mobyNetwork.Summary, int, int, int, error) {
 	g, groupCtx := errgroup.WithContext(ctx)
 	var containers []mobyContainer.Summary

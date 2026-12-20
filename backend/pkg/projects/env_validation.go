@@ -17,7 +17,7 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func BuildValidationEnvironment(ctx context.Context, projectsDirectory, projectPath string, effectiveEnvContent *string) (EnvMap, error) {
+func BuildGlobalValidationEnvironment(ctx context.Context, projectsDirectory, projectPath string) (EnvMap, error) {
 	fullEnvMap := make(EnvMap)
 	if absWorkdir, absErr := filepath.Abs(projectPath); absErr == nil {
 		fullEnvMap["PWD"] = absWorkdir
@@ -32,6 +32,14 @@ func BuildValidationEnvironment(ctx context.Context, projectsDirectory, projectP
 		return nil, fmt.Errorf("parse global env file: %w", err)
 	}
 	maps.Copy(fullEnvMap, globalEnv)
+	return fullEnvMap, nil
+}
+
+func BuildValidationEnvironment(ctx context.Context, projectsDirectory, projectPath string, effectiveEnvContent *string) (EnvMap, error) {
+	fullEnvMap, err := BuildGlobalValidationEnvironment(ctx, projectsDirectory, projectPath)
+	if err != nil {
+		return nil, err
+	}
 
 	// Mirror LoadEnvironment's COMPOSE_DISABLE_ENV_FILE / COMPOSE_ENV_FILES
 	// handling so the validation env matches the runtime env exactly.
