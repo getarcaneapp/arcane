@@ -40,6 +40,11 @@ type (
 		id            string
 	}
 
+	liveBatch struct {
+		eventID    string
+		recipients []string
+	}
+
 	liveRun struct {
 		updated    time.Time
 		updates    chan types.ApnsActivityState
@@ -247,16 +252,18 @@ func (l *liveTracker) deliver(ctx context.Context, key liveKey, title string, st
 		EnvironmentName: name,
 	}
 	started := 0
+	var pending []liveBatch
 	var send <-chan time.Time
 start:
 	for backoff := time.Second; ; backoff = min(backoff*2, 30*time.Second) {
-		queued, err := l.service.sendLive(ctx, key.environmentID, types.ApnsLiveActivity{
+		queued, remaining, err := l.service.sendLive(ctx, key.environmentID, types.ApnsLiveActivity{
 			Event:          "start",
 			AttributesType: "DeployActivityAttributes",
 			Attributes:     attributes,
 			ContentState:   state,
-		})
-		started = max(started, queued)
+		}, pending)
+		pending = remaining
+		started += queued
 		if err == nil || ctx.Err() != nil {
 			break
 		}
@@ -312,12 +319,12 @@ start:
 			event = "end"
 			dismissal = time.Now().Add(kit.Ternary(state.Phase == "Failed", 8*time.Second, 4*time.Second)).Unix()
 		}
-		queued, sendErr := l.service.sendLive(ctx, key.environmentID, types.ApnsLiveActivity{
+		queued, _, sendErr := l.service.sendLive(ctx, key.environmentID, types.ApnsLiveActivity{
 			Event:         event,
 			ActivityID:    id,
 			ContentState:  state,
 			DismissalDate: dismissal,
-		})
+		}, nil)
 		if sendErr != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Failed to send Live Activity", "activityId", key.id, "event", event, "error", sendErr)
 		}
@@ -332,39 +339,49 @@ start:
 	}
 }
 
-func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activity types.ApnsLiveActivity) (int, error) {
+func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activity types.ApnsLiveActivity, pending []liveBatch) (int, []liveBatch, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	recipients, err := s.recipients(ctx, environmentID, liveActivityType)
 	if err != nil || len(recipients) == 0 {
-		return 0, err
+		return 0, pending, err
 	}
 	channelID, signer, err := s.EnsureChannel(ctx)
 	if err != nil {
-		return 0, err
+		return 0, pending, err
 	}
 	attributes := kit.FromPtr(activity.Attributes)
 	body := ""
 	if activity.Event == "start" {
 		body = truncate(activity.ContentState.Phase+" · "+attributes.EnvironmentName, maxBodyLen)
 	}
-	total, batchIndex := 0, 0
-	for batch := range slices.Chunk(recipients, 500) {
-		var eventID string
-		if activity.Event == "start" {
-			// The relay may already have accepted a timed-out start.
-			eventID = fmt.Sprintf("%s:%d", attributes.ActivityID, batchIndex)
-			batchIndex++
-		} else {
-			eventID = uuid.New().String()
+	if pending == nil {
+		for batch := range slices.Chunk(recipients, 500) {
+			pending = append(pending, liveBatch{eventID: uuid.New().String(), recipients: batch})
+		}
+	} else {
+		// A timed-out start may already be queued. Recheck access without moving devices between event IDs.
+		allowed := make(map[string]bool, len(recipients))
+		for _, id := range recipients {
+			allowed[id] = true
+		}
+		for i, batch := range pending {
+			ids := slices.DeleteFunc(batch.recipients, func(id string) bool { return !allowed[id] })
+			pending[i] = liveBatch{eventID: batch.eventID, recipients: ids}
+		}
+	}
+	total := 0
+	for i, batch := range pending {
+		if len(batch.recipients) == 0 {
+			continue
 		}
 		raw, marshalErr := json.Marshal(types.ApnsEnvelope{
 			Version:         1,
 			Type:            liveActivityType,
-			EventID:         eventID,
+			EventID:         batch.eventID,
 			ChannelID:       channelID,
 			OccurredAt:      time.Now().UTC(),
-			RecipientIDs:    batch,
+			RecipientIDs:    batch.recipients,
 			EnvironmentID:   environmentID,
 			EnvironmentName: attributes.EnvironmentName,
 			Title:           attributes.Title,
@@ -372,26 +389,26 @@ func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activi
 			LiveActivity:    &activity,
 		})
 		if marshalErr != nil {
-			return total, fmt.Errorf("marshal Live Activity: %w", marshalErr)
+			return total, pending[i:], fmt.Errorf("marshal Live Activity: %w", marshalErr)
 		}
 		status, _, result, postErr := s.postEvent(ctx, raw, signer)
 		if postErr != nil {
-			return total, postErr
+			return total, pending[i:], postErr
 		}
 		if status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= 500 {
-			return total, fmt.Errorf("live activity relay returned %d: %w", status, common.ErrApnsRelay)
+			return total, pending[i:], fmt.Errorf("live activity relay returned %d: %w", status, common.ErrApnsRelay)
 		}
 		if status != http.StatusAccepted && status != http.StatusOK {
-			return total, fmt.Errorf("live activity relay returned %d", status)
+			return total, pending[i:], fmt.Errorf("live activity relay returned %d", status)
 		}
 		if activity.Event == "start" && result.Duplicate {
-			// Duplicate acknowledgements omit the original count. Keep sending updates and the end.
-			total++
+			// The relay omits the original count, so allow every eligible phone time to register its token.
+			total += len(batch.recipients)
 		} else {
 			total += result.Queued
 		}
 	}
-	return total, nil
+	return total, nil, nil
 }
 
 func activityTitle(item types.Activity) string {

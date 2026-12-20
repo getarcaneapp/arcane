@@ -3,6 +3,7 @@ package apns
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,13 +44,19 @@ func TestLiveActivityLifecycle(t *testing.T) {
 	require.NoError(t, db.Create(&roleInternal.Role{ID: "observer", Name: "Observer", Permissions: database.StringSlice{authz.PermActivitiesList}}).Error)
 	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: "viewer", RoleID: "observer"}).Error)
 	require.NoError(t, db.Create(&[]Device{
-		{UserID: "viewer", RecipientID: "allowed", Events: map[string]bool{}},
+		{UserID: "viewer", RecipientID: "allowed", EnvironmentIDs: database.StringSlice{"remote"}},
 		{UserID: "viewer", RecipientID: "filtered", EnvironmentIDs: database.StringSlice{"other"}},
 		{UserID: "other", RecipientID: "denied"},
 	}).Error)
 
+	var localDevices []Device
+	for i := range 503 {
+		localDevices = append(localDevices, Device{UserID: "viewer", RecipientID: fmt.Sprintf("local-%d", i), EnvironmentIDs: database.StringSlice{"0"}})
+	}
+	require.NoError(t, db.CreateInBatches(localDevices, 100).Error)
+
 	requests := make(chan types.ApnsEnvelope, 8)
-	var firstStart atomic.Bool
+	var localRequest atomic.Int32
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/channels" {
 			if _, writeErr := io.WriteString(w, `{"channelId":"paired"}`); writeErr != nil {
@@ -63,12 +70,29 @@ func TestLiveActivityLifecycle(t *testing.T) {
 			return
 		}
 		requests <- envelope
-		if firstStart.CompareAndSwap(false, true) {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
+		status, reply := http.StatusAccepted, `{"queued":1}`
+		if envelope.EnvironmentID == "0" {
+			ids := envelope.RecipientIDs
+			switch localRequest.Add(1) {
+			case 1:
+				reply = fmt.Sprintf(`{"queued":498,"unknownRecipientIds":[%q,%q]}`, ids[0], ids[1])
+			case 2:
+				// One device loses access before the second batch is retried.
+				if updateErr := db.Model(&Device{}).Where("recipient_id = ?", ids[0]).Update("user_id", "other").Error; updateErr != nil {
+					t.Errorf("revoke device access: %v", updateErr)
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			case 3:
+				status, reply = http.StatusOK, `{"duplicate":true,"queued":0}`
+			case 4:
+				reply = `{"queued":499}`
+			default:
+				reply = `{"queued":500}`
+			}
 		}
-		w.WriteHeader(http.StatusAccepted)
-		if _, writeErr := io.WriteString(w, `{"queued":1}`); writeErr != nil {
+		w.WriteHeader(status)
+		if _, writeErr := io.WriteString(w, reply); writeErr != nil {
 			t.Errorf("write event reply: %v", writeErr)
 		}
 	}))
@@ -98,7 +122,9 @@ func TestLiveActivityLifecycle(t *testing.T) {
 		t.Helper()
 		select {
 		case envelope := <-requests:
-			require.Equal(t, []string{"allowed"}, envelope.RecipientIDs)
+			if envelope.EnvironmentID == "remote" {
+				require.Equal(t, []string{"allowed"}, envelope.RecipientIDs)
+			}
 			require.Equal(t, "paired", envelope.ChannelID)
 			require.Equal(t, "live_activity", envelope.Type)
 			require.NotNil(t, envelope.LiveActivity)
@@ -109,14 +135,23 @@ func TestLiveActivityLifecycle(t *testing.T) {
 			return types.ApnsEnvelope{}
 		}
 	}
+	first := next("start")
+	require.Equal(t, "0", first.EnvironmentID)
+	require.Len(t, first.RecipientIDs, 500)
 	failed := next("start")
-	require.Equal(t, "0", failed.EnvironmentID)
+	require.Len(t, failed.RecipientIDs, 3)
+	require.NotEqual(t, first.EventID, failed.EventID)
 	retry := next("start")
 	require.Equal(t, failed.EventID, retry.EventID)
+	require.Equal(t, failed.RecipientIDs[1:], retry.RecipientIDs)
 	require.Equal(t, failed.LiveActivity.Attributes, retry.LiveActivity.Attributes)
 	_, err = activities.CompleteActivity(ctx, local.ID, types.ActivityStatusSuccess, "", nil)
 	require.NoError(t, err)
-	require.Equal(t, retry.LiveActivity.Attributes.ActivityID, next("end").LiveActivity.ActivityID)
+	partial := next("end")
+	require.Len(t, partial.RecipientIDs, 500)
+	final := next("end")
+	require.NotEqual(t, partial.EventID, final.EventID)
+	require.Equal(t, retry.LiveActivity.Attributes.ActivityID, final.LiveActivity.ActivityID)
 
 	item, err := activities.StartActivity(ctx, activityInternal.StartActivityRequest{
 		EnvironmentID: "remote",
