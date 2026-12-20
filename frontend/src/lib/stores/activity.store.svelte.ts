@@ -48,6 +48,14 @@ function indexActivities(items: Activity[]): ReadonlyMap<string, Activity> {
 	return byId;
 }
 
+function createSnapshotLookup(items: Activity[]) {
+	let byId: ReadonlyMap<string, Activity> | undefined;
+	return (id: string) => {
+		byId ??= indexActivities(items);
+		return byId.get(id);
+	};
+}
+
 function sortActivities(items: Activity[]): Activity[] {
 	const sortTimeMs = new Map(items.map((a) => [a, getActivitySortTime(a)]));
 	return [...items].sort((a, b) => {
@@ -305,11 +313,11 @@ function createActivityStore() {
 		}
 	});
 
-	function normalizeActivity(activity: Activity, environmentId: string, snapshotById?: ReadonlyMap<string, Activity>): Activity {
+	function normalizeActivity(activity: Activity, environmentId: string, lookup?: (id: string) => Activity | undefined): Activity {
 		if (activity.type === 'job_run') {
 			const current =
 				state.details[activity.id]?.activity ??
-				(snapshotById ? snapshotById.get(activity.id) : _activities.find((item) => item.id === activity.id));
+				(lookup ? lookup(activity.id) : _activities.find((item) => item.id === activity.id));
 			const currentTime = parseInstant(current?.updatedAt);
 			const incomingTime = parseInstant(activity.updatedAt);
 			if (current && currentTime && (!incomingTime || incomingTime.epochNanoseconds <= currentTime.epochNanoseconds))
@@ -359,7 +367,7 @@ function createActivityStore() {
 			const rows = result.data.value.data ?? [];
 			const rowsByEnvironment = included.length > 1 ? Map.groupBy(rows, (row) => row.environmentId) : undefined;
 			const previousSnapshots = state.environmentActivities;
-			const snapshotById = indexActivities(_activities);
+			const lookup = createSnapshotLookup(_activities);
 			for (const environment of included) {
 				const failure = result.data.failures.find((entry) => entry.environment.id === environment.id);
 				if (failure) {
@@ -370,7 +378,7 @@ function createActivityStore() {
 				const arrivedLive = (previousSnapshots[environment.id] ?? []).filter(
 					(activity) => !knownBefore.has(activity.id) && !environmentRows.some((row) => row.id === activity.id)
 				);
-				replaceEnvironmentSnapshot(environment.id, [...arrivedLive, ...environmentRows], snapshotById);
+				replaceEnvironmentSnapshot(environment.id, [...arrivedLive, ...environmentRows], lookup);
 			}
 			if (state.environmentActivities !== previousSnapshots) rebuildActivities();
 		}
@@ -387,18 +395,14 @@ function createActivityStore() {
 		core.setEnvironmentError(environmentId, error);
 	}
 
-	function replaceEnvironmentSnapshot(
-		environmentId: string,
-		activities: Activity[],
-		snapshotById = indexActivities(_activities)
-	) {
+	function replaceEnvironmentSnapshot(environmentId: string, activities: Activity[], lookup = createSnapshotLookup(_activities)) {
 		if (!core.environmentState(environmentId)) {
 			return;
 		}
 		const existingById = indexActivities(state.environmentActivities[environmentId] ?? []);
 		const normalizedActivities = sortActivities(
 			activities.map((activity) => {
-				const normalized = normalizeActivity(activity, environmentId, snapshotById);
+				const normalized = normalizeActivity(activity, environmentId, lookup);
 				const current = existingById.get(activity.id);
 				const currentTime = parseInstant(current?.updatedAt);
 				const incomingTime = parseInstant(normalized.updatedAt);
