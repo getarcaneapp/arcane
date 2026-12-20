@@ -608,7 +608,7 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 		return nil, fmt.Errorf("failed to list push devices: %w", err)
 	}
 	eligible := devices[:0]
-	userIDs := make(map[string]struct{})
+	userIDs := map[string]struct{}{}
 	for _, d := range devices {
 		// The relay gates Live Activities by the pairing’s ActivityKit token, not alert preferences.
 		if eventType != liveActivityType && !d.Events[string(eventType)] {
