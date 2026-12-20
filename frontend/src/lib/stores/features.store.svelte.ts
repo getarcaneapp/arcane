@@ -60,18 +60,21 @@ async function markUnavailable(environmentIds: string[]): Promise<void> {
 	if (remaining.length > 0) await setUnavailable(remaining);
 }
 
-async function apply(environmentId: string): Promise<void> {
-	const state = queryClient?.getQueryState<ResolvedSettings>(queryKeys.settings.public(environmentId));
-	const updatedAt = Math.max(state?.dataUpdatedAt ?? 0, state?.errorUpdatedAt ?? 0);
-	if (!state || updatedAt === 0 || appliedAt.get(environmentId) === updatedAt) return;
-	appliedAt.set(environmentId, updatedAt);
-	if (state.status === 'error' || !state.data) {
-		await setUnavailable([environmentId]);
-		return;
+async function apply(environmentIds: string[]): Promise<void> {
+	let next: Record<string, EnvironmentFeatures> | undefined;
+	const disabled: string[] = [];
+	for (const id of environmentIds) {
+		const state = queryClient?.getQueryState<ResolvedSettings>(queryKeys.settings.public(id));
+		const updatedAt = Math.max(state?.dataUpdatedAt ?? 0, state?.errorUpdatedAt ?? 0);
+		if (!state || updatedAt === 0 || appliedAt.get(id) === updatedAt) continue;
+		appliedAt.set(id, updatedAt);
+		next ??= { ...environments };
+		next[id] =
+			state.status === 'error' || !state.data ? { status: 'unavailable', features: {} } : resolveFeatures(state.data.values);
+		if (!isFeatureEnabled(next[id], 'vulnerabilityManagement')) disabled.push(id);
 	}
-	const features = resolveFeatures(state.data.values);
-	environments = { ...environments, [environmentId]: features };
-	if (!isFeatureEnabled(features, 'vulnerabilityManagement')) await clearVulnerabilityQueries([environmentId]);
+	if (next) environments = next;
+	if (disabled.length > 0) await clearVulnerabilityQueries(disabled);
 }
 
 function observe(client: QueryClient, environmentId: string) {
@@ -83,7 +86,7 @@ function observe(client: QueryClient, environmentId: string) {
 	});
 	unsubscribers.set(
 		environmentId,
-		observer.subscribe(() => void apply(environmentId))
+		observer.subscribe(() => void apply([environmentId]))
 	);
 }
 
@@ -153,7 +156,7 @@ async function load(environmentIds: string[], force = false): Promise<void> {
 	if (remaining.length === 0) return;
 	for (const id of remaining) observe(client, id);
 	watch(client);
-	await Promise.all(remaining.map(apply));
+	await apply(remaining);
 }
 
 export const featureStore = {
