@@ -49,13 +49,9 @@ func (l *Lister) ListAccessibleEnvironments(ctx context.Context, ps *authz.Permi
 	if err != nil {
 		return types.Paginated[types.Environment]{}, err
 	}
-	rows := make([]types.Environment, 0, len(envs))
-	for _, env := range envs {
-		rows = append(rows, l.ApplyRuntimeState(env))
-	}
 	return types.Paginated[types.Environment]{
 		Success:    true,
-		Data:       rows,
+		Data:       envs,
 		Pagination: handlerutil.PaginationResponse(page),
 	}, nil
 }
@@ -80,9 +76,8 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 			items = slices.DeleteFunc(items, func(item types.Environment) bool { return !slices.Contains(accessibleEnvIDs, item.ID) })
 		}
 
-		rows := make([]types.Environment, 0, len(items))
-		for _, item := range items {
-			rows = append(rows, l.ApplyRuntimeState(item))
+		for i := range items {
+			items[i] = l.ApplyRuntimeState(items[i])
 		}
 
 		result := pagination.Config[types.Environment]{
@@ -158,7 +153,7 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 					},
 				},
 			},
-		}.SearchOrderAndPaginate(rows, params)
+		}.SearchOrderAndPaginate(items, params)
 
 		return result.Items, pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params), nil
 	}
@@ -193,6 +188,10 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 	out, mapErr := mapping.MapSlice[Environment, types.Environment](envs)
 	if mapErr != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to map environments: %w", mapErr)
+	}
+
+	for i := range out {
+		out[i] = l.ApplyRuntimeState(out[i])
 	}
 
 	return out, paginationResp, nil
