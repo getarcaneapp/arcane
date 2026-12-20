@@ -304,21 +304,30 @@ function failingActivityHref(activity: Activity, environmentId: string): string 
 function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionItem[] {
 	const cutoff = sources.now.subtract({ hours: REPEATED_FAILURE_WINDOW_HOURS });
 	const failedGroups = sources.activityGroups.filter(({ activity }) => activity.status === 'failed');
-	const failedJobs = sources.jobs
-		.filter(({ job }) => job.lastRun !== undefined && FAILED_RUN_STATUSES.has(job.lastRun.status))
-		.map((entry) => {
-			const runActivityIds = new Set([
-				entry.job.lastRun?.activityId,
-				entry.job.lastRun?.outcome.activityId,
-				...(entry.job.lastRun?.outcome.targets ?? []).map((target) => target.activityId)
-			]);
-			return { ...entry, group: failedGroups.find((group) => group.ids.some((id) => runActivityIds.has(id))) };
-		});
-	const jobGroupKeys = new Set(failedJobs.flatMap(({ group }) => (group ? [group.key] : [])));
+	const failedJobs = sources.jobs.filter(({ job }) => job.lastRun !== undefined && FAILED_RUN_STATUSES.has(job.lastRun.status));
+	const failedGroupIndex = new Map<string, number>();
+	if (failedJobs.length > 0) {
+		for (const [index, group] of failedGroups.entries()) {
+			for (const id of group.ids) {
+				if (!failedGroupIndex.has(id)) failedGroupIndex.set(id, index);
+			}
+		}
+	}
+
+	const groupIndex = (id?: string) => (id === undefined ? undefined : failedGroupIndex.get(id)) ?? failedGroups.length;
+	const matchedJobs = failedJobs.map((entry) => {
+		const run = entry.job.lastRun;
+		let firstIndex = Math.min(groupIndex(run?.activityId), groupIndex(run?.outcome.activityId));
+		for (const target of run?.outcome.targets ?? []) {
+			firstIndex = Math.min(firstIndex, groupIndex(target.activityId));
+		}
+		return { ...entry, group: failedGroups[firstIndex] };
+	});
+	const jobGroupKeys = new Set(matchedJobs.flatMap(({ group }) => (group ? [group.key] : [])));
 	const groupsByKey = new Map(sources.activityGroups.map((group) => [group.key, group]));
 
 	return [
-		...failedJobs.map(({ environmentId, job, group }): AttentionItem => ({
+		...matchedJobs.map(({ environmentId, job, group }): AttentionItem => ({
 			key: `job:${environmentId}:${job.id}`,
 			severity: job.lastRun?.status === 'failed' ? 'critical' : 'warning',
 			environmentId,
