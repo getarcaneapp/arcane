@@ -185,9 +185,24 @@ export class BuildWorkspaceDraft {
 		for (let folder = parentPath; folder; folder = workspaceFileParentPath(folder)) {
 			if (!baselineFolders.has(folder) && !createdFolders.has(folder)) return m.workspace_upload_save_pending_first();
 		}
+		let fileTreeRevision = this.#options.workspace()?.fileTreeRevision ?? '';
 		for (const file of files) {
-			const result = await tryCatch(buildWorkspaceService.uploadFile(parentPath, file, this.environmentId));
+			const request =
+				file.size === 0
+					? buildWorkspaceService.updateWorkspace(
+							{
+								fileTreeRevision,
+								fileChanges: [
+									{ operation: 'create_file', relativePath: joinWorkspaceFilePath(parentPath, file.name), uploadIndex: 0 }
+								]
+							},
+							[file],
+							this.environmentId
+						)
+					: buildWorkspaceService.uploadFile(parentPath, file, this.environmentId);
+			const result = await tryCatch(request);
 			if (result.error !== null) return extractApiErrorMessage(result.error);
+			fileTreeRevision = result.data.fileTreeRevision;
 			this.changes = this.changes.filter(
 				(change) => change.operation !== 'create_folder' || !workspaceFilePathMatches(parentPath, change.relativePath)
 			);

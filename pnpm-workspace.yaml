@@ -42,6 +42,7 @@ overrides:
   '@sveltejs/adapter-static': ^4.0.1
   dompurify: '>=3.4.11'
   vite@*: 'catalog:'
+  vitest@*: 'catalog:'
 allowBuilds:
   '@tailwindcss/oxide': true
   esbuild: true
@@ -49,6 +50,7 @@ allowBuilds:
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vite-plus: 1.11.1
+  vitest: 5.1.2
 minimumReleaseAgeExclude:
   - '@tsrs/darwin-arm64@7.1.0-rc.5 || 7.1.0'
   - '@tsrs/darwin-x64@7.1.0-rc.5 || 7.1.0'
