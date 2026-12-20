@@ -351,10 +351,12 @@ func (h *EnvironmentHandler) runRemoteChangePoller(ctx context.Context, environm
 		switch {
 		case ctx.Err() != nil:
 		case err == nil:
-			h.eventService.RelayChanges(environment.ID, previous, out.Data)
-			if _, _, storeErr := h.changeCursors.Store(ctx, "environment change cursor", environment.ID, out.Data); storeErr != nil {
-				slog.WarnContext(ctx, "Failed to store environment change cursor", "environmentId", environment.ID, "error", storeErr)
-				break
+			if previous.Epoch != out.Data.Epoch || !maps.Equal(previous.Kinds, out.Data.Kinds) {
+				h.eventService.RelayChanges(environment.ID, previous, out.Data)
+				if _, _, storeErr := h.changeCursors.Store(ctx, "environment change cursor", environment.ID, out.Data); storeErr != nil {
+					slog.WarnContext(ctx, "Failed to store environment change cursor", "environmentId", environment.ID, "error", storeErr)
+					break
+				}
 			}
 			delay = 0
 		case isDecodeError || isStatusError && statusError.StatusCode == http.StatusNotFound:
@@ -516,16 +518,9 @@ func (h *EnvironmentHandler) DeleteEnvironment(ctx context.Context, input *Delet
 
 func (h *EnvironmentHandler) TestConnection(ctx context.Context, input *TestConnectionInput) (*handlerutil.Out[types.EnvironmentTest], error) {
 	status, err := h.environmentService.TestConnection(ctx, input.ID)
-	if errors.Is(err, ErrEnvironmentNotFound) {
-		return nil, huma.Error404NotFound(err.Error())
-	}
 	if err != nil {
-		return &handlerutil.Out[types.EnvironmentTest]{
-			Body: types.ApiResponse[types.EnvironmentTest]{
-				Success: false,
-				Data:    types.EnvironmentTest{Status: status, Message: new(err.Error())},
-			},
-		}, err
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
 	return &handlerutil.Out[types.EnvironmentTest]{

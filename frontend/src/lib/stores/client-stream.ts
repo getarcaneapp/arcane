@@ -62,7 +62,7 @@ const KIND_QUERY_DOMAINS: Record<string, readonly string[]> = {
 };
 
 const ALL_DOMAINS = [...new Set([...Object.values(KIND_QUERY_DOMAINS).flat(), ...MANAGER_GLOBAL_DOMAINS])];
-const EVENTS_DOMAIN = 'events';
+const [EVENTS_DOMAIN, GLOBAL_EVENTS_SCOPE] = queryKeys.events.global;
 const SILENT_KINDS = new Set(['activity', 'build', 'vulnerability', 'image_update', 'swarm']);
 const ALL_KIND = 'all';
 const MIN_GAP_MS = 2_000;
@@ -108,17 +108,24 @@ function createChangeInvalidator() {
 			}
 		}
 		if (queryClient && due.size > 0) {
+			const scopes = new Map<string, string[]>();
 			void queryClient.invalidateQueries({
 				refetchType: 'active',
-				predicate: ({ queryKey: [domain, scope] }) =>
-					typeof domain === 'string' &&
-					typeof scope === 'string' &&
-					scope.split(',').some((environmentId) => due.get(environmentId)?.has(domain))
+				predicate: ({ queryKey: [domain, scope] }) => {
+					if (typeof domain !== 'string') return false;
+					if (dueGlobal.has(domain)) return true;
+					if (eventsDue && domain === EVENTS_DOMAIN && scope === GLOBAL_EVENTS_SCOPE) return true;
+					if (typeof scope !== 'string') return false;
+					if (!scope.includes(',')) return due.get(scope)?.has(domain) ?? false;
+
+					let environmentIds = scopes.get(scope);
+					if (!environmentIds) {
+						environmentIds = scope.split(',');
+						scopes.set(scope, environmentIds);
+					}
+					return environmentIds.some((id) => due.get(id)?.has(domain));
+				}
 			});
-			for (const domain of dueGlobal) {
-				void queryClient.invalidateQueries({ queryKey: [domain], refetchType: 'active' });
-			}
-			if (eventsDue) void queryClient.invalidateQueries({ queryKey: queryKeys.events.global, refetchType: 'active' });
 			if (rediscover) void invalidate(PODMAN_STATUS_DEPENDENCY);
 		}
 		schedule();

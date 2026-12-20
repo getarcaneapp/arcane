@@ -503,6 +503,9 @@ func (s *GroupService) CreateIdpMapping(ctx context.Context, claimValue, groupID
 			Source:     SourceManual,
 		}
 		if err := tx.Create(&mapping).Error; err != nil {
+			if database.IsDuplicateKeyError(tx, err) {
+				return common.Classify(common.ErrConflict, errors.New("Group IdP mapping already exists"))
+			}
 			return fmt.Errorf("failed to create group IdP mapping: %w", err)
 		}
 		return nil

@@ -9618,7 +9618,10 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 	source := "# keep\n\nservices:\n  app:\n    image: app:${VERSION}\n\n  worker:\n    image: app:${VERSION}\n"
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(source), 0o600))
 	require.NoError(t, os.Chmod(filepath.Join(projectPath, "compose.yaml"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte("VERSION=1.2.0\n"), 0o600))
+	projects.SetRuntimeGlobalEnv([]types.EnvVariable{{Key: "DB_PASSWORD", Value: "secret", NoInject: true, InMemory: true}}, nil)
+	t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil, nil) })
+	const password = "PASSWORD=${DB_PASSWORD:?required}\n"
+	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte(password+"VERSION=1.2.0\n"), 0o600))
 	proj := &Project{ID: "image-tags", Name: "image-tags", Path: projectPath, Status: ProjectStatusRunning}
 	require.NoError(t, db.Create(proj).Error)
 	deploymentError := errors.New("deployment failed after source persistence")
@@ -9679,7 +9682,7 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 	}
 	env, err := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, err)
-	require.Equal(t, "VERSION=1.3.0\n", string(env))
+	require.Equal(t, password+"VERSION=1.3.0\n", string(env))
 	entries, _, err := service.ListProjectRevisions(ctx, proj.ID, pagination.QueryParams{})
 	require.NoError(t, err)
 	require.Empty(t, entries, "changing only .env must not snapshot Compose")

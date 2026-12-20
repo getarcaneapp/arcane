@@ -31,6 +31,7 @@ type (
 		service     *ApnsService
 		resolveName func(context.Context, string) string
 		runs        map[liveKey]liveRun
+		scans       map[liveScanKey]*liveSession
 		finished    cache.Cache[liveKey, time.Time]
 		mu          sync.Mutex
 	}
@@ -47,13 +48,30 @@ type (
 
 	liveRun struct {
 		updated    time.Time
-		updates    chan types.ApnsActivityState
+		session    *liveSession
 		stopLookup context.CancelFunc
+		progress   int
+	}
+
+	liveScanKey struct {
+		environmentID string
+		userID        string
+		batchID       string
+	}
+
+	liveSession struct {
+		updates               chan types.ApnsActivityState
+		scanKey               liveScanKey
+		start                 sync.Once
+		total, done, progress int
+		failed, cancelled     int
 	}
 )
 
 const (
 	liveActivityType = "live_activity"
+	liveStartDelay   = 5 * time.Second
+	scanBatchGrace   = 2 * time.Second
 	liveLifetime     = 8 * time.Hour
 )
 
@@ -95,6 +113,7 @@ func (s *ApnsService) RunLiveActivities(ctx context.Context, activities *activit
 				service:     s,
 				resolveName: environments.Service().ResolveEnvironmentName,
 				runs:        map[liveKey]liveRun{},
+				scans:       map[liveScanKey]*liveSession{},
 				finished:    cache.Cache[liveKey, time.Time]{Capacity: 8192},
 			}
 			unsub := tracker.subscribe(watchCtx, activities.Service())
@@ -138,16 +157,16 @@ func (l *liveTracker) watchRemote(ctx context.Context, activities *activityInter
 }
 
 func (l *liveTracker) remoteSnapshot(ctx context.Context, activities *activityInternal.ActivityHandler, event types.ActivityStreamEvent) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	visible := map[string]bool{}
 	for _, item := range event.Activities {
 		visible[item.ID] = true
-		l.publish(ctx, item)
+		l.record(ctx, item)
 	}
 	if event.Type != "snapshot" {
 		return
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	for key, run := range l.runs {
 		if key.environmentID != event.EnvironmentID {
 			continue
@@ -155,11 +174,20 @@ func (l *liveTracker) remoteSnapshot(ctx context.Context, activities *activityIn
 		if visible[key.id] {
 			if run.stopLookup != nil {
 				run.stopLookup()
-				l.runs[key] = liveRun{updated: run.updated, updates: run.updates}
+				l.runs[key] = liveRun{
+					updated:  run.updated,
+					session:  run.session,
+					progress: run.progress,
+				}
 			}
 		} else if run.stopLookup == nil {
 			lookupCtx, cancel := context.WithCancel(ctx)
-			l.runs[key] = liveRun{updated: run.updated, updates: run.updates, stopLookup: cancel}
+			l.runs[key] = liveRun{
+				updated:    run.updated,
+				session:    run.session,
+				progress:   run.progress,
+				stopLookup: cancel,
+			}
 			go l.followMissing(lookupCtx, activities, key)
 		}
 	}
@@ -187,57 +215,192 @@ func (l *liveTracker) followMissing(ctx context.Context, activities *activityInt
 }
 
 func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.record(ctx, item)
+}
+
+// Hold l.mu across a snapshot so a waking watcher sees the entire batch.
+func (l *liveTracker) record(ctx context.Context, item types.Activity) {
 	if item.ID == "" || item.EnvironmentID == "" {
 		return
 	}
 	key := liveKey{environmentID: item.EnvironmentID, id: item.ID}
 	updated := cmp.Or(kit.FromPtr(item.UpdatedAt), kit.FromPtr(item.EndedAt), item.StartedAt)
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	run, exists := l.runs[key]
 	if ctx.Err() != nil || updated.Before(run.updated) {
 		return
 	}
 	// A shared snapshot may arrive after the terminal callback. Only a newer retry can reopen the ID.
-	if ended, ok := l.finished.Peek(key); ok && !updated.After(ended) {
+	ended, finished := l.finished.Peek(key)
+	if finished && !updated.After(ended) {
 		return
 	}
-	state := activityState(item)
-	switch {
-	case item.Status != types.ActivityStatusQueued && item.Status != types.ActivityStatusRunning:
+	active := item.Status == types.ActivityStatusQueued || item.Status == types.ActivityStatusRunning
+	if !active {
 		l.finished.Set(cache.Entry[liveKey, time.Time]{Key: key, Value: updated})
-		if !exists {
+		// Remote snapshots can first show a batch member after it has finished.
+		if !exists && (finished || item.Type != types.ActivityTypeVulnerabilityScan || kit.FromPtr(item.BatchID) == "") {
 			return
 		}
+	}
+
+	session := run.session
+	if !exists {
+		session = l.sessionFor(item)
+		if session == nil {
+			return
+		}
+		session.total++
+		if active {
+			session.start.Do(func() { go l.watch(ctx, key, activityTitle(item), session) })
+		}
+	}
+	progress := min(max(kit.FromPtr(item.Progress), 0), 100)
+	if active {
+		l.runs[key] = liveRun{
+			updated:    updated,
+			session:    session,
+			stopLookup: run.stopLookup,
+			progress:   progress,
+		}
+	} else {
 		if run.stopLookup != nil {
 			run.stopLookup()
 		}
 		delete(l.runs, key)
-	case !exists:
-		updates := make(chan types.ApnsActivityState, 1)
-		l.runs[key] = liveRun{updated: updated, updates: updates}
-		title := activityTitle(item)
-		go func() {
-			l.deliver(ctx, key, title, state, updates)
-			l.mu.Lock()
-			if current := l.runs[key]; current.updates == updates {
-				if current.stopLookup != nil {
-					current.stopLookup()
-				}
-				delete(l.runs, key)
-			}
-			l.mu.Unlock()
-		}()
-		return
-	default:
-		l.runs[key] = liveRun{updated: updated, updates: run.updates, stopLookup: run.stopLookup}
+		progress = 100
+		session.done++
+		switch item.Status {
+		case types.ActivityStatusFailed:
+			session.failed++
+		case types.ActivityStatusCancelled:
+			session.cancelled++
+		}
 	}
-	// Never wait for the relay under an activity's publish lock. Only the newest pending state matters.
+	session.progress += progress - run.progress
+	state := activityState(item)
+	if session.total > 1 {
+		state = session.scanState()
+	}
+	// Discard stale progress even while the final state is held for the next wave.
 	select {
-	case <-run.updates:
+	case <-session.updates:
 	default:
 	}
-	run.updates <- state
+	if session.done == session.total && session.scanKey.userID != "" {
+		if session.scanKey.batchID != "" {
+			// Scan All submits requests in waves. A brief gap need not end the batch.
+			total := session.total
+			time.AfterFunc(scanBatchGrace, func() {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				if l.scans[session.scanKey] == session && session.total == total {
+					delete(l.scans, session.scanKey)
+					session.updates <- state
+				}
+			})
+			return
+		}
+		delete(l.scans, session.scanKey)
+	}
+	session.updates <- state
+}
+
+func (l *liveTracker) sessionFor(item types.Activity) *liveSession {
+	userID := strings.TrimSpace(kit.FromPtr(item.StartedBy).UserID)
+	if userID == "" || userID == "agent" || (item.Type == types.ActivityTypeJobRun && item.Metadata["trigger"] != "manual") {
+		return nil
+	}
+	var scanKey liveScanKey
+	if item.Type == types.ActivityTypeVulnerabilityScan {
+		// Clients without batch IDs share one session for overlapping scans by the same user.
+		scanKey = liveScanKey{
+			environmentID: item.EnvironmentID,
+			userID:        userID,
+			batchID:       kit.FromPtr(item.BatchID),
+		}
+		if session := l.scans[scanKey]; session != nil {
+			return session
+		}
+	}
+	session := &liveSession{updates: make(chan types.ApnsActivityState, 1), scanKey: scanKey}
+	if item.Type == types.ActivityTypeVulnerabilityScan {
+		l.scans[scanKey] = session
+	}
+	return session
+}
+
+func (s *liveSession) scanState() types.ApnsActivityState {
+	phase, state := fmt.Sprintf("%d of %d scans finished", s.done, s.total), "running"
+	if s.done == s.total {
+		switch {
+		case s.failed > 0:
+			phase, state = "Failed", "failure"
+		case s.cancelled > 0:
+			phase, state = "Cancelled", "failure"
+		default:
+			phase, state = "Complete", "success"
+		}
+	}
+	return types.ApnsActivityState{ //exhaustruct:enforce
+		Phase:    phase,
+		State:    state,
+		Progress: new(float64(s.progress) / float64(100*s.total)),
+	}
+}
+
+func (l *liveTracker) watch(ctx context.Context, key liveKey, title string, session *liveSession) {
+	// Let short operations finish and start longer ones at their latest progress.
+	select {
+	case <-ctx.Done():
+	case <-time.After(liveStartDelay):
+	}
+
+	// During the grace period wait for the next wave or the delayed end.
+	for ctx.Err() == nil {
+		var state types.ApnsActivityState
+		select {
+		case <-ctx.Done():
+			continue
+		case state = <-session.updates:
+		}
+		if state.State != "running" {
+			break
+		}
+		l.mu.Lock()
+		if session.done == session.total {
+			l.mu.Unlock()
+			continue
+		}
+		if session.total > 1 || session.scanKey.batchID != "" {
+			title = "Vulnerability scans"
+		}
+		if session.total > 1 {
+			state = session.scanState()
+		}
+		l.mu.Unlock()
+		l.deliver(ctx, key, title, state, session.updates)
+		break
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.scans[session.scanKey] == session {
+		delete(l.scans, session.scanKey)
+	}
+	if session.done == session.total {
+		return
+	}
+	// A cancelled or expired delivery may still have displaced remote members.
+	for member, run := range l.runs {
+		if run.session == session {
+			if run.stopLookup != nil {
+				run.stopLookup()
+			}
+			delete(l.runs, member)
+		}
+	}
 }
 
 func (l *liveTracker) deliver(ctx context.Context, key liveKey, title string, state types.ApnsActivityState, updates <-chan types.ApnsActivityState) {

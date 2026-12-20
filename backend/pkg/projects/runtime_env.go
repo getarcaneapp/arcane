@@ -2,6 +2,7 @@ package projects
 
 import (
 	"fmt"
+	"hash/maphash"
 	"maps"
 	"slices"
 	"strings"
@@ -12,19 +13,33 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-type runtimeGlobalEnvState struct {
-	values       EnvMap
-	noInjectKeys map[string]bool
-	// retired holds values a refresh replaced, so containers still running them stay marked.
-	// shortcut: kept in memory only and never trimmed, persist or cap it if rotations between restarts get large.
-	retired     map[string]struct{}
-	updatedAt   time.Time
-	unavailable []string
-	mu          sync.RWMutex
-	generation  uint64
-}
+type (
+	runtimeGlobalEnvState struct {
+		values       EnvMap
+		noInjectKeys map[string]bool
+		retired      map[uint64][]retiredSecret
+		retiredOrder []uint64
+		updatedAt    time.Time
+		unavailable  []string
+		mu           sync.RWMutex
+		generation   uint64
+	}
 
-var runtimeGlobalEnv runtimeGlobalEnvState
+	retiredSecret struct {
+		size int
+		hash uint64
+	}
+)
+
+const (
+	retiredSecretLimit = 1024
+	minSecretMatch     = 6
+)
+
+var (
+	runtimeGlobalEnv runtimeGlobalEnvState
+	secretSeed       = maphash.MakeSeed()
+)
 
 // SetRuntimeGlobalEnv replaces the in-memory global variables (such as external
 // secret provider entries) without writing them to disk. Deploys are refused
@@ -52,11 +67,8 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 	}
 	current := slices.Collect(maps.Values(values))
 	for _, old := range runtimeGlobalEnv.values {
-		if !slices.Contains(current, old) {
-			if runtimeGlobalEnv.retired == nil {
-				runtimeGlobalEnv.retired = make(map[string]struct{})
-			}
-			runtimeGlobalEnv.retired[old] = struct{}{}
+		if len(old) >= minSecretMatch && !slices.Contains(current, old) {
+			runtimeGlobalEnv.retire(old)
 		}
 	}
 	runtimeGlobalEnv.values = values
@@ -64,6 +76,30 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 	runtimeGlobalEnv.unavailable = unavailable
 	runtimeGlobalEnv.updatedAt = time.Now()
 	runtimeGlobalEnv.generation++
+}
+
+// Keep only fingerprints of recent secrets so running containers stay marked after rotation.
+// Index by prefix to find secrets embedded in larger values without retaining plaintext.
+func (state *runtimeGlobalEnvState) retire(value string) {
+	if state.retired == nil {
+		state.retired = make(map[uint64][]retiredSecret)
+	}
+	if len(state.retiredOrder) == retiredSecretLimit {
+		oldest := state.retiredOrder[0]
+		state.retiredOrder = state.retiredOrder[1:]
+		if bucket := state.retired[oldest]; len(bucket) > 1 {
+			state.retired[oldest] = bucket[1:]
+		} else {
+			delete(state.retired, oldest)
+		}
+	}
+
+	prefix := maphash.String(secretSeed, value[:minSecretMatch])
+	state.retired[prefix] = append(state.retired[prefix], retiredSecret{ //exhaustruct:enforce
+		size: len(value),
+		hash: maphash.String(secretSeed, value),
+	})
+	state.retiredOrder = append(state.retiredOrder, prefix)
 }
 
 func mergeRuntimeGlobalEnv(envMap, injectionVars EnvMap) {
@@ -84,7 +120,7 @@ func runtimeGlobalEnvStamp() (uint64, time.Time) {
 	return runtimeGlobalEnv.generation, runtimeGlobalEnv.updatedAt
 }
 
-// RuntimeGlobalEnvKeys returns the keys of KEY=VALUE entries that carry a secret provider value.
+// RuntimeGlobalEnvKeys returns the keys of KEY=VALUE entries that carry a current or recently retired secret.
 func RuntimeGlobalEnvKeys(env []string) []string {
 	runtimeGlobalEnv.mu.RLock()
 	defer runtimeGlobalEnv.mu.RUnlock()
@@ -104,17 +140,23 @@ func runtimeGlobalEnvCarries(key, value string) bool {
 	if _, injected := runtimeGlobalEnv.values[key]; injected {
 		return true
 	}
-	// shortcut: values under 6 characters only match by key so ordinary values like "true" stay readable, lower the limit if short secrets show up.
-	carries := func(secret string) bool { return len(secret) >= 6 && strings.Contains(value, secret) }
+	// Short values such as "true" only match by key.
 	for _, secret := range runtimeGlobalEnv.values {
-		if carries(secret) {
+		if len(secret) >= minSecretMatch && strings.Contains(value, secret) {
 			return true
 		}
 	}
-	for secret := range runtimeGlobalEnv.retired {
-		if carries(secret) {
-			return true
+	if len(runtimeGlobalEnv.retired) == 0 {
+		return false
+	}
+	for len(value) >= minSecretMatch {
+		prefix := maphash.String(secretSeed, value[:minSecretMatch])
+		for _, secret := range runtimeGlobalEnv.retired[prefix] {
+			if len(value) >= secret.size && maphash.String(secretSeed, value[:secret.size]) == secret.hash {
+				return true
+			}
 		}
+		value = value[1:]
 	}
 	return false
 }

@@ -739,6 +739,27 @@ func TestActivityServiceAppendMessagesBatch(t *testing.T) {
 	require.ErrorContains(t, err, "activity not found")
 }
 
+func TestRemoteActivityWindowUsesPageMetadata(t *testing.T) {
+	service := NewActivityService(setupActivityServiceTestDB(t), nil)
+	params := pagination.QueryParams{Limit: 100, SkipCount: true}
+	for _, available := range []int{99, 100, 101} {
+		remote, page, err := collectActivityWindow(params.Params, func(start, limit int) ([]types.Activity, pagination.Response, error) {
+			if start != 0 {
+				return nil, pagination.Response{}, context.DeadlineExceeded
+			}
+			return make([]types.Activity, min(available, limit)), pagination.Response{
+				TotalItems:  pagination.UnknownTotal,
+				HasNextPage: available > limit,
+			}, nil
+		})
+		require.NoError(t, err)
+		rows, merged, err := service.ListRemoteActivities(t.Context(), "remote", remote, page, params)
+		require.NoError(t, err)
+		require.Len(t, rows, min(available, 100))
+		require.Equal(t, available > 100, merged.HasNextPage)
+	}
+}
+
 func TestJobSummaryReopensAndRejectsStaleSnapshots(t *testing.T) {
 	db := setupActivityServiceTestDB(t)
 	service := NewActivityService(db, nil)
@@ -785,12 +806,13 @@ func TestJobSummaryReopensAndRejectsStaleSnapshots(t *testing.T) {
 	require.EqualValues(t, 1, page.TotalItems)
 	require.Equal(t, "remote", rows[0].EnvironmentID)
 	remoteItems := []types.Activity{{ID: "agent-work", EnvironmentID: "0", Type: types.ActivityTypeImagePull, Status: types.ActivityStatusRunning, CreatedAt: now}}
-	rows, page, err = service.ListRemoteActivities(ctx, "remote", remoteItems, int64(len(remoteItems)), pagination.QueryParams{Start: 1, Limit: 1})
+	remotePage := pagination.Response{TotalItems: int64(len(remoteItems))}
+	rows, page, err = service.ListRemoteActivities(ctx, "remote", remoteItems, remotePage, pagination.QueryParams{Start: 1, Limit: 1})
 	require.NoError(t, err)
 	require.EqualValues(t, 2, page.TotalItems)
 	require.Len(t, rows, 1)
 	require.Equal(t, run.ActivityID, rows[0].ID)
-	rows, _, err = service.ListRemoteActivities(ctx, "remote", remoteItems, int64(len(remoteItems)), pagination.QueryParams{Limit: 1})
+	rows, _, err = service.ListRemoteActivities(ctx, "remote", remoteItems, remotePage, pagination.QueryParams{Limit: 1})
 	require.NoError(t, err)
 	require.Equal(t, "agent-work", rows[0].ID)
 	require.Equal(t, "remote", rows[0].EnvironmentID)

@@ -438,7 +438,7 @@ func (s *VolumeService) GetVolumeByName(ctx context.Context, envID, name string)
 	if err != nil {
 		slog.WarnContext(ctx, "failed to get containers using volume", "volume", name, "error", err.Error())
 	} else {
-		containerIDs := docker.FilterContainersUsingVolume(containers, name)
+		containerIDs := docker.FilterContainersUsingVolume(s.withoutIdleHelpers(containers), name)
 		v.Containers = containerIDs
 		// A cached RefCount can outlive the containers it counted, so the current containers decide.
 		v.InUse = len(containerIDs) > 0
@@ -711,7 +711,7 @@ func (s *VolumeService) GetVolumeUsage(ctx context.Context, name string) (bool, 
 	if err != nil {
 		return false, nil, fmt.Errorf("failed to get containers using volume: %w", err)
 	}
-	containerIDs := docker.FilterContainersUsingVolume(containers, vol.Volume.Name)
+	containerIDs := docker.FilterContainersUsingVolume(s.withoutIdleHelpers(containers), vol.Volume.Name)
 
 	inUse := len(containerIDs) > 0
 	return inUse, containerIDs, nil
@@ -969,7 +969,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 			return
 		}
 		containerMap := make(map[string][]string)
-		for _, c := range containers {
+		for _, c := range s.withoutIdleHelpers(containers) {
 			for _, m := range c.Mounts {
 				if m.Type == mobyMount.TypeVolume && m.Name != "" {
 					containerMap[m.Name] = append(containerMap[m.Name], c.ID)
