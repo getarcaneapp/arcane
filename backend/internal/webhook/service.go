@@ -42,6 +42,7 @@ import (
 	updaterInternal "getarcane.dev/arcane/v3/internal/updater"
 	variableInternal "getarcane.dev/arcane/v3/internal/variable"
 	"getarcane.dev/arcane/v3/pkg/activity"
+	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
@@ -65,6 +66,7 @@ type (
 		Body       []byte
 		WantResult bool
 		WantCheck  bool
+		WantStream bool
 	}
 
 	webhookActivityConfig struct {
@@ -879,7 +881,7 @@ func remoteWebhookRequest(wh *Webhook, actionType string) ([]remoteWebhookCall, 
 		case WebhookActionTypeDown, WebhookActionTypeRestart:
 			return []remoteWebhookCall{{Method: http.MethodPost, Path: projectPath + "?action=" + actionType}}, nil
 		case WebhookActionTypeUp, WebhookActionTypeRedeploy:
-			return []remoteWebhookCall{{Method: http.MethodPost, Path: projectPath + "/deploy?action=" + actionType}}, nil
+			return []remoteWebhookCall{{Method: http.MethodPost, Path: projectPath + "/deploy?action=" + actionType, WantStream: true}}, nil
 		}
 		return nil, ErrWebhookInvalidAction
 	case WebhookTargetTypeUpdater:
@@ -930,6 +932,10 @@ func (s *WebhookService) executeRemoteWebhookAction(ctx context.Context, wh *Web
 				return nil, false, proxySyncErr
 			}
 			skipped = out.Data.Skipped
+		case call.WantStream:
+			if streamErr := s.proxyDeployStream(ctx, wh.EnvironmentID, call); streamErr != nil {
+				return nil, false, streamErr
+			}
 		default:
 			var out types.ApiResponse[any]
 			if proxyServiceActionErr := s.environmentService.ProxyJSONRequest(ctx, wh.EnvironmentID, call.Method, call.Path, call.Body, &out); proxyServiceActionErr != nil {
@@ -942,6 +948,18 @@ func (s *WebhookService) executeRemoteWebhookAction(ctx context.Context, wh *Web
 	}
 
 	return result, skipped, nil
+}
+
+func (s *WebhookService) proxyDeployStream(ctx context.Context, environmentID string, call remoteWebhookCall) error {
+	body, status, err := s.environmentService.ProxyRequest(ctx, environmentID, call.Method, call.Path, call.Body)
+	if err != nil {
+		return err
+	}
+	response := agent.RemoteResponse{StatusCode: status, Body: body}
+	if successErr := response.RequireSuccess(); successErr != nil {
+		return successErr
+	}
+	return activity.ReadStreamResult(body)
 }
 
 func webhookHandlerOptions(
