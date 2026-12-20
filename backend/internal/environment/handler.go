@@ -351,10 +351,12 @@ func (h *EnvironmentHandler) runRemoteChangePoller(ctx context.Context, environm
 		switch {
 		case ctx.Err() != nil:
 		case err == nil:
-			h.eventService.RelayChanges(environment.ID, previous, out.Data)
-			if _, _, storeErr := h.changeCursors.Store(ctx, "environment change cursor", environment.ID, out.Data); storeErr != nil {
-				slog.WarnContext(ctx, "Failed to store environment change cursor", "environmentId", environment.ID, "error", storeErr)
-				break
+			if previous.Epoch != out.Data.Epoch || !maps.Equal(previous.Kinds, out.Data.Kinds) {
+				h.eventService.RelayChanges(environment.ID, previous, out.Data)
+				if _, _, storeErr := h.changeCursors.Store(ctx, "environment change cursor", environment.ID, out.Data); storeErr != nil {
+					slog.WarnContext(ctx, "Failed to store environment change cursor", "environmentId", environment.ID, "error", storeErr)
+					break
+				}
 			}
 			delay = 0
 		case isDecodeError || isStatusError && statusError.StatusCode == http.StatusNotFound:
