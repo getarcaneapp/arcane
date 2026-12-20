@@ -46,6 +46,12 @@ func RegisterGitRepositories(api huma.API, repoService *GitRepositoryService) {
 	)
 	handlerutil.RegisterSecured(
 		api,
+		handlerutil.Operation("getGitCredentialPublicKey", "GET", credentials+"/{id}/public-key", "Get SSH public key", "Export a saved SSH credential's public key in OpenSSH format", "Git Repositories"),
+		authz.PermGitReposRead,
+		h.CredentialPublicKey,
+	)
+	handlerutil.RegisterSecured(
+		api,
 		handlerutil.Operation("createGitCredential", "POST", credentials, "Create Git credential", "Save a host-bound Git credential", "Git Repositories"),
 		authz.PermGitReposCreate,
 		h.CreateCredential,
