@@ -131,19 +131,18 @@ export function createSSEStream<TEvent extends SSEEventBase>(config: SSEStreamCo
 		}
 
 		function consumeText(text: string) {
-			for (const character of text) {
+			if (!text) return;
+			if (skipLF && text.startsWith('\n')) text = text.slice(1);
+			skipLF = text.endsWith('\r');
+
+			let start = 0;
+			for (const match of text.matchAll(/\r\n?|\n/g)) {
+				line += text.slice(start, match.index);
+				consumeLine();
 				if (signal.aborted) return;
-				if (skipLF && character === '\n') {
-					skipLF = false;
-					continue;
-				}
-				skipLF = character === '\r';
-				if (character === '\r' || character === '\n') {
-					consumeLine();
-				} else {
-					line += character;
-				}
+				start = match.index + match[0].length;
 			}
+			line += text.slice(start);
 		}
 
 		try {
