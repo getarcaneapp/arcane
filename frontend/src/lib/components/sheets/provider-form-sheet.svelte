@@ -447,8 +447,8 @@
 </ResponsiveDialog.Root>
 
 {#snippet definitionField(field: ProviderField, kind: 'input' | 'credential')}
-	{@const id = `provider-${kind}-${field.key}`}
-	{@const error = fieldErrors[`${kind}:${field.key}`]}
+	{const id = $derived(`provider-${kind}-${field.key}`)}
+	{const error = $derived(fieldErrors[`${kind}:${field.key}`])}
 	<div>
 		{#if kind === 'input' && field.options && field.options.length > 0}
 			<SelectWithLabel
@@ -491,7 +491,7 @@
 					</div>
 				{/if}
 			{:else}
-				{@const Field = field.multiline ? Textarea : Input}
+				{const Field = $derived(field.multiline ? Textarea : Input)}
 				<Field
 					{id}
 					rows={field.multiline ? 4 : undefined}

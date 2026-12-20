@@ -60,7 +60,7 @@
 </script>
 
 {#snippet navLink(item: NavigationItem, focusStyles: boolean)}
-	{@const IconComponent = item.icon}
+	{const IconComponent = $derived(item.icon)}
 	<a
 		href={item.url}
 		onclick={handleItemClick}
@@ -80,7 +80,7 @@
 {#snippet subLinks(subItems: NavigationItem[])}
 	<div class="ml-6 space-y-1">
 		{#each subItems as subItem (subItem.url)}
-			{@const SubIconComponent = subItem.icon}
+			{const SubIconComponent = $derived(subItem.icon)}
 			<a
 				href={subItem.url}
 				onclick={handleItemClick}

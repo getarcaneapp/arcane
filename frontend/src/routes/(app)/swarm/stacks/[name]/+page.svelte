@@ -353,7 +353,7 @@
 				</Tabs.Content>
 				<Tabs.Content value="source" class="flex min-h-0 flex-1 flex-col">
 					{#if sourceState === 'available' && source}
-						{@const stackSource = source}
+						{const stackSource = $derived(source)}
 						<div class="flex min-h-0 flex-1 flex-col">
 							{#key `arcane.swarm.split:${stackName}:source`}
 								<ResizableSplit

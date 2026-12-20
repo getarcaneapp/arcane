@@ -226,9 +226,9 @@
 {/snippet}
 
 {#snippet groupHeader(group: GroupedData<TData>)}
-	{@const isCollapsed = groupCollapsedState[group.groupName] ?? true}
-	{@const selectionState = getGroupSelectionState?.(group.items) ?? 'none'}
-	{@const IconComponent = groupIcon?.(group.groupName)}
+	{const isCollapsed = $derived(groupCollapsedState[group.groupName] ?? true)}
+	{const selectionState = $derived(getGroupSelectionState?.(group.items) ?? 'none')}
+	{const IconComponent = $derived(groupIcon?.(group.groupName))}
 	<div
 		class="mx-3 mt-3 mb-1.5 flex cursor-pointer items-center gap-2 rounded-lg border border-border/40 bg-muted/30 px-3 py-2 text-sm font-medium select-none hover:bg-muted/50"
 		role="button"
@@ -266,10 +266,10 @@
 {/snippet}
 
 {#snippet gridCard(row: ArcaneRow<TData>)}
-	{@const rowId = row.id}
-	{@const isSelected = selectedIdSet.has(rowId)}
-	{@const isExpanded = expandedRows?.has(rowId) ?? false}
-	{@const cells = splitCells(row)}
+	{const rowId = $derived(row.id)}
+	{const isSelected = $derived(selectedIdSet.has(rowId))}
+	{const isExpanded = $derived(expandedRows?.has(rowId) ?? false)}
+	{const cells = $derived(splitCells(row))}
 	{#snippet cardTitle()}
 		{#if cells.title}
 			<FlexRender cell={cells.title} />

@@ -164,8 +164,8 @@
 	</div>
 	<div class="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
 		{#each servicesWithIds as item (item.id)}
-			{@const status = actionStatus[item.id]}
-			{@const running = item.status?.toLowerCase() === 'running'}
+			{const status = $derived(actionStatus[item.id])}
+			{const running = $derived(item.status?.toLowerCase() === 'running')}
 			<div class="group rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/4 has-data-[state=open]:bg-foreground/7">
 				<div class="flex items-center gap-2">
 					<span class={cn('size-2 shrink-0 rounded-full', statusDotClass(item.status))} title={item.status}></span>
@@ -177,7 +177,7 @@
 						containerClass="size-5 bg-transparent ring-0"
 					/>
 					{#if item.containerId}
-						{@const containerId = item.containerId}
+						{const containerId = $derived(item.containerId)}
 						<button
 							type="button"
 							class="min-w-0 flex-1 truncate text-left text-sm hover:underline"
@@ -195,7 +195,7 @@
 						<HealthIcon class={cn('size-3.5 shrink-0', healthClass(item.health))} />
 					{/if}
 					{#if item.containerId}
-						{@const containerId = item.containerId}
+						{const containerId = $derived(item.containerId)}
 						<RowActionsMenu
 							name={item.name}
 							triggerClass="size-6 shrink-0 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
@@ -253,8 +253,8 @@
 				{#if serviceImageRef(item) || item.serviceConfig?.ports?.length || item.ports?.length}
 					<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pl-11">
 						{#if serviceImageRef(item)}
-							{@const imageRef = serviceImageRef(item)}
-							{@const parsed = parseImageRef(imageRef)}
+							{const imageRef = $derived(serviceImageRef(item))}
+							{const parsed = $derived(parseImageRef(imageRef))}
 							<div class="flex shrink-0">
 								<ImageUpdateItem
 									updateInfo={updateInfoByRef[imageRef]}
@@ -273,7 +273,7 @@
 					</div>
 				{/if}
 				{#each item.serviceConfig?.pre_start ?? [] as hook (hook)}
-					{@const summary = preStartHookSummary(hook, item)}
+					{const summary = $derived(preStartHookSummary(hook, item))}
 					<div class="mt-1 flex min-w-0 items-center gap-1.5 pl-11 text-xs text-muted-foreground">
 						<span class="shrink-0">{m.pre_start()}</span>
 						<span class="truncate font-mono" title={summary}>{summary}</span>

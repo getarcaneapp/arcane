@@ -807,7 +807,7 @@
 </script>
 
 {#snippet environmentCard(environment: Environment)}
-	{@const overview = overviewById.get(environment.id) ?? createBaseEnvironmentOverview(environment)}
+	{const overview = $derived(overviewById.get(environment.id) ?? createBaseEnvironmentOverview(environment))}
 	<RetryBoundary>
 		<EnvironmentCard
 			{overview}
@@ -1095,7 +1095,7 @@
 </div>
 
 {#each environmentCards as { environment } (environment.id)}
-	{@const versionInfo = overviewById.get(environment.id)?.versionInfo ?? (debugUpgrade ? DEBUG_VERSION_INFO : null)}
+	{const versionInfo = $derived(overviewById.get(environment.id)?.versionInfo ?? (debugUpgrade ? DEBUG_VERSION_INFO : null))}
 	{#if versionInfo && (versionInfo.updateAvailable || debugUpgrade)}
 		<EnvironmentUpgradeAction
 			{environment}

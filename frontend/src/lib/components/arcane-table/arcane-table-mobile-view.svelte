@@ -142,8 +142,8 @@
 {/snippet}
 
 {#snippet mobileRow(row: ArcaneRow<TData>)}
-	{@const rowId = row.id}
-	{@const isExpanded = expandedRows?.has(rowId) ?? false}
+	{const rowId = $derived(row.id)}
+	{const isExpanded = $derived(expandedRows?.has(rowId) ?? false)}
 	{#snippet expander()}
 		<button
 			type="button"
@@ -175,8 +175,8 @@
 
 {#snippet displayEntry(entry: TableDisplayEntry<TData>)}
 	{#if entry.kind === 'group'}
-		{@const group = entry.group}
-		{@const expanded = !collapsedGroups[group.groupName]}
+		{const group = $derived(entry.group)}
+		{const expanded = $derived(!collapsedGroups[group.groupName])}
 		<Card.Root>
 			<Card.Header
 				icon={groupIcon?.(group.groupName)}

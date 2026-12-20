@@ -50,7 +50,7 @@
 		<h2 class="px-1 text-base font-semibold">{m.environments_agent_security_title()}</h2>
 		<div class="flex flex-col divide-y divide-border/50 px-1">
 			{#if mtlsCertificateBadge && environment.agentMTLSCertificate}
-				{@const cert = environment.agentMTLSCertificate}
+				{const cert = $derived(environment.agentMTLSCertificate)}
 				<div class="flex flex-wrap items-center justify-between gap-4 py-5 first:pt-0 last:pb-0">
 					<div class="min-w-0">
 						<div class="flex items-center gap-2">

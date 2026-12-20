@@ -263,7 +263,7 @@
 			onCheckedChange={(checked) => toggleEntry(row.entry, checked)}
 		/>
 	{:else}
-		{@const state = pages[row.folder]}
+		{const state = $derived(pages[row.folder])}
 		<div
 			class="flex min-h-8 items-center gap-1.5 pr-2 pl-(--indent) text-xs text-muted-foreground"
 			style={`--indent: ${0.5 + row.depth * 1}rem`}

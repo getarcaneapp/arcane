@@ -277,7 +277,7 @@
 
 				<div class="divide-y">
 					{#each connectedContainers as container (container.id)}
-						{@const addresses = [container.ipv4Address, container.ipv6Address].filter(Boolean)}
+						{const addresses = $derived([container.ipv4Address, container.ipv6Address].filter(Boolean))}
 						<div class="flex flex-col p-3 sm:flex-row sm:items-center">
 							<div class="mb-2 w-full font-medium break-all sm:mb-0 sm:w-1/3">
 								<a

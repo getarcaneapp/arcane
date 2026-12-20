@@ -71,10 +71,10 @@
 	]}
 >
 	{#snippet content({ formInputs, mixed, settings }, scope)}
-		{@const trivyEnvironmentId = scope.entries.find(({ environment }) =>
-			featureStore.isEnabled('vulnerabilityManagement', environment.id)
-		)?.environment.id}
-		{@const activeTab = !trivyEnvironmentId && securitySubTab === 'trivy' ? 'patching' : securitySubTab}
+		{const trivyEnvironmentId = $derived(
+			scope.entries.find(({ environment }) => featureStore.isEnabled('vulnerabilityManagement', environment.id))?.environment.id
+		)}
+		{const activeTab = $derived(!trivyEnvironmentId && securitySubTab === 'trivy' ? 'patching' : securitySubTab)}
 		<Tabs.Root value={activeTab} class="w-full">
 			<div class="mb-4">
 				<TabBar

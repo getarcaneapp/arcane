@@ -109,7 +109,7 @@
 			{#each groups as group (group.id)}
 				<SettingsSection title={group.title}>
 					{#each group.categories as category (category.id)}
-						{@const Icon = category.icon}
+						{const Icon = $derived(category.icon)}
 						<a
 							href={category.href}
 							class="flex w-full cursor-pointer items-center gap-3 hover-glow px-4 py-3 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:gap-4"
@@ -157,7 +157,7 @@
 			{:else}
 				<div class="space-y-4">
 					{#each categorySearch.searchResults as result (result.id)}
-						{@const Icon = result.icon}
+						{const Icon = $derived(result.icon)}
 						<Card>
 							<div class="flex items-center justify-between gap-3 border-b border-border/70 p-4 sm:p-5">
 								<div class="flex min-w-0 items-center gap-3 sm:gap-4">

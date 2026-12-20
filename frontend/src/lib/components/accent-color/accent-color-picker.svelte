@@ -82,7 +82,7 @@
 <CustomColorDialog bind:open={showCustomColorDialog} onApply={handleAccentColorChange} />
 
 {#snippet colorOption(label: string, color: string, isSelected: boolean, isCustomColorSelection = false)}
-	{@const isDisabled = disabled || disabledColors.includes(color)}
+	{const isDisabled = $derived(disabled || disabledColors.includes(color))}
 	<div class="group/item relative">
 		<RadioGroup.Item id={`${uid}-${color}`} value={color} class="sr-only" disabled={isDisabled} />
 		<Label

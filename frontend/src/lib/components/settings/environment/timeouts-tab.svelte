@@ -43,8 +43,8 @@
 	operations: string[]
 )}
 	{#if formInputs[key]}
-		{@const [min, max] = range.split('-').map(Number)}
-		{@const value = formInputs[key].value}
+		{const [min, max] = $derived(range.split('-').map(Number))}
+		{const value = $derived(formInputs[key].value)}
 		<SettingsRow
 			for={id}
 			{label}

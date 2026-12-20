@@ -78,7 +78,7 @@
 				<Command.Empty>{m.common_no_results_found()}</Command.Empty>
 				<Command.Group>
 					{#each options as option (option)}
-						{@const isSelected = selectedValues.has(option.value)}
+						{const isSelected = $derived(selectedValues.has(option.value))}
 						<Command.Item
 							data-testid={`facet-${title.toLowerCase()}-option-${String(option.value)}`}
 							onSelect={() => {
@@ -101,7 +101,7 @@
 							{#if option.dotClass}
 								<span class="{option.dotClass} h-2 w-2 shrink-0 rounded-full" aria-hidden="true"></span>
 							{:else if option.icon}
-								{@const Icon = option.icon}
+								{const Icon = $derived(option.icon)}
 								<Icon class="shrink-0 text-muted-foreground" />
 							{/if}
 

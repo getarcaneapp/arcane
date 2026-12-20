@@ -105,8 +105,8 @@
 						</Table.Header>
 						<Table.Body>
 							{#each podmanEnvs as env (env.id)}
-								{@const status = data.podmanStatuses[env.id]}
-								{@const mode = modeOf(env.id)}
+								{const status = $derived(data.podmanStatuses[env.id])}
+								{const mode = $derived(modeOf(env.id))}
 								<Table.Row>
 									<Table.Cell>{env.name}</Table.Cell>
 									<Table.Cell><span class="font-mono text-xs">{status?.version ?? ''}</span></Table.Cell>

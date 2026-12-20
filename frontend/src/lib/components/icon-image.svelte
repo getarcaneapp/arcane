@@ -37,7 +37,7 @@
 			onerror={() => (errorSrc = src ?? null)}
 		/>
 	{:else}
-		{@const FallbackIcon = fallback}
+		{const FallbackIcon = $derived(fallback)}
 		<FallbackIcon class={cn('text-muted-foreground', className)} />
 	{/if}
 </div>

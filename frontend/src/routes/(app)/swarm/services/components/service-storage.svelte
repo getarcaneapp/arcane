@@ -27,11 +27,11 @@
 >
 	<div class="divide-y divide-border/60">
 		{#each mounts as mount (mount.target)}
-			{@const type = mount.type || 'volume'}
-			{@const source = mount.source || ''}
-			{@const target = mount.target || ''}
-			{@const readOnly = mount.readOnly || false}
-			{@const bindBacked = type === 'volume' && isBindBackedVolume(mount)}
+			{const type = $derived(mount.type || 'volume')}
+			{const source = $derived(mount.source || '')}
+			{const target = $derived(mount.target || '')}
+			{const readOnly = $derived(mount.readOnly || false)}
+			{const bindBacked = $derived(type === 'volume' && isBindBackedVolume(mount))}
 			<section class="py-5 first:pt-0 last:pb-0">
 				<div>
 					<div class="flex items-center justify-between gap-3 pb-1">

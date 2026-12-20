@@ -331,9 +331,9 @@
 						{#each dependencies as [key, values] (key)}
 							<KeyValueCard label={key}>
 								{#each [...new Set(values)] as value (value)}
-									{@const file = value.match(
-										/^([\w@.-]+\.(?:network|pod|volume|image|build|container|kube|artifact))(?::|$)/
-									)?.[1]}
+									{const file = $derived(
+										value.match(/^([\w@.-]+\.(?:network|pod|volume|image|build|container|kube|artifact))(?::|$)/)?.[1]
+									)}
 									{#if file}<a
 											class="block font-mono text-sm hover:underline"
 											href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(envId)}`, {

@@ -135,7 +135,7 @@
 {/if}
 
 {#if publicKey}
-	{@const { name, key } = publicKey}
+	{const { name, key } = $derived(publicKey)}
 	<ResponsiveDialog
 		open
 		title={m.ssh_public_key()}

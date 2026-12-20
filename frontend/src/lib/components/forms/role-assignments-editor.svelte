@@ -173,8 +173,8 @@
 	{/if}
 
 	{#each assignments as assignment, index (assignment)}
-		{@const envValue = envIdToSelectValue(assignment.environmentId)}
-		{@const resourceTypeValue = assignment.resourceType ?? ALL_RESOURCES_OPTION}
+		{const envValue = $derived(envIdToSelectValue(assignment.environmentId))}
+		{const resourceTypeValue = $derived(assignment.resourceType ?? ALL_RESOURCES_OPTION)}
 		<div class="space-y-2 rounded-xl bg-card/10 p-3">
 			<div class="grid grid-cols-1 gap-2 sm:grid-cols-halves-action sm:items-center">
 				<Select.Root

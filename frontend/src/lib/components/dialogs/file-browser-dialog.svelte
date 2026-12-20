@@ -129,7 +129,7 @@
 							</button>
 						{/if}
 						{#each files as file (file.path)}
-							{@const canSelect = file.type === 'directory' || fileFilter(file)}
+							{const canSelect = $derived(file.type === 'directory' || fileFilter(file))}
 							<button
 								type="button"
 								onclick={() => handleFileClick(file)}

@@ -703,7 +703,7 @@
 {/snippet}
 
 {#snippet workspaceRow(row: TreeRow)}
-	{@const menuGroups = workspaceRowMenuGroups(row)}
+	{const menuGroups = $derived(workspaceRowMenuGroups(row))}
 	{#if menuGroups.length > 0}
 		<ContextMenu.Root>
 			<ContextMenu.Trigger class="block select-auto">
@@ -815,7 +815,7 @@
 {/snippet}
 
 {#snippet workspaceTree()}
-	{@const rootGroups = [createMenuItems(''), rootMenuItems].filter((group) => group.length > 0)}
+	{const rootGroups = $derived([createMenuItems(''), rootMenuItems].filter((group) => group.length > 0))}
 	{#if rootGroups.length > 0}
 		<ContextMenu.Root>
 			<ContextMenu.Trigger class="block min-h-0 flex-1 overflow-auto select-auto" bind:ref={treeScrollElement}>

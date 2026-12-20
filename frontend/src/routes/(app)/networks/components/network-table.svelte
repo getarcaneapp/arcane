@@ -212,7 +212,7 @@
 {/snippet}
 
 {#snippet SubnetCell({ item }: { item: NetworkRow })}
-	{@const subnets = ipamValues(item, 'subnet')}
+	{const subnets = $derived(ipamValues(item, 'subnet'))}
 	{#if subnets.length === 0}
 		<span class="text-muted-foreground">—</span>
 	{:else}
@@ -225,7 +225,7 @@
 {/snippet}
 
 {#snippet GatewayCell({ item }: { item: NetworkRow })}
-	{@const gateways = ipamValues(item, 'gateway')}
+	{const gateways = $derived(ipamValues(item, 'gateway'))}
 	{#if gateways.length === 0}
 		<span class="text-muted-foreground">—</span>
 	{:else}

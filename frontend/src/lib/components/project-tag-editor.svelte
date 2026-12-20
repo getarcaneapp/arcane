@@ -128,9 +128,11 @@
 <Popover.Root>
 	<Popover.Trigger>
 		{#snippet child({ props })}
-			{@const triggerProps = mergeProps(props, {
-				onclick: (event: MouseEvent) => event.stopPropagation()
-			})}
+			{const triggerProps = $derived(
+				mergeProps(props, {
+					onclick: (event: MouseEvent) => event.stopPropagation()
+				})
+			)}
 			<button {...triggerProps} type="button" class="flex min-h-7 max-w-full items-center gap-1 text-left {className}">
 				{#each visibleTags as tag (tag.name)}
 					<Badge
@@ -197,8 +199,8 @@
 				</Command.Empty>
 				<Command.Group>
 					{#each options as option (option.name)}
-						{@const tag = tags.find((item) => item.name === option.name)}
-						{@const locked = isComposeTag(tag)}
+						{const tag = $derived(tags.find((item) => item.name === option.name))}
+						{const locked = $derived(isComposeTag(tag))}
 						<Command.Item
 							disabled={!canEdit || locked || pending !== null}
 							onSelect={() => toggleTag(option.name, option.color)}

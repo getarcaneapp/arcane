@@ -392,7 +392,7 @@
 {/snippet}
 
 {#snippet ProviderField(value: { icon: IconType; text: string })}
-	{@const Icon = value.icon}
+	{const Icon = $derived(value.icon)}
 	<span class="inline-flex items-center gap-2">
 		<Icon class="size-3" />
 		<span>{value.text}</span>
@@ -400,7 +400,7 @@
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: ProjectRow })}
-	{@const statusTooltip = getStatusTooltip(item)}
+	{const statusTooltip = $derived(getStatusTooltip(item))}
 	{#if actionStatus[rowKey(item)] === 'redeploying'}
 		<Badge variant="primary" minWidth="20" beam>{m.common_action_redeploying()}</Badge>
 	{:else if statusTooltip}
@@ -529,11 +529,11 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ProjectRow })}
-	{@const status = actionStatus[rowKey(item)]}
-	{@const envId = item.environmentId}
-	{@const configurationBlocked = !!item.configurationError?.blocksOperations}
-	{@const lifecycleDisabled = item.isArchived || isBulkActionRunning || !!status || configurationBlocked}
-	{@const archivedTitle = getRowArchivedTitle(item, configurationBlocked)}
+	{const status = $derived(actionStatus[rowKey(item)])}
+	{const envId = $derived(item.environmentId)}
+	{const configurationBlocked = $derived(!!item.configurationError?.blocksOperations)}
+	{const lifecycleDisabled = $derived(item.isArchived || isBulkActionRunning || !!status || configurationBlocked)}
+	{const archivedTitle = $derived(getRowArchivedTitle(item, configurationBlocked))}
 	<RowActionsMenu name={item.name}>
 		<DropdownMenu.Item
 			onclick={() => goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id }))}

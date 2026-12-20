@@ -649,7 +649,7 @@
 {/if}
 
 {#snippet IPAddressCell({ item, view }: { item: ContainerSummary; view: TableViewMode })}
-	{@const ipAddresses = getContainerIpAddresses(item)}
+	{const ipAddresses = $derived(getContainerIpAddresses(item))}
 	{#if view === 'grid'}
 		<span class="font-mono">{ipAddresses.length > 0 ? ipAddresses.join(', ') : m.common_na()}</span>
 	{:else if ipAddresses.length > 0}
@@ -694,8 +694,8 @@
 	percent: number | undefined;
 	unavailable: boolean;
 })}
-	{@const stopped = item.state !== 'running'}
-	{@const meterValue = stopped ? 0 : Math.min(100, percent ?? 0)}
+	{const stopped = $derived(item.state !== 'running')}
+	{const meterValue = $derived(stopped ? 0 : Math.min(100, percent ?? 0))}
 	<div class="flex min-w-0 flex-col gap-2">
 		<div class="flex items-baseline justify-between gap-2 text-xs">
 			<span class="truncate text-muted-foreground">{title}</span>
@@ -735,9 +735,11 @@
 
 {#snippet MemoryCell({ item, view }: { item: ContainerSummary; view: TableViewMode })}
 	{#if view === 'grid'}
-		{@const memoryData = resourceSortActive
-			? { usage: item.resourceSample?.memoryUsageBytes, limit: item.resourceSample?.memoryLimitBytes }
-			: statsManager.getMemoryUsage(rowKey(item))}
+		{const memoryData = $derived(
+			resourceSortActive
+				? { usage: item.resourceSample?.memoryUsageBytes, limit: item.resourceSample?.memoryLimitBytes }
+				: statsManager.getMemoryUsage(rowKey(item))
+		)}
 		{@render UsageTile({
 			item,
 			title: m.memory_usage(),
@@ -753,7 +755,7 @@
 			type="memory"
 		/>
 	{:else}
-		{@const memoryData = statsManager.getMemoryUsage(rowKey(item))}
+		{const memoryData = $derived(statsManager.getMemoryUsage(rowKey(item)))}
 		<ContainerStatsCell
 			value={memoryData?.usage}
 			limit={memoryData?.limit}
@@ -784,8 +786,8 @@
 {/snippet}
 
 {#snippet StatusCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
-	{@const healthMatch = item.status?.match(HEALTH_SUFFIX)}
-	{@const health = healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined}
+	{const healthMatch = $derived(item.status?.match(HEALTH_SUFFIX))}
+	{const health = $derived(healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined)}
 	<span class="inline-flex min-w-0 items-center gap-1.5">
 		{#if view === 'grid'}
 			<ClockIcon class="size-3.5 shrink-0" />
@@ -797,8 +799,8 @@
 {/snippet}
 
 {#snippet HealthIndicator(item: ContainerRow)}
-	{@const healthMatch = item.status?.match(HEALTH_SUFFIX)}
-	{@const health = healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined}
+	{const healthMatch = $derived(item.status?.match(HEALTH_SUFFIX))}
+	{const health = $derived(healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined)}
 	{#if health}
 		<span class="inline-flex items-center gap-1 text-xs font-medium {health.class}">
 			<HealthIcon class="size-4 shrink-0" />
@@ -808,7 +810,7 @@
 {/snippet}
 
 {#snippet NameBadges(item: ContainerRow)}
-	{@const quadletHref = quadletUnitHref(item.labels, item.environmentId)}
+	{const quadletHref = $derived(quadletUnitHref(item.labels, item.environmentId))}
 	{#if item.hidden}
 		<Badge variant="gray" size="sm">{m.hidden()}</Badge>
 	{/if}
@@ -820,14 +822,16 @@
 {/snippet}
 
 {#snippet NameCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
-	{@const dockerName = getContainerDisplayName(item)}
-	{@const name = displayedContainerName(item)}
-	{@const iconUrl = getThemedIconUrl(item, mode.current)}
-	{@const projectLabel = groupByProject ? undefined : item.labels?.[COMPOSE_PROJECT_LABEL]}
-	{@const iconVariant = getContainerIconVariant(item.state)}
-	{@const href = resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
-		containerId: item.id
-	})}
+	{const dockerName = $derived(getContainerDisplayName(item))}
+	{const name = $derived(displayedContainerName(item))}
+	{const iconUrl = $derived(getThemedIconUrl(item, mode.current))}
+	{const projectLabel = $derived(groupByProject ? undefined : item.labels?.[COMPOSE_PROJECT_LABEL])}
+	{const iconVariant = $derived(getContainerIconVariant(item.state))}
+	{const href = $derived(
+		resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
+			containerId: item.id
+		})
+	)}
 	{#if view === 'grid'}
 		<div class="flex min-w-0 items-center gap-3">
 			<IconImage
@@ -887,7 +891,7 @@
 {/snippet}
 
 {#snippet StateCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
-	{@const status = getRowActionStatus(item)}
+	{const status = $derived(getRowActionStatus(item))}
 	<div class="flex items-center gap-2">
 		{#if status === 'updating'}
 			<Badge variant="primary" minWidth="20" beam>{getActionStatusMessage(status)}</Badge>
@@ -958,7 +962,7 @@
 {/snippet}
 
 {#snippet ContainerUpdateItem(item: ContainerRow)}
-	{@const imageRef = parseImageRef(item.image)}
+	{const imageRef = $derived(parseImageRef(item.image))}
 	<ImageUpdateItem
 		updateInfo={item.updateInfo}
 		imageId={item.imageId}
@@ -1130,9 +1134,9 @@
 
 {#snippet RowActions({ item, view }: { item: ContainerRow; view?: TableViewMode })}
 	{#if resourcesCurrent}
-		{@const status = actionStatus[rowKey(item)]}
-		{@const envId = item.environmentId}
-		{@const inlineStateActions = view === 'grid' || (view === 'list' && columnVisibility['state'] !== false)}
+		{const status = $derived(actionStatus[rowKey(item)])}
+		{const envId = $derived(item.environmentId)}
+		{const inlineStateActions = $derived(view === 'grid' || (view === 'list' && columnVisibility['state'] !== false))}
 		{#if view === 'grid'}
 			{@render StateActions(item, getRowActionStatus(item))}
 		{/if}

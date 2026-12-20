@@ -22,7 +22,7 @@
 		<span>{title}</span>
 	{/if}
 	{#if showShortcut && shortcut?.length}
-		{@const displayKeys = formatShortcutKeys(shortcut)}
+		{const displayKeys = $derived(formatShortcutKeys(shortcut))}
 		<Kbd.Group>
 			{#each withOccurrenceKeys(displayKeys) as key, index (key.key)}
 				<Kbd.Root>

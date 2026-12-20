@@ -46,7 +46,7 @@
 	aria-describedby={ariaDescribedby}
 >
 	{#each options as option (option.value)}
-		{@const Icon = option.icon}
+		{const Icon = $derived(option.icon)}
 		<button
 			type="button"
 			{disabled}

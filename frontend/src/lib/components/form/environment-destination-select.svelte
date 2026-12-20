@@ -50,7 +50,7 @@
 </script>
 
 {#snippet environmentGlyph(environmentId: string)}
-	{@const Icon = environmentIcon(environmentId)}
+	{const Icon = $derived(environmentIcon(environmentId))}
 	<span
 		class="environment-glyph inline-flex shrink-0"
 		style:--environment-color={environmentColor(environmentId) ?? 'var(--muted-foreground)'}

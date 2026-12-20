@@ -196,7 +196,7 @@
 					{extractApiErrorMessage(detail.error)}
 				</p>{/if}
 			{#if selectedRun}
-				{@const run = selectedRun}
+				{const run = $derived(selectedRun)}
 				<div class="space-y-3 rounded-lg border border-border/60 p-4 text-sm">
 					<div class="flex flex-wrap items-center gap-2">
 						<Badge variant={jobStatusTone(run.status)}>{jobStatusLabel(run.status)}</Badge>

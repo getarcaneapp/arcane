@@ -22,7 +22,7 @@
 			<span class="tabular-nums">{section.groups.length}</span>
 		</div>
 		{#each section.groups as group (activityGroupKey(group))}
-			{@const key = activityGroupKey(group)}
+			{const key = $derived(activityGroupKey(group))}
 			<ActivityRow {group} selected={key === selectedKey} time="clock" {onSelect} />
 		{/each}
 	{/each}

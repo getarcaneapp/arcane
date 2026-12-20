@@ -165,7 +165,7 @@
 {/snippet}
 
 {#snippet RoleCell({ item }: { item: OidcRoleMapping })}
-	{@const role = rolesById[item.roleId]}
+	{const role = $derived(rolesById[item.roleId])}
 	<Badge variant={getRoleBadgeVariant(role)} minWidth="20">{getRoleName(item.roleId)}</Badge>
 {/snippet}
 
@@ -180,7 +180,7 @@
 	item: OidcRoleMapping;
 	mobileFieldVisibility: MobileFieldVisibility;
 })}
-	{@const role = rolesById[item.roleId]}
+	{const role = $derived(rolesById[item.roleId])}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: ShieldAlertIcon, variant: getRoleIconVariant(role) }}
