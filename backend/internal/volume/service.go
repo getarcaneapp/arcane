@@ -866,9 +866,7 @@ func (s *VolumeService) isInternalVolume(v types.Volume, isBackupVolume func(nam
 
 // ListBackupVolumeOptions returns the current non-internal volumes used by centralized backup selection.
 func (s *VolumeService) ListBackupVolumeOptions(ctx context.Context) ([]types.SystemVolumeBackupOption, error) {
-	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
-		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
-	})
+	result, err := s.dockerService.ListVolumes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Docker volumes: %w", err)
 	}
@@ -943,24 +941,12 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 	)
 
 	// Run volume list and container list in parallel for better performance
-	type volumeListResult struct {
-		err     error
-		volumes []mobyVolume.Volume
-	}
 	type containerMapResult struct {
 		containerMap map[string][]string
 		err          error
 	}
 
-	volChan := make(chan volumeListResult, 1)
 	containerChan := make(chan containerMapResult, 1)
-
-	go func() {
-		volListBody, volumeListErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
-			return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
-		})
-		volChan <- volumeListResult{volumes: volListBody.Items, err: volumeListErr}
-	}()
 
 	go func() {
 		containers, listErr := s.dockerService.ListContainers(ctx, false)
@@ -979,10 +965,9 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		containerChan <- containerMapResult{containerMap: containerMap}
 	}()
 
-	// Wait for both results
-	volResult := <-volChan
-	if volResult.err != nil {
-		return nil, pagination.Response{}, types.VolumeUsageCounts{}, fmt.Errorf("failed to list Docker volumes: %w", volResult.err)
+	volResult, listErr := s.dockerService.ListVolumes(ctx)
+	if listErr != nil {
+		return nil, pagination.Response{}, types.VolumeUsageCounts{}, fmt.Errorf("failed to list Docker volumes: %w", listErr)
 	}
 
 	containerResult := <-containerChan
@@ -1002,7 +987,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		usage, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (kit.Option[[]mobyVolume.Volume], error) {
 			return s.dockerService.VolumeUsage.GetStaleWhileRevalidate(ctx, dockerClient), nil
 		})
-		if uv, found := usage.Get(); found && (len(uv) > 0 || len(volResult.volumes) == 0) {
+		if uv, found := usage.Get(); found && (len(uv) > 0 || len(volResult.Items) == 0) {
 			usageVolumes = uv
 			usageCacheSnapshot = "available"
 		} else {
@@ -1012,7 +997,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		}
 	}
 
-	enrichedVolumes := enrichVolumesWithUsageData(volResult.volumes, usageVolumes)
+	enrichedVolumes := enrichVolumesWithUsageData(volResult.Items, usageVolumes)
 	if allowedCompose, unrestricted, permErr := middleware.AllowedComposeProjects(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermVolumesList); permErr != nil {
 		return nil, pagination.Response{}, types.VolumeUsageCounts{}, permErr
 	} else if !unrestricted {
@@ -1065,7 +1050,7 @@ func (s *VolumeService) ListVolumesPaginated(ctx context.Context, params paginat
 		"effectiveSort", effectiveParams.Sort,
 		"effectiveOrder", effectiveParams.Order,
 		"usageCacheSnapshot", usageCacheSnapshot,
-		"dockerVolumes", len(volResult.volumes),
+		"dockerVolumes", len(volResult.Items),
 		"usageVolumes", len(usageVolumes),
 		"includedVolumes", len(items),
 		"matchedVolumes", result.TotalCount,
