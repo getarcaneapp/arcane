@@ -2103,6 +2103,22 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	return strings.Join(steps, "\n")
 }
 
+func TestMigration00146_VulnerabilityIgnoreMatchUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-vulnerability-ignores.db")
+	rawDB.SetMaxOpenConns(1)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 146))
+
+	const match = `SELECT 1 FROM vulnerability_ignores
+		WHERE image_id = ? AND vulnerability_id = ? AND pkg_name = ? AND installed_version = ?`
+	plan := sqliteQueryPlan(t, rawDB, match, "image", "CVE-1", "pkg", "1")
+	assert.Contains(t, plan, "USING COVERING INDEX idx_vulnerability_ignores_image (image_id=? AND vulnerability_id=? AND pkg_name=? AND installed_version=?)")
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 145))
+	plan = sqliteQueryPlan(t, rawDB, match, "image", "CVE-1", "pkg", "1")
+	assert.Contains(t, plan, "USING INDEX idx_vulnerability_ignores_image (image_id=?)")
+}
+
 func TestMigration00145_EventsEnvironmentTypeTimestampUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-recent-events.db")
