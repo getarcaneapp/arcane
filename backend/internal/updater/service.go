@@ -1426,8 +1426,11 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 	imageLevel := func(record imageupdateInternal.ImageUpdateRecord) bool {
 		return record.ContainerID == "" && (record.ImageID != "" || refs.IsImageIDLikeReference(record.ID))
 	}
+	needsExpansion := func(record imageupdateInternal.ImageUpdateRecord) bool {
+		return record.ContainerID == "" && (scopedCount > 0 || isScoped || imageLevel(record))
+	}
 	eligible, err := func() ([]eligibleContainer, error) {
-		if scopedCount == 0 && !isScoped && !slices.ContainsFunc(records, imageLevel) {
+		if !slices.ContainsFunc(records, needsExpansion) {
 			return nil, nil
 		}
 		listed, listErr := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerListResult, error) {
@@ -1497,7 +1500,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 		}
 	}
 	for _, record := range records {
-		if (scopedCount == 0 && !isScoped && !imageLevel(record)) || record.ContainerID != "" {
+		if !needsExpansion(record) {
 			out = append(out, converted(record, record.ContainerID))
 			continue
 		}
