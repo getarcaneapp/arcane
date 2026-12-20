@@ -2936,6 +2936,8 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 			var fromDB Project
 			require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 			assert.Equal(t, tt.want, fromDB.Status)
+			assert.Equal(t, 1, fromDB.ServiceCount)
+			assert.Equal(t, len(tt.containers), fromDB.RunningCount)
 		})
 	}
 }
