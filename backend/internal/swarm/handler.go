@@ -3,6 +3,7 @@ package swarm
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"log/slog"
 	"maps"
@@ -284,11 +285,20 @@ func mapSwarmServiceError(err error, fallback string) error {
 	if errdefs.IsConflict(err) || errors.Is(err, common.ErrConflict) {
 		return huma.Error409Conflict(err.Error())
 	}
+	if transportErr, _ := errors.AsType[*agent.TransportError](err); errors.Is(common.ClassifyDockerError(err), common.ErrUnavailable) || transportErr.Unavailable() {
+		return huma.Error503ServiceUnavailable(err.Error())
+	}
 	if remoteStatus, ok := errors.AsType[*agent.StatusError](err); ok && remoteStatus.StatusCode >= 400 && remoteStatus.StatusCode <= 599 {
 		if remoteStatus.StatusCode == http.StatusUnauthorized {
 			return handlerutil.TranslateRemoteProxyError(err)
 		}
-		return huma.NewError(remoteStatus.StatusCode, fallback)
+		var remote struct {
+			Detail string `json:"detail"`
+		}
+		if decodeErr := json.Unmarshal(remoteStatus.Body, &remote); decodeErr != nil {
+			return huma.NewError(remoteStatus.StatusCode, fallback)
+		}
+		return huma.NewError(remoteStatus.StatusCode, cmp.Or(strings.TrimSpace(remote.Detail), fallback))
 	}
 	errText := strings.ToLower(err.Error())
 	if strings.Contains(errText, "required") || strings.Contains(errText, "invalid") {
