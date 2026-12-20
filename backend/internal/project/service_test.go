@@ -2906,7 +2906,17 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
-			server := configureProjectRuntimeDocker(t, tt.containers)
+			var inventoryReads atomic.Int32
+			handler := projectRuntimeDockerHandler(tt.containers)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// Compose also lists containers with project filters.
+				if strings.HasSuffix(r.URL.Path, "/containers/json") && r.URL.Query().Get("filters") == "" {
+					inventoryReads.Add(1)
+				}
+				handler(w, r)
+			}))
+			t.Cleanup(server.Close)
+			t.Setenv("DOCKER_HOST", dockerHostFromProjectRuntimeServerURL(t, server.URL))
 			svc := NewProjectService(ProjectServiceParams{
 				DB:              db,
 				SettingsService: settingsService,
@@ -2932,6 +2942,7 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 			require.NoError(t, db.Create(project).Error)
 
 			require.NoError(t, svc.RecoverStuckProjectStatuses(ctx))
+			assert.Equal(t, int32(1), inventoryReads.Load())
 
 			var fromDB Project
 			require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
@@ -7402,7 +7413,13 @@ func projectUpdatePreviewDirs(t *testing.T, projectsDir string) []string {
 func newProjectRuntimeDockerServer(t *testing.T, containers []mobyContainer.Summary) *httptest.Server {
 	t.Helper()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(projectRuntimeDockerHandler(containers))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func projectRuntimeDockerHandler(containers []mobyContainer.Summary) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/_ping"):
 			_, _ = io.WriteString(w, "OK")
@@ -7436,9 +7453,7 @@ func newProjectRuntimeDockerServer(t *testing.T, containers []mobyContainer.Summ
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	t.Cleanup(server.Close)
-	return server
+	}
 }
 
 func dockerHostFromProjectRuntimeServerURL(t *testing.T, serverURL string) string {
