@@ -25,7 +25,6 @@ import (
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
-	"kit.getarcane.app/mapping"
 
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -399,12 +398,7 @@ func (h *EnvironmentHandler) CreateEnvironment(ctx context.Context, input *Creat
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
-	out, mapErr := mapping.MapOne[*Environment, types.Environment](created)
-	if mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map environment")
-	}
-
-	out = h.environmentService.ApplyRuntimeState(out)
+	out := h.environmentService.ApplyRuntimeState(created.toDTO())
 	return &handlerutil.Out[types.Environment]{
 		Body: types.ApiResponse[types.Environment]{
 			Success: true,
@@ -419,11 +413,7 @@ func (h *EnvironmentHandler) GetEnvironment(ctx context.Context, input *GetEnvir
 		return nil, huma.Error404NotFound("Environment not found")
 	}
 
-	out, mapErr := mapping.MapOne[*Environment, types.Environment](env)
-	if mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map environment")
-	}
-	out = h.environmentService.ApplyRuntimeState(out)
+	out := h.environmentService.ApplyRuntimeState(env.toDTO())
 	if env.ID != LocalEnvironmentID {
 		out.AgentMTLSCertificate = func() *types.AgentMTLSCertificate { // keep: optional field on a 22-field mapped DTO
 			cert, certErr := h.mtls.ClientCertificate(ctx, env.ID)
@@ -489,11 +479,7 @@ func (h *EnvironmentHandler) UpdateEnvironment(ctx context.Context, input *Updat
 		}(context.WithoutCancel(ctx), input.ID, updated.Name)
 	}
 
-	out, mapErr := mapping.MapOne[*Environment, types.Environment](updated)
-	if mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map environment")
-	}
-	out = h.environmentService.ApplyRuntimeState(out)
+	out := h.environmentService.ApplyRuntimeState(updated.toDTO())
 	return &handlerutil.Out[types.Environment]{
 		Body: types.ApiResponse[types.Environment]{
 			Success: true,
