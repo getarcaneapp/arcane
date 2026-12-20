@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ type (
 		changes           *concurrency.Signal[types.Activity]
 		subscribers       map[int]*subscriber
 		terminalPublished map[string]time.Time
+		lastTerminalSweep time.Time
 		nextSubID         int
 
 		subscribersMu sync.RWMutex
@@ -226,14 +228,19 @@ func (s *Service) admit(item types.Activity) bool {
 	s.terminalPublishedMu.Lock()
 	defer s.terminalPublishedMu.Unlock()
 	if !slices.Contains([]types.ActivityStatus{types.ActivityStatusSuccess, types.ActivityStatusFailed, types.ActivityStatusCancelled}, item.Status) {
-		_, sealed := s.terminalPublished[item.ID]
+		publishedAt, sealed := s.terminalPublished[item.ID]
+		if sealed && time.Since(publishedAt) > terminalPublishRetention {
+			delete(s.terminalPublished, item.ID)
+			return true
+		}
 		return !sealed
 	}
 	now := time.Now()
-	for id, publishedAt := range s.terminalPublished {
-		if now.Sub(publishedAt) > terminalPublishRetention {
-			delete(s.terminalPublished, id)
-		}
+	if now.Sub(s.lastTerminalSweep) >= time.Minute {
+		maps.DeleteFunc(s.terminalPublished, func(_ string, publishedAt time.Time) bool {
+			return now.Sub(publishedAt) > terminalPublishRetention
+		})
+		s.lastTerminalSweep = now
 	}
 	s.terminalPublished[item.ID] = now
 	return true
