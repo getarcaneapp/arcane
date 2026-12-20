@@ -41,7 +41,7 @@ func DeployStack(ctx context.Context, dockerClient *mobyClient.Client, opts Stac
 		return nil, invalidStackError(err)
 	}
 	ns := namespace{name: stackName}
-	resolveMode, err := normalizeResolveImageMode(opts.ResolveImage)
+	resolveMode, err := NormalizeResolveImageMode(opts.ResolveImage)
 	if err != nil {
 		return nil, invalidStackError(err)
 	}
@@ -259,7 +259,7 @@ func updateSwarmService(
 	return nil
 }
 
-func normalizeResolveImageMode(value string) (string, error) {
+func NormalizeResolveImageMode(value string) (string, error) {
 	mode := strings.ToLower(strings.TrimSpace(value))
 	if mode == "" {
 		return resolveImageAlways, nil

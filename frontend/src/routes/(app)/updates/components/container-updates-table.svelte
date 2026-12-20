@@ -22,6 +22,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ContainersIcon, UpdateIcon, EyeOffIcon, EyeOnIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { invalidateContainerUpdateQueries } from '#lib/query/containers.js';
 	import { refetchEnvironmentSettings } from '#lib/query/environments.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
@@ -38,7 +39,7 @@
 	import { bulkContainerUpdateOptions, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
 	import { AUTO_UPDATE_LABEL, UPDATE_CHECK_LABEL, autoUpdateLabelControl } from '#lib/utils/container-auto-update.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
-	import { hasShownPermission, listScopes, rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
+	import { hasShownPermission, rowKey, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { blockedUpdateTitle, formatImageUpdateCheckedAt, formatImageUpdateValue } from '#lib/utils/image-updates.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -96,14 +97,7 @@
 		() => environmentStore.shown.map((env) => env.id),
 		() => {
 			if (!updateTableMounted) return;
-			void refreshRows();
-			// Compose containers also drive the project update badges.
-			for (const listScope of listScopes(environmentStore.shown.map((env) => env.id))) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.projects.listPrefix(listScope) });
-			}
-			for (const env of environmentStore.shown) {
-				void queryClient.invalidateQueries({ queryKey: queryKeys.projects.environment(env.id) });
-			}
+			void invalidateContainerUpdateQueries(queryClient, 'updates');
 		}
 	);
 	onMount(() => {
