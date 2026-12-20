@@ -78,7 +78,11 @@ export function useEnvironmentSettingsScope(permissions: () => string[]) {
 			}
 		);
 		const environmentIds = entries.map(({ environment }) => environment.id);
-		const settingsKeys = new SvelteSet(environmentIds.map((id) => hashKey(queryKeys.environments.settings(id))));
+		const settingsKeys = new SvelteSet<string>();
+		for (const id of environmentIds) {
+			settingsKeys.add(hashKey(queryKeys.environments.settings(id)));
+			if (id !== onlineScope) settingsKeys.add(hashKey(queryKeys.environments.settingsAcross(id)));
+		}
 		await queryClient.invalidateQueries({ predicate: ({ queryHash }) => settingsKeys.has(queryHash) });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all });
 		await queryClient.invalidateQueries({ queryKey: queryKeys.environments.settingsAcross(onlineScope) });
