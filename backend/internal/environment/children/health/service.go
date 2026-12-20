@@ -9,6 +9,7 @@ import (
 
 	mobyClient "github.com/moby/moby/client"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/pkg/agent"
 )
@@ -35,12 +36,12 @@ func (s *Service) Probe(ctx context.Context, id string, authenticated func(conte
 		if _, pingErr := s.dockerService.Call(reqCtx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.PingResult, error) {
 			return cli.Ping(ctx, mobyClient.PingOptions{})
 		}); pingErr != nil {
-			return "offline", fmt.Errorf("docker ping failed: %w", pingErr)
+			return "offline", common.Classify(common.ErrUnavailable, fmt.Errorf("docker ping failed: %w", pingErr))
 		}
 		return "online", nil
 	}
 	if !s.tunnels.Active(id).IsPresent() {
-		return "offline", errors.New("agent is not connected")
+		return "offline", common.Classify(common.ErrUnavailable, agent.ErrEnvironmentUnavailable)
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -49,7 +50,11 @@ func (s *Service) Probe(ctx context.Context, id string, authenticated func(conte
 	statusCode, err := authenticated(reqCtx)
 	switch {
 	case err != nil:
-		return "offline", fmt.Errorf("health check failed: %w", err)
+		err = fmt.Errorf("health check failed: %w", err)
+		if _, ok := errors.AsType[*agent.TransportError](err); ok {
+			err = common.Classify(common.ErrUnavailable, err)
+		}
+		return "offline", err
 	case statusCode == http.StatusOK:
 		return "online", nil
 	case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden:

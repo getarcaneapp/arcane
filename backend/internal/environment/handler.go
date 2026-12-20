@@ -516,16 +516,9 @@ func (h *EnvironmentHandler) DeleteEnvironment(ctx context.Context, input *Delet
 
 func (h *EnvironmentHandler) TestConnection(ctx context.Context, input *TestConnectionInput) (*handlerutil.Out[types.EnvironmentTest], error) {
 	status, err := h.environmentService.TestConnection(ctx, input.ID)
-	if errors.Is(err, ErrEnvironmentNotFound) {
-		return nil, huma.Error404NotFound(err.Error())
-	}
 	if err != nil {
-		return &handlerutil.Out[types.EnvironmentTest]{
-			Body: types.ApiResponse[types.EnvironmentTest]{
-				Success: false,
-				Data:    types.EnvironmentTest{Status: status, Message: new(err.Error())},
-			},
-		}, err
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
 	return &handlerutil.Out[types.EnvironmentTest]{
