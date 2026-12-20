@@ -263,8 +263,11 @@ func (s *EventService) CreateEvent(ctx context.Context, req CreateEventRequest) 
 }
 
 func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequest) ([]*Event, error) {
+	if len(reqs) == 0 {
+		return nil, nil
+	}
 	records := make([]*Event, len(reqs))
-	inserted := make([]bool, len(reqs))
+	var inserted map[string]bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for index, req := range reqs {
 			// A missing actor half mirrors the other; no actor at all is the system.
@@ -286,15 +289,31 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 				Timestamp:        time.Now(),
 				DeduplicationKey: kit.Ternary(req.deduplicationKey != "", &req.deduplicationKey, nil),
 			}
-			create := tx
-			if req.deduplicationKey != "" {
-				create = tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "deduplication_key"}}, DoNothing: true})
-			}
-			result := create.Create(records[index])
-			if result.Error != nil {
-				return fmt.Errorf("failed to create event: %w", result.Error)
-			}
-			inserted[index] = result.RowsAffected > 0
+		}
+
+		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "deduplication_key"}}, DoNothing: true}).Create(&records)
+		if result.Error != nil {
+			return fmt.Errorf("failed to create events: %w", result.Error)
+		}
+		if result.RowsAffected == int64(len(records)) {
+			return nil
+		}
+		inserted = make(map[string]bool, result.RowsAffected)
+		if result.RowsAffected == 0 {
+			return nil
+		}
+
+		// Only newly inserted rows have the IDs generated for this batch.
+		ids := make([]string, len(records))
+		for i, record := range records {
+			ids[i] = record.ID
+		}
+		var insertedIDs []string
+		if err := tx.Model(&Event{}).Where("id IN ?", ids).Pluck("id", &insertedIDs).Error; err != nil {
+			return fmt.Errorf("failed to identify inserted events: %w", err)
+		}
+		for _, id := range insertedIDs {
+			inserted[id] = true
 		}
 		return nil
 	})
@@ -303,7 +322,7 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 	}
 
 	for index, req := range reqs {
-		if !inserted[index] {
+		if inserted != nil && !inserted[records[index].ID] {
 			continue
 		}
 		s.correlateCreatedEvent(req)
