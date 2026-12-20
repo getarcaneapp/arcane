@@ -45,6 +45,7 @@ type (
 		clientLastProbe time.Time
 
 		imageListFlight     singleflight.Group
+		networkListFlight   singleflight.Group
 		containerListFlight singleflight.Group
 		diskUsageFlight     singleflight.Group
 		*mobyClient.Client
@@ -58,12 +59,13 @@ type (
 		inventory       atomic.Pointer[dockerInventory]
 		diskUsage       atomic.Pointer[diskUsageSnapshot]
 
-		engine        compat.EngineCompatibilityInfo
-		clientVersion string
-		clientHost    string
-		boundHost     string
-		mu            sync.Mutex
-		diskUsageMu   sync.Mutex
+		engine          compat.EngineCompatibilityInfo
+		clientVersion   string
+		clientHost      string
+		boundHost       string
+		writeGeneration atomic.Uint64
+		mu              sync.Mutex
+		diskUsageMu     sync.Mutex
 
 		localDockerDisabled bool
 	}
@@ -199,7 +201,12 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	s.mu.Unlock()
 
 	dropInventoryOnWrite := func(method string) {
-		if inventory := s.inventory.Load(); inventory != nil && method != http.MethodGet && method != http.MethodHead {
+		if method == http.MethodGet || method == http.MethodHead {
+			return
+		}
+		// Separate in-flight reads across writes even while the event stream is disconnected.
+		s.writeGeneration.Add(1)
+		if inventory := s.inventory.Load(); inventory != nil {
 			s.inventory.CompareAndSwap(inventory, &dockerInventory{})
 		}
 	}
@@ -397,11 +404,18 @@ func (s *DockerClientService) WatchEvents(ctx context.Context) {
 	}
 }
 
-func (s *DockerClientService) ListCoalesced[T any](ctx context.Context, group *singleflight.Group, key string, op func(context.Context, *mobyClient.Client) (T, error)) (T, error) {
+func (s *DockerClientService) listCoalesced[T any](
+	ctx context.Context,
+	group *singleflight.Group,
+	inventory *dockerInventory,
+	timeout Timeout,
+	op func(context.Context, *mobyClient.Client) (T, error),
+) (T, error) {
 	var zero T
 
+	key := fmt.Sprintf("%p:%d", inventory, s.writeGeneration.Load())
 	ch := group.DoChan(key, func() (any, error) {
-		return s.Call(context.WithoutCancel(ctx), TimeoutDockerAPI, op)
+		return s.Call(context.WithoutCancel(ctx), timeout, op)
 	})
 
 	select {
@@ -459,7 +473,7 @@ func (s *DockerClientService) ListContainers(ctx context.Context, live bool) ([]
 			return *cached, nil
 		}
 	}
-	return s.ListCoalesced(ctx, &s.containerListFlight, fmt.Sprintf("%p", inventory), func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
+	return s.listCoalesced(ctx, &s.containerListFlight, inventory, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
 		containerList, err := dockerClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true})
 		if err != nil {
 			return nil, fmt.Errorf("failed to list Docker containers: %w", err)
@@ -471,6 +485,16 @@ func (s *DockerClientService) ListContainers(ctx context.Context, live bool) ([]
 	})
 }
 
+func (s *DockerClientService) ListNetworks(ctx context.Context) ([]mobyNetwork.Summary, error) {
+	return s.listCoalesced(ctx, &s.networkListFlight, s.inventory.Load(), TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyNetwork.Summary, error) {
+		networkList, err := compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list Docker networks: %w", err)
+		}
+		return networkList.Items, nil
+	})
+}
+
 func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summary, error) {
 	inventory := s.inventory.Load()
 	if inventory != nil {
@@ -478,7 +502,7 @@ func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summa
 			return *cached, nil
 		}
 	}
-	return s.ListCoalesced(ctx, &s.imageListFlight, fmt.Sprintf("%p", inventory), func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyImage.Summary, error) {
+	return s.listCoalesced(ctx, &s.imageListFlight, inventory, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyImage.Summary, error) {
 		imageList, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{All: true})
 		if err != nil {
 			return nil, fmt.Errorf("failed to list Docker images: %w", err)
@@ -502,7 +526,7 @@ func (s *DockerClientService) GetDiskUsage(ctx context.Context) (mobyClient.Disk
 	if last := s.diskUsage.Load(); unchanged(last, inventory) {
 		return last.usage, nil
 	}
-	return s.ListCoalesced(ctx, &s.diskUsageFlight, fmt.Sprintf("%p", inventory), func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.DiskUsageResult, error) {
+	return s.listCoalesced(ctx, &s.diskUsageFlight, inventory, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.DiskUsageResult, error) {
 		s.diskUsageMu.Lock()
 		defer s.diskUsageMu.Unlock()
 		last := s.diskUsage.Load()

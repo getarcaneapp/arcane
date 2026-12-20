@@ -66,16 +66,14 @@ func (s *NetworkService) GetNetworkTopology(ctx context.Context) (*types.Network
 		return nil, fmt.Errorf("failed to list containers: %w", err)
 	}
 
-	networkList, err := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkListResult, error) {
-		return compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
-	})
+	networks, err := s.dockerService.ListNetworks(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list Docker networks: %w", err)
+		return nil, err
 	}
 
-	nodes := make([]types.NetworkTopologyNode, 0, len(networkList.Items))
-	networkIDs := make(map[string]struct{}, len(networkList.Items))
-	for _, rawNetwork := range networkList.Items {
+	nodes := make([]types.NetworkTopologyNode, 0, len(networks))
+	networkIDs := make(map[string]struct{}, len(networks))
+	for _, rawNetwork := range networks {
 		networkIDs[rawNetwork.ID] = struct{}{}
 		nodes = append(nodes, types.NetworkTopologyNode{
 			ID:   rawNetwork.ID,
@@ -358,7 +356,7 @@ func (s *NetworkService) PruneNetworks(ctx context.Context) (*mobyNetwork.PruneR
 func (s *NetworkService) ListNetworksPaginated(ctx context.Context, params pagination.QueryParams) ([]types.NetworkSummary, pagination.Response, types.NetworkUsageCounts, error) {
 	g, groupCtx := errgroup.WithContext(ctx)
 	var containers []mobyContainer.Summary
-	var networkList mobyClient.NetworkListResult
+	var networks []mobyNetwork.Summary
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "network container list worker")
 		var err error
@@ -371,13 +369,8 @@ func (s *NetworkService) ListNetworksPaginated(ctx context.Context, params pagin
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "network list worker")
 		var err error
-		networkList, err = s.dockerService.Call(groupCtx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkListResult, error) {
-			return compat.NetworkListWithCompatibility(ctx, dockerClient, mobyClient.NetworkListOptions{})
-		})
-		if err != nil {
-			return fmt.Errorf("failed to list Docker networks: %w", err)
-		}
-		return nil
+		networks, err = s.dockerService.ListNetworks(groupCtx)
+		return err
 	})
 	if err := g.Wait(); err != nil {
 		return nil, pagination.Response{}, types.NetworkUsageCounts{}, err
@@ -387,7 +380,7 @@ func (s *NetworkService) ListNetworksPaginated(ctx context.Context, params pagin
 		return nil, pagination.Response{}, types.NetworkUsageCounts{}, permErr
 	} else if !unrestricted {
 		ps, _ := middleware.PermissionsFromContext(ctx)
-		networkList.Items = slices.DeleteFunc(networkList.Items, func(n mobyNetwork.Summary) bool {
+		networks = slices.DeleteFunc(slices.Clone(networks), func(n mobyNetwork.Summary) bool {
 			return !middleware.ComposeResourcePermitted(ps, middleware.ComposeResourceAccessInput{
 				EnvID:          types.LocalDockerEnvironmentID,
 				Permission:     authz.PermNetworksList,
@@ -401,9 +394,9 @@ func (s *NetworkService) ListNetworksPaginated(ctx context.Context, params pagin
 	}
 
 	inUseByID, inUseByName := docker.BuildNetworkUsageMaps(containers)
-	items := make([]types.NetworkSummary, 0, len(networkList.Items))
+	items := make([]types.NetworkSummary, 0, len(networks))
 	inUse := 0
-	for _, n := range networkList.Items {
+	for _, n := range networks {
 		netDto := types.NewNetworkSummary(n)
 		netDto.InUse = inUseByID[netDto.ID] || inUseByName[netDto.Name] // keep: enriches the mapped DTO
 		netDto.IsDefault = docker.IsDefaultNetwork(netDto.Name)         // keep: enriches the mapped DTO
