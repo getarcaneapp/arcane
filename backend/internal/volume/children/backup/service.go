@@ -1178,7 +1178,20 @@ func (s *Service) StartBackup(ctx context.Context, environmentID, volumeName str
 		if err != nil {
 			return backupPlan{}, err
 		}
-		return plan, s.deps.Engine.Authorize(ctx, requester)
+		if authorizeErr := s.deps.Engine.Authorize(ctx, requester); authorizeErr != nil {
+			return backupPlan{}, authorizeErr
+		}
+		exists, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (bool, error) {
+			_, found, inspectErr := backupInternal.InspectVolume(ctx, dockerClient, volumeName)
+			return found, inspectErr
+		})
+		if err != nil {
+			return backupPlan{}, fmt.Errorf("failed to inspect volume for backup: %w", err)
+		}
+		if !exists {
+			return backupPlan{}, common.Classify(common.ErrNotFound, fmt.Errorf("volume %s not found", volumeName))
+		}
+		return plan, nil
 	})
 	if err != nil {
 		return types.VolumeBackupEntry{}, err
