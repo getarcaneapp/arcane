@@ -91,7 +91,7 @@ func (sub *subscriber) dropOldestMessageLocked() {
 		if entry.event.Type == "activity" && entry.event.ActivityID != "" {
 			continue
 		}
-		sub.queue = append(sub.queue[:i], sub.queue[i+1:]...)
+		sub.queue = slices.Delete(sub.queue, i, i+1)
 		sub.messageCount--
 		sub.missed = true
 		ctx := context.Background() //nolint:forbidigo // Subscriber buffer trimming runs outside any request context.
@@ -109,6 +109,7 @@ func (sub *subscriber) next() kit.Option[types.ActivityStreamEvent] {
 		return kit.None[types.ActivityStreamEvent]()
 	}
 	entry := sub.queue[0]
+	sub.queue[0] = nil
 	sub.queue = sub.queue[1:]
 	event := entry.event
 	if event.Type == "activity" && event.ActivityID != "" {
