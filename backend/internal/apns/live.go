@@ -31,6 +31,7 @@ type (
 		service     *ApnsService
 		resolveName func(context.Context, string) string
 		runs        map[liveKey]liveRun
+		scans       map[liveScanKey]*liveSession
 		finished    cache.Cache[liveKey, time.Time]
 		mu          sync.Mutex
 	}
@@ -47,13 +48,29 @@ type (
 
 	liveRun struct {
 		updated    time.Time
-		updates    chan types.ApnsActivityState
+		session    *liveSession
 		stopLookup context.CancelFunc
+		progress   int
+	}
+
+	liveScanKey struct {
+		environmentID string
+		userID        string
+		batchID       string
+	}
+
+	liveSession struct {
+		updates               chan types.ApnsActivityState
+		scanKey               liveScanKey
+		total, done, progress int
+		failed, cancelled     int
 	}
 )
 
 const (
 	liveActivityType = "live_activity"
+	liveStartDelay   = 5 * time.Second
+	scanBatchGrace   = 2 * time.Second
 	liveLifetime     = 8 * time.Hour
 )
 
@@ -95,6 +112,7 @@ func (s *ApnsService) RunLiveActivities(ctx context.Context, activities *activit
 				service:     s,
 				resolveName: environments.Service().ResolveEnvironmentName,
 				runs:        map[liveKey]liveRun{},
+				scans:       map[liveScanKey]*liveSession{},
 				finished:    cache.Cache[liveKey, time.Time]{Capacity: 8192},
 			}
 			unsub := tracker.subscribe(watchCtx, activities.Service())
@@ -155,11 +173,20 @@ func (l *liveTracker) remoteSnapshot(ctx context.Context, activities *activityIn
 		if visible[key.id] {
 			if run.stopLookup != nil {
 				run.stopLookup()
-				l.runs[key] = liveRun{updated: run.updated, updates: run.updates}
+				l.runs[key] = liveRun{
+					updated:  run.updated,
+					session:  run.session,
+					progress: run.progress,
+				}
 			}
 		} else if run.stopLookup == nil {
 			lookupCtx, cancel := context.WithCancel(ctx)
-			l.runs[key] = liveRun{updated: run.updated, updates: run.updates, stopLookup: cancel}
+			l.runs[key] = liveRun{
+				updated:    run.updated,
+				session:    run.session,
+				progress:   run.progress,
+				stopLookup: cancel,
+			}
 			go l.followMissing(lookupCtx, activities, key)
 		}
 	}
@@ -202,9 +229,23 @@ func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
 	if ended, ok := l.finished.Peek(key); ok && !updated.After(ended) {
 		return
 	}
-	state := activityState(item)
-	switch {
-	case item.Status != types.ActivityStatusQueued && item.Status != types.ActivityStatusRunning:
+	session := run.session
+	progress := min(max(kit.FromPtr(item.Progress), 0), 100)
+	if item.Status == types.ActivityStatusQueued || item.Status == types.ActivityStatusRunning {
+		if !exists {
+			session = l.startSession(ctx, key, item)
+			if session == nil {
+				return
+			}
+			session.total++
+		}
+		l.runs[key] = liveRun{
+			updated:    updated,
+			session:    session,
+			stopLookup: run.stopLookup,
+			progress:   progress,
+		}
+	} else {
 		l.finished.Set(cache.Entry[liveKey, time.Time]{Key: key, Value: updated})
 		if !exists {
 			return
@@ -213,31 +254,126 @@ func (l *liveTracker) publish(ctx context.Context, item types.Activity) {
 			run.stopLookup()
 		}
 		delete(l.runs, key)
-	case !exists:
-		updates := make(chan types.ApnsActivityState, 1)
-		l.runs[key] = liveRun{updated: updated, updates: updates}
-		title := activityTitle(item)
-		go func() {
-			l.deliver(ctx, key, title, state, updates)
-			l.mu.Lock()
-			if current := l.runs[key]; current.updates == updates {
-				if current.stopLookup != nil {
-					current.stopLookup()
-				}
-				delete(l.runs, key)
-			}
-			l.mu.Unlock()
-		}()
-		return
-	default:
-		l.runs[key] = liveRun{updated: updated, updates: run.updates, stopLookup: run.stopLookup}
+		progress = 100
+		session.done++
+		switch item.Status {
+		case types.ActivityStatusFailed:
+			session.failed++
+		case types.ActivityStatusCancelled:
+			session.cancelled++
+		}
 	}
+	session.progress += progress - run.progress
+	state := activityState(item)
+	if session.total > 1 {
+		state = session.scanState()
+	}
+	if session.done == session.total && session.scanKey.userID != "" {
+		if session.scanKey.batchID != "" {
+			// Scan All submits requests in waves. A brief gap need not end the batch.
+			total := session.total
+			time.AfterFunc(scanBatchGrace, func() {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				if l.scans[session.scanKey] == session && session.total == total {
+					delete(l.scans, session.scanKey)
+					session.enqueue(state)
+				}
+			})
+			return
+		}
+		delete(l.scans, session.scanKey)
+	}
+	session.enqueue(state)
+}
+
+func (l *liveTracker) startSession(ctx context.Context, key liveKey, item types.Activity) *liveSession {
+	userID := strings.TrimSpace(kit.FromPtr(item.StartedBy).UserID)
+	if userID == "" || userID == "agent" || (item.Type == types.ActivityTypeJobRun && item.Metadata["trigger"] != "manual") {
+		return nil
+	}
+	var scanKey liveScanKey
+	if item.Type == types.ActivityTypeVulnerabilityScan {
+		// Clients without batch IDs share one session for overlapping scans by the same user.
+		scanKey = liveScanKey{
+			environmentID: key.environmentID,
+			userID:        userID,
+			batchID:       kit.FromPtr(item.BatchID),
+		}
+		if session := l.scans[scanKey]; session != nil {
+			return session
+		}
+	}
+	session := &liveSession{updates: make(chan types.ApnsActivityState, 1), scanKey: scanKey}
+	if item.Type == types.ActivityTypeVulnerabilityScan {
+		l.scans[scanKey] = session
+	}
+	go l.watch(ctx, key, activityTitle(item), session)
+	return session
+}
+
+func (s *liveSession) enqueue(state types.ApnsActivityState) {
 	// Never wait for the relay under an activity's publish lock. Only the newest pending state matters.
 	select {
-	case <-run.updates:
+	case <-s.updates:
 	default:
 	}
-	run.updates <- state
+	s.updates <- state
+}
+
+func (s *liveSession) scanState() types.ApnsActivityState {
+	phase, state := fmt.Sprintf("%d of %d scans finished", s.done, s.total), "running"
+	if s.done == s.total {
+		switch {
+		case s.failed > 0:
+			phase, state = "Failed", "failure"
+		case s.cancelled > 0:
+			phase, state = "Cancelled", "failure"
+		default:
+			phase, state = "Complete", "success"
+		}
+	}
+	return types.ApnsActivityState{ //exhaustruct:enforce
+		Phase:    phase,
+		State:    state,
+		Progress: new(float64(s.progress) / float64(100*s.total)),
+	}
+}
+
+func (l *liveTracker) watch(ctx context.Context, key liveKey, title string, session *liveSession) {
+	// Let short operations finish and start longer ones at their latest progress.
+	select {
+	case <-ctx.Done():
+	case <-time.After(liveStartDelay):
+	}
+
+	l.mu.Lock()
+	if ctx.Err() == nil && session.done < session.total {
+		if session.total > 1 || session.scanKey.batchID != "" {
+			title = "Vulnerability scans"
+		}
+		l.mu.Unlock()
+		if state := <-session.updates; state.State == "running" {
+			l.deliver(ctx, key, title, state, session.updates)
+		}
+		l.mu.Lock()
+	}
+	defer l.mu.Unlock()
+	if l.scans[session.scanKey] == session {
+		delete(l.scans, session.scanKey)
+	}
+	if session.done == session.total {
+		return
+	}
+	// A cancelled or expired delivery may still have displaced remote members.
+	for member, run := range l.runs {
+		if run.session == session {
+			if run.stopLookup != nil {
+				run.stopLookup()
+			}
+			delete(l.runs, member)
+		}
+	}
 }
 
 func (l *liveTracker) deliver(ctx context.Context, key liveKey, title string, state types.ApnsActivityState, updates <-chan types.ApnsActivityState) {

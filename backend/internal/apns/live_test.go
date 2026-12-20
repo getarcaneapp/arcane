@@ -113,9 +113,11 @@ func TestLiveActivityLifecycle(t *testing.T) {
 		}),
 		resolveName: func(context.Context, string) string { return "Production" },
 		runs:        map[liveKey]liveRun{},
+		scans:       map[liveScanKey]*liveSession{},
 	}
 	activities := activityInternal.NewActivityService(db, store)
-	local, err := activities.StartActivity(ctx, activityInternal.StartActivityRequest{Type: types.ActivityTypeImagePull})
+	user := &types.Actor{ID: "viewer", Username: "viewer"}
+	local, err := activities.StartActivity(ctx, activityInternal.StartActivityRequest{Type: types.ActivityTypeImagePull, StartedBy: user})
 	require.NoError(t, err)
 	unsubscribe := tracker.subscribe(ctx, activities)
 	next := func(event string) types.ApnsEnvelope {
@@ -130,12 +132,29 @@ func TestLiveActivityLifecycle(t *testing.T) {
 			require.NotNil(t, envelope.LiveActivity)
 			require.Equal(t, event, envelope.LiveActivity.Event)
 			return envelope
-		case <-time.After(5 * time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatalf("missing %s", event)
 			return types.ApnsEnvelope{}
 		}
 	}
+	// Scheduled work, system operations and a short user action must never reach the relay.
+	for _, req := range []activityInternal.StartActivityRequest{
+		{Type: types.ActivityTypeJobRun, StartedBy: user, Metadata: map[string]any{"trigger": "scheduled"}},
+		{Type: types.ActivityTypeVulnerabilityScan, StartedBy: &types.SystemUser},
+		{Type: types.ActivityTypeAutoUpdate},
+	} {
+		_, err = activities.StartActivity(ctx, req)
+		require.NoError(t, err)
+	}
+	short, err := activities.StartActivity(ctx, activityInternal.StartActivityRequest{Type: types.ActivityTypeContainerStart, StartedBy: user})
+	require.NoError(t, err)
+	_, err = activities.CompleteActivity(ctx, short.ID, types.ActivityStatusSuccess, "", nil)
+	require.NoError(t, err)
+	_, err = activities.UpdateActivity(ctx, local.ID, activityInternal.UpdateActivityRequest{Progress: new(22)})
+	require.NoError(t, err)
 	first := next("start")
+	require.Equal(t, "Image pull", first.Title)
+	require.Equal(t, 0.22, *first.LiveActivity.ContentState.Progress)
 	require.Equal(t, "0", first.EnvironmentID)
 	require.Len(t, first.RecipientIDs, 500)
 	failed := next("start")
@@ -156,6 +175,7 @@ func TestLiveActivityLifecycle(t *testing.T) {
 	item, err := activities.StartActivity(ctx, activityInternal.StartActivityRequest{
 		EnvironmentID: "remote",
 		Type:          types.ActivityTypeResourceAction,
+		StartedBy:     user,
 		Metadata:      map[string]any{"action": "create_volume_backup"},
 		Queue:         true,
 		DeferSlot:     true,
@@ -191,12 +211,74 @@ func TestLiveActivityLifecycle(t *testing.T) {
 	require.Equal(t, "Cancelled", end.LiveActivity.ContentState.Phase)
 	require.Equal(t, "failure", end.LiveActivity.ContentState.State)
 
+	// Remote snapshots can repeat rows and displace a scan before the batch finishes.
+	scan := activityInternal.StartActivityRequest{
+		EnvironmentID: "remote",
+		Type:          types.ActivityTypeVulnerabilityScan,
+		StartedBy:     user,
+		BatchID:       new("scan-all"),
+		Progress:      new(20),
+	}
+	// The first wave finishes before the next two images are submitted.
+	early, err := activities.StartActivity(ctx, scan)
+	require.NoError(t, err)
+	tracker.publish(ctx, *early)
+	earlyDone, err := activities.CompleteActivity(ctx, early.ID, types.ActivityStatusSuccess, "", nil)
+	require.NoError(t, err)
+	tracker.publish(ctx, *earlyDone)
+	one, err := activities.StartActivity(ctx, scan)
+	require.NoError(t, err)
+	two, err := activities.StartActivity(ctx, scan)
+	require.NoError(t, err)
+	snapshot := types.ActivityStreamEvent{
+		Type:          "snapshot",
+		EnvironmentID: "remote",
+		Activities:    []types.Activity{*one, *two},
+	}
+	tracker.remoteSnapshot(ctx, handler, snapshot)
+	tracker.remoteSnapshot(ctx, handler, snapshot)
+	scans := next("start")
+	require.Equal(t, "Vulnerability scans", scans.Title)
+	require.Equal(t, "1 of 3 scans finished", scans.LiveActivity.ContentState.Phase)
+	require.Equal(t, 140.0/300, *scans.LiveActivity.ContentState.Progress)
+	_, err = activities.CompleteActivity(ctx, one.ID, types.ActivityStatusFailed, "", new("scan failed"))
+	require.NoError(t, err)
+	tracker.remoteSnapshot(ctx, handler, types.ActivityStreamEvent{
+		Type:          "snapshot",
+		EnvironmentID: "remote",
+		Activities:    []types.Activity{*two},
+	})
+	progress := next("update")
+	require.Equal(t, scans.LiveActivity.Attributes.ActivityID, progress.LiveActivity.ActivityID)
+	require.Equal(t, 220.0/300, *progress.LiveActivity.ContentState.Progress)
+	require.Equal(t, "2 of 3 scans finished", progress.LiveActivity.ContentState.Phase)
+	last, err := activities.CompleteActivity(ctx, two.ID, types.ActivityStatusSuccess, "", nil)
+	require.NoError(t, err)
+	tracker.publish(ctx, *last)
+	done := next("end")
+	require.Equal(t, scans.LiveActivity.Attributes.ActivityID, done.LiveActivity.ActivityID)
+	require.Equal(t, "failure", done.LiveActivity.ContentState.State)
+
 	tracker.publish(ctx, *running)
-	tracker.publish(ctx, types.Activity{ID: item.ID, EnvironmentID: "remote", Status: types.ActivityStatusRunning, UpdatedAt: completed.UpdatedAt})
+	tracker.publish(ctx, types.Activity{
+		ID:            item.ID,
+		EnvironmentID: "remote",
+		StartedBy:     item.StartedBy,
+		Type:          item.Type,
+		Status:        types.ActivityStatusRunning,
+		UpdatedAt:     completed.UpdatedAt,
+	})
 	tracker.mu.Lock()
 	_, reopened := tracker.runs[liveKey{environmentID: "remote", id: item.ID}]
 	tracker.mu.Unlock()
 	require.False(t, reopened)
-	tracker.publish(ctx, types.Activity{ID: item.ID, EnvironmentID: "remote", Status: types.ActivityStatusRunning, UpdatedAt: new(completed.UpdatedAt.Add(time.Second))})
+	tracker.publish(ctx, types.Activity{
+		ID:            item.ID,
+		EnvironmentID: "remote",
+		StartedBy:     item.StartedBy,
+		Type:          item.Type,
+		Status:        types.ActivityStatusRunning,
+		UpdatedAt:     new(completed.UpdatedAt.Add(time.Second)),
+	})
 	require.NotEqual(t, id, next("start").LiveActivity.Attributes.ActivityID)
 }

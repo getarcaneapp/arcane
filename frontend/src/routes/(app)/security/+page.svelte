@@ -3,6 +3,7 @@
 	import { watch } from 'runed';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { SvelteMap } from 'svelte/reactivity';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FeatureDisabled from '#lib/components/features/feature-disabled.svelte';
@@ -28,6 +29,7 @@
 	import { publicSettingsQuery } from '#lib/query/settings.js';
 	import { dockerInfoQuery } from '#lib/query/system.js';
 	import { patchTargetListQuery, vulnerabilityListQuery, vulnerabilityOverviewQuery } from '#lib/query/vulnerabilities.js';
+	import { runWithActivityBatchId } from '#lib/services/api-service.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { vulnerabilityService } from '#lib/services/vulnerability-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
@@ -45,6 +47,7 @@
 		hasShownPermission,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
+	import { streamCacheBuster } from '#lib/utils/streaming.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import {
 		getSeveritySegments,
@@ -322,6 +325,7 @@
 
 		scanProgress = { current: 0, total: images.length };
 
+		const batchIds = new SvelteMap<string, string>();
 		const BATCH_SIZE = 3;
 		let succeeded = 0;
 		let failed = 0;
@@ -332,7 +336,11 @@
 
 			await Promise.all(
 				batch.map(async (image) => {
-					const scanned = await tryCatch(vulnerabilityService.scanImage(image.id, image.environmentId));
+					const batchId = batchIds.get(image.environmentId) ?? streamCacheBuster();
+					batchIds.set(image.environmentId, batchId);
+					const scanned = await tryCatch(
+						runWithActivityBatchId(batchId, () => vulnerabilityService.scanImage(image.id, image.environmentId))
+					);
 					if (scanned.error !== null) {
 						console.error(`Failed to scan image ${image.id}:`, scanned.error);
 						failed++;
