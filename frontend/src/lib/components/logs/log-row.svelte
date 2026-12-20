@@ -5,7 +5,7 @@
 	import { formatTime } from '#lib/utils/formatting.js';
 	import { isRecord } from '#lib/utils/payload.js';
 
-	import { getStructuredLog, type LogViewerDisplayEntry, type LogViewerEntry } from './log-viewer.utils';
+	import { getRawLogHtml, getStructuredLog, type LogViewerDisplayEntry, type LogViewerEntry } from './log-viewer.utils';
 	import StructuredLogEntry from './structured-log-entry.svelte';
 
 	interface Props {
@@ -61,7 +61,7 @@
 	{:else}
 		<div class="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- ansiToHtml escapes markup before adding color spans -->
-			{@html entry.html}
+			{@html getRawLogHtml(entry)}
 		</div>
 	{/if}
 {/snippet}

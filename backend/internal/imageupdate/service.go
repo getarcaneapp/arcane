@@ -2258,7 +2258,7 @@ func (s *ImageUpdateService) checkContainerTagUpdates(
 	if err != nil {
 		return map[string]*types.ImageUpdateResponse{}, fmt.Errorf("list containers for tag update checks: %w", err)
 	}
-	return s.tags.Check(ctx, tags.CheckRequest{
+	return s.tags.Check(buildInternal.WithSourceBuildCache(ctx), tags.CheckRequest{
 		Listed:      listed,
 		Wanted:      wanted,
 		Credentials: credentials,

@@ -3,6 +3,7 @@ package container
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -359,13 +360,11 @@ func (h *ContainerHandler) GetContainer(ctx context.Context, input *GetContainer
 }
 
 func (h *ContainerHandler) GetSwarmTaskHostnames(ctx context.Context, input *GetSwarmTaskHostnamesInput) (*handlerutil.Out[map[string]string], error) {
-	for _, containerID := range input.Body.ContainerIDs {
-		if err := h.containerService.CheckContainerAccess(ctx, input.EnvironmentID, authz.PermContainersRead, containerID); err != nil {
-			return nil, err
-		}
-	}
-	hostnames, err := h.containerService.GetSwarmTaskHostnames(ctx, input.Body.ContainerIDs)
+	hostnames, err := h.containerService.GetSwarmTaskHostnames(ctx, input.EnvironmentID, input.Body.ContainerIDs)
 	if err != nil {
+		if statusErr, ok := errors.AsType[huma.StatusError](err); ok {
+			return nil, statusErr
+		}
 		return nil, huma.Error500InternalServerError("Failed to retrieve Swarm task hostnames", err)
 	}
 	return &handlerutil.Out[map[string]string]{
@@ -561,7 +560,7 @@ func (h *ContainerHandler) CommitContainer(ctx context.Context, input *CommitCon
 	}
 	if repository := strings.TrimSpace(input.Body.Repository); repository != "" {
 		reference := strings.TrimSuffix(repository+":"+strings.TrimSpace(input.Body.Tag), ":")
-		if exists, existsErr := h.containerService.imageService.ImageExistsLocally(ctx, reference); existsErr != nil || exists {
+		if exists, _, existsErr := h.containerService.imageService.InspectLocalImage(ctx, reference); existsErr != nil || exists {
 			if accessErr := h.containerService.imageService.CheckImageAccess(ctx, input.EnvironmentID, authz.PermImagesCommit, reference); accessErr != nil {
 				return nil, accessErr
 			}

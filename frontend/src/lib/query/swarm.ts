@@ -1,7 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/svelte-query';
 
 import {
-	loadSwarmEnvironments,
+	selectSwarmEnvironments,
 	swarmReadableEnvironments,
 	type SwarmEnvironments
 } from '#lib/components/swarm/swarm-environments.js';
@@ -141,14 +141,10 @@ export function swarmStackTaskListQuery(environment: EnvironmentRef, name: strin
 }
 
 export function swarmEnvironmentsQuery(permission: string) {
+	const readable = swarmReadableEnvironments(permission);
 	return queryOptions({
-		queryKey: queryKeys.swarm.environments(
-			swarmReadableEnvironments(permission)
-				.map((environment) => environment.id)
-				.join(','),
-			permission
-		),
-		queryFn: () => loadSwarmEnvironments(permission)
+		...swarmStatusQuery(readable),
+		select: (status) => selectSwarmEnvironments(readable, status)
 	});
 }
 

@@ -47,10 +47,11 @@ type (
 		events     *eventInternal.EventService
 		httpClient *http.Client
 
-		lifecycleCtx context.Context
-		channelMu    sync.Mutex
-		drainMu      sync.Mutex
-		drainPending atomic.Bool
+		devicesChanged chan struct{}
+		lifecycleCtx   context.Context
+		channelMu      sync.Mutex
+		drainMu        sync.Mutex
+		drainPending   atomic.Bool
 	}
 
 	ApnsServiceParams struct {
@@ -63,6 +64,12 @@ type (
 		RoleService     *roleInternal.RoleService
 		EventService    *eventInternal.EventService
 		HTTPClient      *http.Client
+	}
+
+	relayResult struct {
+		UnknownRecipientIDs []string `json:"unknownRecipientIds"`
+		Queued              int      `json:"queued"`
+		Duplicate           bool     `json:"duplicate"`
 	}
 
 	relaySigner struct {
@@ -90,13 +97,14 @@ const (
 
 func NewApnsService(p ApnsServiceParams) *ApnsService {
 	return &ApnsService{
-		db:           p.DB,
-		config:       p.Config,
-		settings:     p.SettingsService,
-		roles:        p.RoleService,
-		events:       p.EventService,
-		httpClient:   p.HTTPClient,
-		lifecycleCtx: p.LifecycleCtx,
+		db:             p.DB,
+		config:         p.Config,
+		settings:       p.SettingsService,
+		roles:          p.RoleService,
+		events:         p.EventService,
+		httpClient:     p.HTTPClient,
+		lifecycleCtx:   p.LifecycleCtx,
+		devicesChanged: make(chan struct{}, 1),
 	}
 }
 
@@ -284,6 +292,7 @@ func (s *ApnsService) RevokeChannel(ctx context.Context) error {
 	if err := s.db.WithContext(ctx).Where("1 = 1").Delete(&Device{}).Error; err != nil {
 		return fmt.Errorf("failed to delete push devices: %w", err)
 	}
+	s.notifyDevicesChanged()
 	if err := s.db.WithContext(ctx).Where("1 = 1").Delete(&OutboxEntry{}).Error; err != nil {
 		return fmt.Errorf("failed to clear push outbox: %w", err)
 	}
@@ -405,6 +414,7 @@ func (s *ApnsService) RegisterDevice(ctx context.Context, userID string, req typ
 	if createDeviceErr := s.db.WithContext(ctx).Create(&device).Error; createDeviceErr != nil {
 		return types.ApnsDevice{}, fmt.Errorf("failed to register push device: %w", createDeviceErr)
 	}
+	s.notifyDevicesChanged()
 	return deviceDTO(device), nil
 }
 
@@ -450,6 +460,7 @@ func (s *ApnsService) DeleteDevice(ctx context.Context, userID, id string) error
 	if deleteDeviceErr := s.db.WithContext(ctx).Delete(device).Error; deleteDeviceErr != nil {
 		return fmt.Errorf("failed to delete push device: %w", deleteDeviceErr)
 	}
+	s.notifyDevicesChanged()
 	return nil
 }
 
@@ -592,13 +603,14 @@ func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentNam
 
 func (s *ApnsService) recipients(ctx context.Context, environmentID string, eventType notifications.NotificationEventType) ([]string, error) {
 	var devices []Device
-	if err := s.db.WithContext(ctx).Find(&devices).Error; err != nil {
+	if err := s.db.WithContext(ctx).Joins("JOIN users ON users.id = apns_devices.user_id AND users.disabled = ?", false).Find(&devices).Error; err != nil {
 		return nil, fmt.Errorf("failed to list push devices: %w", err)
 	}
 	permissions := map[string]*authz.PermissionSet{}
 	var recipients []string
 	for _, d := range devices {
-		if !d.Events[string(eventType)] {
+		// The relay gates Live Activities by the pairing’s ActivityKit token, not alert preferences.
+		if eventType != liveActivityType && !d.Events[string(eventType)] {
 			continue
 		}
 		if len(d.EnvironmentIDs) > 0 && !slices.Contains(d.EnvironmentIDs, environmentID) {
@@ -615,7 +627,10 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 			permissions[d.UserID] = ps
 		}
 		permission := authz.PermContainersList
-		if eventType == notifications.NotificationEventDeploymentSuccessful || eventType == notifications.NotificationEventDeploymentFailed {
+		switch eventType {
+		case liveActivityType:
+			permission = authz.PermActivitiesList
+		case notifications.NotificationEventDeploymentSuccessful, notifications.NotificationEventDeploymentFailed:
 			permission = authz.PermProjectsList
 		}
 		if !ps.Allows(permission, environmentID) {
@@ -677,6 +692,30 @@ func (s *ApnsService) drainOutbox(ctx context.Context) error {
 	return nil
 }
 
+func (s *ApnsService) postEvent(ctx context.Context, raw []byte, signer *relaySigner) (int, []byte, relayResult, error) {
+	status, respBody, err := s.relayRequest(ctx, http.MethodPost, "/v1/events", raw, signer)
+	switch {
+	case err == nil && (status == http.StatusAccepted || status == http.StatusOK):
+		var parsed relayResult
+		if json.Unmarshal(respBody, &parsed) == nil && len(parsed.UnknownRecipientIDs) > 0 {
+			if deleteUnknownDevicesErr := s.db.WithContext(ctx).Where("recipient_id IN ?", parsed.UnknownRecipientIDs).Delete(&Device{}).Error; deleteUnknownDevicesErr != nil {
+				slog.WarnContext(ctx, "Failed to prune stale push devices", "error", deleteUnknownDevicesErr)
+			}
+			s.notifyDevicesChanged()
+		}
+		return status, respBody, parsed, nil
+	case err == nil && status == http.StatusGone:
+		if updateSettingErr := s.settings.UpdateSetting(ctx, "apnsChannelId", ""); updateSettingErr != nil {
+			slog.WarnContext(ctx, "Failed to clear revoked push channel", "error", updateSettingErr)
+		}
+		if deleteInvalidDevicesErr := s.db.WithContext(ctx).Where("1 = 1").Delete(&Device{}).Error; deleteInvalidDevicesErr != nil {
+			slog.WarnContext(ctx, "Failed to remove push devices after channel revocation", "error", deleteInvalidDevicesErr)
+		}
+		s.notifyDevicesChanged()
+	}
+	return status, respBody, relayResult{}, err
+}
+
 func (s *ApnsService) sendOutboxEntry(ctx context.Context, entry OutboxEntry, channelID string, signer *relaySigner) bool {
 	var envelope types.ApnsEnvelope
 	if err := json.Unmarshal([]byte(entry.Envelope), &envelope); err != nil {
@@ -690,25 +729,11 @@ func (s *ApnsService) sendOutboxEntry(ctx context.Context, entry OutboxEntry, ch
 		s.finishOutbox(ctx, entry, envelope, "marshal: "+err.Error())
 		return false
 	}
-	status, respBody, err := s.relayRequest(ctx, http.MethodPost, "/v1/events", raw, signer)
+	status, respBody, _, err := s.postEvent(ctx, raw, signer)
 	switch {
 	case err == nil && (status == http.StatusAccepted || status == http.StatusOK):
-		var parsed struct {
-			UnknownRecipientIDs []string `json:"unknownRecipientIds"`
-		}
-		if json.Unmarshal(respBody, &parsed) == nil && len(parsed.UnknownRecipientIDs) > 0 {
-			if deleteUnknownDevicesErr := s.db.WithContext(ctx).Where("recipient_id IN ?", parsed.UnknownRecipientIDs).Delete(&Device{}).Error; deleteUnknownDevicesErr != nil {
-				slog.WarnContext(ctx, "Failed to prune stale push devices", "error", deleteUnknownDevicesErr)
-			}
-		}
 		s.finishOutbox(ctx, entry, envelope, "")
 	case err == nil && status == http.StatusGone:
-		if updateSettingErr := s.settings.UpdateSetting(ctx, "apnsChannelId", ""); updateSettingErr != nil {
-			slog.WarnContext(ctx, "Failed to clear revoked push channel", "error", updateSettingErr)
-		}
-		if deleteInvalidDevicesErr := s.db.WithContext(ctx).Where("1 = 1").Delete(&Device{}).Error; deleteInvalidDevicesErr != nil {
-			slog.WarnContext(ctx, "Failed to remove push devices after channel revocation", "error", deleteInvalidDevicesErr)
-		}
 		s.finishOutbox(ctx, entry, envelope, "relay channel revoked; devices must pair again")
 		return true
 	case err == nil && status >= 400 && status < 500 && status != http.StatusTooManyRequests:

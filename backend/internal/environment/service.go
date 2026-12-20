@@ -75,13 +75,11 @@ type (
 		jobs             *entityjobs.Registry
 		config           *config.Config
 
-		invalidateUser UserInvalidator
-		health         *health.Service
-		snippets       *snippets.Service
-		swarm          *swarm.Service
-		enrollment     *enrollment.Service
-		// syncedSessions holds the tunnel session count each environment was last synced at.
-		syncedSessions  *sync.Map
+		invalidateUser  UserInvalidator
+		health          *health.Service
+		snippets        *snippets.Service
+		swarm           *swarm.Service
+		enrollment      *enrollment.Service
 		runtimeWatchers runtimeWatchers
 		environmentGens [environmentCacheStripes]atomic.Uint64
 	}
@@ -250,7 +248,6 @@ func NewEnvironmentService(p EnvironmentServiceParams) *EnvironmentService {
 		db:              p.DB,
 		dockerService:   p.DockerService,
 		tunnels:         p.Tunnels,
-		syncedSessions:  &sync.Map{},
 		eventService:    p.EventService,
 		settingsService: p.SettingsService,
 		agentTokens: &agentTokenCache{
@@ -623,13 +620,13 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 
 	s.agentTokens.sync(id, "")
 	s.accessTokenIndex.sync(id, "")
-	s.tunnels.Unregister(id)
+	s.invalidateEnvironmentCache(id)
+	s.tunnels.Forget(ctx, id)
 	s.ForgetSyncState(id)
 	s.remoteEnvs.mu.Lock()
 	delete(s.remoteEnvs.envs, id)
 	s.remoteEnvs.revision++
 	s.remoteEnvs.mu.Unlock()
-	s.invalidateEnvironmentCache(id)
 	s.NotifyRuntimeStateChanged()
 
 	s.createEnvironmentEvent(ctx, id, env.Name, eventInternal.EventTypeEnvironmentDelete,
@@ -1095,9 +1092,7 @@ func (s *EnvironmentService) runHealthCheck(ctx context.Context, envID string) (
 	if envID != LocalEnvironmentID {
 		// An agent that just came back may have restarted with different state, so resend everything.
 		// A new tunnel session catches a restart that finished between two health checks.
-		history, _ := s.tunnels.History(envID).Get()
-		synced, seen := s.syncedSessions.Swap(envID, history.Sessions)
-		if !wasOnline || (seen && synced != history.Sessions) {
+		if reconnected := s.tunnels.MarkSessionSynced(envID); !wasOnline || reconnected {
 			s.ForgetSyncState(envID)
 		}
 		for _, resource := range s.resourceSyncs() {

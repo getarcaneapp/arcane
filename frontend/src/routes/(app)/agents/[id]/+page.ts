@@ -16,7 +16,7 @@ export const load: PageLoad = async ({ params, parent }) => {
 		throw environment.error;
 	}
 	if (!environment.data.enabled || !isEnvironmentOnline(environment.data)) {
-		await featureStore.markUnavailable(params.id);
+		await featureStore.markUnavailable([params.id]);
 		return { environment: environment.data, settings: null, swarmActive: false };
 	}
 	// An unknown status only leaves the Swarm toggle unlocked; nothing else depends on it.

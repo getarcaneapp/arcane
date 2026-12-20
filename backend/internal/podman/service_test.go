@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
@@ -128,6 +129,7 @@ func newTestService(t *testing.T, host *testHost) *Service {
 
 	server := newTestServer(t, host)
 	return NewService(Config{
+		ProbeTimeout: func() time.Duration { return time.Minute },
 		Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
 			return compat.EngineCompatibilityInfo{Name: host.engine}, nil
 		},
@@ -160,8 +162,13 @@ func TestServiceStatusOnDocker(t *testing.T) {
 }
 
 func TestServiceStatusEngineErrorReportsNotDetected(t *testing.T) {
+	timeout := 2 * time.Minute
 	svc := NewService(Config{
-		Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
+		ProbeTimeout: func() time.Duration { return timeout },
+		Engine: func(ctx context.Context) (compat.EngineCompatibilityInfo, error) {
+			deadline, ok := ctx.Deadline()
+			assert.True(t, ok)
+			assert.WithinDuration(t, time.Now().Add(timeout), deadline, time.Second)
 			return compat.EngineCompatibilityInfo{}, errors.New("daemon unreachable")
 		},
 		Host: func() (string, error) {
@@ -170,6 +177,7 @@ func TestServiceStatusEngineErrorReportsNotDetected(t *testing.T) {
 	})
 
 	assert.False(t, svc.Status(t.Context()).Detected)
+	timeout = 10 * time.Second
 	_, err := svc.Info(t.Context())
 	require.ErrorContains(t, err, "daemon unreachable")
 }
@@ -216,6 +224,7 @@ func TestServiceStatusOnPodman(t *testing.T) {
 	var host *testHost
 	var hostURL string
 	svc := NewService(Config{
+		ProbeTimeout: func() time.Duration { return time.Minute },
 		Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
 			return compat.EngineCompatibilityInfo{Name: "podman"}, nil
 		},

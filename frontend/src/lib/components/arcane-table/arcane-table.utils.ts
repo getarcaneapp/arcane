@@ -1,5 +1,4 @@
-import type { RowData } from '@tanstack/table-core';
-import type { ColumnFiltersState } from '@tanstack/table-core';
+import type { ColumnFiltersState, RowData, RowModel } from '@tanstack/table-core';
 
 import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { FilterMap, FilterValue, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -10,7 +9,7 @@ import { ENVIRONMENT_FILTER, environmentFilterIds, rowKey } from '#lib/utils/env
 
 import type { CardSlot, GroupedData } from './arcane-table.types.svelte';
 import { decodeFilters, decodeSort } from './arcane-table.types.svelte';
-import type { ArcaneRow } from './table-features';
+import type { ArcaneFeatures, ArcaneRow } from './table-features';
 
 export function toFilterMap(filters: ColumnFiltersState): FilterMap {
 	const out: FilterMap = {};
@@ -120,22 +119,20 @@ export function extractPersistedPreferences(
 }
 
 export function getTableRowsForItems<T extends RowData>(
-	rowIndex: ReadonlyMap<string, { row: ArcaneRow<T>; index: number }>,
+	rowsById: Record<string, ArcaneRow<T>>,
 	groupItems: Array<{ id: string; environmentId?: string }>
 ): ArcaneRow<T>[] {
-	const ids = new Set(groupItems.map((item) => rowKey(item)));
-	return Array.from(ids)
-		.flatMap((id) => {
-			const entry = rowIndex.get(id);
-			return entry ? [entry] : [];
-		})
-		.sort((a, b) => a.index - b.index)
-		.map((entry) => entry.row);
+	const rows = new Set<ArcaneRow<T>>();
+	for (const item of groupItems) {
+		const row = rowsById[rowKey(item)];
+		if (row) rows.add(row);
+	}
+	// ArcaneTable sorts the data before TanStack assigns row indexes.
+	return [...rows].sort((a, b) => a.index - b.index);
 }
 
 export function getTableDisplayEntries<T extends RowData & { id: string }>(
-	rows: ArcaneRow<T>[],
-	rowIndex: ReadonlyMap<string, { row: ArcaneRow<T>; index: number }>,
+	{ rows, rowsById }: RowModel<ArcaneFeatures, T>,
 	groups: GroupedData<T>[] | null,
 	collapsed: Record<string, boolean>,
 	expanded?: ReadonlySet<string>
@@ -154,7 +151,7 @@ export function getTableDisplayEntries<T extends RowData & { id: string }>(
 		for (const group of groups) {
 			entries.push({ kind: 'group', key: `group:${group.groupName}`, group });
 			if (!(collapsed[group.groupName] ?? true)) {
-				appendRows(getTableRowsForItems(rowIndex, group.items), group.groupName);
+				appendRows(getTableRowsForItems(rowsById, group.items), group.groupName);
 			}
 		}
 	} else {

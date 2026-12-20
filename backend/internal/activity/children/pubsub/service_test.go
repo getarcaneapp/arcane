@@ -13,7 +13,7 @@ import (
 )
 
 func TestSubscribeMarksMissedEventsWhenBufferFull(t *testing.T) {
-	service := NewService(concurrency.NewSignal[string]())
+	service := NewService(concurrency.NewSignal[types.Activity]())
 
 	events, missedEvents, unsubscribe := service.Subscribe("0")
 	defer unsubscribe()
@@ -30,7 +30,7 @@ func TestSubscribeMarksMissedEventsWhenBufferFull(t *testing.T) {
 }
 
 func TestSubscriberCoalescesProgressEvents(t *testing.T) {
-	service := NewService(concurrency.NewSignal[string]())
+	service := NewService(concurrency.NewSignal[types.Activity]())
 
 	events, missedEvents, unsubscribe := service.Subscribe("0")
 	defer unsubscribe()
@@ -66,7 +66,7 @@ func TestSubscriberCoalescesProgressEvents(t *testing.T) {
 }
 
 func TestDropsStaleSnapshotAfterTerminalPublish(t *testing.T) {
-	service := NewService(concurrency.NewSignal[string]())
+	service := NewService(concurrency.NewSignal[types.Activity]())
 
 	stale := types.Activity{
 		ID:            "act-1",

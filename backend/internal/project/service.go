@@ -529,7 +529,7 @@ func (s *ProjectService) RecoverStuckProjectStatuses(ctx context.Context) error 
 				slog.WarnContext(ctx, "Leaving interrupted project status unchanged: runtime status unknown", "projectId", proj.ID, "status", proj.Status)
 				return nil
 			}
-			if updateErr := s.updateProjectStatusAndCounts(ctx, proj.ID, kit.Some(status)); updateErr != nil {
+			if updateErr := s.persistProjectStatusAndCounts(ctx, proj.ID, services, kit.Some(status)); updateErr != nil {
 				return updateErr
 			}
 			recovered++
@@ -1375,7 +1375,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		if !generated {
 			continue
 		}
-		built, existsErr := s.imageService.ImageExistsLocally(ctx, imageName)
+		built, _, existsErr := s.imageService.InspectLocalImage(ctx, imageName)
 		if existsErr != nil {
 			return tagsSaved, existsErr
 		}
@@ -1579,8 +1579,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		ResolveImages: func(ctx context.Context) (types.ComposeImageOperations, error) {
 			operations := s.deployment.ImageOperations(&user, nil, nil)
 			return types.ComposeImageOperations{
-				Exists:     operations.Exists,
-				LastTagged: operations.LastTagged,
+				Inspect: operations.Inspect,
 				// Deployment pulls are recorded as system actions; builds retain the requesting actor.
 				Pull:          s.deployment.ImageOperations(nil, nil, nil).Pull,
 				Build:         operations.Build,
@@ -2512,6 +2511,10 @@ func (s *ProjectService) updateProjectStatusAndCounts(ctx context.Context, proje
 		return nil
 	}
 
+	return s.persistProjectStatusAndCounts(ctx, projectID, services, status)
+}
+
+func (s *ProjectService) persistProjectStatusAndCounts(ctx context.Context, projectID string, services []types.ProjectRuntimeService, status kit.Option[ProjectStatus]) error {
 	serviceCount, runningCount := listing.ServiceCounts(services)
 	updates := map[string]any{
 		"service_count": serviceCount,
@@ -2533,16 +2536,8 @@ func (s *ProjectService) updateRuntimeProjectStatus(ctx context.Context, project
 		slog.ErrorContext(ctx, "loading project services failed during status update", "projectId", projectID, "error", err)
 		return s.updateProjectStatus(ctx, projectID, fallback)
 	}
-	serviceCount, runningCount := listing.ServiceCounts(services)
-	if updateErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", projectID).Updates(map[string]any{
-		"service_count": serviceCount,
-		"running_count": runningCount,
-		"status":        ProjectStatus(listing.ProjectStatus(services)),
-		"updated_at":    time.Now(),
-	}).Error; updateErr != nil {
-		return fmt.Errorf("failed to update project status and counts: %w", updateErr)
-	}
-	return nil
+	status := ProjectStatus(listing.ProjectStatus(services))
+	return s.persistProjectStatusAndCounts(ctx, projectID, services, kit.Some(status))
 }
 
 func (s *ProjectService) restoreRuntimeProjectStatus(ctx context.Context, projectID string) {
@@ -3234,6 +3229,16 @@ func (s *ProjectService) CountProjectsWithPendingUpdates(ctx context.Context, al
 	// Untracked compose projects count too, so the dashboard badge matches the projects table.
 	known := listing.KnownComposeProjectNames(projectRecords(allProjects))
 	return count + s.listing.CountDiscoveredUpdates(ctx, visibleContainers, known, IconCatalogForContext(ctx))
+}
+
+// ProjectIDsByComposeName omits names without a tracked project.
+func (s *ProjectService) ProjectIDsByComposeName(ctx context.Context, names []string) map[string]*string {
+	matched := s.resolveProjectsByComposeNames(ctx, names)
+	ids := make(map[string]*string, len(matched))
+	for name, proj := range matched {
+		ids[name] = new(proj.ID)
+	}
+	return ids
 }
 
 // ComposeMetadataByName resolves compose project names the way GetProjectByComposeName does, loading only matched rows.

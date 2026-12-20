@@ -109,6 +109,11 @@ type (
 		ReadOnly bool
 	}
 
+	RepositoryAccess struct {
+		Password  string
+		Snapshots []DiscoveredSnapshot // Nil unless password verification returned a listing, which may be empty.
+	}
+
 	DestinationOptions struct {
 		Local  bool
 		Remote bool
@@ -637,6 +642,14 @@ func (s DiscoveredSnapshot) RunID() string {
 		}
 	}
 	return ""
+}
+
+func SnapshotIDSet(ids []string) map[string]struct{} {
+	known := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		known[id] = struct{}{}
+	}
+	return known
 }
 
 func RecordDiscovered[T any](ctx context.Context, records DiscoveredRecords[T]) (int, error) {
@@ -1794,22 +1807,24 @@ func (r *VolumeRepository) Password(ctx context.Context, dockerClient *mobyClien
 	return key, nil
 }
 
-func (r *VolumeRepository) RepositoryPassword(ctx context.Context, dockerClient *mobyClient.Client, repository Repository, opts PasswordOptions) (string, error) {
+func (r *VolumeRepository) Open(ctx context.Context, dockerClient *mobyClient.Client, repository Repository, opts PasswordOptions) (RepositoryAccess, error) {
 	if !opts.ReadOnly {
-		return r.Password(ctx, dockerClient, repository)
+		key, err := r.Password(ctx, dockerClient, repository)
+		return RepositoryAccess{Password: key}, err
 	}
 	key, err := r.Password(ctx, dockerClient)
 	if err != nil || key == r.legacyPassword {
-		return key, err
+		return RepositoryAccess{Password: key}, err
 	}
-	_, listErr := r.deps.Engine.ListSnapshots(ctx, dockerClient, repository, key)
+	snapshots, listErr := r.deps.Engine.ListSnapshots(ctx, dockerClient, repository, key)
 	if listErr == nil || errors.Is(listErr, ErrRepositoryMissing) {
-		return key, nil
+		return RepositoryAccess{Password: key, Snapshots: snapshots}, nil
 	}
-	if _, legacyErr := r.deps.Engine.ListSnapshots(ctx, dockerClient, repository, r.legacyPassword); legacyErr != nil {
-		return "", listErr
+	legacySnapshots, legacyErr := r.deps.Engine.ListSnapshots(ctx, dockerClient, repository, r.legacyPassword)
+	if legacyErr != nil {
+		return RepositoryAccess{}, listErr
 	}
-	return r.legacyPassword, nil
+	return RepositoryAccess{Password: r.legacyPassword, Snapshots: legacySnapshots}, nil
 }
 
 func (r *VolumeRepository) Rekey(ctx context.Context, previousKey, newKey string) error {

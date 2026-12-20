@@ -92,7 +92,7 @@ function rootData<T, TKey extends QueryKey>(options: QueryExecuteOptions<T, Erro
 	if (cached === undefined) return queryClient.query(options);
 	void tryCatch(queryClient.query(options)).then((result) => {
 		const rejected = result.error !== null && (isAuthRejectionError(result.error) || isSessionCancelledError(result.error));
-		if (!rejected && (result.error !== null || result.data === cached)) return;
+		if (!rejected && (result.error !== null || queryClient.getQueryData<T>(options.queryKey) === cached)) return;
 		rootRevalidated = true;
 		void invalidate(ROOT_DEPENDENCY);
 	});
@@ -215,7 +215,7 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 					featureEnvironments.filter(isEnvironmentOnline).map((env) => env.id),
 					rootQuery.staleTime === 0
 				),
-				...featureEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => featureStore.markUnavailable(env.id))
+				featureStore.markUnavailable(featureEnvironments.filter((env) => !isEnvironmentOnline(env)).map((env) => env.id))
 			]),
 			afterDiscoveryTimeout()
 		]);

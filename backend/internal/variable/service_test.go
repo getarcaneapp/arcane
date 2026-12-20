@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
@@ -38,6 +39,7 @@ import (
 type (
 	variableTestRemoteProxy struct {
 		proxyJSON func(ctx context.Context, envID, method, path string, body []byte, out any) error
+		ids       []string
 	}
 
 	capturedVariableSyncRequest struct {
@@ -216,14 +218,15 @@ func TestResolveEffectiveVariables_EnvScopedOverridesAllEnv(t *testing.T) {
 	})
 	require.ErrorIs(t, err, common.ErrGlobalVariableScopeRequired, "expected GlobalVariableScopeRequiredError, got %v", err)
 
-	forA, err := service.resolveEffectiveVariables(ctx, "env-a")
+	load := service.batchLoader()
+	forA, err := service.resolveEffectiveVariables(ctx, "env-a", load)
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
 		{Key: "ARCANE_AGENT_NAME", Value: "env-env-a", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "REGION", Value: "eu-west", NoInject: true},
 	}, forA.Variables)
 
-	forB, err := service.resolveEffectiveVariables(ctx, "env-b")
+	forB, err := service.resolveEffectiveVariables(ctx, "env-b", load)
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
 		{Key: "ARCANE_AGENT_NAME", Value: "env-env-b", NoInject: true, InMemory: true, Builtin: true},
@@ -254,7 +257,8 @@ func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	forA, err := service.resolveEffectiveVariables(ctx, "env-a")
+	load := service.batchLoader()
+	forA, err := service.resolveEffectiveVariables(ctx, "env-a", load)
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
 		{Key: "ARCANE_AGENT_NAME", Value: "env-env-a", NoInject: true, InMemory: true, Builtin: true},
@@ -262,7 +266,7 @@ func TestResolveEffectiveVariables_MarksInterpolationOnlyVariables(t *testing.T)
 		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
 	}, forA.Variables)
 
-	forB, err := service.resolveEffectiveVariables(ctx, "env-b")
+	forB, err := service.resolveEffectiveVariables(ctx, "env-b", load)
 	require.NoError(t, err)
 	require.Equal(t, []types.EnvVariable{
 		{Key: "ARCANE_AGENT_NAME", Value: "env-env-b", NoInject: true, InMemory: true, Builtin: true},
@@ -552,8 +556,43 @@ func (p *variableTestRemoteProxy) ProxyJSONRequest(ctx context.Context, envID, m
 	return p.proxyJSON(ctx, envID, method, path, body, out)
 }
 
-func (*variableTestRemoteProxy) ListEnabledRemoteEnvironmentIDs(context.Context) ([]string, error) {
-	return nil, nil
+func (p *variableTestRemoteProxy) ListEnabledRemoteEnvironmentIDs(context.Context) ([]string, error) {
+	return p.ids, nil
+}
+
+func TestSyncAllSharesExplicitVariables(t *testing.T) {
+	ctx := t.Context()
+	var puts, reads atomic.Int32
+	proxy := &variableTestRemoteProxy{
+		ids: []string{"env-a", "env-b"},
+		proxyJSON: func(_ context.Context, _, method, _ string, _ []byte, _ any) error {
+			if method == http.MethodPut {
+				puts.Add(1)
+			}
+			return nil
+		},
+	}
+	service, db, _ := setupVariableServiceTest(t, proxy)
+	for _, id := range proxy.ids {
+		_, err := service.tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
+			EnvironmentID: id,
+			Conn:          agent.NewGRPCManagerTunnelConn(nil),
+		}))
+		require.NoError(t, err)
+		t.Cleanup(func() { service.tunnels.Unregister(id) })
+	}
+	createMaterializedSecretVariable(t, service)
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_variables", func(tx *gorm.DB) {
+		if tx.Statement.Table == "global_variables" {
+			reads.Add(1)
+		}
+	}))
+
+	for _, status := range service.SyncAll(ctx) {
+		require.Equal(t, "synced", status.Status, status.Error)
+	}
+	require.Equal(t, int32(2), puts.Load())
+	require.Equal(t, int32(1), reads.Load())
 }
 
 func TestRefreshWorkflowDefinition(t *testing.T) {

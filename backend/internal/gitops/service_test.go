@@ -2750,6 +2750,61 @@ func TestGitOpsBidirectional_RunMergesPerFile(t *testing.T) {
 	}
 }
 
+func TestGitOpsBidirectional_ReplansWhenRemoteChangesAfterPull(t *testing.T) {
+	for _, test := range []struct {
+		remote   map[string]string
+		name     string
+		conflict bool
+	}{
+		{name: "disjoint edits", remote: map[string]string{"app.conf": "second\n"}},
+		{name: "conflict after pull", remote: map[string]string{"compose.yaml": "services: {}\n"}, conflict: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			env := setupGitOpsBackupTestService(t)
+			writeBackupProjectFile(t, env.projectPath, "app.conf", "initial\n")
+			record := env.createBackup(t, types.GitOpsSync{
+				Mode:              types.GitOpsSyncModeBidirectional,
+				BackupPaths:       []string{"app.conf"},
+				RedeployAfterSync: test.conflict,
+			})
+			pushRemoteBackupFiles(t, env, "first edit", map[string]string{"app.conf": "first\n"}, nil)
+			pulledCommit := env.remoteHead(t)
+			compose := "services:\n  app:\n    image: nginx:1.29-alpine\n"
+			writeBackupProjectFile(t, env.projectPath, "compose.yaml", compose)
+
+			var once sync.Once
+			require.NoError(t, env.db.Callback().Update().After("gorm:update").Register("test:advance_remote", func(tx *gorm.DB) {
+				updates, _ := tx.Statement.Dest.(map[string]any)
+				if updates["last_sync_status"] == backup.BackupStatusRunning {
+					once.Do(func() {
+						pushRemoteBackupFiles(t, env, "second edit", test.remote, nil)
+					})
+				}
+			}))
+
+			result, err := env.service.PerformSync(t.Context(), SyncRequest{
+				EnvironmentID: "0",
+				SyncID:        record.ID,
+				Actor:         types.SystemUser,
+			})
+			if test.conflict {
+				assert.ErrorIs(t, err, common.ErrConflict)
+				// The fixture has no Docker daemon, so a redeploy attempt returns this error.
+				assert.ErrorIs(t, err, common.ErrRedeployAfterSyncFailed)
+				assert.Equal(t, pulledCommit, kit.FromPtr(env.reload(t, record.ID).LastSyncCommit))
+				assertFileContents(t, env.projectPath, map[string]string{"app.conf": "first\n", "compose.yaml": compose})
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, result.Success)
+			want := map[string]string{"app.conf": "second\n", "compose.yaml": compose}
+			assertFileContents(t, env.projectPath, want)
+			assertFileContents(t, filepath.Join(env.checkoutRemote(t), "backups", "demo"), want)
+			assert.Equal(t, env.remoteHead(t), kit.FromPtr(env.reload(t, record.ID).LastSyncCommit))
+		})
+	}
+}
+
 func TestGitOpsBidirectional_DirectorySyncPushesEditsToPulledFiles(t *testing.T) {
 	env := setupGitOpsBackupTestService(t)
 	syncRecord := env.createBackup(t, types.GitOpsSync{

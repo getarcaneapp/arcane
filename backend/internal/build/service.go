@@ -95,6 +95,13 @@ type (
 		ScanCurrent bool
 	}
 
+	sourceBuildCacheKey struct{}
+
+	sourceBuild struct {
+		source *contextsource.GitBuildContextSource
+		tags   []string
+	}
+
 	SourceCheck struct {
 		Current   string
 		Latest    string
@@ -424,6 +431,32 @@ func (s *BuildService) resolveGitBuildAuth(ctx context.Context, rawURL string) (
 	return authConfig, true, nil
 }
 
+// WithSourceBuildCache shares build lookups across the passes of one container inventory.
+func WithSourceBuildCache(ctx context.Context) context.Context {
+	if ctx.Value(sourceBuildCacheKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sourceBuildCacheKey{}, &cache.Cache[string, sourceBuild]{CacheMisses: true})
+}
+
+func (s *BuildService) loadSourceBuild(ctx context.Context, buildID string) (sourceBuild, bool, error) {
+	load := func(id string) (sourceBuild, bool, error) {
+		var build ImageBuild
+		if err := s.db.WithContext(ctx).Select("context_dir", "tags").Where("id = ? AND status = ?", id, ImageBuildStatusSuccess).Limit(1).Find(&build).Error; err != nil {
+			return sourceBuild{}, false, fmt.Errorf("failed to load source build: %w", err)
+		}
+		source, isGit, err := contextsource.ParseGitBuildContextSource(build.ContextDir)
+		if err != nil || !isGit {
+			return sourceBuild{}, false, nil
+		}
+		return sourceBuild{source: source, tags: build.Tags}, true, nil
+	}
+	if builds, ok := ctx.Value(sourceBuildCacheKey{}).(*cache.Cache[string, sourceBuild]); ok {
+		return builds.GetOrLoad(buildID, load)
+	}
+	return load(buildID)
+}
+
 // SourceBuild returns the Git source of the successful build that labels name when imageRef
 // is one of that build's tags. Images that only inherit a stamped base's labels have none.
 func (s *BuildService) SourceBuild(ctx context.Context, imageRef string, labels map[string]string) (*contextsource.GitBuildContextSource, bool, error) {
@@ -431,16 +464,15 @@ func (s *BuildService) SourceBuild(ctx context.Context, imageRef string, labels 
 	if revision == "" || buildID == "" {
 		return nil, false, nil
 	}
-	var build ImageBuild
-	if err := s.db.WithContext(ctx).Omit("output").Where("id = ? AND status = ?", buildID, ImageBuildStatusSuccess).Limit(1).Find(&build).Error; err != nil {
-		return nil, false, fmt.Errorf("failed to load source build: %w", err)
+	build, found, err := s.loadSourceBuild(ctx, buildID)
+	if err != nil || !found {
+		return nil, false, err
 	}
 	wanted := refs.NormalizeImageUpdateRef(imageRef)
-	source, isGit, err := contextsource.ParseGitBuildContextSource(build.ContextDir)
-	if err != nil || !isGit || wanted == "" || !slices.ContainsFunc(build.Tags, func(tag string) bool { return refs.NormalizeImageUpdateRef(tag) == wanted }) {
+	if wanted == "" || !slices.ContainsFunc(build.tags, func(tag string) bool { return refs.NormalizeImageUpdateRef(tag) == wanted }) {
 		return nil, false, nil
 	}
-	return source, true, nil
+	return build.source, true, nil
 }
 
 // TagPolicy returns the update selection policy of a container running imageRef. A tag of a
@@ -870,15 +902,24 @@ func (s *BuildService) PruneHistory(ctx context.Context, retentionDays int) (int
 	expired := s.db.WithContext(ctx).Model(&ImageBuild{}).
 		Where("status IN ?", []ImageBuildStatus{ImageBuildStatusSuccess, ImageBuildStatusFailed}).
 		Where("COALESCE(completed_at, updated_at, created_at) < ?", time.Now().Add(-time.Duration(retentionDays)*24*time.Hour))
-	for _, image := range stamped.Items {
-		if len(image.RepoTags) > 0 {
-			expired = expired.Where("id <> ?", image.Labels[imageref.SourceBuildLabel])
-		}
-	}
 	var buildIDs []string
 	if err = expired.Pluck("id", &buildIDs).Error; err != nil {
 		return 0, fmt.Errorf("failed to find builds older than retention window: %w", err)
 	}
+	if len(buildIDs) == 0 {
+		return 0, nil
+	}
+
+	protected := make(map[string]struct{}, len(stamped.Items))
+	for _, image := range stamped.Items {
+		if len(image.RepoTags) > 0 {
+			protected[image.Labels[imageref.SourceBuildLabel]] = struct{}{}
+		}
+	}
+	buildIDs = slices.DeleteFunc(buildIDs, func(id string) bool {
+		_, keep := protected[id]
+		return keep
+	})
 
 	var deleted int64
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

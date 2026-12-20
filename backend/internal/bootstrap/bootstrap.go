@@ -445,8 +445,8 @@ func describeAgentHost(ctx context.Context, dockerClient *mobyClient.Client) (ty
 }
 
 func initializeStartupState(p initializeStartupStateParams) error {
-	p.Activity.Changes.Subscribe(func(environmentID string) {
-		p.Event.PublishChange(environmentID, "activity")
+	p.Activity.Changes.Subscribe(func(item types.Activity) {
+		p.Event.PublishChange(item.EnvironmentID, "activity")
 	})
 
 	if p.Docker.LocalDockerEnabled() {

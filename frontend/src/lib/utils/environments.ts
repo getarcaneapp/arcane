@@ -331,10 +331,13 @@ export async function fetchAcrossEnvironments<
 		} as unknown as EnvironmentPage<P>;
 	}
 	const { value: page, failures, excluded } = read.data;
+	const groups = page.groups?.map((group) => ({ ...group, items: environmentRows(group.items, targets) }));
+	// Only project-grouped containers guarantee that data is the groups flattened in order.
+	const groupedByProject = 'groupByProject' in request && request.groupByProject === true;
 	return {
 		...page,
-		data: environmentRows(page.data, targets),
-		groups: page.groups?.map((group) => ({ ...group, items: environmentRows(group.items, targets) })),
+		data: groupedByProject && groups?.length ? groups.flatMap((group) => group.items) : environmentRows(page.data, targets),
+		groups,
 		failedEnvironments: failures,
 		excludedEnvironments: excluded
 	};

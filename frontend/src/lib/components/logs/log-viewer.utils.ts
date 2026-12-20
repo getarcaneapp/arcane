@@ -1,11 +1,11 @@
-import { sanitizeLogText } from '#lib/utils/formatting.js';
+import { ansiToHtml, sanitizeLogText } from '#lib/utils/formatting.js';
 
 export interface LogViewerEntry {
 	id: number;
 	timestamp: string;
 	level: 'stdout' | 'stderr' | 'info' | 'error';
 	message: string;
-	html: string;
+	html?: string;
 	service?: string;
 	containerId?: string;
 	structured?: StructuredLogResult;
@@ -411,7 +411,12 @@ function findLogLevel(html: string): LogLevelMatch | null {
 	);
 }
 
-export function tintLogLevel(html: string): string {
+export function getRawLogHtml(entry: LogViewerEntry): string {
+	entry.html ??= tintLogLevel(ansiToHtml(entry.message));
+	return entry.html;
+}
+
+function tintLogLevel(html: string): string {
 	const match = findLogLevel(html);
 	if (!match) return html;
 	return `${html.slice(0, match.start)}<span class="${LOG_LEVEL_TONE_CLASSES[match.tone]}">${html.slice(match.start, match.end)}</span>${html.slice(match.end)}`;

@@ -30,7 +30,14 @@ type (
 		Err error
 	}
 
+	deployImageKey struct {
+		ref      string
+		platform string
+	}
+
 	deployImagePlan struct {
+		localImages     map[deployImageKey]time.Time
+		pulledImages    map[deployImageKey]bool
 		serviceImages   map[string]string
 		serviceUpdated  map[string]bool
 		buildersByImage map[string]string
@@ -94,6 +101,7 @@ func (c *composeCoordinator) Deploy(ctx context.Context, request types.ComposeDe
 	if upErr := c.commands.Up(ctx, types.ComposeUpOptions{
 		Project:         model,
 		DockerHost:      request.DockerHost,
+		ImagesPrepared:  true,
 		RemoveOrphans:   removeOrphans,
 		ForceRecreate:   forceRecreate,
 		RecreateVolumes: recreateVolumes,
@@ -141,7 +149,7 @@ func (c *composeCoordinator) UpdateServices(ctx context.Context, request types.C
 			if _, ok := errors.AsType[*RegistryPullError](pullErr); !ok || ctx.Err() != nil {
 				return pullErr
 			}
-			if exists, existsErr := request.Images.Exists(ctx, imageRef); existsErr != nil || !exists {
+			if exists, _, existsErr := request.Images.Inspect(ctx, imageRef); existsErr != nil || !exists {
 				return pullErr
 			}
 			slog.WarnContext(ctx, "failed to pull service image; using local image", "image", imageRef, "error", pullErr)
@@ -279,44 +287,28 @@ func (c *composeCoordinator) PullServices(ctx context.Context, model *composeTyp
 	return nil
 }
 
-func (c *composeCoordinator) imageRefreshDue(ctx context.Context, imageRef string, window time.Duration, operations types.ComposeImageOperations) bool {
-	lastTagged, err := operations.LastTagged(ctx, imageRef)
-	if err != nil {
-		slog.WarnContext(ctx, "failed to resolve image last-tag time; treating refresh as due", "image", imageRef, "error", err)
-		return true
-	}
-	return lastTagged.IsZero() || time.Now().After(lastTagged.Add(window))
-}
-
 func (c *composeCoordinator) EnsureImagesPresent(ctx context.Context, model *composeTypes.Project, progressWriter io.Writer, operations types.ComposeImageOperations) error {
 	for img, step := range BuildImagePullPlan(model) {
-		exists, ierr := operations.Exists(ctx, img)
-		if ierr != nil && step.Mode != ImagePullModeAlways {
-			slog.WarnContext(ctx, "failed to check local image existence", "image", img, "error", ierr)
-		}
-
-		if step.Mode == ImagePullModeNever {
-			if ierr != nil {
-				slog.WarnContext(ctx, "pull_policy is 'never' but image presence check failed; continuing without pull", "image", img, "error", ierr)
+		if step.Mode != ImagePullModeAlways {
+			exists, lastTagged, err := operations.Inspect(ctx, img)
+			if err != nil {
+				slog.WarnContext(ctx, "failed to check local image existence", "image", img, "error", err)
+			}
+			if step.Mode == ImagePullModeNever {
+				if err == nil && !exists {
+					return fmt.Errorf("image %s is not available locally and pull_policy is 'never'", img)
+				}
 				continue
 			}
-			if !exists {
-				return fmt.Errorf("image %s is not available locally and pull_policy is 'never'", img)
+			decision := DeployImageDecision{
+				PullIfMissing: step.Mode == ImagePullModeIfMissing,
+				PullIfStale:   step.Mode == ImagePullModeRefresh,
+				StaleAfter:    step.RefreshAfter,
 			}
-			slog.DebugContext(ctx, "pull_policy is 'never'; using local image without pull", "image", img)
-			continue
+			if !ShouldPullDeployImage(decision, exists, lastTagged) {
+				continue
+			}
 		}
-
-		if step.Mode == ImagePullModeIfMissing && exists {
-			slog.DebugContext(ctx, "image already present locally; skipping pull", "image", img)
-			continue
-		}
-
-		if step.Mode == ImagePullModeRefresh && exists && !c.imageRefreshDue(ctx, img, step.RefreshAfter, operations) {
-			slog.DebugContext(ctx, "pull_policy refresh window has not elapsed; skipping pull", "image", img, "window", step.RefreshAfter)
-			continue
-		}
-
 		if err := operations.Pull(ctx, img, progressWriter); err != nil {
 			return err
 		}
@@ -385,6 +377,8 @@ func buildDeployImagePlan(projectID string, project *composeTypes.Project) *depl
 	}
 
 	return &deployImagePlan{
+		localImages:     map[deployImageKey]time.Time{},
+		pulledImages:    map[deployImageKey]bool{},
 		serviceImages:   serviceImages,
 		serviceUpdated:  serviceUpdated,
 		buildersByImage: buildersByImage,
@@ -412,6 +406,7 @@ func (c *composeCoordinator) prepareDeployServicePrimaryImage(
 	}
 
 	localSvc := project.Services[name]
+	image := deployImageKey{ref: imageName, platform: localSvc.Platform}
 	decision := DecideDeployImageAction(localSvc, pullPolicyOverride)
 	plan.decisions[name] = decision
 	serviceDecision := decision
@@ -419,24 +414,14 @@ func (c *composeCoordinator) prepareDeployServicePrimaryImage(
 	case build && localSvc.Build != nil:
 		serviceDecision = DeployImageDecision{Build: true}
 	case plan.serviceUpdated[name] && !decision.Build:
-		exists, existsErr := operations.Exists(ctx, imageName)
-		if existsErr != nil {
-			slog.WarnContext(ctx, "failed to check local image existence", "image", imageName, "error", existsErr)
+		if exists, _ := plan.inspect(ctx, image, operations); exists {
+			return nil
 		}
-		serviceDecision = DeployImageDecision{Build: !exists}
-	}
-
-	var fallbackService string
-	switch {
-	case localSvc.Build != nil && serviceDecision.FallbackBuildOnPullFail:
-		fallbackService = name
-	case localSvc.Build == nil && !serviceDecision.RequireLocalOnly:
-		fallbackService = plan.buildersByImage[canonicalImageRef(imageName)]
+		serviceDecision = DeployImageDecision{Build: true}
 	}
 
 	return c.ensureDeployServiceImageReady(
-		ctx, projectID, project, name, imageName, serviceDecision,
-		fallbackService, plan.builtImages, progressWriter, operations,
+		ctx, projectID, project, name, image, serviceDecision, plan, progressWriter, operations,
 	)
 }
 
@@ -466,21 +451,21 @@ func (c *composeCoordinator) prepareDeployServiceDependentImages(
 		dependentDecision = DeployImageDecision{PullIfStale: true, StaleAfter: decision.StaleAfter}
 	}
 
-	dependentImages := api.GetDependentImages(localSvc, project.Name)
-	for _, vol := range localSvc.Volumes {
-		if vol.Type == composeTypes.VolumeTypeImage && strings.TrimSpace(vol.Source) != "" {
-			dependentImages = append(dependentImages, strings.TrimSpace(vol.Source))
+	// GetDependentImages drops the hook's platform, which can override the service's.
+	var dependentImages []deployImageKey
+	for _, hook := range localSvc.PreStart {
+		platform := cmp.Or(hook.Platform, localSvc.Platform)
+		if hook.Image != "" && (hook.Image != localSvc.Image || platform != localSvc.Platform) {
+			dependentImages = append(dependentImages, deployImageKey{ref: hook.Image, platform: platform})
 		}
 	}
-	for _, img := range dependentImages {
-		var fallbackService string
-		if !dependentDecision.RequireLocalOnly {
-			fallbackService = plan.buildersByImage[canonicalImageRef(img)]
+	for _, vol := range localSvc.Volumes {
+		if vol.Type == composeTypes.VolumeTypeImage && strings.TrimSpace(vol.Source) != "" {
+			dependentImages = append(dependentImages, deployImageKey{ref: strings.TrimSpace(vol.Source), platform: localSvc.Platform})
 		}
-		if err := c.ensureDeployServiceImageReady(
-			ctx, projectID, project, name, img, dependentDecision,
-			fallbackService, plan.builtImages, progressWriter, operations,
-		); err != nil {
+	}
+	for _, image := range dependentImages {
+		if err := c.ensureDeployServiceImageReady(ctx, projectID, project, name, image, dependentDecision, plan, progressWriter, operations); err != nil {
 			return err
 		}
 	}
@@ -514,13 +499,9 @@ func (c *composeCoordinator) prepareDeployJobImages(
 		}
 		jobDecision := DecideDeployImageAction(jobSvc, pullPolicyOverride)
 		for _, img := range kit.TrimNonEmpty(jobImages) {
-			var fallbackService string
-			if !jobDecision.RequireLocalOnly {
-				fallbackService = plan.buildersByImage[canonicalImageRef(img)]
-			}
 			if err := c.ensureDeployServiceImageReady(
-				ctx, projectID, project, name, img, jobDecision,
-				fallbackService, plan.builtImages, progressWriter, operations,
+				ctx, projectID, project, name, deployImageKey{ref: img, platform: job.Platform},
+				jobDecision, plan, progressWriter, operations,
 			); err != nil {
 				return err
 			}
@@ -529,15 +510,29 @@ func (c *composeCoordinator) prepareDeployJobImages(
 	return nil
 }
 
+func (plan *deployImagePlan) inspect(ctx context.Context, image deployImageKey, operations types.ComposeImageOperations) (bool, time.Time) {
+	if lastTagged, exists := plan.localImages[image]; exists {
+		return true, lastTagged
+	}
+	exists, lastTagged, err := operations.Inspect(ctx, image.ref)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to check local image existence", "image", image.ref, "error", err)
+		return false, time.Time{}
+	}
+	if exists {
+		plan.localImages[image] = lastTagged
+	}
+	return exists, lastTagged
+}
+
 func (c *composeCoordinator) ensureDeployServiceImageReady(
 	ctx context.Context,
 	projectID string,
 	project *composeTypes.Project,
 	serviceName string,
-	imageName string,
+	image deployImageKey,
 	decision DeployImageDecision,
-	fallbackService string,
-	builtImages map[string]struct{},
+	plan *deployImagePlan,
 	progressWriter io.Writer,
 	operations types.ComposeImageOperations,
 ) error {
@@ -546,53 +541,49 @@ func (c *composeCoordinator) ensureDeployServiceImageReady(
 		if err != nil {
 			return err
 		}
-		recordBuiltImages(builtImages, builtTags)
+		recordBuiltImages(plan.builtImages, builtTags)
 		return nil
 	}
 
-	if _, alreadyBuilt := builtImages[canonicalImageRef(imageName)]; alreadyBuilt {
+	if plan.pulledImages[image] && !decision.RequireLocalOnly {
 		return nil
 	}
-
-	exists, err := operations.Exists(ctx, imageName)
-	if err != nil {
-		slog.WarnContext(ctx, "failed to check local image existence", "image", imageName, "error", err)
-	}
-
-	if decision.RequireLocalOnly {
-		if !exists {
-			return fmt.Errorf("image %s is not available locally and pull_policy is set to never", imageName)
-		}
-		return nil
-	}
-
-	var lastTagged time.Time
-	if decision.PullIfStale && exists {
-		var tagErr error
-		lastTagged, tagErr = operations.LastTagged(ctx, imageName)
-		if tagErr != nil {
-			// Unknown last-tag time counts as stale, matching compose's refresh handling.
-			slog.WarnContext(ctx, "failed to resolve image last-tag time; treating refresh as due", "image", imageName, "error", tagErr)
+	if len(plan.builtImages) > 0 {
+		if _, alreadyBuilt := plan.builtImages[canonicalImageRef(image.ref)]; alreadyBuilt {
+			return nil
 		}
 	}
-	if !ShouldPullDeployImage(decision, exists, lastTagged) {
-		return nil
+
+	if !decision.PullAlways {
+		exists, lastTagged := plan.inspect(ctx, image, operations)
+		if decision.RequireLocalOnly && !exists {
+			return fmt.Errorf("image %s is not available locally and pull_policy is set to never", image.ref)
+		}
+		if !ShouldPullDeployImage(decision, exists, lastTagged) {
+			return nil
+		}
 	}
 
-	err = operations.Pull(ctx, imageName, progressWriter)
+	err := operations.Pull(ctx, image.ref, progressWriter)
 	if err == nil {
+		delete(plan.localImages, image)
+		plan.pulledImages[image] = true
 		return nil
+	}
+	fallbackService := plan.buildersByImage[canonicalImageRef(image.ref)]
+	if decision.FallbackBuildOnPullFail {
+		fallbackService = serviceName
 	}
 	if fallbackService != "" {
-		slog.WarnContext(ctx, "image pull failed, falling back to build", "service", serviceName, "buildService", fallbackService, "image", imageName, "error", err)
+		slog.WarnContext(ctx, "image pull failed, falling back to build", "service", serviceName, "buildService", fallbackService, "image", image.ref, "error", err)
 		builtTags, buildErr := c.buildServiceImageForDeploy(ctx, projectID, project, fallbackService, project.Services[fallbackService], progressWriter, operations)
 		if buildErr != nil {
 			return buildErr
 		}
-		recordBuiltImages(builtImages, builtTags)
+		recordBuiltImages(plan.builtImages, builtTags)
 		return nil
 	}
-	return fmt.Errorf("failed to pull image %s: %w", imageName, err)
+	return fmt.Errorf("failed to pull image %s: %w", image.ref, err)
 }
 
 func recordBuiltImages(builtImages map[string]struct{}, tags []string) {

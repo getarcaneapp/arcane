@@ -241,10 +241,17 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 		}
 	}
 
+	projectNames := make(map[string]struct{})
+	for id, sample := range samples {
+		if name := docker.ComposeProjectLabel(running[id].Labels); sample != nil && name != "" {
+			projectNames[name] = struct{}{}
+		}
+	}
+	// Samples keep the project ID, so history survives a compose rename; untracked projects stay nil.
+	projectIDs := s.projectService.ProjectIDsByComposeName(ctx, slices.Collect(maps.Keys(projectNames)))
+
 	current := make(map[string]containerCounters, len(samples))
 	rows := make([]ContainerMetricSample, 0, len(samples))
-	// Samples keep the project ID, so history survives a compose rename; untracked projects stay nil.
-	projectIDs := map[string]*string{}
 	for id, sample := range samples {
 		if sample == nil {
 			continue
@@ -262,18 +269,10 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 			blockRead:  sample.BlockReadBytes,
 			blockWrite: sample.BlockWriteBytes,
 		}
-		label := docker.ComposeProjectLabel(running[id].Labels)
-		projectID, resolved := projectIDs[label]
-		if !resolved && label != "" {
-			if projectModel, lookupErr := s.projectService.GetProjectByComposeName(ctx, label); lookupErr == nil {
-				projectID = new(projectModel.ID)
-			}
-			projectIDs[label] = projectID
-		}
 		//exhaustruct:enforce
 		rows = append(rows, ContainerMetricSample{
 			BaseModel:      database.BaseModel{ID: "", CreatedAt: now, UpdatedAt: nil},
-			ProjectID:      projectID,
+			ProjectID:      projectIDs[docker.ComposeProjectLabel(running[id].Labels)],
 			NetRxRate:      rate(previous.rx, sample.NetworkRxBytes, elapsed),
 			NetTxRate:      rate(previous.tx, sample.NetworkTxBytes, elapsed),
 			BlockReadRate:  rate(previous.blockRead, sample.BlockReadBytes, elapsed),
@@ -334,21 +333,20 @@ func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) 
 }
 
 func (s *MetricsService) ContainerHistory(ctx context.Context, containerID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
-	return s.resourceHistory(ctx, r, "container_id = ?", strings.TrimSpace(containerID))
+	return s.resourceHistory(ctx, r, containerHistoryQuery, strings.TrimSpace(containerID))
 }
 
 func (s *MetricsService) ProjectHistory(ctx context.Context, projectID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	if _, err := s.projectService.GetProjectFromDatabaseByID(ctx, projectID); err != nil {
 		return types.MetricsHistory[types.ResourceMetricPoint]{}, err
 	}
-	return s.resourceHistory(ctx, r, "project_id = ?", projectID)
+	return s.resourceHistory(ctx, r, projectHistoryQuery, projectID)
 }
 
-func (s *MetricsService) resourceHistory(ctx context.Context, r types.MetricsRange, filter string, value any) (types.MetricsHistory[types.ResourceMetricPoint], error) {
+func (s *MetricsService) resourceHistory(ctx context.Context, r types.MetricsRange, query, id string) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
 	var rows []resourceBucketRow
-	query := fmt.Sprintf(resourceHistoryQuery, filter)
-	if err := s.db.WithContext(ctx).Raw(query, window.bucketSeconds, window.bucketSeconds, value, window.from.Unix(), window.to.Unix()).Scan(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).Raw(query, window.bucketSeconds, window.bucketSeconds, id, window.from.Unix(), window.to.Unix()).Scan(&rows).Error; err != nil {
 		return types.MetricsHistory[types.ResourceMetricPoint]{}, fmt.Errorf("query container metrics: %w", err)
 	}
 	points := make([]types.ResourceMetricPoint, 0, len(rows))
