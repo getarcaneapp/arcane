@@ -28,7 +28,6 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
-	"kit.getarcane.app/mapping"
 	"kit.getarcane.app/normalization"
 
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
@@ -933,11 +932,10 @@ func (s *EnvironmentService) ListVisibleEnvironments(ctx context.Context) ([]typ
 		return nil, fmt.Errorf("failed to list visible environments: %w", err)
 	}
 
-	out, mapErr := mapping.MapSlice[Environment, types.Environment](envs)
-	if mapErr != nil {
-		return nil, fmt.Errorf("failed to map environments: %w", mapErr)
+	out := make([]types.Environment, len(envs))
+	for i := range envs {
+		out[i] = envs[i].toDTO()
 	}
-
 	return out, nil
 }
 

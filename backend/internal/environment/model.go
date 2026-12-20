@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -38,3 +39,29 @@ const (
 )
 
 func (Environment) TableName() string { return "environments" }
+
+func (e *Environment) toDTO() types.Environment {
+	return types.Environment{ //exhaustruct:enforce
+		ID:                   e.ID,
+		Name:                 e.Name,
+		ApiUrl:               e.ApiUrl,
+		Status:               e.Status,
+		Enabled:              e.Enabled,
+		LastSeen:             e.LastSeen,
+		LastAgentTransport:   e.LastAgentTransport,
+		AgentTransport:       nil,
+		AgentSecurityMode:    nil,
+		AgentSessionID:       nil,
+		AgentInstance:        nil,
+		AgentCapabilities:    nil,
+		AgentRoundTripMs:     nil,
+		AgentOpenStreams:     nil,
+		Connected:            nil,
+		ConnectedAt:          nil,
+		LastHeartbeat:        nil,
+		AgentMTLSCertificate: nil,
+		AgentHost:            nil,
+		AgentTunnelStats:     nil,
+		LocalDockerEnabled:   nil,
+	}
+}
