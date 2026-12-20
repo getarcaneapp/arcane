@@ -14,8 +14,8 @@ import { baseURL } from '../utils/report';
 import { openRowActionsMenu, ROW_ACTIONS_TRIGGER_NAME } from '../utils/table-actions.util';
 import { setCodeMirrorValue } from '../utils/playwright.util';
 
-const PASSWORD_REQUIREMENTS =
-	'At least 12 characters with an uppercase letter, a lowercase letter, a number, and a symbol.';
+const PASSWORD_RULES = 'an uppercase letter, a lowercase letter, a number, and a symbol.';
+const PASSWORD_REQUIREMENTS = `At least 12 characters with ${PASSWORD_RULES}`;
 
 type TestRole = {
 	id: string;
@@ -222,6 +222,54 @@ async function createRestrictedUserThroughUI(
 	await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 	await expect(dialog).toBeHidden();
 	return user;
+}
+
+async function checkPasswordMinimums(page: Page, existingUsername: string) {
+	const path = '/api/settings/authentication';
+	const response = await page.request.get(path);
+	expect(response.ok()).toBe(true);
+	const { settings }: { settings: Array<{ key: string; value: string }> } = await response.json();
+	const original = settings.find(({ key }) => key === 'authPasswordMinLength');
+	if (!original) throw new Error('Missing authPasswordMinLength setting');
+
+	try {
+		for (const minimum of [8, 16]) {
+			const updated = await page.request.patch(path, {
+				data: { authPasswordMinLength: String(minimum) }
+			});
+			expect(updated.ok()).toBe(true);
+			await page.goto('/system/users');
+			await page.getByRole('button', { name: 'Create User', exact: true }).click();
+			const dialog = page.getByRole('dialog', { name: 'Create New User' });
+			await dialog.getByLabel('Username', { exact: true }).fill(existingUsername);
+			await dialog.getByRole('button', { name: 'Add assignment', exact: true }).click();
+			const password = dialog.getByLabel('Password *', { exact: true });
+			const submit = dialog.getByRole('button', { name: 'Create User', exact: true });
+			const requirements = dialog.getByText(
+				`At least ${minimum} characters with ${PASSWORD_RULES}`,
+				{ exact: true }
+			);
+
+			const valid = 'Aa1!' + 'x'.repeat(minimum - 4);
+			await password.fill(valid.slice(0, -1));
+			await submit.click();
+			await expect(requirements).toBeVisible();
+
+			// A duplicate username proves the exact minimum passed both validators without creating a user.
+			await password.fill(valid);
+			const result = page.waitForResponse(
+				(res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/users'
+			);
+			await submit.click();
+			await expect(requirements).toBeHidden();
+			expect((await result).status()).toBe(409);
+		}
+	} finally {
+		const restored = await page.request.patch(path, {
+			data: { authPasswordMinLength: original.value }
+		});
+		expect(restored.ok()).toBe(true);
+	}
 }
 
 async function editUserThroughUI(page: Page, user: TestUser) {
@@ -489,6 +537,7 @@ test(
 				status: 409,
 				detail: 'username already in use'
 			});
+			await checkPasswordMinimums(page, restrictedUser.username);
 			await editUserThroughUI(page, restrictedUser);
 
 			noAccessUser = await readApiData<TestUser>(
