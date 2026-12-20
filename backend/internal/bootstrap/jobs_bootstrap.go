@@ -68,12 +68,14 @@ type (
 	registerManagerJobsParams struct {
 		fx.In
 
-		Lifecycle fx.Lifecycle
-		AppCtx    context.Context
-		Config    *config.Config
-		Scheduler types.JobScheduler
-		Settings  *settingsInternal.SettingsService
-		Apns      *apnsInternal.ApnsService
+		Lifecycle    fx.Lifecycle
+		AppCtx       context.Context
+		Config       *config.Config
+		Scheduler    types.JobScheduler
+		Settings     *settingsInternal.SettingsService
+		Apns         *apnsInternal.ApnsService
+		Activities   *activityInternal.Module
+		Environments *environmentInternal.Module
 
 		ExpiredSessionsCleanup *scheduler.ExpiredSessionsCleanupJob
 		ApnsOutbox             *scheduler.ApnsOutboxJob
@@ -339,8 +341,14 @@ func registerManagerJobs(params registerManagerJobsParams) error {
 	})
 	unsubLDAP := params.Settings.SubscribeSettingsChanges([]string{"ldapEnabled", "ldapSyncInterval"}, rescheduleJob(params.AppCtx, params.Scheduler, params.LdapSync))
 	unsubProviderRefresh := params.Settings.SubscribeSettingsChanges([]string{"providerRefreshEnabled", "providerRefreshInterval"}, rescheduleJob(params.AppCtx, params.Scheduler, params.ProviderRefresh))
+	liveCtx, stopLive := context.WithCancel(params.AppCtx)
 	params.Lifecycle.Append(fx.Hook{
+		OnStart: func(context.Context) error {
+			go params.Apns.RunLiveActivities(liveCtx, params.Activities, params.Environments)
+			return nil
+		},
 		OnStop: func(context.Context) error {
+			stopLive()
 			unsubProviderRefresh()
 			unsubLDAP()
 			unsubAPNs()
