@@ -88,6 +88,7 @@
 - share status and count persistence ([\#5540](https://github.com/getarcaneapp/arcane/pull/5540) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.4.1...v3.4.2
+
 ## v3.4.1
 
 ### Bug fixes
