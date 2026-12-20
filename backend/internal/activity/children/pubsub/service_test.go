@@ -2,6 +2,7 @@ package pubsub
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
@@ -118,4 +119,17 @@ func TestDropsStaleSnapshotAfterTerminalPublish(t *testing.T) {
 		t.Fatalf("stale non-terminal snapshot reached subscriber: %+v", localEvent)
 	case <-time.After(100 * time.Millisecond):
 	}
+}
+
+func TestTerminalPublishExpiresWithoutAnotherCompletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := NewService(concurrency.NewSignal[types.Activity]())
+		require.True(t, service.admit(types.Activity{ID: "act-1", Status: types.ActivityStatusSuccess}))
+		progress := types.Activity{ID: "act-1", Status: types.ActivityStatusRunning}
+
+		time.Sleep(terminalPublishRetention)
+		require.False(t, service.admit(progress))
+		time.Sleep(time.Nanosecond)
+		require.True(t, service.admit(progress))
+	})
 }

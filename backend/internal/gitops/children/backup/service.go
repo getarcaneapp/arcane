@@ -613,12 +613,13 @@ func (s *Service) readRemoteBackup(ctx context.Context, localSync *projectIntern
 	if executableErr != nil {
 		return nil, executableErr
 	}
+	selected := indexBackupPaths(selection)
 	_, err := acfs.Root{Path: repoPath}.Walk(ctx, root, acfs.WalkOptions{}, func(entry acfs.Entry) error {
 		relative := strings.TrimPrefix(entry.Path, prefix)
 		switch {
 		case entry.IsDirectory && (entry.Name == ".git" || projects.IsInternalScratchDirName(entry.Name)):
 			return fs.SkipDir
-		case entry.IsDirectory || !inBackupScope(selection, localSync.SyncDirectory, relative):
+		case entry.IsDirectory || !inBackupScope(selected, localSync.SyncDirectory, relative):
 			return nil
 		case entry.IsSymlink:
 			return fmt.Errorf("repository path %s is a symbolic link, which cannot be pulled into the project: %w", relative, git.ErrSelectionInvalid)
@@ -1007,14 +1008,17 @@ func (s *Service) backupSelection(ctx context.Context, localSync *projectInterna
 		return nil, nil, fmt.Errorf("%s: %w", err.Error(), git.ErrSelectionInvalid)
 	}
 	paths := slices.Clone([]string(localSync.BackupPaths))
-	if !backupSelectionCovers(paths, primary) {
+	selected := indexBackupPaths(paths)
+	if !backupSelectionCovers(selected, primary) {
+		selected[primary] = true
 		paths = append(paths, primary)
 	}
 	for _, override := range overrides {
-		if backupSelectionCovers(paths, override) {
+		if backupSelectionCovers(selected, override) {
 			continue
 		}
 		if exists, existsErr := (acfs.Root{Path: project.Path}).Exists(ctx, "/"+override); existsErr == nil && exists {
+			selected[override] = true
 			paths = append(paths, override)
 		}
 	}
@@ -1035,12 +1039,16 @@ func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInt
 		}
 		paths = append(paths, selected)
 	}
-	for _, file := range tracked {
-		if !localSync.SyncDirectory || backupSelectionCovers(paths, file) || !inBackupScope(paths, true, file) {
-			continue
-		}
-		if exists, existsErr := (acfs.Root{Path: project.Path}).Exists(ctx, "/"+file); existsErr == nil && exists {
-			paths = append(paths, file)
+	if localSync.SyncDirectory && len(tracked) > 0 {
+		selected := indexBackupPaths(paths)
+		for _, file := range tracked {
+			if backupSelectionCovers(selected, file) || !inBackupScope(nil, true, file) {
+				continue
+			}
+			if exists, existsErr := (acfs.Root{Path: project.Path}).Exists(ctx, "/"+file); existsErr == nil && exists {
+				selected[file] = true
+				paths = append(paths, file)
+			}
 		}
 	}
 	skipFile := func(name string) bool {
@@ -1241,8 +1249,8 @@ func sameBackupState(a, b string) bool {
 	return hashA == hashB && (!knownA || !knownB || modeA == modeB)
 }
 
-func inBackupScope(selection []string, wholeDirectory bool, file string) bool {
-	if slices.Contains(selection, file) {
+func inBackupScope(selection map[string]bool, wholeDirectory bool, file string) bool {
+	if selection[file] {
 		return true
 	}
 	segments := strings.Split(file, "/")
@@ -1258,13 +1266,23 @@ func inBackupScope(selection []string, wholeDirectory bool, file string) bool {
 	return wholeDirectory || backupSelectionCovers(selection, file)
 }
 
-func backupSelectionCovers(paths []string, file string) bool {
-	for _, selected := range paths {
-		if selected == file || strings.HasPrefix(file, selected+"/") {
-			return true
-		}
+func indexBackupPaths(paths []string) map[string]bool {
+	selected := make(map[string]bool, len(paths))
+	for _, name := range paths {
+		selected[name] = true
 	}
-	return false
+	return selected
+}
+
+func backupSelectionCovers(selected map[string]bool, file string) bool {
+	for !selected[file] {
+		i := strings.LastIndexByte(file, '/')
+		if i < 0 {
+			return false
+		}
+		file = file[:i]
+	}
+	return true
 }
 
 func normalizeBackupPaths(ctx context.Context, rules backupPathRules, raw []string) ([]string, error) {
