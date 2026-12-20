@@ -248,10 +248,14 @@ func (s *Service) enrichServiceMounts(
 	}
 
 	mounts := make([]types.SwarmServiceMount, 0, len(containerSpec.Mounts))
+	volumes := make(map[string]mobyClient.VolumeInspectResult)
 	for _, serviceMount := range containerSpec.Mounts {
 		volumeInfo := func() mobyClient.VolumeInspectResult {
 			if serviceMount.Type != "volume" || serviceMount.Source == "" {
 				return mobyClient.VolumeInspectResult{}
+			}
+			if cached, ok := volumes[serviceMount.Source]; ok {
+				return cached
 			}
 			result, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
 				return dockerClient.VolumeInspect(ctx, serviceMount.Source, mobyClient.VolumeInspectOptions{})
@@ -259,8 +263,10 @@ func (s *Service) enrichServiceMounts(
 			if err != nil {
 				return mobyClient.VolumeInspectResult{}
 			}
+			volumes[serviceMount.Source] = result
 			return result
 		}().Volume
+		//exhaustruct:enforce
 		mounts = append(mounts, types.SwarmServiceMount{
 			Type:          string(serviceMount.Type),
 			Source:        serviceMount.Source,
