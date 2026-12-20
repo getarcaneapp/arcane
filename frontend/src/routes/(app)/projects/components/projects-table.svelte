@@ -193,7 +193,8 @@
 	const showProjectsRoot = $derived(
 		new Set((projects?.data ?? []).flatMap((project) => (project.projectsRoot ? [project.projectsRoot] : []))).size > 1
 	);
-	const selectedProjects = $derived.by(() => (projects?.data ?? []).filter((project) => selectedIds?.includes(rowKey(project))));
+	const selectedKeys = $derived(new Set(selectedIds));
+	const selectedProjects = $derived((projects?.data ?? []).filter((project) => selectedKeys.has(rowKey(project))));
 	const hasRedeployDisabledSelection = $derived.by(() => selectedProjects.some((project) => project.redeployDisabled));
 	const hasArchivedSelection = $derived.by(() => selectedProjects.some((project) => project.isArchived));
 	const isProjectArchiveBlocked = (project: Project) =>
