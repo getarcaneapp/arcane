@@ -542,7 +542,7 @@
 			{m.common_edit()}
 		</DropdownMenu.Item>
 
-		{#if item.gitOpsManagedBy && hasPermission('projects:update', envId)}
+		{#if item.gitOpsManagedBy && hasPermission('gitops:sync', envId) && (item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))}
 			<ActionMenuItem
 				onclick={() => handleSyncFromGit(item.id, item.gitOpsManagedBy!, envId)}
 				disabled={isBulkActionRunning || !!status}
