@@ -59,12 +59,13 @@ type (
 		inventory       atomic.Pointer[dockerInventory]
 		diskUsage       atomic.Pointer[diskUsageSnapshot]
 
-		engine        compat.EngineCompatibilityInfo
-		clientVersion string
-		clientHost    string
-		boundHost     string
-		mu            sync.Mutex
-		diskUsageMu   sync.Mutex
+		engine          compat.EngineCompatibilityInfo
+		clientVersion   string
+		clientHost      string
+		boundHost       string
+		writeGeneration atomic.Uint64
+		mu              sync.Mutex
+		diskUsageMu     sync.Mutex
 
 		localDockerDisabled bool
 	}
@@ -200,7 +201,12 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	s.mu.Unlock()
 
 	dropInventoryOnWrite := func(method string) {
-		if inventory := s.inventory.Load(); inventory != nil && method != http.MethodGet && method != http.MethodHead {
+		if method == http.MethodGet || method == http.MethodHead {
+			return
+		}
+		// Separate in-flight reads across writes even while the event stream is disconnected.
+		s.writeGeneration.Add(1)
+		if inventory := s.inventory.Load(); inventory != nil {
 			s.inventory.CompareAndSwap(inventory, &dockerInventory{})
 		}
 	}
@@ -399,7 +405,8 @@ func (s *DockerClientService) listCoalesced[T any](
 ) (T, error) {
 	var zero T
 
-	ch := group.DoChan(fmt.Sprintf("%p", inventory), func() (any, error) {
+	key := fmt.Sprintf("%p:%d", inventory, s.writeGeneration.Load())
+	ch := group.DoChan(key, func() (any, error) {
 		return s.Call(context.WithoutCancel(ctx), timeout, op)
 	})
 
