@@ -305,6 +305,22 @@ func (s *VolumeService) getReusableHelper(ctx context.Context, volumeName, selec
 	return kit.Some(helper.id), nil
 }
 
+func (s *VolumeService) withoutIdleHelpers(containers []mobyContainer.Summary) []mobyContainer.Summary {
+	s.helperMu.Lock()
+	idle := make(map[string]struct{}, len(s.helperByVolume))
+	for _, helper := range s.helperByVolume {
+		if helper != nil && helper.inUse == 0 {
+			idle[helper.id] = struct{}{}
+		}
+	}
+	s.helperMu.Unlock()
+
+	return slices.DeleteFunc(slices.Clone(containers), func(c mobyContainer.Summary) bool {
+		_, ok := idle[c.ID]
+		return ok
+	})
+}
+
 func (s *VolumeService) touchHelper(volumeName string) {
 	s.helperMu.Lock()
 	defer s.helperMu.Unlock()
