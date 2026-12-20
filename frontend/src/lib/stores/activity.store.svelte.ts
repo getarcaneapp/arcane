@@ -39,6 +39,23 @@ type ActivityEnvironmentState = StreamEnvStateBase & {
 	activities: Activity[];
 };
 
+function indexActivities(items: Activity[]): ReadonlyMap<string, Activity> {
+	// oxvelte-disable-next-line svelte/prefer-svelte-reactivity -- This index only lives for one snapshot reconciliation.
+	const byId = new Map<string, Activity>();
+	for (const item of items) {
+		if (!byId.has(item.id)) byId.set(item.id, item);
+	}
+	return byId;
+}
+
+function createSnapshotLookup(items: Activity[]) {
+	let byId: ReadonlyMap<string, Activity> | undefined;
+	return (id: string) => {
+		byId ??= indexActivities(items);
+		return byId.get(id);
+	};
+}
+
 function sortActivities(items: Activity[]): Activity[] {
 	const sortTimeMs = new Map(items.map((a) => [a, getActivitySortTime(a)]));
 	return [...items].sort((a, b) => {
@@ -296,9 +313,11 @@ function createActivityStore() {
 		}
 	});
 
-	function normalizeActivity(activity: Activity, environmentId: string): Activity {
+	function normalizeActivity(activity: Activity, environmentId: string, lookup?: (id: string) => Activity | undefined): Activity {
 		if (activity.type === 'job_run') {
-			const current = state.details[activity.id]?.activity ?? _activities.find((item) => item.id === activity.id);
+			const current =
+				state.details[activity.id]?.activity ??
+				(lookup ? lookup(activity.id) : _activities.find((item) => item.id === activity.id));
 			const currentTime = parseInstant(current?.updatedAt);
 			const incomingTime = parseInstant(activity.updatedAt);
 			if (current && currentTime && (!incomingTime || incomingTime.epochNanoseconds <= currentTime.epochNanoseconds))
@@ -348,6 +367,7 @@ function createActivityStore() {
 			const rows = result.data.value.data ?? [];
 			const rowsByEnvironment = included.length > 1 ? Map.groupBy(rows, (row) => row.environmentId) : undefined;
 			const previousSnapshots = state.environmentActivities;
+			const lookup = createSnapshotLookup(_activities);
 			for (const environment of included) {
 				const failure = result.data.failures.find((entry) => entry.environment.id === environment.id);
 				if (failure) {
@@ -358,7 +378,7 @@ function createActivityStore() {
 				const arrivedLive = (previousSnapshots[environment.id] ?? []).filter(
 					(activity) => !knownBefore.has(activity.id) && !environmentRows.some((row) => row.id === activity.id)
 				);
-				replaceEnvironmentSnapshot(environment.id, [...arrivedLive, ...environmentRows]);
+				replaceEnvironmentSnapshot(environment.id, [...arrivedLive, ...environmentRows], lookup);
 			}
 			if (state.environmentActivities !== previousSnapshots) rebuildActivities();
 		}
@@ -375,15 +395,15 @@ function createActivityStore() {
 		core.setEnvironmentError(environmentId, error);
 	}
 
-	function replaceEnvironmentSnapshot(environmentId: string, activities: Activity[]) {
+	function replaceEnvironmentSnapshot(environmentId: string, activities: Activity[], lookup = createSnapshotLookup(_activities)) {
 		if (!core.environmentState(environmentId)) {
 			return;
 		}
-		const existing = state.environmentActivities[environmentId] ?? [];
+		const existingById = indexActivities(state.environmentActivities[environmentId] ?? []);
 		const normalizedActivities = sortActivities(
 			activities.map((activity) => {
-				const normalized = normalizeActivity(activity, environmentId);
-				const current = existing.find((item) => item.id === activity.id);
+				const normalized = normalizeActivity(activity, environmentId, lookup);
+				const current = existingById.get(activity.id);
 				const currentTime = parseInstant(current?.updatedAt);
 				const incomingTime = parseInstant(normalized.updatedAt);
 				if (current && currentTime && incomingTime && currentTime.epochNanoseconds > incomingTime.epochNanoseconds)
