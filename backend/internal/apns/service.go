@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -606,8 +607,8 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 	if err := s.db.WithContext(ctx).Joins("JOIN users ON users.id = apns_devices.user_id AND users.disabled = ?", false).Find(&devices).Error; err != nil {
 		return nil, fmt.Errorf("failed to list push devices: %w", err)
 	}
-	permissions := map[string]*authz.PermissionSet{}
-	var recipients []string
+	eligible := devices[:0]
+	userIDs := make(map[string]struct{})
 	for _, d := range devices {
 		// The relay gates Live Activities by the pairing’s ActivityKit token, not alert preferences.
 		if eventType != liveActivityType && !d.Events[string(eventType)] {
@@ -616,24 +617,38 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 		if len(d.EnvironmentIDs) > 0 && !slices.Contains(d.EnvironmentIDs, environmentID) {
 			continue
 		}
-		ps, ok := permissions[d.UserID]
-		if !ok {
-			resolved, err := s.roles.ResolveUserPermissionsInDB(ctx, s.db.WithContext(ctx), d.UserID)
-			if err != nil {
-				slog.WarnContext(ctx, "Skipping push device: cannot resolve permissions", "userId", d.UserID, "error", err)
+		eligible = append(eligible, d)
+		userIDs[d.UserID] = struct{}{}
+	}
+	if len(eligible) == 0 {
+		return nil, nil
+	}
+
+	db := s.db.WithContext(ctx)
+	permissions, err := roleInternal.ResolvePermissionsForUsersInDB(db, slices.Collect(maps.Keys(userIDs)))
+	if err != nil {
+		// A malformed role should only exclude the affected users.
+		permissions = make(map[string]*authz.PermissionSet, len(userIDs))
+		for id := range userIDs {
+			ps, resolveErr := s.roles.ResolveUserPermissionsInDB(ctx, db, id)
+			if resolveErr != nil {
+				slog.WarnContext(ctx, "Skipping push device: cannot resolve permissions", "userId", id, "error", resolveErr)
 				continue
 			}
-			ps = resolved
-			permissions[d.UserID] = ps
+			permissions[id] = ps
 		}
-		permission := authz.PermContainersList
-		switch eventType {
-		case liveActivityType:
-			permission = authz.PermActivitiesList
-		case notifications.NotificationEventDeploymentSuccessful, notifications.NotificationEventDeploymentFailed:
-			permission = authz.PermProjectsList
-		}
-		if !ps.Allows(permission, environmentID) {
+	}
+
+	permission := authz.PermContainersList
+	switch eventType {
+	case liveActivityType:
+		permission = authz.PermActivitiesList
+	case notifications.NotificationEventDeploymentSuccessful, notifications.NotificationEventDeploymentFailed:
+		permission = authz.PermProjectsList
+	}
+	var recipients []string
+	for _, d := range eligible {
+		if !permissions[d.UserID].Allows(permission, environmentID) {
 			continue
 		}
 		recipients = append(recipients, d.RecipientID)

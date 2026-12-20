@@ -657,7 +657,7 @@ func (s *RoleService) ResolvePermissionsForUsers(ctx context.Context, userIDs []
 	if len(missing) == 0 {
 		return sets, nil
 	}
-	resolved, err := resolveUserPermissions(s.db.WithContext(ctx), missing)
+	resolved, err := ResolvePermissionsForUsersInDB(s.db.WithContext(ctx), missing)
 	if err != nil {
 		return sets, err
 	}
@@ -673,11 +673,12 @@ func (s *RoleService) ResolvePermissionsForUsers(ctx context.Context, userIDs []
 }
 
 func (s *RoleService) ResolveUserPermissionsInDB(ctx context.Context, tx *gorm.DB, userID string) (*authz.PermissionSet, error) {
-	sets, err := resolveUserPermissions(tx.WithContext(ctx), []string{userID})
+	sets, err := ResolvePermissionsForUsersInDB(tx.WithContext(ctx), []string{userID})
 	return sets[userID], err
 }
 
-func resolveUserPermissions(tx *gorm.DB, userIDs []string) (map[string]*authz.PermissionSet, error) {
+// ResolvePermissionsForUsersInDB reads current permissions without consulting the role cache.
+func ResolvePermissionsForUsersInDB(tx *gorm.DB, userIDs []string) (map[string]*authz.PermissionSet, error) {
 	// Scan permissions as a raw string; GORM cannot wire StringSlice on anonymous structs.
 	type row struct {
 		UserID        string
