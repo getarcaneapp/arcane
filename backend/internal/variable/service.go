@@ -59,6 +59,7 @@ type (
 		syncStatus      map[string]types.EnvironmentSyncStatus
 
 		syncLocks concurrency.KeyedMutex
+		localIP   localIPSnapshot // Protected by the local environment sync lock.
 
 		// syncGate skips the agent PUT when the effective variable set is unchanged.
 		syncGate concurrency.SyncGate
@@ -318,7 +319,10 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 	}
 	var env environmentInternal.Environment
 	if loadErr := s.db.WithContext(ctx).Select("id", "name").Where("id = ?", envID).Take(&env).Error; loadErr != nil {
-		return types.EnvSummary{}, fmt.Errorf("load variable environment: %w", loadErr)
+		if envID != environmentInternal.LocalEnvironmentID || !errors.Is(loadErr, gorm.ErrRecordNotFound) {
+			return types.EnvSummary{}, fmt.Errorf("load variable environment: %w", loadErr)
+		}
+		env = environmentInternal.Environment{ID: envID, Name: environmentInternal.DisplayName(envID, "")}
 	}
 	global, scoped := explicitVariables(ctx, variables, envID)
 	return types.EnvSummary{ //exhaustruct:enforce
@@ -548,6 +552,10 @@ func (s *VariableService) applyVariables(ctx context.Context, envID string, load
 		return s.WriteLocalEnvFile(ctx, summary)
 	}
 
+	// Older agents reject unknown fields on the entire variable payload.
+	if tunnel, ok := s.tunnels.Active(envID).Get(); !ok || !slices.Contains(tunnel.Capabilities, agent.TunnelCapabilityBuiltinVariables) {
+		summary.Variables = slices.DeleteFunc(summary.Variables, func(v types.EnvVariable) bool { return v.Builtin })
+	}
 	body, err := json.Marshal(summary)
 	if err != nil {
 		return fmt.Errorf("failed to marshal variables for sync: %w", err)

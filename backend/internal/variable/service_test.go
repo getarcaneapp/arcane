@@ -433,7 +433,7 @@ func TestSyncEnvironment_LocalSkipsInjectionForInterpolationOnlyVariables(t *tes
 	require.Equal(t, projects.EnvMap{"TZ": "UTC"}, injectionVars)
 }
 
-func TestSyncEnvironment_AgentPayloadOmitsNoInjectForInjectedVariables(t *testing.T) {
+func TestSyncEnvironment_LegacyAgentOmitsBuiltinsAndDefaultFlags(t *testing.T) {
 	var putBodies [][]byte
 	service, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{
 		proxyJSON: func(_ context.Context, _, method, _ string, body []byte, response any) error {
@@ -455,7 +455,16 @@ func TestSyncEnvironment_AgentPayloadOmitsNoInjectForInjectedVariables(t *testin
 		AccessToken: &token,
 	}).Error)
 
-	_, err := service.CreateVariable(ctx, types.GlobalVariable{
+	registered, err := service.tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
+		Conn:          agent.NewGRPCManagerTunnelConn(nil),
+		EnvironmentID: "env-agent",
+		RemoteAddr:    "10.11.12.13",
+	}))
+	require.NoError(t, err)
+	require.True(t, registered.Accepted)
+	t.Cleanup(func() { service.tunnels.Unregister("env-agent") })
+
+	_, err = service.CreateVariable(ctx, types.GlobalVariable{
 		Key: "TZ", Value: "UTC", AllEnvironments: true, InjectIntoContainers: true,
 	})
 	require.NoError(t, err)
@@ -468,11 +477,10 @@ func TestSyncEnvironment_AgentPayloadOmitsNoInjectForInjectedVariables(t *testin
 	require.NoError(t, service.SyncEnvironment(ctx, "env-agent"))
 
 	require.Len(t, putBodies, 2)
-	require.Contains(t, string(putBodies[0]), `{"key":"TZ","value":"UTC"}`)
+	require.JSONEq(t, `{"variables":[{"key":"TZ","value":"UTC"}]}`, string(putBodies[0]))
 	var materialized types.EnvSummary
 	require.NoError(t, json.Unmarshal(putBodies[1], &materialized))
 	require.Equal(t, []types.EnvVariable{
-		{Key: "ARCANE_AGENT_NAME", Value: "Agent", NoInject: true, InMemory: true, Builtin: true},
 		{Key: "TZ", Value: "UTC"},
 		{Key: "DB_PASSWORD", Value: "hunter2", NoInject: true},
 	}, materialized.Variables)
@@ -514,6 +522,7 @@ func TestSyncEnvironment_AgentMaterializesSecretsThroughAgentRoute(t *testing.T)
 		Conn:          agent.NewGRPCManagerTunnelConn(nil),
 		EnvironmentID: "env-agent",
 		RemoteAddr:    "10.11.12.13",
+		Capabilities:  []string{agent.TunnelCapabilityBuiltinVariables},
 	}))
 	require.NoError(t, err)
 	require.True(t, registered.Accepted)

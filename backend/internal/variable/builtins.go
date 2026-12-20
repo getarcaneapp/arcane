@@ -2,6 +2,7 @@ package variable
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"os"
@@ -12,25 +13,57 @@ import (
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 )
 
+type localIPSnapshot struct {
+	expires  time.Time
+	endpoint string
+	hostname string
+	address  string
+}
+
 func (s *VariableService) agentIP(ctx context.Context, envID string) string {
 	if envID != environmentInternal.LocalEnvironmentID {
 		if tunnel, ok := s.tunnels.Active(envID).Get(); ok {
-			if ip, err := netip.ParseAddr(tunnel.MetadataSnapshot().RemoteAddr); err == nil && !ip.Unmap().IsUnspecified() {
+			if ip, err := netip.ParseAddr(tunnel.MetadataSnapshot().RemoteAddr); err == nil && ip.Unmap().IsGlobalUnicast() {
 				return ip.Unmap().String()
 			}
 		}
 		return ""
 	}
 
+	endpoint, err := s.dockerService.DockerHost()
+	if err != nil {
+		return ""
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	hosts := dockerHostnames(s.dockerService.Hostname(ctx))
+	hostname := s.dockerService.Hostname(ctx)
+	if endpoint != s.localIP.endpoint || (hostname != "" && hostname != s.localIP.hostname) || time.Now().After(s.localIP.expires) {
+		s.localIP = localIPSnapshot{}
+	}
+	if hostname == "" {
+		return s.localIP.address
+	}
+	ip, err := s.lookupLocalIP(ctx, hostname)
+	if err != nil {
+		return s.localIP.address
+	}
+	s.localIP = localIPSnapshot{ //exhaustruct:enforce
+		expires:  time.Now().Add(5 * time.Minute),
+		endpoint: endpoint,
+		hostname: hostname,
+		address:  ip,
+	}
+	return ip
+}
+
+func (s *VariableService) lookupLocalIP(ctx context.Context, hostname string) (string, error) {
+	hosts := dockerHostnames(hostname)
 	if len(hosts) == 0 {
-		return ""
+		return "", nil
 	}
 	networks, err := s.dockerService.ListNetworks(ctx)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	var bridges []netip.Prefix
 	for _, network := range networks {
@@ -41,19 +74,33 @@ func (s *VariableService) agentIP(ctx context.Context, envID string) string {
 			bridges = append(bridges, config.Subnet)
 		}
 	}
+	var failed error
 	for _, host := range hosts {
 		ips, lookupErr := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		if lookupErr != nil {
+			if dnsErr, ok := errors.AsType[*net.DNSError](lookupErr); !ok || !dnsErr.IsNotFound {
+				failed = lookupErr
+			}
 			continue
 		}
+		var ipv6 string
 		for _, addr := range ips {
 			ip := addr.Unmap()
-			if ip.IsGlobalUnicast() && !slices.ContainsFunc(bridges, func(prefix netip.Prefix) bool { return prefix.Contains(ip) }) {
-				return ip.String()
+			if !ip.IsGlobalUnicast() || slices.ContainsFunc(bridges, func(prefix netip.Prefix) bool { return prefix.Contains(ip) }) {
+				continue
+			}
+			if ip.Is4() {
+				return ip.String(), nil
+			}
+			if ipv6 == "" {
+				ipv6 = ip.String()
 			}
 		}
+		if ipv6 != "" {
+			return ipv6, nil
+		}
 	}
-	return ""
+	return "", failed
 }
 
 func dockerHostnames(host string) []string {
