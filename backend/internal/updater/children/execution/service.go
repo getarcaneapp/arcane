@@ -35,6 +35,7 @@ type (
 		RecordUpdate     func(ctx context.Context, activityID string, result *types.UpdaterResult, runErr error) types.SchedulerOutcome
 		FreezeContainer  func(ctx context.Context, containerID string) (*types.FrozenUpdateTarget, error)
 		ConfirmTarget    func(ctx context.Context, target types.FrozenUpdateTarget) (bool, bool, error)
+		SelfUpdating     func(ctx context.Context) bool
 		ResumeTarget     func(ctx context.Context, target types.FrozenUpdateTarget) (types.FrozenUpdateTarget, bool, error)
 		WithFrozenTarget func(ctx context.Context, target *types.FrozenUpdateTarget, persist func() error) context.Context
 	}
@@ -200,7 +201,8 @@ func (s *Service) update(ctx context.Context, t flow.Task) (any, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if runErr == nil && target.DesiredImageRef != "" && result != nil && result.Updated > 0 {
+	// A self-update only starts the upgrader, which replaces the container after this run returns.
+	if runErr == nil && target.DesiredImageRef != "" && result != nil && result.Updated > 0 && !s.deps.SelfUpdating(ctx) {
 		confirmed, _, confirmErr := s.deps.ConfirmTarget(ctx, target)
 		if confirmErr != nil {
 			return nil, confirmErr

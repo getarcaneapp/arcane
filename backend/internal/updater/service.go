@@ -242,6 +242,7 @@ func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 		RecordUpdate:     service.recordSingleContainerUpdate,
 		FreezeContainer:  service.recovery.FreezeContainer,
 		ConfirmTarget:    service.recovery.ConfirmTarget,
+		SelfUpdating:     selfUpdateTriggered,
 		ResumeTarget:     service.recovery.ResumeTarget,
 		WithFrozenTarget: service.recovery.WithSingleTarget,
 	})

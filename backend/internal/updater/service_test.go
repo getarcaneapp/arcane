@@ -388,12 +388,16 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 		})
 		require.NoError(t, svcErr)
 
-		frozen := svc.recovery.WithSingleTarget(ctx, &types.FrozenUpdateTarget{
+		admitted, release, err := svc.acquireUpdate(ctx, []string{"container-1"}, false)
+		require.NoError(t, err)
+		defer release()
+		frozen := svc.recovery.WithSingleTarget(admitted, &types.FrozenUpdateTarget{
 			ContainerID:     "container-1",
 			DesiredImageRef: "ghcr.io/getarcaneapp/arcane:next",
 			DesiredDigest:   "sha256:frozen",
 		}, func() error { return nil })
-		err := svc.TriggerSelfUpdate(frozen, updater.SelfUpdateTarget{
+		require.False(t, selfUpdateTriggered(admitted))
+		err = svc.TriggerSelfUpdate(frozen, updater.SelfUpdateTarget{
 			ContainerID:   "container-1",
 			ContainerName: "arcane",
 			InstanceType:  "agent",
@@ -404,6 +408,8 @@ func TestUpdaterService_TriggerSelfUpdateViaCLI(t *testing.T) {
 		require.NotNil(t, mockUpgrade.capturedTarget)
 		assert.Equal(t, "ghcr.io/getarcaneapp/arcane:next", mockUpgrade.capturedTarget.NewImageRef)
 		assert.Equal(t, "ghcr.io/getarcaneapp/arcane@sha256:frozen", mockUpgrade.capturedTarget.PullImageRef)
+		// The accepted run must see the trigger, or it fails confirming an image the upgrader has not deployed yet (#5601).
+		assert.True(t, selfUpdateTriggered(admitted))
 	})
 
 	t.Run("agent label triggers upgrade", func(t *testing.T) {
