@@ -645,10 +645,22 @@ func targetChecks(
 			Message:  fmt.Sprintf("A project or Compose stack named %s already exists on the target environment.", request.Name),
 		})
 	}
+	existsByName := map[string]bool{}
+	volumeExists := func(name string) (bool, error) {
+		if exists, cached := existsByName[name]; cached {
+			return exists, nil
+		}
+		_, exists, inspectErr := target.Volume(ctx, name)
+		if inspectErr != nil {
+			return false, fmt.Errorf("inspect target volume %s: %w", name, inspectErr)
+		}
+		existsByName[name] = exists
+		return exists, nil
+	}
 	for _, name := range targetVolumes {
-		_, exists, existsErr := target.Volume(ctx, name)
+		exists, existsErr := volumeExists(name)
 		if existsErr != nil {
-			return fmt.Errorf("inspect target volume %s: %w", name, existsErr)
+			return existsErr
 		}
 		if exists {
 			plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
@@ -659,9 +671,9 @@ func targetChecks(
 		}
 	}
 	for _, name := range externalVolumes {
-		_, exists, existsErr := target.Volume(ctx, name)
+		exists, existsErr := volumeExists(name)
 		if existsErr != nil {
-			return fmt.Errorf("inspect target volume %s: %w", name, existsErr)
+			return existsErr
 		}
 		if !exists {
 			plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
