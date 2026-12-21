@@ -144,6 +144,7 @@ type (
 	UpdaterServiceParams struct {
 		fx.In
 
+		LifecycleCtx         context.Context
 		PodmanService        *podmanInternal.Service
 		DB                   *database.DB
 		KV                   *kvInternal.KVService
@@ -181,12 +182,12 @@ var (
 	}
 )
 
-func updateLabelPolicy(guardQuadletManaged func(context.Context, map[string]string) error) updater.LabelPolicy {
+func updateLabelPolicy(lifecycleCtx context.Context, guardQuadletManaged func(context.Context, map[string]string) error) updater.LabelPolicy {
 	return updater.LabelPolicy{
 		UnmanagedReasonFunc: func(l map[string]string) string {
 			if types.QuadletUnit(l) != "" {
 				// The updater label callback has no operation context.
-				ctx, cancel := context.WithTimeout(context.Background(), timeouts.DefaultDockerAPI)
+				ctx, cancel := context.WithTimeout(lifecycleCtx, timeouts.DefaultDockerAPI)
 				defer cancel()
 				err := guardQuadletManaged(ctx, l)
 				if errors.Is(err, common.ErrContainerQuadletManaged) {
@@ -277,7 +278,7 @@ func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 		Notifier:               service,
 		EventRecorder:          service,
 		UsedImageCollector:     updater.UsedImageCollectorFunc(service.CollectUsedImages),
-		LabelPolicy:            updateLabelPolicy(p.PodmanService.GuardQuadletManaged),
+		LabelPolicy:            updateLabelPolicy(p.LifecycleCtx, p.PodmanService.GuardQuadletManaged),
 		SelfContainerID:        kit.Ternary(selfErr != nil, "", selfContainerID),
 		OperationTimeout:       timeouts.DefaultAutoUpdateOperation,
 		Logger:                 slog.Default(),

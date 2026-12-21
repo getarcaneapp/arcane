@@ -1503,8 +1503,8 @@ func TestUpdaterService_ApplyPending_RoutesLegacyArcaneServerThroughSelfUpgrade(
 func TestUpdateLabelPolicyMarksQuadletContainersUnmanaged(t *testing.T) {
 	tests := []struct {
 		labels    map[string]string
-		name      string
 		guardErr  error
+		name      string
 		unmanaged bool
 	}{
 		{name: "unlabelled", labels: map[string]string{}},
@@ -1517,7 +1517,7 @@ func TestUpdateLabelPolicyMarksQuadletContainersUnmanaged(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			policy := updateLabelPolicy(func(context.Context, map[string]string) error { return tt.guardErr })
+			policy := updateLabelPolicy(t.Context(), func(context.Context, map[string]string) error { return tt.guardErr })
 			assert.Equal(t, tt.unmanaged, policy.UnmanagedReason(tt.labels) != "")
 		})
 	}
