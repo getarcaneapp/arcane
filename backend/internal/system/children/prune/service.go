@@ -795,7 +795,7 @@ func (s *Service) selectPruneNetworks(ctx context.Context, req types.PruneAllReq
 	var resources []pruneResource
 nextNetwork:
 	for _, item := range networks.Items {
-		if item.Name == "bridge" || item.Name == "host" || item.Name == "none" || item.Ingress || item.Scope != "local" || (!until.IsZero() && !item.Created.Before(until)) {
+		if docker.IsDefaultNetwork(item.Name) || item.Name == "podman" || item.Ingress || item.Scope != "local" || (!until.IsZero() && !item.Created.Before(until)) {
 			continue
 		}
 		inspect, networkInspectWithCompatibilityErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.NetworkInspectResult, error) {
