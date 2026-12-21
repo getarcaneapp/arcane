@@ -34,6 +34,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 
 const ACTIVITY_LIST_LIMIT = 50;
 const ACTIVITY_DETAIL_LIMIT = 500;
+const activitySortTimes = new WeakMap<Activity, number>();
 
 type ActivityEnvironmentState = StreamEnvStateBase & {
 	activities: Activity[];
@@ -57,12 +58,11 @@ function createSnapshotLookup(items: Activity[]) {
 }
 
 function sortActivities(items: Activity[]): Activity[] {
-	const sortTimeMs = new Map(items.map((a) => [a, getActivitySortTime(a)]));
 	return [...items].sort((a, b) => {
 		const aActive = isActiveStatus(a.status);
 		const bActive = isActiveStatus(b.status);
 		if (aActive !== bActive) return aActive ? -1 : 1;
-		const diff = (sortTimeMs.get(b) ?? 0) - (sortTimeMs.get(a) ?? 0);
+		const diff = getActivitySortTime(b) - getActivitySortTime(a);
 		if (diff !== 0) return diff;
 		return b.id.localeCompare(a.id);
 	});
@@ -71,8 +71,11 @@ function sortActivities(items: Activity[]): Activity[] {
 // Mirrors the backend default order: active rows keep their immutable createdAt
 // so progress updates never reshuffle them; terminal rows sort by endedAt.
 function getActivitySortTime(activity: Activity): number {
-	const value = activity.endedAt || activity.createdAt || activity.startedAt;
-	return instantEpochMilliseconds(value) ?? 0;
+	const cached = activitySortTimes.get(activity);
+	if (cached !== undefined) return cached;
+	const sortTime = instantEpochMilliseconds(activity.endedAt || activity.createdAt || activity.startedAt) ?? 0;
+	activitySortTimes.set(activity, sortTime);
+	return sortTime;
 }
 
 function isActiveStatus(status: ActivityStatus): boolean {
