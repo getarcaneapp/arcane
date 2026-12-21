@@ -1151,6 +1151,11 @@ func (s *Service) expire(ctx context.Context, seriesID string, keep int, include
 	if err != nil {
 		return err
 	}
+	if !includeRemote {
+		entries = slices.DeleteFunc(entries, func(entry *ProjectBackup) bool {
+			return entry.LocalSnapshotID == ""
+		})
+	}
 	return s.removeAll(ctx, entries, includeRemote)
 }
 
