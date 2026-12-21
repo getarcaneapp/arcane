@@ -118,14 +118,29 @@ const (
 	LockReasonReadOnly LockReason = "readOnly"
 )
 
-var dockerAPITimeoutHeirs = []string{
-	"containerOperationTimeout",
-	"imageOperationTimeout",
-	"volumeOperationTimeout",
-	"networkOperationTimeout",
-	"swarmOperationTimeout",
-	"projectOperationTimeout",
-}
+var (
+	dockerAPITimeoutHeirs = []string{
+		"containerOperationTimeout",
+		"imageOperationTimeout",
+		"volumeOperationTimeout",
+		"networkOperationTimeout",
+		"swarmOperationTimeout",
+		"projectOperationTimeout",
+	}
+
+	jobScheduleKeys = []string{
+		"environmentHealthInterval",
+		"eventCleanupInterval",
+		"expiredSessionsCleanupInterval",
+		"autoUpdateInterval",
+		"dockerClientRefreshInterval",
+		"pollingInterval",
+		"scheduledPruneInterval",
+		"vulnerabilityScanInterval",
+		"imageAutoPatchInterval",
+		"autoHealInterval",
+	}
+)
 
 func NewSettingsService(p SettingsServiceParams) (*SettingsService, error) {
 	svc := &SettingsService{
@@ -410,6 +425,8 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, updates types.Sett
 		switch {
 		case !ok || field.isInternal:
 			return fieldErr(key, fmt.Errorf("unknown setting %s", key))
+		case slices.Contains(jobScheduleKeys, key):
+			return fieldErr(key, fmt.Errorf("%s is a job schedule and must be updated through job schedules", key))
 		case !field.isSensitive || updates[key] != redactionMask:
 			pending[key] = updates[key]
 		}
