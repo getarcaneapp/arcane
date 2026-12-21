@@ -40,6 +40,7 @@ type WorkspaceDraftStateOptions = {
 
 export class WorkspaceDraftState {
 	files = $state<WorkspaceFileDraft[]>([]);
+	initialPaths = $state<Record<string, string>>({});
 	contents = $state<Record<string, string>>({});
 	stagedFiles = $state<Record<string, File>>({});
 	binaryFiles = $state<Record<string, boolean>>({});
@@ -60,6 +61,7 @@ export class WorkspaceDraftState {
 
 	constructor(options: WorkspaceDraftStateOptions) {
 		this.files = options.initialFiles?.map((file) => ({ ...file })) ?? [];
+		this.initialPaths = Object.fromEntries(this.files.map(({ relativePath }) => [relativePath, relativePath]));
 		this.contents = { ...options.initialContents };
 		this.hasErrors = { ...options.initialErrors };
 		this.validationReady = { ...options.initialValidationReady };
@@ -219,6 +221,7 @@ export class WorkspaceDraftState {
 
 	remove = (relativePath: string) => {
 		this.files = this.files.filter((file) => !workspaceFilePathMatches(file.relativePath, relativePath));
+		this.initialPaths = removeWorkspaceFileRecord(this.initialPaths, relativePath);
 		this.contents = removeWorkspaceFileRecord(this.contents, relativePath);
 		this.stagedFiles = removeWorkspaceFileRecord(this.stagedFiles, relativePath);
 		this.binaryFiles = removeWorkspaceFileRecord(this.binaryFiles, relativePath);
@@ -267,6 +270,7 @@ export class WorkspaceDraftState {
 			...file,
 			relativePath: remapWorkspaceFilePath(file.relativePath, oldPath, newPath)
 		}));
+		this.initialPaths = remapWorkspaceFileRecord(this.initialPaths, oldPath, newPath);
 		this.contents = remapWorkspaceFileRecord(this.contents, oldPath, newPath);
 		this.stagedFiles = remapWorkspaceFileRecord(this.stagedFiles, oldPath, newPath);
 		this.binaryFiles = remapWorkspaceFileRecord(this.binaryFiles, oldPath, newPath);
