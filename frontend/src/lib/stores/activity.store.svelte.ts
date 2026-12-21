@@ -35,6 +35,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 const ACTIVITY_LIST_LIMIT = 50;
 const ACTIVITY_DETAIL_LIMIT = 500;
 const activitySortTimes = new WeakMap<Activity, number>();
+const activitySearchHaystacks = new WeakMap<Activity, string>();
 
 type ActivityEnvironmentState = StreamEnvStateBase & {
 	activities: Activity[];
@@ -83,8 +84,10 @@ function isActiveStatus(status: ActivityStatus): boolean {
 }
 
 function activitySearchHaystack(activity: Activity): string {
+	const cached = activitySearchHaystacks.get(activity);
+	if (cached !== undefined) return cached;
 	// Mirrors the backend LIKE search fields, plus the environment name.
-	return [
+	const haystack = [
 		activity.type,
 		activity.resourceName,
 		activity.resourceId,
@@ -95,6 +98,8 @@ function activitySearchHaystack(activity: Activity): string {
 		.filter(Boolean)
 		.join('\n')
 		.toLowerCase();
+	activitySearchHaystacks.set(activity, haystack);
+	return haystack;
 }
 
 function groupActivities(items: Activity[]): ActivityGroup[] {
@@ -668,6 +673,7 @@ function createActivityStore() {
 	const searchTerm = $derived(state.searchTerm);
 	const statusFilters = $derived(state.statusFilters);
 	const typeFilters = $derived(state.typeFilters);
+	const normalizedSearchTerm = $derived(searchTerm.trim().toLowerCase());
 
 	function matchesFilters(activity: Activity): boolean {
 		if (statusFilters.length > 0 && !statusFilters.includes(activity.status)) {
@@ -676,15 +682,17 @@ function createActivityStore() {
 		if (typeFilters.length > 0 && !typeFilters.includes(activity.type)) {
 			return false;
 		}
-		const term = searchTerm.trim().toLowerCase();
-		if (term && !activitySearchHaystack(activity).includes(term)) {
+		if (normalizedSearchTerm && !activitySearchHaystack(activity).includes(normalizedSearchTerm)) {
 			return false;
 		}
 		return true;
 	}
 
 	const allGroups = $derived(groupActivities(_activities));
-	const filteredGroups = $derived(groupActivities(_activities.filter(matchesFilters)));
+	const filteredGroups = $derived.by(() => {
+		if (!normalizedSearchTerm && statusFilters.length === 0 && typeFilters.length === 0) return allGroups;
+		return groupActivities(_activities.filter(matchesFilters));
+	});
 	const runningGroups = $derived(filteredGroups.filter(groupStatusIsActive));
 	const historyGroups = $derived(filteredGroups.filter((group) => !groupStatusIsActive(group)));
 	const activeCount = $derived(_activities.filter((activity) => isActiveStatus(activity.status)).length);
