@@ -61,10 +61,10 @@
 
 <script lang="ts">
 	import { browser } from '$app/env';
-	import { autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
+	import { acceptCompletion, autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
 	import { foldAll, unfoldAll, foldKeymap, indentUnit } from '@codemirror/language';
 	import { linter, lintGutter, nextDiagnostic, previousDiagnostic, type Diagnostic, type LintSource } from '@codemirror/lint';
-	import { EditorState } from '@codemirror/state';
+	import { EditorState, Prec } from '@codemirror/state';
 	import { keymap, hoverTooltip, EditorView, ViewPlugin, closeHoverTooltips, hasHoverTooltips } from '@codemirror/view';
 	import { mode } from 'mode-watcher';
 	import { onMount, untrack } from 'svelte';
@@ -785,12 +785,12 @@
 		];
 
 		if (!readOnly) {
-			extensions.push(enterIndentKeymaps[lang]);
+			extensions.push(Prec.highest(keymap.of([{ key: 'Tab', run: acceptCompletion }])), enterIndentKeymaps[lang]);
 		}
 
 		extensions.push(...(options.languageExtensions ?? activeLanguageExtensions));
 		// Popups cover the small editing area on touch devices.
-		const popups = !isTouchDevice.current;
+		const completionOptions = { activateOnTyping: !isTouchDevice.current, interactionDelay: 0 };
 		switch (lang) {
 			case 'yaml':
 				if (!readOnly && !lightweight && effectiveValidationMode === 'compose') {
@@ -798,11 +798,11 @@
 						lintGutter(),
 						linter(yamlLinter, { delay: 140 }),
 						autocompletion({
-							activateOnTyping: popups,
+							...completionOptions,
 							override: [composeCompletionSource]
 						})
 					);
-					if (popups) {
+					if (completionOptions.activateOnTyping) {
 						extensions.push(yamlHover);
 					}
 				}
@@ -822,11 +822,12 @@
 							{ delay: 140 }
 						),
 						autocompletion({
-							activateOnTyping: popups,
+							...completionOptions,
 							override: [(context) => (editorContext.quadlet ? quadletCompletions(context, editorContext.quadlet) : null)]
 						})
 					);
-					if (popups) extensions.push(quadletHover(() => editorContext.quadlet, isSchemaHoverSuppressed));
+					if (completionOptions.activateOnTyping)
+						extensions.push(quadletHover(() => editorContext.quadlet, isSchemaHoverSuppressed));
 				}
 				break;
 			case 'env':
@@ -835,7 +836,7 @@
 						lintGutter(),
 						linter(envLinter, { delay: 140 }),
 						autocompletion({
-							activateOnTyping: popups,
+							...completionOptions,
 							override: [envCompletionSource]
 						})
 					);
