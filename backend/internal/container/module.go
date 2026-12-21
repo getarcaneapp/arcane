@@ -9,6 +9,7 @@ import (
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/logging"
@@ -16,17 +17,19 @@ import (
 
 type (
 	Module struct {
+		volumeService   *volumeInternal.VolumeService
 		service         *ContainerService
 		dockerService   *dockerInternal.DockerClientService
 		activityService *activityInternal.ActivityService
 	}
 )
 
-func New(service *ContainerService, dockerService *dockerInternal.DockerClientService, activityService *activityInternal.ActivityService) *Module {
+func New(service *ContainerService, dockerService *dockerInternal.DockerClientService, activityService *activityInternal.ActivityService, volumeService *volumeInternal.VolumeService) *Module {
 	if err := service.stats.ObserveResources(otel.Meter(logging.InstrumentationName), service.dockerService.ListContainers); err != nil {
 		otel.Handle(err)
 	}
 	return &Module{
+		volumeService:   volumeService,
 		service:         service,
 		dockerService:   dockerService,
 		activityService: activityService,
@@ -42,10 +45,10 @@ func (m *Module) Service() *ContainerService {
 
 func (m *Module) RegisterRoutes(api huma.API, appCtx handlerutil.ActivityAppContext) {
 	if m == nil {
-		RegisterContainers(api, nil, nil, nil, appCtx)
+		RegisterContainers(api, nil, nil, nil, nil, appCtx)
 		return
 	}
-	RegisterContainers(api, m.service, m.dockerService, m.activityService, appCtx)
+	RegisterContainers(api, m.service, m.dockerService, m.activityService, m.volumeService, appCtx)
 }
 
 func RegisterContainers(
@@ -53,9 +56,11 @@ func RegisterContainers(
 	containerSvc *ContainerService,
 	dockerSvc *dockerInternal.DockerClientService,
 	activitySvc *activityInternal.ActivityService,
+	volumeSvc *volumeInternal.VolumeService,
 	appCtx handlerutil.ActivityAppContext,
 ) {
 	h := &ContainerHandler{
+		volumeService:    volumeSvc,
 		containerService: containerSvc,
 		dockerService:    dockerSvc,
 		activityService:  activitySvc,
