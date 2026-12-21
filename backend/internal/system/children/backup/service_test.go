@@ -265,7 +265,10 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 		recorded[target.ID] = target
 		return nil
 	})
-	service.backUpRemoteEnvironments(ctx, run, "", types.SystemVolumeSelectionAll, nil)
+	summary := service.backUpRemoteEnvironments(ctx, run, "", types.SystemVolumeSelectionAll, nil)
+	mixed, err := summary.outcome(types.SchedulerOutcome{})
+	require.NoError(t, err)
+	require.Equal(t, types.RunStatusPartial, mixed.Status)
 
 	require.Equal(t, []string{"POST /api/backups", "POST /api/backups"}, transport.paths)
 	require.Equal(t, map[string]types.CreateSystemBackupRequest{
@@ -286,6 +289,16 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 		"environment:env-new":     {ResourceType: "environment", ID: "environment:env-new", Status: types.RunStatusSucceeded},
 		"environment:env-offline": {ResourceType: "environment", ID: "environment:env-offline", Status: types.RunStatusFailed, Message: "agent is not connected"},
 	}, recorded)
+
+	offline := service.backUpRemoteEnvironments(t.Context(), run, "", types.SystemVolumeSelectionAllowlist, []string{"env-offline"})
+	remoteOnly, err := offline.outcome(types.SchedulerOutcome{})
+	require.Error(t, err)
+	require.Equal(t, types.RunStatusFailed, remoteOnly.Status)
+	manager := types.TargetOutcome{ResourceType: "system_backup", ID: run.ID, Status: types.RunStatusSucceeded}
+	combined, err := offline.outcome(types.SchedulerOutcome{Status: types.RunStatusSucceeded, Targets: []types.TargetOutcome{manager}})
+	require.NoError(t, err)
+	require.Equal(t, types.RunStatusPartial, combined.Status)
+	require.Equal(t, []types.TargetOutcome{manager, recorded["environment:env-offline"]}, combined.Targets)
 
 	scopedTransport := &recordingTransport{calls: map[string]types.CreateSystemBackupRequest{}}
 	service.environments = environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{

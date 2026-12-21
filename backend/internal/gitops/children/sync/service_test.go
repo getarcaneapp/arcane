@@ -229,6 +229,46 @@ services:
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+func TestGitOpsSyncService_SyncProjectDirectory_RejectsArchivedProject(t *testing.T) {
+	svc, db, projectsDir := setupSyncTestService(t)
+	project := &projectInternal.Project{
+		ID:              "archived",
+		Name:            "demo",
+		Path:            filepath.Join(projectsDir, "demo"),
+		IsArchived:      true,
+		GitOpsManagedBy: new("sync-archived"),
+	}
+	require.NoError(t, db.Create(project).Error)
+	sync := &projectInternal.GitOpsSync{
+		ID:            "sync-archived",
+		Name:          "demo-sync",
+		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
+		ComposePath:   "docker-compose.yml",
+		ProjectName:   project.Name,
+		ProjectID:     &project.ID,
+		SyncDirectory: true,
+	}
+	require.NoError(t, db.Create(sync).Error)
+	writeFile(t, project.Path, sync.ComposePath, []byte("services: {}\n"))
+	writeFile(t, project.Path, "config/dynamic_config.yml", []byte("original"))
+	files := []projects.SyncFile{
+		{RelativePath: sync.ComposePath, Content: []byte("services: {app: {image: nginx}}\n")},
+		{RelativePath: "config/dynamic_config.yml", Content: []byte("updated")},
+	}
+
+	_, synced, _, changed, err := svc.syncProjectDirectory(t.Context(), sync, files, nil, types.Actor{})
+	assert.ErrorIs(t, err, common.ErrProjectArchived)
+	assert.False(t, changed)
+	assert.Empty(t, synced)
+	compose, err := os.ReadFile(filepath.Join(project.Path, sync.ComposePath))
+	require.NoError(t, err)
+	assert.Equal(t, "services: {}\n", string(compose))
+	configBytes, err := os.ReadFile(filepath.Join(project.Path, "config", "dynamic_config.yml"))
+	require.NoError(t, err)
+	assert.Equal(t, "original", string(configBytes))
+}
+
 func TestGitOpsSyncService_SyncProjectDirectory_UpdatesProjectAndCleansOldSyncedFiles(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupSyncTestService(t)

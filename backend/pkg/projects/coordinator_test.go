@@ -138,6 +138,7 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 
 	var stopped, upped, created, pulled, calls []string
 	var selectedNames []string
+	var upPolicies map[string]string
 	forceRecreate := false
 	coordinator := NewCoordinator(types.ComposeCommands{
 		Stop: func(_ context.Context, target types.ComposeTarget) error {
@@ -151,6 +152,7 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 			assert.False(t, composeUpOptions(opts, 0, env).Create.RemoveOrphans)
 			upped = opts.Services
 			selectedNames = opts.Project.ServiceNames()
+			upPolicies = map[string]string{"app": opts.Project.Services["app"].PullPolicy, "pinned": opts.Project.Services["pinned"].PullPolicy}
 			forceRecreate = opts.ForceRecreate
 			calls = append(calls, "up")
 			return nil
@@ -168,27 +170,34 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 		Environment: composeTypes.Mapping{composeRemoveOrphansKey: "true"},
 		Services: composeTypes.Services{
 			"app":     {Name: "app", Image: "example.com/app:2"},
+			"pinned":  {Name: "pinned", Image: "example.com/pinned:1", PullPolicy: composeTypes.PullPolicyNever},
 			"sidecar": {Name: "sidecar", Image: "example.com/sidecar:1", NetworkMode: "service:app"},
 			"dormant": {Name: "dormant", Image: "example.com/dormant:1", Pid: "service:app"},
 		},
 	}
 	err := coordinator.UpdateServices(t.Context(), types.ComposeServiceUpdate{
 		Project:           model,
-		Services:          []string{"app"},
+		Services:          []string{"app", "pinned"},
 		Dependents:        []string{"sidecar"},
 		StoppedDependents: []string{"dormant"},
-		Images: types.ComposeImageOperations{Pull: func(_ context.Context, ref string, _ io.Writer) error {
-			pulled = append(pulled, ref)
-			return nil
-		}},
+		Images: types.ComposeImageOperations{
+			Inspect: func(context.Context, string) (bool, time.Time, error) {
+				return true, time.Time{}, nil
+			},
+			Pull: func(_ context.Context, ref string, _ io.Writer) error {
+				pulled = append(pulled, ref)
+				return nil
+			},
+		},
 	})
 	require.NoError(t, err)
 
 	assert.Equal(t, "true", model.Environment[composeRemoveOrphansKey])
-	assert.Equal(t, []string{"example.com/app:2"}, pulled)
-	assert.Equal(t, []string{"app", "sidecar"}, stopped)
-	assert.Equal(t, []string{"app", "sidecar"}, upped, "stopped dependents are not started")
-	assert.Equal(t, []string{"app", "dormant", "sidecar"}, selectedNames)
+	assert.Equal(t, []string{"example.com/app:2"}, pulled, "pull_policy never is not pulled")
+	assert.Equal(t, map[string]string{"app": composeTypes.PullPolicyMissing, "pinned": composeTypes.PullPolicyNever}, upPolicies)
+	assert.Equal(t, []string{"app", "pinned", "sidecar"}, stopped)
+	assert.Equal(t, []string{"app", "pinned", "sidecar"}, upped, "stopped dependents are not started")
+	assert.Equal(t, []string{"app", "dormant", "pinned", "sidecar"}, selectedNames)
 	assert.True(t, forceRecreate)
 	assert.Equal(t, []string{"dormant"}, created)
 	assert.Equal(t, []string{"stop", "up", "create"}, calls, "stopped dependents are recreated after the providers")

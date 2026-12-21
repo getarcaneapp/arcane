@@ -119,6 +119,7 @@ type (
 		Progress    io.Writer
 		User        types.Actor
 		Credentials []types.ContainerRegistryCredential
+		Pulled      bool
 	}
 
 	uploadLimitReader struct {
@@ -477,7 +478,7 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, options Remov
 		return fmt.Errorf("failed to remove image: %w", err)
 	}
 
-	s.cleanupRemovedImages(ctx, removed.Items, id)
+	s.CleanupRemovedImages(ctx, removed.Items, id)
 
 	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 		Type:          eventInternal.EventTypeImageDelete,
@@ -499,7 +500,7 @@ func (s *ImageService) RemoveImage(ctx context.Context, id string, options Remov
 	return nil
 }
 
-func (s *ImageService) cleanupRemovedImages(ctx context.Context, deleted []mobyImage.DeleteResponse, extraIDs ...string) {
+func (s *ImageService) CleanupRemovedImages(ctx context.Context, deleted []mobyImage.DeleteResponse, extraIDs ...string) {
 	idsToDelete := make([]string, 0, len(deleted)+len(extraIDs))
 	for _, img := range deleted {
 		if deletedID := cmp.Or(img.Deleted, img.Untagged); deletedID != "" {
@@ -624,6 +625,9 @@ func (s *ImageService) Pull(ctx context.Context, req PullRequest) error {
 	defer cancel()
 
 	pull := func(ctx context.Context) error {
+		if req.Pulled {
+			return nil
+		}
 		return s.PullImage(ctx, req.Ref, req.Progress, req.User, req.Credentials)
 	}
 	pullErr := func() error {
@@ -985,7 +989,7 @@ func (s *ImageService) PruneImages(ctx context.Context, options types.PruneImage
 		return nil, fmt.Errorf("failed to prune images: %w", err)
 	}
 
-	s.cleanupRemovedImages(ctx, report.Report.ImagesDeleted)
+	s.CleanupRemovedImages(ctx, report.Report.ImagesDeleted)
 
 	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 		Type:          eventInternal.EventTypeImageDelete,

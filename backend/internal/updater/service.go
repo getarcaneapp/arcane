@@ -47,6 +47,7 @@ import (
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
@@ -143,6 +144,8 @@ type (
 	UpdaterServiceParams struct {
 		fx.In
 
+		LifecycleCtx         context.Context
+		PodmanService        *podmanInternal.Service
 		DB                   *database.DB
 		KV                   *kvInternal.KVService
 		SettingsService      *settingsInternal.SettingsService
@@ -177,11 +180,24 @@ var (
 		"container_start":  eventInternal.EventTypeContainerStart,
 		"container_update": eventInternal.EventTypeContainerUpdate,
 	}
-	updateLabelPolicy = updater.LabelPolicy{
+)
+
+func updateLabelPolicy(lifecycleCtx context.Context, guardQuadletManaged func(context.Context, map[string]string) error) updater.LabelPolicy {
+	return updater.LabelPolicy{
 		UnmanagedReasonFunc: func(l map[string]string) string {
+			if types.QuadletUnit(l) != "" {
+				// The updater label callback has no operation context.
+				ctx, cancel := context.WithTimeout(lifecycleCtx, timeouts.DefaultDockerAPI)
+				defer cancel()
+				err := guardQuadletManaged(ctx, l)
+				if errors.Is(err, common.ErrContainerQuadletManaged) {
+					return "managed by a Podman quadlet; updates run through Podman auto-update"
+				}
+				if err != nil {
+					return err.Error()
+				}
+			}
 			switch {
-			case types.QuadletUnit(l) != "":
-				return "managed by a Podman quadlet; updates run through Podman auto-update"
 			case l[api.HookLabel] != "":
 				return "Compose pre_start hook runner; it updates with its service"
 			case l[projects.JobRunLabel] != "":
@@ -190,7 +206,7 @@ var (
 			return ""
 		},
 	}
-)
+}
 
 func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 	service := &UpdaterService{
@@ -262,7 +278,7 @@ func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 		Notifier:               service,
 		EventRecorder:          service,
 		UsedImageCollector:     updater.UsedImageCollectorFunc(service.CollectUsedImages),
-		LabelPolicy:            updateLabelPolicy,
+		LabelPolicy:            updateLabelPolicy(p.LifecycleCtx, p.PodmanService.GuardQuadletManaged),
 		SelfContainerID:        kit.Ternary(selfErr != nil, "", selfContainerID),
 		OperationTimeout:       timeouts.DefaultAutoUpdateOperation,
 		Logger:                 slog.Default(),
@@ -1229,6 +1245,7 @@ func (s *UpdaterService) PullImage(ctx context.Context, imageRef string, progres
 	if pullErr := s.deps.ImagePuller.Pull(ctx, imageInternal.PullRequest{
 		Ref:      gatedRef,
 		Tag:      imageRef,
+		Pulled:   gate.Enabled,
 		Progress: writer,
 		User:     s.deps.SystemUser,
 	}); pullErr != nil {

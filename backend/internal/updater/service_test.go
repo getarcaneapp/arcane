@@ -1503,18 +1503,22 @@ func TestUpdaterService_ApplyPending_RoutesLegacyArcaneServerThroughSelfUpgrade(
 func TestUpdateLabelPolicyMarksQuadletContainersUnmanaged(t *testing.T) {
 	tests := []struct {
 		labels    map[string]string
+		guardErr  error
 		name      string
 		unmanaged bool
 	}{
 		{name: "unlabelled", labels: map[string]string{}},
-		{name: "quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, unmanaged: true},
+		{name: "quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, guardErr: common.ErrContainerQuadletManaged, unmanaged: true},
+		{name: "stale unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "gone.service"}},
+		{name: "verification failed", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, guardErr: context.DeadlineExceeded, unmanaged: true},
 		{name: "empty quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: ""}},
 		{name: "updater opt out", labels: map[string]string{labels.LabelUpdater: "false"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.unmanaged, updateLabelPolicy.UnmanagedReason(tt.labels) != "")
+			policy := updateLabelPolicy(t.Context(), func(context.Context, map[string]string) error { return tt.guardErr })
+			assert.Equal(t, tt.unmanaged, policy.UnmanagedReason(tt.labels) != "")
 		})
 	}
 }
@@ -2400,9 +2404,9 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 		wantForbid  bool
 	}{
 		{
-			name:      "allowed image proceeds to the tagged pull",
+			name:      "allowed image is tagged without a second pull",
 			scanner:   &fakeVulnerabilityScanner{result: &types.VulnerabilityScanResult{Summary: &types.VulnerabilitySeveritySummary{High: 4}}},
-			wantPulls: []string{digestRef, digestRef},
+			wantPulls: []string{digestRef},
 			wantTags:  []string{imageRef},
 		},
 		{

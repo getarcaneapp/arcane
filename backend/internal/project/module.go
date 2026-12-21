@@ -72,6 +72,7 @@ func New(p ModuleParams) *Module {
 		Policies:       p.Backups.Policies,
 		S3Destinations: p.Backups.S3Destinations,
 		Settings:       p.Service.settingsService,
+		PullImage:      p.Service.imageService.PullImage,
 		LockVolumes:    p.Backups.LockVolumes,
 		Project:        p.Service.GetProjectDetails,
 		StopProject:    p.Service.stopProject,

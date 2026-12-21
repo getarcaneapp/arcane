@@ -62,6 +62,7 @@ type (
 		Policies           *backupInternal.Policies
 		S3Destinations     *s3Internal.S3DestinationService
 		Settings           *settingsInternal.SettingsService
+		PullImage          volumes.PullImage
 		LockVolumes        func(ctx context.Context, names []string) (func(), error)
 		Project            func(ctx context.Context, projectID string, opts types.ProjectDetailsOptions) (types.Project, error)
 		StopProject        func(ctx context.Context, projectID string, services []string, user types.Actor) error
@@ -642,7 +643,7 @@ func (s *Service) snapshot(
 	if err != nil {
 		return backupInternal.Snapshot{}, err
 	}
-	image, err := volumes.ResolveHelperImage(ctx, dockerClient, s.deps.Settings.GetSettingsConfig().ToolsImage())
+	image, err := volumes.ResolveHelperImage(ctx, dockerClient, s.deps.Settings.GetSettingsConfig().ToolsImage(), s.deps.PullImage)
 	if err != nil {
 		return backupInternal.Snapshot{}, err
 	}

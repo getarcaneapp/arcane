@@ -664,8 +664,6 @@ type (
 	ComposeCoordinator interface {
 		Deploy(ctx context.Context, request ComposeDeployment) (*composeTypes.Project, error)
 		UpdateServices(ctx context.Context, request ComposeServiceUpdate) error
-		PullServices(ctx context.Context, model *composeTypes.Project, services []string, operations ComposeImageOperations, progress io.Writer) error
-		EnsureImagesPresent(ctx context.Context, model *composeTypes.Project, progress io.Writer, operations ComposeImageOperations) error
 		BuildServices(ctx context.Context, projectID string, model *composeTypes.Project, options ProjectBuildOptions, progress io.Writer, operations ComposeImageOperations) error
 	}
 

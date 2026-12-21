@@ -535,6 +535,37 @@ func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *test
 	assert.Equal(t, ProjectStatusRunning, stored.Status)
 }
 
+func TestProjectService_RefusesMovingDirectoryWithNestedProject(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupProjectDestroyTestService(t)
+	parent := Project{
+		ID:     "parent",
+		Name:   "parent",
+		Path:   filepath.Join(projectsDir, "parent"),
+		Status: ProjectStatusStopped,
+	}
+	child := Project{
+		ID:   "child",
+		Name: "child",
+		Path: filepath.Join(parent.Path, "child"),
+	}
+	require.NoError(t, os.MkdirAll(child.Path, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(parent.Path, "compose.yaml"), []byte("services: {}\n"), 0o644))
+	compose := filepath.Join(child.Path, "compose.yaml")
+	require.NoError(t, os.WriteFile(compose, []byte("services: {}\n"), 0o644))
+	require.NoError(t, db.Create(&parent).Error)
+	require.NoError(t, db.Create(&child).Error)
+
+	_, err := svc.UpdateProject(ctx, parent.ID, types.ProjectEdit{Name: new("renamed")}, types.Actor{})
+	assert.ErrorIs(t, err, common.ErrValidation)
+	err = svc.DestroyProject(ctx, parent.ID, types.ProjectDestroyOptions{KeepContainers: true}, types.Actor{})
+	assert.ErrorIs(t, err, common.ErrValidation)
+	assert.FileExists(t, compose)
+	var stored Project
+	require.NoError(t, db.First(&stored, "id = ?", parent.ID).Error)
+	assert.Equal(t, parent.Path, stored.Path)
+}
+
 func TestProjectService_DestroyProject_DeletesImageUpdates(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupProjectDestroyTestService(t)
@@ -1297,96 +1328,6 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 	}
 }
 
-func TestProjectService_EnsureImagesPresent_UpdatesCurrentImageRecordAfterPull(t *testing.T) {
-	ctx := t.Context()
-	db := setupProjectTestDB(t)
-
-	settingsService, err := newSettingsServiceForTest(t, ctx, db)
-	require.NoError(t, err)
-
-	imageRef := "registry.example.com/team/api:2.0.0"
-	repository := "registry.example.com/team/api"
-	imageID := "sha256:team-api"
-	imageDigest := digest.FromString("team-api-digest").String()
-
-	server := newImagePullServerWithObserver(t, map[string]mobyImage.InspectResponse{
-		imageRef: {
-			ID:          imageID,
-			RepoTags:    []string{imageRef},
-			RepoDigests: []string{repository + "@" + imageDigest},
-		},
-	}, nil)
-
-	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
-	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
-	imageUpdateService := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
-		DB:              db,
-		EventService:    eventService,
-		ActivityService: activityInternal.NewActivityService(db, settingsService),
-		DockerService:   dockerService,
-	})
-	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
-		DB:                 db,
-		DockerService:      dockerService,
-		RegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
-		ImageUpdateService: imageUpdateService,
-		EventService:       eventService,
-		SettingsService:    settingsService,
-	})
-	svc := NewProjectService(ProjectServiceParams{
-		DB:                       db,
-		SettingsService:          settingsService,
-		EventService:             eventInternal.NewEventService(db, &config.Config{}, nil),
-		ImageService:             imageService,
-		DockerService:            dockerService,
-		BuildService:             testBuildBuilder{},
-		Config:                   loadTestConfig(t),
-		KVService:                kvInternal.NewKVService(db),
-		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
-	})
-
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
-		ID:             "sha256:old-api",
-		Repository:     repository,
-		Tag:            "2.0.0",
-		HasUpdate:      true,
-		UpdateType:     imageupdateInternal.UpdateTypeDigest,
-		CurrentVersion: "2.0.0",
-		CheckTime:      time.Now().UTC().Add(-time.Hour),
-	}).Error)
-
-	require.NoError(
-		t,
-		svc.composeCoordinator.EnsureImagesPresent(
-			ctx,
-			&composeTypes.Project{
-				Services: composeTypes.Services{
-					"api": {
-						Image:      imageRef,
-						PullPolicy: composeTypes.PullPolicyAlways,
-					},
-				},
-			},
-			io.Discard,
-			svc.deployment.ImageOperations(
-				nil,
-				nil,
-				nil,
-			),
-		),
-	)
-
-	// sha256:old-api may still be in use by another container (#2453).
-	var oldRecord imageupdateInternal.ImageUpdateRecord
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:old-api").First(&oldRecord).Error)
-	assert.True(t, oldRecord.HasUpdate)
-
-	var currentRecord imageupdateInternal.ImageUpdateRecord
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", imageID).First(&currentRecord).Error)
-	assert.False(t, currentRecord.HasUpdate)
-	assert.Equal(t, imageDigest, kit.FromPtr(currentRecord.LatestDigest))
-}
-
 func TestProjectService_PullImageForService_UpdatesCurrentImageRecordAfterPull(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
@@ -1569,7 +1510,19 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 		Enabled:  true,
 	}}
 
-	require.NoError(t, svc.composeCoordinator.PullServices(ctx, projectDef, []string{"app", "app-copy", "sidecar", "builder"}, svc.deployment.ImageOperations(nil, credentials, nil), nil))
+	svc.composeCoordinator = projects.NewCoordinator(types.ComposeCommands{
+		Stop: func(context.Context, types.ComposeTarget) error {
+			return nil
+		},
+		Up: func(context.Context, types.ComposeUpOptions) error {
+			return nil
+		},
+	})
+	require.NoError(t, svc.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
+		Project:  projectDef,
+		Services: []string{"app", "app-copy", "sidecar", "builder"},
+		Images:   svc.deployment.ImageOperations(nil, credentials, nil),
+	}))
 	assert.Equal(t, 1, pullsByRef[privateImageRef], "duplicate service refs should only be pulled once")
 	assert.Equal(t, 1, pullsByRef[publicImageRef], "selected public image should still be pulled")
 	assert.Len(t, pullsByRef, 2, "build-backed services should not trigger image pulls")
@@ -1666,7 +1619,11 @@ func TestProjectService_ComposePullSelectedServices_LeavesRecordsWhenPullFails(t
 		CheckTime:      time.Now().UTC().Add(-time.Hour),
 	}).Error)
 
-	err = svc.composeCoordinator.PullServices(ctx, projectDef, []string{"app"}, svc.deployment.ImageOperations(nil, nil, nil), nil)
+	err = svc.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
+		Project:  projectDef,
+		Services: []string{"app"},
+		Images:   svc.deployment.ImageOperations(nil, nil, nil),
+	})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "failed to pull image")
 

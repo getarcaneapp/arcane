@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -22,10 +23,12 @@ import (
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/sys/cgroup"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	scheduleutil "getarcane.dev/arcane/v3/internal/scheduler/schedule"
@@ -61,13 +64,14 @@ type (
 
 		restarts map[string]*restartRecord
 
-		getDockerClientFn  func(ctx context.Context) (*mobyClient.Client, error)
-		listContainers     func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error)
-		inspectContainerFn func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) (mobyContainer.InspectResponse, error)
-		restartContainerFn func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) error
-		getSelfContainerID func() (string, error)
-		updaterStatus      func() types.UpdaterStatus
-		selfID             string
+		guardQuadletManaged func(context.Context, map[string]string) error
+		getDockerClientFn   func(ctx context.Context) (*mobyClient.Client, error)
+		listContainers      func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error)
+		inspectContainerFn  func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) (mobyContainer.InspectResponse, error)
+		restartContainerFn  func(ctx context.Context, dockerClient *mobyClient.Client, containerID string) error
+		getSelfContainerID  func() (string, error)
+		updaterStatus       func() types.UpdaterStatus
+		selfID              string
 
 		selfIDOnce sync.Once
 
@@ -77,6 +81,7 @@ type (
 	AutoHealJobParams struct {
 		fx.In
 
+		PodmanService       *podmanInternal.Service
 		DockerClientService *dockerInternal.DockerClientService
 		SettingsService     *settingsInternal.SettingsService
 		EventService        *eventInternal.EventService
@@ -101,6 +106,7 @@ func NewAutoHealJob(p AutoHealJobParams) (*AutoHealJob, error) {
 		notificationService: p.NotificationService,
 		admissionGate:       p.AdmissionGate,
 		restarts:            make(map[string]*restartRecord),
+		guardQuadletManaged: p.PodmanService.GuardQuadletManaged,
 		getDockerClientFn:   p.DockerClientService.GetClient,
 		listContainers:      listUnhealthyContainers,
 		inspectContainerFn:  inspectAutoHealContainer,
@@ -253,7 +259,11 @@ func (j *AutoHealJob) processCandidate(
 		}
 	}
 	containerName := docker.ContainerNameFromNames(candidate.Names)
-	if unit := types.QuadletUnit(candidate.Labels); unit != "" {
+	if guardErr := j.guardQuadletManaged(ctx, candidate.Labels); guardErr != nil {
+		if !errors.Is(guardErr, common.ErrContainerQuadletManaged) {
+			return types.TargetOutcome{ResourceType: "container", ID: containerID, Status: types.RunStatusFailed, Message: guardErr.Error()}, guardErr
+		}
+		unit := types.QuadletUnit(candidate.Labels)
 		slog.DebugContext(ctx, "auto-heal skipping quadlet-managed container", "container", containerName, "unit", unit)
 		return types.TargetOutcome{
 			ResourceType: "container",

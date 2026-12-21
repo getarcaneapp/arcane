@@ -891,6 +891,12 @@ func (s *Service) syncProjectDirectory(
 		return nil, nil, false, false, err
 	}
 	if stage.project != nil {
+		project, unlock, lockErr := s.projectService.LockMutableProjectWorkspace(ctx, "sync git project directory", stage.project.ID)
+		if lockErr != nil {
+			return nil, nil, false, false, lockErr
+		}
+		defer unlock()
+		stage.project = project
 		if prepareErr := prepareStageFromProject(ctx, projectsDir, stage); prepareErr != nil {
 			return nil, nil, false, false, prepareErr
 		}
@@ -1272,11 +1278,6 @@ func (s *Service) updateDirectorySyncProject(ctx context.Context, sync *projectI
 		return nil, fmt.Errorf("failed to get projects directory: %w", rootErr)
 	}
 	if stage.partial {
-		unlock, lockErr := s.projectService.LockProject(ctx, "pull git changes", project.ID)
-		if lockErr != nil {
-			return nil, lockErr
-		}
-		defer unlock()
 		if verifyErr := verifyPullExpectations(ctx, projectPath, stage.expected); verifyErr != nil {
 			return nil, verifyErr
 		}

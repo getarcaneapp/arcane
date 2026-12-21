@@ -651,6 +651,23 @@ func (s *ProjectService) ListProjectsDirectories(ctx context.Context) ([]types.P
 	return statuses, nil
 }
 
+func (s *ProjectService) LockMutableProjectWorkspace(ctx context.Context, op, projectID string) (*Project, func(), error) {
+	unlock, err := s.LockProject(ctx, op, projectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	proj, err := s.getMutableProject(ctx, projectID)
+	if err != nil {
+		unlock()
+		return nil, nil, err
+	}
+	if rootErr := s.EnsureProjectPathUnderRoot(ctx, proj); rootErr != nil {
+		unlock()
+		return nil, nil, rootErr
+	}
+	return proj, unlock, nil
+}
+
 func (s *ProjectService) getMutableProject(ctx context.Context, projectID string) (*Project, error) {
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
@@ -1381,7 +1398,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 
 	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
-	// Build services are skipped by the image pull, so Git-built ones are rebuilt here.
+	// Build and pull_policy never services are skipped by the image pull, so Git-built ones are rebuilt here.
 	if rebuildErr := s.deployment.RebuildSourceServices(ctx, compProj, options.Services, progressWriter, &options.User); rebuildErr != nil {
 		restoreStatus(context.WithoutCancel(ctx))
 		return tagsSaved, rebuildErr
@@ -2056,7 +2073,15 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 		"projectName", proj.Name,
 		"projectPath", proj.Path)
 
-	if opts.RemoveFiles {
+	quarantine := false
+	if !opts.RemoveFiles {
+		if projectsDir, dirErr := s.ProjectRootDirectory(ctx, proj.Path); dirErr != nil {
+			slog.WarnContext(ctx, "Failed to resolve projects directory for quarantine", "error", dirErr)
+		} else {
+			quarantine = paths.IsSafeSubdirectory(projectsDir, proj.Path) && filepath.Clean(projectsDir) != filepath.Clean(proj.Path)
+		}
+	}
+	if opts.RemoveFiles || quarantine {
 		if soleErr := s.soleDirectory(ctx, types.Project{
 			ID:   proj.ID,
 			Name: proj.Name,
@@ -2125,17 +2150,13 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 	}
 	s.Deleted.Publish(projectID)
 
-	if !opts.RemoveFiles {
-		if projectsDir, dirErr := s.ProjectRootDirectory(ctx, proj.Path); dirErr != nil {
-			slog.WarnContext(ctx, "Failed to resolve projects directory for quarantine", "error", dirErr)
-		} else if paths.IsSafeSubdirectory(projectsDir, proj.Path) && filepath.Clean(projectsDir) != filepath.Clean(proj.Path) {
-			trashName := fmt.Sprintf("%s%s-%d", projects.ArcaneTrashPrefix, filepath.Base(proj.Path), time.Now().Unix())
-			trashPath := filepath.Join(filepath.Dir(proj.Path), trashName)
-			if renameErr := (acfs.Root{Path: filepath.Dir(proj.Path)}).Rename(ctx, "/"+filepath.Base(proj.Path), "/"+trashName); renameErr != nil {
-				slog.WarnContext(ctx, "Failed to quarantine project files", "path", proj.Path, "trashPath", trashPath, "error", renameErr)
-			} else {
-				slog.InfoContext(ctx, "Project files quarantined successfully", "path", proj.Path, "trashPath", trashPath)
-			}
+	if quarantine {
+		trashName := fmt.Sprintf("%s%s-%d", projects.ArcaneTrashPrefix, filepath.Base(proj.Path), time.Now().Unix())
+		trashPath := filepath.Join(filepath.Dir(proj.Path), trashName)
+		if renameErr := (acfs.Root{Path: filepath.Dir(proj.Path)}).Rename(ctx, "/"+filepath.Base(proj.Path), "/"+trashName); renameErr != nil {
+			slog.WarnContext(ctx, "Failed to quarantine project files", "path", proj.Path, "trashPath", trashPath, "error", renameErr)
+		} else {
+			slog.InfoContext(ctx, "Project files quarantined successfully", "path", proj.Path, "trashPath", trashPath)
 		}
 	}
 	s.invalidateProjectCaches(projectID)
@@ -3994,8 +4015,8 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		if newName == "" || proj.Name == newName {
 			return nil, nil
 		}
-		if proj.Status != ProjectStatusStopped && proj.Status != ProjectStatusUnknown {
-			return nil, fmt.Errorf("project must be stopped before renaming (current status: %s)", proj.Status)
+		if validationErr := s.validateProjectRename(ctx, proj, projectRoot, newName); validationErr != nil {
+			return nil, validationErr
 		}
 		services, servicesErr := s.projectServices(ctx, proj.ID)
 		if servicesErr != nil {
@@ -4107,6 +4128,20 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 	s.finishRevision(ctx, pending, "")
 	s.recordProjectUpdate(ctx, proj, files, user)
 	return proj, nil
+}
+
+func (s *ProjectService) validateProjectRename(ctx context.Context, proj *Project, projectRoot, newName string) error {
+	if proj.Status != ProjectStatusStopped && proj.Status != ProjectStatusUnknown {
+		return fmt.Errorf("project must be stopped before renaming (current status: %s)", proj.Status)
+	}
+	if filepath.Clean(proj.Path) == filepath.Join(projectRoot, projects.SanitizeProjectName(newName)) {
+		return nil
+	}
+	return s.soleDirectory(ctx, types.Project{
+		ID:   proj.ID,
+		Name: proj.Name,
+		Path: proj.Path,
+	})
 }
 
 func (s *ProjectService) recordProjectUpdate(ctx context.Context, proj *Project, files projectsync.ProjectFilesUpdate, user types.Actor) {
@@ -4255,22 +4290,15 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 	gitOverrideFileName string,
 	user types.Actor,
 ) (*Project, bool, error) {
-	unlock, err := s.LockProject(ctx, "apply git sync project files", projectID)
+	proj, unlock, err := s.LockMutableProjectWorkspace(ctx, "apply git sync project files", projectID)
 	if err != nil {
 		return nil, false, err
 	}
 	defer unlock()
 
-	proj, err := s.getMutableProject(ctx, projectID)
-	if err != nil {
-		return nil, false, err
-	}
 	projectsDirectory, err := s.GetProjectsDirectory(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to get projects directory: %w", err)
-	}
-	if ensureErr := s.EnsureProjectPathUnderRoot(ctx, proj); ensureErr != nil {
-		return nil, false, ensureErr
 	}
 	projectRoot, err := s.ProjectRootDirectory(ctx, proj.Path)
 	if err != nil {
@@ -4493,6 +4521,7 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 		OldComposeName: oldComposeName,
 		NewComposeName: newComposeName,
 		ToolsImage:     s.settingsService.GetSettingsConfig().ToolsImage(),
+		PullImage:      s.imageService.PullImage,
 	})
 }
 
@@ -4639,8 +4668,10 @@ func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, 
 			if options.PatchTargets[container.ID] != workload {
 				return fmt.Errorf("container %s was not approved for patching %s", container.ID, workload)
 			}
-			if options.PinnedImages != nil && !refs.IsImageIDLikeReference(options.PinnedImages[refs.NormalizeImageUpdateRef(service.Image)]) {
-				return fmt.Errorf("image for %s no longer matches the approved patch", workload)
+			if options.PinnedImages != nil {
+				if imageErr := s.imageService.RequireLocalImage(ctx, service.Image, options.PinnedImages[refs.NormalizeImageUpdateRef(service.Image)]); imageErr != nil {
+					return fmt.Errorf("image for %s no longer matches the approved patch: %w", workload, imageErr)
+				}
 			}
 			continue
 		}
