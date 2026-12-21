@@ -100,7 +100,7 @@
 							await refresh();
 							const failures = results.filter((agent) => agent.status === 'error');
 							if (failures.length) {
-								toast.warning(m.plugin_uninstall_pending(), {
+								toast.warning(m.agents_still_need_to_sync(), {
 									description: failures
 										.map((agent) => [agent.environmentName || agent.environmentId, agent.error].join(' · '))
 										.join(', ')
@@ -118,7 +118,7 @@
 	function changeProvider(id: string, name: string, enabled: boolean) {
 		openConfirmDialog({
 			title: enabled ? m.use_for_sign_in({ name }) : m.stop_using_for_sign_in({ name }),
-			message: enabled ? m.plugin_sign_in_warning({ name }) : m.stop_plugin_sign_in_description(),
+			message: enabled ? m.sign_in_provider_warning({ name }) : m.stop_plugin_sign_in_description(),
 			confirm: {
 				label: enabled ? m.common_enable() : m.common_disable(),
 				destructive: enabled,
@@ -145,8 +145,8 @@
 			<Alert.Root variant="warning" icon={ShieldAlertIcon} class="mb-4">
 				<div class="flex items-start justify-between gap-3">
 					<div>
-						<Alert.Title>{m.trusted_plugin_warning()}</Alert.Title>
-						<Alert.Description>{m.plugin_code_warning()}</Alert.Description>
+						<Alert.Title>{m.only_install_plugins_you_trust()}</Alert.Title>
+						<Alert.Description>{m.code_execution_warning()}</Alert.Description>
 					</div>
 					<Button
 						variant="ghost"
@@ -215,11 +215,11 @@
 														{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}
 													</p>
 												{:else if !plugin.available}<p class="text-sm text-muted-foreground">
-														{m.plugin_unavailable_description()}
+														{m.check_plugin_files_and_permissions()}
 													</p>{/if}
 
 												<p class="text-xs break-words text-muted-foreground">
-													{[plugin.id, plugin.version, plugin.author, plugin.frontend && m.plugin_frontend()]
+													{[plugin.id, plugin.version, plugin.author, plugin.frontend && m.web_page()]
 														.filter(Boolean)
 														.join(' · ')}
 												</p>
@@ -240,7 +240,7 @@
 													>
 														{active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })}
 													</Button>
-												{:else if admin && environment.id === '0' && plugin.available && !plugin.enabled}
+												{:else if admin && environment.id === '0' && plugin.version && (!plugin.enabled || !plugin.available)}
 													<Button
 														variant="outline"
 														size="sm"

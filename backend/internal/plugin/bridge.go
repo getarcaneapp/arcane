@@ -145,10 +145,10 @@ func restrict(ctx context.Context, grants []string) context.Context {
 	}
 	for _, grant := range grants {
 		switch {
+		case caller.Allows(grant, ""):
+			ps.AddGlobal(grant)
 		case authz.IsOrgLevel(grant):
-			if caller.Allows(grant, "") {
-				ps.AddGlobal(grant)
-			}
+			continue
 		case caller.Allows(grant, types.LocalDockerEnvironmentID):
 			ps.AddEnv(types.LocalDockerEnvironmentID, grant)
 		case caller != nil:

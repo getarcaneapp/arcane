@@ -204,11 +204,30 @@ func (s *Service) lookup(id string) installed {
 }
 
 func (p installed) liveInfo() types.PluginInfo {
-	info := p.info
-	if p.worker != nil {
-		info.Available = p.worker.current.Load() != nil
+	//exhaustruct:enforce
+	return types.PluginInfo{
+		UnsupportedPlatform: p.info.UnsupportedPlatform,
+		RegistryURL:         p.info.RegistryURL,
+		Activities:          p.info.Activities,
+		Hooks:               p.info.Hooks,
+		Form:                p.info.Form,
+		SHA256:              p.info.SHA256,
+		RoleNames:           p.info.RoleNames,
+		BackgroundChoices:   p.info.BackgroundChoices,
+		ID:                  p.info.ID,
+		Name:                p.info.Name,
+		Version:             p.info.Version,
+		Description:         p.info.Description,
+		Author:              p.info.Author,
+		Title:               p.info.Title,
+		Icon:                p.info.Icon,
+		Permissions:         p.info.Permissions,
+		Enabled:             p.info.Enabled,
+		Available:           p.info.Available && (p.worker == nil || p.worker.current.Load() != nil),
+		Worker:              p.info.Worker,
+		Frontend:            p.info.Frontend,
+		Distributed:         p.info.Distributed,
 	}
-	return info
 }
 
 func (s *Service) List() []types.PluginInfo {

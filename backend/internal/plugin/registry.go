@@ -153,7 +153,8 @@ func (s *Service) Store(ctx context.Context) types.PluginStore {
 	s.mu.RLock()
 	sources := slices.Clone(s.registries)
 	s.mu.RUnlock()
-	plugins := slices.DeleteFunc(s.List(), func(item types.PluginInfo) bool { return !item.Available })
+	// Only missing or invalid packages lack a version. A stopped worker can be retried.
+	plugins := slices.DeleteFunc(s.List(), func(item types.PluginInfo) bool { return item.Version == "" })
 	listings := make([][]registryEntry, len(sources))
 	var group errgroup.Group
 	group.SetLimit(4)

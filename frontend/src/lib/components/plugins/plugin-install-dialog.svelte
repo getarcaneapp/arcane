@@ -44,7 +44,7 @@
 
 <ResponsiveDialog
 	open
-	description={result ? undefined : m.plugin_store_description()}
+	description={result ? undefined : m.install_on_all_agents_description()}
 	onOpenChange={(open) => {
 		if (!open) onClose();
 	}}
@@ -75,7 +75,7 @@
 					</li>
 				{/each}
 			</ul>
-			{#if result.some((agent) => agent.status === 'error')}<p class="text-muted-foreground">{m.agent_install_pending()}</p>{/if}
+			{#if result.some((agent) => agent.status === 'error')}<p class="text-muted-foreground">{m.retry_failed_installs()}</p>{/if}
 		{:else}
 			{#if plugin.description}
 				<MarkdownContent markdown={plugin.description} />
@@ -107,7 +107,7 @@
 								</Badge>
 							{/each}
 						</div>
-						<p class="text-muted-foreground">{m.plugin_approval_description()}</p>
+						<p class="text-muted-foreground">{m.api_permissions_description()}</p>
 					{:else}
 						{m.no_api_permissions_requested()}
 					{/if}
@@ -117,7 +117,7 @@
 				<label class="flex cursor-pointer items-start gap-2">
 					<Checkbox class="mt-0.5" bind:checked={allowRoles} />
 					<span>
-						{m.create_plugin_roles()}
+						{m.create_unassigned_roles_on_the_manager()}
 						<span class="block text-muted-foreground">{plugin.roleNames.join(', ')}</span>
 					</span>
 				</label>
@@ -127,7 +127,7 @@
 					<label class="flex cursor-pointer items-start gap-2">
 						<Checkbox class="mt-0.5" bind:checked={allowBackground} />
 						<span>
-							{m.enable_background_hooks()}
+							{m.allow_background_access_to_the_arcane_api()}
 							<span class="block text-muted-foreground">
 								{[...(plugin.worker ? [m.worker()] : []), ...backgroundHooks].join(', ')}
 							</span>
@@ -155,7 +155,7 @@
 				</div>
 			{/if}
 			<label class="flex cursor-pointer items-center gap-2 py-1 font-medium">
-				<Checkbox bind:checked={trustPlugin} disabled={saving} />{m.trust_plugin_author()}
+				<Checkbox bind:checked={trustPlugin} disabled={saving} />{m.i_trust_this_plugin_and_its_author()}
 			</label>
 		{/if}
 	</div>

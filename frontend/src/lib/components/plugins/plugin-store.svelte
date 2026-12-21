@@ -93,7 +93,7 @@
 		uploading = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(pluginService.upload(file)),
-			message: m.plugin_import_failed(),
+			message: m.failed_to_import_the_plugin(),
 			setLoadingState: (loading) => (uploading = loading),
 			onSuccess: async (plugin) => {
 				toast.success(m.added_to_store({ name: plugin.name }));
@@ -153,7 +153,7 @@
 				</Select.Content>
 			</Select.Root>
 			<label
-				title={m.plugin_zip_hint()}
+				title={m.upload_zip_description()}
 				class="ml-auto inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-medium focus-within:ring-2 focus-within:ring-ring hover:bg-muted"
 			>
 				<UploadIcon class="size-4" />{m.upload_zip()}
@@ -192,7 +192,11 @@
 								<div class="flex flex-wrap items-center gap-2">
 									<h3 class="font-medium break-words">{plugin.name}</h3>
 									<span class="text-xs text-muted-foreground">{plugin.version}</span>
-									{#if plugin.distributed}<Badge variant="secondary">{m.installed()}</Badge>{/if}
+									{#if !plugin.available}
+										<Badge variant="destructive">{m.common_unavailable()}</Badge>
+									{:else if plugin.distributed}
+										<Badge variant="secondary">{m.installed()}</Badge>
+									{/if}
 								</div>
 								{#if plugin.description}
 									<p class="text-sm break-words text-muted-foreground">{firstLine(plugin.description)}</p>

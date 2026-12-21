@@ -15,22 +15,24 @@ import (
 // and cancellation to the invocation that owns them. Zero belongs to Run.
 type (
 	Message struct {
-		Data    map[string]any `json:"data"`
-		Request *Request       `json:"request,omitempty"`
-		Invoke  *Context       `json:"invoke,omitempty"`
-		Kind    string         `json:"kind"`
-		ID      uint64         `json:"id"`
+		Data      map[string]any `json:"data"`
+		Request   *Request       `json:"request,omitempty"`
+		Invoke    *Context       `json:"invoke,omitempty"`
+		Kind      string         `json:"kind"`
+		ID        uint64         `json:"id"`
+		RequestID uint64         `json:"requestId,omitzero"`
 	}
 	Stream struct {
 		Writer io.Writer
 		mu     sync.Mutex
 	}
 	session struct {
-		stream *Stream
-		reply  chan map[string]any
-		cancel context.CancelFunc
-		id     uint64
-		mu     sync.Mutex
+		stream  *Stream
+		cancel  context.CancelFunc
+		replies sync.Map
+		next    uint64
+		id      uint64
+		mu      sync.Mutex
 	}
 )
 
@@ -65,13 +67,19 @@ func (c Context) Call(r Request) (any, error) {
 	if err := c.Err(); err != nil {
 		return nil, err
 	}
-	if err := s.stream.Send(Message{Kind: "request", ID: s.id, Request: &r}); err != nil {
+	// A cancelled call can still receive a reply while the invocation retries.
+	s.next++
+	requestID := s.next
+	reply := make(chan map[string]any, 1)
+	s.replies.Store(requestID, reply)
+	defer s.replies.Delete(requestID)
+	if err := s.stream.Send(Message{Kind: "request", ID: s.id, RequestID: requestID, Request: &r}); err != nil {
 		return nil, err
 	}
 	select {
 	case <-c.Done():
 		return nil, c.Err()
-	case response := <-s.reply:
+	case response := <-reply:
 		status, _ := response["status"].(float64)
 		if status >= 400 {
 			body, _ := response["body"].(map[string]any)
@@ -104,8 +112,8 @@ func serve(p Plugin, hooks map[string]Handler) error {
 				active := raw.(*session)
 				if msg.Kind == "cancel" {
 					active.cancel()
-				} else {
-					active.reply <- msg.Data
+				} else if reply, found := active.replies.LoadAndDelete(msg.RequestID); found {
+					reply.(chan map[string]any) <- msg.Data
 				}
 			}
 		case "start", "invoke":
@@ -123,7 +131,7 @@ func serve(p Plugin, hooks map[string]Handler) error {
 				}
 			}
 			ctx, cancel := context.WithCancel(root)
-			active := &session{id: msg.ID, stream: stream, cancel: cancel, reply: make(chan map[string]any, 1)}
+			active := &session{id: msg.ID, stream: stream, cancel: cancel}
 			sessions.Store(msg.ID, active)
 			workers.Go(func() {
 				defer sessions.Delete(msg.ID)

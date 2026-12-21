@@ -30,8 +30,33 @@ type (
 		command *exec.Cmd
 		input   io.WriteCloser
 		stream  *plugin.Stream
+		writing chan struct{}
 	}
 )
+
+func (c *connection) send(ctx context.Context, msg plugin.Message) error {
+	writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	select {
+	case c.writing <- struct{}{}:
+		defer func() { <-c.writing }()
+	case <-writeCtx.Done():
+		return writeCtx.Err()
+	}
+	if err := writeCtx.Err(); err != nil {
+		return err
+	}
+	// A partial JSON frame cannot be resumed safely. Stop the stalled reader.
+	stop := context.AfterFunc(writeCtx, func() {
+		_ = c.command.Process.Kill()
+		_ = c.input.Close()
+	})
+	err := c.stream.Send(msg)
+	if !stop() {
+		return writeCtx.Err()
+	}
+	return err
+}
 
 func (s *Service) launch(ctx context.Context, p installed) error {
 	w := p.worker
@@ -61,8 +86,8 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 		return fmt.Errorf("start plugin: %w", startErr)
 	}
 	ready := make(chan struct{}, 1)
-	stream := &plugin.Stream{Writer: input}
-	w.current.Store(&connection{command: cmd, input: input, stream: stream})
+	conn := &connection{command: cmd, input: input, stream: &plugin.Stream{Writer: input}, writing: make(chan struct{}, 1)}
+	w.current.Store(conn)
 	go func() {
 		defer close(w.done)
 		defer w.current.Store(nil)
@@ -77,7 +102,7 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 				go func() {
 					runCtx := s.backgroundContext(s.deps.Context, p)
 					reply := s.request(runCtx, p.info.ID, *msg.Request, "")
-					_ = stream.Send(plugin.Message{Kind: "reply", Data: reply})
+					_ = conn.send(runCtx, plugin.Message{Kind: "reply", RequestID: msg.RequestID, Data: reply})
 				}()
 			default:
 				if value, ok := w.calls.Load(msg.ID); ok {
@@ -95,7 +120,9 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 			slog.ErrorContext(s.deps.Context, "Plugin stopped", "pluginId", p.info.ID, "error", errors.Join(readErr, waitErr))
 		}
 	}()
-	if sendErr := stream.Send(plugin.Message{Kind: "start", Invoke: &plugin.Context{Config: p.config}}); sendErr != nil {
+	startup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if sendErr := conn.send(startup, plugin.Message{Kind: "start", Invoke: &plugin.Context{Config: p.config}}); sendErr != nil {
 		w.stop()
 		return sendErr
 	}
@@ -104,12 +131,9 @@ func (s *Service) launch(ctx context.Context, p installed) error {
 		return nil
 	case <-w.done:
 		return errors.New("plugin exited during startup")
-	case <-ctx.Done():
+	case <-startup.Done():
 		w.stop()
-		return ctx.Err()
-	case <-time.After(5 * time.Second):
-		w.stop()
-		return errors.New("plugin did not start in time")
+		return startup.Err()
 	}
 }
 
@@ -137,13 +161,17 @@ func (s *Service) execute(ctx context.Context, p installed, call plugin.Context,
 	replies := make(chan plugin.Message, 1)
 	w.calls.Store(id, replies)
 	defer w.calls.Delete(id)
-	if err := conn.stream.Send(plugin.Message{Kind: "invoke", ID: id, Invoke: &call}); err != nil {
-		return nil, errUnavailable
+	if err := conn.send(ctx, plugin.Message{Kind: "invoke", ID: id, Invoke: &call}); err != nil {
+		return nil, common.Classify(common.ErrUnavailable, err)
 	}
+	defer func() {
+		if ctx.Err() != nil {
+			go func() { _ = conn.send(context.WithoutCancel(ctx), plugin.Message{Kind: "cancel", ID: id}) }()
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
-			_ = conn.stream.Send(plugin.Message{Kind: "cancel", ID: id})
 			return nil, ctx.Err()
 		case <-w.done:
 			return nil, common.Classify(common.ErrUnavailable, errors.New("plugin exited"))
@@ -161,8 +189,8 @@ func (s *Service) execute(ctx context.Context, p installed, call plugin.Context,
 			if call.Hook != signInHook {
 				result = s.request(ctx, p.info.ID, *msg.Request, activityID)
 			}
-			if err := conn.stream.Send(plugin.Message{Kind: "reply", ID: id, Data: result}); err != nil {
-				return nil, errUnavailable
+			if err := conn.send(ctx, plugin.Message{Kind: "reply", ID: id, RequestID: msg.RequestID, Data: result}); err != nil {
+				return nil, common.Classify(common.ErrUnavailable, err)
 			}
 		}
 	}
