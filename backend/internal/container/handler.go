@@ -23,6 +23,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/middleware"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -33,6 +34,7 @@ import (
 
 type (
 	ContainerHandler struct {
+		volumeService    *volumeInternal.VolumeService
 		containerService *ContainerService
 		dockerService    *dockerInternal.DockerClientService
 		activityService  *activityInternal.ActivityService
@@ -775,6 +777,7 @@ func (h *ContainerHandler) DeleteContainer(ctx context.Context, input *DeleteCon
 		},
 	})
 	if deleteContainerErr := h.containerService.DeleteContainer(runtimeCtx, input.ContainerID, DeleteContainerOptions{
+		DeleteVolume:  h.volumeService.DeleteVolume,
 		Force:         input.Force,
 		RemoveVolumes: input.RemoveVolumes,
 	}, *user); deleteContainerErr != nil {

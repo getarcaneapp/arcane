@@ -39,7 +39,6 @@ import (
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 
-	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/container/children/stats"
@@ -81,7 +80,6 @@ type (
 		kvService       *kvInternal.KVService
 		podmanService   *podmanInternal.Service
 		buildService    *buildInternal.BuildService
-		backupRepo      *backupInternal.VolumeRepository
 		stats           *stats.Service
 		// opLock serializes mutating operations on the same container.
 		opLock concurrency.KeyedMutex
@@ -146,7 +144,6 @@ type (
 		KVService       *kvInternal.KVService
 		PodmanService   *podmanInternal.Service
 		BuildService    *buildInternal.BuildService
-		BackupRepo      *backupInternal.VolumeRepository
 	}
 
 	// SetAutoUpdateOptions names the container to change and whether auto-update should be on.
@@ -156,6 +153,7 @@ type (
 	}
 
 	DeleteContainerOptions struct {
+		DeleteVolume  func(context.Context, string, bool, types.Actor) error
 		Force         bool
 		RemoveVolumes bool
 	}
@@ -198,7 +196,6 @@ func NewContainerService(p ContainerServiceParams) *ContainerService {
 		kvService:       p.KVService,
 		podmanService:   p.PodmanService,
 		buildService:    p.BuildService,
-		backupRepo:      p.BackupRepo,
 		stats: stats.New(stats.Params{
 			Enabled: func(ctx context.Context) bool {
 				return p.SettingsService.IsFeatureEnabled(ctx, types.FeatureContainerStats)
@@ -1772,31 +1769,7 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 		return guardErr
 	}
 
-	var volumesToRemove []string
-	if opts.RemoveVolumes {
-		backupVolume := strings.TrimSpace(s.backupRepo.StorageVolume(ctx))
-		for _, mount := range containerJSON.Container.Mounts {
-			if mount.Type != "volume" || mount.Name == "" {
-				continue
-			}
-			if s.isInternalVolume(ctx, mount.Name, backupVolume) {
-				slog.DebugContext(ctx, "Keeping internal volume on container delete", "containerId", containerID, "volume", mount.Name)
-				continue
-			}
-			volumesToRemove = append(volumesToRemove, mount.Name)
-		}
-	}
-
 	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerID, "")()
-	volumeReleases := make([]func(), 0, len(volumesToRemove))
-	defer func() {
-		for _, release := range slices.Backward(volumeReleases) {
-			release()
-		}
-	}()
-	for _, volumeName := range volumesToRemove {
-		volumeReleases = append(volumeReleases, s.eventService.BeginDockerResourceSuppressionWindow("volume", volumeName, volumeName))
-	}
 	_, err = s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 		return dockerClient.ContainerRemove(ctx, containerID, mobyClient.ContainerRemoveOptions{
 			Force:         opts.Force,
@@ -1821,20 +1794,14 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 		return fmt.Errorf("failed to delete container: %w", err)
 	}
 
-	for _, volumeName := range volumesToRemove {
-		if _, removeErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeRemoveResult, error) {
-			return dockerClient.VolumeRemove(ctx, volumeName, mobyClient.VolumeRemoveOptions{Force: false})
-		}); removeErr != nil {
-			// Log but don't fail if volume removal fails (might be in use by another container)
-			s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
-				Type:          eventInternal.EventTypeVolumeError,
-				ResourceType:  "volume",
-				ResourceID:    volumeName,
-				UserID:        user.ID,
-				Username:      user.Username,
-				EnvironmentID: "0",
-				Metadata:      database.JSON{"action": "delete", "container": containerID},
-			}, removeErr)
+	if opts.RemoveVolumes {
+		for _, mount := range containerJSON.Container.Mounts {
+			if mount.Type != mobyMount.TypeVolume || mount.Name == "" {
+				continue
+			}
+			if removeErr := opts.DeleteVolume(ctx, mount.Name, false, user); removeErr != nil {
+				slog.DebugContext(ctx, "Keeping volume after container deletion", "containerId", containerID, "volume", mount.Name, "error", removeErr)
+			}
 		}
 	}
 
@@ -1855,20 +1822,6 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 	}
 
 	return nil
-}
-
-func (s *ContainerService) isInternalVolume(ctx context.Context, name, backupVolume string) bool {
-	if backupVolume != "" && strings.EqualFold(name, backupVolume) {
-		return true
-	}
-	inspected, err := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeInspectResult, error) {
-		return dockerClient.VolumeInspect(ctx, name, mobyClient.VolumeInspectOptions{})
-	})
-	if err != nil {
-		return false
-	}
-	internal, _ := kit.ParseBool(inspected.Volume.Labels[selfcontainer.InternalResourceLabel])
-	return internal
 }
 
 func validateContainerHostname(hostname string) error {
