@@ -65,7 +65,7 @@ type (
 		logStreamsMu         sync.Mutex
 	}
 	systemStatsSampler struct {
-		latest            concurrency.Snapshot[types.SystemStats]
+		latest            concurrency.Snapshot[systemStatsPayload]
 		intervals         map[time.Duration]int
 		cancel            context.CancelFunc
 		ready             chan struct{}
@@ -74,6 +74,10 @@ type (
 		effectiveInterval atomic.Int64
 		lifecycleMu       sync.Mutex
 		running           bool
+	}
+	systemStatsPayload struct {
+		err  error
+		body []byte
 	}
 	HandlerParams struct {
 		AppCtx             context.Context

@@ -3,6 +3,7 @@ package ws
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/shirou/gopsutil/v4/cpu"
 
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/jsonx"
 	"getarcane.dev/arcane/v3/pkg/ws"
 	"getarcane.dev/types/v3"
 )
@@ -59,7 +61,7 @@ func (h *WebSocketHandler) acquireSystemStatsSampler(ctx context.Context, interv
 		stats := collect(samplerCtx)
 		h.systemStatsSampler.lifecycleMu.Lock()
 		if h.systemStatsSampler.wake == wake {
-			h.systemStatsSampler.latest.Store(stats)
+			h.systemStatsSampler.publish(stats)
 		}
 		h.systemStatsSampler.lifecycleMu.Unlock()
 		closeReady()
@@ -166,12 +168,17 @@ func (h *WebSocketHandler) runSystemStatsSampler(ctx context.Context, wake <-cha
 			stats := collect(ctx)
 			h.systemStatsSampler.lifecycleMu.Lock()
 			if h.systemStatsSampler.wake == wake {
-				h.systemStatsSampler.latest.Store(stats)
+				h.systemStatsSampler.publish(stats)
 			}
 			h.systemStatsSampler.lifecycleMu.Unlock()
 			rearm()
 		}
 	}
+}
+
+func (s *systemStatsSampler) publish(stats types.SystemStats) {
+	body, err := json.Marshal(stats, jsonx.DurationNano)
+	s.latest.Store(systemStatsPayload{err: err, body: body})
 }
 
 func (h *WebSocketHandler) collectSystemStats(ctx context.Context) types.SystemStats {
@@ -246,8 +253,11 @@ func (h *WebSocketHandler) SystemStats(c *echo.Context) error {
 	go ws.KeepAlive(ctx, cancel, conn)
 
 	send := func() error {
-		stats, _ := h.systemStatsSampler.latest.Load()
-		return writeWSJSON(ctx, conn, stats)
+		payload, _ := h.systemStatsSampler.latest.Load()
+		if payload.err != nil {
+			return payload.err
+		}
+		return writeWSMessage(ctx, conn, payload.body)
 	}
 
 	if err := send(); err != nil {
