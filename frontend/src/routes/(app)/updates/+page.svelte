@@ -14,7 +14,6 @@
 	import { containerListQuery } from '#lib/query/containers.js';
 	import { updaterOverviewQuery } from '#lib/query/images.js';
 	import { projectListQuery } from '#lib/query/projects.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
 	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
@@ -70,13 +69,17 @@
 	// response for this environment. The table refetches its own rows afterwards,
 	// so other cached lists are only marked stale here.
 	async function invalidateContainerQueries() {
+		const environmentIds = environmentStore.shown.map((env) => env.id);
+		const ids = new Set(environmentIds);
+		const scopes = new Set(listScopes(environmentIds));
 		await Promise.all([
-			...listScopes(environmentStore.shown.map((env) => env.id)).map((scope) =>
-				queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(scope), refetchType: 'none' })
-			),
-			...environmentStore.shown.map((env) =>
-				queryClient.invalidateQueries({ queryKey: queryKeys.containers.environment(env.id) })
-			)
+			queryClient.invalidateQueries({
+				predicate: ({ queryKey: [domain, scope] }) => domain === 'containers' && typeof scope === 'string' && scopes.has(scope),
+				refetchType: 'none'
+			}),
+			queryClient.invalidateQueries({
+				predicate: ({ queryKey: [domain, scope] }) => domain === 'container' && typeof scope === 'string' && ids.has(scope)
+			})
 		]);
 	}
 
@@ -86,18 +89,16 @@
 			actAcrossEnvironments(environments, (scope, config) => imageService.checkAllImages(scope, config)),
 		onSuccess: async (_result, environments) => {
 			toast.success(m.images_update_check_completed());
-			await Promise.all([
-				...listScopes(environments.map((env) => env.id)).flatMap((scope) =>
-					[queryKeys.containers, queryKeys.projects, queryKeys.images].map((keys) =>
-						queryClient.invalidateQueries({ queryKey: keys.listPrefix(scope) })
-					)
-				),
-				...environments.flatMap((env) => [
-					queryClient.invalidateQueries({ queryKey: queryKeys.containers.environment(env.id) }),
-					queryClient.invalidateQueries({ queryKey: queryKeys.projects.environment(env.id) }),
-					queryClient.invalidateQueries({ queryKey: queryKeys.images.environment(env.id) })
-				])
-			]);
+			const environmentIds = environments.map((env) => env.id);
+			const ids = new Set(environmentIds);
+			const scopes = new Set(listScopes(environmentIds));
+			await queryClient.invalidateQueries({
+				predicate: ({ queryKey: [domain, scope] }) => {
+					if (typeof scope !== 'string') return false;
+					if (domain === 'containers' || domain === 'projects' || domain === 'images') return scopes.has(scope);
+					return (domain === 'container' || domain === 'project' || domain === 'image') && ids.has(scope);
+				}
+			});
 		},
 		onError: (error) => {
 			toast.error(m.images_update_check_failed(), { description: extractApiErrorMessage(error) });
