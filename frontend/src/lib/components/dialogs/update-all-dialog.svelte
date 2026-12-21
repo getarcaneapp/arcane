@@ -280,7 +280,6 @@
 		staleTime: 0
 	}));
 	const checkingManager = $derived(checkManager && (managerCheck.isPending || managerCheck.isFetching));
-	const checkingPlan = $derived(versionQueries.isPending || checkingManager);
 	const managerUpdatesManually = $derived(
 		!debugDemo &&
 			(!checkManager || checkingManager || managerCheck.isError || !managerCheck.data?.canUpgrade || managerCheck.data.error)
@@ -297,6 +296,9 @@
 			const planned = resolvePlannedUpdate(version);
 			return version && planned ? [{ env, version, targetVersion: planned.targetVersion }] : [];
 		})
+	);
+	const checkingPlan = $derived(
+		versionQueries.isPending || (checkingManager && planUpdates.some(({ env }) => env.id === MANAGER_ENVIRONMENT_ID))
 	);
 	const planEnvironments = $derived([
 		...planUpdates.filter(({ env }) => env.id !== MANAGER_ENVIRONMENT_ID),
