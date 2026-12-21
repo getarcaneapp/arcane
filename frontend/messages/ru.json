@@ -5340,7 +5340,7 @@
   "disk_critical_threshold": "Пороговое значение критической загрузки диска (%)",
   "disk_critical_threshold_description": "Укажите эту среду как «критическую» в разделе «Требует внимания» на панели мониторинга, когда заполненность диска достигнет указанного процента. Укажите значение 0, чтобы отключить эту функцию.",
   "disk_critical_below_warning": "Критический порог должен быть не ниже предупредительного порога",
-  "top_network": "Лучшая сеть",
+  "top_network": "Список сетей",
   "network_received": "Сеть получена",
   "network_sent": "Отправлено по сети",
   "no_network_traffic": "Сетевой трафик отсутствует",
@@ -5374,5 +5374,6 @@
   "tools_image_version": "Tools Image Version",
   "tools_image_version_description": "Choose a specific release or follow the latest tag. Older releases may not support all features.",
   "always_pull_tools_image": "Always Pull Tools Image",
-  "always_pull_tools_image_description": "Pull the selected tag before use. When off, Arcane reuses the local image and only pulls it if missing."
+  "always_pull_tools_image_description": "Pull the selected tag before use. When off, Arcane reuses the local image and only pulls it if missing.",
+  "ssh_public_key": "SSH public key"
 }
