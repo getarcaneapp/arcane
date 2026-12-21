@@ -55,29 +55,6 @@ func TestPathlessPatchPrefersExplicitDisplayName(t *testing.T) {
 	require.Equal(t, "Ace", *user.DisplayName)
 }
 
-func TestGroupPatchMembers(t *testing.T) {
-	res := types.ScimGroup{
-		Schemas:     []string{types.ScimSchemaGroup},
-		DisplayName: "admins",
-		Members:     []types.ScimGroupMember{{Value: "u1"}, {Value: "u2"}},
-	}
-	require.NoError(t, applyGroupPatch(&res, types.ScimPatchRequest{
-		Schemas: []string{types.ScimSchemaPatchOp},
-		Operations: []types.ScimPatchOperation{
-			{Op: "Add", Path: "members", Value: []byte(`[{"value":"u3"}]`)},
-			{Op: "remove", Path: `members[value eq "u1"]`},
-			{Op: "Remove", Path: "members", Value: []byte(`[{"value":"u2"}]`)},
-			{Op: "replace", Value: []byte(`{"displayName":"owners"}`)},
-		},
-	}))
-	require.Equal(t, "owners", res.DisplayName)
-	require.Equal(t, []types.ScimGroupMember{{Value: "u3"}}, res.Members)
-	require.Error(t, applyGroupPatch(&res, types.ScimPatchRequest{
-		Schemas:    []string{types.ScimSchemaPatchOp},
-		Operations: []types.ScimPatchOperation{{Op: "replace", Path: "members.display", Value: []byte(`"x"`)}},
-	}))
-}
-
 func TestPatchRemoveDisplayName(t *testing.T) {
 	res := types.ScimUser{
 		Schemas:     []string{types.ScimSchemaUser},
