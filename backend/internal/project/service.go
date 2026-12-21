@@ -651,6 +651,23 @@ func (s *ProjectService) ListProjectsDirectories(ctx context.Context) ([]types.P
 	return statuses, nil
 }
 
+func (s *ProjectService) LockMutableProjectWorkspace(ctx context.Context, op, projectID string) (*Project, func(), error) {
+	unlock, err := s.LockProject(ctx, op, projectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	proj, err := s.getMutableProject(ctx, projectID)
+	if err != nil {
+		unlock()
+		return nil, nil, err
+	}
+	if rootErr := s.EnsureProjectPathUnderRoot(ctx, proj); rootErr != nil {
+		unlock()
+		return nil, nil, rootErr
+	}
+	return proj, unlock, nil
+}
+
 func (s *ProjectService) getMutableProject(ctx context.Context, projectID string) (*Project, error) {
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
@@ -4255,22 +4272,15 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 	gitOverrideFileName string,
 	user types.Actor,
 ) (*Project, bool, error) {
-	unlock, err := s.LockProject(ctx, "apply git sync project files", projectID)
+	proj, unlock, err := s.LockMutableProjectWorkspace(ctx, "apply git sync project files", projectID)
 	if err != nil {
 		return nil, false, err
 	}
 	defer unlock()
 
-	proj, err := s.getMutableProject(ctx, projectID)
-	if err != nil {
-		return nil, false, err
-	}
 	projectsDirectory, err := s.GetProjectsDirectory(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to get projects directory: %w", err)
-	}
-	if ensureErr := s.EnsureProjectPathUnderRoot(ctx, proj); ensureErr != nil {
-		return nil, false, ensureErr
 	}
 	projectRoot, err := s.ProjectRootDirectory(ctx, proj.Path)
 	if err != nil {
