@@ -56,7 +56,12 @@ func (h *WebSocketHandler) acquireSystemStatsSampler(ctx context.Context, interv
 			return
 		}
 
-		h.systemStatsSampler.latest.Store(collect(samplerCtx))
+		stats := collect(samplerCtx)
+		h.systemStatsSampler.lifecycleMu.Lock()
+		if h.systemStatsSampler.wake == wake {
+			h.systemStatsSampler.latest.Store(stats)
+		}
+		h.systemStatsSampler.lifecycleMu.Unlock()
 		closeReady()
 		if samplerCtx.Err() != nil {
 			return
@@ -158,7 +163,12 @@ func (h *WebSocketHandler) runSystemStatsSampler(ctx context.Context, wake <-cha
 			if val, ok := h.cpuUsageReader(0); ok {
 				h.cpuCache.Store(val)
 			}
-			h.systemStatsSampler.latest.Store(collect(ctx))
+			stats := collect(ctx)
+			h.systemStatsSampler.lifecycleMu.Lock()
+			if h.systemStatsSampler.wake == wake {
+				h.systemStatsSampler.latest.Store(stats)
+			}
+			h.systemStatsSampler.lifecycleMu.Unlock()
 			rearm()
 		}
 	}
