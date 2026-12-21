@@ -296,22 +296,42 @@ func (h *ScimHandler) DeleteGroup(ctx context.Context, input *ResourceInput) (*s
 	return nil, nil
 }
 
-func (h *ScimHandler) Search(ctx context.Context, input *SearchInput) (*ScimOutput, error) {
+func searchOptions(input *SearchInput) (types.ScimSearchRequest, ListOptions, error) {
 	var req types.ScimSearchRequest
 	if err := decodeBody(input.RawBody, &req); err != nil {
-		return nil, err
+		return req, ListOptions{}, err
 	}
 	if !containsFold(req.Schemas, types.ScimSchemaSearchRequest) {
-		return nil, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaSearchRequest)
+		return req, ListOptions{}, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaSearchRequest)
 	}
 	if req.SortBy != "" {
-		return nil, sortingUnsupported()
+		return req, ListOptions{}, sortingUnsupported()
 	}
-	list, err := h.service.ListUsers(ctx, ListOptions{
+	return req, ListOptions{
 		Filter:     req.Filter,
 		StartIndex: kit.FromPtr(req.StartIndex),
 		Count:      kit.Ternary(req.Count == nil, maxResults, kit.FromPtr(req.Count)),
-	})
+	}, nil
+}
+
+func (h *ScimHandler) Search(ctx context.Context, input *SearchInput) (*ScimOutput, error) {
+	req, opts, err := searchOptions(input)
+	if err != nil {
+		return nil, err
+	}
+	list, err := h.service.Search(ctx, opts)
+	if err != nil {
+		return nil, toScimError(ctx, err)
+	}
+	return respondList(ctx, list, req.Attributes, req.ExcludedAttributes)
+}
+
+func (h *ScimHandler) SearchUsers(ctx context.Context, input *SearchInput) (*ScimOutput, error) {
+	req, opts, err := searchOptions(input)
+	if err != nil {
+		return nil, err
+	}
+	list, err := h.service.ListUsers(ctx, opts)
 	if err != nil {
 		return nil, toScimError(ctx, err)
 	}

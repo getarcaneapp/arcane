@@ -165,7 +165,7 @@ func (s *ScimService) ListGroups(ctx context.Context, opts ListOptions) (types.S
 	query := s.db.WithContext(ctx).Model(&groupInternal.Group{}).Where("scim_external_id IS NOT NULL")
 	switch attribute {
 	case "displayname":
-		query = query.Where("name = ?", value)
+		query = query.Where(kit.Ternary(query.Name() == "sqlite", "casefold(name) = casefold(?)", "LOWER(name) = LOWER(?)"), value)
 	case "externalid":
 		query = query.Where("scim_external_id = ?", value)
 	}
@@ -219,17 +219,39 @@ func (s *ScimService) GetGroup(ctx context.Context, id string) (types.ScimGroup,
 }
 
 func (s *ScimService) ProvisionGroup(ctx context.Context, id string, res types.ScimGroup) (types.ScimGroup, error) {
-	if !containsFold(res.Schemas, types.ScimSchemaGroup) {
-		return types.ScimGroup{}, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaGroup)
-	}
-	memberIDs := make([]string, len(res.Members))
-	for i, member := range res.Members {
-		memberIDs[i] = member.Value
-	}
-	group, err := s.groupService.ProvisionGroup(ctx, id, groupInternal.ProvisionedGroup{
-		ExternalID:    res.ExternalID,
-		Name:          res.DisplayName,
-		MemberUserIDs: memberIDs,
+	return s.applyGroup(ctx, id, func(*groupInternal.Group, []string) (types.ScimGroup, error) {
+		return res, nil
+	})
+}
+
+func (s *ScimService) PatchGroup(ctx context.Context, id string, req types.ScimPatchRequest) (types.ScimGroup, error) {
+	return s.applyGroup(ctx, id, func(current *groupInternal.Group, memberIDs []string) (types.ScimGroup, error) {
+		res := toGroupResource(current, memberIDs, s.baseURL)
+		if err := applyGroupPatch(&res, req); err != nil {
+			return types.ScimGroup{}, err
+		}
+		return res, nil
+	})
+}
+
+func (s *ScimService) applyGroup(ctx context.Context, id string, prepare func(*groupInternal.Group, []string) (types.ScimGroup, error)) (types.ScimGroup, error) {
+	group, err := s.groupService.ProvisionGroup(ctx, id, func(current *groupInternal.Group, currentMemberIDs []string) (groupInternal.ProvisionedGroup, error) {
+		res, prepareErr := prepare(current, currentMemberIDs)
+		if prepareErr != nil {
+			return groupInternal.ProvisionedGroup{}, prepareErr
+		}
+		if !containsFold(res.Schemas, types.ScimSchemaGroup) {
+			return groupInternal.ProvisionedGroup{}, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaGroup)
+		}
+		memberIDs := make([]string, len(res.Members))
+		for i, member := range res.Members {
+			memberIDs[i] = member.Value
+		}
+		return groupInternal.ProvisionedGroup{
+			ExternalID:    res.ExternalID,
+			Name:          res.DisplayName,
+			MemberUserIDs: memberIDs,
+		}, nil
 	})
 	if err != nil {
 		return types.ScimGroup{}, err
@@ -238,15 +260,44 @@ func (s *ScimService) ProvisionGroup(ctx context.Context, id string, res types.S
 	return s.GetGroup(ctx, group.ID)
 }
 
-func (s *ScimService) PatchGroup(ctx context.Context, id string, req types.ScimPatchRequest) (types.ScimGroup, error) {
-	res, err := s.GetGroup(ctx, id)
+func (s *ScimService) Search(ctx context.Context, opts ListOptions) (types.ScimListResponse[any], error) {
+	attribute, _, err := parseFilter(opts.Filter, "userName", "displayName", "externalId")
 	if err != nil {
-		return types.ScimGroup{}, err
+		return types.ScimListResponse[any]{}, err
 	}
-	if patchErr := applyGroupPatch(&res, req); patchErr != nil {
-		return types.ScimGroup{}, patchErr
+	startIndex := max(opts.StartIndex, 1)
+	count := min(max(opts.Count, 0), maxResults)
+	resources := make([]any, 0, count)
+	total := 0
+	if attribute != "displayname" {
+		users, usersErr := s.ListUsers(ctx, ListOptions{
+			Filter:     opts.Filter,
+			StartIndex: startIndex,
+			Count:      count,
+		})
+		if usersErr != nil {
+			return types.ScimListResponse[any]{}, usersErr
+		}
+		total = users.TotalResults
+		for _, user := range users.Resources {
+			resources = append(resources, user)
+		}
 	}
-	return s.ProvisionGroup(ctx, id, res)
+	if attribute != "username" {
+		groups, groupsErr := s.ListGroups(ctx, ListOptions{
+			Filter:     opts.Filter,
+			StartIndex: max(startIndex-total, 1),
+			Count:      count - len(resources),
+		})
+		if groupsErr != nil {
+			return types.ScimListResponse[any]{}, groupsErr
+		}
+		total += groups.TotalResults
+		for _, group := range groups.Resources {
+			resources = append(resources, group)
+		}
+	}
+	return listResponse(resources, total, startIndex), nil
 }
 
 func (s *ScimService) DeleteGroup(ctx context.Context, id string) error {

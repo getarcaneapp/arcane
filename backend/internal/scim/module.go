@@ -53,7 +53,7 @@ func (m *Module) RegisterRoutes(api huma.API) {
 	huma.Register(api, protocol("scim-list-schemas", http.MethodGet, "/Schemas", "List SCIM schemas", http.StatusOK), h.ListSchemas)
 	huma.Register(api, protocol("scim-get-schema", http.MethodGet, "/Schemas/{id}", "Get a SCIM schema", http.StatusOK), h.GetSchema)
 	huma.Register(api, protocol("scim-list-users", http.MethodGet, "/Users", "List SCIM users", http.StatusOK), h.ListUsers)
-	huma.Register(api, protocol("scim-search-users", http.MethodPost, "/Users/.search", "Search SCIM users", http.StatusOK), h.Search)
+	huma.Register(api, protocol("scim-search-users", http.MethodPost, "/Users/.search", "Search SCIM users", http.StatusOK), h.SearchUsers)
 	huma.Register(api, protocol("scim-search", http.MethodPost, "/.search", "Search all SCIM resources", http.StatusOK), h.Search)
 	huma.Register(api, protocol("scim-create-user", http.MethodPost, "/Users", "Create a SCIM user", http.StatusCreated), h.CreateUser)
 	huma.Register(api, protocol("scim-get-user", http.MethodGet, "/Users/{id}", "Get a SCIM user", http.StatusOK), h.GetUser)

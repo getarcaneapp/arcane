@@ -218,30 +218,43 @@ func (s *GroupService) UpdateGroup(ctx context.Context, id string, opts GroupMut
 	return &out, nil
 }
 
-func (s *GroupService) ProvisionGroup(ctx context.Context, id string, desired ProvisionedGroup) (*Group, error) {
-	name := strings.TrimSpace(desired.Name)
-	if name == "" {
-		return nil, common.Classify(common.ErrValidation, errors.New("group name is required"))
-	}
+func (s *GroupService) ProvisionGroup(ctx context.Context, id string, prepare func(current *Group, memberUserIDs []string) (ProvisionedGroup, error)) (*Group, error) {
 	var out Group
 	var affected []string
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
 			return err
 		}
-		var matches []Group
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? OR name = ?", id, name).Find(&matches).Error; err != nil {
-			return fmt.Errorf("failed to load group: %w", err)
-		}
 		var target Group
-		for _, match := range matches {
-			if match.ID != id {
-				return common.ErrGroupNameTaken
+		var memberIDs []string
+		if id != "" {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND scim_external_id IS NOT NULL", id).First(&target).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return common.ErrGroupNotFound
+				}
+				return fmt.Errorf("failed to load group: %w", err)
 			}
-			target = match
+			if err := tx.Model(&GroupMember{}).
+				Where("group_id = ? AND source = ?", id, SourceScim).
+				Order("created_at ASC, id ASC").
+				Pluck("user_id", &memberIDs).Error; err != nil {
+				return fmt.Errorf("failed to load group members: %w", err)
+			}
 		}
-		if id != "" && target.ScimExternalID == nil {
-			return common.ErrGroupNotFound
+		desired, prepareErr := prepare(&target, memberIDs)
+		if prepareErr != nil {
+			return prepareErr
+		}
+		name := strings.TrimSpace(desired.Name)
+		if name == "" {
+			return common.Classify(common.ErrValidation, errors.New("group name is required"))
+		}
+		var conflict int64
+		if err := tx.Model(&Group{}).Where("name = ? AND id <> ?", name, id).Count(&conflict).Error; err != nil {
+			return fmt.Errorf("failed to check group name uniqueness: %w", err)
+		}
+		if conflict > 0 {
+			return common.ErrGroupNameTaken
 		}
 		//exhaustruct:enforce
 		group := Group{
