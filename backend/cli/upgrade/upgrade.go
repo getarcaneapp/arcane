@@ -24,6 +24,7 @@ import (
 	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/updater/labels"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	"getarcane.dev/arcane/v3/pkg/imageref"
@@ -93,8 +94,12 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 		}
 		targetContainer = inspectResult.Container
 	}
+	containerConfig := kit.FromPtr(targetContainer.Config)
+	if labels.IsSwarmTask(containerConfig.Labels) {
+		return common.ErrSwarmSelfUpgrade
+	}
 	env := map[string]string{}
-	for _, entry := range kit.FromPtr(targetContainer.Config).Env {
+	for _, entry := range containerConfig.Env {
 		name, value, _ := strings.Cut(entry, "=")
 		env[name] = value
 	}
