@@ -14,6 +14,7 @@ import (
 
 	kit "kit.getarcane.app"
 
+	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
@@ -52,9 +53,10 @@ const (
 )
 
 var (
-	filterPattern  = regexp.MustCompile(`(?i)^\s*(?:urn:ietf:params:scim:schemas:core:2\.0:User:)?(userName|externalId)\s+eq\s+("(?:[^"\\]|\\.)*")\s*$`)
-	pathPattern    = regexp.MustCompile(`^([A-Za-z][\w$-]*)(?:\[([^\]]+)\])?(?:\.([A-Za-z][\w$-]*))?$`)
-	enterprisePath = regexp.MustCompile(`(?i)^urn:ietf:params:scim:schemas:extension:enterprise:2\.0:User` +
+	filterPattern     = regexp.MustCompile(`(?i)^\s*(?:urn:ietf:params:scim:schemas:core:2\.0:(?:User|Group):)?(userName|externalId|displayName)\s+eq\s+("(?:[^"\\]|\\.)*")\s*$`)
+	memberPathPattern = regexp.MustCompile(`(?i)^members\[\s*value\s+eq\s+"([^"]*)"\s*\]$`)
+	pathPattern       = regexp.MustCompile(`^([A-Za-z][\w$-]*)(?:\[([^\]]+)\])?(?:\.([A-Za-z][\w$-]*))?$`)
+	enterprisePath    = regexp.MustCompile(`(?i)^urn:ietf:params:scim:schemas:extension:enterprise:2\.0:User` +
 		`(?::(?:employeeNumber|costCenter|organization|division|department|manager(?:\.(?:value|displayName|\$ref))?))?$`)
 	emailFilterPattern = regexp.MustCompile(`(?i)^\s*(type|value|primary)\s+eq\s+("(?:[^"\\]|\\.)*"|true|false)\s*$`)
 	caseInsensitive    = json.MatchCaseInsensitiveNames(true)
@@ -82,9 +84,11 @@ func containsFold(values []string, want string) bool {
 
 // RFC 7644 §3.10: attribute names may be qualified with the schema URN.
 func stripSchema(name string) string {
-	prefix := types.ScimSchemaUser + ":"
-	if len(name) > len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
-		return name[len(prefix):]
+	for _, schema := range []string{types.ScimSchemaUser, types.ScimSchemaGroup} {
+		prefix := schema + ":"
+		if len(name) > len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+			return name[len(prefix):]
+		}
 	}
 	return name
 }
@@ -106,14 +110,14 @@ func decodeBody(body []byte, v any) error {
 	return nil
 }
 
-// shortcut: only `userName eq` and `externalId eq` filters are supported; extend the grammar if an IdP needs more.
-func parseFilter(filter string) (string, string, error) {
+// shortcut: only `eq` filters on the given attributes are supported; extend the grammar if an IdP needs more.
+func parseFilter(filter string, attributes ...string) (string, string, error) {
 	if strings.TrimSpace(filter) == "" {
 		return "", "", nil
 	}
 	match := filterPattern.FindStringSubmatch(filter)
-	if match == nil {
-		return "", "", newScimError(http.StatusBadRequest, "invalidFilter", `only 'userName eq "value"' and 'externalId eq "value"' filters are supported`)
+	if len(match) < 3 || !containsFold(attributes, match[1]) {
+		return "", "", newScimError(http.StatusBadRequest, "invalidFilter", "only eq filters on "+strings.Join(attributes, " and ")+" are supported")
 	}
 	var value string
 	if err := json.Unmarshal([]byte(match[2]), &value); err != nil {
@@ -143,6 +147,26 @@ func toResource(u *userInternal.User, baseURL string) types.ScimUser {
 			Created:      u.CreatedAt.UTC(),
 			LastModified: cmp.Or(kit.FromPtr(u.UpdatedAt), u.CreatedAt).UTC(),
 			Location:     baseURL + "/Users/" + u.ID,
+		},
+	}
+}
+
+func toGroupResource(g *groupInternal.Group, memberIDs []string, baseURL string) types.ScimGroup {
+	members := make([]types.ScimGroupMember, len(memberIDs))
+	for i, id := range memberIDs {
+		members[i] = types.ScimGroupMember{Value: id}
+	}
+	return types.ScimGroup{ //exhaustruct:enforce
+		Schemas:     []string{types.ScimSchemaGroup},
+		ID:          g.ID,
+		ExternalID:  kit.FromPtr(g.ScimExternalID),
+		DisplayName: g.Name,
+		Members:     members,
+		Meta: &types.ScimMeta{ //exhaustruct:enforce
+			ResourceType: "Group",
+			Created:      g.CreatedAt.UTC(),
+			LastModified: cmp.Or(kit.FromPtr(g.UpdatedAt), g.CreatedAt).UTC(),
+			Location:     baseURL + "/Groups/" + g.ID,
 		},
 	}
 }
@@ -184,14 +208,13 @@ func fromResource(res types.ScimUser, defaults userDefaults) (userInternal.User,
 		ScimEmailType:  emailType,
 		ScimGivenName:  strings.TrimSpace(name.GivenName),
 		ScimFamilyName: strings.TrimSpace(name.FamilyName),
-		ScimExternalID: kit.NonZeroPtr(strings.TrimSpace(res.ExternalID)),
+		ScimExternalID: new(strings.TrimSpace(res.ExternalID)),
 		Disabled:       disabled,
 		TimeFormat:     types.TimeFormatAuto,
 	}, nil
 }
 
-// RFC 7644 §3.5.2: operations are applied in memory so any failure persists nothing.
-func applyPatch(res *types.ScimUser, req types.ScimPatchRequest) error {
+func checkPatch(req types.ScimPatchRequest) error {
 	if !containsFold(req.Schemas, types.ScimSchemaPatchOp) {
 		return newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaPatchOp)
 	}
@@ -199,11 +222,95 @@ func applyPatch(res *types.ScimUser, req types.ScimPatchRequest) error {
 		return newScimError(http.StatusBadRequest, "invalidSyntax", "Operations is required")
 	}
 	for _, op := range req.Operations {
-		// Entra ID sends capitalised op names.
-		kind := strings.ToLower(op.Op)
-		if kind != "add" && kind != "replace" && kind != "remove" {
+		if !slices.Contains([]string{"add", "replace", "remove"}, strings.ToLower(op.Op)) {
 			return newScimError(http.StatusBadRequest, "invalidSyntax", "unsupported patch op "+strconv.Quote(op.Op))
 		}
+	}
+	return nil
+}
+
+func applyGroupPatch(res *types.ScimGroup, req types.ScimPatchRequest) error {
+	if err := checkPatch(req); err != nil {
+		return err
+	}
+	for _, op := range req.Operations {
+		kind := strings.ToLower(op.Op)
+		values := map[string]jsontext.Value{}
+		switch {
+		case op.Path != "":
+			values[op.Path] = op.Value
+		case kind == "remove":
+			return newScimError(http.StatusBadRequest, "noTarget", "remove operations require a path")
+		default:
+			if err := json.Unmarshal(op.Value, &values); err != nil {
+				return newScimError(http.StatusBadRequest, "invalidValue", "a patch value without a path must be an object")
+			}
+		}
+		for path, value := range values {
+			if err := patchGroupAttribute(res, kind, path, value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func patchGroupAttribute(res *types.ScimGroup, kind, rawPath string, value jsontext.Value) error {
+	path := stripSchema(strings.TrimSpace(rawPath))
+	invalidValue := newScimError(http.StatusBadRequest, "invalidValue", "invalid value for "+strconv.Quote(rawPath))
+	switch attribute := strings.ToLower(path); {
+	case slices.Contains([]string{"id", "schemas", "meta"}, attribute):
+		return nil
+	case attribute == "displayname" && kind != "remove":
+		if err := json.Unmarshal(value, &res.DisplayName); err != nil {
+			return invalidValue
+		}
+	case attribute == "externalid" && kind == "remove":
+		res.ExternalID = ""
+	case attribute == "externalid":
+		if err := json.Unmarshal(value, &res.ExternalID); err != nil {
+			return invalidValue
+		}
+	case attribute == "members" && kind == "remove" && len(value) == 0:
+		res.Members = nil
+	case attribute == "members":
+		var members []types.ScimGroupMember
+		if err := json.Unmarshal(value, &members, caseInsensitive); err != nil {
+			members = make([]types.ScimGroupMember, 1)
+			if singleErr := json.Unmarshal(value, &members[0], caseInsensitive); singleErr != nil {
+				return invalidValue
+			}
+		}
+		switch kind {
+		case "add":
+			res.Members = append(res.Members, members...)
+		case "replace":
+			res.Members = members
+		default:
+			res.Members = slices.DeleteFunc(res.Members, func(m types.ScimGroupMember) bool {
+				return slices.Contains(members, m)
+			})
+		}
+	default:
+		match := memberPathPattern.FindStringSubmatch(path)
+		if match == nil || kind != "remove" {
+			return newScimError(http.StatusBadRequest, "invalidPath", strconv.Quote(rawPath)+" is not an attribute this service provider supports")
+		}
+		res.Members = slices.DeleteFunc(res.Members, func(m types.ScimGroupMember) bool {
+			return m.Value == match[1]
+		})
+	}
+	return nil
+}
+
+// RFC 7644 §3.5.2: operations are applied in memory so any failure persists nothing.
+func applyPatch(res *types.ScimUser, req types.ScimPatchRequest) error {
+	if err := checkPatch(req); err != nil {
+		return err
+	}
+	for _, op := range req.Operations {
+		// Entra ID sends capitalised op names.
+		kind := strings.ToLower(op.Op)
 		if op.Path == "" {
 			if kind == "remove" {
 				return newScimError(http.StatusBadRequest, "noTarget", "remove operations require a path")
@@ -518,7 +625,7 @@ func parseBool(value jsontext.Value) (bool, error) {
 }
 
 // RFC 7644 §3.9: id and schemas are always returned.
-func project(res types.ScimUser, attributes, excluded []string) (map[string]any, error) {
+func project(res any, attributes, excluded []string) (map[string]any, error) {
 	raw, err := json.Marshal(res)
 	if err != nil {
 		return nil, err
@@ -621,47 +728,71 @@ func serviceProviderConfig(baseURL string) map[string]any {
 	}
 }
 
-func userResourceType(baseURL string) map[string]any {
+func resourceTypes(baseURL string) []map[string]any {
+	out := make([]map[string]any, 0, 2)
+	for _, resource := range []struct{ name, description, schema string }{
+		{name: "User", description: "User Account", schema: types.ScimSchemaUser},
+		{name: "Group", description: "Group", schema: types.ScimSchemaGroup},
+	} {
+		out = append(out, map[string]any{
+			"schemas":     []string{types.ScimSchemaResourceType},
+			"id":          resource.name,
+			"name":        resource.name,
+			"endpoint":    "/" + resource.name + "s",
+			"description": resource.description,
+			"schema":      resource.schema,
+			"meta":        map[string]any{"resourceType": "ResourceType", "location": baseURL + "/ResourceTypes/" + resource.name},
+		})
+	}
+	return out
+}
+
+func schemaAttribute(name, kind, description string, overrides map[string]any) map[string]any {
+	out := map[string]any{
+		"name": name, "type": kind, "description": description, "multiValued": false, "required": false, "caseExact": false,
+		"mutability": "readWrite", "returned": "default", "uniqueness": "none",
+	}
+	maps.Copy(out, overrides)
+	return out
+}
+
+func groupSchema(baseURL string) map[string]any {
 	return map[string]any{
-		"schemas":     []string{types.ScimSchemaResourceType},
-		"id":          "User",
-		"name":        "User",
-		"endpoint":    "/Users",
-		"description": "User Account",
-		"schema":      types.ScimSchemaUser,
-		"meta":        map[string]any{"resourceType": "ResourceType", "location": baseURL + "/ResourceTypes/User"},
+		"schemas":     []string{types.ScimSchemaSchema},
+		"id":          types.ScimSchemaGroup,
+		"name":        "Group",
+		"description": "Group",
+		"attributes": []map[string]any{
+			schemaAttribute("displayName", "string", "Group name shown in Arcane.", map[string]any{"required": true, "uniqueness": "server"}),
+			schemaAttribute("members", "complex", "Users the identity provider placed in the group.", map[string]any{"multiValued": true, "subAttributes": []map[string]any{
+				schemaAttribute("value", "string", "ID of the member user.", map[string]any{"mutability": "immutable"}),
+			}}),
+		},
+		"meta": map[string]any{"resourceType": "Schema", "location": baseURL + "/Schemas/" + types.ScimSchemaGroup},
 	}
 }
 
 // RFC 7643 §3.1: id, externalId and meta are common attributes, so they are not listed in the User schema.
 func userSchema(baseURL string) map[string]any {
-	attribute := func(name, kind, description string, overrides map[string]any) map[string]any {
-		out := map[string]any{
-			"name": name, "type": kind, "description": description, "multiValued": false, "required": false, "caseExact": false,
-			"mutability": "readWrite", "returned": "default", "uniqueness": "none",
-		}
-		maps.Copy(out, overrides)
-		return out
-	}
 	return map[string]any{
 		"schemas":     []string{types.ScimSchemaSchema},
 		"id":          types.ScimSchemaUser,
 		"name":        "User",
 		"description": "User Account",
 		"attributes": []map[string]any{
-			attribute("userName", "string", "Unique identifier used to sign in.", map[string]any{"required": true, "uniqueness": "server"}),
-			attribute("name", "complex", "Components of the user’s name.", map[string]any{"subAttributes": []map[string]any{
-				attribute("formatted", "string", "Full name as displayed by Arcane.", nil),
-				attribute("givenName", "string", "Given name.", nil),
-				attribute("familyName", "string", "Family name.", nil),
+			schemaAttribute("userName", "string", "Unique identifier used to sign in.", map[string]any{"required": true, "uniqueness": "server"}),
+			schemaAttribute("name", "complex", "Components of the user’s name.", map[string]any{"subAttributes": []map[string]any{
+				schemaAttribute("formatted", "string", "Full name as displayed by Arcane.", nil),
+				schemaAttribute("givenName", "string", "Given name.", nil),
+				schemaAttribute("familyName", "string", "Family name.", nil),
 			}}),
-			attribute("displayName", "string", "Name shown in Arcane.", nil),
-			attribute("emails", "complex", "Arcane stores the primary email address or the first address if none is primary.", map[string]any{"multiValued": true, "subAttributes": []map[string]any{
-				attribute("value", "string", "Email address.", nil),
-				attribute("type", "string", "Label for the email address.", map[string]any{"canonicalValues": []string{"work", "home", "other"}}),
-				attribute("primary", "boolean", "Whether this is the preferred address.", nil),
+			schemaAttribute("displayName", "string", "Name shown in Arcane.", nil),
+			schemaAttribute("emails", "complex", "Arcane stores the primary email address or the first address if none is primary.", map[string]any{"multiValued": true, "subAttributes": []map[string]any{
+				schemaAttribute("value", "string", "Email address.", nil),
+				schemaAttribute("type", "string", "Label for the email address.", map[string]any{"canonicalValues": []string{"work", "home", "other"}}),
+				schemaAttribute("primary", "boolean", "Whether this is the preferred address.", nil),
 			}}),
-			attribute("active", "boolean", "Whether the account is enabled.", nil),
+			schemaAttribute("active", "boolean", "Whether the account is enabled.", nil),
 		},
 		"meta": map[string]any{"resourceType": "Schema", "location": baseURL + "/Schemas/" + types.ScimSchemaUser},
 	}

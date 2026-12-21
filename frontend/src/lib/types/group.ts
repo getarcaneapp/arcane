@@ -1,7 +1,7 @@
 import type { ResourceScopeType, UserRoleAssignmentInput } from './role';
 import type { CreateRequest, UpdateRequest } from './ui/pagination';
 
-export type GroupMemberSource = 'manual' | 'oidc' | 'ldap';
+export type GroupMemberSource = 'manual' | 'oidc' | 'ldap' | 'scim';
 
 export type Group = {
 	id: string;

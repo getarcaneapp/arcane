@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,8 +30,8 @@ type (
 		allow   func(*echo.Context) bool
 	}
 
-	ListUsersInput struct {
-		Filter             string `query:"filter" doc:"SCIM filter; supports userName eq and externalId eq"`
+	ListInput struct {
+		Filter             string `query:"filter" doc:"SCIM filter; supports eq on userName, displayName and externalId"`
 		StartIndex         string `query:"startIndex" doc:"1-based index of the first result"`
 		Count              string `query:"count" doc:"Maximum number of results"`
 		Attributes         string `query:"attributes" doc:"Comma-separated attributes to return"`
@@ -38,20 +39,20 @@ type (
 		SortBy             string `query:"sortBy" doc:"Not supported"`
 	}
 
-	UserInput struct {
-		ID                 string `path:"id" doc:"User ID"`
+	ResourceInput struct {
+		ID                 string `path:"id" doc:"Resource ID"`
 		Attributes         string `query:"attributes" doc:"Comma-separated attributes to return"`
 		ExcludedAttributes string `query:"excludedAttributes" doc:"Comma-separated attributes to omit"`
 	}
 
-	CreateUserInput struct {
+	CreateInput struct {
 		Attributes         string `query:"attributes" doc:"Comma-separated attributes to return"`
 		ExcludedAttributes string `query:"excludedAttributes" doc:"Comma-separated attributes to omit"`
 		RawBody            []byte
 	}
 
-	UpdateUserInput struct {
-		ID                 string `path:"id" doc:"User ID"`
+	UpdateInput struct {
+		ID                 string `path:"id" doc:"Resource ID"`
 		Attributes         string `query:"attributes" doc:"Comma-separated attributes to return"`
 		ExcludedAttributes string `query:"excludedAttributes" doc:"Comma-separated attributes to omit"`
 		RawBody            []byte
@@ -68,10 +69,6 @@ type (
 	DiscoveryItemInput struct {
 		ID     string `path:"id" doc:"Resource type name or schema URN"`
 		Filter string `query:"filter" doc:"Not allowed on discovery endpoints"`
-	}
-
-	UnsupportedInput struct {
-		ID string `path:"id" doc:"Resource ID"`
 	}
 
 	ScimOutput struct {
@@ -135,7 +132,7 @@ func toScimError(ctx context.Context, err error) *scimError {
 		return newScimError(http.StatusNotFound, "", "resource not found")
 	case errors.Is(err, userInternal.ErrUsernameTaken), errors.Is(err, userInternal.ErrEmailTaken):
 		return newScimError(http.StatusConflict, "uniqueness", err.Error())
-	case errors.Is(err, userInternal.ErrCannotRemoveLastAdmin):
+	case errors.Is(err, userInternal.ErrCannotRemoveLastAdmin), errors.Is(err, common.ErrNoGlobalAdminRemains):
 		return newScimError(http.StatusBadRequest, "mutability", err.Error())
 	case errors.Is(err, userInternal.ErrUsernameRequired):
 		return newScimError(http.StatusBadRequest, "invalidValue", err.Error())
@@ -162,7 +159,7 @@ func respond(ctx context.Context, v any, location string) (*ScimOutput, error) {
 	return &ScimOutput{ContentType: contentType, Location: location, Body: body}, nil
 }
 
-func respondUser(ctx context.Context, res types.ScimUser, attributes, excluded, location string) (*ScimOutput, error) {
+func respondResource(ctx context.Context, res any, attributes, excluded, location string) (*ScimOutput, error) {
 	projected, err := project(res, splitList(attributes), splitList(excluded))
 	if err != nil {
 		return nil, toScimError(ctx, err)
@@ -170,7 +167,7 @@ func respondUser(ctx context.Context, res types.ScimUser, attributes, excluded, 
 	return respond(ctx, projected, location)
 }
 
-func respondList(ctx context.Context, list types.ScimListResponse[types.ScimUser], attributes, excluded []string) (*ScimOutput, error) {
+func respondList[T any](ctx context.Context, list types.ScimListResponse[T], attributes, excluded []string) (*ScimOutput, error) {
 	resources := make([]map[string]any, len(list.Resources))
 	for i, res := range list.Resources {
 		projected, err := project(res, attributes, excluded)
@@ -205,56 +202,151 @@ func discoveryFilterForbidden(filter string) error {
 	return newScimError(http.StatusForbidden, "", "filtering is not supported on discovery endpoints")
 }
 
-func (h *ScimHandler) ListUsers(ctx context.Context, input *ListUsersInput) (*ScimOutput, error) {
+func listOptions(input *ListInput) (ListOptions, error) {
 	if input.SortBy != "" {
-		return nil, sortingUnsupported()
+		return ListOptions{}, sortingUnsupported()
 	}
 	startIndex, err := intParam(input.StartIndex, "startIndex", 1)
 	if err != nil {
-		return nil, err
+		return ListOptions{}, err
 	}
 	count, err := intParam(input.Count, "count", maxResults)
 	if err != nil {
+		return ListOptions{}, err
+	}
+	return ListOptions{
+		Filter:     input.Filter,
+		StartIndex: startIndex,
+		Count:      count,
+	}, nil
+}
+
+func (h *ScimHandler) ListUsers(ctx context.Context, input *ListInput) (*ScimOutput, error) {
+	opts, err := listOptions(input)
+	if err != nil {
 		return nil, err
 	}
-	list, err := h.service.ListUsers(ctx, ListOptions{Filter: input.Filter, StartIndex: startIndex, Count: count})
+	list, err := h.service.ListUsers(ctx, opts)
 	if err != nil {
 		return nil, toScimError(ctx, err)
 	}
 	return respondList(ctx, list, splitList(input.Attributes), splitList(input.ExcludedAttributes))
 }
 
-func (h *ScimHandler) Search(ctx context.Context, input *SearchInput) (*ScimOutput, error) {
-	var req types.ScimSearchRequest
+func (h *ScimHandler) ListGroups(ctx context.Context, input *ListInput) (*ScimOutput, error) {
+	opts, err := listOptions(input)
+	if err != nil {
+		return nil, err
+	}
+	list, err := h.service.ListGroups(ctx, opts)
+	if err != nil {
+		return nil, toScimError(ctx, err)
+	}
+	return respondList(ctx, list, splitList(input.Attributes), splitList(input.ExcludedAttributes))
+}
+
+func (h *ScimHandler) GetGroup(ctx context.Context, input *ResourceInput) (*ScimOutput, error) {
+	res, err := h.service.GetGroup(ctx, input.ID)
+	if err != nil {
+		return nil, toScimError(ctx, err)
+	}
+	return respondResource(ctx, res, input.Attributes, input.ExcludedAttributes, "")
+}
+
+func (h *ScimHandler) CreateGroup(ctx context.Context, input *CreateInput) (*ScimOutput, error) {
+	var res types.ScimGroup
+	if err := decodeBody(input.RawBody, &res); err != nil {
+		return nil, err
+	}
+	created, err := h.service.ProvisionGroup(ctx, "", res)
+	if err != nil {
+		return nil, toScimError(ctx, err)
+	}
+	return respondResource(ctx, created, input.Attributes, input.ExcludedAttributes, created.Meta.Location)
+}
+
+func (h *ScimHandler) ReplaceGroup(ctx context.Context, input *UpdateInput) (*ScimOutput, error) {
+	var res types.ScimGroup
+	if err := decodeBody(input.RawBody, &res); err != nil {
+		return nil, err
+	}
+	updated, err := h.service.ProvisionGroup(ctx, input.ID, res)
+	if err != nil {
+		return nil, toScimError(ctx, err)
+	}
+	return respondResource(ctx, updated, input.Attributes, input.ExcludedAttributes, "")
+}
+
+func (h *ScimHandler) PatchGroup(ctx context.Context, input *UpdateInput) (*ScimOutput, error) {
+	var req types.ScimPatchRequest
 	if err := decodeBody(input.RawBody, &req); err != nil {
 		return nil, err
 	}
+	updated, err := h.service.PatchGroup(ctx, input.ID, req)
+	if err != nil {
+		return nil, toScimError(ctx, err)
+	}
+	return respondResource(ctx, updated, input.Attributes, input.ExcludedAttributes, "")
+}
+
+func (h *ScimHandler) DeleteGroup(ctx context.Context, input *ResourceInput) (*struct{}, error) {
+	if err := h.service.DeleteGroup(ctx, input.ID); err != nil {
+		return nil, toScimError(ctx, err)
+	}
+	return nil, nil
+}
+
+func searchOptions(input *SearchInput) (types.ScimSearchRequest, ListOptions, error) {
+	var req types.ScimSearchRequest
+	if err := decodeBody(input.RawBody, &req); err != nil {
+		return req, ListOptions{}, err
+	}
 	if !containsFold(req.Schemas, types.ScimSchemaSearchRequest) {
-		return nil, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaSearchRequest)
+		return req, ListOptions{}, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaSearchRequest)
 	}
 	if req.SortBy != "" {
-		return nil, sortingUnsupported()
+		return req, ListOptions{}, sortingUnsupported()
 	}
-	list, err := h.service.ListUsers(ctx, ListOptions{
+	return req, ListOptions{
 		Filter:     req.Filter,
 		StartIndex: kit.FromPtr(req.StartIndex),
 		Count:      kit.Ternary(req.Count == nil, maxResults, kit.FromPtr(req.Count)),
-	})
+	}, nil
+}
+
+func (h *ScimHandler) Search(ctx context.Context, input *SearchInput) (*ScimOutput, error) {
+	req, opts, err := searchOptions(input)
+	if err != nil {
+		return nil, err
+	}
+	list, err := h.service.Search(ctx, opts)
 	if err != nil {
 		return nil, toScimError(ctx, err)
 	}
 	return respondList(ctx, list, req.Attributes, req.ExcludedAttributes)
 }
 
-func (h *ScimHandler) GetUser(ctx context.Context, input *UserInput) (*ScimOutput, error) {
+func (h *ScimHandler) SearchUsers(ctx context.Context, input *SearchInput) (*ScimOutput, error) {
+	req, opts, err := searchOptions(input)
+	if err != nil {
+		return nil, err
+	}
+	list, err := h.service.ListUsers(ctx, opts)
+	if err != nil {
+		return nil, toScimError(ctx, err)
+	}
+	return respondList(ctx, list, req.Attributes, req.ExcludedAttributes)
+}
+
+func (h *ScimHandler) GetUser(ctx context.Context, input *ResourceInput) (*ScimOutput, error) {
 	res, err := h.service.GetUser(ctx, input.ID)
 	if err != nil {
 		return nil, toScimError(ctx, err)
 	}
-	return respondUser(ctx, res, input.Attributes, input.ExcludedAttributes, "")
+	return respondResource(ctx, res, input.Attributes, input.ExcludedAttributes, "")
 }
 
-func (h *ScimHandler) CreateUser(ctx context.Context, input *CreateUserInput) (*ScimOutput, error) {
+func (h *ScimHandler) CreateUser(ctx context.Context, input *CreateInput) (*ScimOutput, error) {
 	var res types.ScimUser
 	if err := decodeBody(input.RawBody, &res); err != nil {
 		return nil, err
@@ -263,10 +355,10 @@ func (h *ScimHandler) CreateUser(ctx context.Context, input *CreateUserInput) (*
 	if err != nil {
 		return nil, toScimError(ctx, err)
 	}
-	return respondUser(ctx, created, input.Attributes, input.ExcludedAttributes, created.Meta.Location)
+	return respondResource(ctx, created, input.Attributes, input.ExcludedAttributes, created.Meta.Location)
 }
 
-func (h *ScimHandler) ReplaceUser(ctx context.Context, input *UpdateUserInput) (*ScimOutput, error) {
+func (h *ScimHandler) ReplaceUser(ctx context.Context, input *UpdateInput) (*ScimOutput, error) {
 	var res types.ScimUser
 	if err := decodeBody(input.RawBody, &res); err != nil {
 		return nil, err
@@ -275,10 +367,10 @@ func (h *ScimHandler) ReplaceUser(ctx context.Context, input *UpdateUserInput) (
 	if err != nil {
 		return nil, toScimError(ctx, err)
 	}
-	return respondUser(ctx, updated, input.Attributes, input.ExcludedAttributes, "")
+	return respondResource(ctx, updated, input.Attributes, input.ExcludedAttributes, "")
 }
 
-func (h *ScimHandler) PatchUser(ctx context.Context, input *UpdateUserInput) (*ScimOutput, error) {
+func (h *ScimHandler) PatchUser(ctx context.Context, input *UpdateInput) (*ScimOutput, error) {
 	var req types.ScimPatchRequest
 	if err := decodeBody(input.RawBody, &req); err != nil {
 		return nil, err
@@ -287,10 +379,10 @@ func (h *ScimHandler) PatchUser(ctx context.Context, input *UpdateUserInput) (*S
 	if err != nil {
 		return nil, toScimError(ctx, err)
 	}
-	return respondUser(ctx, updated, input.Attributes, input.ExcludedAttributes, "")
+	return respondResource(ctx, updated, input.Attributes, input.ExcludedAttributes, "")
 }
 
-func (h *ScimHandler) DeleteUser(ctx context.Context, input *UserInput) (*struct{}, error) {
+func (h *ScimHandler) DeleteUser(ctx context.Context, input *ResourceInput) (*struct{}, error) {
 	if err := h.service.DeleteUser(ctx, input.ID); err != nil {
 		return nil, toScimError(ctx, err)
 	}
@@ -308,44 +400,49 @@ func (h *ScimHandler) ListResourceTypes(ctx context.Context, input *DiscoveryInp
 	if err := discoveryFilterForbidden(input.Filter); err != nil {
 		return nil, err
 	}
-	return respond(ctx, listResponse([]map[string]any{userResourceType(h.service.BaseURL())}, 1, 1), "")
+	all := resourceTypes(h.service.BaseURL())
+	return respond(ctx, listResponse(all, len(all), 1), "")
 }
 
 func (h *ScimHandler) GetResourceType(ctx context.Context, input *DiscoveryItemInput) (*ScimOutput, error) {
 	if err := discoveryFilterForbidden(input.Filter); err != nil {
 		return nil, err
 	}
-	if input.ID != "User" {
+	all := resourceTypes(h.service.BaseURL())
+	i := slices.IndexFunc(all, func(resource map[string]any) bool {
+		return resource["id"] == input.ID
+	})
+	if i < 0 {
 		return nil, newScimError(http.StatusNotFound, "", "resource type not found")
 	}
-	return respond(ctx, userResourceType(h.service.BaseURL()), "")
+	return respond(ctx, all[i], "")
 }
 
 func (h *ScimHandler) ListSchemas(ctx context.Context, input *DiscoveryInput) (*ScimOutput, error) {
 	if err := discoveryFilterForbidden(input.Filter); err != nil {
 		return nil, err
 	}
-	return respond(ctx, listResponse([]map[string]any{userSchema(h.service.BaseURL())}, 1, 1), "")
+	return respond(ctx, listResponse([]map[string]any{userSchema(h.service.BaseURL()), groupSchema(h.service.BaseURL())}, 2, 1), "")
 }
 
 func (h *ScimHandler) GetSchema(ctx context.Context, input *DiscoveryItemInput) (*ScimOutput, error) {
 	if err := discoveryFilterForbidden(input.Filter); err != nil {
 		return nil, err
 	}
-	if input.ID != types.ScimSchemaUser {
+	switch input.ID {
+	case types.ScimSchemaUser:
+		return respond(ctx, userSchema(h.service.BaseURL()), "")
+	case types.ScimSchemaGroup:
+		return respond(ctx, groupSchema(h.service.BaseURL()), "")
+	default:
 		return nil, newScimError(http.StatusNotFound, "", "schema not found")
 	}
-	return respond(ctx, userSchema(h.service.BaseURL()), "")
 }
 
 func notImplemented(detail string) func(context.Context, *struct{}) (*ScimOutput, error) {
 	return func(context.Context, *struct{}) (*ScimOutput, error) {
 		return nil, newScimError(http.StatusNotImplemented, "", detail)
 	}
-}
-
-func groupsNotFound[T any](context.Context, *T) (*ScimOutput, error) {
-	return nil, newScimError(http.StatusNotFound, "", "the Group resource type is not supported; see /ResourceTypes")
 }
 
 func (h *ScimHandler) GetConfig(ctx context.Context, _ *struct{}) (*handlerutil.Out[types.ScimConfig], error) {

@@ -6,8 +6,9 @@ type (
 	Group struct {
 		database.BaseModel
 
-		Description *string `json:"description,omitempty" gorm:"column:description"`
-		Name        string  `json:"name" gorm:"column:name;not null;uniqueIndex" sortable:"true"`
+		Description    *string `json:"description,omitempty" gorm:"column:description"`
+		ScimExternalID *string `json:"-" gorm:"column:scim_external_id"`
+		Name           string  `json:"name" gorm:"column:name;not null;uniqueIndex" sortable:"true"`
 	}
 
 	GroupMember struct {
@@ -43,6 +44,7 @@ const (
 	SourceOidc   = "oidc"
 	SourceLdap   = "ldap"
 	SourceEnv    = "env"
+	SourceScim   = "scim"
 )
 
 func (Group) TableName() string { return "groups" }
