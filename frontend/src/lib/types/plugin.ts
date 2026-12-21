@@ -1,0 +1,41 @@
+export interface PluginStore {
+	plugins: PluginInfo[];
+	registries: PluginRegistry[];
+}
+export interface PluginRegistry {
+	name: string;
+	url: string;
+	description: string;
+	enabled: boolean;
+	lastFetchError?: string;
+}
+
+export interface PluginForm {
+	method: string;
+	submit: string;
+	fields?: { key: string; label: string; type: 'number' | 'text'; min?: number }[];
+	results?: Record<string, string>;
+}
+
+export interface PluginInfo {
+	activities?: Record<string, string>;
+	hooks?: Record<string, string>;
+	form?: PluginForm;
+	id: string;
+	distributed: boolean;
+	registryUrl?: string;
+	sha256?: string;
+	roleNames: string[];
+	backgroundChoices: string[];
+	name: string;
+	version?: string;
+	author?: string;
+	description?: string;
+	title?: string;
+	icon?: string;
+	permissions: string[];
+	enabled: boolean;
+	available: boolean;
+	frontend: boolean;
+	worker?: boolean;
+}

@@ -798,7 +798,10 @@ func (s *AuthService) CheckSessionActive(ctx context.Context, userID, sessionID 
 }
 
 func (s *AuthService) RequirePasswordChanged(localUser *userInternal.User, operationID string) error {
-	if !localUser.RequiresPasswordChange || buildables.HasBuildFeature("autologin") || slices.Contains(passwordChangeAllowedOperations, operationID) {
+	if !localUser.RequiresPasswordChange || slices.Contains(passwordChangeAllowedOperations, operationID) {
+		return nil
+	}
+	if buildables.HasBuildFeature("autologin") && s.config.AutoLoginUsername != "" && strings.EqualFold(localUser.Username, s.config.AutoLoginUsername) {
 		return nil
 	}
 	return ErrPasswordChangeRequired

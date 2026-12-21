@@ -1,0 +1,245 @@
+package plugin
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sync"
+
+	"go.uber.org/fx"
+
+	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/config"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/types/v3"
+	"getarcane.dev/types/v3/plugin"
+)
+
+type (
+	Params struct {
+		fx.In
+		Context      context.Context
+		Lifecycle    fx.Lifecycle
+		Config       *config.Config
+		Environments *environmentInternal.EnvironmentService
+		Scheduler    types.DynamicScheduler
+		Activities   *activityInternal.ActivityService
+		Events       *eventInternal.EventService
+		Roles        *roleInternal.RoleService
+		KV           *kvInternal.KVService
+		HTTPClient   *http.Client
+	}
+
+	Service struct {
+		deps Params
+
+		client  *http.Client
+		plugins map[string]installed
+		api     *authz.OperationRecorder
+
+		registries []types.PluginRegistry
+		stops      []func()
+		mu         sync.RWMutex
+		installMu  sync.Mutex
+		manager    bool
+	}
+
+	installed struct {
+		rbac       plugin.RBAC
+		background *[]string
+		delivery   []byte
+		config     map[string]any
+		html       string
+		worker     *process
+		info       types.PluginInfo
+	}
+
+	manifest plugin.Package
+)
+
+const directory = "data/plugins"
+
+var (
+	validHook      = regexp.MustCompile(`^(auth\.signIn|lifecycle\.(start|stop)|event\.(\*|[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*)|action\.(before|after)\.(\*|[a-zA-Z0-9_-]+))$`)
+	errUnavailable = common.Classify(common.ErrNotFound, errors.New("plugin is unavailable"))
+)
+
+func NewService(p Params) (*Service, error) {
+	client, clientErr := httpx.NewSafeOutboundHTTPClient(p.HTTPClient, nil)
+	if clientErr != nil {
+		return nil, fmt.Errorf("configure plugin registry client: %w", clientErr)
+	}
+	_, doc, err := readConfig[pluginSettings]()
+	if err != nil {
+		slog.ErrorContext(p.Context, "Plugins disabled due to invalid configuration", "error", err)
+	}
+	s := &Service{
+		deps:       p,
+		client:     client,
+		plugins:    make(map[string]installed),
+		manager:    !p.Config.AgentEnabled,
+		registries: doc.registries(),
+	}
+	s.discover(doc.Plugins)
+	if s.manager {
+		if id := doc.SignInProvider; id != "" && doc.Plugins[id].Enabled {
+			if s.plugins[id].hook(signInHook) == "" {
+				slog.WarnContext(p.Context, "Sign-in provider unavailable", "pluginId", id)
+			} else {
+				p.Config.SignInProvider.Store(&id)
+				slog.WarnContext(p.Context, "Plugin handles sign-in for unauthenticated visitors", "pluginId", id)
+			}
+		}
+		p.Environments.RegisterResourceSync("plugins", s.syncEnvironment)
+	}
+	s.registerHooks()
+	return s, nil
+}
+
+func (s *Service) discover(configured map[string]pluginSettings) {
+	ctx := s.deps.Context
+	entries, err := os.ReadDir(directory)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.ErrorContext(ctx, "Cannot read plugins directory", "error", err)
+	}
+	found := make(map[string]bool, len(entries))
+	for id := range configured {
+		found[id] = false
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			found[entry.Name()] = true
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(found)) {
+		if !plugin.ValidID.MatchString(id) {
+			continue
+		}
+		settings := configured[id]
+		if found[id] {
+			b, loadErr := localBundle(id)
+			if loadErr == nil {
+				s.plugins[id], loadErr = s.load(b, settings)
+			}
+			if loadErr == nil {
+				s.registerRoles(s.plugins[id], settings)
+				continue
+			}
+			slog.WarnContext(ctx, "Plugin unavailable", "pluginId", id, "error", loadErr)
+		} else if settings.Enabled {
+			slog.WarnContext(ctx, "Plugin directory missing", "pluginId", id)
+		}
+		s.plugins[id] = installed{info: types.PluginInfo{
+			ID:      id,
+			Name:    id,
+			Enabled: settings.Enabled,
+		}}
+	}
+}
+
+func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
+	m := b.manifest
+	if !settings.Enabled {
+		return installed{info: m.info(settings, "", "")}, nil
+	}
+	if err := m.checkGrants(settings); err != nil {
+		return installed{}, err
+	}
+	var body []byte
+	if s.manager && settings.Distribute {
+		var err error
+		body, err = b.delivery(settings.BackgroundPermissions)
+		if err != nil {
+			return installed{}, err
+		}
+	}
+	target := runtime.GOOS + "-" + runtime.GOARCH
+	if !slices.Contains(m.Targets, target) {
+		return installed{}, fmt.Errorf("plugin does not include %s", target)
+	}
+	worker := s.lookup(m.ID).worker
+	if worker == nil {
+		worker = &process{dir: filepath.Join(directory, m.ID), target: target, done: make(chan struct{})}
+	}
+	return installed{
+		//exhaustruct:enforce
+		info:       m.info(settings, "", ""),
+		html:       string(b.files[m.Frontend.Entry]),
+		worker:     worker,
+		config:     settings.Config,
+		rbac:       m.RBAC,
+		background: settings.BackgroundPermissions,
+		delivery:   body,
+	}, nil
+}
+
+func (s *Service) lookup(id string) installed {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.plugins[id]
+}
+
+func (s *Service) List() []types.PluginInfo {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := make([]types.PluginInfo, 0, len(s.plugins))
+	for _, id := range slices.Sorted(maps.Keys(s.plugins)) {
+		item := s.plugins[id]
+		info := item.info
+		if item.worker != nil {
+			info.Available = item.worker.current.Load() != nil
+		}
+		result = append(result, info)
+	}
+	return result
+}
+
+func (m manifest) info(settings pluginSettings, checksum, registryURL string) types.PluginInfo {
+	var roleNames, choices []string
+	for _, role := range m.RBAC.Roles {
+		roleNames = append(roleNames, role.Name)
+	}
+	for _, permission := range m.Permissions {
+		if permission != "*" {
+			choices = append(choices, permission)
+		}
+	}
+	//exhaustruct:enforce
+	return types.PluginInfo{
+		Hooks:             m.Hooks,
+		Activities:        m.Activities,
+		Worker:            m.Worker,
+		RegistryURL:       registryURL,
+		Form:              m.Frontend.Form,
+		ID:                m.ID,
+		Name:              m.Name,
+		Version:           m.Version,
+		Description:       m.Description,
+		Author:            m.Author,
+		Title:             cmp.Or(m.Frontend.Navigation.Title, m.Name),
+		Icon:              m.Frontend.Navigation.Icon,
+		Permissions:       m.Permissions,
+		Enabled:           settings.Enabled,
+		SHA256:            checksum,
+		Available:         true,
+		Frontend:          m.Frontend.Entry != "" || m.Frontend.Form != nil,
+		Distributed:       settings.Distribute,
+		RoleNames:         roleNames,
+		BackgroundChoices: choices,
+	}
+}

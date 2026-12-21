@@ -647,7 +647,10 @@
 
 {#snippet RowActions({ item }: { item: ImageRow })}
 	{const envId = $derived(item.environmentId)}
-	<RowActionsMenu name={item.repo && item.repo !== '<none>' ? `${item.repo}:${item.tag}` : item.id}>
+	<RowActionsMenu
+		resource={{ type: 'image', id: item.id, envId: item.environmentId }}
+		name={item.repo && item.repo !== '<none>' ? `${item.repo}:${item.tag}` : item.id}
+	>
 		<DropdownMenu.Item
 			onclick={() => goto(resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(envId)}`, { imageId: item.id }))}
 		>

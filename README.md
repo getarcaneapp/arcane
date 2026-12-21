@@ -30,6 +30,8 @@
 
 For setup instructions, configuration details, and development guides, visit the **[official documentation site](https://getarcane.app)**.
 
+Learn how to [install and build plugins](https://getarcane.app/docs/plugins) or browse the [community plugins](https://github.com/getarcaneapp/plugins).
+
 ## Sponsors
 
 This project is supported by the following amazing people:

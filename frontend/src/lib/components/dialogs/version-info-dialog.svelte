@@ -37,14 +37,12 @@
 		nodeVersion: 'v26.0.0',
 		svelteKitVersion: '3.0.0-next.1',
 		buildTime: '2026-04-15T12:00:00Z',
-		enabledFeatures: ['autologin'],
 		currentDigest: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
 		releaseUrl: 'https://github.com/getarcaneapp/arcane/releases/tag/v1.2.4'
 	} as VersionInfo;
 
 	const displayInfo = $derived(debugMode ? mockVersionInfo : versionInfo);
 
-	const enabledFeatures = $derived((displayInfo.enabledFeatures ?? []).filter(Boolean).join(', '));
 	const logoColor = $derived(resolveLogoColor(mode.current === 'dark'));
 	const branding = $derived(logoBranding());
 	const logoUrl = $derived(getApplicationLogo(false, logoColor, logoColor, branding));
@@ -108,8 +106,6 @@
 		{#if displayInfo.buildTime && displayInfo.buildTime !== 'unknown'}
 			{@render infoRow(m.build_time(), displayInfo.buildTime, false)}
 		{/if}
-
-		{@render infoRow(m.version_info_build_features(), enabledFeatures || '-')}
 
 		{#if canToggleSettings}
 			{@render settingToggle(

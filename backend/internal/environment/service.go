@@ -58,6 +58,7 @@ type (
 		*Lister
 		RemoteTransport
 
+		extraSyncs  []resourceSync
 		remoteSyncs remoteSyncQueue
 
 		variableSyncer   VariableSyncer
@@ -849,12 +850,17 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 	})
 }
 
+// RegisterResourceSync adds a manager resource during application setup.
+func (s *EnvironmentService) RegisterResourceSync(kind string, syncEnvironment func(context.Context, string) error) {
+	s.extraSyncs = append(s.extraSyncs, resourceSync{kind: kind, sync: syncEnvironment})
+}
+
 func (s *EnvironmentService) resourceSyncs() []resourceSync {
-	return []resourceSync{
+	return append([]resourceSync{
 		{kind: "container registries", sync: s.SyncRegistriesToEnvironment},
 		{kind: "S3 destinations", sync: s.SyncS3DestinationsToEnvironment},
 		{kind: "git repositories", sync: s.SyncRepositoriesToEnvironment},
-	}
+	}, s.extraSyncs...)
 }
 
 func DisplayName(environmentID, storedName string) string {

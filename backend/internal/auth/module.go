@@ -13,6 +13,8 @@ import (
 )
 
 type (
+	signInProvider func(context.Context, types.SessionMeta) (types.AuthLogin, error)
+
 	Module struct {
 		service                *AuthService
 		user                   *userInternal.UserService
@@ -47,38 +49,28 @@ func (m *Module) Service() *AuthService {
 	return m.service
 }
 
-func (m *Module) RegisterRoutes(api huma.API) {
+func (m *Module) RegisterRoutes(api huma.API, signIn signInProvider) {
 	for _, register := range buildableRoutes {
 		register(api, m.Service())
 	}
 	if m == nil {
-		RegisterAuth(api, nil, nil, nil, nil)
-		return
+		m = &Module{}
 	}
-	RegisterAuth(api, m.user, m.service, m.settings, m.beginMFAAuthentication)
-}
-
-func RegisterAuth(
-	api huma.API,
-	userService *userInternal.UserService,
-	authService *AuthService,
-	settingsService *settingsInternal.SettingsService,
-	beginMFAAuthentication func(
-		context.Context,
-		string,
-		types.SessionMeta,
-		string,
-	) (
-		*types.MFAChallenge,
-		error,
-	),
-) {
 	h := &AuthHandler{
-		userService:            userService,
-		authService:            authService,
-		beginMFAAuthentication: beginMFAAuthentication,
-		settingsService:        settingsService,
+		signIn:                 signIn,
+		userService:            m.user,
+		authService:            m.service,
+		beginMFAAuthentication: m.beginMFAAuthentication,
+		settingsService:        m.settings,
 	}
+
+	huma.Register(api, huma.Operation{
+		OperationID: "plugin-sign-in",
+		Method:      http.MethodPost,
+		Path:        "/auth/plugins",
+		Hidden:      true,
+		Security:    []map[string][]string{},
+	}, h.PluginSignIn)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "login",

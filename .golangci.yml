@@ -194,6 +194,8 @@ linters:
           alias: passkeyInternal
         - pkg: getarcane.dev/arcane/v3/internal/playwright
           alias: playwrightInternal
+        - pkg: getarcane.dev/arcane/v3/internal/plugin
+          alias: pluginInternal
         - pkg: getarcane.dev/arcane/v3/internal/podman
           alias: podmanInternal
         - pkg: getarcane.dev/arcane/v3/internal/port

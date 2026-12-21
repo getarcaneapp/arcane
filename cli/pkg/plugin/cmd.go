@@ -1,0 +1,37 @@
+package plugin
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"getarcane.dev/cli/v3/internal/cmdutil"
+	"getarcane.dev/cli/v3/internal/plugin"
+)
+
+func Command() *cobra.Command {
+	var dest string
+	var targets []string
+	cmd := &cobra.Command{Use: "plugin", Short: "Develop Arcane plugins"}
+	build := &cobra.Command{
+		Use:   "build [directory]",
+		Short: "Build a trusted Go plugin and run it locally to generate its manifest",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			path, err := plugin.Build(cmd.Context(), cmd.Flags().Arg(0), dest, targets)
+			if err != nil {
+				return err
+			}
+			if cmdutil.JSONOutputEnabled(cmd) {
+				return cmdutil.PrintJSON(map[string]string{"path": path})
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), path)
+			return err
+		},
+	}
+	build.Flags().StringSliceVar(&targets, "target", nil, "Target os-arch (repeatable, defaults to all Arcane release platforms and this machine)")
+	build.Flags().StringVarP(&dest, "output", "o", "", "ZIP path (default <plugin-id>.zip)")
+	cmd.AddCommand(build)
+	cmdutil.SetScope(cmdutil.ScopeGlobal, cmd)
+	return cmd
+}

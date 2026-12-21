@@ -78,7 +78,7 @@ const scalarDocsHTML = `<!doctype html>
 </html>`
 
 func registerManagerRoutes(api huma.API, p SetupParams) {
-	p.ManagerDeps.Auth.RegisterRoutes(api)
+	p.ManagerDeps.Auth.RegisterRoutes(api, p.Deps.Plugin.SignIn)
 	passkeyInternal.RegisterPasskeys(api, p.ManagerDeps.Passkey, p.Deps.AuthService, p.ManagerDeps.User.Service())
 	p.ManagerDeps.ApiKey.RegisterRoutes(api)
 	federatedInternal.RegisterFederatedCredentials(api, p.ManagerDeps.Federated)

@@ -9,6 +9,7 @@ import (
 
 type (
 	VersionInfo struct {
+		SignInProvider   string   `json:"signInProvider,omitempty"`
 		CurrentVersion   string   `json:"currentVersion"`
 		CurrentTag       string   `json:"currentTag,omitempty"`
 		CurrentDigest    string   `json:"currentDigest,omitempty"`
@@ -25,6 +26,7 @@ type (
 		ReleaseNotes     string   `json:"releaseNotes,omitempty"`
 		ReleasedAt       string   `json:"releasedAt,omitempty"`
 		EnabledFeatures  []string `json:"enabledFeatures,omitempty"`
+		Buildables       []string `json:"buildables,omitempty"`
 		DigestPinned     bool     `json:"digestPinned,omitempty"`
 		IsSemverVersion  bool     `json:"isSemverVersion"`
 		IsStableVersion  bool     `json:"isStableVersion"`

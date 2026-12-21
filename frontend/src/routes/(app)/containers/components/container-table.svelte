@@ -1140,7 +1140,7 @@
 		{#if view === 'grid'}
 			{@render StateActions(item, getRowActionStatus(item))}
 		{/if}
-		<RowActionsMenu name={getContainerDisplayName(item)}>
+		<RowActionsMenu resource={{ type: 'container', id: item.id, envId: item.environmentId }} name={getContainerDisplayName(item)}>
 			<DropdownMenu.Item
 				onclick={() =>
 					goto(resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id }))}

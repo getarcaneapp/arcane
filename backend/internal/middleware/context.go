@@ -24,6 +24,7 @@ const (
 	HeaderForwardedPermissions                  = "X-Arcane-Forwarded-Permissions"
 	HeaderIconCatalog                           = "X-Arcane-Icon-Catalog"
 	ContextKeyApiKeyID               ContextKey = "apiKeyID"
+	ContextKeyPluginOperation        ContextKey = "pluginOperation"
 	ContextKeyUserID                 ContextKey = "userID"
 	ContextKeyCurrentSessionID       ContextKey = "currentSessionID"
 	ContextKeyCurrentSessionSource   ContextKey = "currentSessionSource"

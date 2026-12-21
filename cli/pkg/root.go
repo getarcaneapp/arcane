@@ -37,6 +37,7 @@ import (
 	"getarcane.dev/cli/v3/pkg/images"
 	"getarcane.dev/cli/v3/pkg/jobs"
 	"getarcane.dev/cli/v3/pkg/networks"
+	"getarcane.dev/cli/v3/pkg/plugin"
 	"getarcane.dev/cli/v3/pkg/podman"
 	"getarcane.dev/cli/v3/pkg/projects"
 	"getarcane.dev/cli/v3/pkg/registries"
@@ -135,7 +136,7 @@ func NewRootCommand() *cobra.Command {
 		containers.Command(), imagesCmd, volumes.Command(), networks.Command(), projects.Command(), agents.Command(),
 		registries.Command(), repos.Command(), templates.Command(), settings.Command(), jobs.Command(), system.Command(),
 		updater.Command(), selfupdate.Command(), admin.Command(), gitops.Command(), variables.Command(), variables.SecretsCommand(), activities.Command(),
-		webhooks.Command(), podman.Command(),
+		webhooks.Command(), podman.Command(), plugin.Command(),
 	)
 	instrumentCommandTree(root)
 	return root

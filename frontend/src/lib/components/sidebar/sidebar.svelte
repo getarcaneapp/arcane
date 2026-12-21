@@ -1,6 +1,7 @@
 <script lang="ts" module>
 	import {
 		navigationItems,
+		pluginIcon,
 		getSwarmNavigationItems,
 		getPodmanNavigationItems,
 		filterByPermissions
@@ -8,6 +9,7 @@
 </script>
 
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import type { ComponentProps } from 'svelte';
 
 	import ActivityCenterTrigger from '#lib/components/activity/activity-center-trigger.svelte';
@@ -16,6 +18,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
 	import { SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
@@ -70,7 +73,22 @@
 	const podmanItems = $derived(
 		filterByPermissions(getPodmanNavigationItems(podmanStatuses), effectiveUser ?? null, permissionsManifest)
 	);
-	const adminItems = $derived(filterByPermissions(navigationItems.adminItems, effectiveUser ?? null, permissionsManifest));
+	const permittedAdminItems = $derived(
+		filterByPermissions(navigationItems.adminItems, effectiveUser ?? null, permissionsManifest)
+	);
+	const adminItems = $derived(permittedAdminItems.filter((item) => item.accessSurfaceId !== 'route.plugins'));
+	const hooks = usePluginHooks();
+	const pluginItems = $derived.by(() => {
+		const manage = permittedAdminItems.find((item) => item.accessSurfaceId === 'route.plugins');
+		const entries = hooks.at('sidebar');
+		const multipleEnvironments = entries.some((entry) => entry.environment.id !== entries[0]?.environment.id);
+		const pages = entries.map(({ environment, plugin, title }) => ({
+			title: multipleEnvironments ? `${title} · ${environment.name}` : title,
+			url: resolve(`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}`, { id: plugin.id }),
+			icon: pluginIcon(plugin)
+		}));
+		return manage ? [{ ...manage, title: m.manage() }, ...pages] : pages;
+	});
 </script>
 
 <VersionInfoDialog
@@ -124,6 +142,9 @@
 		{/if}
 		{#if podmanItems.length > 0}
 			<SidebarItemGroup label={m.podman()} items={podmanItems} />
+		{/if}
+		{#if pluginItems.length > 0}
+			<SidebarItemGroup label={m.plugins_preview()} items={pluginItems} exact />
 		{/if}
 		{#if adminItems.length > 0}
 			<SidebarItemGroup label={m.sidebar_administration()} items={adminItems} />

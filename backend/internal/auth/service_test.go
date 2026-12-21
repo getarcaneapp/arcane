@@ -20,7 +20,6 @@ import (
 
 	mobyClient "github.com/moby/moby/client"
 
-	"getarcane.dev/arcane/v3/buildables"
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -799,7 +798,7 @@ func TestRequirePasswordChanged(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := s.RequirePasswordChanged(tt.user, tt.operationID)
-			if tt.wantErr == nil || buildables.HasBuildFeature("autologin") {
+			if tt.wantErr == nil {
 				require.NoError(t, err)
 				return
 			}

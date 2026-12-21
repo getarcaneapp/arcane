@@ -149,7 +149,9 @@ export const load: LayoutLoad = async ({ url, depends }) => {
 	}
 
 	settingsStore.autoLoginEnabled.set(autoLoginConfig?.enabled === true);
-	if (autoLoginConfig?.enabled && !user) {
+	if (browser && !user && versionInformation.signInProvider) {
+		user = await authService.attemptSignIn('plugins');
+	} else if (autoLoginConfig?.enabled && !user) {
 		user = await dataOrNull(queryClient.query(autoLoginAttemptQuery()));
 	}
 

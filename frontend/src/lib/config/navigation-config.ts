@@ -45,6 +45,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import type { FeatureID } from '#lib/types/features.js';
+import type { PluginInfo } from '#lib/types/plugin.js';
 import type { PodmanStatus } from '#lib/types/podman.js';
 import type { PermissionsManifest } from '#lib/types/role.js';
 import type { User } from '#lib/types/user.js';
@@ -226,6 +227,12 @@ export const navigationItems: NavigationSections = {
 		}
 	],
 	adminItems: [
+		{
+			title: m.plugins_preview(),
+			url: resolve('/(app)/plugins'),
+			icon: LayersIcon,
+			accessSurfaceId: 'route.plugins'
+		},
 		{
 			title: m.environments_title(),
 			url: resolve('/(app)/agents'),
@@ -437,6 +444,17 @@ export function getNavigationTitleForPath(pathname: string): string | undefined 
 	};
 	visit(Object.values(navigationItems).flat());
 	return title;
+}
+
+const pluginIcons = new Map([
+	['hard-drive', VolumesIcon],
+	['code', CodeIcon],
+	['chart', StatsIcon]
+]);
+
+export function pluginIcon(plugin: PluginInfo) {
+	if (plugin.hooks?.['auth.signIn']) return LockIcon;
+	return pluginIcons.get(plugin.icon ?? '') ?? LayersIcon;
 }
 
 export function getSettingsSubpageUrlsInNavOrder(): string[] {

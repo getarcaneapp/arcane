@@ -67,6 +67,7 @@ const PROTECTED_PREFIXES = [
 	'/volumes',
 	'/networks',
 	'/podman',
+	'/plugins',
 	'/ports',
 	'/settings',
 	'/swarm',

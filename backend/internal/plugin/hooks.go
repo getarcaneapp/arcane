@@ -1,0 +1,326 @@
+package plugin
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"go.uber.org/fx"
+
+	kit "kit.getarcane.app"
+
+	"getarcane.dev/arcane/v3/internal/common"
+	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
+	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/types/v3"
+	pluginSDK "getarcane.dev/types/v3/plugin"
+)
+
+const signInHook = "auth.signIn"
+
+func reserved(hooks map[string]string, method string) bool {
+	for name, value := range hooks {
+		if name == method || name == "schedule."+method || (!strings.HasPrefix(name, "ui.") && value == method) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p installed) hook(name string) string {
+	if p.worker == nil || (name != signInHook && p.background == nil) {
+		return ""
+	}
+	hooks := p.info.Hooks
+	if method, scheduled := strings.CutPrefix(name, "schedule."); scheduled {
+		return method
+	}
+	if strings.HasPrefix(name, "event.") {
+		return cmp.Or(hooks[name], hooks["event.*"])
+	}
+	if strings.HasPrefix(name, "action.") {
+		return cmp.Or(hooks[name], hooks[name[:strings.LastIndexByte(name, '.')]+".*"])
+	}
+	return hooks[name]
+}
+
+// Only the explicitly selected manager plugin receives this private input.
+func (s *Service) SignIn(ctx context.Context, meta types.SessionMeta) (types.AuthLogin, error) {
+	id := kit.FromPtr(s.deps.Config.SignInProvider.Load())
+	if id == "" {
+		return types.AuthLogin{}, errUnavailable
+	}
+	secret, _, _ := kit.LookupEnvOrFile("ARCANE_PLUGIN_" + strings.ToUpper(id) + "_SECRET")
+	result, err := s.runHook(ctx, s.lookup(id), signInHook, map[string]any{"ip": meta.IPAddress, "userAgent": meta.UserAgent, "secret": secret})
+	if err != nil {
+		return types.AuthLogin{}, err
+	}
+	username, _ := result["username"].(string)
+	password, _ := result["password"].(string)
+	if username == "" || password == "" || kit.FromPtr(s.deps.Config.SignInProvider.Load()) != id {
+		return types.AuthLogin{}, errUnavailable
+	}
+	return types.AuthLogin{Username: username, Password: password}, nil
+}
+
+func (m manifest) checkGrants(settings pluginSettings) error {
+	for _, permission := range m.Permissions {
+		if !slices.Contains(settings.Permissions, "*") && !slices.Contains(settings.Permissions, permission) {
+			return fmt.Errorf("ungranted permission %q", permission)
+		}
+	}
+	for _, permission := range kit.FromPtr(settings.BackgroundPermissions) {
+		if !authz.IsKnownPermission(permission) || (!slices.Contains(m.Permissions, "*") && !slices.Contains(m.Permissions, permission)) {
+			return fmt.Errorf("invalid background permission %q", permission)
+		}
+	}
+	return nil
+}
+
+func (m manifest) validateHooks() error {
+	for method, title := range m.Activities {
+		if !pluginSDK.ValidID.MatchString(method) || reserved(m.Hooks, method) || strings.TrimSpace(title) == "" || len(title) > 128 {
+			return fmt.Errorf("invalid activity %q", method)
+		}
+	}
+	for name, value := range m.Hooks {
+		if strings.HasPrefix(name, "ui.") {
+			continue
+		}
+		if method, ok := strings.CutPrefix(name, "schedule."); ok {
+			if !pluginSDK.ValidID.MatchString(method) {
+				return fmt.Errorf("invalid job method %q", method)
+			}
+			if _, err := schedule.Normalize(value, method); err != nil {
+				return err
+			}
+			continue
+		}
+		if !pluginSDK.ValidID.MatchString(value) || !validHook.MatchString(name) {
+			return fmt.Errorf("invalid plugin hook %q", name)
+		}
+	}
+	for _, method := range m.RBAC.Permissions {
+		if !pluginSDK.ValidID.MatchString(method) || reserved(m.Hooks, method) {
+			return fmt.Errorf("invalid permission method %q", method)
+		}
+	}
+	for _, role := range m.RBAC.Roles {
+		for _, permission := range role.Permissions {
+			if !slices.Contains(m.RBAC.Permissions, permission) && (!authz.IsKnownPermission(permission) || !slices.Contains(m.Permissions, permission)) {
+				return fmt.Errorf("undeclared role permission %q", permission)
+			}
+		}
+	}
+	return m.validateFrontend()
+}
+
+func (m manifest) validateFrontend() error {
+	for name, value := range m.Hooks {
+		target, ui := strings.CutPrefix(name, "ui.")
+		if !ui {
+			continue
+		}
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("UI hook %q requires a title", name)
+		}
+		resource, method, direct := strings.Cut(target, ".actions.")
+		if direct && slices.Contains([]string{"project", "container", "image", "network", "volume"}, resource) {
+			if !pluginSDK.ValidID.MatchString(method) || reserved(m.Hooks, method) {
+				return fmt.Errorf("invalid action %q", name)
+			}
+			continue
+		}
+		if target == "app" && m.Frontend.Entry != "" {
+			continue
+		}
+		if !slices.Contains([]string{"sidebar", "dashboard.widget", "container.tab", "container.actions"}, target) || (m.Frontend.Entry == "" && m.Frontend.Form == nil) {
+			return fmt.Errorf("unknown UI hook or missing frontend for %q", name)
+		}
+	}
+
+	if form := m.Frontend.Form; form != nil {
+		if m.Frontend.Entry != "" || !pluginSDK.ValidID.MatchString(form.Method) || form.Submit == "" || reserved(m.Hooks, form.Method) {
+			return errors.New("frontend.form requires a backend command and submit label, and cannot be combined with frontend.entry")
+		}
+		fields := map[string]bool{}
+		for _, field := range form.Fields {
+			if !pluginSDK.ValidID.MatchString(field.Key) || fields[field.Key] || field.Label == "" || (field.Type != "text" && field.Type != "number") {
+				return fmt.Errorf("invalid or duplicate form field %q", field.Key)
+			}
+			fields[field.Key] = true
+		}
+	}
+	return nil
+}
+
+func (s *Service) registerHooks() {
+	s.deps.Lifecycle.Append(fx.Hook{
+		OnStart: func(ctx context.Context) error {
+			s.installMu.Lock()
+			defer s.installMu.Unlock()
+			for _, plugin := range s.plugins {
+				if plugin.worker == nil {
+					continue
+				}
+				if err := s.launch(ctx, plugin); err != nil {
+					slog.ErrorContext(ctx, "Cannot launch plugin", "pluginId", plugin.info.ID, "error", err)
+					continue
+				}
+				if err := s.startHooks(ctx, plugin); err != nil {
+					slog.ErrorContext(ctx, "Cannot start plugin", "pluginId", plugin.info.ID, "error", err)
+				}
+			}
+			return nil
+		},
+		OnStop: func(ctx context.Context) error {
+			s.installMu.Lock()
+			defer s.installMu.Unlock()
+			for _, stop := range s.stops {
+				stop()
+			}
+			for _, plugin := range s.plugins {
+				_, _ = s.runHook(ctx, plugin, "lifecycle.stop", nil)
+				if plugin.worker != nil {
+					plugin.worker.stop()
+				}
+			}
+			return nil
+		},
+	})
+}
+
+func (s *Service) registerRoles(plugin installed, settings pluginSettings) {
+	if !s.manager {
+		return
+	}
+	id := plugin.info.ID
+	if len(plugin.rbac.Permissions) > 0 {
+		s.deps.Roles.RegisterPluginPermissions(id, plugin.info.Name, plugin.rbac.Permissions)
+	}
+	if !settings.AllowRoles {
+		return
+	}
+	for _, role := range plugin.rbac.Roles {
+		grants := []string{authz.PermPluginsExecute}
+		for _, permission := range role.Permissions {
+			if slices.Contains(plugin.rbac.Permissions, permission) {
+				permission = "plugin:" + id + ":" + permission
+			}
+			grants = append(grants, permission)
+		}
+		_, err := s.deps.Roles.CreateRole(s.deps.Context, id+" / "+role.Name, nil, grants)
+		if err != nil && !errors.Is(err, common.ErrRoleNameTaken) {
+			slog.WarnContext(s.deps.Context, "Cannot create plugin role", "pluginId", id, "error", err)
+		}
+	}
+}
+
+func (s *Service) startHooks(ctx context.Context, plugin installed) error {
+	if plugin.background == nil {
+		return nil
+	}
+	id := plugin.info.ID
+	_, _ = s.runHook(ctx, plugin, "lifecycle.start", nil)
+	var events bool
+	for name, spec := range plugin.info.Hooks {
+		if strings.HasPrefix(name, "event.") {
+			events = true
+			continue
+		}
+		method, ok := strings.CutPrefix(name, "schedule.")
+		if !ok {
+			continue
+		}
+		if err := s.deps.Scheduler.AddJob(ctx, &types.GenericJob{
+			JobName:    "plugin-" + id + "." + method,
+			ScheduleFn: func(context.Context) string { return spec },
+			RunFn: func(ctx context.Context) (types.SchedulerOutcome, error) {
+				if _, err := s.runHook(ctx, plugin, name, nil); err != nil {
+					return types.SchedulerOutcome{}, err
+				}
+				return types.SchedulerOutcome{Status: types.RunStatusSucceeded}, nil
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	if !events {
+		return nil
+	}
+	queue := make(chan *eventInternal.Event, 32)
+	worker, cancel := context.WithCancel(s.deps.Context)
+	unsubscribe := s.deps.Events.Created.Subscribe(func(event *eventInternal.Event) {
+		kind := string(event.Type)
+		if plugin.hook("event."+kind) == "" || strings.HasPrefix(kit.FromPtr(event.UserID), "plugin:") {
+			return
+		}
+		select {
+		case queue <- event:
+		default:
+			slog.WarnContext(worker, "Plugin event queue full", "pluginId", id)
+		}
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-worker.Done():
+				return
+			case event := <-queue:
+				kind := string(event.Type)
+				_, _ = s.runHook(worker, plugin, "event."+kind, map[string]any{"type": kind, "id": event.ID, "resourceId": kit.FromPtr(event.ResourceID), "resourceName": kit.FromPtr(event.ResourceName)})
+			}
+		}
+	}()
+	s.stops = append(s.stops, func() { unsubscribe(); cancel(); <-done })
+	return nil
+}
+
+func (s *Service) runHook(ctx context.Context, p installed, name string, params map[string]any) (map[string]any, error) {
+	method := p.hook(name)
+	if method == "" {
+		return nil, nil
+	}
+	if name != signInHook {
+		ctx = s.backgroundContext(ctx, p)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	result, err := s.execute(ctx, p, pluginSDK.Context{
+		Method: method,
+		Hook:   name,
+		Params: params,
+		Config: p.config,
+	}, "")
+	if err != nil && name != signInHook {
+		slog.WarnContext(ctx, "Plugin hook failed", "pluginId", p.info.ID, "hook", name, "error", err)
+	}
+	return result, err
+}
+
+func (s *Service) backgroundContext(ctx context.Context, plugin installed) context.Context {
+	id := plugin.info.ID
+	ps := authz.NewPermissionSet()
+	for _, permission := range kit.FromPtr(plugin.background) {
+		if authz.IsOrgLevel(permission) {
+			if s.manager {
+				ps.AddGlobal(permission)
+			}
+		} else {
+			ps.AddEnv(types.LocalDockerEnvironmentID, permission)
+		}
+	}
+	actor := &types.Actor{ID: "plugin:" + id, Username: id}
+	ctx = context.WithValue(ctx, types.CurrentUserContextKey{}, actor)
+	ctx = context.WithValue(ctx, middleware.ContextKeyUserID, actor.ID)
+	return context.WithValue(ctx, middleware.ContextKeyUserPermissions, ps)
+}

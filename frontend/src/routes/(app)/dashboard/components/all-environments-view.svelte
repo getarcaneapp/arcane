@@ -826,7 +826,7 @@
 	</RetryBoundary>
 {/snippet}
 
-<div class="flex flex-col gap-4 pb-6">
+<div class="flex flex-col gap-4">
 	<header class="flex flex-wrap items-start justify-between gap-4">
 		<h1 class="min-w-0 text-2xl font-semibold tracking-tight">{heroGreeting}</h1>
 

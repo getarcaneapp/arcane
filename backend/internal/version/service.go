@@ -68,11 +68,13 @@ type (
 		settingsService          *settingsInternal.SettingsService
 		streamHub                *agg.Hub[types.VersionStreamEvent]
 		currentImage             *cache.Cache[struct{}, currentImageInfo]
+		signInProvider           *atomic.Pointer[string]
 		version                  string
 		revision                 string
 	}
 
 	VersionServiceParams struct {
+		SignInProvider           *atomic.Pointer[string]
 		HTTPClient               *http.Client
 		ContainerRegistryService *registryInternal.ContainerRegistryService
 		DockerService            *dockerInternal.DockerClientService
@@ -95,7 +97,8 @@ const (
 func NewVersionService(p VersionServiceParams) *VersionService {
 	var service *VersionService
 	service = &VersionService{
-		httpClient: cmp.Or(p.HTTPClient, http.DefaultClient),
+		signInProvider: cmp.Or(p.SignInProvider, new(atomic.Pointer[string])),
+		httpClient:     cmp.Or(p.HTTPClient, http.DefaultClient),
 		cache: &cache.Cache[struct{}, latestRelease]{
 			Load: func(struct{}) (latestRelease, bool, error) {
 				ctx, cancel := context.WithTimeout(context.Background(), defaultRequestTimeout) //nolint:forbidigo // Cache revalidation runs independently of request cancellation.
@@ -397,6 +400,7 @@ func (s *VersionService) GetAppVersionInfo(ctx context.Context) *types.VersionIn
 		}
 	}()
 
+	legacy := kit.Unique(kit.TrimNonEmpty(strings.Split(strings.ToLower(buildables.EnabledFeatures), ",")))
 	return &types.VersionInfo{
 		CurrentVersion:   ver,
 		CurrentTag:       current.Tag,
@@ -408,7 +412,9 @@ func (s *VersionService) GetAppVersionInfo(ctx context.Context) *types.VersionIn
 		GoVersion:        runtime.Version(),
 		NodeVersion:      config.NodeVersion,
 		SvelteKitVersion: config.SvelteKitVersion,
-		EnabledFeatures:  append(kit.Unique(kit.TrimNonEmpty(strings.Split(strings.ToLower(buildables.EnabledFeatures), ","))), apnsInternal.FeatureName),
+		EnabledFeatures:  kit.Unique(append(legacy, apnsInternal.FeatureName)),
+		SignInProvider:   kit.FromPtr(s.signInProvider.Load()),
+		Buildables:       legacy,
 		BuildTime:        config.BuildTime,
 		IsSemverVersion:  isSemver,
 		IsStableVersion:  semver.IsStable(strings.TrimSpace(s.version)),

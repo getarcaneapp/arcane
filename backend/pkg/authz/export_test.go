@@ -12,7 +12,7 @@ import (
 
 func TestBuildPermissionExport(t *testing.T) {
 	_, testAPI := humatest.New(t)
-	api := &OperationRecorder{API: testAPI}
+	api := &OperationRecorder{API: testAPI, ByID: make(map[string]*huma.Operation)}
 	handler := func(_ context.Context, _ *struct{}) (*struct{}, error) {
 		return &struct{}{}, nil
 	}

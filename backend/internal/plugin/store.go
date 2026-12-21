@@ -1,0 +1,225 @@
+package plugin
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"sync"
+
+	"go.yaml.in/yaml/v4"
+
+	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/types/v3"
+	"getarcane.dev/types/v3/plugin"
+)
+
+type (
+	installOptions struct {
+		BackgroundPermissions *[]string `json:"backgroundPermissions,omitzero"`
+		RegistryURL           string    `json:"registryUrl,omitempty"`
+		Version               string    `json:"version"`
+		SHA256                string    `json:"sha256,omitempty"`
+		Permissions           []string  `json:"permissions"`
+		AllowRoles            bool      `json:"allowRoles"`
+	}
+	delivery struct {
+		ID      string         `json:"id"`
+		Archive []byte         `json:"archive"`
+		Options installOptions `json:"options"`
+	}
+)
+
+const agentPlugins = "/api/agents/0/plugins"
+
+func (s *Service) install(ctx context.Context, pkg delivery) error {
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
+	id, opts := pkg.ID, pkg.Options
+	prior := s.lookup(id)
+	var b bundle
+	var err error
+	switch {
+	case !plugin.ValidID.MatchString(id):
+		return errUnavailable
+	case !s.manager:
+		b, err = s.stage(pkg.Archive, id, nil)
+	case opts.SHA256 != "" && prior.info.ID != "":
+		return common.Classify(common.ErrConflict, errors.New("plugin ID already in use, refresh the store"))
+	case opts.SHA256 != "":
+		b, err = s.download(ctx, id, opts)
+	case prior.delivery != nil:
+		return nil
+	case prior.info.Available:
+		b, err = localBundle(id)
+	default:
+		return errUnavailable
+	}
+	if err != nil {
+		return err
+	}
+	return s.activate(ctx, b, opts)
+}
+
+func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) error {
+	id := b.ID
+	prior := s.lookup(id)
+	if prior.info.Enabled && s.manager {
+		opts = installOptions{
+			Version:               prior.info.Version,
+			Permissions:           prior.info.Permissions,
+			BackgroundPermissions: prior.background,
+		}
+	}
+	if !prior.info.Available || b.Version != opts.Version || !slices.Equal(b.Permissions, opts.Permissions) {
+		return common.Classify(common.ErrConflict, errors.New("plugin changed, review the package again"))
+	}
+	if prior.info.Enabled && !s.manager {
+		return nil
+	}
+	_, doc, err := readConfig[pluginSettings]()
+	if err != nil {
+		return err
+	}
+	existing := doc.Plugins[id]
+	settings := pluginSettings{
+		Config:                existing.Config,
+		Permissions:           opts.Permissions,
+		AllowRoles:            s.manager && (opts.AllowRoles || existing.AllowRoles),
+		Distribute:            s.manager,
+		Enabled:               true,
+		BackgroundPermissions: cmp.Or(opts.BackgroundPermissions, existing.BackgroundPermissions),
+	}
+	item, err := s.load(b, settings)
+	if err != nil {
+		return common.Classify(common.ErrValidation, err)
+	}
+	var node yaml.Node
+	if encodeErr := node.Dump(settings); encodeErr != nil {
+		return encodeErr
+	}
+	if !prior.info.Enabled {
+		if launchErr := s.launch(ctx, item); launchErr != nil {
+			return fmt.Errorf("launch plugin: %w", launchErr)
+		}
+	}
+	if saveErr := updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }); saveErr != nil {
+		if !prior.info.Enabled {
+			item.worker.stop()
+		}
+		return fmt.Errorf("save plugin settings: %w", saveErr)
+	}
+	s.mu.Lock()
+	s.plugins[id] = item
+	s.mu.Unlock()
+	if !prior.info.Enabled {
+		s.registerRoles(item, settings)
+		return s.startHooks(ctx, item)
+	}
+	return nil
+}
+
+func (s *Service) distribute(ctx context.Context, id string, opts installOptions) ([]types.EnvironmentSyncStatus, error) {
+	ids, err := s.deps.Environments.ListEnabledRemoteEnvironmentIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if installErr := s.install(ctx, delivery{ID: id, Options: opts}); installErr != nil {
+		return nil, installErr
+	}
+	item := s.lookup(id)
+	results := make([]types.EnvironmentSyncStatus, len(ids)+1)
+	results[0] = types.EnvironmentSyncStatus{EnvironmentID: types.LocalDockerEnvironmentID, EnvironmentName: "Manager", Status: "synced"}
+	var wg sync.WaitGroup
+	for index, envID := range ids {
+		wg.Go(func() {
+			name := s.deps.Environments.ResolveEnvironmentName(ctx, envID)
+			if syncErr := s.send(ctx, envID, item); syncErr != nil {
+				results[index+1] = types.EnvironmentSyncStatus{EnvironmentID: envID, EnvironmentName: name, Status: "error", Error: syncErr.Error()}
+				return
+			}
+			results[index+1] = types.EnvironmentSyncStatus{EnvironmentID: envID, EnvironmentName: name, Status: "synced"}
+		})
+	}
+	wg.Wait()
+	return results, nil
+}
+
+// Reconnects must receive the same code and grants that the manager activated.
+func (b bundle) delivery(background *[]string) ([]byte, error) {
+	data, err := b.files.Archive()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(delivery{
+		ID: b.ID,
+		Options: installOptions{
+			Version:               b.Version,
+			Permissions:           b.Permissions,
+			BackgroundPermissions: background,
+		},
+		Archive: data,
+	})
+}
+
+func (s *Service) send(ctx context.Context, envID string, item installed) error {
+	var out types.ApiResponse[types.PluginInfo]
+	if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodPut, agentPlugins, item.delivery, &out); err != nil {
+		return err
+	}
+	if !item.matches(out.Data) {
+		return errors.New("agent did not activate the requested plugin")
+	}
+	return nil
+}
+
+func (p installed) matches(remote types.PluginInfo) bool {
+	return remote.Enabled && remote.Available && remote.ID == p.info.ID &&
+		remote.Version == p.info.Version && slices.Equal(remote.Permissions, p.info.Permissions)
+}
+
+func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
+	s.mu.RLock()
+	var items []installed
+	for _, item := range s.plugins {
+		if item.delivery != nil {
+			items = append(items, item)
+		}
+	}
+	s.mu.RUnlock()
+	if len(items) == 0 {
+		return nil
+	}
+	var remote types.ApiResponse[[]types.PluginInfo]
+	if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodGet, agentPlugins, nil, &remote); err != nil {
+		return err
+	}
+	var failures []error
+	for _, item := range items {
+		if slices.ContainsFunc(remote.Data, item.matches) {
+			continue
+		}
+		if err := s.send(ctx, envID, item); err != nil {
+			failures = append(failures, fmt.Errorf("sync %s: %w", item.info.ID, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (s *Service) setSignInProvider(ctx context.Context, id string) error {
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
+	if id != "" && s.lookup(id).hook(signInHook) == "" {
+		return errUnavailable
+	}
+	if err := updateConfig(func(doc *document[yaml.Node]) { doc.SignInProvider = id }); err != nil {
+		return fmt.Errorf("save sign-in provider: %w", err)
+	}
+	s.deps.Config.SignInProvider.Store(&id)
+	slog.WarnContext(ctx, "Plugin sign-in provider changed", "pluginId", id)
+	return nil
+}

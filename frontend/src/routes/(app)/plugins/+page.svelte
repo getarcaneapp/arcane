@@ -1,0 +1,207 @@
+<script lang="ts">
+	import { invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { useQueryClient } from '@tanstack/svelte-query';
+	import { PersistedState } from 'runed';
+	import { toast } from 'svelte-sonner';
+
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import PluginStore from '#lib/components/plugins/plugin-store.svelte';
+	import { TabBar } from '#lib/components/tab-bar/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { pluginIcon } from '#lib/config/navigation-config.js';
+	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
+	import { ArrowRightIcon, CloseIcon, DownloadIcon, RegistryIcon, ShieldAlertIcon, LayersIcon } from '#lib/icons/index.js';
+	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
+	import { pluginService } from '#lib/services/plugin-service.js';
+	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
+	import { firstLine } from '#lib/utils/formatting.js';
+	import { tryCatch } from '#lib/utils/try-catch.js';
+
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	const client = useQueryClient();
+	const warningDismissed = new PersistedState('arcane-plugin-warning-dismissed', false);
+	let saving = $state(false);
+	const admin = $derived(isGlobalAdmin());
+	const tab = useUrlTab({
+		tabs: () => [
+			{ value: 'installed', label: m.installed(), icon: LayersIcon },
+			{ value: 'store', label: m.store(), icon: DownloadIcon, visible: admin },
+			{ value: 'registries', label: m.templates_manage_registries(), icon: RegistryIcon, visible: admin }
+		],
+		defaultTab: () => 'installed'
+	});
+	let adding = $state(false);
+	const managing = $derived(admin && tab.value === 'registries');
+	const actionButtons: ActionButton[] = $derived(
+		managing
+			? [
+					{
+						id: 'add-registry',
+						action: 'create',
+						placement: 'primary',
+						label: m.common_add_button({ resource: m.common_registry() }),
+						onclick: () => (adding = true)
+					}
+				]
+			: []
+	);
+
+	function changeProvider(id: string, name: string, enabled: boolean) {
+		openConfirmDialog({
+			title: enabled ? m.use_for_sign_in({ name }) : m.stop_using_for_sign_in({ name }),
+			message: enabled ? m.plugin_sign_in_warning({ name }) : m.stop_plugin_sign_in_description(),
+			confirm: {
+				label: enabled ? m.common_enable() : m.common_disable(),
+				destructive: enabled,
+				action: async () => {
+					saving = true;
+					await handleApiResultWithCallbacks({
+						result: await tryCatch(pluginService.setSignInProvider(enabled ? id : '')),
+						message: m.could_not_update_sign_in_provider(),
+						setLoadingState: (loading) => (saving = loading),
+						onSuccess: async () => {
+							await Promise.all(
+								[
+									queryKeys.plugins.list('0'),
+									queryKeys.auth.sessionBootstrap(),
+
+									queryKeys.system.appVersion()
+								].map((queryKey) => client.invalidateQueries({ queryKey }))
+							);
+							await invalidateAll();
+							toast.success(m.sign_in_provider_updated());
+						}
+					});
+				}
+			}
+		});
+	}
+</script>
+
+<ResourcePageLayout title={m.plugins_preview()} {actionButtons}>
+	{#snippet mainContent()}
+		{#if !warningDismissed.current}
+			<Alert.Root variant="warning" icon={ShieldAlertIcon} class="mb-4">
+				<div class="flex items-start justify-between gap-3">
+					<div>
+						<Alert.Title>{m.trusted_plugin_warning()}</Alert.Title>
+						<Alert.Description>{m.plugin_code_warning()}</Alert.Description>
+					</div>
+					<Button
+						variant="ghost"
+						size="icon"
+						class="-mt-2 -mr-2 size-8"
+						aria-label={m.common_dismiss()}
+						onclick={() => (warningDismissed.current = true)}
+					>
+						<CloseIcon />
+					</Button>
+				</div>
+			</Alert.Root>
+		{/if}
+		<Tabs.Root value={tab.value}>
+			{#if admin}
+				<div class="pb-5"><TabBar items={tab.items} onValueChange={tab.select} /></div>
+			{/if}
+			{#if tab.value === 'installed'}
+				<Tabs.Content value="installed">
+					<div class="space-y-6">
+						{#if data.versionInformation.buildables?.length}
+							<p class="text-sm text-warning">
+								{m.buildables_deprecated({ features: data.versionInformation.buildables.join(', ') })}
+							</p>
+						{/if}
+						{#each data.failures as failure (failure.environment.id)}
+							<p class="text-sm text-destructive">{failure.environment.name} · {failure.message}</p>
+						{/each}
+						{#each data.values as { environment, value: plugins } (environment.id)}
+							<section class="space-y-2">
+								<h2 class="text-base font-semibold">{environment.name}</h2>
+								<ul class="divide-y border-y">
+									{#each plugins as plugin (plugin.id)}
+										{const Icon = $derived(pluginIcon(plugin))}
+										<li class="flex flex-wrap items-center gap-4 py-4">
+											<Icon class="size-5 shrink-0 text-muted-foreground" />
+											<div class="min-w-0 flex-1 space-y-1">
+												<div class="flex flex-wrap items-center gap-2">
+													<h3 class="font-medium break-all">{plugin.name}</h3>
+													{#if environment.id === '0' && data.versionInformation.signInProvider === plugin.id}<Badge
+															variant="outline"
+														>
+															{m.sign_in_provider()}
+														</Badge>{/if}
+													{#if !plugin.available}
+														<Badge variant="destructive">{m.common_unavailable()}</Badge>
+													{:else if plugin.enabled}
+														<Badge>{m.common_enabled()}</Badge>
+													{:else}
+														<Badge variant="secondary">{m.common_disabled()}</Badge>
+													{/if}
+												</div>
+												{#if plugin.description}
+													<p class="text-sm break-words text-muted-foreground">{firstLine(plugin.description)}</p>
+												{/if}
+												{#if !plugin.available}<p class="text-sm text-muted-foreground">
+														{m.plugin_unavailable_description()}
+													</p>{/if}
+
+												<p class="text-xs break-words text-muted-foreground">
+													{[plugin.id, plugin.version, plugin.author, plugin.frontend && m.plugin_frontend()]
+														.filter(Boolean)
+														.join(' · ')}
+												</p>
+												{#if plugin.permissions.length}
+													<p class="text-xs text-muted-foreground">{m.permissions()} · {plugin.permissions.join(', ')}</p>
+												{/if}
+											</div>
+											{#if admin && environment.id === '0' && plugin.enabled && plugin.available && plugin.hooks?.['auth.signIn']}
+												{const active = $derived(data.versionInformation.signInProvider === plugin.id)}
+												<Button
+													variant="outline"
+													size="sm"
+													disabled={saving}
+													onclick={() => changeProvider(plugin.id, plugin.name, !active)}
+												>
+													{active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })}
+												</Button>
+											{:else if admin && environment.id === '0' && plugin.available && !plugin.enabled}
+												<Button variant="outline" size="sm" onclick={() => tab.select('store')}>
+													{m.view_in_store()}<ArrowRightIcon class="size-4" />
+												</Button>
+											{:else if plugin.enabled && plugin.available && plugin.frontend && hasPermission('plugins:read', environment.id)}
+												<Button
+													variant="outline"
+													size="sm"
+													href={resolve(`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}`, { id: plugin.id })}
+												>
+													{m.open()}<ArrowRightIcon class="size-4" />
+												</Button>
+											{/if}
+										</li>
+									{:else}
+										<li class="p-4 text-sm text-muted-foreground">{m.no_plugins_installed()}</li>
+									{/each}
+								</ul>
+							</section>
+						{:else}
+							<p class="text-sm text-muted-foreground">{m.common_no_results_found()}</p>
+						{/each}
+					</div>
+				</Tabs.Content>
+			{:else if admin}
+				<Tabs.Content value={tab.value}>
+					<PluginStore {managing} bind:adding onManage={() => tab.select('registries')} />
+				</Tabs.Content>
+			{/if}
+		</Tabs.Root>
+	{/snippet}
+</ResourcePageLayout>

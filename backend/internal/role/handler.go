@@ -161,14 +161,14 @@ func (h *RoleHandler) DeleteRole(ctx context.Context, input *DeleteRoleInput) (*
 }
 
 func (h *RoleHandler) GetPermissionsManifest(_ context.Context, input *GetPermissionsManifestInput) (*GetPermissionsManifestOutput, error) {
-	etag := PermissionsManifestETag()
+	manifest, etag := h.roleService.PermissionsManifest()
 	if notModified := input.PreconditionFailed(etag, time.Time{}); notModified != nil {
 		return nil, notModified
 	}
 	return &GetPermissionsManifestOutput{
 		ETag:         `"` + etag + `"`,
 		CacheControl: "private, no-cache",
-		Body:         types.ApiResponse[types.PermissionsManifest]{Success: true, Data: BuildPermissionsManifest()},
+		Body:         types.ApiResponse[types.PermissionsManifest]{Success: true, Data: manifest},
 	}, nil
 }
 

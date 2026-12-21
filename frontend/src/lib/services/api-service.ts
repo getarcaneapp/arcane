@@ -193,6 +193,7 @@ const skipAuthPaths = [
 	'/auth/passkey',
 	'/auth/mfa',
 	'/auth/autologin',
+	'/auth/plugins',
 	'/settings/public'
 ];
 

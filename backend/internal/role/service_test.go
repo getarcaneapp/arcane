@@ -540,9 +540,16 @@ func TestPermissionsManifestExposesTransitiveRequirements(t *testing.T) {
 }
 
 func TestPermissionsManifestETagIsStableHex(t *testing.T) {
-	etag := roleInternal.PermissionsManifestETag()
+	service := roleInternal.NewRoleService(nil)
+	_, etag := service.PermissionsManifest()
 	decoded, err := hex.DecodeString(etag)
 	require.NoError(t, err)
 	require.Len(t, decoded, 8)
-	require.Equal(t, etag, roleInternal.PermissionsManifestETag())
+	_, cached := service.PermissionsManifest()
+	require.Equal(t, etag, cached)
+
+	service.RegisterPluginPermissions("storage", "Storage", []string{"scan"})
+	manifest, updated := service.PermissionsManifest()
+	require.NotEqual(t, etag, updated)
+	require.Equal(t, "plugin:storage:scan", manifest.Resources[len(manifest.Resources)-1].Actions[0].Permission)
 }

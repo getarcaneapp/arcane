@@ -358,6 +358,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 	for i, permission := range authz.AllPermissions() {
 		if slices.Contains([]string{
 			authz.PermGitOpsBidirectional, authz.PermProjectsJobsRun, authz.PermProjectsExport, authz.PermProjectsBackup, authz.PermProjectsRestore,
+			authz.PermPluginsList, authz.PermPluginsRead, authz.PermPluginsExecute,
 		}, permission) || strings.HasPrefix(permission, "variables:providers:") {
 			continue
 		}
@@ -443,7 +444,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		return out
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 135))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 147))
 	checker := expanded("image-updates:check", "image-updates:apply")
 	assert.Equal(t, map[string][]string{
 		"r1": {"containers:list"},
@@ -500,6 +501,14 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		`SELECT COUNT(*) FROM api_key_permissions WHERE id NOT IN ('p2', 'p3', 'p4', 'p7', 'p8') AND id NOT LIKE 'a%' AND id <> 'b1' AND length(id) <> 36`,
 	).Scan(&shortIDs))
 	assert.Zero(t, shortIDs)
+	assert.NotContains(t, apiKeyPermissionsFor("k3"), "plugins:execute@e1")
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 146))
+	prior := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
+		return strings.HasPrefix(permission, "plugins:")
+	})
+	assert.ElementsMatch(t, prior, rolePermissionsWhere(`id = 'r7'`)["r7"])
+	assert.ElementsMatch(t, grants("", prior), apiKeyPermissionsFor("k2"))
 
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 101))
 	assert.Equal(t, map[string][]string{
@@ -1971,7 +1980,7 @@ func TestMigration135_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 		return !strings.HasPrefix(permission, "variables:providers:")
 	})
 	priorPermissions := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
-		return strings.HasPrefix(permission, "variables:providers:")
+		return strings.HasPrefix(permission, "variables:providers:") || strings.HasPrefix(permission, "plugins:")
 	})
 	require.Len(t, providerPermissions, 6)
 
@@ -2015,7 +2024,7 @@ func TestMigration135_AddsProvidersAndGrantsFullAdmins(t *testing.T) {
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 135))
 	assert.Equal(t, 4, schemaObjects())
 	admin, editor, adminKeyGrants, variablesKeyGrants := state()
-	assert.ElementsMatch(t, authz.AllPermissions(), admin, "full admins keep global admin status")
+	assert.ElementsMatch(t, slices.Concat(priorPermissions, providerPermissions), admin, "full admins keep global admin status")
 	assert.NotContains(t, editor, "variables:providers:list")
 	assert.Equal(t, 6, adminKeyGrants)
 	assert.Zero(t, variablesKeyGrants)

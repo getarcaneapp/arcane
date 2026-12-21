@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 	import type { Snippet } from 'svelte';
+	import { SvelteURL } from 'svelte/reactivity';
 
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/context.svelte.js';
@@ -15,9 +16,11 @@
 
 	let {
 		items,
-		label
+		label,
+		exact = false
 	}: {
 		label: string;
+		exact?: boolean;
 		items: {
 			title: string;
 			url: ResolvedPathname;
@@ -34,8 +37,17 @@
 
 	const sidebar = useSidebar();
 
+	function isCurrentPage(url: string): boolean {
+		if (!url.includes('?')) return page.url.pathname === url;
+		const link = new SvelteURL(url, page.url.href);
+		return (
+			page.url.pathname === link.pathname &&
+			[...link.searchParams].every(([key, value]) => page.url.searchParams.get(key) === value)
+		);
+	}
+
 	function isActiveItem(url: string): boolean {
-		return page.url.pathname === url || (page.url.pathname.startsWith(url) && url !== '/');
+		return isCurrentPage(url) || (!exact && page.url.pathname.startsWith(url) && url !== '/');
 	}
 
 	function hasActiveChild(items?: { url: string }[]): boolean {
@@ -78,7 +90,7 @@
 	props: Record<string, unknown>
 )}
 	{const Icon = $derived(entry.icon)}
-	<a href={entry.url} {...props} aria-current={page.url.pathname === entry.url ? 'page' : undefined}>
+	<a href={entry.url} {...props} aria-current={isCurrentPage(entry.url) ? 'page' : undefined}>
 		{#if entry.icon}
 			<Icon />
 		{/if}
