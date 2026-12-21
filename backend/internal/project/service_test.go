@@ -73,6 +73,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
@@ -156,7 +157,18 @@ func openProjectTestDB(t *testing.T, models ...any) *database.DB {
 
 func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	return openProjectTestDB(t, &Project{}, &ProjectTag{}, &GitOpsSync{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}, &kvInternal.KVEntry{})
+	return openProjectTestDB(
+		t,
+		&Project{},
+		&ProjectTag{},
+		&GitOpsSync{},
+		&settingsInternal.SettingVariable{},
+		&imageupdateInternal.ImageUpdateRecord{},
+		&eventInternal.Event{},
+		&kvInternal.KVEntry{},
+		&volumeInternal.VolumeBackup{},
+		&backupInternal.Policy{},
+	)
 }
 
 func TestUpdateProjectWorkspaceRejectsInvalidManifestBeforeProjectLookup(t *testing.T) {
@@ -2350,7 +2362,7 @@ func TestProjectService_PrepareProjectRenameVolumeMigrationForUpdate_UsesCompose
 	t.Run("skips volume made explicit in pending compose", func(t *testing.T) {
 		newCompose := "services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - data:/data\nvolumes:\n  data:\n    name: fixed-data\n"
 
-		migration, prepareErr := svc.prepareProjectRenameVolumeMigration(ctx, project, "web", projectsDir, projectsDir, &newCompose, nil, nil)
+		migration, prepareErr := svc.prepareProjectRenameVolumeMigration(ctx, project, "web", projectsDir, projectsDir, &newCompose, nil, nil, nil)
 
 		require.NoError(t, prepareErr)
 		require.Nil(t, migration)
@@ -2363,7 +2375,7 @@ func TestProjectService_PrepareProjectRenameVolumeMigrationForUpdate_UsesCompose
 	t.Run("plans unchanged auto-managed volume from pending compose", func(t *testing.T) {
 		newCompose := "services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - data:/data\nvolumes:\n  data:\n    driver: local\n"
 
-		migration, prepareErr := svc.prepareProjectRenameVolumeMigration(ctx, project, "web", projectsDir, projectsDir, &newCompose, nil, nil)
+		migration, prepareErr := svc.prepareProjectRenameVolumeMigration(ctx, project, "web", projectsDir, projectsDir, &newCompose, nil, nil, nil)
 
 		require.NoError(t, prepareErr)
 		require.NotNil(t, migration)
@@ -2380,7 +2392,7 @@ func TestProjectService_PrepareProjectRenameVolumeMigrationForUpdate_UsesCompose
 	t.Run("plans auto-managed volume when pending compose name renames project", func(t *testing.T) {
 		newCompose := "name: web\nservices:\n  app:\n    image: nginx:alpine\n    volumes:\n      - data:/data\nvolumes:\n  data:\n    driver: local\n"
 
-		migration, prepareErr := svc.prepareProjectRenameVolumeMigration(ctx, project, "web", projectsDir, projectsDir, &newCompose, nil, nil)
+		migration, prepareErr := svc.prepareProjectRenameVolumeMigration(ctx, project, "web", projectsDir, projectsDir, &newCompose, nil, nil, nil)
 
 		require.NoError(t, prepareErr)
 		require.NotNil(t, migration)
@@ -2397,7 +2409,7 @@ func TestProjectService_PrepareProjectRenameVolumeMigrationForUpdate_UsesCompose
 	t.Run("plans interpolated explicit name from pending compose", func(t *testing.T) {
 		newCompose := "services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - data:/data\nvolumes:\n  data:\n    name: ${DATA_VOLUME:-nginx_data}\n"
 
-		migration, prepareErr := svc.prepareProjectRenameVolumeMigration(ctx, project, "web", projectsDir, projectsDir, &newCompose, nil, nil)
+		migration, prepareErr := svc.prepareProjectRenameVolumeMigration(ctx, project, "web", projectsDir, projectsDir, &newCompose, nil, nil, nil)
 
 		require.NoError(t, prepareErr)
 		require.NotNil(t, migration)

@@ -133,6 +133,29 @@ func New(p ModuleParams) *Module {
 		Admission:    p.Backups.Admission,
 	})
 	p.Service.Deleted.Subscribe(func(projectID string) { backups.RemovePolicies(p.Backups.Ctx, projectID) })
+	prepareVolumeRemoval := func(ctx context.Context, names []string) (func(), error) {
+		unlock, err := p.Backups.LockVolumes(ctx, names)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			if stopErr := p.StopVolumeHelper(ctx, name); stopErr != nil {
+				slog.WarnContext(ctx, "could not stop volume browse helper before removing project volumes", "volume", name, "error", stopErr.Error())
+			}
+		}
+		return unlock, nil
+	}
+	p.Service.VolumeRenaming.Subscribe(func(lease VolumeRenameLease) {
+		release, err := prepareVolumeRemoval(lease.Ctx, lease.Names)
+		if err != nil {
+			slog.WarnContext(lease.Ctx, "could not prepare project volumes for rename", "volumes", lease.Names, "error", err.Error())
+			return
+		}
+		go func() {
+			<-lease.Done
+			release()
+		}()
+	})
 	bundles := bundle.New(bundle.Dependencies{
 		Backups:             backups,
 		Docker:              p.Service.dockerService,
@@ -197,19 +220,8 @@ func New(p ModuleParams) *Module {
 			Activities: p.Activity,
 			Backups:    p.Transfer.Backups,
 		}),
-		backups: backups,
-		prepareVolumeRemoval: func(ctx context.Context, names []string) (func(), error) {
-			unlock, err := p.Backups.LockVolumes(ctx, names)
-			if err != nil {
-				return nil, err
-			}
-			for _, name := range names {
-				if stopErr := p.StopVolumeHelper(ctx, name); stopErr != nil {
-					slog.WarnContext(ctx, "could not stop volume browse helper before removing project volumes", "volume", name, "error", stopErr.Error())
-				}
-			}
-			return unlock, nil
-		},
+		backups:              backups,
+		prepareVolumeRemoval: prepareVolumeRemoval,
 	}
 }
 

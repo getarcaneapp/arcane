@@ -155,6 +155,7 @@ var (
 				localRegistry *registryInternal.ContainerRegistryService,
 				localUploads *uploadInternal.UploadService,
 				cfg *config.Config,
+				policies *backupInternal.Policies,
 			) *projectInternal.ProjectService {
 				return projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
 					DB:                       db,
@@ -169,6 +170,7 @@ var (
 					Uploads:                  localUploads,
 					Config:                   cfg,
 					KVService:                localKv,
+					Policies:                 policies,
 				})
 			},
 			provideBackupEngine,
