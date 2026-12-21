@@ -40,7 +40,6 @@
 	const formSchema = z.object({
 		networkName: z.string().min(1, m.network_name_required()),
 		networkDriver: z.string().min(1, m.common_driver_required()),
-		checkDuplicate: z.boolean().default(true),
 		internal: z.boolean().default(false),
 		networkLabels: z.string().optional().default(''),
 		driverOptions: z.string().optional().default(''),
@@ -53,7 +52,6 @@
 	const form = createForm<typeof formSchema>(formSchema, {
 		networkName: '',
 		networkDriver: 'bridge',
-		checkDuplicate: true,
 		internal: false,
 		networkLabels: '',
 		driverOptions: '',
@@ -75,7 +73,6 @@
 
 		const options: NetworkCreateOptions = {
 			driver: data.networkDriver,
-			checkDuplicate: data.checkDuplicate,
 			internal: data.internal,
 			labels: Object.keys(finalLabels).length > 0 ? finalLabels : undefined,
 			options: Object.keys(driverOptions).length > 0 ? driverOptions : undefined
@@ -156,10 +153,6 @@
 
 		<div class="space-y-4">
 			<div class="flex items-center space-x-4">
-				<div class="flex items-center space-x-2">
-					<Checkbox id="check-duplicate" bind:checked={form.inputs.checkDuplicate.value} disabled={isLoading} />
-					<Label for="check-duplicate" weight="normal">{m.network_check_duplicate_label()}</Label>
-				</div>
 				<div class="flex items-center space-x-2">
 					<Checkbox id="internal" bind:checked={form.inputs.internal.value} disabled={isLoading} />
 					<Label for="internal" weight="normal">{m.network_internal_label()}</Label>

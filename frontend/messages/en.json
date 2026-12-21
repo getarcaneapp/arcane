@@ -2460,7 +2460,6 @@
   "network_name_description": "Unique name for the network",
   "network_driver_label": "Network Driver",
   "network_driver_description": "Choose the network driver type",
-  "network_check_duplicate_label": "Check Duplicate",
   "network_internal_label": "Internal Network",
   "network_labels_text_label": "Additional Labels (Text Format)",
   "network_labels_placeholder": "com.example.description=Production network\ncom.example.department=Backend",
