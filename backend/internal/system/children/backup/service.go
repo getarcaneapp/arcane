@@ -706,23 +706,28 @@ func (s *Service) backUpRemoteEnvironments(
 	return summary
 }
 
-func remoteOnlyOutcome(summary remoteBackupSummary, successMessage string) (types.SchedulerOutcome, error) {
-	if summary.failed > 0 && summary.succeeded == 0 {
-		message := fmt.Sprintf("Failed to start system backup on %d remote environments", summary.failed)
-		return types.SchedulerOutcome{
-			Status:  types.RunStatusFailed,
-			Message: message,
-			Targets: summary.failures,
-		}, errors.New(message)
+func (summary remoteBackupSummary) outcome(local types.SchedulerOutcome) (types.SchedulerOutcome, error) {
+	status, message := types.RunStatusSucceeded, local.Message
+	var err error
+	switch {
+	case summary.failed > 0 && local.Status != types.RunStatusSucceeded && summary.succeeded == 0:
+		status = types.RunStatusFailed
+		message = fmt.Sprintf("Failed to start system backup on %d remote environments", summary.failed)
+		err = errors.New(message)
+	case summary.failed > 0:
+		status = types.RunStatusPartial
+		message = "Failed to start remote system backups"
+		if summary.attempted > 0 {
+			message = fmt.Sprintf("%d of %d remote system backups failed", summary.failed, summary.attempted)
+		}
 	}
-	if summary.failed > 0 {
-		return types.SchedulerOutcome{
-			Status:  types.RunStatusPartial,
-			Message: fmt.Sprintf("%d of %d remote system backups failed", summary.failed, summary.attempted),
-			Targets: summary.failures,
-		}, nil
-	}
-	return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: successMessage}, nil
+	return types.SchedulerOutcome{ //exhaustruct:enforce
+		Status:     status,
+		Message:    message,
+		Targets:    slices.Concat(local.Targets, summary.failures),
+		ActivityID: local.ActivityID,
+		Steps:      local.Steps,
+	}, err
 }
 
 func (s *Service) ListBackups(ctx context.Context, params pagination.QueryParams) ([]types.SystemBackupRun, pagination.Response, error) {
@@ -1921,7 +1926,7 @@ func (s *Service) runScheduledBackup(ctx context.Context, policyID string) (type
 		}
 		summary := s.backUpRemoteEnvironments(ctx, run, "", policy.Options.SelectionMode, policy.Options.EnvironmentIDs)
 		slog.InfoContext(ctx, "Scheduled Arcane system backup completed for remote environments", "backupId", run.ID, "policyId", policy.ID, "succeeded", summary.succeeded, "failed", summary.failed)
-		return remoteOnlyOutcome(summary, "Scheduled Arcane system backup created successfully")
+		return summary.outcome(types.SchedulerOutcome{Message: "Scheduled Arcane system backup created successfully"})
 	}
 	remoteDisabled, disableErr := s.policies.CheckRemote(ctx, policy, backupInternal.RemoteCheck{
 		S3Destinations: s.s3Destinations,
@@ -1954,18 +1959,18 @@ func (s *Service) runScheduledBackup(ctx context.Context, policyID string) (type
 		}
 		return types.SchedulerOutcome{}, runErr
 	}
-	s.backUpRemoteEnvironments(ctx, run, "", policy.Options.SelectionMode, policy.Options.EnvironmentIDs)
+	summary := s.backUpRemoteEnvironments(ctx, run, "", policy.Options.SelectionMode, policy.Options.EnvironmentIDs)
 	if policy.RetentionCount > 0 {
 		if retentionErr := s.applyRetention(ctx, policy.ID, policy.RetentionCount, policy.S3Enabled); retentionErr != nil {
 			slog.ErrorContext(ctx, "System backup retention failed", "policyId", policy.ID, "error", retentionErr)
-			return types.SchedulerOutcome{Status: types.RunStatusPartial, Message: "Backup completed but retention failed"}, retentionErr
+			return types.SchedulerOutcome{Status: types.RunStatusPartial, Message: "Backup completed but retention failed", Targets: summary.failures}, retentionErr
 		}
 	}
 	slog.InfoContext(ctx, "Scheduled Arcane system backup completed", "backupId", run.ID, "policyId", policy.ID)
 	if remoteDisabled {
-		return types.SchedulerOutcome{Status: types.RunStatusPartial, Message: backupInternal.RemoteDisabledMessage}, nil
+		return types.SchedulerOutcome{Status: types.RunStatusPartial, Message: backupInternal.RemoteDisabledMessage, Targets: summary.failures}, nil
 	}
-	return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Scheduled Arcane system backup created successfully"}, nil
+	return summary.outcome(types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Scheduled Arcane system backup created successfully"})
 }
 
 func (s *Service) resumeScheduledBackup(ctx context.Context, previous types.SchedulerRun, policyID string) (types.SchedulerOutcome, error) {
@@ -1992,7 +1997,7 @@ func (s *Service) resumeScheduledBackup(ctx context.Context, previous types.Sche
 				S3DestinationID: checkpoint.S3DestinationID,
 				PolicyID:        policyID,
 			}, "", mode, environmentIDs)
-			return remoteOnlyOutcome(summary, "Scheduled Arcane system backup created successfully")
+			return summary.outcome(types.SchedulerOutcome{Message: "Scheduled Arcane system backup created successfully"})
 		}
 	}
 	outcome, err := s.reconcileBackup(ctx, previous, policyID, "", func(ctx context.Context) (*runs.Lease, error) {
@@ -2013,6 +2018,7 @@ func (s *Service) resumeScheduledBackup(ctx context.Context, previous types.Sche
 		}
 		return outcome, err
 	}
+	var summary remoteBackupSummary
 	index := slices.IndexFunc(previous.Outcome.Targets, func(target types.TargetOutcome) bool {
 		return target.ID == policyID && len(target.RecoveryData) > 0
 	})
@@ -2030,7 +2036,7 @@ func (s *Service) resumeScheduledBackup(ctx context.Context, previous types.Sche
 		if current != nil {
 			mode, environmentIDs = current.Options.SelectionMode, current.Options.EnvironmentIDs
 		}
-		s.backUpRemoteEnvironments(ctx, run, "", mode, environmentIDs)
+		summary = s.backUpRemoteEnvironments(ctx, run, "", mode, environmentIDs)
 	}
 	outcome = types.SchedulerOutcome{
 		Status:     outcome.Status,
@@ -2047,12 +2053,12 @@ func (s *Service) resumeScheduledBackup(ctx context.Context, previous types.Sche
 				Status:     types.RunStatusPartial,
 				Message:    outcome.Message,
 				ActivityID: outcome.ActivityID,
-				Targets:    outcome.Targets,
+				Targets:    slices.Concat(outcome.Targets, summary.failures),
 				Steps:      outcome.Steps,
 			}, applyRetentionErr
 		}
 	}
-	return outcome, nil
+	return summary.outcome(outcome)
 }
 
 func (s *Service) rescheduleSystemBackupPolicy(ctx context.Context, policy *backupInternal.Policy) {
@@ -2614,15 +2620,15 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 			Destination:     input.Destination,
 			S3DestinationID: input.S3DestinationID,
 		}, key, input.SelectionMode, input.EnvironmentIDs)
-		return remoteOnlyOutcome(summary, "Arcane system backup created successfully")
+		return summary.outcome(types.SchedulerOutcome{Message: "Arcane system backup created successfully"})
 	}
 	run, err := s.store.Run(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
 	if run.Status == types.SystemBackupStatusSucceeded {
-		s.backUpRemoteEnvironments(ctx, run, key, input.SelectionMode, input.EnvironmentIDs)
-		return succeeded, nil
+		summary := s.backUpRemoteEnvironments(ctx, run, key, input.SelectionMode, input.EnvironmentIDs)
+		return summary.outcome(succeeded)
 	}
 	if resuming {
 		// Manual runs fail fast: a newer manual start may park the admission behind this task.
@@ -2636,8 +2642,8 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 		if outcome.Status != types.RunStatusSucceeded {
 			return nil, errors.New(outcome.Message)
 		}
-		s.backUpRemoteEnvironments(ctx, run, key, input.SelectionMode, input.EnvironmentIDs)
-		return succeeded, nil
+		summary := s.backUpRemoteEnvironments(ctx, run, key, input.SelectionMode, input.EnvironmentIDs)
+		return summary.outcome(succeeded)
 	}
 	checkpoint, err := json.Marshal(input.Checkpoint)
 	if err != nil {
@@ -2659,8 +2665,8 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 	}); executeErr != nil {
 		return nil, executeErr
 	}
-	s.backUpRemoteEnvironments(ctx, run, key, input.SelectionMode, input.EnvironmentIDs)
-	return succeeded, nil
+	summary := s.backUpRemoteEnvironments(ctx, run, key, input.SelectionMode, input.EnvironmentIDs)
+	return summary.outcome(succeeded)
 }
 
 func (s *Service) AggregateBackupHistory(ctx context.Context, params pagination.QueryParams) (types.Paginated[types.SystemVolumeBackupHistoryEntry], error) {
