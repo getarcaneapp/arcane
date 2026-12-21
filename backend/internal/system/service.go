@@ -39,6 +39,7 @@ import (
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	networkInternal "getarcane.dev/arcane/v3/internal/network"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
@@ -84,6 +85,7 @@ type (
 		ImageService     *imageInternal.ImageService
 		VolumeService    *volumeInternal.VolumeService
 		NetworkService   *networkInternal.NetworkService
+		PodmanService    *podmanInternal.Service
 		SettingsService  *settingsInternal.SettingsService
 		ActivityService  *activityInternal.ActivityService
 		VersionService   *versionInternal.VersionService
@@ -152,6 +154,7 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 			ImageService:    p.ImageService,
 			VolumeService:   p.VolumeService,
 			NetworkService:  p.NetworkService,
+			PodmanService:   p.PodmanService,
 		}),
 		upgrade: upgrade.NewService(upgrade.ServiceParams{
 			DB:                    p.DB,
