@@ -46,6 +46,7 @@ import (
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	buildapi "kit.getarcane.app/builds/api"
+	"kit.getarcane.app/sys/cgroup"
 	"kit.getarcane.app/sys/crypto"
 	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
@@ -1634,7 +1635,7 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 			http.Error(w, "compose pull failed", http.StatusUnauthorized)
 			return
 		}
-		http.NotFound(w, r)
+		projectRuntimeDockerHandler(nil)(w, r)
 	}))
 	t.Cleanup(failingServer.Close)
 
@@ -1782,7 +1783,8 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 				"services:\n  app:\n    image: "+imageRef+"\n    labels:\n      com.getarcaneapp.arcane.updater.strategy: digest\n  sidecar:\n    build: ."+
 					"\n    network_mode: service:app\n  dormant:\n    image: busybox:latest\n    network_mode: "+
 					"service:app\n  never:\n    image: busybox:latest\n    pid: service:app\n  gated:\n    image: "+
-					"busybox:latest\n    network_mode: service:app\n    profiles: [extra]\n  unrelated:\n    image: "+
+					"busybox:latest\n    network_mode: service:app\n    profiles: [extra]\n"+
+					"  consumer:\n    image: busybox:latest\n    depends_on: [arcane]\n  provider:\n    image: busybox:latest\n  arcane:\n    network_mode: service:provider\n    image: "+
 					"busybox:latest\n",
 			),
 			0o644,
@@ -1798,10 +1800,21 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 			Labels:  map[string]string{api.ProjectLabel: "compose-update-force", api.ServiceLabel: service, api.ConfigHashLabel: service + "-hash"},
 		}
 	}
+	currentID, _ := cgroup.CurrentContainerID()
 	runtimeServer := newProjectRuntimeDockerServer(t, []mobyContainer.Summary{
 		composeContainer("app", mobyContainer.StateRunning),
 		composeContainer("sidecar", mobyContainer.StateRunning),
 		composeContainer("dormant", mobyContainer.StateExited),
+		{
+			ID:    cmp.Or(currentID, "arcane-container"),
+			State: mobyContainer.StateRunning,
+			Labels: map[string]string{
+				api.ProjectLabel:    "compose-update-force",
+				api.ServiceLabel:    "arcane",
+				api.ConfigHashLabel: "arcane-hash",
+				labels.LabelArcane:  "true",
+			},
+		},
 	})
 	t.Setenv("DOCKER_HOST", dockerHostFromProjectRuntimeServerURL(t, runtimeServer.URL))
 
@@ -1849,6 +1862,23 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 		KVService:                kvInternal.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
+	require.ErrorIs(t, svc.DeployProject(ctx, projectRecord.ID, types.SystemUser, &types.ProjectDeployOptions{ForceRecreate: true}), common.ErrSelfRedeployBlocked)
+	require.ErrorIs(t, svc.RedeployProject(ctx, RedeployRequest{ProjectID: projectRecord.ID, Actor: types.SystemUser}), common.ErrSelfRedeployBlocked)
+	for _, services := range [][]string{nil, {"arcane"}, {"provider"}, {"consumer"}} {
+		require.ErrorIs(t, svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
+			User:     types.SystemUser,
+			Services: services,
+		}), common.ErrSelfRedeployBlocked, "services %v", services)
+	}
+	composePath := filepath.Join(projectPath, "compose.yaml")
+	original, err := os.ReadFile(composePath)
+	require.NoError(t, err)
+	require.ErrorIs(t, svc.UpdateProjectServiceImages(ctx, projectRecord.ID, map[string]updater.ServiceImageChange{
+		"arcane": {ExpectedRef: "busybox:latest", TargetRef: "busybox:stable"},
+	}, ServiceUpdateOptions{User: types.SystemUser}), common.ErrSelfRedeployBlocked)
+	unchanged, err := os.ReadFile(composePath)
+	require.NoError(t, err)
+	require.Equal(t, original, unchanged)
 	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
 		User:         types.SystemUser,
 		Services:     []string{"app"},
@@ -6159,7 +6189,7 @@ func TestProjectService_DeployProject_StopsOnBuildPreparationError(t *testing.T)
 		ImageService: imageInternal.NewImageService(imageInternal.ImageServiceParams{
 			DB: db,
 		}),
-		DockerService:            newUnreachableDockerService(t),
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, newProjectRuntimeDockerServer(t, nil))),
 		BuildService:             buildSvc,
 		Config:                   loadTestConfig(t),
 		KVService:                kvInternal.NewKVService(db),
@@ -6209,7 +6239,7 @@ func TestProjectService_DeployProject_BuildsGeneratedImageWithoutPull(t *testing
 			DB:            db,
 			DockerService: newUnreachableDockerService(t),
 		}),
-		DockerService:            newUnreachableDockerService(t),
+		DockerService:            newSettingsDockerService(t, newTestDockerClient(t, newProjectRuntimeDockerServer(t, nil))),
 		BuildService:             buildSvc,
 		Config:                   loadTestConfig(t),
 		KVService:                kvInternal.NewKVService(db),
@@ -9659,7 +9689,7 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 			EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 			SettingsService: settingsService,
 		}),
-		DockerService:            newUnreachableDockerService(t),
+		DockerService:            pullDocker,
 		BuildService:             testBuildBuilder{},
 		KVService:                kvInternal.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
@@ -10102,7 +10132,7 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 					EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 					SettingsService: settingsService,
 				}),
-				DockerService:            newUnreachableDockerService(t),
+				DockerService:            pullDocker,
 				BuildService:             testBuildBuilder{},
 				ContainerRegistryService: registryService,
 				KVService:                kvInternal.NewKVService(db),
@@ -10210,7 +10240,7 @@ func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
 					EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
 					SettingsService: settingsService,
 				}),
-				DockerService:            newUnreachableDockerService(t),
+				DockerService:            pullDocker,
 				BuildService:             testBuildBuilder{},
 				ContainerRegistryService: registryService,
 				KVService:                kvInternal.NewKVService(db),

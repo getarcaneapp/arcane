@@ -86,7 +86,7 @@ func New(p ModuleParams) *Module {
 				return false, err
 			}
 			containers, listErr := p.Service.projectContainers(ctx, projectRecord(*proj))
-			return runsArcane(containers), listErr
+			return runsArcane(containers, nil), listErr
 		},
 		ProjectContainers: func(ctx context.Context, projectID string) ([]mobyContainer.Summary, error) {
 			proj, err := p.Service.GetProjectFromDatabaseByID(ctx, projectID)
