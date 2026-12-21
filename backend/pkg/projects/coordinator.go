@@ -250,47 +250,44 @@ func NamespaceDependents(model *composeTypes.Project, services []string) []strin
 	for _, name := range services {
 		members[name] = struct{}{}
 	}
-	added := map[string]struct{}{}
-	all := model.AllServices()
-	joins := func(svc composeTypes.ServiceConfig) bool {
+	dependents := map[string][]string{}
+	for name, svc := range model.AllServices() {
+		if !svc.HasProfile(model.Profiles) {
+			continue
+		}
 		for _, mode := range []string{svc.NetworkMode, svc.Ipc, svc.Pid} {
-			if name, ok := strings.CutPrefix(mode, composeTypes.ServicePrefix); ok {
-				if _, member := members[name]; member {
-					return true
-				}
+			if ref, ok := strings.CutPrefix(mode, composeTypes.ServicePrefix); ok {
+				dependents[ref] = append(dependents[ref], name)
 			}
 		}
 		for _, vol := range svc.VolumesFrom {
 			if strings.HasPrefix(vol, composeTypes.ContainerPrefix) {
 				continue
 			}
-			name, _, _ := strings.Cut(vol, ":")
-			if _, member := members[name]; member {
-				return true
-			}
+			ref, _, _ := strings.Cut(vol, ":")
+			dependents[ref] = append(dependents[ref], name)
 		}
-		for name, dep := range svc.DependsOn {
-			if _, member := members[name]; member && dep.Restart {
-				return true
+		for ref, dep := range svc.DependsOn {
+			if dep.Restart {
+				dependents[ref] = append(dependents[ref], name)
 			}
-		}
-		return false
-	}
-	for changed := true; changed; {
-		changed = false
-		for name, svc := range all {
-			if _, ok := members[name]; ok || !svc.HasProfile(model.Profiles) || !joins(svc) {
-				continue
-			}
-			members[name] = struct{}{}
-			added[name] = struct{}{}
-			changed = true
 		}
 	}
+	queue := slices.Clone(services)
+	for i := 0; i < len(queue); i++ {
+		for _, name := range dependents[queue[i]] {
+			if _, ok := members[name]; !ok {
+				members[name] = struct{}{}
+				queue = append(queue, name)
+			}
+		}
+	}
+	added := queue[len(services):]
 	if len(added) == 0 {
 		return nil
 	}
-	return slices.Sorted(maps.Keys(added))
+	slices.Sort(added)
+	return added
 }
 
 func (c *composeCoordinator) PrepareImagesForDeploy(
