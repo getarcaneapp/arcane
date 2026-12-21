@@ -166,12 +166,7 @@ func TestRenameVolumeMetadataPreservesPoliciesAndHistory(t *testing.T) {
 	require.NoError(t, gormDB.Exec("INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *").Error)
 	require.NoError(t, gormDB.Create(&VolumeBackup{VolumeName: "source-data", PolicyID: "policy-1"}).Error)
 
-	service := NewVolumeService(VolumeServiceParams{
-		Config:   &config.Config{},
-		DB:       &database.DB{DB: gormDB},
-		Policies: backupInternal.NewPolicies(&database.DB{DB: gormDB}),
-	})
-	require.NoError(t, service.renameVolumeMetadata(t.Context(), "source-data", "renamed-data"))
+	require.NoError(t, RenameBackupMetadata(gormDB.WithContext(t.Context()), backupInternal.NewPolicies(&database.DB{DB: gormDB}), "source-data", "renamed-data"))
 
 	var renamedPolicy string
 	require.NoError(t, gormDB.Raw("SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy).Error)
