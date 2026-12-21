@@ -2108,16 +2108,16 @@ func TestMigration00147_ScimUsersUpDown(t *testing.T) {
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-scim-users.db")
 	rawDB.SetMaxOpenConns(1)
 	const schemaObjects = `SELECT
-		(SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'scim_external_id') +
+		(SELECT COUNT(*) FROM pragma_table_info('users') WHERE name IN ('scim_external_id', 'scim_email_type', 'scim_given_name', 'scim_family_name')) +
 		(SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_users_scim_external_id')`
 	var count int
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 147))
 	require.NoError(t, rawDB.QueryRowContext(ctx, schemaObjects).Scan(&count))
-	assert.Equal(t, 2, count)
+	assert.Equal(t, 5, count)
 	_, err := rawDB.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, scim_external_id) VALUES ('s1', 'alice', '', 'ext-1')`)
 	require.NoError(t, err)
 	_, err = rawDB.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, scim_external_id) VALUES ('s2', 'bob', '', 'ext-1')`)
-	require.Error(t, err)
+	require.NoError(t, err)
 	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 146))
 	require.NoError(t, rawDB.QueryRowContext(ctx, schemaObjects).Scan(&count))
 	assert.Zero(t, count)

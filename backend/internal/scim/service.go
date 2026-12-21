@@ -1,6 +1,7 @@
 package scim
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -159,11 +160,11 @@ func (s *ScimService) GetUser(ctx context.Context, id string) (types.ScimUser, e
 }
 
 func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types.ScimUser, error) {
-	desired, err := fromResource(res, res.UserName)
+	desired, err := fromResource(res, userDefaults{displayName: cmp.Or(nameFromParts(res.Name), strings.TrimSpace(res.UserName))})
 	if err != nil {
 		return types.ScimUser{}, err
 	}
-	created, err := s.userService.CreateUser(ctx, &desired, userInternal.ScimProvisioning)
+	created, err := s.userService.CreateUser(ctx, &desired)
 	if err != nil {
 		return types.ScimUser{}, err
 	}
@@ -171,10 +172,10 @@ func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types
 	return toResource(created, s.baseURL), nil
 }
 
-// RFC 7644 §3.5.1: attributes missing from a PUT body are cleared and readOnly ones are ignored.
+// An omitted active flag must not undo a prior deactivation.
 func (s *ScimService) ReplaceUser(ctx context.Context, id string, res types.ScimUser) (types.ScimUser, error) {
-	return s.apply(ctx, id, func(_ *userInternal.User) (userInternal.User, error) {
-		return fromResource(res, "")
+	return s.apply(ctx, id, func(current *userInternal.User) (userInternal.User, error) {
+		return fromResource(res, userDefaults{displayName: nameFromParts(res.Name), disabled: current.Disabled})
 	})
 }
 
@@ -184,7 +185,7 @@ func (s *ScimService) PatchUser(ctx context.Context, id string, req types.ScimPa
 		if err := applyPatch(&res, req); err != nil {
 			return userInternal.User{}, err
 		}
-		return fromResource(res, "")
+		return fromResource(res, userDefaults{disabled: current.Disabled})
 	})
 }
 

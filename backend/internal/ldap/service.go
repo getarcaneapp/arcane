@@ -425,16 +425,24 @@ func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existi
 	synced := make([]syncedUser, 0, len(desired))
 	for _, d := range desired {
 		current := byLdapID[d.ldapID]
+		claimErr := userInternal.ClaimUsername(tx, d.username, current.ID)
+		if errors.Is(claimErr, userInternal.ErrUsernameTaken) {
+			slog.WarnContext(ctx, "Skipping LDAP user whose username is already used by another account", "username", d.username)
+			continue
+		}
+		if claimErr != nil {
+			return nil, claimErr
+		}
 		var conflicts []string
 		if err := tx.Model(&userInternal.User{}).
 			Where("id <> ?", current.ID).
-			Where("username = ? OR LOWER(email) = LOWER(?)", d.username, kit.FromPtr(d.email)).
+			Where("LOWER(email) = LOWER(?)", kit.FromPtr(d.email)).
 			Limit(1).
 			Pluck("id", &conflicts).Error; err != nil {
 			return nil, fmt.Errorf("failed to check LDAP user %s for conflicts: %w", d.username, err)
 		}
 		if len(conflicts) > 0 {
-			slog.WarnContext(ctx, "Skipping LDAP user whose username or email is already used by another account", "username", d.username)
+			slog.WarnContext(ctx, "Skipping LDAP user whose email is already used by another account", "username", d.username)
 			continue
 		}
 

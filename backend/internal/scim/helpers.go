@@ -34,7 +34,11 @@ type (
 		sub       string
 	}
 
-	// Arcane stores a single email, so emails[...] is the only value filter accepted in a path.
+	userDefaults struct {
+		displayName string
+		disabled    bool
+	}
+
 	emailFilter struct {
 		attribute string
 		value     string
@@ -48,8 +52,10 @@ const (
 )
 
 var (
-	filterPattern      = regexp.MustCompile(`(?i)^\s*(?:urn:ietf:params:scim:schemas:core:2\.0:User:)?(userName|externalId)\s+eq\s+("(?:[^"\\]|\\.)*")\s*$`)
-	pathPattern        = regexp.MustCompile(`^([A-Za-z][\w$-]*)(?:\[([^\]]+)\])?(?:\.([A-Za-z][\w$-]*))?$`)
+	filterPattern  = regexp.MustCompile(`(?i)^\s*(?:urn:ietf:params:scim:schemas:core:2\.0:User:)?(userName|externalId)\s+eq\s+("(?:[^"\\]|\\.)*")\s*$`)
+	pathPattern    = regexp.MustCompile(`^([A-Za-z][\w$-]*)(?:\[([^\]]+)\])?(?:\.([A-Za-z][\w$-]*))?$`)
+	enterprisePath = regexp.MustCompile(`(?i)^urn:ietf:params:scim:schemas:extension:enterprise:2\.0:User` +
+		`(?::(?:employeeNumber|costCenter|organization|division|department|manager(?:\.(?:value|displayName|\$ref))?))?$`)
 	emailFilterPattern = regexp.MustCompile(`(?i)^\s*(type|value|primary)\s+eq\s+("(?:[^"\\]|\\.)*"|true|false)\s*$`)
 	caseInsensitive    = json.MatchCaseInsensitiveNames(true)
 )
@@ -118,9 +124,10 @@ func parseFilter(filter string) (string, string, error) {
 
 func toResource(u *userInternal.User, baseURL string) types.ScimUser {
 	displayName := kit.FromPtr(u.DisplayName)
+	name := types.ScimName{Formatted: displayName, GivenName: u.ScimGivenName, FamilyName: u.ScimFamilyName} //exhaustruct:enforce
 	var emails []types.ScimEmail
 	if email := kit.FromPtr(u.Email); email != "" {
-		emails = []types.ScimEmail{{Value: email, Type: "work", Primary: true}}
+		emails = []types.ScimEmail{{Value: email, Type: u.ScimEmailType, Primary: true}}
 	}
 	return types.ScimUser{ //exhaustruct:enforce
 		Schemas:     []string{types.ScimSchemaUser},
@@ -128,7 +135,7 @@ func toResource(u *userInternal.User, baseURL string) types.ScimUser {
 		ExternalID:  kit.FromPtr(u.ScimExternalID),
 		UserName:    u.Username,
 		DisplayName: displayName,
-		Name:        kit.Ternary(displayName == "", nil, &types.ScimName{Formatted: displayName, GivenName: "", FamilyName: ""}),
+		Name:        kit.NonZeroPtr(name),
 		Emails:      emails,
 		Active:      new(!u.Disabled),
 		Meta: &types.ScimMeta{ //exhaustruct:enforce
@@ -140,8 +147,14 @@ func toResource(u *userInternal.User, baseURL string) types.ScimUser {
 	}
 }
 
-// shortcut: only a display name and one email are stored, so name parts and extra emails are not round-tripped.
-func fromResource(res types.ScimUser, fallbackName string) (userInternal.User, error) {
+func nameFromParts(name *types.ScimName) string {
+	if name == nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimSpace(name.GivenName) + " " + strings.TrimSpace(name.FamilyName))
+}
+
+func fromResource(res types.ScimUser, defaults userDefaults) (userInternal.User, error) {
 	if !containsFold(res.Schemas, types.ScimSchemaUser) {
 		return userInternal.User{}, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaUser)
 	}
@@ -150,27 +163,29 @@ func fromResource(res types.ScimUser, fallbackName string) (userInternal.User, e
 		return userInternal.User{}, newScimError(http.StatusBadRequest, "invalidValue", "userName is required")
 	}
 	name := kit.FromPtr(res.Name)
-	email := ""
+	disabled := defaults.disabled
+	if res.Active != nil {
+		disabled = !kit.FromPtr(res.Active)
+	}
+	var email, emailType string
 	for _, e := range res.Emails {
 		value := strings.TrimSpace(e.Value)
 		if value != "" && (email == "" || e.Primary) {
-			email = value
-		}
-		if value != "" && e.Primary {
-			break
+			email, emailType = value, strings.TrimSpace(e.Type)
+			if e.Primary {
+				break
+			}
 		}
 	}
 	return userInternal.User{
-		Username: username,
-		DisplayName: kit.NonZeroPtr(cmp.Or(
-			strings.TrimSpace(res.DisplayName),
-			strings.TrimSpace(name.Formatted),
-			strings.TrimSpace(name.GivenName+" "+name.FamilyName),
-			strings.TrimSpace(fallbackName),
-		)),
+		Username:       username,
+		DisplayName:    kit.NonZeroPtr(cmp.Or(strings.TrimSpace(res.DisplayName), strings.TrimSpace(name.Formatted), defaults.displayName)),
 		Email:          kit.NonZeroPtr(email),
+		ScimEmailType:  emailType,
+		ScimGivenName:  strings.TrimSpace(name.GivenName),
+		ScimFamilyName: strings.TrimSpace(name.FamilyName),
 		ScimExternalID: kit.NonZeroPtr(strings.TrimSpace(res.ExternalID)),
-		Disabled:       res.Active != nil && !*res.Active,
+		Disabled:       disabled,
 		TimeFormat:     types.TimeFormatAuto,
 	}, nil
 }
@@ -199,6 +214,9 @@ func applyPatch(res *types.ScimUser, req types.ScimPatchRequest) error {
 			}
 			var displayName string
 			for _, key := range slices.Sorted(maps.Keys(values)) {
+				if strings.EqualFold(key, "schemas") || strings.EqualFold(key, "id") && string(values[key]) == strconv.Quote(res.ID) {
+					continue
+				}
 				if err := patchAttribute(res, kind, key, values[key]); err != nil {
 					return err
 				}
@@ -221,6 +239,9 @@ func patchAttribute(res *types.ScimUser, kind, rawPath string, value jsontext.Va
 	if err != nil {
 		return err
 	}
+	if path.attribute == "" {
+		return nil
+	}
 	if kind == "remove" {
 		return removeValue(res, path)
 	}
@@ -234,26 +255,35 @@ func patchAttribute(res *types.ScimUser, kind, rawPath string, value jsontext.Va
 }
 
 func parsePatchPath(raw string) (patchPath, error) {
-	match := pathPattern.FindStringSubmatch(stripSchema(strings.TrimSpace(raw)))
+	raw = strings.TrimSpace(raw)
+	if enterprisePath.MatchString(raw) {
+		return patchPath{}, nil
+	}
+	match := pathPattern.FindStringSubmatch(stripSchema(raw))
 	if match == nil {
 		return patchPath{}, newScimError(http.StatusBadRequest, "invalidPath", "malformed path "+strconv.Quote(raw))
 	}
 	path := patchPath{raw: raw, attribute: strings.ToLower(match[1]), sub: strings.ToLower(match[3])}
 	if match[2] != "" {
 		filter := emailFilterPattern.FindStringSubmatch(match[2])
-		if filter == nil || path.attribute != "emails" {
+		if filter == nil || !slices.Contains([]string{"emails", "addresses", "phonenumbers", "ims", "photos"}, path.attribute) {
 			return patchPath{}, newScimError(http.StatusBadRequest, "invalidPath", "unsupported value filter in path "+strconv.Quote(raw))
 		}
 		value := filter[2]
 		if strings.HasPrefix(value, `"`) {
 			if err := json.Unmarshal([]byte(value), &value); err != nil {
-				return patchPath{}, newScimError(http.StatusBadRequest, "invalidPath", "invalid string in email filter")
+				return patchPath{}, newScimError(http.StatusBadRequest, "invalidPath", "invalid string in value filter")
 			}
 		}
 		path.filter = &emailFilter{attribute: strings.ToLower(filter[1]), value: value}
 	}
 	plain := path.filter == nil && path.sub == ""
 	switch {
+	case plain && slices.Contains([]string{"title", "nickname", "profileurl", "usertype", "preferredlanguage", "locale", "timezone"}, path.attribute),
+		path.attribute == "name" && path.filter == nil && slices.Contains([]string{"middlename", "honorificprefix", "honorificsuffix"}, path.sub),
+		slices.Contains([]string{"addresses", "phonenumbers", "ims", "photos"}, path.attribute) && slices.Contains([]string{"", "value", "type", "primary", "display"}, path.sub),
+		path.attribute == "addresses" && slices.Contains([]string{"formatted", "streetaddress", "locality", "region", "postalcode", "country"}, path.sub):
+		return patchPath{}, nil
 	case path.attribute == "id" || path.attribute == "meta":
 		return patchPath{}, newScimError(http.StatusBadRequest, "mutability", strconv.Quote(raw)+" is readOnly")
 	case slices.Contains([]string{"username", "displayname", "externalid", "active"}, path.attribute) && plain,
@@ -270,7 +300,9 @@ func setValue(res *types.ScimUser, kind string, path patchPath, value jsontext.V
 	case "username":
 		return json.Unmarshal(value, &res.UserName)
 	case "displayname":
-		res.Name = nil
+		if res.Name != nil {
+			res.Name.Formatted = ""
+		}
 		return json.Unmarshal(value, &res.DisplayName)
 	case "externalid":
 		return json.Unmarshal(value, &res.ExternalID)
@@ -294,9 +326,7 @@ func setValue(res *types.ScimUser, kind string, path patchPath, value jsontext.V
 			if err := json.Unmarshal(value, &name, caseInsensitive); err != nil {
 				return err
 			}
-			if name.Formatted != "" {
-				res.DisplayName = name.Formatted
-			}
+			res.DisplayName = name.Formatted
 			return nil
 		}
 	default:
@@ -311,22 +341,34 @@ func setEmails(res *types.ScimUser, kind string, path patchPath, value jsontext.
 			return err
 		}
 		if kind == "add" {
-			addEmails(res, emails...)
-		} else {
-			res.Emails = emails
+			emails = append(res.Emails, emails...)
+		}
+		res.Emails = emails
+		for i := len(emails) - 1; i >= 0; i-- {
+			if emails[i].Primary {
+				setPrimaryEmail(emails, i)
+				break
+			}
 		}
 		return nil
 	}
 	matched := false
+	primary := -1
 	for i := range res.Emails {
 		if path.filter.matches(res.Emails[i]) {
 			matched = true
 			if err := setEmailField(&res.Emails[i], path.sub, value); err != nil {
 				return err
 			}
+			if res.Emails[i].Primary {
+				primary = i
+			}
 		}
 	}
 	if matched {
+		if primary >= 0 {
+			setPrimaryEmail(res.Emails, primary)
+		}
 		return nil
 	}
 	if kind == "replace" && path.filter != nil {
@@ -336,17 +378,17 @@ func setEmails(res *types.ScimUser, kind string, path patchPath, value jsontext.
 	if err := setEmailField(&entry, path.sub, value); err != nil {
 		return err
 	}
-	addEmails(res, entry)
+	res.Emails = append(res.Emails, entry)
+	if entry.Primary {
+		setPrimaryEmail(res.Emails, len(res.Emails)-1)
+	}
 	return nil
 }
 
-func addEmails(res *types.ScimUser, emails ...types.ScimEmail) {
-	if slices.ContainsFunc(emails, func(email types.ScimEmail) bool { return email.Primary }) {
-		for i := range res.Emails {
-			res.Emails[i].Primary = false
-		}
+func setPrimaryEmail(emails []types.ScimEmail, primary int) {
+	for i := range emails {
+		emails[i].Primary = i == primary
 	}
-	res.Emails = append(res.Emails, emails...)
 }
 
 func setEmailField(email *types.ScimEmail, sub string, value jsontext.Value) error {
@@ -371,7 +413,9 @@ func removeValue(res *types.ScimUser, path patchPath) error {
 	case "active":
 		res.Active = nil
 	case "displayname":
-		res.Name = nil
+		if res.Name != nil {
+			res.Name.Formatted = ""
+		}
 		res.DisplayName = ""
 	case "externalid":
 		res.ExternalID = ""
@@ -591,9 +635,9 @@ func userResourceType(baseURL string) map[string]any {
 
 // RFC 7643 §3.1: id, externalId and meta are common attributes, so they are not listed in the User schema.
 func userSchema(baseURL string) map[string]any {
-	attribute := func(name, kind string, overrides map[string]any) map[string]any {
+	attribute := func(name, kind, description string, overrides map[string]any) map[string]any {
 		out := map[string]any{
-			"name": name, "type": kind, "multiValued": false, "required": false, "caseExact": false,
+			"name": name, "type": kind, "description": description, "multiValued": false, "required": false, "caseExact": false,
 			"mutability": "readWrite", "returned": "default", "uniqueness": "none",
 		}
 		maps.Copy(out, overrides)
@@ -605,19 +649,19 @@ func userSchema(baseURL string) map[string]any {
 		"name":        "User",
 		"description": "User Account",
 		"attributes": []map[string]any{
-			attribute("userName", "string", map[string]any{"required": true, "uniqueness": "server"}),
-			attribute("name", "complex", map[string]any{"subAttributes": []map[string]any{
-				attribute("formatted", "string", nil),
-				attribute("givenName", "string", nil),
-				attribute("familyName", "string", nil),
+			attribute("userName", "string", "Unique identifier used to sign in.", map[string]any{"required": true, "uniqueness": "server"}),
+			attribute("name", "complex", "Components of the user’s name.", map[string]any{"subAttributes": []map[string]any{
+				attribute("formatted", "string", "Full name as displayed by Arcane.", nil),
+				attribute("givenName", "string", "Given name.", nil),
+				attribute("familyName", "string", "Family name.", nil),
 			}}),
-			attribute("displayName", "string", nil),
-			attribute("emails", "complex", map[string]any{"multiValued": true, "subAttributes": []map[string]any{
-				attribute("value", "string", nil),
-				attribute("type", "string", map[string]any{"canonicalValues": []string{"work", "home", "other"}}),
-				attribute("primary", "boolean", nil),
+			attribute("displayName", "string", "Name shown in Arcane.", nil),
+			attribute("emails", "complex", "Arcane stores the primary email address or the first address if none is primary.", map[string]any{"multiValued": true, "subAttributes": []map[string]any{
+				attribute("value", "string", "Email address.", nil),
+				attribute("type", "string", "Label for the email address.", map[string]any{"canonicalValues": []string{"work", "home", "other"}}),
+				attribute("primary", "boolean", "Whether this is the preferred address.", nil),
 			}}),
-			attribute("active", "boolean", nil),
+			attribute("active", "boolean", "Whether the account is enabled.", nil),
 		},
 		"meta": map[string]any{"resourceType": "Schema", "location": baseURL + "/Schemas/" + types.ScimSchemaUser},
 	}

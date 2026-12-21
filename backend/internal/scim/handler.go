@@ -133,7 +133,7 @@ func toScimError(ctx context.Context, err error) *scimError {
 	switch {
 	case errors.Is(err, common.ErrUserNotFound):
 		return newScimError(http.StatusNotFound, "", "resource not found")
-	case errors.Is(err, userInternal.ErrUsernameTaken), errors.Is(err, userInternal.ErrEmailTaken), errors.Is(err, userInternal.ErrExternalIDTaken):
+	case errors.Is(err, userInternal.ErrUsernameTaken), errors.Is(err, userInternal.ErrEmailTaken):
 		return newScimError(http.StatusConflict, "uniqueness", err.Error())
 	case errors.Is(err, userInternal.ErrCannotRemoveLastAdmin):
 		return newScimError(http.StatusBadRequest, "mutability", err.Error())
