@@ -427,7 +427,7 @@ func (s *Service) buildNodeAgentCoverage(ctx context.Context, environmentID stri
 	candidatesByNodeID := make(map[string][]environmentInternal.Environment)
 	for _, env := range candidateEnvs {
 		runtime := runtimeByEnvID[env.ID]
-		if runtime.identity == nil || !runtime.identity.SwarmActive {
+		if env.ID == environmentID || runtime.identity == nil || !runtime.identity.SwarmActive {
 			continue
 		}
 		nodeID := strings.TrimSpace(runtime.identity.SwarmNodeID)
@@ -446,8 +446,8 @@ func (s *Service) buildNodeAgentCoverage(ctx context.Context, environmentID stri
 		if identityErr == nil {
 			coverage.localIdentity = identity
 		}
-		coverage.localEnvironmentName = s.environmentService.ResolveEnvironmentName(ctx, environmentInternal.LocalEnvironmentID)
 	}
+	coverage.localEnvironmentName = s.environmentService.ResolveEnvironmentName(ctx, environmentID)
 	return coverage, nil
 }
 
@@ -472,6 +472,22 @@ func (s *Service) applyNodeAgentCoverage(environmentID string, item *types.Swarm
 	if len(boundEnvs) > 0 {
 		localEnvironment := boundEnvs[max(0, slices.IndexFunc(boundEnvs, func(env environmentInternal.Environment) bool { return !env.Hidden }))]
 		item.Agent = s.buildNodeAgentStatus(nodeID, &localEnvironment, coverage.runtimeByEnvID[localEnvironment.ID])
+		return
+	}
+
+	if environmentID != environmentInternal.LocalEnvironmentID && kit.FromPtr(item.Agent.BindingKind) == types.NodeAgentBindingKindLocal {
+		item.Agent = types.NodeAgentStatus{ //exhaustruct:enforce
+			State:            item.Agent.State,
+			BindingKind:      item.Agent.BindingKind,
+			EnvironmentID:    new(environmentID),
+			EnvironmentName:  new(coverage.localEnvironmentName),
+			EnvironmentType:  new("agent"),
+			Connected:        item.Agent.Connected,
+			LastHeartbeat:    item.Agent.LastHeartbeat,
+			ReportedNodeID:   item.Agent.ReportedNodeID,
+			ReportedHostname: item.Agent.ReportedHostname,
+			Candidates:       item.Agent.Candidates,
+		}
 		return
 	}
 
