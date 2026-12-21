@@ -60,15 +60,18 @@ func (m *Module) RegisterRoutes(api huma.API) {
 	huma.Register(api, protocol("scim-replace-user", http.MethodPut, "/Users/{id}", "Replace a SCIM user", http.StatusOK), h.ReplaceUser)
 	huma.Register(api, protocol("scim-patch-user", http.MethodPatch, "/Users/{id}", "Patch a SCIM user", http.StatusOK), h.PatchUser)
 	huma.Register(api, protocol("scim-delete-user", http.MethodDelete, "/Users/{id}", "Delete a SCIM user", http.StatusNoContent), h.DeleteUser)
+	huma.Register(api, protocol("scim-list-groups", http.MethodGet, "/Groups", "List SCIM groups", http.StatusOK), h.ListGroups)
+	huma.Register(api, protocol("scim-create-group", http.MethodPost, "/Groups", "Create a SCIM group", http.StatusCreated), h.CreateGroup)
+	huma.Register(api, protocol("scim-get-group", http.MethodGet, "/Groups/{id}", "Get a SCIM group", http.StatusOK), h.GetGroup)
+	huma.Register(api, protocol("scim-replace-group", http.MethodPut, "/Groups/{id}", "Replace a SCIM group", http.StatusOK), h.ReplaceGroup)
+	huma.Register(api, protocol("scim-patch-group", http.MethodPatch, "/Groups/{id}", "Patch a SCIM group", http.StatusOK), h.PatchGroup)
+	huma.Register(api, protocol("scim-delete-group", http.MethodDelete, "/Groups/{id}", "Delete a SCIM group", http.StatusNoContent), h.DeleteGroup)
 
 	// Unsupported features answer with SCIM errors instead of the router's generic 404.
 	huma.Register(api, protocol("scim-bulk", http.MethodPost, "/Bulk", "", http.StatusOK), notImplemented("bulk operations are not supported; see /ServiceProviderConfig"))
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		huma.Register(api, protocol("scim-me-"+method, method, "/Me", "", http.StatusOK), notImplemented("the /Me endpoint is not supported"))
-		huma.Register(api, protocol("scim-groups-"+method+"-item", method, "/Groups/{id}", "", http.StatusOK), groupsNotFound[UnsupportedInput])
 	}
-	huma.Register(api, protocol("scim-groups-get", http.MethodGet, "/Groups", "", http.StatusOK), groupsNotFound[struct{}])
-	huma.Register(api, protocol("scim-groups-post", http.MethodPost, "/Groups", "", http.StatusOK), groupsNotFound[struct{}])
 
 	middleware.RegisterWithPermission(api, middleware.RequireGlobalAdmin(api, huma.Operation{
 		OperationID: "get-scim-config",

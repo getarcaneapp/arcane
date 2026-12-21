@@ -52,6 +52,12 @@ type (
 		Name            string
 	}
 
+	ProvisionedGroup struct {
+		ExternalID    string
+		Name          string
+		MemberUserIDs []string
+	}
+
 	MembershipSync struct {
 		ClaimGroups map[string][]string
 		UserID      string
@@ -173,9 +179,10 @@ func (s *GroupService) UpdateGroup(ctx context.Context, id string, opts GroupMut
 		}
 		//exhaustruct:enforce
 		updated := Group{
-			BaseModel:   existing.BaseModel,
-			Name:        input.Name,
-			Description: input.Description,
+			BaseModel:      existing.BaseModel,
+			Name:           input.Name,
+			Description:    input.Description,
+			ScimExternalID: existing.ScimExternalID,
 		}
 		if err := tx.Save(&updated).Error; err != nil {
 			return fmt.Errorf("failed to update group: %w", err)
@@ -206,6 +213,58 @@ func (s *GroupService) UpdateGroup(ctx context.Context, id string, opts GroupMut
 		return nil, err
 	}
 	for _, userID := range kit.Unique(affected) {
+		s.roleService.InvalidateUser(userID)
+	}
+	return &out, nil
+}
+
+func (s *GroupService) ProvisionGroup(ctx context.Context, id string, desired ProvisionedGroup) (*Group, error) {
+	name := strings.TrimSpace(desired.Name)
+	if name == "" {
+		return nil, common.Classify(common.ErrValidation, errors.New("group name is required"))
+	}
+	var out Group
+	var affected []string
+	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+			return err
+		}
+		var matches []Group
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? OR name = ?", id, name).Find(&matches).Error; err != nil {
+			return fmt.Errorf("failed to load group: %w", err)
+		}
+		var target Group
+		for _, match := range matches {
+			if match.ID != id && (id != "" || match.ScimExternalID != nil) {
+				return common.ErrGroupNameTaken
+			}
+			target = match
+		}
+		if id != "" && target.ScimExternalID == nil {
+			return common.ErrGroupNotFound
+		}
+		//exhaustruct:enforce
+		group := Group{
+			BaseModel:      target.BaseModel,
+			Name:           name,
+			Description:    target.Description,
+			ScimExternalID: new(strings.TrimSpace(desired.ExternalID)),
+		}
+		if err := tx.Save(&group).Error; err != nil {
+			return fmt.Errorf("failed to save group: %w", err)
+		}
+		ids, err := replaceMembersInTx(tx, group.ID, SourceScim, desired.MemberUserIDs)
+		if err != nil {
+			return err
+		}
+		affected = ids
+		out = group
+		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, userID := range affected {
 		s.roleService.InvalidateUser(userID)
 	}
 	return &out, nil

@@ -42,6 +42,19 @@ type (
 		Emails      []ScimEmail `json:"emails,omitempty"`
 	}
 
+	ScimGroupMember struct {
+		Value string `json:"value"`
+	}
+
+	ScimGroup struct {
+		Meta        *ScimMeta         `json:"meta,omitempty"`
+		ID          string            `json:"id,omitempty"`
+		ExternalID  string            `json:"externalId,omitempty"`
+		DisplayName string            `json:"displayName"`
+		Schemas     []string          `json:"schemas"`
+		Members     []ScimGroupMember `json:"members"`
+	}
+
 	ScimListResponse[T any] struct {
 		Schemas      []string `json:"schemas"`
 		Resources    []T      `json:"Resources"`
@@ -74,6 +87,7 @@ type (
 
 const (
 	ScimSchemaUser                  = "urn:ietf:params:scim:schemas:core:2.0:User"
+	ScimSchemaGroup                 = "urn:ietf:params:scim:schemas:core:2.0:Group"
 	ScimSchemaListResponse          = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
 	ScimSchemaPatchOp               = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
 	ScimSchemaSearchRequest         = "urn:ietf:params:scim:api:messages:2.0:SearchRequest"

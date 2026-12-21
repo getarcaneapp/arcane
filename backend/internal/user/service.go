@@ -535,7 +535,7 @@ func sameProvisionedUser(current, desired *User) bool {
 		current.Disabled == desired.Disabled &&
 		kit.FromPtr(current.DisplayName) == kit.FromPtr(desired.DisplayName) &&
 		kit.FromPtr(current.Email) == kit.FromPtr(desired.Email) &&
-		kit.FromPtr(current.ScimExternalID) == kit.FromPtr(desired.ScimExternalID) &&
+		current.ScimExternalID != nil && *current.ScimExternalID == kit.FromPtr(desired.ScimExternalID) &&
 		current.ScimEmailType == desired.ScimEmailType &&
 		current.ScimGivenName == desired.ScimGivenName &&
 		current.ScimFamilyName == desired.ScimFamilyName
@@ -937,6 +937,9 @@ func (s *UserService) DeleteUser(ctx context.Context, id string, actorPerms *aut
 		if slices.Contains(sources, ScimProvisioning) {
 			if targetErr := checkProvisioningTarget(target); targetErr != nil {
 				return targetErr
+			}
+			if target.ScimExternalID == nil {
+				return common.ErrUserNotFound
 			}
 		}
 		if target.LdapID != nil && !target.Disabled && s.settingsService.GetBoolSetting(ctx, "ldapEnabled") {
