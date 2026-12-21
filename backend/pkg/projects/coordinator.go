@@ -156,15 +156,28 @@ func (c *composeCoordinator) UpdateServices(ctx context.Context, request types.C
 			return nil
 		}
 	}
-	if pullServicesErr := c.PullServices(ctx, selected, request.Services, types.ComposeImageOperations{Pull: pull}, request.Progress); pullServicesErr != nil {
+	requested := NormalizeBuildSelections(request.Services)
+	updating := &composeTypes.Project{Name: selected.Name, Services: composeTypes.Services{}}
+	for name, svc := range selected.Services {
+		if !ServiceSelected(requested, name) || svc.Build != nil {
+			continue
+		}
+		if NormalizePullPolicy(svc.PullPolicy) != composeTypes.PullPolicyNever {
+			svc.PullPolicy = composeTypes.PullPolicyAlways
+			svc.PreStart = slices.DeleteFunc(slices.Clone(svc.PreStart), func(hook composeTypes.PreStartHook) bool {
+				return hook.Platform != ""
+			})
+		}
+		updating.Services[name] = svc
+	}
+	if prepareErr := c.PrepareImagesForDeploy(ctx, "", updating, request.Progress, types.ComposeImageOperations{Inspect: request.Images.Inspect, Pull: pull}, "", false); prepareErr != nil {
 		if request.RestoreBeforeMutation != nil {
 			request.RestoreBeforeMutation(context.WithoutCancel(ctx))
 		}
-		return fmt.Errorf("pull updated service images: %w", pullServicesErr)
+		return fmt.Errorf("pull updated service images: %w", prepareErr)
 	}
-	pulled := NormalizeBuildSelections(request.Services)
 	selected, err = selected.WithServicesTransform(func(name string, svc composeTypes.ServiceConfig) (composeTypes.ServiceConfig, error) {
-		if ServiceSelected(pulled, name) && svc.Build == nil {
+		if updating.Services[name].PullPolicy == composeTypes.PullPolicyAlways {
 			svc.PullPolicy = composeTypes.PullPolicyMissing
 		}
 		return svc, nil
@@ -278,15 +291,6 @@ func NamespaceDependents(model *composeTypes.Project, services []string) []strin
 		return nil
 	}
 	return slices.Sorted(maps.Keys(added))
-}
-
-func (c *composeCoordinator) PullServices(ctx context.Context, model *composeTypes.Project, services []string, operations types.ComposeImageOperations, progress io.Writer) error {
-	for _, imageRef := range SelectedImageRefs(model, services) {
-		if err := operations.Pull(ctx, imageRef, progress); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (c *composeCoordinator) PrepareImagesForDeploy(
@@ -722,19 +726,4 @@ func ShouldPullDeployImage(decision DeployImageDecision, exists bool, lastTagged
 		return lastTagged.IsZero() || time.Now().After(lastTagged.Add(decision.StaleAfter))
 	}
 	return false
-}
-
-func SelectedImageRefs(compProj *composeTypes.Project, servicesToUpdate []string) []string {
-	if compProj == nil {
-		return nil
-	}
-
-	selected := NormalizeBuildSelections(servicesToUpdate)
-	refs := make([]string, 0, len(compProj.Services))
-	for name, svc := range compProj.Services {
-		if ServiceSelected(selected, name) && svc.Build == nil {
-			refs = append(refs, svc.Image)
-		}
-	}
-	return kit.Unique(kit.TrimNonEmpty(refs))
 }

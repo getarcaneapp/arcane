@@ -1381,7 +1381,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 
 	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
-	// Build services are skipped by the image pull, so Git-built ones are rebuilt here.
+	// Build and pull_policy never services are skipped by the image pull, so Git-built ones are rebuilt here.
 	if rebuildErr := s.deployment.RebuildSourceServices(ctx, compProj, options.Services, progressWriter, &options.User); rebuildErr != nil {
 		restoreStatus(context.WithoutCancel(ctx))
 		return tagsSaved, rebuildErr
@@ -4640,8 +4640,10 @@ func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, 
 			if options.PatchTargets[container.ID] != workload {
 				return fmt.Errorf("container %s was not approved for patching %s", container.ID, workload)
 			}
-			if options.PinnedImages != nil && !refs.IsImageIDLikeReference(options.PinnedImages[refs.NormalizeImageUpdateRef(service.Image)]) {
-				return fmt.Errorf("image for %s no longer matches the approved patch", workload)
+			if options.PinnedImages != nil {
+				if imageErr := s.imageService.RequireLocalImage(ctx, service.Image, options.PinnedImages[refs.NormalizeImageUpdateRef(service.Image)]); imageErr != nil {
+					return fmt.Errorf("image for %s no longer matches the approved patch: %w", workload, imageErr)
+				}
 			}
 			continue
 		}
