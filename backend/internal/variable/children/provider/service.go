@@ -315,6 +315,23 @@ func (s *Service) RefreshAll(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
+	for _, id := range kit.Unique(slices.Concat(s.entries.Keys(), s.failures.Keys())) {
+		if slices.Contains(ids, id) {
+			continue
+		}
+		unlock := s.fetchLocks.Lock(id)
+		var count int64
+		err := s.db.WithContext(ctx).Model(&Provider{}).Where("id = ?", id).Count(&count).Error
+		if err == nil && count == 0 {
+			s.engine.ForgetProvider(id)
+			s.entries.Delete(id)
+			s.failures.Delete(id)
+		}
+		unlock()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("failed to check provider: %w", err))
+		}
+	}
 	return errors.Join(errs...)
 }
 

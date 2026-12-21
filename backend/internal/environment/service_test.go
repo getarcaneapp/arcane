@@ -95,6 +95,17 @@ type (
 		GlobalVariableID string `gorm:"column:global_variable_id;primaryKey"`
 		EnvironmentID    string `gorm:"column:environment_id;primaryKey"`
 	}
+
+	testProviderRow struct {
+		database.BaseModel
+		Name            string
+		AllEnvironments bool `gorm:"column:all_environments"`
+	}
+
+	testProviderEnvironmentRow struct {
+		ProviderID    string `gorm:"column:provider_id;primaryKey"`
+		EnvironmentID string `gorm:"column:environment_id;primaryKey"`
+	}
 )
 
 func (testFederatedCredentialRow) TableName() string { return "federated_credentials" }
@@ -102,6 +113,10 @@ func (testFederatedCredentialRow) TableName() string { return "federated_credent
 func (testGlobalVariableRow) TableName() string { return "global_variables" }
 
 func (testGlobalVariableEnvironmentRow) TableName() string { return "global_variable_environments" }
+
+func (testProviderRow) TableName() string { return "providers" }
+
+func (testProviderEnvironmentRow) TableName() string { return "provider_environments" }
 
 func (s *environmentTestScheduler) AddJob(_ context.Context, job types.SchedulerJob) error {
 	s.added = append(s.added, job.Name())
@@ -154,6 +169,8 @@ func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 		&testFederatedCredentialRow{},
 		&testGlobalVariableRow{},
 		&testGlobalVariableEnvironmentRow{},
+		&testProviderRow{},
+		&testProviderEnvironmentRow{},
 	))
 
 	sqlDB, err := db.DB()
@@ -345,6 +362,16 @@ func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariabl
 		{GlobalVariableID: "var-shared", EnvironmentID: "env-delete-scoped"},
 		{GlobalVariableID: "var-shared", EnvironmentID: "env-keep"},
 	}).Error)
+	require.NoError(t, db.Create(&[]testProviderRow{
+		{ID: "provider-only-deleted", Name: "only-deleted"},
+		{ID: "provider-shared", Name: "shared"},
+		{ID: "provider-all", Name: "all", AllEnvironments: true},
+	}).Error)
+	require.NoError(t, db.Create(&[]testProviderEnvironmentRow{
+		{ProviderID: "provider-only-deleted", EnvironmentID: "env-delete-scoped"},
+		{ProviderID: "provider-shared", EnvironmentID: "env-delete-scoped"},
+		{ProviderID: "provider-shared", EnvironmentID: "env-keep"},
+	}).Error)
 
 	var invalidatedUserIDs []string
 	svc := NewEnvironmentService(EnvironmentServiceParams{
@@ -376,6 +403,10 @@ func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariabl
 	var scopes []testGlobalVariableEnvironmentRow
 	require.NoError(t, db.Find(&scopes).Error)
 	require.Equal(t, []testGlobalVariableEnvironmentRow{{GlobalVariableID: "var-shared", EnvironmentID: "env-keep"}}, scopes)
+
+	var providerIDs []string
+	require.NoError(t, db.Model(&testProviderRow{}).Order("id").Pluck("id", &providerIDs).Error)
+	require.Equal(t, []string{"provider-all", "provider-shared"}, providerIDs)
 }
 
 func TestEnvironmentService_IsKnownAccessToken_TracksTokenWrites(t *testing.T) {

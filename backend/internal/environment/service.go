@@ -604,6 +604,13 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string, u
 		if deleteVariableScopesErr := tx.Exec("DELETE FROM global_variable_environments WHERE environment_id = ?", id).Error; deleteVariableScopesErr != nil {
 			return fmt.Errorf("failed to delete environment global variable scopes: %w", deleteVariableScopesErr)
 		}
+		if deleteProvidersErr := tx.Exec(`DELETE FROM providers
+			WHERE all_environments = ?
+			AND id IN (SELECT provider_id FROM provider_environments WHERE environment_id = ?)
+			AND id NOT IN (SELECT provider_id FROM provider_environments WHERE environment_id <> ?)`,
+			false, id, id).Error; deleteProvidersErr != nil {
+			return fmt.Errorf("failed to delete environment-scoped providers: %w", deleteProvidersErr)
+		}
 		if deleteTokensErr := tx.Exec("DELETE FROM enrollment_tokens WHERE environment_id = ?", id).Error; deleteTokensErr != nil {
 			return fmt.Errorf("failed to delete environment enrollment tokens: %w", deleteTokensErr)
 		}
