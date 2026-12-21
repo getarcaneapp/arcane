@@ -3,8 +3,6 @@ package resources
 import (
 	"cmp"
 	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -27,7 +25,7 @@ import (
 type (
 	// kind is one searchable resource type, served by its existing list route.
 	kind struct {
-		parse      func(jsontext.Value) (page, error)
+		parse      func(context.Context, *httpx.EnvironmentScope, *url.URL) (page, error)
 		name       string
 		path       string // list route below /api, or below /api/agents/{ids} unless global
 		permission string
@@ -345,14 +343,14 @@ func swarmKv(row struct {
 	}
 }
 
-func rows[T any](toResult func(T) types.ResourceSearchResult) func(jsontext.Value) (page, error) {
-	return func(body jsontext.Value) (page, error) {
-		var list struct {
+func rows[T any](toResult func(T) types.ResourceSearchResult) func(context.Context, *httpx.EnvironmentScope, *url.URL) (page, error) {
+	return func(ctx context.Context, scope *httpx.EnvironmentScope, target *url.URL) (page, error) {
+		list, err := httpx.DispatchRequest[struct {
 			Data               []T                        `json:"data"`
 			FailedEnvironments []types.EnvironmentFailure `json:"failedEnvironments"`
-		}
-		if err := json.Unmarshal(body, &list); err != nil {
-			return page{}, fmt.Errorf("invalid response: %w", err)
+		}](ctx, scope, target)
+		if err != nil {
+			return page{}, err
 		}
 		results := make([]types.ResourceSearchResult, 0, len(list.Data))
 		for _, row := range list.Data {
@@ -473,11 +471,7 @@ func listKind(ctx context.Context, req Request, k kind, environments []string) (
 		return page{}, fmt.Errorf("invalid search path: %w", err)
 	}
 
-	body, err := httpx.DispatchRequest[jsontext.Value](ctx, req.Scope, target)
-	if err != nil {
-		return page{}, err
-	}
-	listed, err := k.parse(body)
+	listed, err := k.parse(ctx, req.Scope, target)
 	if err != nil {
 		return page{}, err
 	}
