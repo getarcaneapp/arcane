@@ -1188,7 +1188,7 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 		return nil, applyErr
 	}
 
-	if renameVolumeMetadataErr := s.renameVolumeMetadata(ctx, oldName, newName); renameVolumeMetadataErr != nil {
+	if renameVolumeMetadataErr := RenameBackupMetadata(s.db.WithContext(ctx), s.policies, oldName, newName); renameVolumeMetadataErr != nil {
 		rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
 		defer cancelRollback()
 		rollbackErr := migration.Rollback(rollbackCtx)
@@ -1206,7 +1206,7 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 			} else {
 				rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
 				defer cancelRollback()
-				metadataErr := s.renameVolumeMetadata(rollbackCtx, newName, oldName)
+				metadataErr := RenameBackupMetadata(s.db.WithContext(rollbackCtx), s.policies, newName, oldName)
 				rollbackErr := migration.Rollback(rollbackCtx)
 				combinedErr := errors.Join(commitErr, metadataErr, rollbackErr)
 				s.logVolumeRenameError(ctx, oldName, newName, user, "commit", combinedErr)
@@ -1243,12 +1243,12 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 
 // Backup jobs are keyed by policy ID and re-read the policy row on every run,
 // so renaming volume_name requires no job rescheduling.
-func (s *VolumeService) renameVolumeMetadata(ctx context.Context, oldName, newName string) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func RenameBackupMetadata(db *gorm.DB, policies *backupInternal.Policies, oldName, newName string) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&VolumeBackup{}).Where("volume_name = ?", oldName).Update("volume_name", newName).Error; err != nil {
 			return fmt.Errorf("rename volume backup history: %w", err)
 		}
-		if err := s.policies.Rename(tx, backupInternal.PolicyVolume, oldName, newName); err != nil {
+		if err := policies.Rename(tx, backupInternal.PolicyVolume, oldName, newName); err != nil {
 			return fmt.Errorf("rename volume backup policies: %w", err)
 		}
 		return nil

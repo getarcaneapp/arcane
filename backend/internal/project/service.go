@@ -38,6 +38,7 @@ import (
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
 
+	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -59,6 +60,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
+	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -70,6 +72,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	workspacepkg "getarcane.dev/arcane/v3/pkg/workspace"
 	"getarcane.dev/types/v3"
 )
@@ -106,9 +109,11 @@ type (
 		containerRegistryService *registryInternal.ContainerRegistryService
 		uploads                  *uploadInternal.UploadService
 		config                   *config.Config
+		policies                 *backupInternal.Policies
 		Deployments              *concurrency.Signal[types.NotificationDispatchDeployment]
 		FilesChanged             *concurrency.Signal[string]
 		Deleted                  *concurrency.Signal[string]
+		VolumeRenaming           *concurrency.Signal[VolumeRenameLease]
 
 		opLock concurrency.KeyedMutex
 
@@ -116,6 +121,12 @@ type (
 
 		// syncMu keeps one sync's discovery walk and cleanup pass from interleaving with another's.
 		syncMu sync.Mutex
+	}
+
+	VolumeRenameLease struct {
+		Ctx   context.Context
+		Done  <-chan struct{}
+		Names []string
 	}
 
 	CreateProjectOptions struct {
@@ -166,6 +177,7 @@ type (
 		Uploads                  *uploadInternal.UploadService
 		Config                   *config.Config
 		KVService                *kvInternal.KVService
+		Policies                 *backupInternal.Policies
 	}
 
 	// The pre-deploy script is trusted like the repo's compose.yaml; configuring its path is the trust event.
@@ -443,9 +455,33 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 				return proj.Name, proj.Path, true, nil
 			},
 			RestoreState: func(ctx context.Context, journal *types.ProjectRenameJournal) error {
-				return p.DB.WithContext(ctx).Model(&Project{}).Where("id = ?", journal.ProjectID).Updates(map[string]any{
-					"name": journal.OldName, "path": journal.OldPath, "dir_name": journal.OldDirName,
-				}).Error
+				return p.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+					var committed int64
+					if countErr := tx.Model(&Project{}).Where("id = ? AND name = ?", journal.ProjectID, journal.NewName).Count(&committed).Error; countErr != nil {
+						return countErr
+					}
+					if committed > 0 && len(journal.Volumes) > 0 {
+						dockerClient, clientErr := p.DockerService.GetClient(ctx)
+						if clientErr != nil {
+							return fmt.Errorf("failed to connect to Docker: %w", clientErr)
+						}
+						for _, volume := range journal.Volumes {
+							sourceExists, existsErr := volumes.VolumeExists(ctx, dockerClient, volume.OldName)
+							if existsErr != nil {
+								return existsErr
+							}
+							if !sourceExists {
+								continue
+							}
+							if renameErr := volumeInternal.RenameBackupMetadata(tx, p.Policies, volume.NewName, volume.OldName); renameErr != nil {
+								return renameErr
+							}
+						}
+					}
+					return tx.Model(&Project{}).Where("id = ?", journal.ProjectID).Updates(map[string]any{
+						"name": journal.OldName, "path": journal.OldPath, "dir_name": journal.OldDirName,
+					}).Error
+				})
 			},
 			ResolveEnv: func(ctx context.Context, projectPath string, effective *composeTypes.Project, values map[string]string) (*composeTypes.Project, string, error) {
 				return s.resolveServiceImageEnv(ctx, projectPath, effective, values)
@@ -457,6 +493,7 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 		containerRegistryService: p.ContainerRegistryService,
 		uploads:                  p.Uploads,
 		config:                   p.Config,
+		policies:                 p.Policies,
 		parsedCompose:            projects.NewComposeCache(2048, projects.CloneComposeProject),
 		metaCache:                projects.NewComposeCache[projects.ArcaneComposeMetadata](1024, nil),
 		composeIdentities:        projects.NewComposeCache[types.ComposeIdentity](2048, nil),
@@ -464,6 +501,7 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 		Deployments:              concurrency.NewSignal[types.NotificationDispatchDeployment](),
 		FilesChanged:             concurrency.NewSignal[string](),
 		Deleted:                  concurrency.NewSignal[string](),
+		VolumeRenaming:           concurrency.NewSignal[VolumeRenameLease](),
 	}
 	return s
 }
@@ -3960,6 +3998,8 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		return nil, err
 	}
 	defer unlock()
+	updated := make(chan struct{})
+	defer close(updated)
 
 	recoverErr := s.updates.RecoverProject(ctx, projectID)
 	proj, err := s.getMutableProject(ctx, projectID)
@@ -4043,7 +4083,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 			IsArchived:         proj.IsArchived,
 			ArchivedAt:         proj.ArchivedAt,
 		}
-		return s.prepareProjectRenameVolumeMigration(ctx, proj, newName, projectsDirectory, projectRoot, composeContent, envContent, overrideContent)
+		return s.prepareProjectRenameVolumeMigration(ctx, proj, newName, projectsDirectory, projectRoot, composeContent, envContent, overrideContent, updated)
 	}()
 	if err != nil {
 		return nil, err
@@ -4260,23 +4300,33 @@ func (s *ProjectService) applyProjectUpdate(
 	}); persistFilesErr != nil {
 		return persistFilesErr
 	}
-	if saveErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", proj.ID).Updates(func() map[string]any {
-		columns := map[string]any{
-			"name":       proj.Name,
-			"dir_name":   proj.DirName,
-			"path":       proj.Path,
-			"updated_at": time.Now(),
+	if saveErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := tx.Model(&Project{}).Where("id = ?", proj.ID).Updates(func() map[string]any {
+			columns := map[string]any{
+				"name":       proj.Name,
+				"dir_name":   proj.DirName,
+				"path":       proj.Path,
+				"updated_at": time.Now(),
+			}
+			if renamed {
+				maps.Copy(columns, map[string]any{
+					"status":        proj.Status,
+					"status_reason": proj.StatusReason,
+					"service_count": proj.ServiceCount,
+					"running_count": proj.RunningCount,
+				})
+			}
+			return columns
+		}()).Error; updateErr != nil {
+			return updateErr
 		}
-		if renamed {
-			maps.Copy(columns, map[string]any{
-				"status":        proj.Status,
-				"status_reason": proj.StatusReason,
-				"service_count": proj.ServiceCount,
-				"running_count": proj.RunningCount,
-			})
+		for _, volume := range kit.FromPtr(renameJournal).Volumes {
+			if renameErr := volumeInternal.RenameBackupMetadata(tx, s.policies, volume.OldName, volume.NewName); renameErr != nil {
+				return renameErr
+			}
 		}
-		return columns
-	}()).Error; saveErr != nil {
+		return nil
+	}); saveErr != nil {
 		return fmt.Errorf("failed to update project: %w", saveErr)
 	}
 	projects.FinalizeRenameAfterCommit(ctx, s.updates.Operations(), proj.ID, volumeMigration, renameJournal, new(renameJournal != nil))
@@ -4427,6 +4477,7 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 	proj *Project,
 	newName, projectsDirectory, projectRoot string,
 	composeContent, envContent, overrideContent *string,
+	updated <-chan struct{},
 ) (types.VolumeMigration, error) {
 	newDirName := projects.SanitizeProjectName(newName)
 	if newDirName == "" || strings.Trim(newDirName, "_") == "" {
@@ -4507,6 +4558,20 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 			return nil, nil
 		}
 		return nil, fmt.Errorf("failed to load compose project for volume rename: %w", err)
+	}
+	sourceVolumeNames := make([]string, 0, len(composeProject.Volumes))
+	for key, volume := range composeProject.Volumes {
+		if !volume.External && (volume.Name == oldComposeName+"_"+key || volume.Name == newComposeName+"_"+key) {
+			sourceVolumeNames = append(sourceVolumeNames, oldComposeName+"_"+key)
+		}
+	}
+	s.VolumeRenaming.Publish(VolumeRenameLease{
+		Ctx:   ctx,
+		Done:  updated,
+		Names: sourceVolumeNames,
+	})
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
 	}
 
 	dockerClient, err := s.dockerService.GetClient(ctx)
