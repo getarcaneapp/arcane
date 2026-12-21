@@ -85,7 +85,8 @@ import (
 
 type (
 	testBuildBuilder struct {
-		err error
+		err       error
+		sourceRef string
 	}
 
 	fakeProjectVolumeRenameMigration struct {
@@ -125,8 +126,14 @@ func (testBuildBuilder) BuildSettings() buildapi.BuildSettings {
 	return buildapi.BuildSettings{}
 }
 
-func (testBuildBuilder) RebuildFromSource(context.Context, string, buildInternal.SourceRebuildOptions) (bool, error) {
-	return false, nil
+func (b testBuildBuilder) RebuildFromSource(ctx context.Context, ref string, options buildInternal.SourceRebuildOptions) (bool, error) {
+	if ref != b.sourceRef {
+		return false, nil
+	}
+	options.RecordSource(ctx, ref, mobyClient.ImageInspectResult{
+		InspectResponse: mobyImage.InspectResponse{ID: "sha256:rebuilt", RepoTags: []string{ref}},
+	}, buildInternal.SourceCheck{Tracked: true, Current: "abc123", Latest: "abc123"})
+	return true, nil
 }
 
 func loadTestConfig(t testing.TB) *config.Config {
@@ -271,14 +278,14 @@ func decodeRegistryAuth(t *testing.T, encoded string) mobyRegistry.AuthConfig {
 	return *cfg
 }
 
-func newImagePullServerWithObserver(t *testing.T, inspectByRef map[string]mobyImage.InspectResponse, onPull func(fullRef, authHeader string)) *httptest.Server {
+func newImagePullServerWithObserver(t *testing.T, inspectByRef map[string]mobyImage.InspectResponse, onPull func(fullRef, authHeader string), containers ...mobyContainer.Summary) *httptest.Server {
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, "[]")
+			_ = json.MarshalWrite(w, containers)
 		case strings.HasSuffix(r.URL.Path, "/images/create"):
 			fullRef := strings.TrimSpace(r.URL.Query().Get("fromImage"))
 			tag := strings.TrimSpace(r.URL.Query().Get("tag"))
@@ -966,6 +973,7 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	require.NoError(t, err)
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
+	sourceRef := "registry.example.com/team/tracked:latest"
 	imageRef := "registry.example.com/team/app:1.2.3"
 	repository := "registry.example.com/team/app"
 	imageID := "sha256:team-app"
@@ -973,12 +981,18 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	buildRepository := "arcane.local/demo-builder/service"
 
 	server := newImagePullServerWithObserver(t, map[string]mobyImage.InspectResponse{
+		sourceRef: {ID: "sha256:rebuilt", RepoTags: []string{sourceRef}},
 		imageRef: {
 			ID:          imageID,
 			RepoTags:    []string{imageRef},
 			RepoDigests: []string{repository + "@" + imageDigest},
 		},
-	}, nil)
+	}, func(ref, _ string) {
+		assert.Equal(t, imageRef, ref)
+	}, mobyContainer.Summary{
+		ID: "old-container", ImageID: "sha256:unrecorded", Image: sourceRef, State: mobyContainer.StateRunning,
+		Labels: map[string]string{"com.docker.compose.project": "compose-pull", "com.docker.compose.service": "worker"},
+	})
 
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
 	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
@@ -1002,14 +1016,15 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		EventService:             eventInternal.NewEventService(db, &config.Config{}, nil),
 		ImageService:             imageService,
 		DockerService:            dockerService,
-		BuildService:             testBuildBuilder{},
+		BuildService:             testBuildBuilder{sourceRef: sourceRef},
+		ImageUpdateService:       imageUpdateService,
 		Config:                   loadTestConfig(t),
 		KVService:                kvInternal.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	projectPath := createComposeProjectDir(t, projectsDir, "compose-pull")
-	composeContent := fmt.Sprintf("services:\n  app:\n    image: %s\n  builder:\n    build: .\n", imageRef)
+	composeContent := fmt.Sprintf("services:\n  app:\n    image: %s\n  tracked:\n    image: %s\n  worker:\n    image: %s\n  builder:\n    build: .\n", imageRef, sourceRef, sourceRef)
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(composeContent), 0o644))
 
 	dirName := "compose-pull"
@@ -1051,7 +1066,52 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		CheckTime:      now.Add(2 * time.Minute),
 	}).Error)
 
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+		ID: "sha256:old-source", Repository: "registry.example.com/team/tracked", Tag: "latest",
+		UpdateType: imageupdateInternal.UpdateTypeSource, HasUpdate: true, CheckTime: now,
+		CurrentVersion: "def456", LatestVersion: new("abc123"),
+	}).Error)
+
+	preview := imageupdateInternal.ImageUpdateRecord{
+		ID: "project::project-pull::tracked", ProjectID: projectRecord.ID, ServiceName: "tracked",
+		PolicyKey: imageref.UpdatePolicyKey(sourceRef, nil), UpdateType: imageupdateInternal.UpdateTypeSource,
+		HasUpdate: true, CheckTime: now, CurrentVersion: "def456", LatestVersion: new("abc123"),
+	}
+	require.NoError(t, db.Create(&preview).Error)
+	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+		ID: "project::project-pull::worker", ProjectID: projectRecord.ID, ServiceName: "worker",
+		PolicyKey: preview.PolicyKey, UpdateType: imageupdateInternal.UpdateTypeSource,
+		HasUpdate: true, CheckTime: now, CurrentVersion: "def456", LatestVersion: new("abc123"),
+	}).Error)
 	require.NoError(t, svc.PullProjectImages(ctx, projectRecord.ID, io.Discard, types.SystemUser, nil))
+
+	byRef, err := imageService.GetUpdateInfoByImageRefs(ctx, []string{sourceRef})
+	require.NoError(t, err)
+	require.Contains(t, byRef, sourceRef)
+	assert.Equal(t, imageupdateInternal.UpdateTypeSource, byRef[sourceRef].UpdateType)
+	assert.Equal(t, "abc123", byRef[sourceRef].CurrentVersion)
+	assert.Equal(t, "abc123", byRef[sourceRef].LatestVersion)
+	assert.False(t, byRef[sourceRef].HasUpdate)
+	byID, err := imageService.GetUpdateInfoByImageIDs(ctx, []string{"sha256:old-source", "sha256:rebuilt"})
+	require.NoError(t, err)
+	require.Len(t, byID, 2)
+	assert.True(t, byID["sha256:old-source"].HasUpdate)
+	assert.False(t, byID["sha256:rebuilt"].HasUpdate)
+
+	services := []composeTypes.ServiceConfig{{Name: "tracked", Image: sourceRef}}
+	previews := svc.details.ServiceUpdateRecords(ctx, []string{projectRecord.ID})
+	require.Len(t, previews, 2)
+	for _, record := range previews {
+		assert.Equal(t, record.ServiceName == "worker", record.HasUpdate)
+		if record.ServiceName == "tracked" {
+			assert.Equal(t, "abc123", record.CurrentVersion)
+		}
+	}
+	worker := []composeTypes.ServiceConfig{{Name: "worker", Image: sourceRef}}
+	assert.True(t, BuildConfiguredUpdateInfo(projectRecord.ID, worker, byRef, previews).HasUpdate)
+	assert.False(t, BuildConfiguredUpdateInfo(projectRecord.ID, services, byRef, previews).HasUpdate)
+	running := map[string]*types.ImageUpdateInfo{"tracked": byID["sha256:old-source"]}
+	assert.True(t, BuildConfiguredUpdateInfo(projectRecord.ID, services, byRef, previews, running).HasUpdate)
 
 	// Pulling for one container must not mark other containers' old-image records up to date (#2453).
 	var fullRecord imageupdateInternal.ImageUpdateRecord

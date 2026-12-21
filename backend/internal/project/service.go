@@ -157,6 +157,7 @@ type (
 		SettingsService          *settingsInternal.SettingsService
 		EventService             *eventInternal.EventService
 		ImageService             *imageInternal.ImageService
+		ImageUpdateService       *imageupdateInternal.ImageUpdateService
 		DockerService            *dockerInternal.DockerClientService
 		BuildService             builder
 		LifecycleService         *LifecycleService
@@ -441,7 +442,12 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 		statuses: projectstatus.New(p.DockerService, func(ctx context.Context) error {
 			return s.reconcileProjectStatuses(ctx)
 		}),
-		deployment: deployment.New(p.ImageService, p.DockerService, p.BuildService),
+		deployment: deployment.New(deployment.Params{ //exhaustruct:enforce
+			ImageService:       p.ImageService,
+			ImageUpdateService: p.ImageUpdateService,
+			DockerService:      p.DockerService,
+			BuildService:       p.BuildService,
+		}),
 		// Rename recovery compares the stored name and path against its journal and rolls the row back.
 		updates: update.New(update.Params{
 			KVService:       p.KVService,
@@ -1418,6 +1424,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		return tagsSaved, updateServicesErr
 	}
 
+	s.reconcileSourcePreviews(ctx, proj, compProj)
 	if updateProjectStatusandCountsErr := s.updateProjectStatusAndCounts(context.WithoutCancel(ctx), projectID, kit.Some(ProjectStatusRunning)); updateProjectStatusandCountsErr != nil {
 		return tagsSaved, updateProjectStatusandCountsErr
 	}
@@ -1607,6 +1614,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		return err
 	}
 
+	s.reconcileSourcePreviews(ctx, projectFromDb, projectModel)
 	s.recordGitOpsDeployment(context.WithoutCancel(ctx), projectFromDb, projectModel)
 	s.logProjectEvent(
 		ctx, eventInternal.EventTypeProjectDeploy, projectID, projectModel.Name, user,
@@ -2364,18 +2372,68 @@ func (s *ProjectService) pullProjectImages(
 
 	defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
 
+	pull := s.deployment.ImageOperations(&user, credentials, nil).Pull
 	var pullErrs []error
 	for _, imageRef := range imageRefs {
-		if pullErr := s.imageService.Pull(ctx, imageInternal.PullRequest{
-			Ref:         imageRef,
-			Progress:    progressWriter,
-			User:        user,
-			Credentials: credentials,
-		}); pullErr != nil {
+		if pullErr := pull(ctx, imageRef, progressWriter); pullErr != nil {
 			pullErrs = append(pullErrs, fmt.Errorf("pull %s: %w", imageRef, pullErr))
 		}
 	}
+	s.reconcileSourcePreviews(ctx, proj, compProj)
 	return errors.Join(pullErrs...)
+}
+
+// A rebuilt tag satisfies a project preview only once every running replica uses it.
+func (s *ProjectService) reconcileSourcePreviews(ctx context.Context, proj *Project, model *composeTypes.Project) {
+	previews := s.details.ServiceUpdateRecords(ctx, []string{proj.ID})
+	loadContainers := sync.OnceValues(func() ([]mobyContainer.Summary, error) {
+		return s.projectContainers(ctx, projectRecord(*proj))
+	})
+	for _, preview := range previews {
+		if !preview.HasUpdate || preview.UpdateType != imageupdateInternal.UpdateTypeSource {
+			continue
+		}
+		service, ok := model.Services[preview.ServiceName]
+		if !ok || preview.PolicyKey != imageref.UpdatePolicyKey(service.Image, service.Labels) {
+			continue
+		}
+		imageID, err := s.imageService.LocalImageID(ctx, service.Image)
+		if err != nil || imageID == "" {
+			continue
+		}
+		containers, listErr := loadContainers()
+		if listErr != nil {
+			slog.WarnContext(ctx, "failed to verify project source images", "projectId", proj.ID, "error", listErr)
+			return
+		}
+		if slices.ContainsFunc(containers, func(c mobyContainer.Summary) bool {
+			return c.State == mobyContainer.StateRunning && docker.ComposeServiceLabel(c.Labels) == preview.ServiceName && c.ImageID != imageID
+		}) {
+			continue
+		}
+		_, tag, repositories, valid := imageref.ParseUpdateLookup(service.Image)
+		if !valid {
+			continue
+		}
+		var fresh imageupdateInternal.ImageUpdateRecord
+		if err = s.db.WithContext(ctx).Where("(id = ? OR image_id = ?) AND project_id = '' AND container_id = ''", imageID, imageID).
+			Where("update_type = ? AND tag = ? AND repository IN ? AND check_time > ?", imageupdateInternal.UpdateTypeSource, tag, slices.Collect(maps.Keys(repositories)), preview.CheckTime).
+			Order("check_time DESC").Limit(1).Find(&fresh).Error; err != nil {
+			slog.WarnContext(ctx, "failed to load current source update", "imageRef", service.Image, "error", err)
+			continue
+		}
+		if fresh.ID == "" || fresh.HasUpdate || kit.FromPtr(fresh.LastError) != "" {
+			continue
+		}
+		if err = s.db.WithContext(ctx).Model(&imageupdateInternal.ImageUpdateRecord{}).
+			Where("id = ? AND policy_key = ? AND check_time = ?", preview.ID, preview.PolicyKey, preview.CheckTime).
+			Updates(map[string]any{
+				"has_update": false, "current_version": fresh.CurrentVersion, "latest_version": fresh.LatestVersion,
+				"check_time": fresh.CheckTime, "last_error": nil, "latest_seen_at": nil, "blocked_reason": nil, "blocked_policy": nil,
+			}).Error; err != nil {
+			slog.WarnContext(ctx, "failed to refresh project source preview", "projectId", proj.ID, "service", preview.ServiceName, "error", err)
+		}
+	}
 }
 
 func (s *ProjectService) RunProjectJob(ctx context.Context, projectID, jobName string, user types.Actor) error {
