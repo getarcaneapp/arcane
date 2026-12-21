@@ -15,6 +15,7 @@ let environments = $state.raw<Record<string, EnvironmentFeatures>>({});
 const unsubscribers = new Map<string, () => void>();
 const appliedAt = new Map<string, number>();
 const availableIds = new Set<string>();
+const queued = new Set<string>();
 /* oxvelte-enable svelte/prefer-svelte-reactivity */
 let unsubscribeAvailable: (() => void) | undefined;
 let unsubscribeRefresh: (() => void) | undefined;
@@ -31,6 +32,7 @@ function reconcile(available: EnvironmentRef[]) {
 		unsubscribers.get(id)?.();
 		unsubscribers.delete(id);
 		appliedAt.delete(id);
+		queued.delete(id);
 		delete next[id];
 	}
 	environments = next;
@@ -86,7 +88,16 @@ function observe(client: QueryClient, environmentId: string) {
 	});
 	unsubscribers.set(
 		environmentId,
-		observer.subscribe(() => void apply([environmentId]))
+		observer.subscribe(() => {
+			if (queued.size === 0) {
+				queueMicrotask(() => {
+					const ids = [...queued];
+					queued.clear();
+					void apply(ids);
+				});
+			}
+			queued.add(environmentId);
+		})
 	);
 }
 
