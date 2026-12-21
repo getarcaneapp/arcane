@@ -25,7 +25,8 @@ func TestGetProjectVolumeCopyRuntimeInternal_UsesToolsImageWhenAvailable(t *test
 	}))
 	t.Cleanup(server.Close)
 
-	copyRuntime, err := getProjectVolumeCopyRuntime(t.Context(), newTestDockerClient(t, server), ToolsImage{})
+	dockerClient := newTestDockerClient(t, server)
+	copyRuntime, err := getProjectVolumeCopyRuntime(t.Context(), dockerClient, ToolsImage{}, testPullImage(dockerClient))
 
 	require.NoError(t, err)
 	require.Equal(t, ToolsImage{}.Reference(), copyRuntime.Image)

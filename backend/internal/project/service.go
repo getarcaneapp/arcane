@@ -4493,6 +4493,7 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 		OldComposeName: oldComposeName,
 		NewComposeName: newComposeName,
 		ToolsImage:     s.settingsService.GetSettingsConfig().ToolsImage(),
+		PullImage:      s.imageService.PullImage,
 	})
 }
 

@@ -1,7 +1,10 @@
 package volumes
 
 import (
+	"context"
 	"encoding/json/v2"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,9 +15,18 @@ import (
 	"github.com/go-openapi/testify/v2/require"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/types/v3"
 )
+
+func testPullImage(dockerClient *mobyClient.Client) PullImage {
+	return func(ctx context.Context, image string, progress io.Writer, _ types.Actor, _ []types.ContainerRegistryCredential) error {
+		return errors.Join(imageref.Pull(ctx, dockerClient, image, mobyClient.ImagePullOptions{}, progress))
+	}
+}
 
 func TestResolveHelperImage_UsesLocalToolsImage(t *testing.T) {
 	var pullCalls atomic.Int32
@@ -38,13 +50,14 @@ func TestResolveHelperImage_UsesLocalToolsImage(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{})
+	dockerClient := newTestDockerClient(t, server)
+	image, err := ResolveHelperImage(t.Context(), dockerClient, ToolsImage{}, testPullImage(dockerClient))
 
 	require.NoError(t, err)
 	require.Equal(t, ToolsImage{}.Reference(), image)
 	require.Zero(t, pullCalls.Load())
 
-	image, err = ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{Version: "0.11.0", AlwaysPull: true})
+	image, err = ResolveHelperImage(t.Context(), dockerClient, ToolsImage{Version: "0.11.0", AlwaysPull: true}, testPullImage(dockerClient))
 	require.NoError(t, err)
 	require.Equal(t, "ghcr.io/getarcaneapp/tools:0.11.0", image)
 	require.EqualValues(t, 1, pullCalls.Load())
@@ -75,7 +88,8 @@ func TestResolveHelperImage_PullsToolsImageWhenMissing(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{})
+	dockerClient := newTestDockerClient(t, server)
+	image, err := ResolveHelperImage(t.Context(), dockerClient, ToolsImage{}, testPullImage(dockerClient))
 
 	require.NoError(t, err)
 	require.Equal(t, ToolsImage{}.Reference(), image)
@@ -112,7 +126,8 @@ func TestResolveHelperImage_FallsBackToArcaneRuntimeWhenToolsPullFails(t *testin
 	}))
 	t.Cleanup(server.Close)
 
-	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{})
+	dockerClient := newTestDockerClient(t, server)
+	image, err := ResolveHelperImage(t.Context(), dockerClient, ToolsImage{}, testPullImage(dockerClient))
 
 	require.NoError(t, err)
 	require.Equal(t, "arcane:local", image)
@@ -136,7 +151,8 @@ func TestResolveHelperImage_ReturnsPullErrorWhenNoFallbackExists(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	image, err := ResolveHelperImage(t.Context(), newTestDockerClient(t, server), ToolsImage{})
+	dockerClient := newTestDockerClient(t, server)
+	image, err := ResolveHelperImage(t.Context(), dockerClient, ToolsImage{}, testPullImage(dockerClient))
 
 	require.Error(t, err)
 	require.Empty(t, image)
