@@ -1822,7 +1822,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 	s.refreshProjectImageRefs(ctx, proj, env)
 	if reconcileComposeProjectTagsErr := s.reconcileComposeProjectTags(ctx, proj.ID, kit.Ternary(err == nil, composeMeta.ProjectTags, nil)); reconcileComposeProjectTagsErr != nil {
 		databaseCleanupErr := s.db.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
-			return deleteCreatedProject(tx, proj.ID)
+			return deleteCreatedProject(tx, opts.GitOpsSync, proj.ID)
 		})
 		return nil, rollback(errors.Join(
 			fmt.Errorf("reconcile Compose project tags: %w", reconcileComposeProjectTagsErr),

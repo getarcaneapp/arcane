@@ -153,9 +153,11 @@ func insertProject(tx *gorm.DB, gitOpsSync *GitOpsSync, project *Project) error 
 	return linkGitOpsProject(tx, gitOpsSync, project)
 }
 
-func deleteCreatedProject(tx *gorm.DB, projectID string) error {
-	if err := tx.Model(&GitOpsSync{}).Where("project_id = ?", projectID).Update("project_id", nil).Error; err != nil {
-		return fmt.Errorf("unlink GitOps sync: %w", err)
+func deleteCreatedProject(tx *gorm.DB, gitOpsSync *GitOpsSync, projectID string) error {
+	if gitOpsSync != nil {
+		if err := tx.Model(&GitOpsSync{}).Where("id = ? AND project_id = ?", gitOpsSync.ID, projectID).Update("project_id", nil).Error; err != nil {
+			return fmt.Errorf("unlink GitOps sync: %w", err)
+		}
 	}
 	return deleteProjectWithTags(tx, projectID)
 }
