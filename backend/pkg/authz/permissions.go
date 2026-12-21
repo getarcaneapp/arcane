@@ -260,11 +260,11 @@ const (
 var (
 	orgLevelPermissions = buildOrgLevelPermissions()
 
-	allPermissionsSet = func() map[string]struct{} {
+	allPermissionsSet = func() map[string]int {
 		all := AllPermissions()
-		m := make(map[string]struct{}, len(all))
-		for _, p := range all {
-			m[p] = struct{}{}
+		m := make(map[string]int, len(all))
+		for i, p := range all {
+			m[p] = i
 		}
 		return m
 	}()
