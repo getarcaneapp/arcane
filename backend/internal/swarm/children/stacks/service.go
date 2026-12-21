@@ -71,6 +71,15 @@ const (
 )
 
 var (
+	stoppedSwarmTaskStates = []mobySwarm.TaskState{
+		mobySwarm.TaskStateComplete,
+		mobySwarm.TaskStateShutdown,
+		mobySwarm.TaskStateFailed,
+		mobySwarm.TaskStateRejected,
+		mobySwarm.TaskStateRemove,
+		mobySwarm.TaskStateOrphaned,
+	}
+
 	stackPagination = pagination.Config[types.SwarmStackSummary]{
 		SearchAccessors: []pagination.SearchAccessor[types.SwarmStackSummary]{
 			func(stack types.SwarmStackSummary) (string, error) { return stack.Name, nil },
@@ -660,10 +669,33 @@ func (s *Service) removeStackRuntime(ctx context.Context, environmentID, stackNa
 	return nil
 }
 
+func swarmStopGracePeriod(containerSpec *mobySwarm.ContainerSpec) time.Duration {
+	if containerSpec == nil || containerSpec.StopGracePeriod == nil {
+		return 10 * time.Second
+	}
+	return *containerSpec.StopGracePeriod
+}
+
 func (s *Service) removeStackServices(ctx context.Context, stackName string, services []mobySwarm.Service) error {
+	taskFilters := make(mobyClient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
+	tasksResult, taskListErr := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.TaskListResult, error) {
+		return dockerClient.TaskList(ctx, mobyClient.TaskListOptions{Filters: taskFilters})
+	})
+	if taskListErr != nil {
+		return fmt.Errorf("failed to list stack tasks: %w", taskListErr)
+	}
+
+	var stopGracePeriod time.Duration
+	for _, task := range tasksResult.Items {
+		if !slices.Contains(stoppedSwarmTaskStates, task.Status.State) {
+			stopGracePeriod = max(stopGracePeriod, swarmStopGracePeriod(task.Spec.ContainerSpec))
+		}
+	}
+
 	serviceIDs := make(map[string]struct{}, len(services))
 	for _, service := range services {
 		serviceIDs[service.ID] = struct{}{}
+		stopGracePeriod = max(stopGracePeriod, swarmStopGracePeriod(service.Spec.TaskTemplate.ContainerSpec))
 		if _, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceRemoveResult, error) {
 			return dockerClient.ServiceRemove(ctx, service.ID, mobyClient.ServiceRemoveOptions{})
 		}); err != nil && !errdefs.IsNotFound(err) {
@@ -671,7 +703,7 @@ func (s *Service) removeStackServices(ctx context.Context, stackName string, ser
 		}
 	}
 
-	if err := s.waitForRemovedServiceTasks(ctx, stackName, serviceIDs, s.docker.CallTimeout(dockerInternal.TimeoutSwarm)); err != nil {
+	if err := s.waitForRemovedServiceTasks(ctx, stackName, serviceIDs, s.docker.CallTimeout(dockerInternal.TimeoutSwarm)+stopGracePeriod); err != nil {
 		return err
 	}
 
@@ -820,14 +852,7 @@ func (s *Service) waitForRemovedServiceTasks(ctx context.Context, stackName stri
 			if _, removed := serviceIDs[task.ServiceID]; !removed {
 				return false
 			}
-			return !slices.Contains([]mobySwarm.TaskState{
-				mobySwarm.TaskStateComplete,
-				mobySwarm.TaskStateShutdown,
-				mobySwarm.TaskStateFailed,
-				mobySwarm.TaskStateRejected,
-				mobySwarm.TaskStateRemove,
-				mobySwarm.TaskStateOrphaned,
-			}, task.Status.State)
+			return !slices.Contains(stoppedSwarmTaskStates, task.Status.State)
 		})
 		if !hasActiveTasks {
 			return nil
