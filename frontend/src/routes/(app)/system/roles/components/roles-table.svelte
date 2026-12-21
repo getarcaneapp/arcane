@@ -69,8 +69,10 @@
 		return v === 'green' ? 'emerald' : v;
 	}
 
+	const rolesById = $derived(new Map(roles.data.map((role) => [role.id, role])));
+
 	const selectedRoles = $derived.by(() =>
-		(selectedIds ?? []).map((id) => roles.data.find((role) => role.id === id)).filter((role): role is Role => Boolean(role))
+		(selectedIds ?? []).map((id) => rolesById.get(id)).filter((role): role is Role => Boolean(role))
 	);
 
 	const deletableSelectedIds = $derived.by(() => selectedRoles.filter((role) => !role.builtIn).map((role) => role.id));
