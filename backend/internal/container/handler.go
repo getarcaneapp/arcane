@@ -324,7 +324,7 @@ func (h *ContainerHandler) CreateContainer(ctx context.Context, input *CreateCon
 		input.Body.Credentials,
 	)
 	if err != nil {
-		return nil, handlerutil.APIError(err)
+		return nil, handlerutil.APIError(common.ClassifyDockerError(err))
 	}
 
 	return &handlerutil.Out[types.ContainerCreated]{

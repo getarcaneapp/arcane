@@ -1538,9 +1538,11 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 	// Unlike redeploy, edit only pulls when the effective image is missing
 	// locally so an unrelated config change never surprise-upgrades the image.
 	if newConfig.Image != "" {
-		if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-			return dockerClient.ImageInspect(ctx, newConfig.Image)
-		}); inspectErr != nil {
+		exists, _, inspectErr := s.imageService.InspectLocalImage(ctx, newConfig.Image)
+		if inspectErr != nil {
+			return "", inspectErr
+		}
+		if !exists {
 			if pullRedeployImageErr := s.pullRedeployImage(ctx, newConfig.Image, containerID, containerName, "edit", req.Credentials, user); pullRedeployImageErr != nil {
 				return "", pullRedeployImageErr
 			}
@@ -1911,9 +1913,11 @@ func (s *ContainerService) CreateContainer(
 	if err := validateContainerHostname(config.Hostname); err != nil {
 		return nil, err
 	}
-	if _, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-		return dockerClient.ImageInspect(ctx, config.Image)
-	}); inspectErr != nil {
+	exists, _, inspectErr := s.imageService.InspectLocalImage(ctx, config.Image)
+	if inspectErr != nil {
+		return nil, inspectErr
+	}
+	if !exists {
 		if pullErr := s.pullRedeployImage(ctx, config.Image, "", containerName, "create", credentials, user); pullErr != nil {
 			return nil, pullErr
 		}
