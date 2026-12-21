@@ -348,11 +348,12 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 
 	worker1 := `{"success":true,"data":{"id":"workernode1","hostname":"worker-1","role":"worker","agent":{"state":"none"}}}`
 	parentNodes := map[string]string{
-		"managernode1": `{"success":true,"data":{"id":"managernode1","hostname":"manager-1","role":"manager","agent":{"state":"connected","bindingKind":"local"}}}`,
-		"workernode1":  worker1,
-		"w1":           worker1,
-		"workernode2":  `{"success":true,"data":{"id":"workernode2","hostname":"worker-2","role":"worker","agent":{"state":"none"}}}`,
-		"workernode3":  `{"success":true,"data":{"id":"workernode3","hostname":"worker-3","role":"worker","agent":{"state":"none"}}}`,
+		"/api/swarm/identity": `{"success":true,"data":{"swarmNodeId":"managernode1","hostname":"manager-1","role":"manager","swarmActive":true}}`,
+		"managernode1":        `{"success":true,"data":{"id":"managernode1","hostname":"manager-1","role":"manager","agent":{"state":"connected","bindingKind":"local"}}}`,
+		"workernode1":         worker1,
+		"w1":                  worker1,
+		"workernode2":         `{"success":true,"data":{"id":"workernode2","hostname":"worker-2","role":"worker","agent":{"state":"none"}}}`,
+		"workernode3":         `{"success":true,"data":{"id":"workernode3","hostname":"worker-3","role":"worker","agent":{"state":"none"}}}`,
 	}
 	startSwarmTestAgent(t, tunnels, "parent", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := parentNodes[strings.TrimPrefix(r.URL.Path, "/api/agents/0/swarm/nodes/")]
@@ -391,6 +392,10 @@ func TestService_EnrollNodeAgent(t *testing.T) {
 
 	_, err = svc.EnrollNodeAgent(ctx, EnrollNodeAgentParams{ParentEnvironmentID: "parent", NodeID: "managernode1"})
 	require.ErrorIs(t, err, common.ErrConflict, "the parent's own node is already covered")
+
+	parentNodes["managernode1"] = `{"success":true,"data":{"id":"managernode1","hostname":"manager-1","role":"manager","agent":{"state":"none"}}}`
+	_, err = svc.EnrollNodeAgent(ctx, EnrollNodeAgentParams{ParentEnvironmentID: "parent", NodeID: "managernode1"})
+	require.ErrorIs(t, err, common.ErrConflict, "the parent's own node is covered even when the parent reports no agent on it")
 
 	startSwarmTestAgent(t, tunnels, "worker2", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
