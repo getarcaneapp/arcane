@@ -175,6 +175,8 @@ func (c *composeCoordinator) UpdateServices(ctx context.Context, request types.C
 		}
 		return err
 	}
+	// Service updates must leave orphans outside the checked scope untouched.
+	delete(selected.Environment, composeRemoveOrphansKey)
 	if stopErr := c.commands.Stop(ctx, types.ComposeTarget{
 		Project:    selected,
 		DockerHost: request.DockerHost,

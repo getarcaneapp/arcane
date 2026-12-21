@@ -60,11 +60,11 @@ type (
 	}
 
 	ImageChangeRequest struct {
-		Effective          *composeTypes.Project
-		Changes            map[string]updater.ServiceImageChange
-		PinnedImages       map[string]string
-		BeforeComposeWrite func([]byte) error
-		ProjectPath        string
+		Effective    *composeTypes.Project
+		Changes      map[string]updater.ServiceImageChange
+		PinnedImages map[string]string
+		BeforeWrite  func(model *composeTypes.Project, services []string, compose []byte) error
+		ProjectPath  string
 	}
 
 	ImageEdits struct {
@@ -695,12 +695,15 @@ func (s *Service) ApplyImageChanges(ctx context.Context, req ImageChangeRequest)
 		if _, sourceErr := checkProjectServiceImagesSource(ctx, projectPath, logical, original); sourceErr != nil {
 			return nil, sourceErr
 		}
+		effective = updated
 		envContent = content
 	}
+	var compose []byte
 	if !bytes.Equal(original, edits.Compose) {
-		if captureErr := req.BeforeComposeWrite(edits.Compose); captureErr != nil {
-			return nil, captureErr
-		}
+		compose = edits.Compose
+	}
+	if beforeErr := req.BeforeWrite(effective, services, compose); beforeErr != nil {
+		return nil, beforeErr
 	}
 	if len(edits.Env) > 0 {
 		if persistErr := s.persistEnv(ctx, projectPath, envContent); persistErr != nil {

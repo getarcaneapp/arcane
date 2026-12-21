@@ -1336,14 +1336,12 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 			return tagsSaved, changesErr
 		}
 		if len(changes) > 0 {
-			saved, saveErr := s.saveProjectServiceImages(ctx, projectID, changes, options)
+			saved, saveErr := s.saveProjectServiceImages(ctx, projectID, changes, &options)
 			if saveErr != nil {
 				return tagsSaved, saveErr
 			}
 			tagsSaved = true
-			if len(options.Services) > 0 {
-				options.Services = slices.Compact(slices.Sorted(slices.Values(slices.Concat(options.Services, saved))))
-			}
+			options.Services = options.servicesAfterTagSave(saved)
 		}
 	}
 	previousStatus := proj.Status
@@ -1360,10 +1358,9 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 			return tagsSaved, fmt.Errorf("failed to load compose project with dependents: %w", err)
 		}
 	}
-	if options.PatchTargets != nil {
-		if scopeErr := s.checkPatchScope(ctx, projectID, compProj, options, slices.Concat(dependents, stoppedDependents)); scopeErr != nil {
-			return tagsSaved, scopeErr
-		}
+	before, err := s.checkUpdateScope(ctx, projectID, compProj, options, slices.Concat(dependents, stoppedDependents))
+	if err != nil {
+		return tagsSaved, err
 	}
 	for name, svc := range compProj.Services {
 		if options.PatchTargets != nil && !slices.Contains(options.Services, name) {
@@ -1407,7 +1404,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 	var previous map[string]string
 	if !options.DeferPrune {
-		previous = s.imagesBeforeUpdate(ctx, proj, slices.Concat(options.Services, dependents))
+		previous = s.imagesBeforeUpdate(ctx, before, slices.Concat(options.Services, dependents))
 	}
 	if updateServicesErr := s.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
 		Project: compProj, DockerHost: dockerHost, Services: options.Services, Dependents: dependents, StoppedDependents: stoppedDependents,
@@ -1527,20 +1524,29 @@ func (s *ProjectService) DeployProject(ctx context.Context, projectID string, us
 	return s.deployProject(ctx, projectID, user, options)
 }
 
+func (s *ProjectService) projectForDeployment(ctx context.Context, projectID string) (*Project, error) {
+	proj, err := s.getMutableProject(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if _, resolveErr := s.ResolveProjectComposeFile(ctx, proj); resolveErr != nil {
+		return nil, resolveErr
+	}
+	return proj, nil
+}
+
 func (s *ProjectService) deployProject(ctx context.Context, projectID string, user types.Actor, options *types.ProjectDeployOptions) error {
 	dockerHost, err := s.dockerService.DockerHost()
 	if err != nil {
 		return err
 	}
-	projectFromDb, err := s.getMutableProject(ctx, projectID)
-	switch {
-	case errors.Is(err, common.ErrProjectArchived):
+	projectFromDb, err := s.projectForDeployment(ctx, projectID)
+	if err != nil {
 		return err
-	case err != nil:
-		return fmt.Errorf("failed to get project: %w", err)
 	}
-	if _, resolveProjectComposeFileErr := s.ResolveProjectComposeFile(ctx, projectFromDb); resolveProjectComposeFileErr != nil {
-		return resolveProjectComposeFileErr
+	before, err := s.deploymentContainers(ctx, projectRecord(*projectFromDb), nil)
+	if err != nil {
+		return err
 	}
 
 	if updateProjectStatusErr := s.updateProjectStatus(ctx, projectID, ProjectStatusDeploying); updateProjectStatusErr != nil {
@@ -1558,7 +1564,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		slog.WarnContext(ctx, "failed to load registry auth for compose pulls", "error", authErr)
 	}
 	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
-	previous := s.imagesBeforeUpdate(ctx, projectFromDb, nil)
+	previous := s.imagesBeforeUpdate(ctx, before, nil)
 	projectModel, err := s.composeCoordinator.Deploy(ctx, types.ComposeDeployment{
 		ProjectID: projectID, ProjectPath: projectFromDb.Path, DockerHost: dockerHost, Options: options,
 		DefaultPullPolicy: s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy"),
@@ -1571,10 +1577,17 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		},
 		Load: func(ctx context.Context) (*composeTypes.Project, error) {
 			model, loadComposeProjectForProjectErr := s.loadComposeProjectForProject(ctx, projectFromDb, deployment.PrepareProjectBindDirectories(projectFromDb.Path))
-			if loadComposeProjectForProjectErr == nil {
-				closeSuppression = s.eventService.BeginComposeSuppressionWindow(model.Name)
+			if loadComposeProjectForProjectErr != nil {
+				return nil, loadComposeProjectForProjectErr
 			}
-			return model, loadComposeProjectForProjectErr
+			// A top-level Compose name can override the stored project name.
+			if model.Name != projects.NormalizeProjectName(projectFromDb.Name) {
+				if _, guardErr := s.deploymentContainers(ctx, types.ProjectRecord{Name: model.Name}, nil); guardErr != nil {
+					return nil, guardErr
+				}
+			}
+			closeSuppression = s.eventService.BeginComposeSuppressionWindow(model.Name)
+			return model, nil
 		},
 		ResolveImages: func(ctx context.Context) (types.ComposeImageOperations, error) {
 			operations := s.deployment.ImageOperations(&user, nil, nil)
@@ -2163,13 +2176,19 @@ func (s *ProjectService) projectContainers(ctx context.Context, project types.Pr
 	return listing.IndexComposeContainers(containers).ProjectContainers(project), nil
 }
 
-func (s *ProjectService) imagesBeforeUpdate(ctx context.Context, project *Project, services []string) map[string]string {
-	if !s.settingsService.GetBoolSetting(ctx, "pruneAfterUpdating") {
-		return nil
-	}
-	containers, err := s.projectContainers(ctx, projectRecord(*project))
+func (s *ProjectService) deploymentContainers(ctx context.Context, project types.ProjectRecord, scope composeTypes.Services) ([]mobyContainer.Summary, error) {
+	containers, err := s.projectContainers(ctx, project)
 	if err != nil {
-		slog.WarnContext(ctx, "could not collect project images before update", "projectId", project.ID, "error", err)
+		return nil, fmt.Errorf("check project for self-redeploy: %w", err)
+	}
+	if runsArcane(containers, scope) {
+		return nil, common.ErrSelfRedeployBlocked
+	}
+	return containers, nil
+}
+
+func (s *ProjectService) imagesBeforeUpdate(ctx context.Context, containers []mobyContainer.Summary, services []string) map[string]string {
+	if !s.settingsService.GetBoolSetting(ctx, "pruneAfterUpdating") {
 		return nil
 	}
 	previous := make(map[string]string, len(containers))
@@ -2182,9 +2201,12 @@ func (s *ProjectService) imagesBeforeUpdate(ctx context.Context, project *Projec
 	return previous
 }
 
-func runsArcane(containers []mobyContainer.Summary) bool {
+func runsArcane(containers []mobyContainer.Summary, scope composeTypes.Services) bool {
 	currentContainerID, currentContainerErr := cgroup.CurrentContainerID()
 	return slices.ContainsFunc(containers, func(c mobyContainer.Summary) bool {
+		if _, included := scope[docker.ComposeServiceLabel(c.Labels)]; scope != nil && !included {
+			return false
+		}
 		return labels.ShouldDisableArcaneServerRedeploy(labels.RedeployCheck{
 			CurrentErr:         currentContainerErr,
 			Labels:             c.Labels,
@@ -2266,41 +2288,34 @@ func (s *ProjectService) RedeployProject(ctx context.Context, req RedeployReques
 	}
 	defer unlock()
 
-	proj, err := s.getMutableProject(ctx, req.ProjectID)
+	proj, err := s.projectForDeployment(ctx, req.ProjectID)
 	if err != nil {
 		return err
 	}
-
-	if _, resolveErr := s.ResolveProjectComposeFile(ctx, proj); resolveErr != nil {
-		return resolveErr
-	}
 	started := time.Now()
 	record := projectRecord(*proj)
-	before, listErr := s.projectContainers(ctx, record)
-	if listErr != nil {
-		slog.WarnContext(ctx, "could not list compose containers to check self-redeploy guard; skipping guard", "error", listErr)
+	before, deployErr := s.deploymentContainers(ctx, record, nil)
+	if errors.Is(deployErr, common.ErrSelfRedeployBlocked) {
+		return deployErr
 	}
-	if runsArcane(before) {
-		return common.ErrSelfRedeployBlocked
-	}
-	defaultPullPolicy := s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy")
-	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
-	if pullErr := s.pullProjectImages(ctx, proj, cmp.Or(progressWriter, io.Discard), req.Actor, nil, func(model *composeTypes.Project) []string {
-		return projects.RedeployPullImageRefs(model, kit.FromPtr(req.Options).PullPolicy, defaultPullPolicy)
-	}); pullErr != nil {
-		slog.WarnContext(ctx, "failed to pull project images", "error", pullErr)
-		logWriter := docker.NewLogLineWriter(progressWriter)
-		_, _ = io.WriteString(logWriter, "WARNING: failed to pull project images; deploying with local images:\n"+pullErr.Error()+"\n")
-		_ = logWriter.Close()
-	}
-	deployErr := s.deployProject(ctx, proj.ID, req.Actor, req.Options)
-	elapsed := time.Since(started).Round(time.Millisecond)
 	var changes []string
-	if listErr == nil {
+	if deployErr == nil {
+		defaultPullPolicy := s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy")
+		progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
+		if pullErr := s.pullProjectImages(ctx, proj, cmp.Or(progressWriter, io.Discard), req.Actor, nil, func(model *composeTypes.Project) []string {
+			return projects.RedeployPullImageRefs(model, kit.FromPtr(req.Options).PullPolicy, defaultPullPolicy)
+		}); pullErr != nil {
+			slog.WarnContext(ctx, "failed to pull project images", "error", pullErr)
+			logWriter := docker.NewLogLineWriter(progressWriter)
+			_, _ = io.WriteString(logWriter, "WARNING: failed to pull project images; deploying with local images:\n"+pullErr.Error()+"\n")
+			_ = logWriter.Close()
+		}
+		deployErr = s.deployProject(ctx, proj.ID, req.Actor, req.Options)
 		if after, afterErr := s.projectContainers(ctx, record); afterErr == nil {
 			changes = changedServices(before, after)
 		}
 	}
+	elapsed := time.Since(started).Round(time.Millisecond)
 	var failure string
 	if deployErr != nil {
 		failure = deployErr.Error()
@@ -4447,7 +4462,7 @@ func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, project
 	defer s.publishTagSave(projectID, &tagsSaved)
 	defer unlock()
 
-	services, err := s.saveProjectServiceImages(ctx, projectID, changes, options)
+	services, err := s.saveProjectServiceImages(ctx, projectID, changes, &options)
 	if err != nil {
 		return err
 	}
@@ -4471,12 +4486,22 @@ func (s *ProjectService) SaveProjectServiceImages(ctx context.Context, projectID
 	tagsSaved := false
 	defer s.publishTagSave(projectID, &tagsSaved)
 	defer unlock()
-	services, err := s.saveProjectServiceImages(ctx, projectID, changes, ServiceUpdateOptions{})
+	services, err := s.saveProjectServiceImages(ctx, projectID, changes, nil)
 	tagsSaved = err == nil
 	return services, err
 }
 
-func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange, options ServiceUpdateOptions) ([]string, error) {
+func (o ServiceUpdateOptions) servicesAfterTagSave(changed []string) []string {
+	if !o.DiscoverTags {
+		return changed
+	}
+	if len(o.Services) == 0 {
+		return nil
+	}
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(o.Services, changed))))
+}
+
+func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange, deploy *ServiceUpdateOptions) ([]string, error) {
 	if len(changes) == 0 {
 		return nil, errors.New("service image changes are required")
 	}
@@ -4492,20 +4517,11 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		return nil, errors.New("tag updates cannot edit a GitOps-managed project; update image tags in the source repository")
 	}
 	// Selecting the changed services keeps profile-gated ones active.
-	selected := slices.Collect(maps.Keys(changes))
+	options := kit.FromPtr(deploy)
+	selected := options.servicesAfterTagSave(slices.Collect(maps.Keys(changes)))
 	effective, err := s.loadComposeProjectForProject(ctx, proj, nil, selected...)
 	if err != nil {
 		return nil, fmt.Errorf("load project for tag update: %w", err)
-	}
-	if options.PatchTargets != nil {
-		// Check before writing tags as well as after reloading the edited project.
-		running, stopped := s.deployment.NamespaceDependents(ctx, effective, selected)
-		if scopeErr := s.checkPatchScope(ctx, projectID, effective, ServiceUpdateOptions{
-			Services:     selected,
-			PatchTargets: options.PatchTargets,
-		}, slices.Concat(running, stopped)); scopeErr != nil {
-			return nil, scopeErr
-		}
 	}
 	var pending *pendingRevision
 	services, err := s.updates.ApplyImageChanges(ctx, update.ImageChangeRequest{
@@ -4513,7 +4529,21 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		Effective:    effective,
 		Changes:      changes,
 		PinnedImages: options.PinnedImages,
-		BeforeComposeWrite: func(content []byte) error {
+		BeforeWrite: func(model *composeTypes.Project, services []string, content []byte) error {
+			// Save-only system upgrades do not recreate services here.
+			if deploy != nil {
+				services = options.servicesAfterTagSave(services)
+				running, stopped := s.deployment.NamespaceDependents(ctx, model, services)
+				if _, scopeErr := s.checkUpdateScope(ctx, projectID, model, ServiceUpdateOptions{
+					Services:     services,
+					PatchTargets: options.PatchTargets,
+				}, slices.Concat(running, stopped)); scopeErr != nil {
+					return scopeErr
+				}
+			}
+			if content == nil {
+				return nil
+			}
 			dir, dirErr := s.GetProjectsDirectory(ctx)
 			if dirErr != nil {
 				return dirErr
@@ -4539,25 +4569,29 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 }
 
 // Compose expands a restart to include namespace dependents and their dependencies.
-func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, model *composeTypes.Project, options ServiceUpdateOptions, dependents []string) error {
+func (s *ProjectService) checkUpdateScope(ctx context.Context, projectID string, model *composeTypes.Project, options ServiceUpdateOptions, dependents []string) ([]mobyContainer.Summary, error) {
 	scope, err := projects.SelectServices(model, slices.Concat(options.Services, dependents))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	containers, err := s.dockerService.ListContainers(ctx, true)
-	if err != nil {
-		return fmt.Errorf("check patch deployment scope: %w", err)
+	containers, err := s.deploymentContainers(ctx, types.ProjectRecord{Name: model.Name}, scope.Services)
+	if err != nil || options.PatchTargets == nil {
+		return containers, err
 	}
+	return containers, s.checkPatchScope(ctx, projectID, scope, options, containers)
+}
+
+func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, scope *composeTypes.Project, options ServiceUpdateOptions, containers []mobyContainer.Summary) error {
 	seen := make(map[string]bool)
 	selected := projects.NormalizeBuildSelections(options.Services)
-	for _, container := range listing.IndexComposeContainers(containers).ProjectContainers(types.ProjectRecord{Name: model.Name}) {
+	for _, container := range containers {
 		name := docker.ComposeServiceLabel(container.Labels)
 		service, included := scope.Services[name]
 		if !included {
 			continue
 		}
 		seen[name] = true
-		workload := model.Name + "/" + name
+		workload := scope.Name + "/" + name
 		if projects.ServiceSelected(selected, name) {
 			if options.PatchTargets[container.ID] != workload {
 				return fmt.Errorf("container %s was not approved for patching %s", container.ID, workload)
@@ -4567,14 +4601,14 @@ func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, 
 			}
 			continue
 		}
-		_, imageName, _ := projects.PrepareDeployServiceConfig(projectID, model.Name, name, service)
+		_, imageName, _ := projects.PrepareDeployServiceConfig(projectID, scope.Name, name, service)
 		if imageErr := s.imageService.RequireLocalImage(ctx, imageName, container.ImageID); imageErr != nil {
 			return fmt.Errorf("cannot recreate %s without an unapproved image change: %w", workload, imageErr)
 		}
 	}
 	for name := range scope.Services {
 		if !seen[name] {
-			return fmt.Errorf("cannot verify the current image of %s/%s for patch deployment", model.Name, name)
+			return fmt.Errorf("cannot verify the current image of %s/%s for patch deployment", scope.Name, name)
 		}
 	}
 	return nil
