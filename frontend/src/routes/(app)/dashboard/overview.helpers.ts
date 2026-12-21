@@ -343,18 +343,14 @@ function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionI
 		})),
 		...failedGroups
 			.filter((group) => {
+				if (jobGroupKeys.has(group.key) || group.ids.length < REPEATED_FAILURE_THRESHOLD) return false;
 				const failedAt = parseInstant(group.activity.endedAt || group.activity.startedAt);
+				if (failedAt === null || Temporal.Instant.compare(failedAt, cutoff) < 0) return false;
 				// A later success of the same operation means it recovered; only a check-all covers a batch image check.
 				const scope = isBatchImageCheck(group.activity) ? 'all' : activityScope(group.activity);
 				const succeeded = groupsByKey.get(activityGroupKey(group.activity, 'success', scope))?.activity;
 				const succeededAt = parseInstant(succeeded?.endedAt || succeeded?.startedAt);
-				return (
-					!jobGroupKeys.has(group.key) &&
-					group.ids.length >= REPEATED_FAILURE_THRESHOLD &&
-					failedAt !== null &&
-					Temporal.Instant.compare(failedAt, cutoff) >= 0 &&
-					(succeededAt === null || Temporal.Instant.compare(succeededAt, failedAt) < 0)
-				);
+				return succeededAt === null || Temporal.Instant.compare(succeededAt, failedAt) < 0;
 			})
 			.map(({ key, activity, ids }): AttentionItem => {
 				const environmentId = activity.sourceEnvironmentId || activity.environmentId;
