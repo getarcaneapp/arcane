@@ -165,6 +165,8 @@ func ClassifyDockerError(err error) error {
 		return Classify(ErrConflict, err)
 	case errdefs.IsInvalidArgument(err):
 		return Classify(ErrBadRequest, err)
+	case errdefs.IsPermissionDenied(err):
+		return Classify(ErrForbidden, err)
 	case errdefs.IsUnavailable(err), mobyClient.IsErrConnectionFailed(err):
 		return Classify(ErrUnavailable, err)
 	case errors.Is(err, context.DeadlineExceeded):
