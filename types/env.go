@@ -10,6 +10,7 @@ type (
 		Value    string `json:"value"`
 		NoInject bool   `json:"noInject,omitzero"`
 		InMemory bool   `json:"inMemory,omitzero"`
+		Builtin  bool   `json:"builtin,omitzero" required:"false"`
 	}
 
 	EnvSummary struct {

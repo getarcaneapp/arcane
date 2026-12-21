@@ -15,6 +15,7 @@ import (
 
 type (
 	runtimeGlobalEnvState struct {
+		builtins     EnvMap // Public interpolation values, not provider secrets.
 		values       EnvMap
 		noInjectKeys map[string]bool
 		retired      map[uint64][]retiredSecret
@@ -45,11 +46,16 @@ var (
 // secret provider entries) without writing them to disk. Deploys are refused
 // while unavailable names secret providers whose values are missing.
 func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
+	builtins := make(EnvMap)
 	values := make(EnvMap, len(vars))
 	noInjectKeys := make(map[string]bool)
 	for _, entry := range vars {
 		key := strings.TrimSpace(entry.Key)
 		if key == "" {
+			continue
+		}
+		if entry.Builtin {
+			builtins[key] = entry.Value
 			continue
 		}
 		values[key] = entry.Value
@@ -61,7 +67,7 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 	runtimeGlobalEnv.mu.Lock()
 	defer runtimeGlobalEnv.mu.Unlock()
 	// Periodic re-syncs resend the same set; leaving the generation alone keeps cached compose projects valid.
-	if runtimeGlobalEnv.generation > 0 && maps.Equal(runtimeGlobalEnv.values, values) &&
+	if runtimeGlobalEnv.generation > 0 && maps.Equal(runtimeGlobalEnv.builtins, builtins) && maps.Equal(runtimeGlobalEnv.values, values) &&
 		maps.Equal(runtimeGlobalEnv.noInjectKeys, noInjectKeys) && slices.Equal(runtimeGlobalEnv.unavailable, unavailable) {
 		return
 	}
@@ -71,6 +77,7 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 			runtimeGlobalEnv.retire(old)
 		}
 	}
+	runtimeGlobalEnv.builtins = builtins
 	runtimeGlobalEnv.values = values
 	runtimeGlobalEnv.noInjectKeys = noInjectKeys
 	runtimeGlobalEnv.unavailable = unavailable
@@ -106,6 +113,7 @@ func mergeRuntimeGlobalEnv(envMap, injectionVars EnvMap) {
 	runtimeGlobalEnv.mu.RLock()
 	defer runtimeGlobalEnv.mu.RUnlock()
 
+	maps.Copy(envMap, runtimeGlobalEnv.builtins)
 	for key, value := range runtimeGlobalEnv.values {
 		envMap[key] = value
 		if injectionVars != nil && !runtimeGlobalEnv.noInjectKeys[key] {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/italypaleale/francis/builtin/workflow"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
@@ -47,6 +49,7 @@ import (
 type (
 	VariableService struct {
 		db              *database.DB
+		dockerService   *dockerInternal.DockerClientService
 		environments    environmentInternal.RemoteProxy
 		tunnels         *agent.TunnelRegistry
 		settingsService *settingsInternal.SettingsService
@@ -56,6 +59,7 @@ type (
 		syncStatus      map[string]types.EnvironmentSyncStatus
 
 		syncLocks concurrency.KeyedMutex
+		localIP   localIPSnapshot // Protected by the local environment sync lock.
 
 		// syncGate skips the agent PUT when the effective variable set is unchanged.
 		syncGate concurrency.SyncGate
@@ -108,6 +112,7 @@ func NewVariableService(p VariableServiceParams) *VariableService {
 	return &VariableService{
 		syncGate:        concurrency.SyncGate{Expiry: variableResendInterval},
 		db:              p.DB,
+		dockerService:   p.DockerService,
 		environments:    p.Environments,
 		tunnels:         p.Tunnels,
 		settingsService: p.SettingsService,
@@ -312,9 +317,16 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 	if err != nil {
 		return types.EnvSummary{}, fmt.Errorf("failed to resolve providers: %w", err)
 	}
+	var env environmentInternal.Environment
+	if loadErr := s.db.WithContext(ctx).Select("id", "name").Where("id = ?", envID).Take(&env).Error; loadErr != nil {
+		if envID != environmentInternal.LocalEnvironmentID || !errors.Is(loadErr, gorm.ErrRecordNotFound) {
+			return types.EnvSummary{}, fmt.Errorf("load variable environment: %w", loadErr)
+		}
+		env = environmentInternal.Environment{ID: envID, Name: environmentInternal.DisplayName(envID, "")}
+	}
 	global, scoped := explicitVariables(ctx, variables, envID)
 	return types.EnvSummary{ //exhaustruct:enforce
-		Variables:   mergeVariableLayers(append(layers, global, scoped)...),
+		Variables:   s.mergeVariableLayers(ctx, env, append(layers, global, scoped)...),
 		Unavailable: unavailable,
 	}, nil
 }
@@ -339,6 +351,7 @@ func explicitVariables(ctx context.Context, variables []GlobalVariable, envID st
 			Value:    value,
 			NoInject: !variable.InjectIntoContainers,
 			InMemory: variable.IsSecret,
+			Builtin:  false,
 		}
 		if variable.AllEnvironments {
 			global = append(global, entry)
@@ -349,16 +362,46 @@ func explicitVariables(ctx context.Context, variables []GlobalVariable, envID st
 	return global, scoped
 }
 
-func mergeVariableLayers(layers ...[]types.EnvVariable) []types.EnvVariable {
-	var merged []types.EnvVariable
-	positions := make(map[string]int)
+func (s *VariableService) mergeVariableLayers(ctx context.Context, env environmentInternal.Environment, layers ...[]types.EnvVariable) []types.EnvVariable {
+	const name, ip = "ARCANE_AGENT_NAME", "ARCANE_AGENT_IP"
+	var keys []string
+	values := map[string]types.EnvVariable{
+		name: {Key: name, Value: env.Name, NoInject: true, InMemory: true, Builtin: true},
+	}
 	for _, layer := range layers {
 		for _, entry := range layer {
-			if index, ok := positions[entry.Key]; ok {
-				merged[index] = entry
-				continue
+			if _, exists := values[entry.Key]; !exists {
+				keys = append(keys, entry.Key)
 			}
-			positions[entry.Key] = len(merged)
+			values[entry.Key] = entry
+		}
+	}
+	if _, overridden := values[ip]; !overridden {
+		if address := s.agentIP(ctx, env.ID); address != "" {
+			values[ip] = types.EnvVariable{Key: ip, Value: address, NoInject: true, InMemory: true, Builtin: true}
+		}
+	}
+	merged := make([]types.EnvVariable, 0, len(values))
+	// Dotenv expands in file order. Emit only the overrides and their dependencies early.
+	var emit func(string)
+	emit = func(key string) {
+		entry, ok := values[key]
+		if !ok {
+			return
+		}
+		delete(values, key) // Also stops cyclic references.
+		if !entry.InMemory && strings.Contains(entry.Value, "$") {
+			refs := template.ExtractVariables(map[string]any{key: entry.Value}, nil)
+			for _, ref := range slices.Sorted(maps.Keys(refs)) {
+				emit(ref)
+			}
+		}
+		merged = append(merged, entry)
+	}
+	emit(name)
+	emit(ip)
+	for _, key := range keys {
+		if entry, ok := values[key]; ok {
 			merged = append(merged, entry)
 		}
 	}
@@ -509,6 +552,10 @@ func (s *VariableService) applyVariables(ctx context.Context, envID string, load
 		return s.WriteLocalEnvFile(ctx, summary)
 	}
 
+	// Older agents reject unknown fields on the entire variable payload.
+	if tunnel, ok := s.tunnels.Active(envID).Get(); !ok || !slices.Contains(tunnel.Capabilities, agent.TunnelCapabilityBuiltinVariables) {
+		summary.Variables = slices.DeleteFunc(summary.Variables, func(v types.EnvVariable) bool { return v.Builtin })
+	}
 	body, err := json.Marshal(summary)
 	if err != nil {
 		return fmt.Errorf("failed to marshal variables for sync: %w", err)
