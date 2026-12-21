@@ -35,6 +35,13 @@ type (
 		RebuildFromSource(ctx context.Context, imageRef string, options buildInternal.SourceRebuildOptions) (bool, error)
 	}
 
+	Params struct {
+		ImageService       *imageInternal.ImageService
+		ImageUpdateService *imageupdateInternal.ImageUpdateService
+		DockerService      *dockerInternal.DockerClientService
+		BuildService       Builder
+	}
+
 	Service struct {
 		imageUpdates  *imageupdateInternal.ImageUpdateService
 		imageService  *imageInternal.ImageService
@@ -43,12 +50,12 @@ type (
 	}
 )
 
-func New(imageService *imageInternal.ImageService, dockerService *dockerInternal.DockerClientService, buildService Builder, imageUpdates *imageupdateInternal.ImageUpdateService) *Service {
-	return &Service{
-		imageUpdates:  imageUpdates,
-		imageService:  imageService,
-		dockerService: dockerService,
-		buildService:  buildService,
+func New(p Params) *Service {
+	return &Service{ //exhaustruct:enforce
+		imageUpdates:  p.ImageUpdateService,
+		imageService:  p.ImageService,
+		dockerService: p.DockerService,
+		buildService:  p.BuildService,
 	}
 }
 

@@ -442,7 +442,12 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 		statuses: projectstatus.New(p.DockerService, func(ctx context.Context) error {
 			return s.reconcileProjectStatuses(ctx)
 		}),
-		deployment: deployment.New(p.ImageService, p.DockerService, p.BuildService, p.ImageUpdateService),
+		deployment: deployment.New(deployment.Params{ //exhaustruct:enforce
+			ImageService:       p.ImageService,
+			ImageUpdateService: p.ImageUpdateService,
+			DockerService:      p.DockerService,
+			BuildService:       p.BuildService,
+		}),
 		// Rename recovery compares the stored name and path against its journal and rolls the row back.
 		updates: update.New(update.Params{
 			KVService:       p.KVService,
