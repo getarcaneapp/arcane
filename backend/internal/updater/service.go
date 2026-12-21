@@ -1109,7 +1109,8 @@ func topUpdatedResources(resources []types.UpdatedResource) []types.UpdatedResou
 }
 
 func (s *UpdaterService) AggregateApplyPending(ctx context.Context) (types.ApiResponse[*types.UpdaterResult], error) {
-	if scope, ok := httpx.EnvironmentScopeFromContext(ctx); ok && scope.Timeout == 0 {
+	scope, ok := httpx.EnvironmentScopeFromContext(ctx)
+	if ok && scope.Timeout == 0 {
 		ctx = httpx.WithEnvironmentScope(ctx, &httpx.EnvironmentScope{ //exhaustruct:enforce
 			Handler: scope.Handler,
 			Request: scope.Request,
@@ -1121,7 +1122,7 @@ func (s *UpdaterService) AggregateApplyPending(ctx context.Context) (types.ApiRe
 		})
 	}
 	return httpx.CollectEnvironmentData(ctx, nil, func(environments []types.EnvironmentData[*types.UpdaterResult]) *types.UpdaterResult {
-		result := types.UpdaterResult{Items: []types.UpdaterResourceResult{}, Success: true}
+		result := types.UpdaterResult{Items: []types.UpdaterResourceResult{}, Success: len(environments) == len(scope.IDs)}
 		for _, environment := range environments {
 			data := kit.FromPtr(environment.Data)
 			result = types.UpdaterResult{
