@@ -109,6 +109,7 @@
 	let ignoreAnonymous = $state(initialScope.ignoreAnonymous ?? true);
 	let volumeSelectionMode = $state<SystemVolumeSelectionMode>(initialProjectPolicy?.volumeSelectionMode ?? 'all');
 	let selectedVolumes = $state<string[]>((initialProjectPolicy?.volumes ?? []).map(projectVolumeValue));
+	const selectedSet = $derived(new Set(selected));
 	const systemOptionsQuery = createQuery(() => ({ ...systemBackupOptionsQuery(), enabled: backupType === 'system' }));
 	const projectOptionsQuery = createQuery(() => ({ ...systemProjectBackupOptionsQuery(), enabled: backupType === 'project' }));
 	const projectVolumeOptions = $derived((projectOptionsQuery.data ?? []).filter((project) => projectSelected(project)));
@@ -155,9 +156,9 @@
 		const key = projectOptionValue(project);
 		switch (selectionMode) {
 			case 'allowlist':
-				return selected.includes(key);
+				return selectedSet.has(key);
 			case 'blocklist':
-				return !selected.includes(key);
+				return !selectedSet.has(key);
 			default:
 				return true;
 		}
