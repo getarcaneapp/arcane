@@ -930,7 +930,12 @@ func TestTriggerByToken_AcceptsImmediatelyAndRecordsTriggerTime(t *testing.T) {
 func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)
-	svc := newTestWebhookService(db)
+	svc := NewWebhookService(WebhookServiceParams{
+		DB:                 db,
+		Roles:              roleInternal.NewRoleService(db),
+		EnvironmentService: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{DB: db, Ctx: ctx}),
+		EventService:       eventInternal.NewEventService(db, &config.Config{}, nil),
+	})
 	require.NoError(t, db.AutoMigrate(&roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
 	require.NoError(t, db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, disabled BOOLEAN NOT NULL); INSERT INTO users VALUES ('owner', FALSE)`).Error)
 
@@ -944,28 +949,20 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 	require.NoError(t, db.Where("resource_id = ? AND type = ?", wh.ID, eventInternal.EventTypeWebhookTrigger).First(&event).Error)
 	assert.Equal(t, eventInternal.EventSeverityError, event.Severity)
 	assert.Equal(t, ErrWebhookForbidden.Error(), event.Description)
-}
 
-func TestWebhookEnvironmentCredential(t *testing.T) {
-	db := setupWebhookServiceTestDB(t)
 	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}))
 	env := &environmentInternal.Environment{ID: "remote", Enabled: true, AccessToken: new("original")}
 	require.NoError(t, db.Create(env).Error)
-	svc := NewWebhookService(WebhookServiceParams{
-		DB:                 db,
-		EnvironmentService: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{DB: db, Ctx: t.Context()}),
-		EventService:       eventInternal.NewEventService(db, &config.Config{}, nil),
-	})
-	ctx := context.WithValue(t.Context(), middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex("original"))
-	wh, _, err := svc.CreateWebhook(ctx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
+	envCtx := context.WithValue(ctx, middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex("original"))
+	envHook, _, err := svc.CreateWebhook(envCtx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
 		env.ID, types.Actor{ID: "environment:remote"}, authz.EnvironmentPermissionSet(env.ID))
 	require.NoError(t, err)
-	stored := fetchWebhook(t, db, wh.ID)
-	require.NoError(t, svc.authorizeExecution(t.Context(), &stored, remoteWebhookTarget{}))
+	stored := fetchWebhook(t, db, envHook.ID)
+	require.NoError(t, svc.authorizeExecution(ctx, &stored, remoteWebhookTarget{}))
 	require.NoError(t, db.Model(env).Update("enabled", false).Error)
-	require.ErrorIs(t, svc.authorizeExecution(t.Context(), &stored, remoteWebhookTarget{}), ErrWebhookForbidden)
+	require.ErrorIs(t, svc.authorizeExecution(ctx, &stored, remoteWebhookTarget{}), ErrWebhookForbidden)
 	require.NoError(t, db.Model(env).Updates(map[string]any{"enabled": true, "access_token": "rotated"}).Error)
-	require.ErrorIs(t, svc.authorizeExecution(t.Context(), &stored, remoteWebhookTarget{}), ErrWebhookForbidden)
+	require.ErrorIs(t, svc.authorizeExecution(ctx, &stored, remoteWebhookTarget{}), ErrWebhookForbidden)
 }
 
 func TestTriggerByToken_DoesNotUpdateLastTriggeredAtOnError(t *testing.T) {
