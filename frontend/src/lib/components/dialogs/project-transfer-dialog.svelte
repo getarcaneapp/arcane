@@ -286,7 +286,7 @@
 				{/if}
 			</div>
 			{#each sortedChecks as check (check.code + check.message)}
-				{@const resource = missingResource(check)}
+				{const resource = $derived(missingResource(check))}
 				<Alert.Root variant={check.severity === 'error' ? 'destructive' : 'warning'} size="sm">
 					<AlertIcon class="size-4" />
 					<div class="flex items-center justify-between gap-3">

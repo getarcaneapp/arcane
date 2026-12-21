@@ -650,7 +650,7 @@
 						{/snippet}
 					</SettingsRow>
 					{#each featureDefinitions.filter((feature) => feature.id === 'dockerDiskUsage' || feature.id === 'containerStats') as feature (feature.id)}
-						{@const input = formInputs[feature.settingKey]}
+						{const input = $derived(formInputs[feature.settingKey])}
 						<SettingsRow
 							for={feature.id}
 							label={feature.id === 'dockerDiskUsage' ? m.docker_disk_usage() : m.container_stats()}

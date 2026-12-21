@@ -84,9 +84,9 @@
 							</Table.Header>
 							<Table.Body>
 								{#each env.actorTypes as t (t.actorType)}
-									{@const key = `${env.environmentId}:${t.actorType}`}
-									{@const expandable = hasDetails(t)}
-									{@const open = expandable && expanded.has(key)}
+									{const key = $derived(`${env.environmentId}:${t.actorType}`)}
+									{const expandable = $derived(hasDetails(t))}
+									{const open = $derived(expandable && expanded.has(key))}
 									<Table.Row
 										variant={expandable ? 'default' : 'static'}
 										data-expanded={open ? true : undefined}

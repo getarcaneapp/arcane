@@ -72,7 +72,7 @@
 </script>
 
 {#snippet Button({ props }: { props?: Record<string, unknown> })}
-	{@const mergedProps = mergeProps(buttonProps, props)}
+	{const mergedProps = $derived(mergeProps(buttonProps, props))}
 	<SidebarButtonSlot bind:ref props={mergedProps} {child} {children} />
 {/snippet}
 

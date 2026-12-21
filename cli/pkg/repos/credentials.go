@@ -39,6 +39,26 @@ func newCredentialsCmd() *cobra.Command {
 			},
 		)
 	}})
+	group.AddCommand(&cobra.Command{
+		Use:   "public-key <id>",
+		Short: "Print the credential's OpenSSH public key",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := client.NewFromConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return cmdutil.Run(cmd, c, cmdutil.Spec[string]{
+				Method:         http.MethodGet,
+				Path:           clitypes.GitCredential(args[0]) + "/public-key",
+				FailureMessage: "failed to get SSH public key",
+				Render: func(key string) error {
+					_, writeErr := fmt.Fprint(cmd.OutOrStdout(), key)
+					return writeErr
+				},
+			})
+		},
+	})
 	for _, action := range []struct {
 		use, method string
 		args        int

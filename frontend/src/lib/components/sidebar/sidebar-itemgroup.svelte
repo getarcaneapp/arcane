@@ -77,7 +77,7 @@
 	entry: { title: string; url: ResolvedPathname; icon?: typeof ArrowRightIcon },
 	props: Record<string, unknown>
 )}
-	{@const Icon = entry.icon}
+	{const Icon = $derived(entry.icon)}
 	<a href={entry.url} {...props} aria-current={page.url.pathname === entry.url ? 'page' : undefined}>
 		{#if entry.icon}
 			<Icon />
@@ -108,7 +108,7 @@
 					{#snippet tooltipContent()}
 						<SidebarItemTooltipContent title={item.title} shortcut={item.shortcut} includeTitle={true} />
 					{/snippet}
-					{@const groupExpanded = hoveredGroup === item.url}
+					{const groupExpanded = $derived(hoveredGroup === item.url)}
 					<Sidebar.MenuItem onmouseenter={() => (hoveredGroup = item.url)} onmouseleave={() => (hoveredGroup = null)}>
 						<div class={['rounded-lg transition-colors duration-150', groupExpanded && 'bg-sidebar-accent/40 py-0.5']}>
 							<Sidebar.Menu>

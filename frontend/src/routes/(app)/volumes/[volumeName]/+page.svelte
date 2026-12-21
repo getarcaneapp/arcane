@@ -1065,7 +1065,7 @@
 										{m.volumes_workspace_select_file()}
 									</div>
 								{:else}
-									{@const relativePath = activeWorkspaceTab.slice(5)}
+									{const relativePath = $derived(activeWorkspaceTab.slice(5))}
 									{@render volumeWorkspaceFileEditor(volume, relativePath)}
 								{/if}
 							</EditorTabStrip>

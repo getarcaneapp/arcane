@@ -124,8 +124,8 @@
 
 			<ul class="divide-y rounded-md border" data-testid="recovery-key-verify-results">
 				{#each result.repositories as item (`${item.kind}:${item.destination}:${item.s3DestinationId ?? ''}:${item.instanceId ?? ''}`)}
-					{@const badge = statusBadges[item.status]}
-					{@const LocationIcon = item.destination === 'local' ? VolumesIcon : CloudStorageIcon}
+					{const badge = $derived(statusBadges[item.status])}
+					{const LocationIcon = $derived(item.destination === 'local' ? VolumesIcon : CloudStorageIcon)}
 					<li class="flex items-center justify-between gap-3 px-3 py-2.5">
 						<div class="flex min-w-0 items-center gap-2.5">
 							<LocationIcon class="size-4 shrink-0 text-muted-foreground" />

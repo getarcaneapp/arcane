@@ -336,8 +336,8 @@
 	rowMeasurement?: Attachment<HTMLTableRowElement>,
 	virtualIndex?: number
 )}
-	{@const rowId = row.id}
-	{@const isExpanded = expandedRows?.has(rowId) ?? false}
+	{const rowId = $derived(row.id)}
+	{const isExpanded = $derived(expandedRows?.has(rowId) ?? false)}
 	<Table.Row
 		{@attach rowMeasurement}
 		data-index={virtualIndex}
@@ -350,7 +350,7 @@
 		class={hasExpand ? 'cursor-pointer' : undefined}
 	>
 		{#each row.getVisibleCells() as cell, i (cell.id)}
-			{@const props = cellPropsByColumn.get(cell.column.id)}
+			{const props = $derived(cellPropsByColumn.get(cell.column.id))}
 			{#if hasExpand && i === expanderIndex}
 				<Table.Cell variant="expander" data-row-select-ignore>
 					<button
@@ -438,9 +438,9 @@
 		{#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
 			<Table.Row>
 				{#each headerGroup.headers as header, i (header.id)}
-					{@const meta = header.column.columnDef.meta}
-					{@const pxWidth = typeof meta?.width === 'number' ? `${meta.width}px` : undefined}
-					{@const colWidth = columnWidths ? `${columnWidths[i + (hasExpand && i >= expanderIndex ? 1 : 0)]}px` : pxWidth}
+					{const meta = $derived(header.column.columnDef.meta)}
+					{const pxWidth = $derived(typeof meta?.width === 'number' ? `${meta.width}px` : undefined)}
+					{const colWidth = $derived(columnWidths ? `${columnWidths[i + (hasExpand && i >= expanderIndex ? 1 : 0)]}px` : pxWidth)}
 					{#if hasExpand && i === expanderIndex}
 						<Table.Head
 							variant="expander"
@@ -448,8 +448,10 @@
 							class={columnWidths ? 'w-(--col-width)' : undefined}
 						></Table.Head>
 					{/if}
-					{@const sorted = header.column.getIsSorted()}
-					{@const minWidthStyle = minWidths[header.column.id] ? `--col-min: ${minWidths[header.column.id]}px` : undefined}
+					{const sorted = $derived(header.column.getIsSorted())}
+					{const minWidthStyle = $derived(
+						minWidths[header.column.id] ? `--col-min: ${minWidths[header.column.id]}px` : undefined
+					)}
 					<Table.Head
 						colspan={header.colSpan}
 						aria-sort={sorted ? ariaSort[sorted] : undefined}
@@ -478,10 +480,10 @@
 {/snippet}
 
 {#snippet tableGroup(group: GroupedData<TData>, rowMeasurement?: Attachment<HTMLTableRowElement>, virtualIndex?: number)}
-	{@const isCollapsed = groupCollapsedState[group.groupName] ?? true}
-	{@const selectionState = getGroupSelectionState?.(group.items) ?? 'none'}
-	{@const hasSelection = selectionState !== 'none'}
-	{@const IconComponent = groupIcon?.(group.groupName)}
+	{const isCollapsed = $derived(groupCollapsedState[group.groupName] ?? true)}
+	{const selectionState = $derived(getGroupSelectionState?.(group.items) ?? 'none')}
+	{const hasSelection = $derived(selectionState !== 'none')}
+	{const IconComponent = $derived(groupIcon?.(group.groupName))}
 
 	<Table.Row
 		{@attach rowMeasurement}
@@ -523,7 +525,7 @@
 {/snippet}
 
 {#snippet displayEntry(entry: TableDisplayEntry<TData>, virtualIndex?: number)}
-	{@const measurement = virtualIndex !== undefined ? measureRow : undefined}
+	{const measurement = $derived(virtualIndex !== undefined ? measureRow : undefined)}
 	{#if entry.kind === 'group'}
 		{@render tableGroup(entry.group, measurement, virtualIndex)}
 	{:else if entry.kind === 'detail'}
@@ -534,16 +536,18 @@
 {/snippet}
 
 {#snippet virtualRows()}
-	{@const vItems = rowVirtualizer.virtualItems}
-	{@const first = vItems[0]}
-	{@const last = vItems[vItems.length - 1]}
-	{@const padTop = first ? Math.max(0, first.start - scrollMargin) : 0}
-	{@const padBottom = last ? Math.max(0, rowVirtualizer.totalSize - (last.end - scrollMargin)) : rowVirtualizer.totalSize}
+	{const vItems = $derived(rowVirtualizer.virtualItems)}
+	{const first = $derived(vItems[0])}
+	{const last = $derived(vItems[vItems.length - 1])}
+	{const padTop = $derived(first ? Math.max(0, first.start - scrollMargin) : 0)}
+	{const padBottom = $derived(
+		last ? Math.max(0, rowVirtualizer.totalSize - (last.end - scrollMargin)) : rowVirtualizer.totalSize
+	)}
 	{#if padTop > 0}
 		<tr aria-hidden="true"><td colspan={columnsCount} class="h-(--pad) border-0 p-0" style="--pad: {padTop}px"></td></tr>
 	{/if}
 	{#each vItems as vItem (vItem.key)}
-		{@const entry = entries[vItem.index]}
+		{const entry = $derived(entries[vItem.index])}
 		{#if entry}
 			{@render displayEntry(entry, vItem.index)}
 		{/if}

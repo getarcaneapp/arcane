@@ -128,7 +128,7 @@
 {/snippet}
 
 {#snippet LastPatchCell({ item }: { item: PatchTargetRow })}
-	{@const state = lastPatchState(item)}
+	{const state = $derived(lastPatchState(item))}
 	{#if state}
 		<div class="flex items-center" title={lastPatchTooltip(item)}>
 			<Badge variant={state.variant} size="sm" minWidth="20">{state.label}</Badge>

@@ -58,7 +58,7 @@
 		</div>
 
 		{#each environments as { environment, data } (environment.id)}
-			{@const totals = backupStorageMetrics(backupStorageTotals(data.repositories))}
+			{const totals = $derived(backupStorageMetrics(backupStorageTotals(data.repositories)))}
 			<section>
 				{@render environmentHeader(
 					environment,
@@ -67,9 +67,9 @@
 				)}
 				<div class="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60">
 					{#each data.repositories as repository (repository.id)}
-						{@const local = repository.destination === 'local'}
-						{@const Icon = local ? LocalFolderComputerIcon : CloudStorageIcon}
-						{@const metrics = backupStorageMetrics(repository)}
+						{const local = $derived(repository.destination === 'local')}
+						{const Icon = $derived(local ? LocalFolderComputerIcon : CloudStorageIcon)}
+						{const metrics = $derived(backupStorageMetrics(repository))}
 						<div class="flex gap-2.5 p-3">
 							<span
 								class={cn(

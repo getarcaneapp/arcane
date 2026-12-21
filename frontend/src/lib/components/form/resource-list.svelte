@@ -94,7 +94,7 @@
 	</div>
 	<div class="divide-y rounded-xl border">
 		{#each visible as item, index (item)}
-			{@const id = `${uid}-${index}`}
+			{const id = $derived(`${uid}-${index}`)}
 			<div class="flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 hover:bg-muted/40 has-[[data-state=checked]]:bg-primary/5">
 				<Checkbox
 					{id}

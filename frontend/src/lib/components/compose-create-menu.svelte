@@ -74,7 +74,7 @@
 		<ArcaneTooltip.Root open={tooltipOpen}>
 			<ArcaneTooltip.Trigger disabledChild={createDisabled || createLoading}>
 				{#snippet child({ props })}
-					{@const triggerProps = mergeProps(props, { onclick: onCreate })}
+					{const triggerProps = $derived(mergeProps(props, { onclick: onCreate }))}
 					<ArcaneButton
 						{...triggerProps}
 						action="create"

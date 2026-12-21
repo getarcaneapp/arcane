@@ -58,7 +58,7 @@
 </script>
 
 {#snippet actionCount(count: number, icon: IconType)}
-	{@const Icon = count > 0 ? icon : VerifiedCheckIcon}
+	{const Icon = $derived(count > 0 ? icon : VerifiedCheckIcon)}
 	<a
 		href={resolve('/(app)/updates')}
 		class={cn(
@@ -73,7 +73,7 @@
 
 {#snippet riskScore(risk: EnvironmentTableRow['risk'])}
 	{#if risk}
-		{@const band = getRiskBandDisplay(risk.band, risk.status)}
+		{const band = $derived(getRiskBandDisplay(risk.band, risk.status))}
 		<a
 			href={resolve('/(app)/security')}
 			class="inline-flex items-center gap-2 text-sm tabular-nums hover:underline"
@@ -100,8 +100,8 @@
 		</thead>
 		<tbody>
 			{#each rows as row (row.environment.id)}
-				{@const stats = getLiveStatsState(row.environment.id)?.stats ?? null}
-				{@const statsStatus = getLiveStatsStatus(row.environment)}
+				{const stats = $derived(getLiveStatsState(row.environment.id)?.stats ?? null)}
+				{const statsStatus = $derived(getLiveStatsStatus(row.environment))}
 				<tr class="*:transition-colors *:duration-150 hover:*:bg-row-hover">
 					<td class={bodyCell}>
 						<div class="flex min-w-0 items-center gap-2">

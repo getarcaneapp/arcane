@@ -50,7 +50,7 @@
 
 <ul class="space-y-2">
 	{#each volumes as volume (volume.key)}
-		{@const volumeNoteText = note(volume)}
+		{const volumeNoteText = $derived(note(volume))}
 		<li class="flex min-w-0 items-start gap-3 rounded-xl border bg-card/10 p-3">
 			<Checkbox
 				id={`${idPrefix}-${volume.key}`}

@@ -289,7 +289,7 @@
 </script>
 
 {#snippet EnvironmentCell({ item }: { item: Environment })}
-	{@const statusValue = resolveEnvironmentStatus(item)}
+	{const statusValue = $derived(resolveEnvironmentStatus(item))}
 	<div class="flex items-center gap-3">
 		<div class="relative">
 			<div class="flex size-8 items-center justify-center rounded-lg bg-muted">
@@ -319,13 +319,13 @@
 {/snippet}
 
 {#snippet StatusCell({ value }: { value: unknown })}
-	{@const statusValue = String(value)}
-	{@const variant = getEnvironmentStatusVariant(statusValue as Environment['status'])}
+	{const statusValue = $derived(String(value))}
+	{const variant = $derived(getEnvironmentStatusVariant(statusValue as Environment['status']))}
 	<Badge {variant} minWidth="20">{capitalizeFirstLetter(statusValue) || m.common_unknown()}</Badge>
 {/snippet}
 
 {#snippet TypeCell({ value }: { value: unknown })}
-	{@const env = value as Environment}
+	{const env = $derived(value as Environment)}
 	<Badge variant={getEnvironmentTypeVariant(env)} minWidth="20">{getEnvironmentTypeLabel(env)}</Badge>
 {/snippet}
 
@@ -334,7 +334,7 @@
 {/snippet}
 
 {#snippet TemperatureCell({ item, view }: { item: Environment; view: TableViewMode })}
-	{@const stats = liveStats.get(item.id)?.stats ?? null}
+	{const stats = $derived(liveStats.get(item.id)?.stats ?? null)}
 	<EnvironmentUsageCell
 		percent={getTemperatureMetric(stats)}
 		status={liveStats.status(item)}
@@ -356,7 +356,7 @@
 {/snippet}
 
 {#snippet MemoryCell({ item, view }: { item: Environment; view: TableViewMode })}
-	{@const stats = liveStats.get(item.id)?.stats ?? null}
+	{const stats = $derived(liveStats.get(item.id)?.stats ?? null)}
 	<EnvironmentUsageCell
 		percent={getMemoryMetric(stats)}
 		status={liveStats.status(item)}
@@ -369,7 +369,7 @@
 {/snippet}
 
 {#snippet DiskCell({ item, view }: { item: Environment; view: TableViewMode })}
-	{@const stats = liveStats.get(item.id)?.stats ?? null}
+	{const stats = $derived(liveStats.get(item.id)?.stats ?? null)}
 	<EnvironmentUsageCell
 		percent={getDiskMetric(stats)}
 		status={liveStats.status(item)}
@@ -388,11 +388,11 @@
 {/snippet}
 
 {#snippet LoadCell({ item }: { item: Environment })}
-	{@const stats = liveStats.get(item.id)?.stats}
-	{@const stale = liveStats.status(item) === 'stale'}
-	{@const load1 = stats?.loadAverage1}
-	{@const load5 = stats?.loadAverage5}
-	{@const load15 = stats?.loadAverage15}
+	{const stats = $derived(liveStats.get(item.id)?.stats)}
+	{const stale = $derived(liveStats.status(item) === 'stale')}
+	{const load1 = $derived(stats?.loadAverage1)}
+	{const load5 = $derived(stats?.loadAverage5)}
+	{const load15 = $derived(stats?.loadAverage15)}
 	{#if load1 !== undefined && load5 !== undefined && load15 !== undefined}
 		<span class={['text-sm whitespace-nowrap tabular-nums', stale && 'opacity-60']} title={stale ? m.stats_stale() : undefined}>
 			<span class="text-muted-foreground">{m.load_average_1m()}</span>
@@ -408,8 +408,8 @@
 {/snippet}
 
 {#snippet NetworkCell({ item }: { item: Environment })}
-	{@const rate = liveStats.get(item.id)?.networkRate}
-	{@const stale = liveStats.status(item) === 'stale'}
+	{const rate = $derived(liveStats.get(item.id)?.networkRate)}
+	{const stale = $derived(liveStats.status(item) === 'stale')}
 	{#if rate}
 		<span
 			class={['flex flex-col text-xs whitespace-nowrap tabular-nums', stale && 'opacity-60']}

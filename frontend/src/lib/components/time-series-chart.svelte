@@ -198,7 +198,7 @@
 					class="text-muted-foreground/50"
 				/>
 				{#each series as s (s.key)}
-					{@const value = s.values[hoverIndex]}
+					{const value = $derived(s.values[hoverIndex])}
 					{#if value !== null && value !== undefined}
 						<circle
 							cx={xFor(hoveredTime)}
@@ -232,7 +232,7 @@
 			>
 				<div class="text-muted-foreground">{formatTooltipTime(hoveredTime)}</div>
 				{#each series as s (s.key)}
-					{@const value = s.values[hoverIndex]}
+					{const value = $derived(s.values[hoverIndex])}
 					<div class="flex items-center gap-1.5">
 						<span class="size-2 rounded-full bg-current {s.colorClass}"></span>
 						{#if series.length > 1}<span class="text-muted-foreground">{s.label}</span>{/if}
@@ -248,7 +248,7 @@
 		<!-- The tooltip is pointer-only; the latest values are announced instead. -->
 		<ul class="sr-only">
 			{#each series as s (s.key)}
-				{@const latest = s.values.findLast((v) => v !== null)}
+				{const latest = $derived(s.values.findLast((v) => v !== null))}
 				{#if latest !== undefined && latest !== null}
 					<li>{s.label}: {formatValue(latest)}</li>
 				{/if}

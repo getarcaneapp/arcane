@@ -66,7 +66,7 @@
 	} from '#lib/utils/dashboard-layout.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 	import { readableEnvironments, readEachEnvironment, type EnvironmentFailure } from '#lib/utils/environments.js';
-	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
+	import { parseInstant, withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { saveUserPreferences, tablePreferencesState, userPreferenceState } from '#lib/utils/user-preferences.js';
 
@@ -78,6 +78,7 @@
 		shouldLoadEnvironment,
 		totalReclaimableBytes,
 		type AttentionItem,
+		type EnvironmentEvent,
 		type EnvironmentJob
 	} from '../overview.helpers';
 	import ActivityList from './activity-list.svelte';
@@ -566,14 +567,20 @@
 		)
 	);
 
+	const environmentEvents = $derived(
+		(eventsQuery.data?.events ?? []).flatMap((event): EnvironmentEvent[] => {
+			if (!event.environmentId || !event.resourceId) return [];
+			const at = parseInstant(event.timestamp);
+			return at ? [{ environmentId: event.environmentId, event, at }] : [];
+		})
+	);
+
 	const attentionItems = $derived(
 		buildAttentionItems({
 			environments: environmentCards.map(({ environment }) => environment),
 			containers: containersByEnvironment,
 			images: imagesByEnvironment,
-			events: (eventsQuery.data?.events ?? []).flatMap((event) =>
-				event.environmentId ? [{ environmentId: event.environmentId, event }] : []
-			),
+			events: environmentEvents,
 			findings: riskQuery.data?.riskiestFindings ?? [],
 			disk: liveStats.diskPressureByEnvironment,
 			settings: settingsByEnvironment,
@@ -807,7 +814,7 @@
 </script>
 
 {#snippet environmentCard(environment: Environment)}
-	{@const overview = overviewById.get(environment.id) ?? createBaseEnvironmentOverview(environment)}
+	{const overview = $derived(overviewById.get(environment.id) ?? createBaseEnvironmentOverview(environment))}
 	<RetryBoundary>
 		<EnvironmentCard
 			{overview}
@@ -1095,7 +1102,7 @@
 </div>
 
 {#each environmentCards as { environment } (environment.id)}
-	{@const versionInfo = overviewById.get(environment.id)?.versionInfo ?? (debugUpgrade ? DEBUG_VERSION_INFO : null)}
+	{const versionInfo = $derived(overviewById.get(environment.id)?.versionInfo ?? (debugUpgrade ? DEBUG_VERSION_INFO : null))}
 	{#if versionInfo && (versionInfo.updateAvailable || debugUpgrade)}
 		<EnvironmentUpgradeAction
 			{environment}

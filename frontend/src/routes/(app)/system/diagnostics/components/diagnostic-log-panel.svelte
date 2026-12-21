@@ -146,7 +146,7 @@
 			<div class="py-6 text-center text-muted-foreground">{m.diagnostics_logs_empty()}</div>
 		{:else}
 			{#each filtered as item (item.id)}
-				{@const entry = item.entry}
+				{const entry = $derived(item.entry)}
 				<div class="flex gap-2 rounded-xl px-1 py-0.5 hover:bg-foreground/5">
 					<span class="shrink-0 text-muted-foreground tabular-nums">{fmtTime(entry.time)}</span>
 					<span class={cn('w-12 shrink-0 font-semibold uppercase', levelClass(entry.level))}>{entry.level}</span>

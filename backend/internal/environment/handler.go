@@ -25,7 +25,6 @@ import (
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
-	"kit.getarcane.app/mapping"
 
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
@@ -51,12 +50,17 @@ type (
 		eventService       *eventInternal.EventService
 		cfg                *config.Config
 		mtls               *agent.MTLS
-		streamHub          *agg.Hub[[]types.Environment]
+		streamHub          *agg.Hub[environmentStreamSnapshot]
 		changeHub          *agg.Hub[struct{}]
 		changeCursors      *concurrency.StateMap[string, types.EnvironmentChanges]
 		activityService    activity.Service
 		appCtx             context.Context
 		localVersion       func(context.Context) *types.VersionInfo
+	}
+
+	environmentStreamSnapshot struct {
+		environments []types.Environment
+		fingerprint  uint64
 	}
 
 	ListEnvironmentsInput struct {
@@ -167,7 +171,7 @@ func NewHandler(p HandlerParams) *EnvironmentHandler {
 		eventService:       p.EventService,
 		cfg:                p.Config,
 		mtls:               p.MTLS,
-		streamHub:          &agg.Hub[[]types.Environment]{},
+		streamHub:          &agg.Hub[environmentStreamSnapshot]{},
 		changeHub:          &agg.Hub[struct{}]{},
 		changeCursors:      concurrency.NewStateMap[string, types.EnvironmentChanges](),
 		activityService:    p.ActivityService,
@@ -199,7 +203,7 @@ func (h *EnvironmentHandler) RunStreamProducer(ctx context.Context, ps *authz.Pe
 	var lastSentAt time.Time
 	accessibleEnvIDs := ps.AccessibleEnvironmentIDs()
 
-	h.streamHub.Subscribe(ctx, environmentStreamHubKey, func(ctx context.Context, publish func([]types.Environment)) {
+	h.streamHub.Subscribe(ctx, environmentStreamHubKey, func(ctx context.Context, publish func(environmentStreamSnapshot)) {
 		changes, unsubscribe := h.environmentService.SubscribeRuntimeChanges()
 		defer unsubscribe()
 
@@ -213,7 +217,10 @@ func (h *EnvironmentHandler) RunStreamProducer(ctx context.Context, ps *authz.Pe
 			for _, row := range rows {
 				envs = append(envs, h.environmentService.ApplyRuntimeState(row))
 			}
-			publish(envs)
+			publish(environmentStreamSnapshot{ //exhaustruct:enforce
+				environments: envs,
+				fingerprint:  kit.Fingerprint(envs),
+			})
 		}
 		reload := func() {
 			envs, err := h.environmentService.ListVisibleEnvironments(ctx)
@@ -252,13 +259,12 @@ func (h *EnvironmentHandler) RunStreamProducer(ctx context.Context, ps *authz.Pe
 				publishRuntime()
 			}
 		}
-	}, func(all []types.Environment) bool {
-		// all is shared across subscribers, so filter a copy.
-		envs := slices.Clone(all)
+	}, func(snapshot environmentStreamSnapshot) bool {
+		envs, fingerprint := snapshot.environments, snapshot.fingerprint
 		if accessibleEnvIDs != nil {
-			envs = slices.DeleteFunc(envs, func(env types.Environment) bool { return !slices.Contains(accessibleEnvIDs, env.ID) })
+			envs = slices.DeleteFunc(slices.Clone(envs), func(env types.Environment) bool { return !slices.Contains(accessibleEnvIDs, env.ID) })
+			fingerprint = kit.Fingerprint(envs)
 		}
-		fingerprint := kit.Fingerprint(envs)
 		// Re-send unchanged state on a floor so relative UI timestamps keep advancing.
 		if haveFingerprint && fingerprint == lastFingerprint && time.Since(lastSentAt) < environmentStreamRefreshFloor {
 			return true
@@ -392,12 +398,7 @@ func (h *EnvironmentHandler) CreateEnvironment(ctx context.Context, input *Creat
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
-	out, mapErr := mapping.MapOne[*Environment, types.Environment](created)
-	if mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map environment")
-	}
-
-	out = h.environmentService.ApplyRuntimeState(out)
+	out := h.environmentService.ApplyRuntimeState(created.toDTO())
 	return &handlerutil.Out[types.Environment]{
 		Body: types.ApiResponse[types.Environment]{
 			Success: true,
@@ -412,11 +413,7 @@ func (h *EnvironmentHandler) GetEnvironment(ctx context.Context, input *GetEnvir
 		return nil, huma.Error404NotFound("Environment not found")
 	}
 
-	out, mapErr := mapping.MapOne[*Environment, types.Environment](env)
-	if mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map environment")
-	}
-	out = h.environmentService.ApplyRuntimeState(out)
+	out := h.environmentService.ApplyRuntimeState(env.toDTO())
 	if env.ID != LocalEnvironmentID {
 		out.AgentMTLSCertificate = func() *types.AgentMTLSCertificate { // keep: optional field on a 22-field mapped DTO
 			cert, certErr := h.mtls.ClientCertificate(ctx, env.ID)
@@ -482,11 +479,7 @@ func (h *EnvironmentHandler) UpdateEnvironment(ctx context.Context, input *Updat
 		}(context.WithoutCancel(ctx), input.ID, updated.Name)
 	}
 
-	out, mapErr := mapping.MapOne[*Environment, types.Environment](updated)
-	if mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map environment")
-	}
-	out = h.environmentService.ApplyRuntimeState(out)
+	out := h.environmentService.ApplyRuntimeState(updated.toDTO())
 	return &handlerutil.Out[types.Environment]{
 		Body: types.ApiResponse[types.Environment]{
 			Success: true,

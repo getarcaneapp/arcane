@@ -165,7 +165,7 @@
 			</div>
 			<div class="space-y-3">
 				{#each candidates as candidate (candidate.environmentId)}
-					{@const target = targets[candidate.environmentId]}
+					{const target = $derived(targets[candidate.environmentId])}
 					<div class="rounded-lg border p-4">
 						<label class="flex items-start gap-3">
 							<input

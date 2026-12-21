@@ -334,7 +334,7 @@
 {/snippet}
 
 {#snippet DirectionCell({ item }: { item: SyncRow })}
-	{@const DirectionIcon = directionIcon(item)}
+	{const DirectionIcon = $derived(directionIcon(item))}
 	<span class="inline-flex items-center gap-1.5 text-sm">
 		<DirectionIcon class="size-3.5 text-muted-foreground" />
 		{directionLabel(item)}
@@ -349,10 +349,11 @@
 {/snippet}
 
 {#snippet PathCell({ item }: { item: SyncRow })}
-	{@const path = isBackup(item) ? (item.backupDirectory ?? '') : item.composePath}
-	{@const route = isBackup(item) ? 'tree' : 'blob'}
-	{@const fileUrl =
-		item.repository?.url && path ? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider) : null}
+	{const path = $derived(isBackup(item) ? (item.backupDirectory ?? '') : item.composePath)}
+	{const route = $derived(isBackup(item) ? 'tree' : 'blob')}
+	{const fileUrl = $derived(
+		item.repository?.url && path ? toGitRouteUrl(item.repository.url, route, item.branch, path, item.repository.provider) : null
+	)}
 	<div class="flex min-w-0 items-center gap-1.5">
 		<FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
 		{#if !path}
@@ -393,7 +394,7 @@
 {/snippet}
 
 {#snippet DriftField(item: SyncRow)}
-	{@const allowed = hasPermission('gitops:sync', item.environmentId) && (!pushesToGit(item) || canRunPush(item))}
+	{const allowed = $derived(hasPermission('gitops:sync', item.environmentId) && (!pushesToGit(item) || canRunPush(item)))}
 	<DriftBadge
 		sync={item}
 		onRefresh={invalidateSyncs}
@@ -407,9 +408,11 @@
 
 {#snippet CommitCell({ item }: { item: SyncRow })}
 	{#if item.lastSyncCommit}
-		{@const commitUrl = item.repository?.url
-			? toGitRouteUrl(item.repository.url, 'commit', item.lastSyncCommit, '', item.repository.provider)
-			: null}
+		{const commitUrl = $derived(
+			item.repository?.url
+				? toGitRouteUrl(item.repository.url, 'commit', item.lastSyncCommit, '', item.repository.provider)
+				: null
+		)}
 		<div class="flex min-w-0 items-center gap-1.5">
 			<HashIcon class="size-3.5 shrink-0 text-muted-foreground" />
 			{#if commitUrl}
@@ -433,7 +436,7 @@
 {/snippet}
 
 {#snippet LastSyncCell({ item }: { item: SyncRow })}
-	{@const timestamp = isBackup(item) ? item.lastBackupAt : item.lastSyncAt}
+	{const timestamp = $derived(isBackup(item) ? item.lastBackupAt : item.lastSyncAt)}
 	<span class="text-sm">{timestamp ? formatDateTimeShort(timestamp) : m.common_never()}</span>
 {/snippet}
 

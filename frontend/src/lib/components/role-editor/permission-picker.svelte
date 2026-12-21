@@ -157,9 +157,9 @@
 	{:else}
 		<Accordion.Root type="multiple" value={openValues} class="w-full">
 			{#each filteredGroups as group (group.resource.key)}
-				{@const checkState = groupCheckState(group.resource)}
-				{@const isAllChecked = checkState === true}
-				{@const isIndeterminate = checkState === 'indeterminate'}
+				{const checkState = $derived(groupCheckState(group.resource))}
+				{const isAllChecked = $derived(checkState === true)}
+				{const isIndeterminate = $derived(checkState === 'indeterminate')}
 				<Accordion.Item value={group.resource.key}>
 					<div class="flex w-full items-center gap-3 py-1">
 						<Checkbox
@@ -191,7 +191,7 @@
 						{/if}
 						<div class="grid grid-cols-1 gap-3 pt-2 pl-7 sm:grid-cols-2">
 							{#each group.actions as action (action.permission)}
-								{@const checked = selectedSet.has(action.permission)}
+								{const checked = $derived(selectedSet.has(action.permission))}
 								<label
 									for={`perm-${action.permission}`}
 									class="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-accent/40"

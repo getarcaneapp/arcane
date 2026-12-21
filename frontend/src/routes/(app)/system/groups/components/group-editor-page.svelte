@@ -120,6 +120,7 @@
 	const initialSnapshot = untrack(formSnapshot);
 	const leaveGuard = useUnsavedChangesGuard(() => formSnapshot() !== initialSnapshot);
 
+	const manualMemberIds = $derived(new Set(selectedUserIds));
 	const syncedMemberIds = $derived(
 		new Set(members.filter((member) => member.source !== 'manual').map((member) => member.userId))
 	);
@@ -135,13 +136,9 @@
 		);
 	});
 
-	function isUserSelected(userId: string): boolean {
-		return selectedUserIds.includes(userId);
-	}
-
 	function toggleUser(userId: string, checked: boolean) {
 		if (checked) {
-			if (!selectedUserIds.includes(userId)) {
+			if (!manualMemberIds.has(userId)) {
 				selectedUserIds = [...selectedUserIds, userId];
 			}
 		} else {
@@ -215,11 +212,11 @@
 					{:else}
 						<div class="max-h-64 space-y-1 overflow-y-auto">
 							{#each filteredUsers as user (user.id)}
-								{@const synced = syncedMemberIds.has(user.id)}
+								{const synced = $derived(syncedMemberIds.has(user.id))}
 								<label class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/40">
 									<div class="flex min-w-0 items-center gap-3">
 										<Checkbox
-											checked={isUserSelected(user.id)}
+											checked={manualMemberIds.has(user.id)}
 											disabled={isLoading}
 											onCheckedChange={(checked) => toggleUser(user.id, checked === true)}
 										/>

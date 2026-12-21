@@ -47,10 +47,10 @@
 </script>
 
 {#snippet networkAttachment(network: ServiceNetworkAttachment)}
-	{@const networkId = network.target}
-	{@const aliases = network.aliases}
-	{@const vip = vipMap[networkId]}
-	{@const info = networkDetails[networkId]}
+	{const networkId = $derived(network.target)}
+	{const aliases = $derived(network.aliases)}
+	{const vip = $derived(vipMap[networkId])}
+	{const info = $derived(networkDetails[networkId])}
 	<section class="py-5 first:pt-0 last:pb-0">
 		{@render networkSummary(info, aliases, networkId)}
 

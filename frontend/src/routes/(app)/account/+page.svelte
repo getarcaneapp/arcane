@@ -357,8 +357,8 @@
 							{/if}
 
 							{#if currentUser.permissionsByEnv}
-								{@const envCount = Object.keys(currentUser.permissionsByEnv).length}
-								{@const globalCount = currentUser.permissionsByEnv[GLOBAL_SCOPE]?.length ?? 0}
+								{const envCount = $derived(Object.keys(currentUser.permissionsByEnv).length)}
+								{const globalCount = $derived(currentUser.permissionsByEnv[GLOBAL_SCOPE]?.length ?? 0)}
 								<p class="text-xs text-muted-foreground">
 									{m.account_permissions_summary({ globalCount, environmentCount: envCount })}
 								</p>

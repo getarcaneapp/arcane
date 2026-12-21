@@ -53,7 +53,7 @@
 	</div>
 	<div class="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
 		{#each jobs as job (job.name)}
-			{@const reason = runDisabledReason(job)}
+			{const reason = $derived(runDisabledReason(job))}
 			<div class="group rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/4 has-data-[state=open]:bg-foreground/7">
 				<div class="flex items-center gap-2">
 					<JobsIcon class="size-4 shrink-0 text-muted-foreground" />

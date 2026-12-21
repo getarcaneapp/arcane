@@ -131,8 +131,8 @@
 <RadioGroup.Root value={selectedTheme} onValueChange={handleThemeChange} aria-describedby={ariaDescribedby}>
 	<div class="flex flex-wrap gap-2">
 		{#each themeOptions as theme (theme.id)}
-			{@const preview = isDarkMode ? theme.dark : theme.light}
-			{@const definition = findApplicationTheme(theme.id)}
+			{const preview = $derived(isDarkMode ? theme.dark : theme.light)}
+			{const definition = $derived(findApplicationTheme(theme.id))}
 			<div class="group relative w-30">
 				<RadioGroup.Item id={`application-theme-${theme.id}`} value={theme.id} class="sr-only" {disabled} />
 				<Label for={`application-theme-${theme.id}`} class={disabled ? 'cursor-not-allowed' : 'cursor-pointer'}>

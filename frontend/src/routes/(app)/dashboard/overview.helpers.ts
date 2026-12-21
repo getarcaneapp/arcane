@@ -174,7 +174,7 @@ export interface AttentionItem {
 	environmentId: string;
 	title: string;
 	detail: string;
-	timestamp: string | null;
+	timestamp: string | Temporal.Instant | null;
 	actionLabel: string;
 	target: AttentionTarget;
 	count?: number;
@@ -196,6 +196,7 @@ export interface EnvironmentJob {
 export interface EnvironmentEvent {
 	environmentId: string;
 	event: Event;
+	at: Temporal.Instant;
 }
 
 export interface DiskPressure {
@@ -304,21 +305,31 @@ function failingActivityHref(activity: Activity, environmentId: string): string 
 function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionItem[] {
 	const cutoff = sources.now.subtract({ hours: REPEATED_FAILURE_WINDOW_HOURS });
 	const failedGroups = sources.activityGroups.filter(({ activity }) => activity.status === 'failed');
-	const failedJobs = sources.jobs
-		.filter(({ job }) => job.lastRun !== undefined && FAILED_RUN_STATUSES.has(job.lastRun.status))
-		.map((entry) => {
-			const runActivityIds = new Set([
-				entry.job.lastRun?.activityId,
-				entry.job.lastRun?.outcome.activityId,
-				...(entry.job.lastRun?.outcome.targets ?? []).map((target) => target.activityId)
-			]);
-			return { ...entry, group: failedGroups.find((group) => group.ids.some((id) => runActivityIds.has(id))) };
-		});
-	const jobGroupKeys = new Set(failedJobs.flatMap(({ group }) => (group ? [group.key] : [])));
+	const failedJobs = sources.jobs.filter(({ job }) => job.lastRun !== undefined && FAILED_RUN_STATUSES.has(job.lastRun.status));
+	const failedGroupIndex = new Map<string, number>();
+	if (failedJobs.length > 0) {
+		for (const [index, group] of failedGroups.entries()) {
+			for (const id of group.ids) {
+				if (!failedGroupIndex.has(id)) failedGroupIndex.set(id, index);
+			}
+		}
+	}
+
+	const matchedJobs = failedJobs.map((entry) => {
+		const run = entry.job.lastRun;
+		let firstIndex = failedGroups.length;
+		for (const source of [run, run?.outcome, ...(run?.outcome.targets ?? [])]) {
+			if (source?.activityId === undefined) continue;
+			const index = failedGroupIndex.get(source.activityId);
+			if (index !== undefined && index < firstIndex) firstIndex = index;
+		}
+		return { ...entry, group: failedGroups[firstIndex] };
+	});
+	const jobGroupKeys = new Set(matchedJobs.flatMap(({ group }) => (group ? [group.key] : [])));
 	const groupsByKey = new Map(sources.activityGroups.map((group) => [group.key, group]));
 
 	return [
-		...failedJobs.map(({ environmentId, job, group }): AttentionItem => ({
+		...matchedJobs.map(({ environmentId, job, group }): AttentionItem => ({
 			key: `job:${environmentId}:${job.id}`,
 			severity: job.lastRun?.status === 'failed' ? 'critical' : 'warning',
 			environmentId,
@@ -378,9 +389,8 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 	const started = new Map<string, number>();
 	const deleted = new Map<string, number>();
 	for (const entry of events) {
-		const { event } = entry;
-		const at = parseInstant(event.timestamp);
-		if (!at || Temporal.Instant.compare(at, cutoff) < 0 || !event.resourceId) continue;
+		const { event, at } = entry;
+		if (Temporal.Instant.compare(at, cutoff) < 0) continue;
 		const key = `${entry.environmentId}:${event.resourceId}`;
 		const atMs = at.epochMilliseconds;
 		if (event.type === 'container.delete') {
@@ -395,14 +405,14 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 		if (failedExit) failures.set(key, (failures.get(key) ?? 0) + 1);
 		if (!failedExit && event.type !== 'container.oom') continue;
 		const existing = latest.get(key);
-		if (!existing || (parseInstant(existing.event.timestamp)?.epochMilliseconds ?? 0) < atMs) {
+		if (!existing || existing.at.epochMilliseconds < atMs) {
 			latest.set(key, entry);
 		}
 	}
 	const quietSince = now.subtract({ minutes: CONTAINER_RECOVERY_QUIET_MINUTES }).epochMilliseconds;
 	const failing = [...latest.entries()]
-		.filter(([key, { event }]) => {
-			const failedAt = parseInstant(event.timestamp)?.epochMilliseconds ?? 0;
+		.filter(([key, { at }]) => {
+			const failedAt = at.epochMilliseconds;
 			const deletedAt = deleted.get(key);
 			if (deletedAt !== undefined && deletedAt >= failedAt) return false;
 			const startedAt = started.get(key) ?? 0;
@@ -418,7 +428,7 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 	for (const { entry, name } of failing) {
 		nameCounts.set(`${entry.environmentId}:${name}`, (nameCounts.get(`${entry.environmentId}:${name}`) ?? 0) + 1);
 	}
-	return failing.map(({ key, entry: { environmentId, event }, name: displayName }): AttentionItem => {
+	return failing.map(({ key, entry: { environmentId, event, at }, name: displayName }): AttentionItem => {
 		const sharedName = (nameCounts.get(`${environmentId}:${displayName}`) ?? 0) > 1;
 		const name = sharedName ? m.name_with_short_id({ name: displayName, id: (event.resourceId ?? '').slice(0, 8) }) : displayName;
 		const oom = event.type === 'container.oom';
@@ -431,8 +441,8 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 			severity: oom ? 'critical' : 'warning',
 			environmentId,
 			title,
-			detail: formatRelativeTime(event.timestamp),
-			timestamp: event.timestamp,
+			detail: formatRelativeTime(at),
+			timestamp: at,
 			actionLabel: m.common_logs(),
 			target: {
 				kind: 'link',

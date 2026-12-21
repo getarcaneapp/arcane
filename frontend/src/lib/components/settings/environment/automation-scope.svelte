@@ -205,7 +205,7 @@
 				}}
 			>
 				{#snippet row(name, id)}
-					{@const policy = overrides.get(name)}
+					{const policy = $derived(overrides.get(name))}
 					<Label
 						for={id}
 						class="flex min-w-0 grow cursor-pointer flex-wrap items-center justify-between"

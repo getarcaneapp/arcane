@@ -137,13 +137,7 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 		if listErr != nil {
 			return ctx, listErr
 		}
-		candidateRefs := make(map[string]string, len(listed.Items))
-		for _, candidate := range listed.Items {
-			configured, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
-				return imageref.ConfiguredImage(ctx, dockerClient, candidate), nil
-			})
-			candidateRefs[candidate.ID] = refs.NormalizeImageUpdateRef(configured)
-		}
+		candidateRefs := s.candidateImageRefs(ctx, records, listed.Items)
 		for _, record := range records {
 			for _, candidate := range listed.Items {
 				if excluded[candidate.ID] || (record.ContainerID != "" && record.ContainerID != candidate.ID) {
@@ -202,6 +196,20 @@ func (s *Service) FreezePending(ctx context.Context, run types.SchedulerRun, exc
 		}
 	}
 	return context.WithValue(ctx, frozenPendingKey{}, &plan), nil
+}
+
+func (s *Service) candidateImageRefs(ctx context.Context, records []updater.ImageUpdateRecord, candidates []mobyContainer.Summary) map[string]string {
+	if !slices.ContainsFunc(records, func(record updater.ImageUpdateRecord) bool { return record.ContainerID == "" }) {
+		return nil
+	}
+	candidateRefs := make(map[string]string, len(candidates))
+	for _, candidate := range candidates {
+		configured, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+			return imageref.ConfiguredImage(ctx, dockerClient, candidate), nil
+		})
+		candidateRefs[candidate.ID] = refs.NormalizeImageUpdateRef(configured)
+	}
+	return candidateRefs
 }
 
 func (s *Service) freezeRecordTarget(

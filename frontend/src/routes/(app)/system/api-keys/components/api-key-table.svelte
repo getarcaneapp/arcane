@@ -239,7 +239,7 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ApiKey })}
-	{@const lockedReason = getLockedReason(item)}
+	{const lockedReason = $derived(getLockedReason(item))}
 	<RowActionsMenu name={item.name}>
 		<IfPermitted perm="apikeys:update">
 			{#if lockedReason}

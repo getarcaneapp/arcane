@@ -40,7 +40,7 @@
 
 <Sidebar.MenuItem class="flex-col *:flex-auto">
 	<Collapsible.Root open={getIsOpen(item.url, item.isActive)} {onOpenChange} class="group/collapsible">
-		{@const Icon = item.icon}
+		{const Icon = $derived(item.icon)}
 		<Sidebar.MenuButton
 			tooltipContent={showTooltip ? tooltipContent : undefined}
 			isActive={item.isActive}

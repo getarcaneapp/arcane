@@ -53,7 +53,7 @@
 </script>
 
 {#snippet message(entry: LogViewerEntry)}
-	{@const structured = showParsedJson ? getStructuredLog(entry) : null}
+	{const structured = $derived(showParsedJson ? getStructuredLog(entry) : null)}
 	{#if structured?.isStructured && isRecord(structured.parsed)}
 		<div class="min-w-0 flex-1">
 			<StructuredLogEntry data={structured.parsed} rawJson={entry.message} />
