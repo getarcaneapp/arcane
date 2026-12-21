@@ -161,6 +161,12 @@ func (j *AutoHealJob) Run(ctx context.Context) (types.SchedulerOutcome, error) {
 	restartWindowMinutes := j.settingsService.GetIntSetting(ctx, "autoHealRestartWindow")
 	restartWindow := time.Duration(restartWindowMinutes) * time.Minute
 
+	j.mu.Lock()
+	for containerID := range j.restarts {
+		j.pruneRecordLocked(containerID, time.Now().Add(-restartWindow))
+	}
+	j.mu.Unlock()
+
 	selfID := j.selfContainerID(ctx)
 	candidates := j.filterCandidates(containers, j.settingsService.AutoHealPolicy(ctx), selfID)
 	frozen, err := json.Marshal(autoHealPlan{Containers: candidates, MaxRestarts: maxRestarts, WindowMinutes: restartWindowMinutes})
