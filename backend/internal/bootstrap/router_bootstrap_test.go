@@ -42,7 +42,7 @@ func TestNewRouter_DecodesPathParams(t *testing.T) {
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
 			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
-			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil, nil),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
 			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
 			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
 			Health:    healthInternal.New(&healthInternal.Service{}),
@@ -145,7 +145,7 @@ func TestNewRouter_StrictTransportSecurity(t *testing.T) {
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
 			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
-			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil, nil),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
 			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
 			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
 			Health:    healthInternal.New(&healthInternal.Service{}),
@@ -215,7 +215,7 @@ func TestProxiedEnvironmentRoutesAreAgentRoutable(t *testing.T) {
 		Config:  cfg,
 		HandlerDeps: api.HandlerDeps{
 			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
-			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil, nil),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
 			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
 			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
 			Health:    healthInternal.New(&healthInternal.Service{}),
@@ -258,7 +258,7 @@ func TestEveryAPIRouteIsInPermissionExport(t *testing.T) {
 		Config:    cfg,
 		HandlerDeps: api.HandlerDeps{
 			Project:   projectInternal.New(projectInternal.ModuleParams{Service: &projectInternal.ProjectService{}}),
-			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil, nil),
+			Container: containerInternal.New(&containerInternal.ContainerService{}, nil, nil),
 			Swarm:     swarmInternal.New(&swarmInternal.SwarmService{}, nil, nil, nil),
 			System:    systemInternal.New(&systemInternal.SystemService{}, nil, nil),
 			Health:    healthInternal.New(&healthInternal.Service{}),

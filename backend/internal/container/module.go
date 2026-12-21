@@ -24,14 +24,14 @@ type (
 	}
 )
 
-func New(service *ContainerService, dockerService *dockerInternal.DockerClientService, activityService *activityInternal.ActivityService, volumeService *volumeInternal.VolumeService) *Module {
+func New(service *ContainerService, activityService *activityInternal.ActivityService, volumeService *volumeInternal.VolumeService) *Module {
 	if err := service.stats.ObserveResources(otel.Meter(logging.InstrumentationName), service.dockerService.ListContainers); err != nil {
 		otel.Handle(err)
 	}
 	return &Module{
 		volumeService:   volumeService,
 		service:         service,
-		dockerService:   dockerService,
+		dockerService:   service.dockerService,
 		activityService: activityService,
 	}
 }
