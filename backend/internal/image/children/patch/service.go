@@ -927,10 +927,10 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 // image so the original's row can show whether the patch worked.
 func (s *Service) latestPatchesByImage(ctx context.Context, envID string, imageIDs []string) (map[string]*ImagePatchRecord, map[string]*types.PatchScanSummary, error) {
 	var patchRows []ImagePatchRecord
-	if err := s.db.WithContext(ctx).
-		Where("environment_id = ? AND original_image_id IN ?", envID, imageIDs).
-		Order("original_image_id, created_at DESC, id").
-		Find(&patchRows).Error; err != nil {
+	latest := s.db.Model(&ImagePatchRecord{}).
+		Select("*, ROW_NUMBER() OVER (PARTITION BY original_image_id ORDER BY created_at DESC, id) AS position").
+		Where("environment_id = ? AND original_image_id IN ?", envID, imageIDs)
+	if err := s.db.WithContext(ctx).Table("(?) AS history", latest).Where("position = 1").Find(&patchRows).Error; err != nil {
 		return nil, nil, fmt.Errorf("failed to load latest image patches: %w", err)
 	}
 	lastPatchByImageID := make(map[string]*ImagePatchRecord, len(imageIDs))
@@ -938,9 +938,6 @@ func (s *Service) latestPatchesByImage(ctx context.Context, envID string, imageI
 	var patchedNames []string
 	for i := range patchRows {
 		row := &patchRows[i]
-		if _, seen := lastPatchByImageID[row.OriginalImageID]; seen {
-			continue
-		}
 		lastPatchByImageID[row.OriginalImageID] = row
 		if row.Status != string(types.PatchStatusCompleted) {
 			continue
