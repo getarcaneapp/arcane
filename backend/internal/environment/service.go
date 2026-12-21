@@ -832,15 +832,22 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 		Metadata:       database.JSON{"action": "sync_environment"},
 	}, func(ctx context.Context) error {
 		var failedGroups []string
+		var unreachable []error
 
 		s.ForgetSyncState(environmentID)
 		for _, resource := range s.resourceSyncs() {
 			if err := resource.sync(ctx, environmentID); err != nil {
 				slog.WarnContext(ctx, "Failed to sync resources", "kind", resource.kind, "environmentId", environmentID, "error", err.Error())
 				failedGroups = append(failedGroups, resource.kind)
+				if transportErr, _ := errors.AsType[*agent.TransportError](err); transportErr.Unavailable() {
+					unreachable = append(unreachable, transportErr)
+				}
 			}
 		}
 
+		if len(failedGroups) > 0 && len(unreachable) == len(failedGroups) {
+			return common.Classify(common.ErrUnavailable, fmt.Errorf("failed to sync %s: %w", strings.Join(failedGroups, ", "), unreachable[0]))
+		}
 		if len(failedGroups) > 0 {
 			return errors.New("Failed to sync " + strings.Join(failedGroups, ", ") + ". Other resource groups may have synced successfully. Check the manager logs, correct the failed sync, and retry.")
 		}
