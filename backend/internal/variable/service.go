@@ -70,7 +70,7 @@ type (
 		envFileMu sync.Mutex
 	}
 
-	variableLoader func(context.Context) ([]GlobalVariable, error)
+	variableLoader func(context.Context) ([]GlobalVariable, []types.EnvVariable, error)
 
 	VariableServiceParams struct {
 		fx.In
@@ -291,25 +291,26 @@ func (s *VariableService) batchLoader() variableLoader {
 	var mu sync.Mutex
 	var revision uint64
 	var variables []GlobalVariable
-	return func(ctx context.Context) ([]GlobalVariable, error) {
+	var global []types.EnvVariable
+	return func(ctx context.Context) ([]GlobalVariable, []types.EnvVariable, error) {
 		mu.Lock()
 		defer mu.Unlock()
 
 		current := s.variableRevision.Load()
 		if variables != nil && revision == current {
-			return variables, nil
+			return variables, global, nil
 		}
 		loaded, err := s.loadVariables(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		variables, revision = loaded, current
-		return variables, nil
+		variables, global, revision = loaded, explicitVariables(ctx, loaded, ""), current
+		return variables, global, nil
 	}
 }
 
 func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID string, load variableLoader) (types.EnvSummary, error) {
-	variables, err := load(ctx)
+	variables, global, err := load(ctx)
 	if err != nil {
 		return types.EnvSummary{}, err
 	}
@@ -324,16 +325,16 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 		}
 		env = environmentInternal.Environment{ID: envID, Name: environmentInternal.DisplayName(envID, "")}
 	}
-	global, scoped := explicitVariables(ctx, variables, envID)
 	return types.EnvSummary{ //exhaustruct:enforce
-		Variables:   s.mergeVariableLayers(ctx, env, append(layers, global, scoped)...),
+		Variables:   s.mergeVariableLayers(ctx, env, append(layers, global, explicitVariables(ctx, variables, envID))...),
 		Unavailable: unavailable,
 	}, nil
 }
 
-func explicitVariables(ctx context.Context, variables []GlobalVariable, envID string) (global, scoped []types.EnvVariable) {
+func explicitVariables(ctx context.Context, variables []GlobalVariable, envID string) []types.EnvVariable {
+	var layer []types.EnvVariable
 	for _, variable := range variables {
-		if !variable.AllEnvironments && !environmentInternal.ContainsID(variable.Environments, envID) {
+		if variable.AllEnvironments != (envID == "") || !variable.AllEnvironments && !environmentInternal.ContainsID(variable.Environments, envID) {
 			continue
 		}
 		value := variable.Value
@@ -346,20 +347,15 @@ func explicitVariables(ctx context.Context, variables []GlobalVariable, envID st
 			}
 			value = decrypted
 		}
-		entry := types.EnvVariable{ //exhaustruct:enforce
+		layer = append(layer, types.EnvVariable{ //exhaustruct:enforce
 			Key:      variable.Key,
 			Value:    value,
 			NoInject: !variable.InjectIntoContainers,
 			InMemory: variable.IsSecret,
 			Builtin:  false,
-		}
-		if variable.AllEnvironments {
-			global = append(global, entry)
-		} else {
-			scoped = append(scoped, entry)
-		}
+		})
 	}
-	return global, scoped
+	return layer
 }
 
 func (s *VariableService) mergeVariableLayers(ctx context.Context, env environmentInternal.Environment, layers ...[]types.EnvVariable) []types.EnvVariable {
@@ -449,7 +445,7 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 				if layersErr != nil {
 					return nil, layersErr
 				}
-				if deliverErr := s.deliver(ctx, target, s.loadVariables); deliverErr != nil {
+				if deliverErr := s.deliver(ctx, target, s.batchLoader()); deliverErr != nil {
 					return nil, deliverErr
 				}
 				if len(unavailable) > 0 {
@@ -509,7 +505,7 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 func (s *VariableService) RefreshWorkflow() *flow.Workflow { return s.refreshWorkflow }
 
 func (s *VariableService) SyncEnvironment(ctx context.Context, envID string) error {
-	return s.syncEnvironment(ctx, envID, s.loadVariables)
+	return s.syncEnvironment(ctx, envID, s.batchLoader())
 }
 
 func (s *VariableService) ForgetSyncState(envID string) {
