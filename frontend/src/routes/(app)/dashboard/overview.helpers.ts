@@ -314,12 +314,13 @@ function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionI
 		}
 	}
 
-	const groupIndex = (id?: string) => (id === undefined ? undefined : failedGroupIndex.get(id)) ?? failedGroups.length;
 	const matchedJobs = failedJobs.map((entry) => {
 		const run = entry.job.lastRun;
-		let firstIndex = Math.min(groupIndex(run?.activityId), groupIndex(run?.outcome.activityId));
-		for (const target of run?.outcome.targets ?? []) {
-			firstIndex = Math.min(firstIndex, groupIndex(target.activityId));
+		let firstIndex = failedGroups.length;
+		for (const source of [run, run?.outcome, ...(run?.outcome.targets ?? [])]) {
+			if (source?.activityId === undefined) continue;
+			const index = failedGroupIndex.get(source.activityId);
+			if (index !== undefined && index < firstIndex) firstIndex = index;
 		}
 		return { ...entry, group: failedGroups[firstIndex] };
 	});
