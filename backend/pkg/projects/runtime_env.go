@@ -72,8 +72,9 @@ func SetRuntimeGlobalEnv(vars []types.EnvVariable, unavailable []string) {
 		return
 	}
 	current := slices.Collect(maps.Values(values))
+	slices.Sort(current)
 	for _, old := range runtimeGlobalEnv.values {
-		if len(old) >= minSecretMatch && !slices.Contains(current, old) {
+		if _, found := slices.BinarySearch(current, old); len(old) >= minSecretMatch && !found {
 			runtimeGlobalEnv.retire(old)
 		}
 	}
