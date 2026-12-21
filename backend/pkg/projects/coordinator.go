@@ -289,35 +289,6 @@ func (c *composeCoordinator) PullServices(ctx context.Context, model *composeTyp
 	return nil
 }
 
-func (c *composeCoordinator) EnsureImagesPresent(ctx context.Context, model *composeTypes.Project, progressWriter io.Writer, operations types.ComposeImageOperations) error {
-	for img, step := range BuildImagePullPlan(model) {
-		if step.Mode != ImagePullModeAlways {
-			exists, lastTagged, err := operations.Inspect(ctx, img)
-			if err != nil {
-				slog.WarnContext(ctx, "failed to check local image existence", "image", img, "error", err)
-			}
-			if step.Mode == ImagePullModeNever {
-				if err == nil && !exists {
-					return fmt.Errorf("image %s is not available locally and pull_policy is 'never'", img)
-				}
-				continue
-			}
-			decision := DeployImageDecision{
-				PullIfMissing: step.Mode == ImagePullModeIfMissing,
-				PullIfStale:   step.Mode == ImagePullModeRefresh,
-				StaleAfter:    step.RefreshAfter,
-			}
-			if !ShouldPullDeployImage(decision, exists, lastTagged) {
-				continue
-			}
-		}
-		if err := operations.Pull(ctx, img, progressWriter); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (c *composeCoordinator) PrepareImagesForDeploy(
 	ctx context.Context,
 	projectID string,

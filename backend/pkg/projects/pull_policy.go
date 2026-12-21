@@ -8,7 +8,6 @@ import (
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	composeapi "github.com/docker/compose/v5/pkg/api"
 
 	kit "kit.getarcane.app"
 )
@@ -71,58 +70,6 @@ func ResolveServiceImagePullMode(svc composeTypes.ServiceConfig) ImagePullStep {
 	default:
 		return ImagePullStep{Mode: ImagePullModeIfMissing}
 	}
-}
-
-func BuildImagePullPlan(project *composeTypes.Project) map[string]ImagePullStep {
-	plan := map[string]ImagePullStep{}
-	record := func(img string, step ImagePullStep) {
-		img = strings.TrimSpace(img)
-		if img == "" {
-			return
-		}
-		existing, exists := plan[img]
-		// A higher mode wins; between two refresh policies the shorter window does.
-		moreEager := kit.Ternary(
-			step.Mode != existing.Mode,
-			step.Mode > existing.Mode,
-			step.Mode == ImagePullModeRefresh && step.RefreshAfter < existing.RefreshAfter,
-		)
-		if !exists || moreEager {
-			plan[img] = step
-		}
-	}
-	for _, svc := range project.Services {
-		step := ResolveServiceImagePullMode(svc)
-		if svc.Build == nil {
-			record(svc.Image, step)
-		}
-		// pre_start hook images inherit the parent service's policy, except that
-		// they can never be built: `build` still means pull-if-missing here.
-		if step.Mode != ImagePullModeNever {
-			for _, img := range composeapi.GetDependentImages(svc, project.Name) {
-				record(img, step)
-			}
-		}
-		for _, vol := range svc.Volumes {
-			if vol.Type == composeTypes.VolumeTypeImage {
-				record(vol.Source, ImagePullStep{Mode: ImagePullModeIfMissing})
-			}
-		}
-	}
-	for _, job := range project.Jobs {
-		if job.Build == nil {
-			record(job.Image, ResolveServiceImagePullMode(composeTypes.ServiceConfig{
-				ContainerSpec: job.ContainerSpec,
-				WorkloadSpec:  job.WorkloadSpec,
-			}))
-		}
-		for _, vol := range job.Volumes {
-			if vol.Type == composeTypes.VolumeTypeImage {
-				record(vol.Source, ImagePullStep{Mode: ImagePullModeIfMissing})
-			}
-		}
-	}
-	return plan
 }
 
 func NormalizePullPolicy(policy string) string {
