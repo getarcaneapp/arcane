@@ -1504,17 +1504,21 @@ func TestUpdateLabelPolicyMarksQuadletContainersUnmanaged(t *testing.T) {
 	tests := []struct {
 		labels    map[string]string
 		name      string
+		guardErr  error
 		unmanaged bool
 	}{
 		{name: "unlabelled", labels: map[string]string{}},
-		{name: "quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, unmanaged: true},
+		{name: "quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, guardErr: common.ErrContainerQuadletManaged, unmanaged: true},
+		{name: "stale unit", labels: map[string]string{types.PodmanSystemdUnitLabel: "gone.service"}},
+		{name: "verification failed", labels: map[string]string{types.PodmanSystemdUnitLabel: "web.service"}, guardErr: context.DeadlineExceeded, unmanaged: true},
 		{name: "empty quadlet unit", labels: map[string]string{types.PodmanSystemdUnitLabel: ""}},
 		{name: "updater opt out", labels: map[string]string{labels.LabelUpdater: "false"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.unmanaged, updateLabelPolicy.UnmanagedReason(tt.labels) != "")
+			policy := updateLabelPolicy(func(context.Context, map[string]string) error { return tt.guardErr })
+			assert.Equal(t, tt.unmanaged, policy.UnmanagedReason(tt.labels) != "")
 		})
 	}
 }
