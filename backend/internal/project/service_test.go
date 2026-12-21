@@ -535,6 +535,37 @@ func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *test
 	assert.Equal(t, ProjectStatusRunning, stored.Status)
 }
 
+func TestProjectService_RefusesMovingDirectoryWithNestedProject(t *testing.T) {
+	ctx := t.Context()
+	svc, db, projectsDir := setupProjectDestroyTestService(t)
+	parent := Project{
+		ID:     "parent",
+		Name:   "parent",
+		Path:   filepath.Join(projectsDir, "parent"),
+		Status: ProjectStatusStopped,
+	}
+	child := Project{
+		ID:   "child",
+		Name: "child",
+		Path: filepath.Join(parent.Path, "child"),
+	}
+	require.NoError(t, os.MkdirAll(child.Path, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(parent.Path, "compose.yaml"), []byte("services: {}\n"), 0o644))
+	compose := filepath.Join(child.Path, "compose.yaml")
+	require.NoError(t, os.WriteFile(compose, []byte("services: {}\n"), 0o644))
+	require.NoError(t, db.Create(&parent).Error)
+	require.NoError(t, db.Create(&child).Error)
+
+	_, err := svc.UpdateProject(ctx, parent.ID, types.ProjectEdit{Name: new("renamed")}, types.Actor{})
+	assert.ErrorIs(t, err, common.ErrValidation)
+	err = svc.DestroyProject(ctx, parent.ID, types.ProjectDestroyOptions{KeepContainers: true}, types.Actor{})
+	assert.ErrorIs(t, err, common.ErrValidation)
+	assert.FileExists(t, compose)
+	var stored Project
+	require.NoError(t, db.First(&stored, "id = ?", parent.ID).Error)
+	assert.Equal(t, parent.Path, stored.Path)
+}
+
 func TestProjectService_DestroyProject_DeletesImageUpdates(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupProjectDestroyTestService(t)
