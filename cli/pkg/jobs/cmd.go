@@ -94,6 +94,13 @@ func newUpdateCmd() *cobra.Command {
 		environmentHealthInterval      string
 		eventCleanupInterval           string
 		expiredSessionsCleanupInterval string
+		autoUpdateInterval             string
+		dockerClientRefreshInterval    string
+		pollingInterval                string
+		scheduledPruneInterval         string
+		vulnerabilityScanInterval      string
+		imageAutoPatchInterval         string
+		autoHealInterval               string
 	}
 	cmd := &cobra.Command{
 		Use:          "update",
@@ -110,6 +117,13 @@ func newUpdateCmd() *cobra.Command {
 				{flag: "agent-health-interval", key: "environmentHealthInterval", value: opts.environmentHealthInterval},
 				{flag: "event-cleanup-interval", key: "eventCleanupInterval", value: opts.eventCleanupInterval},
 				{flag: "expired-sessions-cleanup-interval", key: "expiredSessionsCleanupInterval", value: opts.expiredSessionsCleanupInterval},
+				{flag: "auto-update-interval", key: "autoUpdateInterval", value: opts.autoUpdateInterval},
+				{flag: "docker-client-refresh-interval", key: "dockerClientRefreshInterval", value: opts.dockerClientRefreshInterval},
+				{flag: "polling-interval", key: "pollingInterval", value: opts.pollingInterval},
+				{flag: "scheduled-prune-interval", key: "scheduledPruneInterval", value: opts.scheduledPruneInterval},
+				{flag: "vulnerability-scan-interval", key: "vulnerabilityScanInterval", value: opts.vulnerabilityScanInterval},
+				{flag: "image-auto-patch-interval", key: "imageAutoPatchInterval", value: opts.imageAutoPatchInterval},
+				{flag: "auto-heal-interval", key: "autoHealInterval", value: opts.autoHealInterval},
 			} {
 				if cmd.Flags().Changed(field.flag) {
 					req[field.key] = field.value
@@ -133,6 +147,13 @@ func newUpdateCmd() *cobra.Command {
 					output.KeyValue("Agent health interval", data.EnvironmentHealthInterval)
 					output.KeyValue("Event cleanup interval", data.EventCleanupInterval)
 					output.KeyValue("Expired sessions cleanup interval", data.ExpiredSessionsCleanupInterval)
+					output.KeyValue("Auto update interval", data.AutoUpdateInterval)
+					output.KeyValue("Docker client refresh interval", data.DockerClientRefreshInterval)
+					output.KeyValue("Polling interval", data.PollingInterval)
+					output.KeyValue("Scheduled prune interval", data.ScheduledPruneInterval)
+					output.KeyValue("Vulnerability scan interval", data.VulnerabilityScanInterval)
+					output.KeyValue("Image auto patch interval", data.ImageAutoPatchInterval)
+					output.KeyValue("Auto heal interval", data.AutoHealInterval)
 					return nil
 				},
 			})
@@ -142,6 +163,13 @@ func newUpdateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.environmentHealthInterval, "agent-health-interval", "", "Agent health job interval (cron expression)")
 	cmd.Flags().StringVar(&opts.eventCleanupInterval, "event-cleanup-interval", "", "Event cleanup job interval (cron expression)")
 	cmd.Flags().StringVar(&opts.expiredSessionsCleanupInterval, "expired-sessions-cleanup-interval", "", "Expired sessions cleanup job interval (cron expression)")
+	cmd.Flags().StringVar(&opts.autoUpdateInterval, "auto-update-interval", "", "Auto update job interval (cron expression)")
+	cmd.Flags().StringVar(&opts.dockerClientRefreshInterval, "docker-client-refresh-interval", "", "Docker client refresh job interval (cron expression)")
+	cmd.Flags().StringVar(&opts.pollingInterval, "polling-interval", "", "Image update polling interval (cron expression)")
+	cmd.Flags().StringVar(&opts.scheduledPruneInterval, "scheduled-prune-interval", "", "Scheduled prune job interval (cron expression)")
+	cmd.Flags().StringVar(&opts.vulnerabilityScanInterval, "vulnerability-scan-interval", "", "Vulnerability scan job interval (cron expression)")
+	cmd.Flags().StringVar(&opts.imageAutoPatchInterval, "image-auto-patch-interval", "", "Image auto patch job interval (cron expression)")
+	cmd.Flags().StringVar(&opts.autoHealInterval, "auto-heal-interval", "", "Auto heal job interval (cron expression)")
 	return cmd
 }
 

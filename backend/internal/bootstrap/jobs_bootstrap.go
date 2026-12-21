@@ -118,7 +118,6 @@ type (
 		Config       *config.Config
 		Scheduler    settingsEffectsScheduler
 		Settings     settingsChangeSubscriber
-		JobSchedule  *jobInternal.JobService
 
 		AutoUpdate         *flow.Job
 		ImageUpdateWatcher *scheduler.ImageUpdateWatcher
@@ -313,7 +312,6 @@ func registerJobs(params registerJobsParams) error {
 		Config:             params.Config,
 		Scheduler:          params.Scheduler,
 		Settings:           params.Settings,
-		JobSchedule:        params.JobSchedule,
 		AutoUpdate:         params.AutoUpdate,
 		ImageUpdateWatcher: params.ImageUpdateWatcher,
 		FilesystemWatcher:  params.FilesystemWatcher,
@@ -400,17 +398,7 @@ func setupSettingsSubscriptions(params settingsSubscriptionsParams) error {
 		}
 	})
 
-	rescheduleOn([]string{"autoUpdate", "autoUpdateInterval"}, params.AutoUpdate)
-
-	subscribe([]string{"dockerClientRefreshInterval", "environmentHealthInterval", "eventCleanupInterval", "expiredSessionsCleanupInterval"}, func(updates []types.SettingUpdate) {
-		changedKeys := make([]string, 0, len(updates))
-		for _, update := range updates {
-			changedKeys = append(changedKeys, update.Key)
-		}
-		if err := params.JobSchedule.RescheduleJobsForSettingKeys(params.LifecycleCtx, changedKeys); err != nil {
-			slog.WarnContext(params.LifecycleCtx, "Failed to reschedule jobs after settings change", "keys", changedKeys, "error", err)
-		}
-	})
+	rescheduleOn([]string{"autoUpdate"}, params.AutoUpdate)
 
 	subscribe([]string{"projectsDirectory", "projectsDirectories", "followProjectSymlinks", "projectScanMaxDepth"}, func(_ []types.SettingUpdate) {
 		if err := params.FilesystemWatcher.RestartProjectsWatcher(params.LifecycleCtx); err != nil {
@@ -426,15 +414,15 @@ func setupSettingsSubscriptions(params settingsSubscriptionsParams) error {
 		}
 	})
 
-	rescheduleOn([]string{"scheduledPruneEnabled", "scheduledPruneInterval"}, params.ScheduledPrune)
+	rescheduleOn([]string{"scheduledPruneEnabled"}, params.ScheduledPrune)
 	rescheduleOn([]string{
-		types.FeatureVulnerabilityManagementSettingKey, "vulnerabilityScanEnabled", "vulnerabilityScanInterval", "trivyNetwork", "trivySecurityOpts", "trivyPrivileged",
+		types.FeatureVulnerabilityManagementSettingKey, "vulnerabilityScanEnabled", "trivyNetwork", "trivySecurityOpts", "trivyPrivileged",
 		"trivyResourceLimitsEnabled", "trivyCpuLimit", "trivyMemoryLimitMb", "trivyConcurrentScanContainers",
 	}, params.VulnerabilityScan)
 	rescheduleOn([]string{types.FeatureVulnerabilityManagementSettingKey}, params.VulnerabilityRisk)
-	rescheduleOn([]string{types.FeatureVulnerabilityManagementSettingKey, "imageAutoPatchEnabled", "imageAutoPatchInterval"}, params.AutoPatch)
+	rescheduleOn([]string{types.FeatureVulnerabilityManagementSettingKey, "imageAutoPatchEnabled"}, params.AutoPatch)
 	rescheduleOn([]string{
-		"autoHealEnabled", "autoHealInterval", "autoHealExcludedContainers", "autoHealMode", "autoHealMaxRestarts", "autoHealRestartWindow",
+		"autoHealEnabled", "autoHealExcludedContainers", "autoHealMode", "autoHealMaxRestarts", "autoHealRestartWindow",
 	}, params.AutoHeal)
 
 	params.Lifecycle.Append(fx.Hook{

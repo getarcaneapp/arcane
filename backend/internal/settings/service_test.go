@@ -828,14 +828,14 @@ func TestSettingsServiceActorNotifiesSubscriberOnceForMultipleMatchingKeys(t *te
 
 	var calls atomic.Int32
 	notified := make(chan []types.SettingUpdate, 1)
-	svc.SubscribeSettingsChanges([]string{"pollingEnabled", "pollingInterval"}, func(updates []types.SettingUpdate) {
+	svc.SubscribeSettingsChanges([]string{"pollingEnabled", "autoUpdate"}, func(updates []types.SettingUpdate) {
 		calls.Add(1)
 		notified <- updates
 	})
 
 	err = svc.UpdateSettings(ctx, types.SettingsUpdate{
-		"pollingEnabled":  "false",
-		"pollingInterval": "*/5 * * * *",
+		"pollingEnabled": "false",
+		"autoUpdate":     "true",
 	})
 	require.NoError(t, err)
 	require.Len(t, <-notified, 2)
