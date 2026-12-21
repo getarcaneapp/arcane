@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cenkalti/backoff/v7"
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/distribution/reference"
@@ -542,28 +541,10 @@ func (s *ImageService) PullImage(ctx context.Context, imageName string, progress
 	defer s.eventService.BeginDockerResourceSuppressionWindow("image", "", imageName)()
 	var streamErr, rejectedErr error
 	for pullOptions := range s.PullOptionsWithAuth(ctx, imageName, externalCreds) {
-		_, _ = backoff.Retry(ctx, func() (struct{}, error) {
-			var reader mobyClient.ImagePullResponse
-			reader, err = dockerClient.ImagePull(ctx, imageName, pullOptions)
-			streamErr = nil
-			if err == nil {
-				logWriter := docker.NewLogLineWriter(progressWriter)
-				streamErr = docker.RenderJSONMessageStream(reader, logWriter)
-				_ = logWriter.Close()
-				_ = reader.Close()
-			}
-			pullErr := errors.Join(err, streamErr)
-			if pullErr == nil || !registryInternal.IsRateLimitErrorString(pullErr.Error()) {
-				return struct{}{}, backoff.Permanent(pullErr)
-			}
-			slog.WarnContext(ctx, "Docker ImagePull rate limited by registry", "image", imageName, "error", pullErr.Error())
-			return struct{}{}, registryInternal.RateLimitRetryError(pullErr)
-		}, backoff.WithBackOff(registryInternal.RateLimitBackOff()), backoff.WithMaxTries(5))
+		logWriter := docker.NewLogLineWriter(progressWriter)
+		err, streamErr = imageref.Pull(ctx, dockerClient, imageName, pullOptions, logWriter)
+		_ = logWriter.Close()
 		attemptErr := errors.Join(err, streamErr)
-		// A wait cut short by ctx must surface the cancellation, not the stale rate-limit error.
-		if ctx.Err() != nil && attemptErr != nil && registryInternal.IsRateLimitErrorString(attemptErr.Error()) {
-			err, streamErr, attemptErr = context.Cause(ctx), nil, context.Cause(ctx)
-		}
 		if !ShouldRetryAnonymousPull(pullOptions, attemptErr) {
 			if attemptErr != nil && pullOptions.RegistryAuth == "" && rejectedErr != nil {
 				err, streamErr = rejectedErr, nil

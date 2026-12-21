@@ -444,7 +444,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		return out
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 148))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 149))
 	checker := expanded("image-updates:check", "image-updates:apply")
 	assert.Equal(t, map[string][]string{
 		"r1": {"containers:list"},
@@ -503,7 +503,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 	assert.Zero(t, shortIDs)
 	assert.NotContains(t, apiKeyPermissionsFor("k3"), "plugins:execute@e1")
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 147))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 148))
 	prior := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
 		return strings.HasPrefix(permission, "plugins:")
 	})
@@ -2110,6 +2110,20 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	}
 	require.NoError(t, rows.Err())
 	return strings.Join(steps, "\n")
+}
+
+func TestMigration00148_ScimGroupsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-scim-groups.db")
+	rawDB.SetMaxOpenConns(1)
+	const column = `SELECT COUNT(*) FROM pragma_table_info('groups') WHERE name = 'scim_external_id'`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 148))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Equal(t, 1, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 147))
+	require.NoError(t, rawDB.QueryRowContext(ctx, column).Scan(&count))
+	assert.Zero(t, count)
 }
 
 func TestMigration00147_ScimUsersUpDown(t *testing.T) {

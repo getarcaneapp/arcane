@@ -117,7 +117,7 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 	if imageToPull != newImage {
 		var pullImageErr error
 		tagErr := imageref.PullAsTag(ctx, dockerClient, imageToPull, newImage, func(ctx context.Context) error {
-			pullImageErr = pullImage(ctx, dockerClient, imageToPull)
+			pullImageErr = errors.Join(imageref.Pull(ctx, dockerClient, imageToPull, mobyClient.ImagePullOptions{}, os.Stdout))
 			return pullImageErr
 		})
 		if pullImageErr != nil {
@@ -126,7 +126,7 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 		if tagErr != nil {
 			return fmt.Errorf("failed to tag pulled image: %w", tagErr)
 		}
-	} else if pullImageErr := pullImage(ctx, dockerClient, imageToPull); pullImageErr != nil {
+	} else if pullImageErr := errors.Join(imageref.Pull(ctx, dockerClient, imageToPull, mobyClient.ImagePullOptions{}, os.Stdout)); pullImageErr != nil {
 		return fmt.Errorf("failed to pull image: %w", pullImageErr)
 	}
 
@@ -410,16 +410,6 @@ func pulledImageAlreadyRunning(ctx context.Context, dockerClient *mobyClient.Cli
 		return false, ""
 	}
 	return inspect.ID == runningImageID, inspect.ID
-}
-
-func pullImage(ctx context.Context, dockerClient *mobyClient.Client, imageName string) error {
-	reader, err := dockerClient.ImagePull(ctx, imageName, mobyClient.ImagePullOptions{})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = reader.Close() }()
-
-	return docker.RenderJSONMessageStream(reader, os.Stdout)
 }
 
 func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldContainer mobyContainer.InspectResponse, newImage, expectedImageID string, environment map[string]string) error {

@@ -194,8 +194,6 @@ const (
 	OCIImageURLLabel                     = "org.opencontainers.image.url"
 	OCIImageDocumentationLabel           = "org.opencontainers.image.documentation"
 	versionLabelCacheTTL                 = 3 * time.Hour
-	digestRetryInitialInterval           = 500 * time.Millisecond
-	digestRetryMaxInterval               = 10 * time.Second
 )
 
 func (f rateLimitRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -992,9 +990,9 @@ func (s *ContainerRegistryService) InspectImageDigest(
 		if clientErr == nil && isDistributionInspectUnsupportedError(daemonErr) && dockerClient != nil && reflect.TypeOf(dockerClient).Comparable() {
 			s.distributionUnsupported.Set(cache.Entry[any, bool]{Key: dockerClient, Value: true})
 		}
-		if IsRateLimitErrorString(daemonErr.Error()) {
+		if arcaneregistry.IsRateLimitErrorString(daemonErr.Error()) {
 			slog.DebugContext(ctx, "rate limited by registry", "registry", parts.RegistryHost, "imageRef", parts.NormalizedRef)
-			return nil, RateLimitRetryError(daemonErr)
+			return nil, arcaneregistry.RateLimitRetryError(daemonErr)
 		}
 		if !registry.IsFallbackEligibleDaemonError(daemonErr) &&
 			(browse.IsUnauthorizedRegistryError(daemonErr) || !slices.ContainsFunc([]string{
@@ -1018,7 +1016,7 @@ func (s *ContainerRegistryService) InspectImageDigest(
 		if fallbackErr == nil {
 			return fallbackResult, nil
 		}
-		if IsRateLimitErrorString(fallbackErr.Error()) {
+		if arcaneregistry.IsRateLimitErrorString(fallbackErr.Error()) {
 			slog.DebugContext(ctx, "rate limited by registry on fallback", "registry", parts.RegistryHost, "imageRef", parts.NormalizedRef)
 			return nil, backoff.Permanent(fallbackErr)
 		}
@@ -1029,7 +1027,7 @@ func (s *ContainerRegistryService) InspectImageDigest(
 			return nil, lastErr
 		}
 		return nil, backoff.Permanent(lastErr)
-	}, backoff.WithBackOff(RateLimitBackOff()), backoff.WithMaxTries(5))
+	}, backoff.WithBackOff(arcaneregistry.RateLimitBackOff()), backoff.WithMaxTries(5))
 
 	switch {
 	case retryErr == nil:
@@ -1124,7 +1122,7 @@ func classifyDigestError(err error) error {
 	case isDNSErr && dnsErr.IsNotFound:
 		// A registry host that does not resolve is a bad reference, not an outage worth retrying.
 		return err
-	case IsRateLimitErrorString(err.Error()), errdefs.IsUnavailable(err), isNetErr,
+	case arcaneregistry.IsRateLimitErrorString(err.Error()), errdefs.IsUnavailable(err), isNetErr,
 		strings.Contains(strings.ToLower(err.Error()), "connection refused"), isTransport && transportErr.StatusCode >= http.StatusInternalServerError:
 		return common.Classify(common.ErrUnavailable, err)
 	case errors.Is(err, context.DeadlineExceeded), errdefs.IsDeadlineExceeded(err):
@@ -1625,37 +1623,6 @@ func normalizeRegistryServerAddress(registryURL string) string {
 		arcaneregistry.NormalizeRegistryURL(registryURL),
 		kitregistry.Normalize(registryURL),
 	)
-}
-
-// RateLimitBackOff is the jittered exponential backoff used between rate-limited registry attempts.
-func RateLimitBackOff() *backoff.ExponentialBackOff {
-	return &backoff.ExponentialBackOff{
-		InitialInterval:     digestRetryInitialInterval,
-		RandomizationFactor: 0.3,
-		Multiplier:          backoff.DefaultMultiplier,
-		MaxInterval:         digestRetryMaxInterval,
-	}
-}
-
-// RateLimitRetryError honours the daemon's "retry-after:" hint for backoff.Retry: a tiny wait
-// uses the regular backoff, a wait up to the cap is honoured, and anything else is permanent.
-func RateLimitRetryError(err error) error {
-	_, retryAfter, _ := strings.Cut(strings.ToLower(err.Error()), "retry-after:")
-	retryAfter, _, _ = strings.Cut(retryAfter, ",")
-	wait, parseErr := time.ParseDuration(strings.TrimSpace(retryAfter))
-	if parseErr == nil && wait <= digestRetryInitialInterval {
-		return err
-	}
-	if parseErr == nil && wait <= digestRetryMaxInterval {
-		return backoff.RetryAfter(wait, err)
-	}
-	return backoff.Permanent(err)
-}
-
-func IsRateLimitErrorString(msg string) bool {
-	return slices.ContainsFunc([]string{"toomanyrequests", "rate limit", "too many requests", "status: 429", "status 429", "retry-after"}, func(indicator string) bool {
-		return strings.Contains(strings.ToLower(msg), indicator)
-	})
 }
 
 func (s *ContainerRegistryService) ListToolsImageVersions(ctx context.Context, host string) (types.ToolsImageVersions, error) {

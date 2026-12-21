@@ -20,6 +20,7 @@ import (
 	"kit.getarcane.app/capture"
 	"kit.getarcane.app/docker"
 
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
@@ -69,13 +70,8 @@ func (e *Engine) fetchContainer(ctx context.Context, definition types.ProviderDe
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 	if _, inspectErr := dockerClient.ImageInspect(ctx, image); inspectErr != nil {
-		pull, pullErr := dockerClient.ImagePull(ctx, image, mobyClient.ImagePullOptions{})
-		if pullErr != nil {
+		if pullErr := errors.Join(imageref.Pull(ctx, dockerClient, image, mobyClient.ImagePullOptions{}, io.Discard)); pullErr != nil {
 			return nil, fmt.Errorf("failed to pull provider image %s: %w", image, pullErr)
-		}
-		defer func() { _ = pull.Close() }()
-		if renderErr := docker.RenderJSONMessageStream(pull, io.Discard); renderErr != nil {
-			return nil, fmt.Errorf("failed to pull provider image %s: %w", image, renderErr)
 		}
 	}
 

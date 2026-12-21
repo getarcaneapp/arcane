@@ -24,7 +24,6 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
-	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/sys/crypto"
 
@@ -37,6 +36,7 @@ import (
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/francis"
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/types/v3"
 )
@@ -92,15 +92,9 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("inspect Arcane container: %w", err)
 	}
 	if _, imageInspectErr := dockerClient.ImageInspect(ctx, rustic.DefaultImage); imageInspectErr != nil {
-		reader, pullErr := dockerClient.ImagePull(ctx, rustic.DefaultImage, mobyClient.ImagePullOptions{})
-		if pullErr != nil {
+		if pullErr := errors.Join(imageref.Pull(ctx, dockerClient, rustic.DefaultImage, mobyClient.ImagePullOptions{}, nil)); pullErr != nil {
 			return fmt.Errorf("pull Arcane tools image for Rustic: %w", pullErr)
 		}
-		if pullErr = docker.RenderJSONMessageStream(reader, nil); pullErr != nil {
-			_ = reader.Close()
-			return fmt.Errorf("pull Arcane tools image for Rustic: %w", pullErr)
-		}
-		_ = reader.Close()
 	}
 	arcane := arcaneContainer{
 		stop: func(ctx context.Context) error {
