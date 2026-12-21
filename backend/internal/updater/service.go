@@ -1229,6 +1229,7 @@ func (s *UpdaterService) PullImage(ctx context.Context, imageRef string, progres
 	if pullErr := s.deps.ImagePuller.Pull(ctx, imageInternal.PullRequest{
 		Ref:      gatedRef,
 		Tag:      imageRef,
+		Pulled:   gate.Enabled,
 		Progress: writer,
 		User:     s.deps.SystemUser,
 	}); pullErr != nil {

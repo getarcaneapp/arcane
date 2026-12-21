@@ -2400,9 +2400,9 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 		wantForbid  bool
 	}{
 		{
-			name:      "allowed image proceeds to the tagged pull",
+			name:      "allowed image is tagged without a second pull",
 			scanner:   &fakeVulnerabilityScanner{result: &types.VulnerabilityScanResult{Summary: &types.VulnerabilitySeveritySummary{High: 4}}},
-			wantPulls: []string{digestRef, digestRef},
+			wantPulls: []string{digestRef},
 			wantTags:  []string{imageRef},
 		},
 		{
