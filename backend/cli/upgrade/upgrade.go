@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
 
@@ -417,6 +418,22 @@ func pulledImageAlreadyRunning(ctx context.Context, dockerClient *mobyClient.Cli
 	return inspect.ID == runningImageID, inspect.ID
 }
 
+func logPreservedBindMounts(ctx context.Context, hostConfig *mobyContainer.HostConfig, points []mobyContainer.MountPoint) {
+	for _, point := range points {
+		if point.Type != mobyMount.TypeBind || point.Destination == "" {
+			continue
+		}
+		path := point.Source + ":" + point.Destination
+		if slices.ContainsFunc(hostConfig.Mounts, func(m mobyMount.Mount) bool {
+			return m.Type == mobyMount.TypeBind && m.Target == point.Destination
+		}) || slices.ContainsFunc(hostConfig.Binds, func(bind string) bool {
+			return bind == path || strings.HasPrefix(bind, path+":")
+		}) {
+			slog.InfoContext(ctx, "Preserving bind mount", "destination", point.Destination)
+		}
+	}
+}
+
 func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldContainer mobyContainer.InspectResponse, newImage, expectedImageID string, environment map[string]string) error {
 	originalName := strings.TrimPrefix(oldContainer.Name, "/")
 	oldName := fmt.Sprintf("%s-old-%d", originalName, time.Now().UnixNano())
@@ -455,6 +472,8 @@ func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldC
 	if err != nil {
 		return fmt.Errorf("preserve volumes of container %s: %w", originalName, err)
 	}
+
+	logPreservedBindMounts(ctx, hostConfig, oldContainer.Mounts)
 
 	nm := hostConfig.NetworkMode
 	if nm.IsHost() || nm.IsContainer() {
@@ -495,6 +514,11 @@ func UpgradeContainer(ctx context.Context, dockerClient *mobyClient.Client, oldC
 			EndpointsConfig: compat.SanitizeContainerCreateEndpointSettingsForDockerAPI(endpoints, apiVersion),
 		}
 		hostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(hostConfig.NetworkMode, networkConfig.EndpointsConfig)
+		if !nm.IsHost() && !nm.IsNone() {
+			for _, name := range slices.Sorted(maps.Keys(networkConfig.EndpointsConfig)) {
+				slog.InfoContext(ctx, "Preserving network", "network", name)
+			}
+		}
 	}
 
 	fmt.Println("PROGRESS:65:Renaming old container")

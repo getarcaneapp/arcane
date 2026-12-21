@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import { SuccessIcon, ClockIcon, AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { MANAGER_ENVIRONMENT_ID } from '#lib/stores/upgrade-job.store.svelte.js';
@@ -9,13 +8,13 @@
 	let { result, selected, onselect }: { result: UpgradeJobResult; selected: boolean; onselect: () => void } = $props();
 </script>
 
-<li>
+<li class="max-md:max-w-60 max-md:shrink-0">
 	<button
 		type="button"
 		aria-current={selected}
 		class={cn(
-			'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted/40',
-			selected && 'bg-muted/60 font-medium',
+			'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-sm transition-colors hover:bg-muted/40',
+			selected && 'bg-primary/15 font-medium text-primary',
 			result.status === 'pending' && 'text-muted-foreground'
 		)}
 		onclick={onselect}
@@ -23,7 +22,7 @@
 		{#if result.status === 'updated' || result.status === 'up_to_date'}
 			<SuccessIcon class="size-3.5 shrink-0 text-success" />
 		{:else if result.status === 'updating'}
-			<Spinner class="size-3.5 shrink-0" />
+			<span class="mx-0.75 size-2 shrink-0 rounded-full bg-primary"></span>
 		{:else if result.status === 'failed'}
 			<AlertIcon class="size-3.5 shrink-0 text-destructive" />
 		{:else if result.status === 'skipped_offline' || result.status === 'triggered'}

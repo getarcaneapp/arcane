@@ -5393,5 +5393,10 @@
   "failed_to_update_the_scim_token": "Failed to update the SCIM token",
   "scim_token_created": "SCIM token created",
   "oidc_account_merging_is_off": "OIDC account merging is off",
-  "oidc_account_merging_description": "Users created over SCIM are not linked to an OIDC identity yet. Turn on OIDC account merging so their first OIDC sign-in joins the existing account by verified email instead of creating a duplicate."
+  "oidc_account_merging_description": "Users created over SCIM are not linked to an OIDC identity yet. Turn on OIDC account merging so their first OIDC sign-in joins the existing account by verified email instead of creating a duplicate.",
+  "expand_logs": "Expand logs",
+  "show_agent_list": "Show agent list",
+  "preserving_bind_mount": "Preserving bind mount",
+  "preserving_volume": "Preserving volume",
+  "preserving_network": "Preserving network"
 }
