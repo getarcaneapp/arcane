@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -694,15 +695,24 @@ func (s *ContainerRegistryService) GetRegistryPullUsage(ctx context.Context) (ty
 		return types.ContainerRegistryPullUsageResponse{}, err
 	}
 
+	pullCountEntries, err := s.kvService.ListByPrefix(ctx, registryPullCountKeyPrefix)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to read registry pull counts", "error", err)
+	}
+	pullCounts := make(map[string]string, len(pullCountEntries))
+	for _, entry := range pullCountEntries {
+		pullCounts[entry.Key] = entry.Value
+	}
+
 	results := make([]types.ContainerRegistryPullUsage, 0, len(registries))
 	for _, reg := range registries {
-		results = append(results, s.buildRegistryPullUsage(ctx, reg))
+		results = append(results, s.buildRegistryPullUsage(ctx, reg, pullCounts))
 	}
 
 	return types.ContainerRegistryPullUsageResponse{Registries: results}, nil
 }
 
-func (s *ContainerRegistryService) buildRegistryPullUsage(ctx context.Context, reg ContainerRegistry) types.ContainerRegistryPullUsage {
+func (s *ContainerRegistryService) buildRegistryPullUsage(ctx context.Context, reg ContainerRegistry, pullCounts map[string]string) types.ContainerRegistryPullUsage {
 	credential, credErr := func() (*resolvedRegistryCredential, error) {
 		if kitregistry.Normalize(reg.URL) != "docker.io" || !reg.Enabled || reg.RegistryType != RegistryTypeGeneric {
 			return nil, nil
@@ -798,12 +808,14 @@ func (s *ContainerRegistryService) buildRegistryPullUsage(ctx context.Context, r
 		)),
 		WindowSeconds: rateLimit.RateLimit.WindowSeconds,
 		ObservedPulls: func() int64 {
-			if kitregistry.Normalize(reg.URL) == "" {
+			rawPulls, ok := pullCounts[registryPullCountKeyPrefix+kitregistry.Normalize(reg.URL)]
+			if kitregistry.Normalize(reg.URL) == "" || !ok {
 				return 0
 			}
-			observedPulls, pullsErr := s.kvService.GetInt64(ctx, registryPullCountKeyPrefix+kitregistry.Normalize(reg.URL), 0)
+			observedPulls, pullsErr := strconv.ParseInt(rawPulls, 10, 64)
 			if pullsErr != nil {
 				slog.WarnContext(ctx, "failed to read registry pull count", "registry", kitregistry.Normalize(reg.URL), "error", pullsErr)
+				return 0
 			}
 			return observedPulls
 		}(),
