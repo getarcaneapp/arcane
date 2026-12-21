@@ -60,8 +60,10 @@
 		{/if}
 	</div>
 	{#if parsedLogs.length}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div
 			{@attach followLogTail}
+			tabindex={0}
 			class={cn('min-h-0 overflow-y-auto px-3 py-3 font-mono text-xs-plus leading-relaxed wrap-anywhere', contentClass)}
 		>
 			{#each parsedLogs as entry, index (entry.key)}
