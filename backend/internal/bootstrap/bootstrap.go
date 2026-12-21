@@ -26,6 +26,7 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	containerInternal "getarcane.dev/arcane/v3/internal/container"
@@ -73,6 +74,7 @@ type (
 		GitOpsSync  *gitopsInternal.GitOpsSyncService
 		Project     *projectInternal.ProjectService
 		Container   *containerInternal.ContainerService
+		Build       *buildInternal.BuildService
 		Image       *imageInternal.ImageService
 		KV          *kvInternal.KVService
 		Docker      *dockerInternal.DockerClientService
@@ -473,6 +475,7 @@ func initializeStartupState(p initializeStartupStateParams) error {
 		{name: "recover interrupted container redeploys", run: p.Container.RecoverInterruptedRedeploys},
 		{name: "recover stuck project statuses", run: p.Project.RecoverStuckProjectStatuses},
 		{name: "remove interrupted project restore directories", run: p.Project.RemoveRestoreScratchDirectories},
+		{name: "fail interrupted image builds", run: p.Build.RecoverInterruptedBuilds},
 		{name: "fail interrupted image patches", run: p.Image.RecoverInterruptedPatches},
 	} {
 		taskCtx, cancelTask := context.WithTimeout(p.AppCtx, startupTaskTimeout)

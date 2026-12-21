@@ -364,6 +364,37 @@ func TestBuildService_BuildImage_FailureRecordsHistoryAndEvent(t *testing.T) {
 	assert.Equal(t, record.ID, evt.Metadata["buildRecordId"])
 }
 
+func TestBuildService_BuildImage_CancellationFinalizesHistory(t *testing.T) {
+	db, err := setupBuildHistoryTestDB()
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	svc := &BuildService{
+		db:           db,
+		eventService: eventInternal.NewEventService(db, &config.Config{}, nil),
+		builder: testBuildRecorder{
+			onProgress: func(_ api.BuildRequest, writer io.Writer) {
+				_, writeErr := io.WriteString(writer, "started")
+				require.NoError(t, writeErr)
+				cancel()
+			},
+			err: context.Canceled,
+		},
+	}
+
+	_, err = svc.BuildImage(ctx, "0", types.BuildRequest{ContextDir: "/builds/demo", Provider: "local"}, nil, "web", nil)
+	require.ErrorIs(t, err, context.Canceled)
+
+	var record ImageBuild
+	require.NoError(t, db.WithContext(t.Context()).First(&record).Error)
+	assert.Equal(t, ImageBuildStatusFailed, record.Status)
+	assert.NotNil(t, record.CompletedAt)
+	assert.NotNil(t, record.DurationMs)
+	assert.Equal(t, new("started"), record.Output)
+	assert.Equal(t, new(context.Canceled.Error()), record.ErrorMessage)
+}
+
 func TestBuildService_BuildImage_PushRequiresImagesPushPermission(t *testing.T) {
 	tests := []struct {
 		permissions *authz.PermissionSet

@@ -231,8 +231,10 @@ func (
 			errMsg = new(err.Error())
 		}
 
+		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
 		if updateErr := s.completeBuildRecord(
-			ctx,
+			writeCtx,
 			buildRecordID,
 			kit.Ternary(err != nil, ImageBuildStatusFailed, ImageBuildStatusSuccess),
 			kit.Ternary(output != "", &output, nil),
@@ -901,6 +903,19 @@ func (s *BuildService) completeBuildRecord(
 		}
 		return nil
 	})
+}
+
+func (s *BuildService) RecoverInterruptedBuilds(ctx context.Context) error {
+	if err := s.db.WithContext(ctx).Model(&ImageBuild{}).
+		Where("status = ?", ImageBuildStatusRunning).
+		Updates(map[string]any{
+			"status":        ImageBuildStatusFailed,
+			"completed_at":  time.Now(),
+			"error_message": "Build interrupted by Arcane restart",
+		}).Error; err != nil {
+		return fmt.Errorf("failed to recover interrupted image builds: %w", err)
+	}
+	return nil
 }
 
 func (s *BuildService) PruneHistory(ctx context.Context, retentionDays int) (int64, error) {
