@@ -418,6 +418,10 @@ func (s *Service) resolveRestoreSelection(
 }
 
 func archiveMembersForSelection(paths []string, selected []types.BackupFileEntry) []string {
+	selectedPaths := make(map[string]bool, len(selected))
+	for _, entry := range selected {
+		selectedPaths[entry.Path] = selectedPaths[entry.Path] || entry.IsDirectory
+	}
 	files := make([]string, 0, len(paths))
 	for _, raw := range paths {
 		directory := strings.HasSuffix(strings.TrimSpace(raw), "/")
@@ -425,15 +429,17 @@ func archiveMembersForSelection(paths []string, selected []types.BackupFileEntry
 		if err != nil {
 			continue
 		}
-		for _, entry := range selected {
-			if cleaned == entry.Path || (entry.IsDirectory && strings.HasPrefix(cleaned, entry.Path+"/")) {
-				if directory {
-					cleaned += "/"
-				}
-				files = append(files, cleaned)
-				break
-			}
+		_, matched := selectedPaths[cleaned]
+		for index := 0; !matched && index < len(cleaned); index++ {
+			matched = cleaned[index] == '/' && selectedPaths[cleaned[:index]]
 		}
+		if !matched {
+			continue
+		}
+		if directory {
+			cleaned += "/"
+		}
+		files = append(files, cleaned)
 	}
 	slices.Sort(files)
 	return slices.Compact(files)

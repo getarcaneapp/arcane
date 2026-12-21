@@ -235,21 +235,18 @@ func collapseSelectionCandidates(candidates []types.BackupFileEntry) []types.Bac
 		)
 	})
 	result := make([]types.BackupFileEntry, 0, len(candidates))
-	selectedDirectories := make([]string, 0, len(candidates))
+	selectedDirectories := make(map[string]bool, len(candidates))
 	for _, candidate := range candidates {
 		covered := false
-		for _, directory := range selectedDirectories {
-			if strings.HasPrefix(candidate.Path, directory+"/") {
-				covered = true
-				break
-			}
+		for index := 0; !covered && index < len(candidate.Path); index++ {
+			covered = candidate.Path[index] == '/' && selectedDirectories[candidate.Path[:index]]
 		}
 		if covered {
 			continue
 		}
 		result = append(result, candidate)
 		if candidate.IsDirectory {
-			selectedDirectories = append(selectedDirectories, candidate.Path)
+			selectedDirectories[candidate.Path] = true
 		}
 	}
 	return result
