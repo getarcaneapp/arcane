@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { createQueries } from '@tanstack/svelte-query';
+	import { createQueries, createQuery } from '@tanstack/svelte-query';
 	import type { Attachment } from 'svelte/attachments';
 	import { slide } from 'svelte/transition';
 
@@ -11,7 +11,7 @@
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { SuccessIcon, AlertIcon, ArrowRightIcon, ExternalLinkIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { upgradeVersionInfoQuery } from '#lib/query/system.js';
+	import { upgradeAvailableQuery, upgradeVersionInfoQuery } from '#lib/query/system.js';
 	import { APIError } from '#lib/services/api-service.js';
 	import systemUpgradeService from '#lib/services/api/system-upgrade-service.js';
 	import { clientStream } from '#lib/stores/client-stream.js';
@@ -22,7 +22,7 @@
 	import type { UpgradeJob, UpgradeJobResult, UpgradeJobResultStatus, UpgradeJobStage } from '#lib/types/system.js';
 	import type { VersionInfo } from '#lib/types/version.js';
 	import { cn } from '#lib/utils.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { isEnvironmentOnline } from '#lib/utils/docker.js';
 	import { formatRelativeTime, nowInstantString } from '#lib/utils/formatting.js';
@@ -270,7 +270,26 @@
 				Promise.all(results.filter((result) => result.isError && !result.data).map((result) => result.refetch()))
 		})
 	}));
-	const checkingPlan = $derived(versionQueries.isPending);
+	const localDockerDisabled = $derived(isLocalDockerDisabled(environmentStore.getLocalEnvironment()));
+	const checkManager = $derived(
+		!!open && !debugDemo && !localDockerDisabled && hasPermission('system:read', MANAGER_ENVIRONMENT_ID)
+	);
+	const managerCheck = createQuery(() => ({
+		...upgradeAvailableQuery(),
+		enabled: checkManager,
+		staleTime: 0
+	}));
+	const checkingManager = $derived(checkManager && (managerCheck.isPending || managerCheck.isFetching));
+	const managerUpdatesManually = $derived(
+		!debugDemo &&
+			(!checkManager || checkingManager || managerCheck.isError || !managerCheck.data?.canUpgrade || managerCheck.data.error)
+	);
+	const managerMessage = $derived.by(() => {
+		if (localDockerDisabled) return m.manager_update_manually();
+		if (!checkManager || checkingManager) return '';
+		if (managerCheck.isError) return extractApiErrorMessage(managerCheck.error);
+		return managerUpdatesManually ? managerCheck.data?.message : m.manager_updates_last();
+	});
 	const planUpdates = $derived(
 		onlineEnvironments.flatMap((env, index) => {
 			const version = versionQueries.versions[index];
@@ -278,7 +297,9 @@
 			return version && planned ? [{ env, version, targetVersion: planned.targetVersion }] : [];
 		})
 	);
-	const managerUpdatesManually = $derived(isLocalDockerDisabled(environmentStore.getLocalEnvironment()));
+	const checkingPlan = $derived(
+		versionQueries.isPending || (checkingManager && planUpdates.some(({ env }) => env.id === MANAGER_ENVIRONMENT_ID))
+	);
 	const planEnvironments = $derived([
 		...planUpdates.filter(({ env }) => env.id !== MANAGER_ENVIRONMENT_ID),
 		...planUpdates.filter(({ env }) => env.id === MANAGER_ENVIRONMENT_ID && !managerUpdatesManually)
@@ -320,7 +341,11 @@
 		...results.filter((r) => r.environmentId !== MANAGER_ENVIRONMENT_ID),
 		...(managerResult ? [managerResult] : [])
 	]);
-	const failedIds = $derived(results.filter((r) => r.status === 'failed').map((r) => r.environmentId));
+	const failedIds = $derived(
+		results
+			.filter((r) => r.status === 'failed' && (r.environmentId !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
+			.map((r) => r.environmentId)
+	);
 	const progressColors: Record<UpgradeJobResultStatus, string> = {
 		updated: 'bg-success',
 		up_to_date: 'bg-success',
@@ -567,7 +592,7 @@
 					<Spinner class="size-4" />
 					<span>{m.environments_update_all_loading_status()}</span>
 				</div>
-			{:else if failedPlanEnvironments.length === 0 && !debugDemo}
+			{:else if failedPlanEnvironments.length === 0 && !debugDemo && !managerUpdatesManually}
 				<div class="border-t border-border/60 px-6 py-3 text-sm text-muted-foreground">
 					{m.image_update_up_to_date_desc()}
 				</div>
@@ -750,7 +775,7 @@
 			<Dialog.Footer>
 				{#if phase === 'confirm'}
 					<p class="text-xs text-muted-foreground sm:mr-auto sm:self-center">
-						{managerUpdatesManually ? m.manager_update_manually() : m.manager_updates_last()}
+						{managerMessage}
 					</p>
 					<Button variant="outline" onclick={() => (open = false)}>{m.common_cancel()}</Button>
 					{#if canConfirm}

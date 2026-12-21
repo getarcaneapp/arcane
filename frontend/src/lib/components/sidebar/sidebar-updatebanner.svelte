@@ -21,7 +21,6 @@
 
 	const sidebar = useSidebar();
 	const upgradeCheck = useUpgradeCheck({
-		queryScope: 'sidebar',
 		getVersionInformation: () => versionInformation,
 		getDebug: () => debug
 	});
@@ -36,7 +35,7 @@
 <UpdateAllDialog
 	bind:open={upgradeCheck.showConfirmDialog}
 	{versionInformation}
-	canConfirm={upgradeCheck.shouldShowUpgrade}
+	canConfirm={upgradeCheck.canInstallUpdates || debug}
 	debugDemo={debug}
 />
 
@@ -47,12 +46,11 @@
 				label={m.sidebar_update_available()}
 				versionChip={upgradeCheck.versionChip}
 				updateCount={upgradeCheck.updateCount}
-				disabled={upgradeCheck.checkingUpgrade}
 				onclick={upgradeCheck.openDialog}
 			/>
 		{:else}
 			<Tooltip.Root>
-				<Tooltip.Trigger onclick={upgradeCheck.openDialog} disabled={upgradeCheck.checkingUpgrade}>
+				<Tooltip.Trigger onclick={upgradeCheck.openDialog}>
 					{#snippet child({ props })}
 						<button
 							class="relative mx-auto flex size-8 items-center justify-center rounded-md bg-primary/15 text-primary transition-colors hover:bg-primary/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"

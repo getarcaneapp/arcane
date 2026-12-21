@@ -45,7 +45,6 @@
 	const adminItems = $derived(filterByPermissions(navigationItems.adminItems, memoizedUser ?? null, permissionsManifest));
 
 	const upgradeCheck = useUpgradeCheck({
-		queryScope: 'mobile-nav',
 		getVersionInformation: () => versionInformation,
 		getDebug: () => debug
 	});
@@ -202,7 +201,6 @@
 						label={m.sidebar_update_available()}
 						versionChip={upgradeCheck.versionChip}
 						updateCount={upgradeCheck.updateCount}
-						disabled={upgradeCheck.checkingUpgrade}
 						onclick={upgradeCheck.openDialog}
 					/>
 				{/if}
@@ -214,6 +212,6 @@
 <UpdateAllDialog
 	bind:open={upgradeCheck.showConfirmDialog}
 	{versionInformation}
-	canConfirm={upgradeCheck.shouldShowUpgrade}
+	canConfirm={upgradeCheck.canInstallUpdates || debug}
 	debugDemo={debug}
 />
