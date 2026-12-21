@@ -61,17 +61,18 @@ export function formatUpgradeVersions(result: Pick<UpgradeJobResult, 'fromVersio
 	return `${from} → ${to}`;
 }
 
-export function createLogTailAttachment(getLength: () => number): Attachment<HTMLPreElement> {
+export function createLogTailAttachment(getLength: () => number): Attachment<HTMLDivElement> {
 	return (node) => {
 		void getLength();
 		node.scrollTop = node.scrollHeight;
 	};
 }
 
-export type UpgradeLogLevel = 'info' | 'pull' | 'ok' | 'warn' | 'error';
+type UpgradeLogLevel = 'info' | 'pull' | 'ok' | 'warn' | 'error';
 
 type ParsedUpgradeLogLine = {
 	level: UpgradeLogLevel;
+	summary?: { time?: string; message: string; context?: string; class: string };
 	tokens: CodeBlockLineToken[];
 };
 
@@ -183,6 +184,26 @@ export function parseUpgradeLogLine(line: string): ParsedUpgradeLogLine {
 	if (tokens.length > 0) {
 		if (lastIndex < line.length) {
 			tokens.push({ content: line.slice(lastIndex), class: msgClass });
+		}
+		if (msgAttr && subject) {
+			const fields = new Map(attrMatches.map((match) => [match[2], unquoteLogfmtValue(match[4] ?? '')]));
+			const time = fields.get('time')?.match(/T(\d{2}:\d{2}:\d{2})/)?.[1];
+			const volume = fields.get('volume');
+			const destination = fields.get('destination');
+			const mount = volume && destination ? `${volume} → ${destination}` : volume || destination;
+			const context =
+				fields.get('error') ||
+				fields.get('err') ||
+				fields.get('reason') ||
+				fields.get('image') ||
+				mount ||
+				fields.get('network') ||
+				fields.get('version');
+			return {
+				level,
+				tokens,
+				summary: { time, message: subject, context, class: msgClass }
+			};
 		}
 		return { level, tokens };
 	}
