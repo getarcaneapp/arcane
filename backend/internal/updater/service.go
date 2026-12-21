@@ -1510,12 +1510,14 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 	}
 	out := make([]updater.ImageUpdateRecord, 0, len(records)+len(scoped))
 	covered := map[string]bool{}
+	scopedByRecord := map[string][]string{}
+	for _, containerID := range slices.Sorted(maps.Keys(scoped)) {
+		scopedByRecord[scoped[containerID]] = append(scopedByRecord[scoped[containerID]], containerID)
+	}
 	for _, record := range projectChecks {
-		for _, containerID := range slices.Sorted(maps.Keys(scoped)) {
-			if scoped[containerID] == record.ID {
-				covered[containerID] = true
-				out = append(out, converted(record, containerID))
-			}
+		for _, containerID := range scopedByRecord[record.ID] {
+			covered[containerID] = true
+			out = append(out, converted(record, containerID))
 		}
 	}
 	for _, record := range records {
