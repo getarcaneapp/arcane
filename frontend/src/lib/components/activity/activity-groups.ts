@@ -51,14 +51,12 @@ export function findActivityGroup(groups: ActivityGroup[], key: string): Activit
 	return groups.find((group) => activityGroupKey(group) === key);
 }
 
-function dayLabel(value: string): { id: string; label: string } {
-	const date = plainDateFromInstant(value);
-	const today = plainDateFromInstant(Temporal.Now.instant());
-	if (!date || !today) return { id: 'unknown', label: m.common_na() };
+function dayLabel(value: string, date: Temporal.PlainDate | undefined, today: Temporal.PlainDate | undefined): string {
+	if (!date || !today) return m.common_na();
 	const daysAgo = date.until(today, { largestUnit: 'day' }).days;
-	if (daysAgo === 0) return { id: date.toString(), label: m.activity_day_today() };
-	if (daysAgo === 1) return { id: date.toString(), label: m.activity_day_yesterday() };
-	return { id: date.toString(), label: formatDate(value, { dateStyle: 'medium' }) };
+	if (daysAgo === 0) return m.activity_day_today();
+	if (daysAgo === 1) return m.activity_day_yesterday();
+	return formatDate(value, { dateStyle: 'medium' });
 }
 
 // Running work first, then finished work bucketed by the day it ended.
@@ -67,17 +65,20 @@ export function buildActivitySections(running: ActivityGroup[], history: Activit
 	if (running.length > 0) {
 		sections.push({ id: 'running', label: m.activity_section_running(), groups: running });
 	}
+	const today = plainDateFromInstant(Temporal.Now.instant());
 	const days = new Map<string, ActivitySection>();
 	for (const group of history) {
 		const lead = activityGroupLead(group);
-		const day = dayLabel(lead.endedAt || lead.startedAt);
-		const existing = days.get(day.id);
+		const value = lead.endedAt || lead.startedAt;
+		const date = plainDateFromInstant(value);
+		const id = date && today ? date.toString() : 'unknown';
+		const existing = days.get(id);
 		if (existing) {
 			existing.groups.push(group);
 			continue;
 		}
-		const section = { ...day, groups: [group] };
-		days.set(day.id, section);
+		const section = { id, label: dayLabel(value, date, today), groups: [group] };
+		days.set(id, section);
 		sections.push(section);
 	}
 	return sections;
