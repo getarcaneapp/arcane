@@ -145,7 +145,7 @@ func (s *Service) Check(ctx context.Context, req CheckRequest) (map[string]*type
 		tags: &scanRegistryMemo[[]string]{
 			values:      map[string][]string{},
 			failures:    map[string]error{},
-			keepFailure: func(err error) bool { return registryInternal.IsRateLimitErrorString(err.Error()) },
+			keepFailure: func(err error) bool { return registry.IsRateLimitErrorString(err.Error()) },
 		},
 		digests: &scanRegistryMemo[string]{
 			values:      seededDigests,
@@ -155,7 +155,7 @@ func (s *Service) Check(ctx context.Context, req CheckRequest) (map[string]*type
 		platformMatches: &scanRegistryMemo[bool]{
 			values:      map[string]bool{},
 			failures:    map[string]error{},
-			keepFailure: func(err error) bool { return registryInternal.IsRateLimitErrorString(err.Error()) },
+			keepFailure: func(err error) bool { return registry.IsRateLimitErrorString(err.Error()) },
 		},
 	}
 	defer adapter.dockerClient.close(ctx)

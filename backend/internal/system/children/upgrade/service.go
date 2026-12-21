@@ -54,6 +54,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
@@ -434,19 +435,11 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to resolve registry credentials for upgrader image; pulling anonymously", "image", prepared.pullImage, "error", err)
 	}
-	pullReader, err := dockerClient.ImagePull(pullCtx, prepared.pullImage, mobyClient.ImagePullOptions{RegistryAuth: registryAuth})
-	if err != nil {
+	if pullErr := s.reportPull(pullCtx, dockerClient, prepared.pullImage, registryAuth); pullErr != nil {
 		if errors.Is(pullCtx.Err(), context.DeadlineExceeded) {
 			return "", fmt.Errorf("upgrader image pull timed out for %s (increase DOCKER_IMAGE_PULL_TIMEOUT or setting)", prepared.pullImage)
 		}
-		return "", fmt.Errorf("pull upgrader image: %w", err)
-	}
-	if pullErr := s.reportPull(pullReader); pullErr != nil {
-		_ = pullReader.Close()
-		return "", fmt.Errorf("failed to complete upgrader image pull: %w", pullErr)
-	}
-	if closeErr := pullReader.Close(); closeErr != nil {
-		slog.WarnContext(ctx, "Failed to close upgrader image pull reader", "error", closeErr)
+		return "", fmt.Errorf("pull upgrader image: %w", pullErr)
 	}
 	slog.InfoContext(ctx, "Upgrader image pulled successfully", "image", prepared.pullImage)
 	if prepared.saveCompose != nil {
@@ -549,11 +542,11 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	return resp.ID, nil
 }
 
-func (s *Service) reportPull(pullReader io.Reader) error {
+func (s *Service) reportPull(ctx context.Context, dockerClient *mobyClient.Client, image, registryAuth string) error {
 	lines, writer := io.Pipe()
 	defer func() { _ = lines.Close() }()
 	go func() {
-		_ = writer.CloseWithError(docker.RenderJSONMessageStream(pullReader, writer))
+		_ = writer.CloseWithError(errors.Join(imageref.Pull(ctx, dockerClient, image, mobyClient.ImagePullOptions{RegistryAuth: registryAuth}, writer)))
 	}()
 	layers := map[string]bool{}
 	scanner := bufio.NewScanner(lines)
