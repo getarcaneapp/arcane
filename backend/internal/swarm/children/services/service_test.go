@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -42,6 +43,73 @@ func newSwarmTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cli.Close() })
 	return cli
+}
+
+func TestService_GetService_EncodesSpecLikeDockerAPI(t *testing.T) {
+	tests := []struct {
+		name     string
+		modeJSON string
+	}{
+		{name: "global", modeJSON: `{"Global":{}}`},
+		{name: "global job", modeJSON: `{"GlobalJob":{}}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := fmt.Sprintf(`{
+				"Name": "service-1",
+				"Labels": {},
+				"Mode": %s,
+				"TaskTemplate": {
+					"ContainerSpec": {
+						"Image": "busybox:stable",
+						"StopGracePeriod": 11000000000,
+						"Healthcheck": {
+							"Test": ["CMD", "true"],
+							"Interval": 12000000000,
+							"Timeout": 13000000000,
+							"StartPeriod": 14000000000,
+							"StartInterval": 15000000000
+						},
+						"Configs": [{"ConfigID": "config-1", "ConfigName": "cred", "Runtime": {}}]
+					},
+					"RestartPolicy": {"Condition": "on-failure", "Delay": 16000000000, "Window": 17000000000},
+					"ForceUpdate": 0
+				},
+				"UpdateConfig": {"Parallelism": 1, "Delay": 18000000000, "FailureAction": "pause", "Monitor": 19000000000, "MaxFailureRatio": 0, "Order": "stop-first"},
+				"RollbackConfig": {"Parallelism": 1, "Delay": 20000000000, "FailureAction": "pause", "Monitor": 21000000000, "MaxFailureRatio": 0, "Order": "stop-first"}
+			}`, tt.modeJSON)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+
+				switch {
+				case r.Method == http.MethodGet && r.URL.Path == "/v1.41/services/service-1":
+					_, _ = fmt.Fprintf(w, `{"ID":"service-1","Version":{"Index":7},"Spec":%s}`, spec)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			dockerService := newSettingsDockerService(t, newSwarmTestDockerClient(t, server))
+			svc := NewService(ServiceParams{
+				DockerService: dockerService,
+				EnsureManager: func(context.Context) error { return nil },
+			})
+
+			inspect, err := svc.GetService(t.Context(), "service-1")
+			require.NoError(t, err)
+
+			var body bytes.Buffer
+			require.NoError(t, jsonx.HumaFormat.Marshal(&body, inspect))
+			var encoded struct {
+				Spec jsontext.Value `json:"spec"`
+			}
+			require.NoError(t, json.Unmarshal(body.Bytes(), &encoded))
+			require.JSONEq(t, spec, string(encoded.Spec))
+		})
+	}
 }
 
 func TestService_UpdateService_DecodesDurationNanoSpec(t *testing.T) {

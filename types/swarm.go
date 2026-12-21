@@ -2,7 +2,9 @@ package types
 
 import (
 	"cmp"
+	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"strconv"
 	"time"
@@ -251,8 +253,10 @@ type (
 		RunningReplicas uint64 `json:"runningReplicas"`
 	}
 
+	SwarmServiceSpec mobySwarm.ServiceSpec
+
 	SwarmServiceInspect struct {
-		Spec           mobySwarm.ServiceSpec                `json:"spec"`
+		Spec           SwarmServiceSpec                     `json:"spec"`
 		CreatedAt      time.Time                            `json:"createdAt"`
 		UpdatedAt      time.Time                            `json:"updatedAt"`
 		UpdateStatus   *mobySwarm.UpdateStatus              `json:"updateStatus,omitempty"`
@@ -624,13 +628,17 @@ func NewSwarmServiceSummary(service mobySwarm.Service, nodeNames []string, netwo
 	}
 }
 
+func (s SwarmServiceSpec) MarshalJSONTo(enc *jsontext.Encoder) error {
+	return json.MarshalEncode(enc, mobySwarm.ServiceSpec(s), jsonv1.OmitEmptyWithLegacySemantics(true))
+}
+
 func NewSwarmServiceInspect(service mobySwarm.Service) SwarmServiceInspect {
 	return SwarmServiceInspect{
 		ID:           service.ID,
 		Version:      service.Version,
 		CreatedAt:    service.CreatedAt,
 		UpdatedAt:    service.UpdatedAt,
-		Spec:         service.Spec,
+		Spec:         SwarmServiceSpec(service.Spec),
 		Endpoint:     service.Endpoint,
 		UpdateStatus: service.UpdateStatus,
 	}
