@@ -926,6 +926,25 @@ func TestTriggerByToken_AcceptsImmediatelyAndRecordsTriggerTime(t *testing.T) {
 	assert.NotNil(t, stored.LastTriggeredAt, "last_triggered_at must be set once the trigger is accepted")
 }
 
+func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
+	ctx := t.Context()
+	db := setupWebhookServiceTestDB(t)
+	svc := newTestWebhookService(db)
+	require.NoError(t, db.AutoMigrate(&roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
+	require.NoError(t, db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('owner')`).Error)
+
+	wh, token, err := svc.CreateWebhook(ctx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
+		types.LocalDockerEnvironmentID, types.Actor{ID: "owner"}, authz.SudoPermissionSet())
+	require.NoError(t, err)
+	require.NoError(t, svc.TriggerByToken(ctx, token))
+	require.NoError(t, svc.DrainActions(ctx))
+
+	var event eventInternal.Event
+	require.NoError(t, db.Where("resource_id = ? AND type = ?", wh.ID, eventInternal.EventTypeWebhookTrigger).First(&event).Error)
+	assert.Equal(t, eventInternal.EventSeverityError, event.Severity)
+	assert.Equal(t, ErrWebhookForbidden.Error(), event.Description)
+}
+
 func TestTriggerByToken_DoesNotUpdateLastTriggeredAtOnError(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)

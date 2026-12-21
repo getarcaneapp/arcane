@@ -150,6 +150,24 @@ func (s *WebhookService) authorizeTargets(ctx context.Context, ps *authz.Permiss
 	return nil
 }
 
+func (s *WebhookService) authorizeExecution(ctx context.Context, wh *Webhook, target remoteWebhookTarget) error {
+	if wh.UserID == "" {
+		// Pre-migration tokens only grant their original, fixed target.
+		if wh.Targets.TargetMode != "" && (wh.Targets.TargetMode != targetSelected || wh.TargetID != target.ID) {
+			return ErrWebhookForbidden
+		}
+		return nil
+	}
+	ps, err := s.roles.ResolveExecutionPermissions(ctx, wh.UserID, wh.APIKeyID)
+	if err != nil {
+		return err
+	}
+	if wh.Targets.TargetMode == "" {
+		return authorizeWebhookAction(ps, wh.TargetType, wh.ActionType, wh.EnvironmentID)
+	}
+	return wh.authorizeTarget(ps, target)
+}
+
 func (wh *Webhook) authorizeTarget(ps *authz.PermissionSet, target remoteWebhookTarget) error {
 	for _, perm := range webhookActionPermissions[wh.TargetType][wh.ActionType] {
 		if wh.TargetType == WebhookTargetTypeProject {

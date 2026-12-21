@@ -787,6 +787,10 @@ func (s *WebhookService) TriggerByToken(ctx context.Context, rawToken string) er
 			}
 		}()
 		wh.ActionType = actionType
+		if authErr := s.authorizeExecution(execCtx, wh, remoteWebhookTarget{ID: wh.TargetID}); authErr != nil {
+			s.logWebhookEvent(execCtx, wh, actionType, eventInternal.EventSeverityError, authErr.Error())
+			return
+		}
 		if _, actionErr := s.executeWebhookAction(execCtx, wh, 0); actionErr != nil {
 			slog.ErrorContext(execCtx, "webhook action failed", "webhookId", wh.ID, "webhookName", wh.Name, "actionType", actionType, "error", actionErr)
 		}

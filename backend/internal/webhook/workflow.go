@@ -109,19 +109,8 @@ func (s *WebhookService) runTarget(ctx context.Context, t flow.Task) (any, error
 		}
 		target = targets[0]
 	}
-	// Pre-migration tokens have no owner and grant only their original, fixed target.
-	if wh.UserID == "" {
-		if wh.TargetID != id || wh.Targets.TargetMode != targetSelected {
-			return nil, ErrWebhookForbidden
-		}
-	} else {
-		ps, resolveErr := s.roles.ResolveExecutionPermissions(ctx, wh.UserID, wh.APIKeyID)
-		if resolveErr != nil {
-			return nil, resolveErr
-		}
-		if authErr := wh.authorizeTarget(ps, target); authErr != nil {
-			return nil, authErr
-		}
+	if authErr := s.authorizeExecution(ctx, wh, target); authErr != nil {
+		return nil, authErr
 	}
 	if cfg.Branch != "" && cfg.Branch != target.Branch || cfg.SkipDisabled && (!target.AutoSync || target.Repository != nil && !target.Repository.Enabled) {
 		return types.RunStatusSkipped, nil
