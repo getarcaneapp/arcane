@@ -5398,5 +5398,6 @@
   "show_agent_list": "Show agent list",
   "preserving_bind_mount": "Preserving bind mount",
   "preserving_volume": "Preserving volume",
-  "preserving_network": "Preserving network"
+  "preserving_network": "Preserving network",
+  "clear_stored_password": "Clear stored password"
 }

@@ -120,6 +120,10 @@
 				continue;
 			}
 			savedSettings = { ...savedSettings, [provider]: result.data };
+			if (provider === 'ntfy' && settings.config['password'] === null) {
+				providerValues.ntfy.password = '';
+				providerValues.ntfy.clearPassword = false;
+			}
 			providerBaselines = updateNotificationProviderFormState(providerBaselines, provider, providerValues[provider]);
 		}
 		isLoading = false;
@@ -209,7 +213,7 @@
 							hasExistingCredentials={provider === 'matrix'
 								? hasSavedCredential(savedSettings.matrix, 'password')
 								: savedSettings[provider] !== null}
-							hasExistingPassword={provider === 'signal' && hasSavedCredential(savedSettings.signal, 'password')}
+							hasExistingPassword={hasSavedCredential(savedSettings[provider], 'password')}
 							hasExistingToken={provider === 'signal' && hasSavedCredential(savedSettings.signal, 'token')}
 							onTest={canTestNotifications ? (testType) => testNotification(provider, testType) : undefined}
 						/>
