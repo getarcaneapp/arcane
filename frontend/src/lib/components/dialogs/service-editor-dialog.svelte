@@ -46,19 +46,26 @@
 	type ServicePortDraft = {
 		target: string;
 		published: string;
-		protocol: 'tcp' | 'udp';
+		protocol: string;
+		original?: SwarmServicePortRaw;
 	};
 
 	type ServiceMountDraft = {
-		type: 'volume' | 'bind';
+		type: string;
 		source: string;
 		target: string;
+		original?: SwarmServiceMountRaw;
+	};
+
+	type ServiceEnvDraft = KeyValueRow & {
+		original?: string;
 	};
 
 	type SwarmServiceMountRaw = {
 		Type?: string;
 		Source?: string;
 		Target?: string;
+		ReadOnly?: boolean;
 	};
 
 	type SwarmServicePortRaw = {
@@ -109,7 +116,7 @@
 		user: TextFieldState;
 		hostname: TextFieldState;
 		ports: ServicePortDraft[];
-		envVars: KeyValueRow[];
+		envVars: ServiceEnvDraft[];
 		mounts: ServiceMountDraft[];
 		labels: KeyValueRow[];
 		baseSpec: Record<string, unknown>;
@@ -157,14 +164,6 @@
 		};
 	}
 
-	function normalizeMountType(value: string | undefined): 'volume' | 'bind' {
-		return value === 'bind' ? 'bind' : 'volume';
-	}
-
-	function normalizePortProtocol(value: string | undefined): 'tcp' | 'udp' {
-		return value === 'udp' ? 'udp' : 'tcp';
-	}
-
 	function isJobMode(mode: ServiceEditorMode): boolean {
 		return mode === 'replicated-job' || mode === 'global-job';
 	}
@@ -207,16 +206,18 @@
 				spec.EndpointSpec?.Ports?.map((port) => ({
 					target: String(port.TargetPort ?? ''),
 					published: port.PublishedPort ? String(port.PublishedPort) : '',
-					protocol: normalizePortProtocol(port.Protocol)
+					protocol: port.Protocol || 'tcp',
+					original: port
 				})) ?? [],
 			envVars: (containerSpec.Env ?? []).map((envEntry) => {
 				const [key, ...valueParts] = envEntry.split('=');
-				return { key: key ?? '', value: valueParts.join('=') };
+				return { key: key ?? '', value: valueParts.join('='), original: envEntry };
 			}),
 			mounts: (containerSpec.Mounts ?? []).map((mount) => ({
-				type: normalizeMountType(mount.Type),
+				type: mount.Type || 'volume',
 				source: mount.Source ?? '',
-				target: mount.Target ?? ''
+				target: mount.Target ?? '',
+				original: mount
 			})),
 			labels: spec.Labels ? Object.entries(spec.Labels).map(([key, value]) => ({ key, value: String(value) })) : [],
 			baseSpec: structuredClone(spec as Record<string, unknown>)
@@ -242,6 +243,18 @@
 		delete target[key];
 	}
 
+	function assignWords(target: Record<string, unknown>, key: string, value: string) {
+		const original = Array.isArray(target[key]) ? (target[key] as string[]) : [];
+		if (value === original.join(' ')) return;
+
+		const words = value.trim().split(' ').filter(Boolean);
+		if (words.length > 0) {
+			target[key] = words;
+			return;
+		}
+		delete target[key];
+	}
+
 	function handleSubmit() {
 		if (!form.name.value.trim()) {
 			form.name.error = m.common_name_required();
@@ -261,7 +274,8 @@
 
 		const baseMode = asRecord(spec['Mode']);
 		if (form.mode === 'replicated') {
-			spec['Mode'] = { Replicated: { Replicas: Math.max(0, parseInt(form.replicas.value, 10) || 1) } };
+			const replicas = parseInt(form.replicas.value, 10);
+			spec['Mode'] = { Replicated: { Replicas: Number.isNaN(replicas) ? 1 : Math.max(0, replicas) } };
 		} else if (form.mode === 'global') {
 			spec['Mode'] = { Global: {} };
 		} else if (form.mode === 'replicated-job') {
@@ -270,34 +284,30 @@
 			spec['Mode'] = { GlobalJob: structuredClone(asRecord(baseMode?.['GlobalJob']) ?? {}) };
 		}
 
-		const commandParts = form.command.value.trim().split(' ').filter(Boolean);
-		if (commandParts.length > 0) {
-			containerSpec['Command'] = commandParts;
-		} else {
-			delete containerSpec['Command'];
-		}
-
-		const argParts = form.args.value.trim().split(' ').filter(Boolean);
-		if (argParts.length > 0) {
-			containerSpec['Args'] = argParts;
-		} else {
-			delete containerSpec['Args'];
-		}
-
+		assignWords(containerSpec, 'Command', form.command.value);
+		assignWords(containerSpec, 'Args', form.args.value);
 		assignOptional(containerSpec, 'Dir', form.workingDir.value);
 		assignOptional(containerSpec, 'User', form.user.value);
 		assignOptional(containerSpec, 'Hostname', form.hostname.value);
 
 		const filteredEnvVars = form.envVars.filter((entry) => entry.key.trim());
 		if (filteredEnvVars.length > 0) {
-			containerSpec['Env'] = filteredEnvVars.map((entry) => `${entry.key}=${entry.value}`);
+			containerSpec['Env'] = filteredEnvVars.map((entry) =>
+				!entry.value && entry.key === entry.original ? entry.key : `${entry.key}=${entry.value}`
+			);
 		} else {
 			delete containerSpec['Env'];
 		}
 
-		const filteredMounts = form.mounts.filter((mount) => mount.source.trim() && mount.target.trim());
+		const filteredMounts = $state
+			.snapshot(form.mounts)
+			.filter(
+				(mount) =>
+					mount.target.trim() && (mount.source.trim() || (mount.type === mount.original?.Type && !mount.original?.Source))
+			);
 		if (filteredMounts.length > 0) {
 			containerSpec['Mounts'] = filteredMounts.map((mount) => ({
+				...(mount.type === mount.original?.Type ? mount.original : { ReadOnly: mount.original?.ReadOnly }),
 				Type: mount.type,
 				Source: mount.source,
 				Target: mount.target
@@ -317,10 +327,11 @@
 			delete spec['Labels'];
 		}
 
-		const filteredPorts = form.ports.filter((port) => port.target.trim());
+		const filteredPorts = $state.snapshot(form.ports).filter((port) => port.target.trim());
 		if (filteredPorts.length > 0) {
 			const endpointSpec = ensureRecord(spec, 'EndpointSpec');
 			endpointSpec['Ports'] = filteredPorts.map((port) => ({
+				...port.original,
 				TargetPort: parseInt(port.target, 10),
 				PublishedPort: port.published ? parseInt(port.published, 10) : undefined,
 				Protocol: port.protocol
@@ -460,7 +471,7 @@
 									<Input
 										placeholder={m.container_source_path_or_volume()}
 										bind:value={mount.source}
-										disabled={isLoading}
+										disabled={isLoading || mount.type === 'tmpfs'}
 										mono
 										class="flex-1"
 									/>
