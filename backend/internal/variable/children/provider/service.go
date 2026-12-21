@@ -368,16 +368,16 @@ func (s *Service) testBase(ctx context.Context, id string) (providerConfig, erro
 // EffectiveLayers returns the provider values for envID and the names of providers whose values could not be loaded.
 func (s *Service) EffectiveLayers(ctx context.Context, envID string) ([][]types.EnvVariable, []string, error) {
 	var records []Provider
-	if err := s.db.WithContext(ctx).Preload("Environments").Where("enabled = ?", true).Order("created_at, id").Find(&records).Error; err != nil {
+	if err := s.db.WithContext(ctx).Select("id", "name").
+		Where("enabled = ? AND (all_environments = ? OR id IN (?))", true, true, s.db.Table(providerScope.Table).Select(providerScope.OwnerColumn).Where("environment_id = ?", envID)).
+		Order("created_at, id").
+		Find(&records).Error; err != nil {
 		return nil, nil, fmt.Errorf("failed to load providers: %w", err)
 	}
 
 	var global, scoped [][]types.EnvVariable
 	var unavailable []string
 	for _, record := range records {
-		if !record.AllEnvironments && !environmentInternal.ContainsID(record.Environments, envID) {
-			continue
-		}
 		entries, allEnvironments, err := s.scopedEntries(ctx, record.ID, envID)
 		if err != nil {
 			slog.WarnContext(ctx, "Skipping provider without values", "providerId", record.ID, "error", err)
@@ -429,15 +429,15 @@ func (s *Service) scopedEntries(ctx context.Context, id, envID string) ([]types.
 	}
 	defer unlock()
 
-	current, err := providerScope.Load(ctx, s.db, id, ErrProviderNotFound)
-	if errors.Is(err, ErrProviderNotFound) {
+	var current Provider
+	err = s.db.WithContext(ctx).
+		Where("enabled = ? AND (all_environments = ? OR id IN (?))", true, true, s.db.Table(providerScope.Table).Select(providerScope.OwnerColumn).Where("environment_id = ?", envID)).
+		First(&current, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
-	}
-	if !current.Enabled || (!current.AllEnvironments && !environmentInternal.ContainsID(current.Environments, envID)) {
-		return nil, false, nil
+		return nil, false, fmt.Errorf("failed to load provider: %w", err)
 	}
 	entries, ok, _ := s.entries.Get(current.ID)
 	if failErr, failed, _ := s.failures.Get(current.ID); !ok && failed {
