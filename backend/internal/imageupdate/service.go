@@ -1148,6 +1148,24 @@ func (s *ImageUpdateService) savePreparedUpdateResult(ctx context.Context, image
 	return nil
 }
 
+func (s *ImageUpdateService) RecordSourceUpdate(ctx context.Context, imageRef string, image mobyClient.ImageInspectResult, check buildInternal.SourceCheck) {
+	repo, tag := extractRepoAndTagFromImage(image.InspectResponse, s.parseImageReference(imageRef))
+	if err := s.saveUpdateResultWithSnapshot(ctx, imageRef, &types.ImageUpdateResponse{
+		UpdateType:     UpdateTypeSource,
+		CurrentVersion: check.Current,
+		LatestVersion:  check.Latest,
+		HasUpdate:      check.HasUpdate,
+		CheckTime:      time.Now().UTC(),
+	}, &localImageSnapshot{
+		ImageID:    image.ID,
+		Repository: repo,
+		Tag:        tag,
+		RepoTags:   image.RepoTags,
+	}); err != nil {
+		slog.WarnContext(ctx, "failed to save source image update state", "imageRef", imageRef, "error", err)
+	}
+}
+
 func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, imageRef string) error {
 	snapshot, err := s.inspectLocalImageSnapshot(ctx, imageRef, nil)
 	if err != nil {
