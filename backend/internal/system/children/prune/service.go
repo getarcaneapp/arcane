@@ -26,7 +26,7 @@ import (
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	networkInternal "getarcane.dev/arcane/v3/internal/network"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
@@ -41,23 +41,23 @@ import (
 
 type (
 	Service struct {
-		location           *time.Location
-		dockerService      *dockerInternal.DockerClientService
-		activityService    *activityInternal.ActivityService
-		imageUpdateService *imageupdateInternal.ImageUpdateService
-		volumeService      *volumeInternal.VolumeService
-		networkService     *networkInternal.NetworkService
-		runningPrunes      map[string]string
-		pruneMu            sync.Mutex
+		location        *time.Location
+		dockerService   *dockerInternal.DockerClientService
+		activityService *activityInternal.ActivityService
+		imageService    *imageInternal.ImageService
+		volumeService   *volumeInternal.VolumeService
+		networkService  *networkInternal.NetworkService
+		runningPrunes   map[string]string
+		pruneMu         sync.Mutex
 	}
 
 	ServiceParams struct {
-		Location           *time.Location
-		DockerService      *dockerInternal.DockerClientService
-		ActivityService    *activityInternal.ActivityService
-		ImageUpdateService *imageupdateInternal.ImageUpdateService
-		VolumeService      *volumeInternal.VolumeService
-		NetworkService     *networkInternal.NetworkService
+		Location        *time.Location
+		DockerService   *dockerInternal.DockerClientService
+		ActivityService *activityInternal.ActivityService
+		ImageService    *imageInternal.ImageService
+		VolumeService   *volumeInternal.VolumeService
+		NetworkService  *networkInternal.NetworkService
 	}
 
 	systemPruneBeginResult struct {
@@ -82,13 +82,13 @@ var errDiskUsageUnavailable = errors.New("docker disk usage unavailable")
 
 func NewService(p ServiceParams) *Service {
 	return &Service{
-		location:           p.Location,
-		dockerService:      p.DockerService,
-		activityService:    p.ActivityService,
-		imageUpdateService: p.ImageUpdateService,
-		volumeService:      p.VolumeService,
-		networkService:     p.NetworkService,
-		runningPrunes:      make(map[string]string),
+		location:        p.Location,
+		dockerService:   p.DockerService,
+		activityService: p.ActivityService,
+		imageService:    p.ImageService,
+		volumeService:   p.VolumeService,
+		networkService:  p.NetworkService,
+		runningPrunes:   make(map[string]string),
 	}
 }
 
@@ -425,21 +425,15 @@ func (s *Service) pruneImages(ctx context.Context, options types.PruneImagesOpti
 		return types.PruneAllResult{}, fmt.Errorf("failed to prune images: %w", err)
 	}
 
-	var deletedImageIDs, untaggedRefs []string
+	var deletedImageIDs []string
 	for _, imgReport := range report.Report.ImagesDeleted {
-		_, isImage := existingIDs[imgReport.Deleted]
-		switch {
-		case imgReport.Deleted != "" && (isImage || listErr != nil):
+		if _, isImage := existingIDs[imgReport.Deleted]; imgReport.Deleted != "" && (isImage || listErr != nil) {
 			deletedImageIDs = append(deletedImageIDs, imgReport.Deleted)
-		case imgReport.Untagged != "":
-			untaggedRefs = append(untaggedRefs, imgReport.Untagged)
 		}
 	}
 	slog.InfoContext(ctx, "Image pruning completed", "imagesDeleted", len(deletedImageIDs), "bytesReclaimed", report.Report.SpaceReclaimed)
 
-	if deleteRecordsForImagesErr := s.imageUpdateService.DeleteRecordsForImages(ctx, slices.Concat(deletedImageIDs, untaggedRefs)); deleteRecordsForImagesErr != nil {
-		slog.WarnContext(ctx, "Failed to delete image update records", "count", len(deletedImageIDs)+len(untaggedRefs), "error", deleteRecordsForImagesErr.Error())
-	}
+	s.imageService.CleanupRemovedImages(ctx, report.Report.ImagesDeleted)
 
 	return types.PruneAllResult{
 		ImagesDeleted:       deletedImageIDs,
@@ -929,6 +923,9 @@ func (s *Service) executePrunePlan(
 	var containersPruned, imagesDeleted, volumesDeleted, networksDeleted, errs []string
 	var spaceReclaimed, containerSpace, imageSpace, volumeSpace, buildCacheSpace uint64
 	finish := func(err error) (*types.PruneAllResult, error) {
+		if plan.Request.Images != nil {
+			s.imageService.CleanupRemovedImages(ctx, nil, imagesDeleted...)
+		}
 		if err != nil {
 			errs = append(errs, err.Error())
 		}
@@ -1014,11 +1011,6 @@ func (s *Service) executePrunePlan(
 			Message: kit.Ternary(removeFailed, fmt.Sprint(removeErr), ""),
 		}); targetProgressErr != nil {
 			return finish(targetProgressErr)
-		}
-	}
-	if len(imagesDeleted) > 0 {
-		if deleteRecordsForImagesErr := s.imageUpdateService.DeleteRecordsForImages(ctx, imagesDeleted); deleteRecordsForImagesErr != nil {
-			return finish(deleteRecordsForImagesErr)
 		}
 	}
 	reclaimed, err := s.executePruneCache(ctx, plan, recovery)
