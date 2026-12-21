@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -48,6 +49,7 @@ type (
 		maxFileSizeBytes int64
 		entryCount       int
 		truncated        bool
+		revisionOnly     bool
 	}
 )
 
@@ -58,9 +60,20 @@ var (
 )
 
 func Read(ctx context.Context, rootPath string, opts Options) ([]types.WorkspaceFileEntry, string, bool, error) {
+	walker, err := walkTree(ctx, rootPath, opts, false)
+	if err != nil {
+		return nil, "", false, err
+	}
+
+	slices.SortFunc(walker.files, CompareEntries)
+
+	return walker.files, hex.EncodeToString(walker.revisionHash.Sum(nil)), walker.truncated, nil
+}
+
+func walkTree(ctx context.Context, rootPath string, opts Options, revisionOnly bool) (*treeWalker, error) {
 	rootAbs, err := filepath.Abs(rootPath)
 	if err != nil {
-		return nil, "", false, fmt.Errorf("resolve workspace root: %w", err)
+		return nil, fmt.Errorf("resolve workspace root: %w", err)
 	}
 	rootAbs = filepath.Clean(rootAbs)
 
@@ -74,15 +87,14 @@ func Read(ctx context.Context, rootPath string, opts Options) ([]types.Workspace
 		skipDirs:         SkipDirectorySet(opts.SkipDirectories),
 		files:            []types.WorkspaceFileEntry{},
 		revisionHash:     sha256.New(),
+		revisionOnly:     revisionOnly,
 	}
 
 	if walkErr := walker.walk(); walkErr != nil {
-		return nil, "", false, walkErr
+		return nil, walkErr
 	}
 
-	slices.SortFunc(walker.files, CompareEntries)
-
-	return walker.files, hex.EncodeToString(walker.revisionHash.Sum(nil)), walker.truncated, nil
+	return walker, nil
 }
 
 func ListFolder(ctx context.Context, rootPath, relativePath string, opts Options) (*types.Workspace, error) {
@@ -177,6 +189,9 @@ func (w *treeWalker) visit(rel string, entry acfs.Entry) bool {
 	}
 	kit.WriteRecord(w.revisionHash, rel, kind)
 	w.entryCount++
+	if w.revisionOnly {
+		return entry.IsDirectory
+	}
 
 	size := entry.Size
 	if entry.IsDirectory {
@@ -215,7 +230,7 @@ func classifyFile(ctx context.Context, rootPath, rel string, size, maxFileSizeBy
 		return false, types.FileReadOnlyTooLarge
 	}
 	content, err := acfs.Root{Path: rootPath}.ReadFile(ctx, "/"+rel)
-	if err != nil || !bytes.Equal(bytes.ToValidUTF8(content, []byte{}), content) || bytes.IndexByte(content, 0) >= 0 {
+	if err != nil || !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0 {
 		return false, types.FileReadOnlyBinary
 	}
 	return true, ""
@@ -238,11 +253,11 @@ func Apply(ctx context.Context, rootPath string, changes []types.WorkspaceFileCh
 	}
 
 	if opts.ExpectedRevision != "" {
-		_, currentRevision, _, err := Read(ctx, rootPath, opts)
+		walker, err := walkTree(ctx, rootPath, opts, true)
 		if err != nil {
 			return fmt.Errorf("read workspace revision: %w", err)
 		}
-		if currentRevision != opts.ExpectedRevision {
+		if hex.EncodeToString(walker.revisionHash.Sum(nil)) != opts.ExpectedRevision {
 			return ErrRevisionConflict
 		}
 	}
