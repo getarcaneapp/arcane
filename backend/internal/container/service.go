@@ -502,6 +502,21 @@ func (s *ContainerService) runContainerLifecycleAction(ctx context.Context, cont
 	}
 	defer unlock()
 
+	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerID, "")()
+	err = cfg.runContainerAction(ctx)
+	if err != nil {
+		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
+			Type:          eventInternal.EventTypeContainerError,
+			ResourceType:  "container",
+			ResourceID:    containerID,
+			UserID:        user.ID,
+			Username:      user.Username,
+			EnvironmentID: "0",
+			Metadata:      database.JSON{"action": cfg.action},
+		}, err)
+		return err
+	}
+
 	metadata := database.JSON{
 		"action":      cfg.action,
 		"containerId": containerID,
@@ -521,21 +536,7 @@ func (s *ContainerService) runContainerLifecycleAction(ctx context.Context, cont
 	}); logErr != nil {
 		slog.WarnContext(ctx, "could not log container action", "action", cfg.action, "error", logErr)
 	}
-
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerID, "")()
-	err = cfg.runContainerAction(ctx)
-	if err != nil {
-		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
-			Type:          eventInternal.EventTypeContainerError,
-			ResourceType:  "container",
-			ResourceID:    containerID,
-			UserID:        user.ID,
-			Username:      user.Username,
-			EnvironmentID: "0",
-			Metadata:      database.JSON{"action": cfg.action},
-		}, err)
-	}
-	return err
+	return nil
 }
 
 func (s *ContainerService) StartContainer(ctx context.Context, containerID string, user types.Actor) error {
