@@ -99,7 +99,6 @@ export interface NetworkCreateOptions {
 	options?: Record<string, string>;
 	labels?: Record<string, string>;
 	driver?: string;
-	checkDuplicate?: boolean;
 	internal?: boolean;
 	attachable?: boolean;
 	ingress?: boolean;
