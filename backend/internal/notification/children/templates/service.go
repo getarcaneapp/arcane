@@ -36,8 +36,9 @@ func (s *Service) ImageUpdate(environmentName, imageRef string, updateInfo *type
 		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
 			return notifications.BuildImageUpdateNotificationMessage(format, environmentName, imageRef, updateInfo)
 		}),
-		Title:     "Container Image Update",
-		NtfyTitle: "📦 Container Image Update",
+		Title:        "Container Image Update",
+		NtfyTitle:    "📦 Container Image Update",
+		DefaultTitle: notifications.BuildEmailSubject(environmentName, "Container Image Update"),
 		RenderEmail: s.emailRenderer(func(appURL string) emailData {
 			rows := []emailRow{
 				{Label: "Environment", Value: environmentName},
@@ -80,8 +81,9 @@ func (s *Service) ContainerUpdate(environmentName, containerName, imageRef, oldD
 		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
 			return notifications.BuildContainerUpdateNotificationMessage(format, environmentName, containerName, imageRef, oldDigest, newDigest)
 		}),
-		Title:     "Container Updated",
-		NtfyTitle: "✅ Container Updated",
+		Title:        "Container Updated",
+		NtfyTitle:    "✅ Container Updated",
+		DefaultTitle: notifications.BuildEmailSubject(environmentName, "Container Updated"),
 		RenderEmail: s.emailRenderer(func(appURL string) emailData {
 			return emailData{
 				Subject:     notifications.BuildEmailSubject(environmentName, "Container Updated: "+notifications.SanitizeForEmail(containerName)),
@@ -153,8 +155,9 @@ func (s *Service) BatchImageUpdate(environmentName string, updates map[string]*t
 		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
 			return notifications.BuildBatchImageUpdateNotificationMessage(format, environmentName, updates, includeReleaseLinks)
 		}),
-		Title:     "Container Image Updates Available",
-		NtfyTitle: ntfyTitle,
+		Title:        "Container Image Updates Available",
+		NtfyTitle:    ntfyTitle,
+		DefaultTitle: notifications.BuildEmailSubject(environmentName, "Container Image Updates Available"),
 		RenderEmail: s.emailRenderer(func(appURL string) emailData {
 			rows := []emailRow{{Label: "Environment", Value: environmentName}}
 			for _, imageRef := range slices.Sorted(maps.Keys(updates)) {
@@ -200,8 +203,9 @@ func (s *Service) BatchContainerUpdate(environmentName string, entries []notific
 		Text: notifications.TextByFormat(func(format notifications.MessageFormat) string {
 			return notifications.BuildBatchContainerUpdateNotificationMessage(format, environmentName, entries)
 		}),
-		Title:     "Containers Updated",
-		NtfyTitle: ntfyTitle,
+		Title:        "Containers Updated",
+		NtfyTitle:    ntfyTitle,
+		DefaultTitle: notifications.BuildEmailSubject(environmentName, "Containers Updated"),
 		RenderEmail: s.emailRenderer(func(appURL string) emailData {
 			sorted := slices.SortedFunc(slices.Values(entries), func(a, b notifications.ContainerUpdateBatchEntry) int {
 				return cmp.Compare(a.ContainerName, b.ContainerName)

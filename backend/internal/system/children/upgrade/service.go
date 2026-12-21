@@ -249,7 +249,11 @@ func (s *Service) CanUpgrade(ctx context.Context) (bool, error) {
 	if inspectErr != nil {
 		return false, errors.New("arcane is not running in a Docker container")
 	}
-	if unit := types.QuadletUnit(kit.FromPtr(self.Config).Labels); unit != "" {
+	containerLabels := kit.FromPtr(self.Config).Labels
+	if labels.IsSwarmTask(containerLabels) {
+		return false, common.ErrSwarmSelfUpgrade
+	}
+	if unit := types.QuadletUnit(containerLabels); unit != "" {
 		return false, fmt.Errorf("arcane runs from the Quadlet unit %s; update it with podman auto-update instead", unit)
 	}
 	return true, nil
@@ -361,12 +365,15 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 	if err != nil {
 		return nil, err
 	}
-	if unit := types.QuadletUnit(kit.FromPtr(current.Config).Labels); unit != "" {
+	config := kit.FromPtr(current.Config)
+	if labels.IsSwarmTask(config.Labels) {
+		return nil, common.ErrSwarmSelfUpgrade
+	}
+	if unit := types.QuadletUnit(config.Labels); unit != "" {
 		return nil, fmt.Errorf("systemd unit %s: %w", unit, common.ErrContainerQuadletManaged)
 	}
 
 	containerName := strings.TrimPrefix(current.Name, "/")
-	config := kit.FromPtr(current.Config)
 	binaryPath := kit.Ternary(labels.IsArcaneAgentContainer(config.Labels), "/app/arcane-agent", "/app/arcane")
 
 	info := kit.FromPtr(s.versionService.GetAppVersionInfo(ctx))
@@ -426,6 +433,8 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	// The upgrader runs from the target image, so the upgrade CLI is the new version.
 	dockerClient := prepared.dockerClient
 	slog.InfoContext(ctx, "Pulling upgrader image", "containerName", prepared.containerName, "image", prepared.pullImage)
+	s.progress.emit(types.UpgradeProgressEventLog, 0, fmt.Sprintf(`time=%s level=INFO msg="Pulling image" image=%q`,
+		time.Now().UTC().Format(time.RFC3339Nano), prepared.pullImage))
 
 	localSettings := s.settingsService.GetSettingsConfig()
 	pullCtx, pullCancel := context.WithTimeout(ctx, timeouts.GetDuration(localSettings.DockerImagePullTimeout.AsInt(), timeouts.DefaultDockerImagePull))

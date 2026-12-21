@@ -22,6 +22,7 @@ import (
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/sys/crypto"
+	"kit.getarcane.app/updater"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -79,6 +80,32 @@ func TestUpgradeJobAgentFailureStatus(t *testing.T) {
 			require.Equal(t, tt.want, upgradeJobAgentFailureStatus(tt.err))
 		})
 	}
+}
+
+func TestSwarmSelfUpgrade(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method != http.MethodGet:
+			t.Errorf("unexpected Docker request: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			_, _ = io.WriteString(w, "[]")
+		default:
+			_, _ = io.WriteString(w, `{"Id":"arcane","Config":{"Labels":{"com.getarcaneapp.arcane":"true","com.docker.swarm.service.id":"svc"}}}`)
+		}
+	}))
+	defer server.Close()
+	client, err := mobyClient.New(mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")), mobyClient.WithAPIVersion("1.47"))
+	require.NoError(t, err)
+	s := &Service{dockerService: newSettingsDockerService(t, client)}
+
+	available, err := s.CanUpgrade(t.Context())
+	require.False(t, available)
+	require.ErrorContains(t, err, "docker service update")
+
+	_, err = s.TriggerUpgradeViaCLI(t.Context(), types.Actor{}, updater.SelfUpdateTarget{ContainerID: "arcane"})
+	require.ErrorIs(t, err, common.ErrConflict)
 }
 
 // A blank-target self-upgrade resolves its image from the version check (#3687).

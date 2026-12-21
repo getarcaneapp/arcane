@@ -297,8 +297,10 @@ func (s *Service) enrollNodeAgent(ctx context.Context, p EnrollNodeAgentParams) 
 		return nil, err
 	}
 	s.applyNodeAgentCoverage(p.ParentEnvironmentID, node, coverage)
+	parentIdentity := kit.FromPtr(coverage.runtimeByEnvID[p.ParentEnvironmentID].identity)
+	parentRunsOnNode := parentIdentity.SwarmActive && strings.TrimSpace(parentIdentity.SwarmNodeID) == node.ID
 	switch {
-	case node.Agent.State == types.NodeAgentStateConnected, node.Agent.State == types.NodeAgentStateMismatched:
+	case parentRunsOnNode, node.Agent.State == types.NodeAgentStateConnected, node.Agent.State == types.NodeAgentStateMismatched:
 		return nil, common.Classify(common.ErrConflict, errors.New("this swarm node is already covered by a connected Arcane agent"))
 	case node.Agent.State == types.NodeAgentStateAmbiguous, len(node.Agent.Candidates) > 0:
 		return nil, common.Classify(common.ErrConflict, errors.New("this swarm node is already covered by an unbound Arcane agent; reconcile node agents to bind it"))

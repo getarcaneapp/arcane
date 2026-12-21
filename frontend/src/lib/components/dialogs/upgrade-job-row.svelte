@@ -87,7 +87,7 @@
 
 	{#if showLogs}
 		<div class="mt-2 ml-10" transition:slide={{ duration: 200 }}>
-			<UpgradeLogViewer {logs} class="w-auto" contentClass="max-h-48" />
+			<UpgradeLogViewer {logs} active={result.status === 'updating'} class="w-auto" contentClass="max-h-48" />
 		</div>
 	{/if}
 </li>
