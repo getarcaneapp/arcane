@@ -63,7 +63,7 @@ type (
 		Effective    *composeTypes.Project
 		Changes      map[string]updater.ServiceImageChange
 		PinnedImages map[string]string
-		BeforeWrite  func(services []string, compose []byte) error
+		BeforeWrite  func(model *composeTypes.Project, services []string, compose []byte) error
 		ProjectPath  string
 	}
 
@@ -695,13 +695,14 @@ func (s *Service) ApplyImageChanges(ctx context.Context, req ImageChangeRequest)
 		if _, sourceErr := checkProjectServiceImagesSource(ctx, projectPath, logical, original); sourceErr != nil {
 			return nil, sourceErr
 		}
+		effective = updated
 		envContent = content
 	}
 	var compose []byte
 	if !bytes.Equal(original, edits.Compose) {
 		compose = edits.Compose
 	}
-	if beforeErr := req.BeforeWrite(services, compose); beforeErr != nil {
+	if beforeErr := req.BeforeWrite(effective, services, compose); beforeErr != nil {
 		return nil, beforeErr
 	}
 	if len(edits.Env) > 0 {

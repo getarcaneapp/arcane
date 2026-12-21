@@ -145,7 +145,10 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 			calls = append(calls, "stop")
 			return nil
 		},
-		Up: func(_ context.Context, opts types.ComposeUpOptions) error {
+		Up: func(ctx context.Context, opts types.ComposeUpOptions) error {
+			env, err := ParseComposeEnvOptions(ctx, opts.Project.WorkingDir, EnvMap(opts.Project.Environment))
+			require.NoError(t, err)
+			assert.False(t, composeUpOptions(opts, 0, env).Create.RemoveOrphans)
 			upped = opts.Services
 			selectedNames = opts.Project.ServiceNames()
 			forceRecreate = opts.ForceRecreate
@@ -161,7 +164,8 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 	})
 
 	model := &composeTypes.Project{
-		Name: "stack",
+		Name:        "stack",
+		Environment: composeTypes.Mapping{composeRemoveOrphansKey: "true"},
 		Services: composeTypes.Services{
 			"app":     {Name: "app", Image: "example.com/app:2"},
 			"sidecar": {Name: "sidecar", Image: "example.com/sidecar:1", NetworkMode: "service:app"},
@@ -180,6 +184,7 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	assert.Equal(t, "true", model.Environment[composeRemoveOrphansKey])
 	assert.Equal(t, []string{"example.com/app:2"}, pulled)
 	assert.Equal(t, []string{"app", "sidecar"}, stopped)
 	assert.Equal(t, []string{"app", "sidecar"}, upped, "stopped dependents are not started")

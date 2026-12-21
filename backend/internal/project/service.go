@@ -4529,12 +4529,12 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		Effective:    effective,
 		Changes:      changes,
 		PinnedImages: options.PinnedImages,
-		BeforeWrite: func(services []string, content []byte) error {
+		BeforeWrite: func(model *composeTypes.Project, services []string, content []byte) error {
 			// Save-only system upgrades do not recreate services here.
 			if deploy != nil {
 				services = options.servicesAfterTagSave(services)
-				running, stopped := s.deployment.NamespaceDependents(ctx, effective, services)
-				if _, scopeErr := s.checkUpdateScope(ctx, projectID, effective, ServiceUpdateOptions{
+				running, stopped := s.deployment.NamespaceDependents(ctx, model, services)
+				if _, scopeErr := s.checkUpdateScope(ctx, projectID, model, ServiceUpdateOptions{
 					Services:     services,
 					PatchTargets: options.PatchTargets,
 				}, slices.Concat(running, stopped)); scopeErr != nil {

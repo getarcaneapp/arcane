@@ -1900,6 +1900,18 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 	assert.True(t, upCalled)
 	assert.Equal(t, []string{"app", "sidecar"}, stopped)
 	assert.True(t, forceRecreate, "service updates must force recreate after pulling the updated image")
+
+	// The new tag also changes the Compose name to the project running Arcane.
+	envPath := filepath.Join(projectPath, ".env")
+	const env = "VERSION=old\n"
+	require.NoError(t, os.WriteFile(envPath, []byte(env), 0o600))
+	require.NoError(t, os.WriteFile(composePath, []byte("name: compose-update-${VERSION}\nservices:\n  arcane:\n    image: app:${VERSION}\n"), 0o600))
+	require.ErrorIs(t, svc.UpdateProjectServiceImages(ctx, projectRecord.ID, map[string]updater.ServiceImageChange{
+		"arcane": {ExpectedRef: "app:old", TargetRef: "app:force"},
+	}, ServiceUpdateOptions{User: types.SystemUser}), common.ErrSelfRedeployBlocked)
+	savedEnv, err := os.ReadFile(envPath)
+	require.NoError(t, err)
+	require.Equal(t, env, string(savedEnv))
 }
 
 func (m *fakeProjectVolumeRenameMigration) Apply(context.Context) error {
