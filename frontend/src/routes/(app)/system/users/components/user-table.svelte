@@ -54,8 +54,10 @@
 		return user.canDelete !== false && !(ldapEnabled && user.ldapId && !user.disabled);
 	}
 
+	const usersById = $derived(new Map(users.data.map((user) => [user.id, user])));
+
 	const selectedUsers = $derived.by(() =>
-		(selectedIds ?? []).map((id) => users.data.find((user) => user.id === id)).filter((user): user is User => Boolean(user))
+		(selectedIds ?? []).map((id) => usersById.get(id)).filter((user): user is User => Boolean(user))
 	);
 
 	const hasProtectedSelection = $derived.by(() => selectedUsers.some((user) => !canDeleteUser(user)));
