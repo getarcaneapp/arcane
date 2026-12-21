@@ -28,6 +28,7 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	networkInternal "getarcane.dev/arcane/v3/internal/network"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	"getarcane.dev/arcane/v3/internal/scheduler/jobcontext"
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/activity"
@@ -47,6 +48,7 @@ type (
 		imageService    *imageInternal.ImageService
 		volumeService   *volumeInternal.VolumeService
 		networkService  *networkInternal.NetworkService
+		podmanService   *podmanInternal.Service
 		runningPrunes   map[string]string
 		pruneMu         sync.Mutex
 	}
@@ -58,6 +60,7 @@ type (
 		ImageService    *imageInternal.ImageService
 		VolumeService   *volumeInternal.VolumeService
 		NetworkService  *networkInternal.NetworkService
+		PodmanService   *podmanInternal.Service
 	}
 
 	systemPruneBeginResult struct {
@@ -88,6 +91,7 @@ func NewService(p ServiceParams) *Service {
 		imageService:    p.ImageService,
 		volumeService:   p.VolumeService,
 		networkService:  p.NetworkService,
+		podmanService:   p.PodmanService,
 		runningPrunes:   make(map[string]string),
 	}
 }
@@ -323,7 +327,7 @@ func (s *Service) completeSystemPruneActivity(ctx context.Context, activityID st
 }
 
 func (s *Service) pruneContainers(ctx context.Context, options types.PruneContainersOptions) (types.PruneAllResult, error) {
-	filterArgs := make(mobyClient.Filters)
+	filterArgs := make(mobyClient.Filters).Add("label!", types.PodmanSystemdUnitLabel)
 	switch options.Mode {
 	case types.PruneContainerModeStopped:
 	case types.PruneContainerModeOlderThan:
@@ -334,6 +338,10 @@ func (s *Service) pruneContainers(ctx context.Context, options types.PruneContai
 	default:
 		return types.PruneAllResult{}, fmt.Errorf("unsupported container prune mode: %s", options.Mode)
 	}
+	until, err := s.pruneCutoff(options.Mode == types.PruneContainerModeOlderThan, options.Until)
+	if err != nil {
+		return types.PruneAllResult{}, err
+	}
 
 	cli, err := s.dockerService.GetClient(ctx)
 	if err != nil {
@@ -343,12 +351,33 @@ func (s *Service) pruneContainers(ctx context.Context, options types.PruneContai
 	if err != nil {
 		return types.PruneAllResult{}, fmt.Errorf("failed to prune containers: %w", err)
 	}
+	labelled, err := cli.ContainerList(ctx, mobyClient.ContainerListOptions{
+		All:     true,
+		Size:    true,
+		Filters: make(mobyClient.Filters).Add("label", types.PodmanSystemdUnitLabel),
+	})
+	deleted, reclaimed := report.Report.ContainersDeleted, report.Report.SpaceReclaimed
+	removeErrs := err
+	for _, item := range labelled.Items {
+		if item.State == "running" || item.State == "paused" || item.State == "restarting" || (!until.IsZero() && !time.Unix(item.Created, 0).Before(until)) ||
+			s.podmanService.GuardQuadletManaged(ctx, item.Labels) != nil {
+			continue
+		}
+		_, removeErr := cli.ContainerRemove(ctx, item.ID, mobyClient.ContainerRemoveOptions{})
+		switch {
+		case removeErr == nil:
+			deleted = append(deleted, item.ID)
+			reclaimed += uint64(max(item.SizeRw, 0))
+		case !errdefs.IsNotFound(removeErr):
+			removeErrs = errors.Join(removeErrs, fmt.Errorf("failed to prune container %s: %w", item.ID, removeErr))
+		}
+	}
 
 	return types.PruneAllResult{
-		ContainersPruned:        report.Report.ContainersDeleted,
-		SpaceReclaimed:          report.Report.SpaceReclaimed,
-		ContainerSpaceReclaimed: report.Report.SpaceReclaimed,
-	}, nil
+		ContainersPruned:        deleted,
+		SpaceReclaimed:          reclaimed,
+		ContainerSpaceReclaimed: reclaimed,
+	}, removeErrs
 }
 
 func (s *Service) pruneImages(ctx context.Context, options types.PruneImagesOptions) (types.PruneAllResult, error) {
@@ -1101,7 +1130,8 @@ func (s *Service) pruneResourceEligible(ctx context.Context, plan prunePlan, res
 			return resource.Size, false, false, inspectErr
 		}
 		state := kit.FromPtr(inspected.Container.State)
-		return resource.Size, !state.Running && !state.Paused && !state.Restarting, true, nil
+		return resource.Size, !state.Running && !state.Paused && !state.Restarting &&
+			s.podmanService.GuardQuadletManaged(ctx, kit.FromPtr(inspected.Container.Config).Labels) == nil, true, nil
 	case "image":
 		inspected, inspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
 			return cli.ImageInspect(ctx, resource.ID)
