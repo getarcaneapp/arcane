@@ -274,14 +274,19 @@ export function rowsFromEditConfig(cfg: ContainerEditConfig): ContainerFormRows 
 	return rows;
 }
 
-function buildHealthcheck(values: ContainerFormValues): ContainerHealthcheckCreate | undefined {
+function buildHealthcheck(
+	values: ContainerFormValues,
+	current?: ContainerHealthcheckCreate
+): ContainerHealthcheckCreate | undefined {
 	if (values.healthMode === 'disable') return { test: ['NONE'] };
 	if (values.healthMode !== 'custom' || !values.healthTest.trim()) return undefined;
+	const testUnchanged = values.healthTest.trim() === healthTestToString(current?.test).trim();
 	return {
-		test: ['CMD-SHELL', values.healthTest.trim()],
+		test: testUnchanged ? current?.test : ['CMD-SHELL', values.healthTest.trim()],
 		interval: values.healthInterval || undefined,
 		timeout: values.healthTimeout || undefined,
 		startPeriod: values.healthStartPeriod || undefined,
+		startInterval: current?.startInterval,
 		retries: values.healthRetries || undefined
 	};
 }
@@ -388,9 +393,12 @@ export function toCreateRequest(values: ContainerFormValues, rows: ContainerForm
 	};
 }
 
-// The edit request always carries every form-owned section (empty included);
-// the backend preserves anything the form does not own.
-export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRows): ContainerEdit {
+// The edit request carries every form-owned section (empty included), except an unchanged
+// healthcheck or memory limit; the backend preserves anything it does not receive.
+export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRows, current: ContainerEditConfig): ContainerEdit {
+	const initial = formValuesFromEditConfig(current);
+	const healthcheck = buildHealthcheck(values, current.healthcheck);
+	const healthcheckUnchanged = JSON.stringify(healthcheck) === JSON.stringify(buildHealthcheck(initial, current.healthcheck));
 	const hostConfig: ContainerHostConfigEdit = {
 		binds: buildBinds(rows),
 		mounts: buildMounts(rows),
@@ -399,8 +407,9 @@ export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRo
 		privileged: values.privileged,
 		readonlyRootfs: values.readonlyRootfs,
 		autoRemove: values.autoRemove,
-		memory: Math.round(values.memoryMb * 1024 * 1024),
-		memorySwap: values.memorySwapMb > 0 ? Math.round(values.memorySwapMb * 1024 * 1024) : 0,
+		memory: values.memoryMb === initial.memoryMb ? undefined : Math.round(values.memoryMb * 1024 * 1024),
+		memorySwap:
+			values.memorySwapMb === initial.memorySwapMb ? undefined : Math.round(Math.max(values.memorySwapMb, 0) * 1024 * 1024),
 		nanoCpus: Math.round(values.cpus * 1e9),
 		cpuShares: values.cpuShares,
 		capAdd: [...rows.capAdd],
@@ -413,12 +422,15 @@ export function toEditRequest(values: ContainerFormValues, rows: ContainerFormRo
 		workingDir: values.workingDir.trim(),
 		user: values.user.trim(),
 		hostname: values.hostname.trim(),
-		command: splitShellWords(values.command.trim()),
-		entrypoint: splitShellWords(values.entrypoint.trim()),
+		command: values.command.trim() === initial.command.trim() ? (current.command ?? []) : splitShellWords(values.command.trim()),
+		entrypoint:
+			values.entrypoint.trim() === initial.entrypoint.trim()
+				? (current.entrypoint ?? [])
+				: splitShellWords(values.entrypoint.trim()),
 		environment: buildEnv(rows),
 		labels: buildLabels(rows),
-		healthcheck: values.healthMode === 'inherit' ? undefined : buildHealthcheck(values),
-		clearHealthcheck: values.healthMode === 'inherit',
+		healthcheck: healthcheckUnchanged ? undefined : healthcheck,
+		clearHealthcheck: values.healthMode === 'inherit' && initial.healthMode !== 'inherit',
 		hostConfig,
 		networkingConfig: { endpointsConfig: buildEndpoints(rows) }
 	};

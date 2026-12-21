@@ -56,7 +56,7 @@
 	function handleSubmit() {
 		const values = form.validate();
 		if (!values) return;
-		const request = toEditRequest(values, containerForm.rows);
+		const request = toEditRequest(values, containerForm.rows, data.editConfig);
 		openConfirmDialog({
 			title: m.edit_confirm_title(),
 			message: m.edit_confirm_message({ name: data.editConfig.name }),
