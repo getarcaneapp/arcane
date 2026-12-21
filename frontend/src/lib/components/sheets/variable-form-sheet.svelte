@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { z } from 'zod/v4';
 
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
@@ -62,17 +63,19 @@
 	// Mirrors the backend conflict rule: a key may exist once per overlapping
 	// scope. The same key as both an all-environments variable and an
 	// env-scoped variable is the override mechanism and is allowed.
-	function scopeConflicts(candidateKey: string): boolean {
-		const normalized = candidateKey.trim().toUpperCase();
+	const conflictingKeys = $derived.by(() => {
+		const keys = new SvelteSet<string>();
 		const candidateAll = scope === 'all';
-		return existingVariables.some((existing) => {
-			if (variableToEdit && existing.id === variableToEdit.id) return false;
-			if (existing.key.toUpperCase() !== normalized) return false;
-			if (candidateAll !== existing.allEnvironments) return false;
-			if (candidateAll) return true;
-			return existing.environmentIds.some((id) => selectedEnvIds.includes(id));
-		});
-	}
+		const selected = new Set(selectedEnvIds);
+		for (const existing of existingVariables) {
+			if (variableToEdit && existing.id === variableToEdit.id) continue;
+			if (candidateAll !== existing.allEnvironments) continue;
+			if (candidateAll || existing.environmentIds.some((id) => selected.has(id))) {
+				keys.add(existing.key.toUpperCase());
+			}
+		}
+		return keys;
+	});
 
 	const formSchema = untrack(() => {
 		const wasSecret = variableToEdit?.isSecret ?? false;
@@ -82,7 +85,7 @@
 				key: z
 					.string()
 					.min(1, m.common_field_required({ field: m.key() }))
-					.refine((key) => !scopeConflicts(key), m.variables_duplicate_keys_error()),
+					.refine((key) => !conflictingKeys.has(key.trim().toUpperCase()), m.variables_duplicate_keys_error()),
 				value: z.string(),
 				isSecret: z.boolean(),
 				injectIntoContainers: z.boolean()
@@ -113,10 +116,13 @@
 	const parsed = $derived(parseEnvText(bulkText));
 
 	const bulkDuplicateKeys = $derived.by(() => {
-		// Entries in one paste share a single scope, so repeats within the batch
-		// always conflict; against existing variables the check is scope-aware.
-		const keys = parsed.entries.map((entry) => entry.key);
-		return [...new Set(keys.filter((key, index) => keys.indexOf(key) < index || scopeConflicts(key)))];
+		const seen = new SvelteSet<string>();
+		const duplicates = new SvelteSet<string>();
+		for (const { key } of parsed.entries) {
+			if (seen.has(key) || conflictingKeys.has(key)) duplicates.add(key);
+			seen.add(key);
+		}
+		return [...duplicates];
 	});
 
 	function validateScope(): boolean {

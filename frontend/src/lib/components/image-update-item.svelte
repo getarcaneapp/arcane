@@ -556,11 +556,13 @@
 	<UpdateStatusPopover label={statusLabel} interactive directTrigger={canCheckUpdate} contentWidth="md">
 		{#snippet trigger({ props })}
 			{#if canCheckUpdate}
-				{@const triggerProps = mergeProps(props, {
-					onclick: checkImageUpdate,
-					class:
-						'relative touch-hit mr-2 inline-flex min-h-4 min-w-4 items-center gap-1.5 rounded-full text-left whitespace-nowrap text-muted-foreground transition-colors hover:text-info disabled:cursor-not-allowed'
-				})}
+				{const triggerProps = $derived(
+					mergeProps(props, {
+						onclick: checkImageUpdate,
+						class:
+							'relative touch-hit mr-2 inline-flex min-h-4 min-w-4 items-center gap-1.5 rounded-full text-left whitespace-nowrap text-muted-foreground transition-colors hover:text-info disabled:cursor-not-allowed'
+					})
+				)}
 				<button {...triggerProps} disabled={isChecking} data-testid="image-update-trigger">
 					{#if isChecking}
 						<Spinner tone="info" class="size-3 shrink-0" />

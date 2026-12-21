@@ -341,7 +341,7 @@
 					{#if chart.key === 'disk' && disks.length}
 						<ul class="mt-3 space-y-3 text-xs text-muted-foreground">
 							{#each disks as disk (disk.mountpoint)}
-								{@const percent = usagePercent(disk.usedBytes, disk.totalBytes)}
+								{const percent = $derived(usagePercent(disk.usedBytes, disk.totalBytes))}
 								<li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
 									<span class="font-mono break-all" title={[disk.device, disk.fstype].filter(Boolean).join(' · ')}>
 										{disk.mountpoint}

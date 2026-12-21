@@ -94,7 +94,7 @@
 				</Table.Header>
 				<Table.Body>
 					{#each filtered as { key, group } (key)}
-						{@const open = expanded.has(key)}
+						{const open = $derived(expanded.has(key))}
 						<Table.Row data-expanded={open ? true : undefined} onclick={() => toggle(key)}>
 							<Table.Cell variant="expander">
 								<ArrowRightIcon

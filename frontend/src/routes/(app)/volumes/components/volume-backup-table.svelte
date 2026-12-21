@@ -576,7 +576,7 @@
 	item: VolumeBackupEntry;
 	mobileFieldVisibility: MobileFieldVisibility;
 })}
-	{@const card = backupRunCardFields(mobileFieldVisibility, ClockIcon)}
+	{const card = $derived(backupRunCardFields(mobileFieldVisibility, ClockIcon))}
 	<UniversalMobileCard
 		{item}
 		icon={{ component: VolumesIcon, variant: 'blue' }}

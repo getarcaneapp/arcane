@@ -160,11 +160,11 @@
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}
 		</DropdownMenu.Item>
-		{@const allowedActions = item.template
-			? []
-			: quadletActions.filter((action) => hasPermission(quadletActionPermissions[action], item.environmentId))}
+		{const allowedActions = $derived(
+			item.template ? [] : quadletActions.filter((action) => hasPermission(quadletActionPermissions[action], item.environmentId))
+		)}
 		{#if allowedActions.length > 0}
-			{@const status = podmanStatuses[item.environmentId]}
+			{const status = $derived(podmanStatuses[item.environmentId])}
 			<DropdownMenu.Separator />
 			{#each allowedActions as action (action)}
 				<DropdownMenu.Item

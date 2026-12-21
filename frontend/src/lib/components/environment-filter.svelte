@@ -44,7 +44,7 @@
 </script>
 
 {#snippet environmentOption(environment: (typeof environments)[number])}
-	{@const isPicked = filter.includes(environment.id)}
+	{const isPicked = $derived(filter.includes(environment.id))}
 	<Command.Item
 		value={environment.id}
 		keywords={[environment.name]}

@@ -68,7 +68,7 @@
 	{...restProps}
 >
 	{#if icon}
-		{@const IconComponent = loading ? Spinner : icon}
+		{const IconComponent = $derived(loading ? Spinner : icon)}
 		<div class="relative shrink-0">
 			<div
 				class={cn(

@@ -219,9 +219,9 @@
 		{:else}
 			<div class="space-y-4">
 				{#each usageGroups as [key, group] (key)}
-					{@const kindLabel = group.kind === 'compose' ? m.compose() : m.swarm()}
-					{@const projectId = group.kind === 'compose' ? composeProjectId(group) : undefined}
-					{@const href = groupHref(group, projectId)}
+					{const kindLabel = $derived(group.kind === 'compose' ? m.compose() : m.swarm())}
+					{const projectId = $derived(group.kind === 'compose' ? composeProjectId(group) : undefined)}
+					{const href = $derived(groupHref(group, projectId))}
 					<div role="group" aria-label={`${group.name} (${kindLabel})`} class="rounded-lg border">
 						<div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/40 px-6 py-3">
 							<h4 class="min-w-0 font-semibold break-all">
@@ -251,7 +251,7 @@
 								{#each group.containers as container (container.id)}
 									<Table.Row>
 										<Table.Cell class="break-all whitespace-normal">
-											{@const name = getContainerDisplayName(container)}
+											{const name = $derived(getContainerDisplayName(container))}
 											{#if canReadContainer(container)}
 												<ResourceName
 													{name}

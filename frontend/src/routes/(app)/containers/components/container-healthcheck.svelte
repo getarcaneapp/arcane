@@ -237,7 +237,7 @@
 			{:else}
 				<div class="divide-y divide-border/60">
 					{#each recentProbes as probe (probeKey(probe))}
-						{@const key = probeKey(probe)}
+						{const key = $derived(probeKey(probe))}
 						<div class="py-3 first:pt-0 last:pb-0">
 							<div class="flex flex-col gap-2">
 								<div class="flex flex-wrap items-center justify-between gap-2">

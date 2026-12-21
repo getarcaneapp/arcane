@@ -60,11 +60,13 @@
 		{#snippet children({ describedBy })}
 			<div class="grid gap-1">
 				{#each environments as env (env.id)}
-					{@const color = environmentColor(env.id) ?? ''}
-					{@const disabledColors = environments
-						.filter((other) => other.id !== env.id)
-						.map((other) => environmentColor(other.id))
-						.filter((other): other is string => Boolean(other))}
+					{const color = $derived(environmentColor(env.id) ?? '')}
+					{const disabledColors = $derived(
+						environments
+							.filter((other) => other.id !== env.id)
+							.map((other) => environmentColor(other.id))
+							.filter((other): other is string => Boolean(other))
+					)}
 					<div class="flex items-center gap-3">
 						<Popover.Root bind:open={() => openPickerId === env.id, (open) => (openPickerId = open ? env.id : null)}>
 							<Popover.Trigger>

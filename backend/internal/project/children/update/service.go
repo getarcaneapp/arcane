@@ -603,6 +603,7 @@ func (s *Service) ImageChanges(ctx context.Context, effective *composeTypes.Proj
 	policy := updater.DefaultLabelPolicy()
 	selected := projects.NormalizeBuildSelections(servicesToUpdate)
 	changes := make(map[string]updater.ServiceImageChange)
+	tagsByRepository := make(map[string][]string)
 	for _, key := range effective.ServiceNames() {
 		service := effective.Services[key]
 		if !projects.ServiceSelected(selected, key) || imageref.IsUpdateCheckDisabled(service.Labels) {
@@ -630,7 +631,7 @@ func (s *Service) ImageChanges(ctx context.Context, effective *composeTypes.Proj
 		case refs.IsDigestPinnedReference(service.Image) || refs.IsImageIDLikeReference(service.Image):
 			return nil, fmt.Errorf("service %s has an immutable image reference", service.Name)
 		}
-		parsed, tags, err := s.imageTags(ctx, service.Name, service.Image)
+		parsed, tags, err := s.imageTags(ctx, service.Name, service.Image, tagsByRepository)
 		if err != nil {
 			return nil, err
 		}
@@ -723,6 +724,7 @@ func (s *Service) followerImages(ctx context.Context, effective, updated *compos
 		checked = append(checked, refs.NormalizeImageUpdateRef(change.TargetRef))
 	}
 	policy := updater.DefaultLabelPolicy()
+	tagsByRepository := make(map[string][]string)
 	var followers []string
 	for _, name := range slices.Sorted(maps.Keys(updated.Services)) {
 		service := updated.Services[name]
@@ -756,7 +758,7 @@ func (s *Service) followerImages(ctx context.Context, effective, updated *compos
 		if slices.Contains(checked, refs.NormalizeImageUpdateRef(service.Image)) {
 			continue
 		}
-		_, tags, err := s.imageTags(ctx, name, service.Image)
+		_, tags, err := s.imageTags(ctx, name, service.Image, tagsByRepository)
 		if err != nil {
 			return nil, fmt.Errorf(
 				"cannot set %s: service %s also uses it, and Arcane could not check that %s is published: %w",
@@ -774,14 +776,19 @@ func (s *Service) followerImages(ctx context.Context, effective, updated *compos
 	return followers, nil
 }
 
-func (s *Service) imageTags(ctx context.Context, name, image string) (*refs.Reference, []string, error) {
+func (s *Service) imageTags(ctx context.Context, name, image string, tagsByRepository map[string][]string) (*refs.Reference, []string, error) {
 	parsed, err := refs.NormalizeReference(image)
 	if err != nil {
 		return nil, nil, fmt.Errorf("parse service %s image: %w", name, err)
+	}
+	repository := parsed.RegistryHost + "/" + parsed.Repository
+	if tags, ok := tagsByRepository[repository]; ok {
+		return parsed, tags, nil
 	}
 	tags, err := s.registryService.ListImageTags(ctx, image, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list service %s image tags: %w", name, err)
 	}
+	tagsByRepository[repository] = tags
 	return parsed, tags, nil
 }

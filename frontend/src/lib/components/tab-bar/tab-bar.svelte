@@ -15,7 +15,7 @@
 
 <Tabs.List scrollable variant="underline" class={cn('inline-flex max-w-full justify-start', className)}>
 	{#each items as item (item.value)}
-		{@const IconComponent = item.icon}
+		{const IconComponent = $derived(item.icon)}
 		<Tabs.Trigger
 			value={item.value}
 			variant="underline"

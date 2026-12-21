@@ -169,7 +169,7 @@
 					stroke={22}
 				/>
 				{#if overview.scoreDriver}
-					{@const driver = overview.scoreDriver}
+					{const driver = $derived(overview.scoreDriver)}
 					<button
 						type="button"
 						class="flex max-w-sm flex-col items-center gap-1.5 rounded-md px-2 py-1 text-center text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
@@ -336,7 +336,7 @@
 				<h3 class="mb-3 text-sm font-medium">{m.security_riskiest_images()}</h3>
 				<ul class="divide-y divide-border/40">
 					{#each overview.riskiestImages as image (`${image.environmentId}:${image.imageId}`)}
-						{@const band = getRiskBandDisplay(image.riskBand, image.scoreStatus)}
+						{const band = $derived(getRiskBandDisplay(image.riskBand, image.scoreStatus))}
 						<li>
 							<a
 								href={resolve(`/(app)/images/[imageId]?tab=vulnerabilities&env=${encodeURIComponent(image.environmentId)}`, {

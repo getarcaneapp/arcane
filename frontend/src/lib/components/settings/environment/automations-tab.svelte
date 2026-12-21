@@ -342,7 +342,7 @@
 </script>
 
 {#snippet scheduleControl(key: ScheduleKey, name: string)}
-	{@const values = scheduleValues(key)}
+	{const values = $derived(scheduleValues(key))}
 	{#if values.length > 1}
 		<span class="inline-flex items-center gap-1.5 text-xs-plus text-muted-foreground">
 			<ClockIcon class="size-3.5" />
@@ -745,8 +745,8 @@
 <div class="flex w-full flex-col gap-6 xl:flex-row xl:items-start">
 	<SettingsSidebar label={m.jobs()}>
 		{#each visibleJobs as job (job.key)}
-			{@const values = scheduleValues(job.schedule)}
-			{@const enabled = formInputs[job.key].value}
+			{const values = $derived(scheduleValues(job.schedule))}
+			{const enabled = $derived(formInputs[job.key].value)}
 			<a href={`#${job.id}`} aria-current={job === selected ? 'location' : undefined} class={sidebarItem}>
 				<span class="text-sm font-semibold">{job.label}</span>
 				<span class="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -770,7 +770,7 @@
 		{/each}
 	</SettingsSidebar>
 	{#if selected}
-		{@const { key, id, label, description, schedule, options } = selected}
+		{const { key, id, label, description, schedule, options } = $derived(selected)}
 		{#key key}
 			<h2 class="sr-only">{label}</h2>
 			<SettingsSection class="min-w-0 xl:flex-1">
@@ -811,7 +811,7 @@
 </div>
 
 {#if scheduleTarget}
-	{@const values = scheduleValues(scheduleTarget.key)}
+	{const values = $derived(scheduleValues(scheduleTarget.key))}
 	{#key scheduleTarget}
 		<JobScheduleDialog
 			name={scheduleTarget.name}

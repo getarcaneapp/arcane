@@ -149,6 +149,7 @@
 	});
 
 	const canUpdateProject = $derived(hasPermission('projects:update', envId));
+	const canSyncFromGit = $derived(hasPermission('gitops:sync', envId));
 	const canArchiveProject = $derived(hasPermission('projects:archive', envId));
 	const canViewProjectLogs = $derived(hasPermission('projects:logs', envId));
 	let transferOpen = $state(false);
@@ -2100,7 +2101,7 @@
 
 {#snippet projectStatus(project: Project)}
 	{#if project.status}
-		{@const showTooltip = project.status.toLowerCase() === 'unknown' && project.statusReason}
+		{const showTooltip = $derived(project.status.toLowerCase() === 'unknown' && project.statusReason)}
 		{#if showTooltip}
 			<ArcaneTooltip.Root>
 				<ArcaneTooltip.Trigger>
@@ -2268,10 +2269,10 @@
 {/snippet}
 
 {#snippet selectedIncludeEditor(project: Project, selectedIncludeTab: string)}
-	{@const includeFile = project?.includeFiles?.find((f) => f.relativePath === selectedIncludeTab)}
-	{@const workspaceEntry = projectWorkspaceEntries.find((f) => f.relativePath === selectedIncludeTab)}
-	{@const dirFile = !includeFile ? workspaceEntry : undefined}
-	{@const sourceLocked = workspaceEntry?.editable === false}
+	{const includeFile = $derived(project?.includeFiles?.find((f) => f.relativePath === selectedIncludeTab))}
+	{const workspaceEntry = $derived(projectWorkspaceEntries.find((f) => f.relativePath === selectedIncludeTab))}
+	{const dirFile = $derived(!includeFile ? workspaceEntry : undefined)}
+	{const sourceLocked = $derived(workspaceEntry?.editable === false)}
 	{#if projectWorkspaceLoadErrors[selectedIncludeTab]}
 		<div class="flex h-full min-h-0 items-center justify-center rounded-lg border px-4 text-sm text-destructive">
 			{projectWorkspaceLoadErrors[selectedIncludeTab]}
@@ -2374,7 +2375,7 @@
 				</div>
 				<div class="flex shrink-0 flex-wrap items-center gap-2">
 					{@render gitRepositoryLink()}
-					{#if canUpdateProject}
+					{#if canSyncFromGit}
 						<ArcaneButton
 							action="base"
 							tone="outline-primary"
@@ -2486,7 +2487,7 @@
 				/>
 			{/if}
 		{:else if activeTreeTab.startsWith('file:')}
-			{@const relativePath = activeTreeTab.slice(5)}
+			{const relativePath = $derived(activeTreeTab.slice(5))}
 			{@render workspaceFileEditor(relativePath)}
 		{/if}
 	{/key}
@@ -2507,7 +2508,7 @@
 					/>
 				{/each}
 				{#if lifecycleFilePath}
-					{@const scriptPath = lifecycleFilePath}
+					{const scriptPath = $derived(lifecycleFilePath)}
 					<ArcaneButton
 						action="base"
 						tone={selectedIncludeTab === scriptPath ? 'outline-primary' : 'ghost'}
@@ -2523,7 +2524,7 @@
 {/snippet}
 
 {#snippet composeOverrideEditor()}
-	{@const overrideExpanded = overrideActive && overrideOpen}
+	{const overrideExpanded = $derived(overrideActive && overrideOpen)}
 	<div class="flex min-h-0 flex-1 flex-col gap-2">
 		{#if overrideExpanded}
 			<button
@@ -2651,9 +2652,11 @@
 			{/if}
 
 			{#if project.lastSyncCommit}
-				{@const commitUrl = project.gitRepositoryURL
-					? toGitRouteUrl(project.gitRepositoryURL, 'commit', project.lastSyncCommit, '', project.gitRepositoryProvider)
-					: null}
+				{const commitUrl = $derived(
+					project.gitRepositoryURL
+						? toGitRouteUrl(project.gitRepositoryURL, 'commit', project.lastSyncCommit, '', project.gitRepositoryProvider)
+						: null
+				)}
 				<div class="mt-1 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
 					<div class="flex items-center gap-1.5">
 						<span class="hidden sm:inline">{m.commit()}:</span>

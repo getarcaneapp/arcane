@@ -134,7 +134,9 @@
 			<InspectIcon class="size-4" />
 			{m.common_inspect()}
 		</DropdownMenu.Item>
-		{@const allowedActions = lifecycleActions.filter((action) => hasPermission(podActionPermissions[action], item.environmentId))}
+		{const allowedActions = $derived(
+			lifecycleActions.filter((action) => hasPermission(podActionPermissions[action], item.environmentId))
+		)}
 		{#if allowedActions.length > 0}
 			<DropdownMenu.Separator />
 			{#each allowedActions as action (action)}

@@ -80,6 +80,14 @@ func (h *GitRepositoryHandler) ListCredentials(ctx context.Context, _ *struct{})
 	return handlerutil.OK(data), nil
 }
 
+func (h *GitRepositoryHandler) CredentialPublicKey(ctx context.Context, input *CredentialInput) (*handlerutil.Out[string], error) {
+	key, err := h.repoService.CredentialPublicKey(ctx, input.ID)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.OK(key), nil
+}
+
 func (h *GitRepositoryHandler) CreateCredential(ctx context.Context, input *CreateCredentialInput) (*handlerutil.Out[types.GitCredential], error) {
 	data, err := h.repoService.SaveCredential(ctx, "", input.Body, nil)
 	if err != nil {

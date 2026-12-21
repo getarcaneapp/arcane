@@ -64,7 +64,7 @@
 		<div class="flex h-10 shrink-0 items-center gap-2 px-1.5 pointer-coarse:h-touch-target">
 			<div class="scrollbar-hide flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto">
 				{#each tabs as tab (tab.key)}
-					{@const isActive = activeKey === tab.key}
+					{const isActive = $derived(activeKey === tab.key)}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
 						class={cn(

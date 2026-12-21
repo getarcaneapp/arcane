@@ -9,7 +9,6 @@ import (
 	"go.uber.org/fx"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -66,18 +65,12 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 			return nil, pagination.Response{}, fmt.Errorf("failed to list environments: %w", err)
 		}
 
-		items, mapErr := mapping.MapSlice[Environment, types.Environment](envs)
-		if mapErr != nil {
-			return nil, pagination.Response{}, fmt.Errorf("failed to map environments: %w", mapErr)
-		}
-
-		// nil means no restriction; non-nil restricts to the caller's accessible environments.
-		if accessibleEnvIDs != nil {
-			items = slices.DeleteFunc(items, func(item types.Environment) bool { return !slices.Contains(accessibleEnvIDs, item.ID) })
-		}
-
-		for i := range items {
-			items[i] = l.ApplyRuntimeState(items[i])
+		items := make([]types.Environment, 0, len(envs))
+		for i := range envs {
+			if accessibleEnvIDs != nil && !slices.Contains(accessibleEnvIDs, envs[i].ID) {
+				continue
+			}
+			items = append(items, l.ApplyRuntimeState(envs[i].toDTO()))
 		}
 
 		result := pagination.Config[types.Environment]{
@@ -185,13 +178,9 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate environments: %w", err)
 	}
 
-	out, mapErr := mapping.MapSlice[Environment, types.Environment](envs)
-	if mapErr != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to map environments: %w", mapErr)
-	}
-
-	for i := range out {
-		out[i] = l.ApplyRuntimeState(out[i])
+	out := make([]types.Environment, len(envs))
+	for i := range envs {
+		out[i] = l.ApplyRuntimeState(envs[i].toDTO())
 	}
 
 	return out, paginationResp, nil

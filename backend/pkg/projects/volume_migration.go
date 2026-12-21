@@ -190,6 +190,7 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 	classified := ClassifyProjectVolumes(opts.Project)
 	resolved := make([]types.ProjectVolume, 0, len(classified))
 	inspected := map[string]types.Volume{}
+	existsByName := map[string]bool{}
 	for _, volume := range classified {
 		if opts.BackupStore != "" && volume.Name == opts.BackupStore {
 			resolved = append(resolved, types.ProjectVolume{ //exhaustruct:enforce
@@ -211,16 +212,21 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 			resolved = append(resolved, volume)
 			continue
 		}
-		existing, exists, err := opts.Inspect(ctx, volume.Name)
-		if err != nil {
-			return nil, nil, fmt.Errorf("inspect volume %s: %w", volume.Name, err)
+		existing, cached := inspected[volume.Name]
+		if !cached {
+			var err error
+			existing, existsByName[volume.Name], err = opts.Inspect(ctx, volume.Name)
+			if err != nil {
+				return nil, nil, fmt.Errorf("inspect volume %s: %w", volume.Name, err)
+			}
+			inspected[volume.Name] = existing
 		}
+		exists := existsByName[volume.Name]
 		included := exists && cmp.Or(existing.Driver, "local") == "local" && len(existing.Options) == 0
 		kind := volume.Kind
 		if exists && !included && kind == types.ProjectVolumeNamed {
 			kind = types.ProjectVolumeDriverOpts
 		}
-		inspected[volume.Name] = existing
 		resolved = append(resolved, types.ProjectVolume{ //exhaustruct:enforce
 			Labels:       volume.Labels,
 			DockerLabels: nil,

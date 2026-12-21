@@ -46,6 +46,7 @@ type (
 
 		imageListFlight     singleflight.Group
 		networkListFlight   singleflight.Group
+		volumeListFlight    singleflight.Group
 		containerListFlight singleflight.Group
 		diskUsageFlight     singleflight.Group
 		*mobyClient.Client
@@ -492,6 +493,12 @@ func (s *DockerClientService) ListNetworks(ctx context.Context) ([]mobyNetwork.S
 			return nil, fmt.Errorf("failed to list Docker networks: %w", err)
 		}
 		return networkList.Items, nil
+	})
+}
+
+func (s *DockerClientService) ListVolumes(ctx context.Context) (mobyClient.VolumeListResult, error) {
+	return s.listCoalesced(ctx, &s.volumeListFlight, s.inventory.Load(), TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
+		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
 	})
 }
 

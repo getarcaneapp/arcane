@@ -156,7 +156,7 @@
 					{#each table
 						.getAllColumns()
 						.filter((col) => typeof col.accessorFn !== 'undefined' && col.getCanHide()) as column (column)}
-						{@const headerText = column.columnDef.meta?.title ?? column.id}
+						{const headerText = $derived(column.columnDef.meta?.title ?? column.id)}
 						<DropdownMenu.CheckboxItem
 							checked={column.getIsVisible()}
 							onCheckedChange={(checked) => column.toggleVisibility(checked === true)}

@@ -191,7 +191,7 @@
 
 {#snippet RowActions({ item }: { item: BackupRow })}
 	<!-- Every action on a manager row runs through the manager's own Docker. -->
-	{@const unavailable = localDockerDisabled && item.environmentId === LOCAL_DOCKER_ENVIRONMENT_ID}
+	{const unavailable = $derived(localDockerDisabled && item.environmentId === LOCAL_DOCKER_ENVIRONMENT_ID)}
 	<RowActionsMenu name={item.resourceName}>
 		{#if item.resourceType === 'system'}
 			{#if canRestoreBackups}
@@ -211,7 +211,7 @@
 				<RemoveMenuItem onclick={() => onDelete(item)} disabled={unavailable} label={m.common_delete()} />
 			{/if}
 		{:else if item.resourceType === 'project' && item.resourceMissing}
-			{@const canRestoreAsNew = hasPermission('projects:create', item.environmentId)}
+			{const canRestoreAsNew = $derived(hasPermission('projects:create', item.environmentId))}
 			<!-- A deleted project's page is gone, so its retained backups are restored or deleted from here. -->
 			{#if canRestoreAsNew}
 				<DropdownMenu.Item onclick={() => onRestoreProjectAsNew(item)} disabled={unavailable || item.status !== 'succeeded'}>

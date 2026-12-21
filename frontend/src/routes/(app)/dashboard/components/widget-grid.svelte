@@ -140,10 +140,10 @@
 		></div>
 	{/if}
 	{#each ordered as item (item.id)}
-		{@const name = item.title || DASHBOARD_WIDGET_TYPES[item.type].label()}
-		{@const cell = positions.get(item.id) ?? item}
-		{@const active = pointer?.origin.id === item.id}
-		{@const moving = active && pointer?.mode === 'move'}
+		{const name = $derived(item.title || DASHBOARD_WIDGET_TYPES[item.type].label())}
+		{const cell = $derived(positions.get(item.id) ?? item)}
+		{const active = $derived(pointer?.origin.id === item.id)}
+		{const moving = $derived(active && pointer?.mode === 'move')}
 		<div
 			data-widget-id={item.id}
 			data-moving={moving || undefined}

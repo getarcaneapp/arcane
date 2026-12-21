@@ -90,7 +90,7 @@
 					{m.manage()} · {m.directory_count({ count: formInputs.projectsDirectories.value.length })}
 				</Button>
 				{#each formInputs.projectsDirectories.value as directory (directory)}
-					{@const path = directory.path.trim()}
+					{const path = $derived(directory.path.trim())}
 					{#if readOnly?.() || lock('projectsDirectories')?.locked || missingPaths.has(path) || notMountedPaths.has(path)}
 						<p class="mt-1 text-xs break-all text-muted-foreground">
 							{path} · {directory.enabled ? m.common_enabled() : m.common_disabled()}

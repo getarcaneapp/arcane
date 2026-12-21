@@ -122,7 +122,7 @@
 		</div>
 
 		{#if panelEnvironment}
-			{@const environment = panelEnvironment}
+			{const environment = $derived(panelEnvironment)}
 			<ResponsiveDialog
 				bind:open={panelOpen}
 				variant="sheet"

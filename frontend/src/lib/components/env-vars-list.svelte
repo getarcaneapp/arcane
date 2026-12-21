@@ -73,7 +73,7 @@
 				{value}
 			</KeyValueCard>
 		{:else if sensitive}
-			{@const shown = revealAll || revealed.has(entryKey)}
+			{const shown = $derived(revealAll || revealed.has(entryKey))}
 			<KeyValueCard label={key} {valueTitle}>
 				<span class="flex items-start gap-2">
 					{#if shown}

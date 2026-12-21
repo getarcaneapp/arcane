@@ -72,14 +72,18 @@
 			<span class="ml-3 text-sm text-muted-foreground">{m.images_attestations_loading()}</span>
 		</div>
 	{:then data}
-		{@const attestations = data.attestations}
-		{@const knownPlatforms = filterOptions(
-			attestations.map((attestation) => attestation.platform),
-			selectedPlatform
+		{const attestations = $derived(data.attestations)}
+		{const knownPlatforms = $derived(
+			filterOptions(
+				attestations.map((attestation) => attestation.platform),
+				selectedPlatform
+			)
 		)}
-		{@const knownPredicateTypes = filterOptions(
-			attestations.map((attestation) => attestation.predicateType),
-			selectedPredicateType
+		{const knownPredicateTypes = $derived(
+			filterOptions(
+				attestations.map((attestation) => attestation.predicateType),
+				selectedPredicateType
+			)
 		)}
 		<div class="flex flex-wrap items-center gap-3">
 			<Select.Root type="single" bind:value={selectedPlatform}>
@@ -150,7 +154,7 @@
 
 	<ResponsiveDialog bind:open={detailsOpen} title={m.images_attestations_details_title()} contentClass="sm:max-w-2xl">
 		{#if selectedAttestation}
-			{@const attestation = selectedAttestation}
+			{const attestation = $derived(selectedAttestation)}
 			<div class="space-y-4 pb-6">
 				<div class="grid gap-3 sm:grid-cols-2">
 					<div>

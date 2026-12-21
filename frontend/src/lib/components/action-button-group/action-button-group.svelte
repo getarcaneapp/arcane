@@ -136,7 +136,7 @@
 </script>
 
 {#snippet itemBody(button: ActionButton)}
-	{@const Icon = iconFor(button)}
+	{const Icon = $derived(iconFor(button))}
 	{#if button.loading}
 		<Spinner class="size-4" />
 	{:else if Icon}
@@ -149,9 +149,9 @@
 {/snippet}
 
 {#snippet menuEntries(button: ActionButton)}
-	{@const parentDisabled = !!(button.disabled || button.loading)}
+	{const parentDisabled = $derived(!!(button.disabled || button.loading))}
 	{#each button.menuItems ?? [] as item (item.id)}
-		{@const ItemIcon = item.icon}
+		{const ItemIcon = $derived(item.icon)}
 		<DropdownMenu.Item
 			variant={item.destructive ? 'destructive' : 'default'}
 			disabled={parentDisabled || item.disabled}

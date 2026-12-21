@@ -52,7 +52,7 @@
 	<CodeBlock.Root size="sm" class={className}>
 		<CodeBlock.Content {@attach followLogTail} wrap class={contentClass}>
 			{#each parsedLogs as entry (entry.key)}
-				{@const meta = levelMeta[entry.level]}
+				{const meta = $derived(levelMeta[entry.level])}
 				<CodeBlock.Line>
 					<span class={cn('-mx-2.5 flex items-baseline gap-2 border-l-2 py-0.5 pr-2.5 pl-2', meta.row)}>
 						<span

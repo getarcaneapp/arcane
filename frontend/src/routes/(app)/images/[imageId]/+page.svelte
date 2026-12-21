@@ -452,7 +452,7 @@
 								<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 									{#each envVars as env (env)}
 										{#if env.includes('=')}
-											{@const [key, ...valueParts] = env.split('=')}
+											{const [key, ...valueParts] = $derived(env.split('='))}
 											{@render kvTile(key ?? '', valueParts.join('='))}
 										{:else}
 											{@render kvTile('ENV_VAR', env)}

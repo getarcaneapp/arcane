@@ -296,7 +296,7 @@
 {/snippet}
 
 {#snippet SizeCell({ item }: { item: VolumeRow })}
-	{@const sizeInfo = sizesMap.get(rowKey(item))}
+	{const sizeInfo = $derived(sizesMap.get(rowKey(item)))}
 	{#if sizeInfo && sizeInfo.size >= 0}
 		<span class="text-sm tabular-nums">{bytes.format(sizeInfo.size)}</span>
 	{:else if sizesLoading && sizesMap.size === 0}

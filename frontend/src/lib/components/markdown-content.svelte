@@ -51,7 +51,7 @@
 </script>
 
 {#await renderMarkdown then render}
-	{@const html = render(markdown)}
+	{const html = $derived(render(markdown))}
 	{#if html}
 		<div class={cn('markdown-content text-sm leading-relaxed', className)}>
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -->

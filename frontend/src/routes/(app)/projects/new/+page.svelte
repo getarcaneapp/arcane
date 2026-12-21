@@ -352,7 +352,7 @@
 				bind:commandPaletteOpen={treeCommandPaletteOpen}
 			/>
 		{:else if activeProjectTab.startsWith('file:')}
-			{@const relativePath = activeProjectTab.slice(5)}
+			{const relativePath = $derived(activeProjectTab.slice(5))}
 			{#if workspaceDraft.binaryFiles[relativePath]}
 				<div class="flex h-full min-h-0 items-center justify-center px-4 text-center text-sm text-muted-foreground">
 					{workspaceReadOnlyMessage('binary', projectWorkspaceMaxFileSizeMb)}

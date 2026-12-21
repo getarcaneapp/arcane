@@ -579,7 +579,7 @@
 												bind:commandPaletteOpen={treeCommandPaletteOpen}
 											/>
 										{:else if activeStackTab.startsWith('file:')}
-											{@const relativePath = activeStackTab.slice(5)}
+											{const relativePath = $derived(activeStackTab.slice(5))}
 											<CodePanel
 												variant="plain"
 												open={true}

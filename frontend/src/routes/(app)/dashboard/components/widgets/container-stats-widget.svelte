@@ -100,7 +100,7 @@
 	>
 		{#each series as line (line.class)}
 			{#if line.values.length > 1}
-				{@const points = sparkPoints(line.values, max)}
+				{const points = $derived(sparkPoints(line.values, max))}
 				<polygon points="0,{SPARK_HEIGHT} {points} 100,{SPARK_HEIGHT}" class={cn('fill-current opacity-10', line.class)} />
 				<polyline
 					{points}
@@ -156,7 +156,7 @@
 <DashboardPanel title={widget.title || m.container_stats()} actions={containerLink}>
 	<WidgetStatus {target} data={containerQuery.data} error={containerQuery.error} resource={m.container()}>
 		{#snippet children(container)}
-			{@const health = HEALTH_BADGES[container.state.health?.status ?? '']}
+			{const health = $derived(HEALTH_BADGES[container.state.health?.status ?? ''])}
 			<div class="@container flex flex-col gap-4 py-1">
 				<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
 					<Badge variant={getStateBadgeVariant(container.state.status)} size="sm">
@@ -192,7 +192,9 @@
 						{/each}
 					</div>
 				{:else}
-					{@const memoryPercent = sample.memoryLimitBytes ? (sample.memoryUsageBytes / sample.memoryLimitBytes) * 100 : undefined}
+					{const memoryPercent = $derived(
+						sample.memoryLimitBytes ? (sample.memoryUsageBytes / sample.memoryLimitBytes) * 100 : undefined
+					)}
 					<div class="grid grid-cols-2 gap-6">
 						{@render gauge(
 							'cpu',

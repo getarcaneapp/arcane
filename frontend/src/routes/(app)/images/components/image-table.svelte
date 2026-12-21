@@ -427,9 +427,9 @@
 	{:else if item.pinnedReferences && item.pinnedReferences.length > 0 && item.pinnedReferences[0]}
 		<div class="flex flex-wrap items-center gap-1.5">
 			{#each item.pinnedReferences as pin, pinIndex (`${pin}-${pinIndex}`)}
-				{@const digestAt = pin.indexOf('@')}
-				{@const pinName = digestAt === -1 ? pin : pin.slice(0, digestAt)}
-				{@const tagAt = pinName.lastIndexOf(':')}
+				{const digestAt = $derived(pin.indexOf('@'))}
+				{const pinName = $derived(digestAt === -1 ? pin : pin.slice(0, digestAt))}
+				{const tagAt = $derived(pinName.lastIndexOf(':'))}
 				<div class="flex items-center gap-1.5">
 					{#if tagAt > pinName.lastIndexOf('/')}
 						<Badge variant="outline">{pinName.slice(tagAt + 1)}</Badge>
@@ -493,10 +493,10 @@
 
 {#snippet UsedByCell({ item }: { item: ImageRow })}
 	{#if item.usedBy && item.usedBy.length > 0}
-		{@const maxVisible = 3}
-		{@const hasOverflow = item.usedBy.length > maxVisible}
-		{@const visibleUsage = hasOverflow ? item.usedBy.slice(0, maxVisible) : item.usedBy}
-		{@const overflowUsage = hasOverflow ? item.usedBy.slice(maxVisible) : []}
+		{const maxVisible = $derived(3)}
+		{const hasOverflow = $derived(item.usedBy.length > maxVisible)}
+		{const visibleUsage = $derived(hasOverflow ? item.usedBy.slice(0, maxVisible) : item.usedBy)}
+		{const overflowUsage = $derived(hasOverflow ? item.usedBy.slice(maxVisible) : [])}
 		<div class="flex flex-wrap gap-1.5">
 			{@render UsageBadgeList(visibleUsage, item.environmentId)}
 			{#if hasOverflow}
@@ -646,7 +646,7 @@
 {/snippet}
 
 {#snippet RowActions({ item }: { item: ImageRow })}
-	{@const envId = item.environmentId}
+	{const envId = $derived(item.environmentId)}
 	<RowActionsMenu name={item.repo && item.repo !== '<none>' ? `${item.repo}:${item.tag}` : item.id}>
 		<DropdownMenu.Item
 			onclick={() => goto(resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(envId)}`, { imageId: item.id }))}
@@ -674,7 +674,7 @@
 		{/if}
 
 		<!-- Prefer a real tag: a digest name kept beside it would pull the old pinned image. -->
-		{@const usableTag = pullableTag(item)}
+		{const usableTag = $derived(pullableTag(item))}
 		{#if canPullImage && hasPermission('images:pull', envId)}
 			<DropdownMenu.Item onclick={() => handleInlineImagePull(usableTag || '', envId)} disabled={!usableTag}>
 				<DownloadIcon class="size-4" />
@@ -690,7 +690,7 @@
 		{/if}
 
 		{#if canPatchImage && hasPermission('images:patch', envId)}
-			{@const imageIsLocal = !item.repoDigests || item.repoDigests.length === 0}
+			{const imageIsLocal = $derived(!item.repoDigests || item.repoDigests.length === 0)}
 			<DropdownMenu.Item onclick={() => handleInlineImagePatch(item.id, envId)} disabled={imageIsLocal || !usableTag}>
 				<ShieldCheckIcon class="size-4" />
 				<div class="flex flex-col items-start">

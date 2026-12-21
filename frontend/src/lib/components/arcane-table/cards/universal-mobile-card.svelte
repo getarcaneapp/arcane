@@ -127,7 +127,7 @@
 {#snippet cardTitle()}
 	<div class="flex min-w-0 items-center gap-3">
 		{#if resolvedIcon}
-			{@const IconComponent = resolvedIcon.component}
+			{const IconComponent = $derived(resolvedIcon.component)}
 			<div
 				class={cn(
 					'flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-foreground/5 ring-inset',
@@ -211,7 +211,7 @@
 
 {#snippet cardFields()}
 	{#each visibleFields as field (field.label)}
-		{@const value = field.getValue(item)}
+		{const value = $derived(field.getValue(item))}
 		{#if isPresent(value)}
 			<ResourceCardField
 				label={field.label}

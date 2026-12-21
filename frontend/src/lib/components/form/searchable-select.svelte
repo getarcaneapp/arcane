@@ -176,7 +176,7 @@
 			<Command.List>
 				<Command.Group>
 					{#each filteredItems as item (item.value)}
-						{@const isSelected = item.selected ?? item.value === value}
+						{const isSelected = $derived(item.selected ?? item.value === value)}
 						<Command.Item
 							value={item.value}
 							disabled={item.disabled}

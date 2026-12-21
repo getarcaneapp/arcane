@@ -175,7 +175,7 @@
 {/snippet}
 
 {#snippet AuthTypeCell({ value }: { value: unknown })}
-	{@const authType = String(value)}
+	{const authType = $derived(String(value))}
 	{#if authType === 'http'}
 		<Badge variant="blue" minWidth="20">{m.git_repository_auth_http()}</Badge>
 	{:else if authType === 'ssh'}

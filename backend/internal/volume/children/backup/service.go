@@ -762,9 +762,7 @@ func (s *Service) backupsByID(ctx context.Context, ids []string) ([]*types.Volum
 }
 
 func (s *Service) expiredUnmanagedBackupIDs(ctx context.Context, sweep types.UnmanagedBackupSweep) ([]string, error) {
-	listed, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.VolumeListResult, error) {
-		return dockerClient.VolumeList(ctx, mobyClient.VolumeListOptions{})
-	})
+	listed, err := s.deps.Docker.ListVolumes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Docker volumes: %w", err)
 	}

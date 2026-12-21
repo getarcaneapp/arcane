@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/crypto/ssh"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -106,6 +107,27 @@ func (s *GitRepositoryService) ListCredentials(ctx context.Context) ([]types.Git
 		return nil, fmt.Errorf("failed to list git credentials: %w", err)
 	}
 	return credentials, nil
+}
+
+func (s *GitRepositoryService) CredentialPublicKey(ctx context.Context, id string) (string, error) {
+	credential, err := sqlite.FirstWhere[GitCredential](ctx, s.db.DB, common.Classify(common.ErrNotFound, errors.New("SSH credential not found")), "id = ? AND auth_type = ?", id, "ssh")
+	if err != nil {
+		return "", err
+	}
+	// Key by the stored ciphertext so rotation and agent sync invalidate prior exports.
+	cacheKey := credential.Host + ":" + kit.SHA256Hex(credential.Secret)
+	key, _, err := s.publicKeys.GetOrLoad(cacheKey, func(string) (string, bool, error) {
+		input, decryptErr := credential.Decrypt()
+		if decryptErr != nil {
+			return "", false, decryptErr
+		}
+		signer, signErr := (git.AuthConfig{SSHKey: input.SSHKey, SSHKeyPassphrase: input.SSHKeyPassphrase}).SSHSigner()
+		if signErr != nil {
+			return "", false, errors.New("failed to read stored SSH key")
+		}
+		return string(ssh.MarshalAuthorizedKey(signer.PublicKey())), true, nil
+	})
+	return key, err
 }
 
 func (c GitCredential) Decrypt() (types.GitCredentialInput, error) {
