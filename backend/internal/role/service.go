@@ -487,9 +487,13 @@ func (s *RoleService) ReplaceUserAssignmentsInDB(ctx context.Context, tx *gorm.D
 }
 
 func MappedAssignments(mappings []OidcRoleMapping, groups []string) []UserRoleAssignment {
-	desired := make([]UserRoleAssignment, 0, len(mappings))
+	members := make(map[string]struct{}, len(groups))
+	for _, g := range groups {
+		members[g] = struct{}{}
+	}
+	var desired []UserRoleAssignment
 	for _, m := range mappings {
-		if !slices.Contains(groups, m.ClaimValue) {
+		if _, ok := members[m.ClaimValue]; !ok {
 			continue
 		}
 		desired = append(desired, UserRoleAssignment{

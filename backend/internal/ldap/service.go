@@ -556,11 +556,13 @@ func (s *LdapService) assignRoles(
 		return loadErr
 	}
 	// Grant new global admins before revoking old ones so a handoff passes the last-admin guard.
-	admins := make([]syncedUser, 0, len(synced))
-	others := make([]syncedUser, 0, len(synced))
-	for _, u := range synced {
+	assigned := make([][]roleInternal.UserRoleAssignment, len(synced))
+	admins := make([]int, 0, len(synced))
+	others := make([]int, 0, len(synced))
+	for i, u := range synced {
+		assigned[i] = roleInternal.MappedAssignments(mappings, u.groups)
 		granted := authz.NewPermissionSet()
-		for _, a := range roleInternal.MappedAssignments(mappings, u.groups) {
+		for _, a := range assigned[i] {
 			if a.EnvironmentID == nil {
 				granted.AddGlobal(permissions[a.RoleID]...)
 			}
@@ -571,17 +573,18 @@ func (s *LdapService) assignRoles(
 			}
 		}
 		if granted.IsGlobalAdmin() {
-			admins = append(admins, u)
+			admins = append(admins, i)
 			continue
 		}
-		others = append(others, u)
+		others = append(others, i)
 	}
 
-	for _, u := range slices.Concat(admins, others) {
+	for _, i := range slices.Concat(admins, others) {
+		u := synced[i]
 		if err := tx.SavePoint(syncSavepoint).Error; err != nil {
 			return fmt.Errorf("failed to create savepoint: %w", err)
 		}
-		err := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, u.id, roleInternal.RoleAssignmentSourceLdap, roleInternal.MappedAssignments(mappings, u.groups))
+		err := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, u.id, roleInternal.RoleAssignmentSourceLdap, assigned[i])
 		if err == nil {
 			err = groupInternal.SyncUserMembershipsInDB(ctx, tx, groupInternal.MembershipSync{
 				ClaimGroups: claimGroups,
