@@ -606,7 +606,7 @@ func (s *Service) ImageChanges(ctx context.Context, effective *composeTypes.Proj
 	tagsByRepository := make(map[string][]string)
 	for _, key := range effective.ServiceNames() {
 		service := effective.Services[key]
-		if !projects.ServiceSelected(selected, key) || imageref.IsUpdateCheckDisabled(service.Labels) {
+		if !projects.ServiceSelected(selected, key) || imageref.IsUpdateCheckDisabled(service.Labels) || projects.NormalizePullPolicy(service.PullPolicy) == composeTypes.PullPolicyNever {
 			continue
 		}
 		configuredPolicy := policy.TagPolicy(service.Labels)
@@ -741,6 +741,9 @@ func (s *Service) followerImages(ctx context.Context, effective, updated *compos
 		followers = append(followers, name)
 		if service.Build != nil || refs.IsDigestPinnedReference(service.Image) {
 			continue
+		}
+		if projects.NormalizePullPolicy(service.PullPolicy) == composeTypes.PullPolicyNever {
+			return nil, fmt.Errorf("cannot set %s: service %s also uses it, and its pull_policy is never; update %s manually", edit, name, name)
 		}
 		parsed, err := refs.NormalizeReference(service.Image)
 		if err != nil {

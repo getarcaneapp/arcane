@@ -96,12 +96,12 @@ func (s *Service) NamespaceDependents(ctx context.Context, compProj *composeType
 	return running, stopped
 }
 
-// RebuildSourceServices rebuilds the selected build services whose Git source has moved on.
+// RebuildSourceServices rebuilds the selected build and pull_policy never services whose Git source has moved on.
 func (s *Service) RebuildSourceServices(ctx context.Context, compProj *composeTypes.Project, services []string, progress io.Writer, user *types.Actor) error {
 	selected := projects.NormalizeBuildSelections(services)
 	for _, name := range slices.Sorted(maps.Keys(compProj.Services)) {
 		svc := compProj.Services[name]
-		if svc.Build == nil || svc.Image == "" || !projects.ServiceSelected(selected, name) {
+		if (svc.Build == nil && projects.NormalizePullPolicy(svc.PullPolicy) != composeTypes.PullPolicyNever) || svc.Image == "" || !projects.ServiceSelected(selected, name) {
 			continue
 		}
 		if _, err := s.buildService.RebuildFromSource(ctx, svc.Image, buildInternal.SourceRebuildOptions{

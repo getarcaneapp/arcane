@@ -1479,7 +1479,19 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 		Enabled:  true,
 	}}
 
-	require.NoError(t, svc.composeCoordinator.PullServices(ctx, projectDef, []string{"app", "app-copy", "sidecar", "builder"}, svc.deployment.ImageOperations(nil, credentials, nil), nil))
+	svc.composeCoordinator = projects.NewCoordinator(types.ComposeCommands{
+		Stop: func(context.Context, types.ComposeTarget) error {
+			return nil
+		},
+		Up: func(context.Context, types.ComposeUpOptions) error {
+			return nil
+		},
+	})
+	require.NoError(t, svc.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
+		Project:  projectDef,
+		Services: []string{"app", "app-copy", "sidecar", "builder"},
+		Images:   svc.deployment.ImageOperations(nil, credentials, nil),
+	}))
 	assert.Equal(t, 1, pullsByRef[privateImageRef], "duplicate service refs should only be pulled once")
 	assert.Equal(t, 1, pullsByRef[publicImageRef], "selected public image should still be pulled")
 	assert.Len(t, pullsByRef, 2, "build-backed services should not trigger image pulls")
@@ -1576,7 +1588,11 @@ func TestProjectService_ComposePullSelectedServices_LeavesRecordsWhenPullFails(t
 		CheckTime:      time.Now().UTC().Add(-time.Hour),
 	}).Error)
 
-	err = svc.composeCoordinator.PullServices(ctx, projectDef, []string{"app"}, svc.deployment.ImageOperations(nil, nil, nil), nil)
+	err = svc.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
+		Project:  projectDef,
+		Services: []string{"app"},
+		Images:   svc.deployment.ImageOperations(nil, nil, nil),
+	})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "failed to pull image")
 
