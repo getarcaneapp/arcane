@@ -1179,7 +1179,7 @@ func TestContainerRegistryService_InspectImageDigest_ShortRetryAfterUsesExponent
 	firstGap := callTimes[1].Sub(callTimes[0])
 	lastGap := callTimes[4].Sub(callTimes[3])
 	// Jittered gaps are ~500ms then ~1.7s (±30%); a fixed 500ms delay keeps them equal.
-	assert.Greater(t, lastGap, firstGap+digestRetryInitialInterval/2)
+	assert.Greater(t, lastGap, firstGap+250*time.Millisecond)
 }
 
 // The direct-HTTP fallback must not spend an anonymous request when a stored credential resolves the digest.

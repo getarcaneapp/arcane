@@ -19,10 +19,10 @@ import (
 	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/docker"
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/semver"
 
+	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
@@ -148,18 +148,9 @@ func ResolveHelperImage(ctx context.Context, dockerClient *mobyClient.Client, to
 		}
 	}
 
-	pullReader, pullErr := dockerClient.ImagePull(ctx, toolsImage, mobyClient.ImagePullOptions{})
+	pullErr := errors.Join(imageref.Pull(ctx, dockerClient, toolsImage, mobyClient.ImagePullOptions{}, io.Discard))
 	if pullErr == nil {
-		if pullReader == nil {
-			pullErr = errors.New("helper image pull returned no response body")
-		} else {
-			defer func() { _ = pullReader.Close() }()
-			if err := docker.RenderJSONMessageStream(pullReader, io.Discard); err != nil {
-				pullErr = fmt.Errorf("read helper image pull response: %w", err)
-			} else {
-				return toolsImage, nil
-			}
-		}
+		return toolsImage, nil
 	}
 
 	if fallback, ok := ResolveArcaneRuntimeImage(ctx, dockerClient).Get(); ok && strings.TrimSpace(fallback.Image) != "" {

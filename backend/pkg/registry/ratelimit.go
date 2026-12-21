@@ -2,9 +2,12 @@ package registry
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/cenkalti/backoff/v7"
 	"golang.org/x/sync/semaphore"
 
 	kit "kit.getarcane.app"
@@ -21,6 +24,8 @@ type (
 
 const (
 	defaultRegistryConcurrencyLimit int64 = 3
+	rateLimitRetryInitialInterval         = 500 * time.Millisecond
+	rateLimitRetryMaxInterval             = 10 * time.Second
 )
 
 var defaultRegistryLimits = map[string]int64{
@@ -84,6 +89,37 @@ func (r *RegistryRateLimiter) limitForRegistry(registry string) int64 {
 		return 4
 	}
 	return r.defaultLimit
+}
+
+// RateLimitBackOff is the jittered exponential backoff used between rate-limited registry attempts.
+func RateLimitBackOff() *backoff.ExponentialBackOff {
+	return &backoff.ExponentialBackOff{
+		InitialInterval:     rateLimitRetryInitialInterval,
+		RandomizationFactor: 0.3,
+		Multiplier:          backoff.DefaultMultiplier,
+		MaxInterval:         rateLimitRetryMaxInterval,
+	}
+}
+
+// RateLimitRetryError honours the daemon's "retry-after:" hint for backoff.Retry: a tiny wait
+// uses the regular backoff, a wait up to the cap is honoured, and anything else is permanent.
+func RateLimitRetryError(err error) error {
+	_, retryAfter, _ := strings.Cut(strings.ToLower(err.Error()), "retry-after:")
+	retryAfter, _, _ = strings.Cut(retryAfter, ",")
+	wait, parseErr := time.ParseDuration(strings.TrimSpace(retryAfter))
+	if parseErr == nil && wait <= rateLimitRetryInitialInterval {
+		return err
+	}
+	if parseErr == nil && wait <= rateLimitRetryMaxInterval {
+		return backoff.RetryAfter(wait, err)
+	}
+	return backoff.Permanent(err)
+}
+
+func IsRateLimitErrorString(msg string) bool {
+	return slices.ContainsFunc([]string{"toomanyrequests", "rate limit", "too many requests", "status: 429", "status 429", "retry-after"}, func(indicator string) bool {
+		return strings.Contains(strings.ToLower(msg), indicator)
+	})
 }
 
 func normalizeRegistryKey(registry string) string {
