@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -142,8 +143,17 @@ func RenderResult(data types.UpdaterResult) error {
 
 // CheckResult fails an updater run that reports failed resources, which a successful response alone does not.
 func CheckResult(data types.UpdaterResult) error {
-	if data.Failed > 0 {
+	if data.Failed == 0 {
+		return nil
+	}
+	var reasons []string
+	for _, item := range data.Items {
+		if item.Error != "" && (item.Status == types.UpdaterStatusFailed || item.Status == types.UpdaterStatusBlocked) {
+			reasons = append(reasons, cmp.Or(item.ResourceName, item.ResourceID)+": "+item.Error)
+		}
+	}
+	if len(reasons) == 0 {
 		return fmt.Errorf("updater failed for %d resources", data.Failed)
 	}
-	return nil
+	return fmt.Errorf("updater failed for %d resources: %s", data.Failed, strings.Join(reasons, "; "))
 }
