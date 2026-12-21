@@ -270,6 +270,14 @@ func (s *DockerClientService) RefreshClient(ctx context.Context) error {
 	return nil
 }
 
+func (s *DockerClientService) Hostname(ctx context.Context) string {
+	// Best-effort lookup: ignore errors so callers can fall back on an empty hostname.
+	info, _ := s.Call(ctx, TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+		return cli.Info(ctx, mobyClient.InfoOptions{})
+	})
+	return strings.TrimSpace(info.Info.Name)
+}
+
 func (s *DockerClientService) Engine(ctx context.Context) (compat.EngineCompatibilityInfo, error) {
 	s.mu.Lock()
 	if s.engineClient != nil && s.engineClient == s.Client {

@@ -93,9 +93,14 @@ type (
 		UpdateTimeFormat  bool
 		UpdateFontSize    bool
 	}
+
+	WriteSource uint8
 )
 
 const (
+	localWrite WriteSource = iota
+	ScimProvisioning
+
 	BackdropMaxBytes         = 10 << 20
 	InitialAdminPasswordFile = "initial-admin-password"
 )
@@ -264,16 +269,16 @@ func (s *UserService) CreateUser(ctx context.Context, localUser *User) (*User, e
 	}
 
 	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if claimErr := ClaimUsername(tx, username, ""); claimErr != nil {
+			return claimErr
+		}
 		if localUser.OidcSubjectId == nil {
 			if ensureEmailErr := ensureEmailAvailable(tx, localUser.ID, localUser.Email); ensureEmailErr != nil {
 				return ensureEmailErr
 			}
 		}
 		if createUserErr := tx.Create(localUser).Error; createUserErr != nil {
-			if database.IsDuplicateKeyError(tx, createUserErr) {
-				return ErrUsernameTaken
-			}
-			return fmt.Errorf("failed to create user: %w", createUserErr)
+			return duplicateUserError(tx, createUserErr, "failed to create user")
 		}
 		return nil
 	})
@@ -377,12 +382,47 @@ func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerm
 	}
 	updated, err := s.updateUserInTx(ctx, localUser.ID, actorPerms, func(_ *User) (*User, error) {
 		return localUser, nil
-	})
+	}, localWrite)
 	if err != nil {
 		return nil, err
 	}
 	*localUser = *updated
 	return localUser, nil
+}
+
+func (s *UserService) UpdateProvisionedUser(ctx context.Context, id string, prepare func(*User) (User, error)) (*User, error) {
+	var wasDisabled bool
+	updated, err := s.updateUserInTx(ctx, id, nil, func(current *User) (*User, error) {
+		if targetErr := checkProvisioningTarget(current); targetErr != nil {
+			return nil, targetErr
+		}
+		wasDisabled = current.Disabled
+		desired, prepareErr := prepare(current)
+		if prepareErr != nil {
+			return nil, prepareErr
+		}
+		if normalizeErr := normalization.Normalize(&desired); normalizeErr != nil {
+			return nil, normalizeErr
+		}
+		return &desired, nil
+	}, ScimProvisioning)
+	if err != nil {
+		return nil, err
+	}
+	if updated.Disabled != wasDisabled {
+		slog.InfoContext(ctx, "SCIM user active state changed", "userId", id, "active", !updated.Disabled)
+	}
+	return updated, nil
+}
+
+func checkProvisioningTarget(target *User) error {
+	if target.IsServiceAccount {
+		return common.ErrUserNotFound
+	}
+	if target.LdapID != nil {
+		return ErrLdapManaged
+	}
+	return nil
 }
 
 // UpdateProfile applies submitted profile fields and merges preferences against the locked DB row.
@@ -409,12 +449,23 @@ func (s *UserService) UpdateProfile(ctx context.Context, userID string, patch Pr
 			return nil, err
 		}
 		return next, nil
-	})
+	}, localWrite)
 }
 
-func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPerms *authz.PermissionSet, prepare func(current *User) (*User, error)) (*User, error) {
+func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPerms *authz.PermissionSet, prepare func(current *User) (*User, error), source WriteSource) (*User, error) {
+	columns := []string{"username", "display_name", "email", "updated_at"}
+	if source == ScimProvisioning {
+		columns = append(columns, "scim_external_id", "scim_email_type", "scim_given_name", "scim_family_name", "disabled")
+	} else {
+		columns = append(columns, "locale", "time_format", "font_size", "preferences")
+	}
 	var updated User
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if source == ScimProvisioning {
+			if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+				return err
+			}
+		}
 		if err := s.checkTargetPrivilege(ctx, tx, actorPerms, userID); err != nil {
 			return err
 		}
@@ -426,58 +477,103 @@ func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPe
 		if err != nil {
 			return err
 		}
-		trimmedEmail := strings.TrimSpace(kit.FromPtr(localUser.Email))
-		profileChanged := localUser.Username != current.Username ||
-			kit.FromPtr(localUser.DisplayName) != kit.FromPtr(current.DisplayName) ||
-			!strings.EqualFold(kit.FromPtr(current.Email), trimmedEmail)
-		if profileChanged && current.LdapID != nil && s.settingsService.GetBoolSetting(ctx, "ldapEnabled") {
-			return ErrLdapManaged
+		if source == ScimProvisioning && sameProvisionedUser(&current, localUser) {
+			updated = current
+			return nil
 		}
-		if strings.EqualFold(kit.FromPtr(current.Email), trimmedEmail) {
-			localUser.Email = kit.Ternary(trimmedEmail == "", nil, &trimmedEmail)
-		} else {
-			if s.settingsService.GetBoolSetting(ctx, "oidcMergeAccounts") {
-				return ErrEmailChangeBlocked
-			}
-			email, normalizeErr := normalizeOptionalEmail(localUser.Email)
-			if normalizeErr != nil {
-				return normalizeErr
-			}
-			localUser.Email = email
-			if ensureErr := ensureEmailAvailable(tx, userID, localUser.Email); ensureErr != nil {
-				return ensureErr
-			}
+		email, profileErr := s.validateProfileChange(ctx, tx, &current, localUser, source)
+		if profileErr != nil {
+			return profileErr
 		}
 		if updateErr := tx.Model(&User{}).
 			Where("id = ?", userID).
-			Select("username", "display_name", "email", "locale", "time_format", "font_size", "preferences", "updated_at").
+			Select(columns).
 			Updates(&User{
 				BaseModel: database.BaseModel{
 					UpdatedAt: new(time.Now()),
 				},
-				Username:    localUser.Username,
-				DisplayName: localUser.DisplayName,
-				Email:       localUser.Email,
-				Locale:      localUser.Locale,
-				TimeFormat:  localUser.TimeFormat,
-				FontSize:    localUser.FontSize,
-				Preferences: localUser.Preferences,
+				Username:       localUser.Username,
+				DisplayName:    localUser.DisplayName,
+				Email:          email,
+				Locale:         localUser.Locale,
+				TimeFormat:     localUser.TimeFormat,
+				FontSize:       localUser.FontSize,
+				Preferences:    localUser.Preferences,
+				ScimExternalID: localUser.ScimExternalID,
+				ScimEmailType:  localUser.ScimEmailType,
+				ScimGivenName:  localUser.ScimGivenName,
+				ScimFamilyName: localUser.ScimFamilyName,
+				Disabled:       localUser.Disabled,
 			}).Error; updateErr != nil {
-			if database.IsDuplicateKeyError(tx, updateErr) {
-				return ErrUsernameTaken
+			return duplicateUserError(tx, updateErr, "failed to update user")
+		}
+		if source == ScimProvisioning && localUser.Disabled {
+			if revokeErr := s.revokeSessionsExcept(ctx, tx, userID, ""); revokeErr != nil {
+				return revokeErr
 			}
-			return fmt.Errorf("failed to update user: %w", updateErr)
+			if adminErr := s.roleService.AssertGlobalAdminExists(ctx, tx); adminErr != nil {
+				return adminErr
+			}
 		}
 		if reloadErr := tx.Where("id = ?", userID).First(&updated).Error; reloadErr != nil {
 			return fmt.Errorf("failed to reload user: %w", reloadErr)
 		}
 		return nil
 	})
+	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
+		return nil, ErrCannotRemoveLastAdmin
+	}
 	if err != nil {
 		return nil, err
 	}
 	s.InvalidateUser(updated.ID)
 	return &updated, nil
+}
+
+func sameProvisionedUser(current, desired *User) bool {
+	return current.Username == desired.Username &&
+		current.Disabled == desired.Disabled &&
+		kit.FromPtr(current.DisplayName) == kit.FromPtr(desired.DisplayName) &&
+		kit.FromPtr(current.Email) == kit.FromPtr(desired.Email) &&
+		kit.FromPtr(current.ScimExternalID) == kit.FromPtr(desired.ScimExternalID) &&
+		current.ScimEmailType == desired.ScimEmailType &&
+		current.ScimGivenName == desired.ScimGivenName &&
+		current.ScimFamilyName == desired.ScimFamilyName
+}
+
+func (s *UserService) validateProfileChange(ctx context.Context, tx *gorm.DB, current, desired *User, source WriteSource) (*string, error) {
+	trimmedEmail := strings.TrimSpace(kit.FromPtr(desired.Email))
+	emailChanged := !strings.EqualFold(kit.FromPtr(current.Email), trimmedEmail)
+	profileChanged := desired.Username != current.Username || kit.FromPtr(desired.DisplayName) != kit.FromPtr(current.DisplayName) || emailChanged
+	if profileChanged && current.LdapID != nil && s.settingsService.GetBoolSetting(ctx, "ldapEnabled") {
+		return nil, ErrLdapManaged
+	}
+	if desired.Username != current.Username {
+		if err := ClaimUsername(tx, desired.Username, current.ID); err != nil {
+			return nil, err
+		}
+	}
+	if !emailChanged {
+		return kit.NonZeroPtr(trimmedEmail), nil
+	}
+	if source == localWrite && s.settingsService.GetBoolSetting(ctx, "oidcMergeAccounts") {
+		return nil, ErrEmailChangeBlocked
+	}
+	email, err := normalizeOptionalEmail(desired.Email)
+	if err != nil {
+		return nil, err
+	}
+	if ensureErr := ensureEmailAvailable(tx, current.ID, email); ensureErr != nil {
+		return nil, ensureErr
+	}
+	return email, nil
+}
+
+func duplicateUserError(tx *gorm.DB, err error, action string) error {
+	if database.IsDuplicateKeyError(tx, err) {
+		return ErrUsernameTaken
+	}
+	return fmt.Errorf("%s: %w", action, err)
 }
 
 func normalizeOptionalEmail(email *string) (*string, error) {
@@ -489,6 +585,26 @@ func normalizeOptionalEmail(email *string) (*string, error) {
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "email", Err: errors.New("email must be a valid email address")})
 	}
 	return &trimmedEmail, nil
+}
+
+func WhereUsernameEqualFold(query *gorm.DB, username string) *gorm.DB {
+	if query.Name() == "sqlite" {
+		return query.Where("casefold(username) = casefold(?)", username)
+	}
+	return query.Where("LOWER(username) = LOWER(?)", username)
+}
+
+func ClaimUsername(tx *gorm.DB, username, userID string) error {
+	if tx.Name() == "postgres" {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('users.username'), hashtext(LOWER(?)))", username).Error; err != nil {
+			return fmt.Errorf("failed to lock username: %w", err)
+		}
+	}
+	var ids []string
+	if err := WhereUsernameEqualFold(tx.Model(&User{}), username).Where("id <> ?", userID).Limit(1).Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("failed to check username availability: %w", err)
+	}
+	return kit.Ternary[error](len(ids) > 0, ErrUsernameTaken, nil)
 }
 
 func ensureEmailAvailable(tx *gorm.DB, userID string, email *string) error {
@@ -725,6 +841,9 @@ func (s *UserService) CreateDefaultAdmin(ctx context.Context, opts DefaultAdminO
 				PasswordHash:           hashedPassword,
 				RequiresPasswordChange: opts.Password == "",
 			}
+			if claimErr := ClaimUsername(tx, opts.Username, ""); claimErr != nil {
+				return claimErr
+			}
 			if createAdminUserErr := tx.Create(userModel).Error; createAdminUserErr != nil {
 				return fmt.Errorf("failed to create default admin user: %w", createAdminUserErr)
 			}
@@ -803,7 +922,7 @@ func (s *UserService) grantDefaultAdminRole(ctx context.Context, adminUserID str
 	return nil
 }
 
-func (s *UserService) DeleteUser(ctx context.Context, id string, actorPerms *authz.PermissionSet) error {
+func (s *UserService) DeleteUser(ctx context.Context, id string, actorPerms *authz.PermissionSet, sources ...WriteSource) error {
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
 			return err
@@ -814,6 +933,11 @@ func (s *UserService) DeleteUser(ctx context.Context, id string, actorPerms *aut
 		target, err := s.getUser(ctx, id, tx)
 		if err != nil {
 			return fmt.Errorf("failed to load user: %w", err)
+		}
+		if slices.Contains(sources, ScimProvisioning) {
+			if targetErr := checkProvisioningTarget(target); targetErr != nil {
+				return targetErr
+			}
 		}
 		if target.LdapID != nil && !target.Disabled && s.settingsService.GetBoolSetting(ctx, "ldapEnabled") {
 			return ErrLdapUserNotDisabled

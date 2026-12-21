@@ -444,7 +444,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 		return out
 	}
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 147))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 148))
 	checker := expanded("image-updates:check", "image-updates:apply")
 	assert.Equal(t, map[string][]string{
 		"r1": {"containers:list"},
@@ -503,7 +503,7 @@ func TestMigration102_CleansUpRBACPermissions(t *testing.T) {
 	assert.Zero(t, shortIDs)
 	assert.NotContains(t, apiKeyPermissionsFor("k3"), "plugins:execute@e1")
 
-	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 146))
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 147))
 	prior := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
 		return strings.HasPrefix(permission, "plugins:")
 	})
@@ -2110,6 +2110,26 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	}
 	require.NoError(t, rows.Err())
 	return strings.Join(steps, "\n")
+}
+
+func TestMigration00147_ScimUsersUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-scim-users.db")
+	rawDB.SetMaxOpenConns(1)
+	const schemaObjects = `SELECT
+		(SELECT COUNT(*) FROM pragma_table_info('users') WHERE name IN ('scim_external_id', 'scim_email_type', 'scim_given_name', 'scim_family_name')) +
+		(SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_users_scim_external_id')`
+	var count int
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 147))
+	require.NoError(t, rawDB.QueryRowContext(ctx, schemaObjects).Scan(&count))
+	assert.Equal(t, 5, count)
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, scim_external_id) VALUES ('s1', 'alice', '', 'ext-1')`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, scim_external_id) VALUES ('s2', 'bob', '', 'ext-1')`)
+	require.NoError(t, err)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 146))
+	require.NoError(t, rawDB.QueryRowContext(ctx, schemaObjects).Scan(&count))
+	assert.Zero(t, count)
 }
 
 func TestMigration00146_VulnerabilityIgnoreMatchUpDown(t *testing.T) {

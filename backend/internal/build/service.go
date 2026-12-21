@@ -88,8 +88,9 @@ type (
 	}
 
 	SourceRebuildOptions struct {
-		Progress io.Writer
-		User     *types.Actor
+		RecordSource func(context.Context, string, mobyClient.ImageInspectResult, SourceCheck)
+		Progress     io.Writer
+		User         *types.Actor
 		// ScanCurrent gates an already-current image whatever its containers run, for callers
 		// that know they move older containers onto it.
 		ScanCurrent bool
@@ -561,7 +562,11 @@ func (s *BuildService) RebuildFromSource(
 		return check.Tracked, err
 	}
 	if !check.HasUpdate {
-		return true, s.gateSourceImage(ctx, imageRef, replaced.ID, options, true)
+		err = s.gateSourceImage(ctx, imageRef, replaced.ID, options, true)
+		if err == nil && options.RecordSource != nil {
+			options.RecordSource(ctx, imageRef, replaced, check)
+		}
+		return true, err
 	}
 
 	var build ImageBuild
@@ -612,13 +617,23 @@ func (s *BuildService) RebuildFromSource(
 	if err != nil {
 		return true, fmt.Errorf("failed to inspect rebuilt image: %w", err)
 	}
-	if rebuilt.ID == replaced.ID {
-		return true, s.gateSourceImage(ctx, imageRef, rebuilt.ID, options, true)
+	current := rebuilt.ID == replaced.ID
+	if err = s.gateSourceImage(ctx, imageRef, rebuilt.ID, options, current); err != nil {
+		if !current {
+			s.restoreReplacedImage(ctx, tags, replaced.ID, rebuilt.ID)
+		}
+		return true, err
 	}
-	if err = s.gateSourceImage(ctx, imageRef, rebuilt.ID, options, false); err != nil {
-		s.restoreReplacedImage(ctx, tags, replaced.ID, rebuilt.ID)
+	if options.RecordSource != nil {
+		// The Git head may have moved while the build was running.
+		fresh, checkErr := s.CheckSource(ctx, imageRef, kit.FromPtr(rebuilt.Config).Labels)
+		if checkErr != nil {
+			slog.WarnContext(ctx, "failed to check rebuilt image source", "imageRef", imageRef, "error", checkErr)
+		} else if fresh.Tracked {
+			options.RecordSource(ctx, imageRef, rebuilt, fresh)
+		}
 	}
-	return true, err
+	return true, nil
 }
 
 // gateSourceImage holds the image a source rebuild leaves on imageRef to the update gate. An

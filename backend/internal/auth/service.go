@@ -482,25 +482,24 @@ func (s *AuthService) resolveOidcUsername(ctx context.Context, userInfo types.Oi
 	// CreateUser trims usernames; check availability using the same value.
 	username := strings.TrimSpace(cmp.Or(userInfo.PreferredUsername, generateUsernameFromEmail(userInfo.Email, userInfo.Subject)))
 
-	if _, lookupErr := s.userService.GetUserByUsername(ctx, username); errors.Is(lookupErr, common.ErrUserNotFound) {
-		return username, nil
-	} else if lookupErr != nil {
-		return "", lookupErr
-	}
-
 	base := uniqueOidcUsername(username, userInfo.Subject)
-	unique := base
-	for i := 2; ; i++ {
-		_, candidateErr := s.userService.GetUserByUsername(ctx, unique)
-		if errors.Is(candidateErr, common.ErrUserNotFound) {
-			slog.InfoContext(ctx, "OIDC username already taken by an existing account; assigning a unique username instead",
-				"username", username, "uniqueUsername", unique, "subject", userInfo.Subject)
-			return unique, nil
+	candidate := username
+	for i := 1; ; i++ {
+		var count int64
+		if err := userInternal.WhereUsernameEqualFold(s.db.WithContext(ctx).Model(&userInternal.User{}), candidate).Count(&count).Error; err != nil {
+			return "", fmt.Errorf("failed to check OIDC username: %w", err)
 		}
-		if candidateErr != nil {
-			return "", candidateErr
+		if count == 0 {
+			if candidate != username {
+				slog.InfoContext(ctx, "OIDC username already taken by an existing account; assigning a unique username instead",
+					"username", username, "uniqueUsername", candidate, "subject", userInfo.Subject)
+			}
+			return candidate, nil
 		}
-		unique = base + "_" + strconv.Itoa(i)
+		candidate = base
+		if i > 1 {
+			candidate += "_" + strconv.Itoa(i)
+		}
 	}
 }
 

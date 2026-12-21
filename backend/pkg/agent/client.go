@@ -290,6 +290,7 @@ func (c *TunnelClient) serveTunnelSession(ctx context.Context, conn TunnelConnec
 			tunnelCapabilityProjectLogResume,
 			TunnelCapabilityDiagnosticsProfiling,
 			TunnelCapabilityVolumeContainerNames,
+			TunnelCapabilityBuiltinVariables,
 			tunnelCapabilityMuxWindowPrefix + strconv.Itoa(streamWindowMiB),
 			tunnelCapabilityReadinessLease,
 		},

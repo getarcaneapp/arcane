@@ -242,6 +242,7 @@ func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 		RecordUpdate:     service.recordSingleContainerUpdate,
 		FreezeContainer:  service.recovery.FreezeContainer,
 		ConfirmTarget:    service.recovery.ConfirmTarget,
+		SelfUpdating:     selfUpdateTriggered,
 		ResumeTarget:     service.recovery.ResumeTarget,
 		WithFrozenTarget: service.recovery.WithSingleTarget,
 	})
@@ -1206,9 +1207,10 @@ func (s *UpdaterService) PullImage(ctx context.Context, imageRef string, progres
 	gate := vulnerabilityInternal.NewUpdateGate(ctx, s.deps.Settings)
 	// A pending update moves containers onto the tag, so even an already-current image is scanned.
 	if handled, err := s.deps.Builds.RebuildFromSource(ctx, imageRef, buildInternal.SourceRebuildOptions{
-		Progress:    writer,
-		User:        &s.deps.SystemUser,
-		ScanCurrent: true,
+		Progress:     writer,
+		User:         &s.deps.SystemUser,
+		ScanCurrent:  true,
+		RecordSource: s.deps.ImageUpdates.RecordSourceUpdate,
 	}); handled || err != nil {
 		s.recordGateBlock(ctx, imageRef, "", gate, err)
 		return err

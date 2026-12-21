@@ -23,6 +23,7 @@ import (
 	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
+	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -34,18 +35,27 @@ type (
 		RebuildFromSource(ctx context.Context, imageRef string, options buildInternal.SourceRebuildOptions) (bool, error)
 	}
 
+	Params struct {
+		ImageService       *imageInternal.ImageService
+		ImageUpdateService *imageupdateInternal.ImageUpdateService
+		DockerService      *dockerInternal.DockerClientService
+		BuildService       Builder
+	}
+
 	Service struct {
+		imageUpdates  *imageupdateInternal.ImageUpdateService
 		imageService  *imageInternal.ImageService
 		dockerService *dockerInternal.DockerClientService
 		buildService  Builder
 	}
 )
 
-func New(imageService *imageInternal.ImageService, dockerService *dockerInternal.DockerClientService, buildService Builder) *Service {
-	return &Service{
-		imageService:  imageService,
-		dockerService: dockerService,
-		buildService:  buildService,
+func New(p Params) *Service {
+	return &Service{ //exhaustruct:enforce
+		imageUpdates:  p.ImageUpdateService,
+		imageService:  p.ImageService,
+		dockerService: p.DockerService,
+		buildService:  p.BuildService,
 	}
 }
 
@@ -95,9 +105,9 @@ func (s *Service) RebuildSourceServices(ctx context.Context, compProj *composeTy
 			continue
 		}
 		if _, err := s.buildService.RebuildFromSource(ctx, svc.Image, buildInternal.SourceRebuildOptions{
-			Progress:    progress,
-			User:        cmp.Or(user, &types.SystemUser),
-			ScanCurrent: false,
+			Progress:     progress,
+			User:         cmp.Or(user, &types.SystemUser),
+			RecordSource: s.imageUpdates.RecordSourceUpdate,
 		}); err != nil {
 			return fmt.Errorf("rebuild service %s from source: %w", name, err)
 		}
@@ -114,9 +124,9 @@ func (s *Service) ImageOperations(user *types.Actor, credentials []types.Contain
 				return s.imageService.RequireLocalImage(ctx, ref, pinned)
 			}
 			if handled, err := s.buildService.RebuildFromSource(ctx, ref, buildInternal.SourceRebuildOptions{
-				Progress:    progress,
-				User:        cmp.Or(user, &types.SystemUser),
-				ScanCurrent: false,
+				Progress:     progress,
+				User:         cmp.Or(user, &types.SystemUser),
+				RecordSource: s.imageUpdates.RecordSourceUpdate,
 			}); handled || err != nil {
 				return err
 			}

@@ -379,11 +379,8 @@ func (s *EnvironmentService) ResolveEnvironmentName(ctx context.Context, environ
 
 func (s *EnvironmentService) EnsureLocalEnvironment(ctx context.Context, appUrl string) error {
 	hostName := func() string {
-		info, _ := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
-			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
-		})
 		osHostName, _ := os.Hostname()
-		return cmp.Or(strings.TrimSpace(info.Info.Name), strings.TrimSpace(osHostName), localEnvironmentFallbackName)
+		return cmp.Or(s.dockerService.Hostname(ctx), strings.TrimSpace(osHostName), localEnvironmentFallbackName)
 	}
 
 	var existingEnv Environment
@@ -497,7 +494,8 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, id string, u
 	if name, ok := updates["name"].(string); ok {
 		updates["name"] = normalization.Text(name, normalization.TextOptions{Trim: true, NFC: true})
 	}
-	if _, err := s.GetEnvironmentByID(ctx, id); err != nil {
+	current, err := s.GetEnvironmentByID(ctx, id)
+	if err != nil {
 		return nil, err
 	}
 
@@ -506,7 +504,16 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, id string, u
 	if updateEnvironmentErr := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", id).Updates(updates).Error; updateEnvironmentErr != nil {
 		return nil, fmt.Errorf("failed to update environment: %w", updateEnvironmentErr)
 	}
-	return s.afterEnvironmentUpdate(ctx, id, updates, userID, username)
+	updated, err := s.afterEnvironmentUpdate(ctx, id, updates, userID, username)
+	if err != nil {
+		return nil, err
+	}
+	if updated.Enabled && current.Name != updated.Name && !s.config.AgentEnabled {
+		if syncErr := s.variableSyncer.SyncEnvironment(ctx, id); syncErr != nil {
+			slog.WarnContext(ctx, "Failed to sync variables after environment rename", "environmentId", id, "error", syncErr)
+		}
+	}
+	return updated, nil
 }
 
 func (s *EnvironmentService) afterEnvironmentUpdate(ctx context.Context, id string, updates map[string]any, userID, username *string) (*Environment, error) {

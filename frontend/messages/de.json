@@ -4672,7 +4672,7 @@
   "copy_or_move": "Copy or Move",
   "copy_or_move_project": "Copy or Move Project",
   "copy_or_move_project_description": "Copy or move this project to another environment.",
-  "target_environment": "Target Environment",
+  "target_environment": "Zielumgebung",
   "project_name": "Project Name",
   "include_volume_data": "Include Volume Data",
   "include_volume_data_description": "The source project is stopped while volume data is copied.",
@@ -5374,5 +5374,6 @@
   "tools_image_version": "Tools Image Version",
   "tools_image_version_description": "Choose a specific release or follow the latest tag. Older releases may not support all features.",
   "always_pull_tools_image": "Always Pull Tools Image",
-  "always_pull_tools_image_description": "Pull the selected tag before use. When off, Arcane reuses the local image and only pulls it if missing."
+  "always_pull_tools_image_description": "Pull the selected tag before use. When off, Arcane reuses the local image and only pulls it if missing.",
+  "ssh_public_key": "SSH public key"
 }
