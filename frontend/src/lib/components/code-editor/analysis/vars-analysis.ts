@@ -62,24 +62,13 @@ function parseEnvVariables(envContent: string): Map<string, string> {
 	return values;
 }
 
-function buildVariableSourceMap(context: EditorContext): Map<string, VariableSource> {
-	const source = new Map<string, VariableSource>();
-	const envValues = parseEnvVariables(context.envContent ?? '');
-
-	for (const key of envValues.keys()) {
-		source.set(key, 'env');
-	}
-
-	for (const key of Object.keys(context.globalVariables ?? {})) {
-		if (!source.has(key)) {
-			source.set(key, 'global');
-		}
-	}
-
-	return source;
-}
+let parsedEnv: { content: string; values: Map<string, string> } | null = null;
 
 export function resolveVariableSource(variableName: string, context: EditorContext): VariableSource | null {
-	const source = buildVariableSourceMap(context);
-	return source.get(variableName) ?? null;
+	const envContent = context.envContent ?? '';
+	if (parsedEnv?.content !== envContent) {
+		parsedEnv = { content: envContent, values: parseEnvVariables(envContent) };
+	}
+	if (parsedEnv.values.has(variableName)) return 'env';
+	return Object.hasOwn(context.globalVariables ?? {}, variableName) ? 'global' : null;
 }
