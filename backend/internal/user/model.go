@@ -23,6 +23,10 @@ type (
 		OidcAccessTokenExpiresAt *time.Time `json:"-"`
 		BackdropHash             *string    `json:"-" gorm:"column:backdrop_hash"`
 		LdapID                   *string    `json:"ldapId,omitempty" gorm:"column:ldap_id;uniqueIndex:idx_users_ldap_id"`
+		ScimExternalID           *string    `json:"-" gorm:"column:scim_external_id;index:idx_users_scim_external_id"`
+		ScimEmailType            string     `json:"-"`
+		ScimGivenName            string     `json:"-"`
+		ScimFamilyName           string     `json:"-"`
 
 		Username               string           `json:"username" sortable:"true"`
 		PasswordHash           string           `json:"-" gorm:"column:password_hash"`

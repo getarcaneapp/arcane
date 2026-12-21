@@ -206,6 +206,8 @@ linters:
           alias: roleInternal
         - pkg: getarcane.dev/arcane/v3/internal/s3
           alias: s3Internal
+        - pkg: getarcane.dev/arcane/v3/internal/scim
+          alias: scimInternal
         - pkg: getarcane.dev/arcane/v3/internal/search
           alias: searchInternal
         - pkg: getarcane.dev/arcane/v3/internal/session

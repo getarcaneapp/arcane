@@ -893,14 +893,17 @@ func TestFindOrCreateOidcUser_MergeEnabled_EmailNotVerified_NoExistingUser_Creat
 	fetched, err := userSvc.GetUserByOidcSubjectId(ctx, userInfo.Subject)
 	require.NoError(t, err)
 	require.Equal(t, created.ID, fetched.ID)
-	otherInfo := userInfo
-	otherInfo.Subject = "another-subject"
-	otherInfo.Email = "other@example.com"
+	otherInfo := types.OidcUserInfo{
+		Subject:           "another-subject",
+		PreferredUsername: "JOSE\u0301",
+		Email:             "other@example.com",
+		Name:              userInfo.Name,
+	}
 	other, isNew, err := authSvc.findOrCreateOidcUser(ctx, otherInfo, &types.OidcTokenResponse{AccessToken: "other-token"})
 	require.NoError(t, err)
 	require.True(t, isNew)
 	require.NotEqual(t, created.ID, other.ID)
-	require.NotEqual(t, created.Username, other.Username)
+	require.Equal(t, uniqueOidcUsername(otherInfo.PreferredUsername, otherInfo.Subject), other.Username)
 }
 
 func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {

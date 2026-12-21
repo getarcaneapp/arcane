@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 	"modernc.org/sqlite"
 )
@@ -15,6 +16,22 @@ var (
 	registerOnce sync.Once
 	errRegister  error
 )
+
+func init() {
+	fold := cases.Fold()
+	sqlite.MustRegisterDeterministicScalarFunction("casefold", 1,
+		func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+			if args[0] == nil {
+				return nil, nil
+			}
+			value, ok := args[0].(string)
+			if !ok {
+				return nil, errors.New("casefold requires text")
+			}
+			return fold.String(value), nil
+		},
+	)
+}
 
 func RegisterFunctions() error {
 	registerOnce.Do(func() {

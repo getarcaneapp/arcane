@@ -25,6 +25,7 @@ import (
 	oidcInternal "getarcane.dev/arcane/v3/internal/oidc"
 	passkeyInternal "getarcane.dev/arcane/v3/internal/passkey"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
+	scimInternal "getarcane.dev/arcane/v3/internal/scim"
 	searchInternal "getarcane.dev/arcane/v3/internal/search"
 	telemetryInternal "getarcane.dev/arcane/v3/internal/telemetry"
 	templateInternal "getarcane.dev/arcane/v3/internal/template"
@@ -53,6 +54,7 @@ type ManagerHandlerDeps struct {
 	Role         *roleInternal.Module
 	Group        *groupInternal.Module
 	Ldap         *ldapInternal.Module
+	Scim         *scimInternal.Module
 }
 
 const scalarDocsHTML = `<!doctype html>
@@ -106,6 +108,7 @@ func registerManagerRoutes(api huma.API, p SetupParams) {
 	})
 	telemetryInternal.RegisterRoutes(api, telemetryInternal.NewService())
 	p.ManagerDeps.Ldap.RegisterRoutes(api)
+	p.ManagerDeps.Scim.RegisterRoutes(api)
 	huma.Register(api, huma.Operation{
 		OperationID: "get-api-docs",
 		Method:      http.MethodGet,

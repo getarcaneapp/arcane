@@ -52,6 +52,12 @@ type (
 		Submitted map[string]bool
 		Request   types.ApiKey
 	}
+
+	ManagedApiKey struct {
+		ManagedBy   string
+		Name        string
+		Permissions []string
+	}
 )
 
 const (
@@ -680,6 +686,72 @@ func (s *ApiKeyService) ReconcileDefaultAdminAPIKey(ctx context.Context, usernam
 	s.invalidateValidatedKeys(affectedIDs...)
 	s.rejectedKeyCache.Delete(s.hashRawAPIKey(rawKey))
 	return nil
+}
+
+func (s *ApiKeyService) revokeManagedKeys(tx *gorm.DB, managedBy string) ([]string, error) {
+	if tx.Name() == "postgres" {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('api_keys.managed_by'), hashtext(?))", managedBy).Error; err != nil {
+			return nil, fmt.Errorf("failed to lock managed API keys: %w", err)
+		}
+	}
+	var ids []string
+	if err := tx.Model(&ApiKey{}).Where("managed_by = ?", managedBy).Pluck("id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("failed to load managed API keys: %w", err)
+	}
+	return ids, s.deleteManagedAPIKeysByIDs(tx, ids)
+}
+
+func (s *ApiKeyService) ReplaceManagedApiKey(ctx context.Context, opts ManagedApiKey) (*types.ApiKeyCreatedDto, error) {
+	rawKey, err := s.generateApiKey()
+	if err != nil {
+		return nil, err
+	}
+	var created *types.ApiKeyCreatedDto
+	var revokedIDs []string
+	if txErr := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var revokeErr error
+		if revokedIDs, revokeErr = s.revokeManagedKeys(tx, opts.ManagedBy); revokeErr != nil {
+			return revokeErr
+		}
+		var createErr error
+		if created, createErr = s.createAPIKeyWithRawKey(ctx, tx, nil, rawKey, types.ApiKey{Name: opts.Name}, &opts.ManagedBy, nil, ApiKeyKindScoped); createErr != nil {
+			return createErr
+		}
+		grants := make([]roleInternal.ApiKeyPermission, len(opts.Permissions))
+		for i, permission := range opts.Permissions {
+			grants[i] = roleInternal.ApiKeyPermission{ApiKeyID: created.ID, Permission: permission}
+		}
+		return s.roleService.SetApiKeyPermissionsInDB(ctx, tx, created.ID, grants)
+	}); txErr != nil {
+		return nil, txErr
+	}
+	s.invalidateValidatedKeys(revokedIDs...)
+	created.Permissions = s.loadKeyGrants(ctx, created.ID)
+	return created, nil
+}
+
+func (s *ApiKeyService) DeleteManagedApiKeys(ctx context.Context, managedBy string) error {
+	var ids []string
+	if err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var revokeErr error
+		ids, revokeErr = s.revokeManagedKeys(tx, managedBy)
+		return revokeErr
+	}); err != nil {
+		return err
+	}
+	s.invalidateValidatedKeys(ids...)
+	return nil
+}
+
+func (s *ApiKeyService) GetManagedApiKey(ctx context.Context, managedBy string) (*types.ApiKey, error) {
+	var keys []ApiKey
+	if err := s.db.WithContext(ctx).Preload("PermissionGrants").Where("managed_by = ?", managedBy).Order("created_at DESC").Limit(1).Find(&keys).Error; err != nil {
+		return nil, fmt.Errorf("failed to load managed API key: %w", err)
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	return new(toAPIKeyDTOWithPermissions(&keys[0], false)), nil
 }
 
 func (s *ApiKeyService) CreateEnvironmentApiKey(ctx context.Context, environmentID string) (*types.ApiKeyCreatedDto, error) {
