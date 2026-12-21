@@ -1107,8 +1107,13 @@ func (s *Service) relay(ctx context.Context, r *run, kind, artifact string, sour
 	size := units.BytesSize(float64(source.Size))
 	s.report(ctx, r, types.ActivityMessageLevelInfo, fmt.Sprintf("Copying the %s (%s)", artifact, size))
 	failures := 0
+	pending := received.ReceivedChunks
+	slices.Sort(pending)
 	for index := 0; index < source.TotalChunks; {
-		if slices.Contains(received.ReceivedChunks, index) {
+		for len(pending) > 0 && pending[0] < index {
+			pending = pending[1:]
+		}
+		if len(pending) > 0 && pending[0] == index {
 			index++
 			continue
 		}
