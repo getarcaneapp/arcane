@@ -372,7 +372,7 @@ func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provid
 	case provider == notifications.NotificationProviderGeneric:
 		genericConfig, decodeErr := notifications.DecodeConfig[notifications.GenericConfig](localConfig, "Generic")
 		if decodeErr != nil {
-			return nil, decodeErr
+			return nil, common.Classify(common.ErrValidation, decodeErr)
 		}
 		if validateErr := notifications.ValidateGenericPayloadTemplate(genericConfig); validateErr != nil {
 			return nil, common.Classify(common.ErrInvalidNotificationPayloadTemplate, validateErr)
@@ -380,7 +380,7 @@ func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provid
 	case provider == notifications.NotificationProviderEmail:
 		emailConfig, decodeErr := notifications.DecodeConfig[notifications.EmailConfig](localConfig, "email")
 		if decodeErr != nil {
-			return nil, decodeErr
+			return nil, common.Classify(common.ErrValidation, decodeErr)
 		}
 		// A disabled provider keeps its template, so check it either way.
 		if validateErr := s.templates.ValidateEmailTemplate(emailConfig.EmailTemplate); validateErr != nil {
@@ -395,7 +395,7 @@ func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provid
 	case enabled && provider == notifications.NotificationProviderTelegram:
 		telegramConfig, decodeErr := notifications.DecodeConfig[notifications.TelegramConfig](localConfig, "Telegram")
 		if decodeErr != nil {
-			return nil, decodeErr
+			return nil, common.Classify(common.ErrValidation, decodeErr)
 		}
 		if validateErr := notifications.ValidateTelegramChatIDs(telegramConfig); validateErr != nil {
 			return nil, common.Classify(common.ErrValidation, validateErr)
