@@ -709,11 +709,16 @@ func ResolvePermissionsForUsersInDB(tx *gorm.DB, userIDs []string) (map[string]*
 	for _, id := range userIDs {
 		sets[id] = authz.NewPermissionSet()
 	}
+	decoded := make(map[string][]string)
 	for _, r := range rows {
 		ps := sets[r.UserID]
-		perms, err := decodePermissionsJSON(r.Permissions)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decode role permissions: %w", err)
+		perms, ok := decoded[r.Permissions]
+		if !ok {
+			var err error
+			if perms, err = decodePermissionsJSON(r.Permissions); err != nil {
+				return nil, fmt.Errorf("failed to decode role permissions: %w", err)
+			}
+			decoded[r.Permissions] = perms
 		}
 		switch {
 		case r.EnvironmentID != nil && r.ResourceType != nil && r.ResourceID != nil && *r.ResourceType != "" && *r.ResourceID != "":
