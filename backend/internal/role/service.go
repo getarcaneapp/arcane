@@ -480,7 +480,7 @@ func (s *RoleService) ReplaceUserAssignmentsInDB(ctx context.Context, tx *gorm.D
 	if len(desired) == 0 {
 		return nil
 	}
-	if err := tx.Create(&desired).Error; err != nil {
+	if err := tx.CreateInBatches(&desired, 500).Error; err != nil {
 		return fmt.Errorf("failed to insert %s assignments: %w", source, err)
 	}
 	return nil
