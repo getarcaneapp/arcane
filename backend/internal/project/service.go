@@ -2056,7 +2056,15 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 		"projectName", proj.Name,
 		"projectPath", proj.Path)
 
-	if opts.RemoveFiles {
+	quarantine := false
+	if !opts.RemoveFiles {
+		if projectsDir, dirErr := s.ProjectRootDirectory(ctx, proj.Path); dirErr != nil {
+			slog.WarnContext(ctx, "Failed to resolve projects directory for quarantine", "error", dirErr)
+		} else {
+			quarantine = paths.IsSafeSubdirectory(projectsDir, proj.Path) && filepath.Clean(projectsDir) != filepath.Clean(proj.Path)
+		}
+	}
+	if opts.RemoveFiles || quarantine {
 		if soleErr := s.soleDirectory(ctx, types.Project{
 			ID:   proj.ID,
 			Name: proj.Name,
@@ -2125,17 +2133,13 @@ func (s *ProjectService) destroyProject(ctx context.Context, projectID string, o
 	}
 	s.Deleted.Publish(projectID)
 
-	if !opts.RemoveFiles {
-		if projectsDir, dirErr := s.ProjectRootDirectory(ctx, proj.Path); dirErr != nil {
-			slog.WarnContext(ctx, "Failed to resolve projects directory for quarantine", "error", dirErr)
-		} else if paths.IsSafeSubdirectory(projectsDir, proj.Path) && filepath.Clean(projectsDir) != filepath.Clean(proj.Path) {
-			trashName := fmt.Sprintf("%s%s-%d", projects.ArcaneTrashPrefix, filepath.Base(proj.Path), time.Now().Unix())
-			trashPath := filepath.Join(filepath.Dir(proj.Path), trashName)
-			if renameErr := (acfs.Root{Path: filepath.Dir(proj.Path)}).Rename(ctx, "/"+filepath.Base(proj.Path), "/"+trashName); renameErr != nil {
-				slog.WarnContext(ctx, "Failed to quarantine project files", "path", proj.Path, "trashPath", trashPath, "error", renameErr)
-			} else {
-				slog.InfoContext(ctx, "Project files quarantined successfully", "path", proj.Path, "trashPath", trashPath)
-			}
+	if quarantine {
+		trashName := fmt.Sprintf("%s%s-%d", projects.ArcaneTrashPrefix, filepath.Base(proj.Path), time.Now().Unix())
+		trashPath := filepath.Join(filepath.Dir(proj.Path), trashName)
+		if renameErr := (acfs.Root{Path: filepath.Dir(proj.Path)}).Rename(ctx, "/"+filepath.Base(proj.Path), "/"+trashName); renameErr != nil {
+			slog.WarnContext(ctx, "Failed to quarantine project files", "path", proj.Path, "trashPath", trashPath, "error", renameErr)
+		} else {
+			slog.InfoContext(ctx, "Project files quarantined successfully", "path", proj.Path, "trashPath", trashPath)
 		}
 	}
 	s.invalidateProjectCaches(projectID)
@@ -3994,8 +3998,8 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 		if newName == "" || proj.Name == newName {
 			return nil, nil
 		}
-		if proj.Status != ProjectStatusStopped && proj.Status != ProjectStatusUnknown {
-			return nil, fmt.Errorf("project must be stopped before renaming (current status: %s)", proj.Status)
+		if validationErr := s.validateProjectRename(ctx, proj, projectRoot, newName); validationErr != nil {
+			return nil, validationErr
 		}
 		services, servicesErr := s.projectServices(ctx, proj.ID)
 		if servicesErr != nil {
@@ -4107,6 +4111,20 @@ func (s *ProjectService) UpdateProject(ctx context.Context, projectID string, ed
 	s.finishRevision(ctx, pending, "")
 	s.recordProjectUpdate(ctx, proj, files, user)
 	return proj, nil
+}
+
+func (s *ProjectService) validateProjectRename(ctx context.Context, proj *Project, projectRoot, newName string) error {
+	if proj.Status != ProjectStatusStopped && proj.Status != ProjectStatusUnknown {
+		return fmt.Errorf("project must be stopped before renaming (current status: %s)", proj.Status)
+	}
+	if filepath.Clean(proj.Path) == filepath.Join(projectRoot, projects.SanitizeProjectName(newName)) {
+		return nil
+	}
+	return s.soleDirectory(ctx, types.Project{
+		ID:   proj.ID,
+		Name: proj.Name,
+		Path: proj.Path,
+	})
 }
 
 func (s *ProjectService) recordProjectUpdate(ctx context.Context, proj *Project, files projectsync.ProjectFilesUpdate, user types.Actor) {
