@@ -119,6 +119,7 @@ type (
 		Progress    io.Writer
 		User        types.Actor
 		Credentials []types.ContainerRegistryCredential
+		Pulled      bool
 	}
 
 	uploadLimitReader struct {
@@ -624,6 +625,9 @@ func (s *ImageService) Pull(ctx context.Context, req PullRequest) error {
 	defer cancel()
 
 	pull := func(ctx context.Context) error {
+		if req.Pulled {
+			return nil
+		}
 		return s.PullImage(ctx, req.Ref, req.Progress, req.User, req.Credentials)
 	}
 	pullErr := func() error {
