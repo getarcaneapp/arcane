@@ -130,6 +130,9 @@
 	const initialStackFileContents = untrack(() =>
 		Object.fromEntries((data.sourceFiles ?? []).map((file) => [file.relativePath, decodeStackFileContent(file.content)]))
 	);
+	const initialStackFileSources = untrack(() =>
+		Object.fromEntries((data.sourceFiles ?? []).map((file) => [file.relativePath, file.content]))
+	);
 
 	const stackWorkspace = new WorkspaceDraftState({
 		initialFiles: untrack(() =>
@@ -237,13 +240,18 @@
 		stackWorkspace.createFile(parentPath, name);
 	}
 
+	function stackFileSource(relativePath: string): string {
+		const text = stackWorkspace.contents[relativePath] ?? '';
+		const initialPath = stackWorkspace.initialPaths[relativePath] ?? '';
+		const source = initialStackFileSources[initialPath];
+		if (source !== undefined && text === initialStackFileContents[initialPath]) return source;
+		return encodeStackFileContent(text);
+	}
+
 	function buildStackFilePayload(): SwarmSyncFile[] {
 		return stackWorkspace.files
 			.filter((file) => !file.isDirectory)
-			.map((file) => ({
-				relativePath: file.relativePath,
-				content: encodeStackFileContent(stackWorkspace.contents[file.relativePath] ?? '')
-			}));
+			.map((file) => ({ relativePath: file.relativePath, content: stackFileSource(file.relativePath) }));
 	}
 
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
