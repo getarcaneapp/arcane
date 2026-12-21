@@ -572,6 +572,13 @@ func normalizeOptionalEmail(email *string) (*string, error) {
 	return &trimmedEmail, nil
 }
 
+func WhereUsernameEqualFold(query *gorm.DB, username string) *gorm.DB {
+	if query.Name() == "sqlite" {
+		return query.Where("casefold(username) = casefold(?)", username)
+	}
+	return query.Where("LOWER(username) = LOWER(?)", username)
+}
+
 func claimUsername(tx *gorm.DB, username, userID string) error {
 	if tx.Name() == "postgres" {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('users.username'), hashtext(LOWER(?)))", username).Error; err != nil {
@@ -579,7 +586,7 @@ func claimUsername(tx *gorm.DB, username, userID string) error {
 		}
 	}
 	var ids []string
-	if err := tx.Model(&User{}).Where("LOWER(username) = LOWER(?) AND id <> ?", username, userID).Limit(1).Pluck("id", &ids).Error; err != nil {
+	if err := WhereUsernameEqualFold(tx.Model(&User{}), username).Where("id <> ?", userID).Limit(1).Pluck("id", &ids).Error; err != nil {
 		return fmt.Errorf("failed to check username availability: %w", err)
 	}
 	return kit.Ternary[error](len(ids) > 0, ErrUsernameTaken, nil)

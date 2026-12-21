@@ -124,7 +124,7 @@ func (s *ScimService) ListUsers(ctx context.Context, opts ListOptions) (types.Sc
 	switch attribute {
 	case "username":
 		// RFC 7643 §4.1.1: userName is caseExact=false.
-		query = query.Where("LOWER(username) = LOWER(?)", value)
+		query = userInternal.WhereUsernameEqualFold(query, value)
 	case "externalid":
 		query = query.Where("scim_external_id = ?", value)
 	}
