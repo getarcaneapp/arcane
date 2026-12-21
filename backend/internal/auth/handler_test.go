@@ -106,6 +106,7 @@ func TestNewHumaMiddleware_AcceptsEnvironmentAccessTokenViaAPIKey(t *testing.T) 
 		localUser, ok := userInternal.CurrentUserFromContext(ctx)
 		require.True(t, ok)
 		require.Equal(t, "environment:env-self", localUser.ID)
+		require.Equal(t, kit.SHA256Hex(token), ctx.Value(middleware.ContextKeyEnvironmentTokenHash))
 		require.Equal(t, "Self Target", localUser.Username)
 
 		ps, ok := middleware.PermissionsFromContext(ctx)

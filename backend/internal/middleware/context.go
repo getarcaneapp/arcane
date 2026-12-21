@@ -23,6 +23,7 @@ const (
 	HeaderUpdateInitiatorDisplayName            = "X-Arcane-Update-Initiator-Display-Name"
 	HeaderForwardedPermissions                  = "X-Arcane-Forwarded-Permissions"
 	HeaderIconCatalog                           = "X-Arcane-Icon-Catalog"
+	ContextKeyEnvironmentTokenHash   ContextKey = "environmentTokenHash"
 	ContextKeyApiKeyID               ContextKey = "apiKeyID"
 	ContextKeyPluginOperation        ContextKey = "pluginOperation"
 	ContextKeyUserID                 ContextKey = "userID"

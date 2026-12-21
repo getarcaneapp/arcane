@@ -724,6 +724,12 @@ func applyProxiedIconCatalog(ctx huma.Context, authenticatedUser *userInternal.U
 	authenticatedUser.Preferences.IconCatalog = &catalog
 }
 
+func environmentAuthContext(ctx huma.Context, user *userInternal.User, env *environmentInternal.Environment) huma.Context {
+	applyProxiedIconCatalog(ctx, user)
+	authenticated := setUserInContext(ctx.Context(), user, authz.EnvironmentPermissionSet(env.ID))
+	return huma.WithContext(ctx, context.WithValue(authenticated, middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex(kit.FromPtr(env.AccessToken))))
+}
+
 func createEnvironmentUser(env *environmentInternal.Environment) *userInternal.User {
 	return &userInternal.User{
 		ID:       "environment:" + env.ID,
@@ -778,9 +784,7 @@ func NewHumaMiddleware(p HumaMiddlewareParams) func(
 		}
 
 		if authenticatedUser, env, ok := tryEnvironmentAccessTokenAuth(ctx, p.EnvTokenResolver, ctx.Header(middleware.HeaderAgentToken)); ok {
-			applyProxiedIconCatalog(ctx, authenticatedUser)
-			newCtx := setUserInContext(ctx.Context(), authenticatedUser, authz.EnvironmentPermissionSet(env.ID))
-			next(huma.WithContext(ctx, newCtx))
+			next(environmentAuthContext(ctx, authenticatedUser, env))
 			return
 		}
 
@@ -857,9 +861,7 @@ func handleApiKeyAuth(
 				return
 			}
 		}
-		applyProxiedIconCatalog(ctx, authenticatedUser)
-		newCtx := setUserInContext(ctx.Context(), authenticatedUser, authz.EnvironmentPermissionSet(env.ID))
-		next(huma.WithContext(ctx, newCtx))
+		next(environmentAuthContext(ctx, authenticatedUser, env))
 		return
 	}
 	_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "Unauthorized: invalid API key")

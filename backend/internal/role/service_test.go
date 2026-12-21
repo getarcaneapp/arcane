@@ -466,6 +466,13 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		require.True(t, permissions.Allows(authz.PermJobsRun, environmentID))
 		require.False(t, permissions.Allows(authz.PermJobsRun, "env-2"))
 
+		require.NoError(t, db.Model(owner).Update("disabled", true).Error)
+		for _, keyID := range []string{"", key.ID} {
+			_, err = service.ResolveExecutionPermissions(t.Context(), owner.ID, keyID)
+			require.Error(t, err)
+		}
+		require.NoError(t, db.Model(owner).Update("disabled", false).Error)
+
 		require.NoError(t, db.Where("api_key_id = ?", key.ID).Delete(&roleInternal.ApiKeyPermission{}).Error)
 		permissions, err = service.ResolveExecutionPermissions(t.Context(), owner.ID, key.ID)
 		require.NoError(t, err)
