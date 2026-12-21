@@ -25,10 +25,17 @@
 
 	let {
 		managing,
+		selectedPlugin,
 		adding = $bindable(),
 		onManage,
 		refresh
-	}: { refresh: () => Promise<void>; managing: boolean; adding: boolean; onManage: () => void } = $props();
+	}: {
+		refresh: () => Promise<void>;
+		managing: boolean;
+		selectedPlugin: string;
+		adding: boolean;
+		onManage: () => void;
+	} = $props();
 	const client = useQueryClient();
 	const key = queryKeys.plugins.store();
 	const catalog = createQuery(() => ({ queryKey: key, queryFn: () => pluginService.store(), staleTime: 60000 }));
@@ -37,7 +44,7 @@
 	const busy = $state({ updating: {} as Record<string, boolean>, removing: {} as Record<string, boolean> });
 	let uploading = $state(false);
 	let reviewing = $state<PluginInfo>();
-	let search = $state('');
+	let search = $derived(selectedPlugin);
 	let filter = $state('all');
 	let page = $state(1);
 	const limit = 20;
@@ -45,6 +52,7 @@
 		const term = search.trim().toLowerCase();
 		return (catalog.data?.plugins ?? []).filter((plugin) => {
 			if (filter !== 'all' && filter !== String(!!plugin.registryUrl)) return false;
+			if (selectedPlugin && search === selectedPlugin) return plugin.id === selectedPlugin;
 			return [plugin.name, plugin.id, plugin.description, plugin.author, plugin.registryUrl]
 				.join(' ')
 				.toLowerCase()
@@ -116,7 +124,7 @@
 {:else}
 	<div class="space-y-4">
 		<div class="flex flex-wrap items-center gap-2">
-			<InputGroup.Root class="min-w-0 flex-1 md:w-64 md:flex-none">
+			<InputGroup.Root class="basis-full md:w-64 md:basis-auto">
 				<InputGroup.Addon><SearchIcon aria-hidden="true" /></InputGroup.Addon>
 				<InputGroup.Input
 					placeholder={m.search_plugins()}
@@ -134,7 +142,7 @@
 					page = 1;
 				}}
 			>
-				<Select.Trigger class="h-9 w-35" aria-label={m.source()}>
+				<Select.Trigger class="h-9 flex-1 md:w-35 md:flex-none" aria-label={m.source()}>
 					{templateTypeFilters.find((item) => item.value === filter)?.label ?? m.common_all()}
 				</Select.Trigger>
 				<Select.Content>
@@ -195,15 +203,19 @@
 										.join(' · ')}
 								</p>
 							</div>
-							<ArcaneButton
-								action={plugin.distributed ? 'sync' : 'base'}
-								tone={plugin.distributed ? 'outline-info' : 'outline-primary'}
-								icon={plugin.distributed ? RefreshIcon : DownloadIcon}
-								size="sm"
-								class="min-w-40"
-								customLabel={plugin.distributed ? m.sync_to_all_agents() : m.review_install()}
-								onclick={() => (reviewing = plugin)}
-							/>
+							{#if plugin.unsupportedPlatform}
+								<p class="text-sm text-warning">{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}</p>
+							{:else}
+								<ArcaneButton
+									action={plugin.distributed ? 'sync' : 'base'}
+									tone={plugin.distributed ? 'outline-info' : 'outline-primary'}
+									icon={plugin.distributed ? RefreshIcon : DownloadIcon}
+									size="sm"
+									class="min-w-40"
+									customLabel={plugin.distributed ? m.sync_to_all_agents() : m.review_install()}
+									onclick={() => (reviewing = plugin)}
+								/>
+							{/if}
 						</li>
 					{/each}
 				</ul>

@@ -49,6 +49,7 @@
 		defaultTab: () => 'installed'
 	});
 	let adding = $state(false);
+	let selectedPlugin = $state('');
 	const managing = $derived(admin && tab.value === 'registries');
 	const actionButtons: ActionButton[] = $derived(
 		managing
@@ -161,7 +162,15 @@
 		{/if}
 		<Tabs.Root value={tab.value}>
 			{#if admin}
-				<div class="pb-5"><TabBar items={tab.items} onValueChange={tab.select} /></div>
+				<div class="pb-5">
+					<TabBar
+						items={tab.items}
+						onValueChange={(value) => {
+							selectedPlugin = '';
+							tab.select(value);
+						}}
+					/>
+				</div>
 			{/if}
 			{#if tab.value === 'installed'}
 				<Tabs.Content value="installed">
@@ -182,9 +191,9 @@
 										{const Icon = $derived(pluginIcon(plugin))}
 										<li class="flex flex-wrap items-center gap-4 py-4">
 											<Icon class="size-5 shrink-0 text-muted-foreground" />
-											<div class="min-w-0 flex-1 space-y-1">
+											<div class="min-w-0 flex-1 basis-64 space-y-1">
 												<div class="flex flex-wrap items-center gap-2">
-													<h3 class="font-medium break-all">{plugin.name}</h3>
+													<h3 class="font-medium wrap-anywhere">{plugin.name}</h3>
 													{#if environment.id === '0' && data.versionInformation.signInProvider === plugin.id}<Badge
 															variant="outline"
 														>
@@ -201,7 +210,11 @@
 												{#if plugin.description}
 													<p class="text-sm break-words text-muted-foreground">{firstLine(plugin.description)}</p>
 												{/if}
-												{#if !plugin.available}<p class="text-sm text-muted-foreground">
+												{#if plugin.unsupportedPlatform}
+													<p class="text-sm text-warning">
+														{m.unsupported_plugin_platform({ platform: plugin.unsupportedPlatform })}
+													</p>
+												{:else if !plugin.available}<p class="text-sm text-muted-foreground">
 														{m.plugin_unavailable_description()}
 													</p>{/if}
 
@@ -211,39 +224,55 @@
 														.join(' · ')}
 												</p>
 												{#if plugin.permissions.length}
-													<p class="text-xs text-muted-foreground">{m.permissions()} · {plugin.permissions.join(', ')}</p>
+													<p class="text-xs wrap-anywhere text-muted-foreground">
+														{m.permissions()} · {plugin.permissions.join(', ')}
+													</p>
 												{/if}
 											</div>
-											{#if admin && environment.id === '0' && plugin.enabled && plugin.available && plugin.hooks?.['auth.signIn']}
-												{const active = $derived(data.versionInformation.signInProvider === plugin.id)}
-												<Button
-													variant="outline"
-													size="sm"
-													disabled={saving}
-													onclick={() => changeProvider(plugin.id, plugin.name, !active)}
-												>
-													{active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })}
-												</Button>
-											{:else if admin && environment.id === '0' && plugin.available && !plugin.enabled}
-												<Button variant="outline" size="sm" onclick={() => tab.select('store')}>
-													{m.view_in_store()}<ArrowRightIcon class="size-4" />
-												</Button>
-											{:else if plugin.enabled && plugin.available && plugin.frontend && hasPermission('plugins:read', environment.id)}
-												<Button
-													variant="outline"
-													size="sm"
-													href={resolve(`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}`, { id: plugin.id })}
-												>
-													{m.open()}<ArrowRightIcon class="size-4" />
-												</Button>
-											{/if}
-											{#if admin && (environment.id === '0' || !data.managerVisible || !data.distributed.includes(plugin.id))}
-												<Button variant="destructive" size="sm" disabled={saving} onclick={() => uninstall(plugin, environment)}>
-													<TrashIcon class="size-4" />{data.distributed.includes(plugin.id)
-														? m.uninstall_everywhere()
-														: m.uninstall()}
-												</Button>
-											{/if}
+											<div class="flex flex-wrap items-center gap-2 empty:hidden">
+												{#if admin && environment.id === '0' && plugin.enabled && plugin.available && plugin.hooks?.['auth.signIn']}
+													{const active = $derived(data.versionInformation.signInProvider === plugin.id)}
+													<Button
+														variant="outline"
+														size="sm"
+														disabled={saving}
+														onclick={() => changeProvider(plugin.id, plugin.name, !active)}
+													>
+														{active ? m.stop_using_for_sign_in({ name: plugin.name }) : m.use_for_sign_in({ name: plugin.name })}
+													</Button>
+												{:else if admin && environment.id === '0' && plugin.available && !plugin.enabled}
+													<Button
+														variant="outline"
+														size="sm"
+														onclick={() => {
+															selectedPlugin = plugin.id;
+															tab.select('store');
+														}}
+													>
+														{m.view_in_store()}<ArrowRightIcon class="size-4" />
+													</Button>
+												{:else if plugin.enabled && plugin.available && plugin.frontend && hasPermission('plugins:read', environment.id)}
+													<Button
+														variant="outline"
+														size="sm"
+														href={resolve(`/(app)/plugins/[id]?env=${encodeURIComponent(environment.id)}`, { id: plugin.id })}
+													>
+														{m.open()}<ArrowRightIcon class="size-4" />
+													</Button>
+												{/if}
+												{#if admin && (environment.id === '0' || !data.managerVisible || !data.distributed.includes(plugin.id))}
+													<Button
+														variant="destructive"
+														size="sm"
+														disabled={saving}
+														onclick={() => uninstall(plugin, environment)}
+													>
+														<TrashIcon class="size-4" />{data.distributed.includes(plugin.id)
+															? m.uninstall_everywhere()
+															: m.uninstall()}
+													</Button>
+												{/if}
+											</div>
 										</li>
 									{:else}
 										<li class="p-4 text-sm text-muted-foreground">{m.no_plugins_installed()}</li>
@@ -257,7 +286,7 @@
 				</Tabs.Content>
 			{:else if admin}
 				<Tabs.Content value={tab.value}>
-					<PluginStore {refresh} {managing} bind:adding onManage={() => tab.select('registries')} />
+					<PluginStore {selectedPlugin} {refresh} {managing} bind:adding onManage={() => tab.select('registries')} />
 				</Tabs.Content>
 			{/if}
 		</Tabs.Root>

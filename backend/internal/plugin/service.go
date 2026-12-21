@@ -73,11 +73,15 @@ type (
 	manifest plugin.Package
 )
 
-const directory = "data/plugins"
+const (
+	directory       = "data/plugins"
+	currentPlatform = runtime.GOOS + "-" + runtime.GOARCH
+)
 
 var (
-	validHook      = regexp.MustCompile(`^(auth\.signIn|lifecycle\.(start|stop)|event\.(\*|[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*)|action\.(before|after)\.(\*|[a-zA-Z0-9_-]+))$`)
-	errUnavailable = common.Classify(common.ErrNotFound, errors.New("plugin is unavailable"))
+	errUnsupportedPlatform = errors.New("plugin does not include " + currentPlatform)
+	validHook              = regexp.MustCompile(`^(auth\.signIn|lifecycle\.(start|stop)|event\.(\*|[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*)|action\.(before|after)\.(\*|[a-zA-Z0-9_-]+))$`)
+	errUnavailable         = common.Classify(common.ErrNotFound, errors.New("plugin is unavailable"))
 )
 
 func NewService(p Params) (*Service, error) {
@@ -156,8 +160,12 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 
 func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	m := b.manifest
+	info := m.info(settings, "", "")
 	if !settings.Enabled {
-		return installed{info: m.info(settings, "", "")}, nil
+		return installed{info: info}, nil
+	}
+	if info.UnsupportedPlatform != "" {
+		return installed{}, errUnsupportedPlatform
 	}
 	if err := m.checkGrants(settings); err != nil {
 		return installed{}, err
@@ -170,17 +178,13 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 			return installed{}, err
 		}
 	}
-	target := runtime.GOOS + "-" + runtime.GOARCH
-	if !slices.Contains(m.Targets, target) {
-		return installed{}, fmt.Errorf("plugin does not include %s", target)
-	}
 	worker := s.lookup(m.ID).worker
 	if worker == nil {
-		worker = &process{dir: filepath.Join(directory, m.ID), target: target, done: make(chan struct{})}
+		worker = &process{dir: filepath.Join(directory, m.ID), target: currentPlatform, done: make(chan struct{})}
 	}
 	return installed{
 		//exhaustruct:enforce
-		info:       m.info(settings, "", ""),
+		info:       info,
 		html:       string(b.files[m.Frontend.Entry]),
 		worker:     worker,
 		config:     settings.Config,
@@ -213,6 +217,10 @@ func (s *Service) List() []types.PluginInfo {
 
 func (m manifest) info(settings pluginSettings, checksum, registryURL string) types.PluginInfo {
 	var roleNames, choices []string
+	var unsupportedPlatform string
+	if !slices.Contains(m.Targets, currentPlatform) {
+		unsupportedPlatform = currentPlatform
+	}
 	for _, role := range m.RBAC.Roles {
 		roleNames = append(roleNames, role.Name)
 	}
@@ -223,25 +231,26 @@ func (m manifest) info(settings pluginSettings, checksum, registryURL string) ty
 	}
 	//exhaustruct:enforce
 	return types.PluginInfo{
-		Hooks:             m.Hooks,
-		Activities:        m.Activities,
-		Worker:            m.Worker,
-		RegistryURL:       registryURL,
-		Form:              m.Frontend.Form,
-		ID:                m.ID,
-		Name:              m.Name,
-		Version:           m.Version,
-		Description:       m.Description,
-		Author:            m.Author,
-		Title:             cmp.Or(m.Frontend.Navigation.Title, m.Name),
-		Icon:              m.Frontend.Navigation.Icon,
-		Permissions:       m.Permissions,
-		Enabled:           settings.Enabled,
-		SHA256:            checksum,
-		Available:         true,
-		Frontend:          m.Frontend.Entry != "" || m.Frontend.Form != nil,
-		Distributed:       settings.Enabled && settings.Distribute,
-		RoleNames:         roleNames,
-		BackgroundChoices: choices,
+		UnsupportedPlatform: unsupportedPlatform,
+		Hooks:               m.Hooks,
+		Activities:          m.Activities,
+		Worker:              m.Worker,
+		RegistryURL:         registryURL,
+		Form:                m.Frontend.Form,
+		ID:                  m.ID,
+		Name:                m.Name,
+		Version:             m.Version,
+		Description:         m.Description,
+		Author:              m.Author,
+		Title:               cmp.Or(m.Frontend.Navigation.Title, m.Name),
+		Icon:                m.Frontend.Navigation.Icon,
+		Permissions:         m.Permissions,
+		Enabled:             settings.Enabled,
+		SHA256:              checksum,
+		Available:           true,
+		Frontend:            m.Frontend.Entry != "" || m.Frontend.Form != nil,
+		Distributed:         settings.Enabled && settings.Distribute,
+		RoleNames:           roleNames,
+		BackgroundChoices:   choices,
 	}
 }

@@ -18,6 +18,7 @@ export interface PluginForm {
 }
 
 export interface PluginInfo {
+	unsupportedPlatform?: string;
 	activities?: Record<string, string>;
 	hooks?: Record<string, string>;
 	form?: PluginForm;

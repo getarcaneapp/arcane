@@ -85,6 +85,10 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 	if listing != nil && !reflect.DeepEqual(b.manifest, *listing) {
 		return bundle{}, common.Classify(common.ErrValidation, errors.New("package manifest differs from the registry listing"))
 	}
+	info := b.info(pluginSettings{}, "", "")
+	if info.UnsupportedPlatform != "" {
+		return bundle{}, common.Classify(common.ErrValidation, errUnsupportedPlatform)
+	}
 	prior := s.lookup(b.ID).info
 	if !s.manager && prior.ID != "" {
 		local, readErr := localBundle(b.ID)
@@ -100,7 +104,7 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 		return bundle{}, writeErr
 	}
 	s.mu.Lock()
-	s.plugins[b.ID] = installed{info: b.info(pluginSettings{}, "", "")}
+	s.plugins[b.ID] = installed{info: info}
 	s.mu.Unlock()
 	return b, nil
 }

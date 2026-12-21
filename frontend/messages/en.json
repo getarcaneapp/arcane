@@ -5448,5 +5448,6 @@
   "uninstall_plugin_local": "This stops the plugin on {environment} and deletes its directory and settings. This cannot be undone.",
   "uninstall_plugin_everywhere": "This stops the plugin and deletes its directory and settings on the manager and all enabled agents. Offline agents will remove matching copies when they reconnect.",
   "uninstall_sign_in_provider": "Automatic sign-in will stop. Make sure you can sign in another way.",
-  "plugin_uninstall_pending": "Removed from the manager. Some agents still need to sync."
+  "plugin_uninstall_pending": "Removed from the manager. Some agents still need to sync.",
+  "unsupported_plugin_platform": "This plugin does not support {platform}."
 }
