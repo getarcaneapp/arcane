@@ -401,7 +401,16 @@ func TestContainersStopsAndRestartsOnlyRunningContainersUsingVolume(t *testing.T
 			assert.NoError(t, json.MarshalWrite(w, []mobyContainer.Summary{
 				{ID: "uses-volume", Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}}},
 				{ID: "other-volume", Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "other-data"}}},
-				{ID: "arcane", Labels: map[string]string{"com.getarcaneapp.arcane": "true"}, Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}}},
+				{
+					ID:     "arcane",
+					Labels: map[string]string{"com.getarcaneapp.arcane": "yes "},
+					Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}},
+				},
+				{
+					ID:     "legacy-server",
+					Labels: map[string]string{"com.getarcaneapp.arcane.server": "true"},
+					Mounts: []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "app-data"}},
+				},
 			}))
 		case strings.HasSuffix(r.URL.Path, "/containers/uses-volume/stop"):
 			mu.Lock()
@@ -420,6 +429,9 @@ func TestContainersStopsAndRestartsOnlyRunningContainersUsingVolume(t *testing.T
 
 	containers := setupContainersTest(t, serverHandler)
 	actor := types.Actor{ID: "user-1", Username: "tester"}
+	_, err := containers.StopContainers(t.Context(), ContainerScope{Volumes: []string{"app-data"}, RefuseArcaneWriters: true}, actor)
+	require.ErrorContains(t, err, "volume app-data is mounted by a running Arcane-managed container")
+
 	stopped, err := containers.StopContainers(t.Context(), ContainerScope{Volumes: []string{"app-data"}}, actor)
 	require.NoError(t, err)
 	require.Len(t, stopped, 1)

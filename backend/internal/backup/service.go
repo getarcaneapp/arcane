@@ -35,6 +35,7 @@ import (
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/sys/crypto"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -2056,7 +2057,7 @@ func (c *Containers) StopContainers(ctx context.Context, scope ContainerScope, u
 	eligible := make([]mobyContainer.Summary, 0, len(containers.Items))
 	arcaneOwned := make([]mobyContainer.Summary, 0, 2)
 	for _, candidate := range containers.Items {
-		if strings.EqualFold(candidate.Labels["com.getarcaneapp.arcane"], "true") || strings.EqualFold(candidate.Labels["com.getarcaneapp.arcane.agent"], "true") {
+		if labels.IsArcaneContainer(candidate.Labels) {
 			arcaneOwned = append(arcaneOwned, candidate)
 			continue
 		}
