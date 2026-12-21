@@ -16,10 +16,16 @@ import (
 
 type (
 	document[T any] struct {
-		SignInProvider string                 `yaml:"signInProvider,omitempty"`
-		Plugins        map[string]T           `yaml:"plugins"`
-		Registry       string                 `yaml:"registry,omitempty"`
-		Registries     []types.PluginRegistry `yaml:"registries,omitempty"`
+		PendingRemovals map[string]pendingRemoval `yaml:"pendingRemovals,omitempty"`
+		SignInProvider  string                    `yaml:"signInProvider,omitempty"`
+		Plugins         map[string]T              `yaml:"plugins"`
+		Registry        string                    `yaml:"registry,omitempty"`
+		Registries      []types.PluginRegistry    `yaml:"registries,omitempty"`
+	}
+
+	pendingRemoval struct {
+		Digest string   `yaml:"digest"`
+		Agents []string `yaml:"agents"`
 	}
 
 	pluginSettings struct {

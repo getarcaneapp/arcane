@@ -52,8 +52,9 @@ type (
 		plugins map[string]installed
 		api     *authz.OperationRecorder
 
+		stops      map[string]func()
 		registries []types.PluginRegistry
-		stops      []func()
+		fleetMu    sync.RWMutex
 		mu         sync.RWMutex
 		installMu  sync.Mutex
 		manager    bool
@@ -92,6 +93,7 @@ func NewService(p Params) (*Service, error) {
 		deps:       p,
 		client:     client,
 		plugins:    make(map[string]installed),
+		stops:      make(map[string]func()),
 		manager:    !p.Config.AgentEnabled,
 		registries: doc.registries(),
 	}
@@ -238,7 +240,7 @@ func (m manifest) info(settings pluginSettings, checksum, registryURL string) ty
 		SHA256:            checksum,
 		Available:         true,
 		Frontend:          m.Frontend.Entry != "" || m.Frontend.Form != nil,
-		Distributed:       settings.Distribute,
+		Distributed:       settings.Enabled && settings.Distribute,
 		RoleNames:         roleNames,
 		BackgroundChoices: choices,
 	}

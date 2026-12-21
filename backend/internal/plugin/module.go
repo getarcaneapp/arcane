@@ -46,6 +46,15 @@ func (s *Service) RegisterRoutes(api *authz.OperationRecorder, cfg *config.Confi
 
 	if cfg != nil && cfg.AgentEnabled {
 		huma.Register(api, middleware.RequireSudo(api, huma.Operation{
+			OperationID:   "remove-agent-plugin",
+			Method:        http.MethodDelete,
+			Path:          "/agents/{id}/plugins/{pluginId}",
+			Summary:       "Remove a plugin at the manager's request",
+			Tags:          []string{"Plugins"},
+			Security:      handlerutil.DefaultOperationSecurity(),
+			DefaultStatus: http.StatusNoContent,
+		}), h.removeAgentPlugin)
+		huma.Register(api, middleware.RequireSudo(api, huma.Operation{
 			OperationID:  "receive-plugin",
 			Method:       http.MethodPut,
 			Path:         "/agents/{id}/plugins",
@@ -91,6 +100,14 @@ func (s *Service) RegisterRoutes(api *authz.OperationRecorder, cfg *config.Confi
 		Security:     handlerutil.DefaultOperationSecurity(),
 		MaxBodyBytes: plugin.MaxArchive,
 	}), h.upload)
+	huma.Register(api, middleware.RequireGlobalAdmin(api, huma.Operation{
+		OperationID: "uninstall-plugin",
+		Method:      http.MethodDelete,
+		Path:        "/plugins/store/{pluginId}",
+		Summary:     "Uninstall a plugin from an environment or all enabled agents",
+		Tags:        []string{"Plugins"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}), h.uninstall)
 	huma.Register(api, middleware.RequireGlobalAdmin(api, huma.Operation{
 		OperationID: "install-plugin",
 		Method:      http.MethodPost,

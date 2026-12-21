@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -24,7 +23,12 @@
 
 	import PluginInstallDialog from './plugin-install-dialog.svelte';
 
-	let { managing, adding = $bindable(), onManage }: { managing: boolean; adding: boolean; onManage: () => void } = $props();
+	let {
+		managing,
+		adding = $bindable(),
+		onManage,
+		refresh
+	}: { refresh: () => Promise<void>; managing: boolean; adding: boolean; onManage: () => void } = $props();
 	const client = useQueryClient();
 	const key = queryKeys.plugins.store();
 	const catalog = createQuery(() => ({ queryKey: key, queryFn: () => pluginService.store(), staleTime: 60000 }));
@@ -73,10 +77,6 @@
 			message: m.registries_remove_message({ url }),
 			confirm: { label: m.common_remove(), destructive: true, action: () => change(url, 'remove') }
 		});
-	}
-	async function refresh() {
-		await Promise.all([client.invalidateQueries({ queryKey: ['plugins'] }), client.invalidateQueries({ queryKey: ['roles'] })]);
-		await invalidateAll();
 	}
 	async function upload(input: HTMLInputElement) {
 		const file = input.files?.[0];

@@ -107,7 +107,10 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 			return fmt.Errorf("launch plugin: %w", launchErr)
 		}
 	}
-	if saveErr := updateConfig(func(doc *document[yaml.Node]) { doc.Plugins[id] = node }); saveErr != nil {
+	if saveErr := updateConfig(func(doc *document[yaml.Node]) {
+		doc.Plugins[id] = node
+		delete(doc.PendingRemovals, id)
+	}); saveErr != nil {
 		if !prior.info.Enabled {
 			item.worker.stop()
 		}
@@ -124,6 +127,8 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 }
 
 func (s *Service) distribute(ctx context.Context, id string, opts installOptions) ([]types.EnvironmentSyncStatus, error) {
+	s.fleetMu.Lock()
+	defer s.fleetMu.Unlock()
 	ids, err := s.deps.Environments.ListEnabledRemoteEnvironmentIDs(ctx)
 	if err != nil {
 		return nil, err
@@ -132,13 +137,17 @@ func (s *Service) distribute(ctx context.Context, id string, opts installOptions
 		return nil, installErr
 	}
 	item := s.lookup(id)
+	return s.syncAgents(ctx, ids, func(envID string) error { return s.send(ctx, envID, item) }), nil
+}
+
+func (s *Service) syncAgents(ctx context.Context, ids []string, apply func(string) error) []types.EnvironmentSyncStatus {
 	results := make([]types.EnvironmentSyncStatus, len(ids)+1)
 	results[0] = types.EnvironmentSyncStatus{EnvironmentID: types.LocalDockerEnvironmentID, EnvironmentName: "Manager", Status: "synced"}
 	var wg sync.WaitGroup
 	for index, envID := range ids {
 		wg.Go(func() {
 			name := s.deps.Environments.ResolveEnvironmentName(ctx, envID)
-			if syncErr := s.send(ctx, envID, item); syncErr != nil {
+			if syncErr := apply(envID); syncErr != nil {
 				results[index+1] = types.EnvironmentSyncStatus{EnvironmentID: envID, EnvironmentName: name, Status: "error", Error: syncErr.Error()}
 				return
 			}
@@ -146,7 +155,7 @@ func (s *Service) distribute(ctx context.Context, id string, opts installOptions
 		})
 	}
 	wg.Wait()
-	return results, nil
+	return results
 }
 
 // Reconnects must receive the same code and grants that the manager activated.
@@ -183,6 +192,21 @@ func (p installed) matches(remote types.PluginInfo) bool {
 }
 
 func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
+	s.fleetMu.RLock()
+	defer s.fleetMu.RUnlock()
+	_, doc, configErr := readConfig[pluginSettings]()
+	if configErr != nil {
+		return configErr
+	}
+	var failures []error
+	for id, removal := range doc.PendingRemovals {
+		if !slices.Contains(removal.Agents, envID) {
+			continue
+		}
+		if err := s.removeRemote(ctx, envID, id, removal.Digest); err != nil {
+			failures = append(failures, fmt.Errorf("uninstall %s: %w", id, err))
+		}
+	}
 	s.mu.RLock()
 	var items []installed
 	for _, item := range s.plugins {
@@ -192,13 +216,12 @@ func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
 	}
 	s.mu.RUnlock()
 	if len(items) == 0 {
-		return nil
+		return errors.Join(failures...)
 	}
 	var remote types.ApiResponse[[]types.PluginInfo]
 	if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodGet, agentPlugins, nil, &remote); err != nil {
 		return err
 	}
-	var failures []error
 	for _, item := range items {
 		if slices.ContainsFunc(remote.Data, item.matches) {
 			continue

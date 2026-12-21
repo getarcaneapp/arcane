@@ -22,6 +22,15 @@ type (
 		PluginID string `path:"pluginId"`
 		Body     installOptions
 	}
+	uninstallInput struct {
+		PluginID      string `path:"pluginId"`
+		EnvironmentID string `query:"environmentId" required:"true"`
+		Distributed   bool   `query:"distributed"`
+	}
+	removeAgentInput struct {
+		PageInput
+		Digest string `query:"digest" required:"true"`
+	}
 	deliveryInput struct {
 		ListInput
 		Body delivery
@@ -102,6 +111,21 @@ func (h *handler) install(ctx context.Context, in *installInput) (*handlerutil.O
 		return nil, handlerutil.APIError(err)
 	}
 	return handlerutil.OK(results), nil
+}
+
+func (h *handler) uninstall(ctx context.Context, in *uninstallInput) (*handlerutil.Out[[]types.EnvironmentSyncStatus], error) {
+	results, err := h.service.uninstall(ctx, *in)
+	if err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return handlerutil.OK(results), nil
+}
+
+func (h *handler) removeAgentPlugin(ctx context.Context, in *removeAgentInput) (*struct{}, error) {
+	if err := h.service.removeLocal(ctx, in.PluginID, in.Digest, pendingRemoval{}); err != nil {
+		return nil, handlerutil.APIError(err)
+	}
+	return nil, nil
 }
 
 func (h *handler) receive(ctx context.Context, in *deliveryInput) (*handlerutil.Out[types.PluginInfo], error) {

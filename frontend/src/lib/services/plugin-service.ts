@@ -35,6 +35,14 @@ class PluginService extends BaseAPIService {
 		);
 	}
 
+	uninstall(id: string, environmentId: string, distributed: boolean) {
+		return this.handleResponse<EnvironmentSyncStatus[]>(
+			this.api.delete(`/plugins/store/${encodeURIComponent(id)}`, {
+				params: { environmentId, distributed }
+			})
+		);
+	}
+
 	list(envId: string) {
 		return this.handleResponse<PluginInfo[]>(this.api.get(`/agents/${envId}/plugins`));
 	}

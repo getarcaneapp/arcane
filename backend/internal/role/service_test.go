@@ -552,4 +552,9 @@ func TestPermissionsManifestETagIsStableHex(t *testing.T) {
 	manifest, updated := service.PermissionsManifest()
 	require.NotEqual(t, etag, updated)
 	require.Equal(t, "plugin:storage:scan", manifest.Resources[len(manifest.Resources)-1].Actions[0].Permission)
+
+	service.UnregisterPluginPermissions("storage")
+	_, restored := service.PermissionsManifest()
+	require.Equal(t, etag, restored)
+	require.Equal(t, "plugin:storage:scan", manifest.Resources[len(manifest.Resources)-1].Actions[0].Permission)
 }

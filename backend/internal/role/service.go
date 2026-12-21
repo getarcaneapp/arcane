@@ -1157,6 +1157,15 @@ func (s *RoleService) RegisterPluginPermissions(id, name string, methods []strin
 	s.manifestETag = manifestETag(s.manifest)
 }
 
+func (s *RoleService) UnregisterPluginPermissions(id string) {
+	s.manifestMu.Lock()
+	defer s.manifestMu.Unlock()
+	s.manifest.Resources = slices.DeleteFunc(slices.Clone(s.manifest.Resources), func(resource types.PermissionResource) bool {
+		return resource.Key == "plugin:"+id
+	})
+	s.manifestETag = manifestETag(s.manifest)
+}
+
 func (s *RoleService) PermissionsManifest() (types.PermissionsManifest, string) {
 	s.manifestMu.RLock()
 	defer s.manifestMu.RUnlock()

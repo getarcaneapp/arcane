@@ -14,11 +14,20 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { pluginIcon } from '#lib/config/navigation-config.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { ArrowRightIcon, CloseIcon, DownloadIcon, RegistryIcon, ShieldAlertIcon, LayersIcon } from '#lib/icons/index.js';
+	import {
+		ArrowRightIcon,
+		CloseIcon,
+		DownloadIcon,
+		RegistryIcon,
+		ShieldAlertIcon,
+		LayersIcon,
+		TrashIcon
+	} from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { pluginService } from '#lib/services/plugin-service.js';
+	import type { PluginInfo } from '#lib/types/plugin.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import { firstLine } from '#lib/utils/formatting.js';
@@ -55,6 +64,56 @@
 			: []
 	);
 
+	async function refresh() {
+		await Promise.all(
+			[['plugins'], ['roles'], queryKeys.auth.sessionBootstrap(), queryKeys.system.appVersion()].map((queryKey) =>
+				client.invalidateQueries({ queryKey })
+			)
+		);
+		await invalidateAll();
+	}
+
+	function uninstall(plugin: PluginInfo, environment: { id: string; name: string }) {
+		const name = plugin.name;
+		const everywhere = data.distributed.includes(plugin.id);
+		const target = everywhere ? '0' : environment.id;
+		let message: string = everywhere
+			? m.uninstall_plugin_everywhere()
+			: m.uninstall_plugin_local({ environment: environment.name });
+		if (target === '0' && data.versionInformation.signInProvider === plugin.id) {
+			message += ' ' + m.uninstall_sign_in_provider();
+		}
+		openConfirmDialog({
+			title: m.uninstall_plugin({ name }),
+			message,
+			confirm: {
+				label: everywhere ? m.uninstall_everywhere() : m.uninstall(),
+				destructive: true,
+				action: async () => {
+					saving = true;
+					await handleApiResultWithCallbacks({
+						result: await tryCatch(pluginService.uninstall(plugin.id, target, everywhere)),
+						message: m.common_remove_failed({ resource: name }),
+						setLoadingState: (loading) => (saving = loading),
+						onSuccess: async (results) => {
+							await refresh();
+							const failures = results.filter((agent) => agent.status === 'error');
+							if (failures.length) {
+								toast.warning(m.plugin_uninstall_pending(), {
+									description: failures
+										.map((agent) => [agent.environmentName || agent.environmentId, agent.error].join(' · '))
+										.join(', ')
+								});
+							} else {
+								toast.success(m.common_remove_success({ resource: name }));
+							}
+						}
+					});
+				}
+			}
+		});
+	}
+
 	function changeProvider(id: string, name: string, enabled: boolean) {
 		openConfirmDialog({
 			title: enabled ? m.use_for_sign_in({ name }) : m.stop_using_for_sign_in({ name }),
@@ -69,15 +128,7 @@
 						message: m.could_not_update_sign_in_provider(),
 						setLoadingState: (loading) => (saving = loading),
 						onSuccess: async () => {
-							await Promise.all(
-								[
-									queryKeys.plugins.list('0'),
-									queryKeys.auth.sessionBootstrap(),
-
-									queryKeys.system.appVersion()
-								].map((queryKey) => client.invalidateQueries({ queryKey }))
-							);
-							await invalidateAll();
+							await refresh();
 							toast.success(m.sign_in_provider_updated());
 						}
 					});
@@ -186,6 +237,13 @@
 													{m.open()}<ArrowRightIcon class="size-4" />
 												</Button>
 											{/if}
+											{#if admin && (environment.id === '0' || !data.managerVisible || !data.distributed.includes(plugin.id))}
+												<Button variant="destructive" size="sm" disabled={saving} onclick={() => uninstall(plugin, environment)}>
+													<TrashIcon class="size-4" />{data.distributed.includes(plugin.id)
+														? m.uninstall_everywhere()
+														: m.uninstall()}
+												</Button>
+											{/if}
 										</li>
 									{:else}
 										<li class="p-4 text-sm text-muted-foreground">{m.no_plugins_installed()}</li>
@@ -199,7 +257,7 @@
 				</Tabs.Content>
 			{:else if admin}
 				<Tabs.Content value={tab.value}>
-					<PluginStore {managing} bind:adding onManage={() => tab.select('registries')} />
+					<PluginStore {refresh} {managing} bind:adding onManage={() => tab.select('registries')} />
 				</Tabs.Content>
 			{/if}
 		</Tabs.Root>

@@ -183,18 +183,32 @@ func (s *Service) registerHooks() {
 		OnStop: func(ctx context.Context) error {
 			s.installMu.Lock()
 			defer s.installMu.Unlock()
-			for _, stop := range s.stops {
-				stop()
-			}
 			for _, plugin := range s.plugins {
-				_, _ = s.runHook(ctx, plugin, "lifecycle.stop", nil)
-				if plugin.worker != nil {
-					plugin.worker.stop()
-				}
+				s.stopPlugin(ctx, plugin)
 			}
 			return nil
 		},
 	})
+}
+
+func (s *Service) stopPlugin(ctx context.Context, plugin installed) {
+	if plugin.worker == nil {
+		return
+	}
+	id := plugin.info.ID
+	if stop := s.stops[id]; stop != nil {
+		stop()
+		delete(s.stops, id)
+	}
+	if plugin.background != nil {
+		for name := range plugin.info.Hooks {
+			if method, ok := strings.CutPrefix(name, "schedule."); ok {
+				s.deps.Scheduler.RemoveJob(ctx, "plugin-"+id+"."+method)
+			}
+		}
+	}
+	_, _ = s.runHook(ctx, plugin, "lifecycle.stop", nil)
+	plugin.worker.stop()
 }
 
 func (s *Service) registerRoles(plugin installed, settings pluginSettings) {
@@ -281,7 +295,7 @@ func (s *Service) startHooks(ctx context.Context, plugin installed) error {
 			}
 		}
 	}()
-	s.stops = append(s.stops, func() { unsubscribe(); cancel(); <-done })
+	s.stops[id] = func() { unsubscribe(); cancel(); <-done }
 	return nil
 }
 
