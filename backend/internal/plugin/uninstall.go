@@ -55,12 +55,29 @@ func (s *Service) uninstall(ctx context.Context, in uninstallInput) ([]types.Env
 	if err := json.Unmarshal(item.delivery, &pkg); err != nil {
 		return nil, err
 	}
-	removal := pendingRemoval{Digest: fmt.Sprintf("%x", sha256.Sum256(pkg.Archive)), Agents: agents}
-	if err := s.removeLocal(ctx, id, localRemoval, removal); err != nil {
+	_, doc, err := readConfig[pluginSettings]()
+	if err != nil {
 		return nil, err
 	}
+	// An offline agent may still have an earlier release of this plugin.
+	prior := doc.PendingRemovals[id]
+	digest := fmt.Sprintf("%x", sha256.Sum256(pkg.Archive))
+	previous := make(map[string]string)
+	pendingAgents := slices.Clone(agents)
+	for _, agent := range prior.Agents {
+		if !slices.Contains(agents, agent) {
+			pendingAgents = append(pendingAgents, agent)
+		}
+		if old := prior.digestFor(agent); old != digest {
+			previous[agent] = old
+		}
+	}
+	removal := pendingRemoval{Digest: digest, Agents: pendingAgents, Previous: previous}
+	if removeErr := s.removeLocal(ctx, id, localRemoval, removal); removeErr != nil {
+		return nil, removeErr
+	}
 	return s.syncAgents(ctx, agents, func(envID string) error {
-		return s.removeRemote(ctx, envID, id, removal.Digest)
+		return s.removeRemote(ctx, envID, id, removal.digestFor(envID))
 	}), nil
 }
 
@@ -79,14 +96,15 @@ func (s *Service) removeRemote(ctx context.Context, envID, id, digest string) er
 	defer s.installMu.Unlock()
 	return updateConfig(func(doc *document[yaml.Node]) {
 		pending := doc.PendingRemovals[id]
-		if pending.Digest != digest {
+		if pending.digestFor(envID) != digest {
 			return
 		}
 		remaining := slices.DeleteFunc(pending.Agents, func(agent string) bool { return agent == envID })
 		if len(remaining) == 0 {
 			delete(doc.PendingRemovals, id)
 		} else {
-			doc.PendingRemovals[id] = pendingRemoval{Digest: digest, Agents: remaining}
+			delete(pending.Previous, envID)
+			doc.PendingRemovals[id] = pendingRemoval{Digest: pending.Digest, Agents: remaining, Previous: pending.Previous}
 		}
 	})
 }

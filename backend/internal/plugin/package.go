@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 
 	"go.yaml.in/yaml/v4"
 
@@ -82,8 +81,19 @@ func (s *Service) stage(data []byte, expectedID string, listing *manifest) (bund
 	if err != nil {
 		return bundle{}, common.Classify(common.ErrValidation, err)
 	}
-	if listing != nil && !reflect.DeepEqual(b.manifest, *listing) {
-		return bundle{}, common.Classify(common.ErrValidation, errors.New("package manifest differs from the registry listing"))
+	if listing != nil {
+		// Compare the package representation, which omits empty optional collections.
+		want, encodeErr := yaml.Dump(*listing)
+		if encodeErr != nil {
+			return bundle{}, encodeErr
+		}
+		got, encodeErr := yaml.Dump(b.manifest)
+		if encodeErr != nil {
+			return bundle{}, encodeErr
+		}
+		if !bytes.Equal(got, want) {
+			return bundle{}, common.Classify(common.ErrValidation, errors.New("package manifest differs from the registry listing"))
+		}
 	}
 	info := b.info(pluginSettings{}, "", "")
 	if info.UnsupportedPlatform != "" {

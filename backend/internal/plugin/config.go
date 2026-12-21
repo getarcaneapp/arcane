@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -24,8 +25,9 @@ type (
 	}
 
 	pendingRemoval struct {
-		Digest string   `yaml:"digest"`
-		Agents []string `yaml:"agents"`
+		Previous map[string]string `yaml:"previous,omitempty"`
+		Digest   string            `yaml:"digest"`
+		Agents   []string          `yaml:"agents"`
 	}
 
 	pluginSettings struct {
@@ -37,6 +39,13 @@ type (
 		Enabled               bool           `yaml:"enabled"`
 	}
 )
+
+func (p pendingRemoval) digestFor(agent string) string {
+	if !slices.Contains(p.Agents, agent) {
+		return ""
+	}
+	return cmp.Or(p.Previous[agent], p.Digest)
+}
 
 func readConfig[T any]() (string, document[T], error) {
 	doc := document[T]{Plugins: make(map[string]T)}

@@ -17,6 +17,8 @@ import (
 
 	"go.uber.org/fx"
 
+	"kit.getarcane.app/concurrency"
+
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -53,6 +55,7 @@ type (
 		api     *authz.OperationRecorder
 
 		stops      map[string]func()
+		syncLocks  concurrency.KeyedMutex
 		registries []types.PluginRegistry
 		fleetMu    sync.RWMutex
 		mu         sync.RWMutex
@@ -179,7 +182,7 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 		}
 	}
 	worker := s.lookup(m.ID).worker
-	if worker == nil {
+	if worker == nil || worker.current.Load() == nil {
 		worker = &process{dir: filepath.Join(directory, m.ID), target: currentPlatform, done: make(chan struct{})}
 	}
 	return installed{
@@ -200,17 +203,20 @@ func (s *Service) lookup(id string) installed {
 	return s.plugins[id]
 }
 
+func (p installed) liveInfo() types.PluginInfo {
+	info := p.info
+	if p.worker != nil {
+		info.Available = p.worker.current.Load() != nil
+	}
+	return info
+}
+
 func (s *Service) List() []types.PluginInfo {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	result := make([]types.PluginInfo, 0, len(s.plugins))
 	for _, id := range slices.Sorted(maps.Keys(s.plugins)) {
-		item := s.plugins[id]
-		info := item.info
-		if item.worker != nil {
-			info.Available = item.worker.current.Load() != nil
-		}
-		result = append(result, info)
+		result = append(result, s.plugins[id].liveInfo())
 	}
 	return result
 }

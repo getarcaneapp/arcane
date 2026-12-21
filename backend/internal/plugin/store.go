@@ -52,7 +52,7 @@ func (s *Service) install(ctx context.Context, pkg delivery) error {
 		return common.Classify(common.ErrConflict, errors.New("plugin ID already in use, refresh the store"))
 	case opts.SHA256 != "":
 		b, err = s.download(ctx, id, opts)
-	case prior.delivery != nil:
+	case prior.delivery != nil && prior.liveInfo().Available:
 		return nil
 	case prior.info.Available:
 		b, err = localBundle(id)
@@ -78,7 +78,7 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 	if !prior.info.Available || b.Version != opts.Version || !slices.Equal(b.Permissions, opts.Permissions) {
 		return common.Classify(common.ErrConflict, errors.New("plugin changed, review the package again"))
 	}
-	if prior.info.Enabled && !s.manager {
+	if prior.info.Enabled && !s.manager && prior.liveInfo().Available {
 		return nil
 	}
 	_, doc, err := readConfig[pluginSettings]()
@@ -102,16 +102,15 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 	if encodeErr := node.Dump(settings); encodeErr != nil {
 		return encodeErr
 	}
-	if !prior.info.Enabled {
+	if item.worker != prior.worker {
 		if launchErr := s.launch(ctx, item); launchErr != nil {
 			return fmt.Errorf("launch plugin: %w", launchErr)
 		}
 	}
 	if saveErr := updateConfig(func(doc *document[yaml.Node]) {
 		doc.Plugins[id] = node
-		delete(doc.PendingRemovals, id)
 	}); saveErr != nil {
-		if !prior.info.Enabled {
+		if item.worker != prior.worker {
 			item.worker.stop()
 		}
 		return fmt.Errorf("save plugin settings: %w", saveErr)
@@ -119,8 +118,12 @@ func (s *Service) activate(ctx context.Context, b bundle, opts installOptions) e
 	s.mu.Lock()
 	s.plugins[id] = item
 	s.mu.Unlock()
-	if !prior.info.Enabled {
-		s.registerRoles(item, settings)
+	if item.worker != prior.worker {
+		if prior.worker != nil {
+			s.stopPlugin(ctx, prior)
+		} else {
+			s.registerRoles(item, settings)
+		}
 		return s.startHooks(ctx, item)
 	}
 	return nil
@@ -137,7 +140,18 @@ func (s *Service) distribute(ctx context.Context, id string, opts installOptions
 		return nil, installErr
 	}
 	item := s.lookup(id)
-	return s.syncAgents(ctx, ids, func(envID string) error { return s.send(ctx, envID, item) }), nil
+	_, doc, err := readConfig[pluginSettings]()
+	if err != nil {
+		return nil, err
+	}
+	return s.syncAgents(ctx, ids, func(envID string) error {
+		if digest := doc.PendingRemovals[id].digestFor(envID); digest != "" {
+			if removeErr := s.removeRemote(ctx, envID, id, digest); removeErr != nil {
+				return removeErr
+			}
+		}
+		return s.send(ctx, envID, item)
+	}), nil
 }
 
 func (s *Service) syncAgents(ctx context.Context, ids []string, apply func(string) error) []types.EnvironmentSyncStatus {
@@ -192,6 +206,12 @@ func (p installed) matches(remote types.PluginInfo) bool {
 }
 
 func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
+	// A second sync must not replay a removal after the replacement is installed.
+	unlock, lockErr := s.syncLocks.LockContext(ctx, envID)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
 	s.fleetMu.RLock()
 	defer s.fleetMu.RUnlock()
 	_, doc, configErr := readConfig[pluginSettings]()
@@ -200,17 +220,18 @@ func (s *Service) syncEnvironment(ctx context.Context, envID string) error {
 	}
 	var failures []error
 	for id, removal := range doc.PendingRemovals {
-		if !slices.Contains(removal.Agents, envID) {
-			continue
+		if digest := removal.digestFor(envID); digest != "" {
+			if err := s.removeRemote(ctx, envID, id, digest); err != nil {
+				failures = append(failures, fmt.Errorf("uninstall %s: %w", id, err))
+				continue
+			}
 		}
-		if err := s.removeRemote(ctx, envID, id, removal.Digest); err != nil {
-			failures = append(failures, fmt.Errorf("uninstall %s: %w", id, err))
-		}
+		delete(doc.PendingRemovals, id)
 	}
 	s.mu.RLock()
 	var items []installed
 	for _, item := range s.plugins {
-		if item.delivery != nil {
+		if _, blocked := doc.PendingRemovals[item.info.ID]; !blocked && item.delivery != nil {
 			items = append(items, item)
 		}
 	}

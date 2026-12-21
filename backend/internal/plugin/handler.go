@@ -132,5 +132,5 @@ func (h *handler) receive(ctx context.Context, in *deliveryInput) (*handlerutil.
 	if err := h.service.install(ctx, in.Body); err != nil {
 		return nil, handlerutil.APIError(err)
 	}
-	return handlerutil.OK(h.service.lookup(in.Body.ID).info), nil
+	return handlerutil.OK(h.service.lookup(in.Body.ID).liveInfo()), nil
 }
