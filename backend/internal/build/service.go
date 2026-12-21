@@ -891,7 +891,9 @@ func (s *BuildService) completeBuildRecord(
 		"provider":         provider,
 	}
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return s.db.WithContext(writeCtx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&ImageBuild{}).Where("id = ?", buildID).Updates(updates)
 		if result.Error != nil {
 			return fmt.Errorf("failed to update build record: %w", result.Error)
