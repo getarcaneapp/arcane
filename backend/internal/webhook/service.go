@@ -387,6 +387,13 @@ func authorizeWebhookAction(callerPerms *authz.PermissionSet, targetType, action
 	return nil
 }
 
+func webhookCredentialID(ctx context.Context) string {
+	if hash, ok := ctx.Value(middleware.ContextKeyEnvironmentTokenHash).(string); ok {
+		return hash
+	}
+	return kit.As(ctx.Value(middleware.ContextKeyApiKeyID), "")
+}
+
 func (s *WebhookService) CreateWebhook(
 	ctx context.Context,
 	input types.Webhook,
@@ -440,11 +447,10 @@ func (s *WebhookService) CreateWebhook(
 		return nil, "", err
 	}
 
-	keyID, _ := ctx.Value(middleware.ContextKeyApiKeyID).(string)
 	wh := &Webhook{
 		Targets:       targets,
 		UserID:        actor.ID,
-		APIKeyID:      keyID,
+		APIKeyID:      webhookCredentialID(ctx),
 		Name:          input.Name,
 		TokenHash:     hash,
 		TokenPrefix:   prefix,
@@ -694,7 +700,7 @@ func (s *WebhookService) UpdateWebhook(
 			return nil, err
 		}
 		wh.UserID = actor.ID
-		wh.APIKeyID, _ = ctx.Value(middleware.ContextKeyApiKeyID).(string)
+		wh.APIKeyID = webhookCredentialID(ctx)
 	}
 	if !changed && !enabled && wh.TargetType == WebhookTargetTypeGitOps {
 		err = authorizeWebhookAction(callerPerms, wh.TargetType, wh.ActionType, wh.EnvironmentID)

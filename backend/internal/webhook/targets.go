@@ -12,6 +12,8 @@ import (
 
 	"gorm.io/gorm"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/internal/common"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
@@ -158,9 +160,26 @@ func (s *WebhookService) authorizeExecution(ctx context.Context, wh *Webhook, ta
 		}
 		return nil
 	}
-	ps, err := s.roles.ResolveExecutionPermissions(ctx, wh.UserID, wh.APIKeyID)
-	if err != nil {
-		return err
+	var ps *authz.PermissionSet
+	if envID, ok := strings.CutPrefix(wh.UserID, "environment:"); ok {
+		if envID == "" || envID != wh.EnvironmentID || wh.APIKeyID == "" {
+			return ErrWebhookForbidden
+		}
+		env, err := s.environmentService.GetEnvironmentByID(ctx, envID)
+		if err != nil {
+			return err
+		}
+		token := kit.FromPtr(env.AccessToken)
+		if !env.Enabled || token == "" || kit.SHA256Hex(token) != wh.APIKeyID {
+			return ErrWebhookForbidden
+		}
+		ps = authz.EnvironmentPermissionSet(envID)
+	} else {
+		var err error
+		ps, err = s.roles.ResolveExecutionPermissions(ctx, wh.UserID, wh.APIKeyID)
+		if err != nil {
+			return err
+		}
 	}
 	if wh.Targets.TargetMode == "" {
 		return authorizeWebhookAction(ps, wh.TargetType, wh.ActionType, wh.EnvironmentID)

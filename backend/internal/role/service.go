@@ -744,7 +744,7 @@ func (s *RoleService) ResolveExecutionPermissions(ctx context.Context, userID, k
 	}
 	db := s.db.WithContext(ctx)
 	var user struct{ ID string }
-	if err := db.Table("users").Select("id").Where("id = ?", userID).Take(&user).Error; err != nil {
+	if err := db.Table("users").Select("id").Where("id = ? AND disabled = ?", userID, false).Take(&user).Error; err != nil {
 		return nil, fmt.Errorf("failed to load requesting user: %w", err)
 	}
 	if keyID == "" {

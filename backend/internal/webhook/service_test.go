@@ -28,6 +28,7 @@ import (
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/middleware"
@@ -411,7 +412,7 @@ func TestCreateWebhook_GitOpsTypeAccepted(t *testing.T) {
 	assert.Equal(t, WebhookActionTypeSync, wh.ActionType)
 
 	require.NoError(t, db.AutoMigrate(&roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
-	require.NoError(t, db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('owner');
+	require.NoError(t, db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, disabled BOOLEAN NOT NULL); INSERT INTO users VALUES ('owner', FALSE);
 		INSERT INTO gitops_syncs VALUES ('second', '0', 'Second', 'deploy')`).Error)
 	require.NoError(t, db.Create(&roleInternal.Role{ID: "syncer", Name: "syncer", Permissions: database.StringSlice{authz.PermGitOpsSync}}).Error)
 	require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{
@@ -931,7 +932,7 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 	require.NoError(t, db.AutoMigrate(&roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
-	require.NoError(t, db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('owner')`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, disabled BOOLEAN NOT NULL); INSERT INTO users VALUES ('owner', FALSE)`).Error)
 
 	wh, token, err := svc.CreateWebhook(ctx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
 		types.LocalDockerEnvironmentID, types.Actor{ID: "owner"}, authz.SudoPermissionSet())
@@ -943,6 +944,28 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 	require.NoError(t, db.Where("resource_id = ? AND type = ?", wh.ID, eventInternal.EventTypeWebhookTrigger).First(&event).Error)
 	assert.Equal(t, eventInternal.EventSeverityError, event.Severity)
 	assert.Equal(t, ErrWebhookForbidden.Error(), event.Description)
+}
+
+func TestWebhookEnvironmentCredential(t *testing.T) {
+	db := setupWebhookServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}))
+	env := &environmentInternal.Environment{ID: "remote", Enabled: true, AccessToken: new("original")}
+	require.NoError(t, db.Create(env).Error)
+	svc := NewWebhookService(WebhookServiceParams{
+		DB:                 db,
+		EnvironmentService: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{DB: db, Ctx: t.Context()}),
+		EventService:       eventInternal.NewEventService(db, &config.Config{}, nil),
+	})
+	ctx := context.WithValue(t.Context(), middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex("original"))
+	wh, _, err := svc.CreateWebhook(ctx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
+		env.ID, types.Actor{ID: "environment:remote"}, authz.EnvironmentPermissionSet(env.ID))
+	require.NoError(t, err)
+	stored := fetchWebhook(t, db, wh.ID)
+	require.NoError(t, svc.authorizeExecution(t.Context(), &stored, remoteWebhookTarget{}))
+	require.NoError(t, db.Model(env).Update("enabled", false).Error)
+	require.ErrorIs(t, svc.authorizeExecution(t.Context(), &stored, remoteWebhookTarget{}), ErrWebhookForbidden)
+	require.NoError(t, db.Model(env).Updates(map[string]any{"enabled": true, "access_token": "rotated"}).Error)
+	require.ErrorIs(t, svc.authorizeExecution(t.Context(), &stored, remoteWebhookTarget{}), ErrWebhookForbidden)
 }
 
 func TestTriggerByToken_DoesNotUpdateLastTriggeredAtOnError(t *testing.T) {
