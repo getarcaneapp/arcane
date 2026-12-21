@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
@@ -115,19 +116,40 @@ func (s *Service) ListStacksPaginated(ctx context.Context, environmentID string,
 		return nil, pagination.Response{}, err
 	}
 
-	servicesResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
-		return dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{})
+	var (
+		reads          sync.WaitGroup
+		servicesResult mobyClient.ServiceListResult
+		servicesErr    error
+		infoResult     mobyClient.SystemInfoResult
+		infoErr        error
+	)
+	infoCtx, cancelInfo := context.WithCancel(ctx)
+	defer cancelInfo()
+	reads.Go(func() {
+		defer concurrency.RecoverToError(&servicesErr, "swarm worker")
+
+		servicesResult, servicesErr = s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
+			return dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{})
+		})
+		if servicesErr != nil {
+			cancelInfo()
+		}
 	})
-	if err != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to list swarm services: %w", err)
+	reads.Go(func() {
+		defer concurrency.RecoverToError(&infoErr, "swarm worker")
+
+		infoResult, infoErr = s.docker.Call(infoCtx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
+			return dockerClient.Info(ctx, mobyClient.InfoOptions{})
+		})
+	})
+	reads.Wait()
+	if servicesErr != nil {
+		return nil, pagination.Response{}, fmt.Errorf("failed to list swarm services: %w", servicesErr)
 	}
 	services := servicesResult.Items
 
-	infoResult, err := s.docker.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.SystemInfoResult, error) {
-		return dockerClient.Info(ctx, mobyClient.InfoOptions{})
-	})
-	if err != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to get Docker info: %w", err)
+	if infoErr != nil {
+		return nil, pagination.Response{}, fmt.Errorf("failed to get Docker info: %w", infoErr)
 	}
 
 	stacks := make(map[string]*types.SwarmStackSummary)
