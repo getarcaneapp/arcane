@@ -116,7 +116,7 @@ func parseFilter(filter string, attributes ...string) (string, string, error) {
 		return "", "", nil
 	}
 	match := filterPattern.FindStringSubmatch(filter)
-	if match == nil || !containsFold(attributes, match[1]) {
+	if len(match) < 3 || !containsFold(attributes, match[1]) {
 		return "", "", newScimError(http.StatusBadRequest, "invalidFilter", "only eq filters on "+strings.Join(attributes, " and ")+" are supported")
 	}
 	var value string
