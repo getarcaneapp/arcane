@@ -118,7 +118,8 @@ func TestGetProjectVolumeCopyRuntimeInternal_UsesArcaneAgentLabel(t *testing.T) 
 	}))
 	t.Cleanup(server.Close)
 
-	copyRuntime, err := getProjectVolumeCopyRuntime(t.Context(), newTestDockerClient(t, server), ToolsImage{})
+	dockerClient := newTestDockerClient(t, server)
+	copyRuntime, err := getProjectVolumeCopyRuntime(t.Context(), dockerClient, ToolsImage{}, testPullImage(dockerClient))
 
 	require.NoError(t, err)
 	require.Equal(t, "arcane-agent:local", copyRuntime.Image)

@@ -3,9 +3,9 @@ package volumes
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"runtime"
 	"slices"
@@ -22,9 +22,9 @@ import (
 	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/semver"
 
-	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -33,6 +33,8 @@ type (
 		Version    string
 		AlwaysPull bool
 	}
+
+	PullImage func(ctx context.Context, image string, progress io.Writer, user types.Actor, credentials []types.ContainerRegistryCredential) error
 
 	HelperHost struct {
 		Image       string
@@ -140,20 +142,24 @@ func HostConfig(host HelperHost) *mobyContainer.HostConfig {
 	}
 }
 
-func ResolveHelperImage(ctx context.Context, dockerClient *mobyClient.Client, tools ToolsImage) (string, error) {
+func ResolveHelperImage(ctx context.Context, dockerClient *mobyClient.Client, tools ToolsImage, pull PullImage) (string, error) {
 	toolsImage := tools.Reference()
 	if !tools.AlwaysPull {
 		if _, err := dockerClient.ImageInspect(ctx, toolsImage); err == nil {
+			slog.InfoContext(ctx, "helper image strategy selected", "strategy", "tools-local", "image", toolsImage)
 			return toolsImage, nil
 		}
 	}
 
-	pullErr := errors.Join(imageref.Pull(ctx, dockerClient, toolsImage, mobyClient.ImagePullOptions{}, io.Discard))
+	pullErr := pull(ctx, toolsImage, io.Discard, types.SystemUser, nil)
 	if pullErr == nil {
+		slog.InfoContext(ctx, "helper image strategy selected", "strategy", "tools-pulled", "image", toolsImage)
 		return toolsImage, nil
 	}
+	slog.WarnContext(ctx, "failed to pull tools helper image, attempting arcane fallback", "error", pullErr.Error())
 
 	if fallback, ok := ResolveArcaneRuntimeImage(ctx, dockerClient).Get(); ok && strings.TrimSpace(fallback.Image) != "" {
+		slog.InfoContext(ctx, "helper image strategy selected", "strategy", "arcane-fallback", "source", fallback.Source, "image", fallback.Image)
 		return fallback.Image, nil
 	}
 

@@ -47,6 +47,7 @@ type (
 		DockerClient   *mobyClient.Client
 		UsageCache     *docker.VolumeUsageCache
 		ComposeProject *composeTypes.Project
+		PullImage      volumes.PullImage
 		OldComposeName string
 		NewComposeName string
 		ToolsImage     volumes.ToolsImage
@@ -84,6 +85,7 @@ func PlanVolumeMigration(ctx context.Context, cfg VolumeMigrationPlanConfig) (ty
 		OldProject:   cfg.OldComposeName,
 		NewProject:   cfg.NewComposeName,
 		ToolsImage:   cfg.ToolsImage,
+		PullImage:    cfg.PullImage,
 	}), nil
 }
 

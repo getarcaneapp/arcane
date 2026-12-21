@@ -1174,6 +1174,7 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 		OldName:      oldName,
 		NewName:      newName,
 		ToolsImage:   s.settingsService.GetSettingsConfig().ToolsImage(),
+		PullImage:    s.imageService.PullImage,
 	})
 	if err != nil {
 		s.logVolumeRenameError(ctx, oldName, newName, user, "plan", err)

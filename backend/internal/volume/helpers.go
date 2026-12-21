@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -30,7 +29,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
-	"getarcane.dev/types/v3"
 )
 
 type (
@@ -94,34 +92,11 @@ func (s *VolumeService) requireVolumeHelperACFS(ctx context.Context, volumeName,
 }
 
 func (s *VolumeService) getVolumeHelperImage(ctx context.Context, tools volumes.ToolsImage) (string, error) {
-	slog.DebugContext(ctx, "volume service: resolve helper image")
-	toolsImage := tools.Reference()
-	if !tools.AlwaysPull {
-		if _, imageInspectErr := s.dockerService.Call(ctx, dockerInternal.TimeoutVolume, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-			return dockerClient.ImageInspect(ctx, toolsImage)
-		}); imageInspectErr == nil {
-			slog.InfoContext(ctx, "volume service: helper image strategy selected", "strategy", "tools-local", "image", toolsImage)
-			return toolsImage, nil
-		}
-	}
-
-	pullErr := s.imageService.PullImage(ctx, toolsImage, io.Discard, types.SystemUser, nil)
-	if pullErr == nil {
-		slog.InfoContext(ctx, "volume service: helper image strategy selected", "strategy", "tools-pulled", "image", toolsImage)
-		return toolsImage, nil
-	}
-	slog.WarnContext(ctx, "volume service: failed to pull tools helper image, attempting arcane fallback", "error", pullErr.Error())
-
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
 		return "", fmt.Errorf("failed to get docker client: %w", err)
 	}
-	if fallback, ok := volumes.ResolveArcaneRuntimeImage(ctx, dockerClient).Get(); ok {
-		slog.InfoContext(ctx, "volume service: helper image strategy selected", "strategy", "arcane-fallback", "source", fallback.Source, "image", fallback.Image)
-		return fallback.Image, nil
-	}
-
-	return "", fmt.Errorf("failed to resolve helper image: tools image unavailable and arcane fallback not found: %w", pullErr)
+	return volumes.ResolveHelperImage(ctx, dockerClient, tools, s.imageService.PullImage)
 }
 
 func (s *VolumeService) acquireVolumeHelper(ctx context.Context, volumeName string) (string, func(), error) {
