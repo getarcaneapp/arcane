@@ -54,9 +54,9 @@ export function environmentVersionsQuery(queryClient: QueryClient, environments:
 	});
 }
 
-export function upgradeAvailableQuery(scope: 'mobile-nav' | 'sidebar') {
+export function upgradeAvailableQuery() {
 	return queryOptions({
-		queryKey: queryKeys.system.upgradeAvailable(scope),
+		queryKey: queryKeys.system.upgradeAvailable(),
 		queryFn: () => systemUpgradeService.checkUpgradeAvailable()
 	});
 }
