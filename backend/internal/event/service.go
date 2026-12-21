@@ -859,7 +859,7 @@ func (s *EventService) RunStreamProducer(ctx context.Context, ps *authz.Permissi
 	accessible := ps.AccessibleEnvironmentIDs()
 	changed := make(chan struct{}, 1)
 	unsubscribe := s.Changes.Subscribe(func(changes types.EnvironmentChanges) {
-		if accessible != nil && !slices.Contains(accessible, changes.EnvironmentID) {
+		if _, ok := slices.BinarySearch(accessible, changes.EnvironmentID); accessible != nil && !ok {
 			return
 		}
 		select {
@@ -872,12 +872,16 @@ func (s *EventService) RunStreamProducer(ctx context.Context, ps *authz.Permissi
 	send := func() bool {
 		s.changesMu.RLock()
 		changes := make([]types.EnvironmentChanges, 0, len(s.changeKinds))
-		for _, environmentID := range slices.Sorted(maps.Keys(s.changeKinds)) {
-			if accessible == nil || slices.Contains(accessible, environmentID) {
+		environmentIDs := accessible
+		if environmentIDs == nil {
+			environmentIDs = slices.Sorted(maps.Keys(s.changeKinds))
+		}
+		for _, environmentID := range environmentIDs {
+			if kinds, ok := s.changeKinds[environmentID]; ok {
 				changes = append(changes, types.EnvironmentChanges{
 					EnvironmentID: environmentID,
 					Epoch:         s.changeEpoch,
-					Kinds:         s.changeKinds[environmentID],
+					Kinds:         kinds,
 				})
 			}
 		}
