@@ -938,7 +938,7 @@ func (s *Service) Delete(ctx context.Context, projectID, backupID string) error 
 	if entry.ProjectID != projectID {
 		return common.Classify(common.ErrNotFound, errors.New("project backup not found"))
 	}
-	return s.removeAll(ctx, []*ProjectBackup{entry})
+	return s.removeAll(ctx, []*ProjectBackup{entry}, true)
 }
 
 func (s *Service) HoldBackups(ctx context.Context, projectID string) (func(context.Context), error) {
@@ -949,7 +949,7 @@ func (s *Service) HoldBackups(ctx context.Context, projectID string) (func(conte
 	return func(ctx context.Context) { release(ctx, leases) }, nil
 }
 
-func (s *Service) removeAll(ctx context.Context, entries []*ProjectBackup) error {
+func (s *Service) removeAll(ctx context.Context, entries []*ProjectBackup, includeRemote bool) error {
 	if len(entries) == 0 {
 		return nil
 	}
@@ -964,7 +964,7 @@ func (s *Service) removeAll(ctx context.Context, entries []*ProjectBackup) error
 		}
 		snapshots[index] = entry.snapshots()
 	}
-	removeErr := s.deps.Repository.ForgetRunSnapshots(ctx, dockerClient, snapshots, true)
+	removeErr := s.deps.Repository.ForgetRunSnapshots(ctx, dockerClient, snapshots, includeRemote)
 	var deletedIDs []string
 	for _, entry := range entries {
 		if entry.LocalSnapshotID == "" && entry.RemoteSnapshotID == "" {
@@ -1142,7 +1142,7 @@ func (s *Service) backUpAdmitted(ctx context.Context, admitted admittedRun, requ
 	return s.complete(ctx, entry, executeErr, localChecked)
 }
 
-func (s *Service) expire(ctx context.Context, seriesID string, keep int) error {
+func (s *Service) expire(ctx context.Context, seriesID string, keep int, includeRemote bool) error {
 	expired, err := backupInternal.ExpiredRunIDs(ctx, s.deps.DB, backupsTable, seriesID, keep)
 	if err != nil {
 		return err
@@ -1151,7 +1151,12 @@ func (s *Service) expire(ctx context.Context, seriesID string, keep int) error {
 	if err != nil {
 		return err
 	}
-	return s.removeAll(ctx, entries)
+	if !includeRemote {
+		entries = slices.DeleteFunc(entries, func(entry *ProjectBackup) bool {
+			return entry.LocalSnapshotID == ""
+		})
+	}
+	return s.removeAll(ctx, entries, includeRemote)
 }
 
 func (s *Service) PruneUnmanagedBackups(ctx context.Context) error {
@@ -1211,7 +1216,7 @@ func (s *Service) PruneUnmanagedBackups(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(pruneErr, err)
 	}
-	return errors.Join(pruneErr, s.removeAll(ctx, confirmedEntries))
+	return errors.Join(pruneErr, s.removeAll(ctx, confirmedEntries, true))
 }
 
 func (s *Service) expiredUnmanaged(ctx context.Context, sweep types.UnmanagedBackupSweep) ([]string, error) {

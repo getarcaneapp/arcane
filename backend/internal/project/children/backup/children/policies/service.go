@@ -54,7 +54,7 @@ type (
 		LatestRun      func(ctx context.Context, query, series string) (*types.ProjectBackup, error)
 		Resume         func(ctx context.Context, previous types.SchedulerRun, requester *types.BackupRequester, recoveryData []byte) error
 		BackUp         func(ctx context.Context, run ScheduledBackup) error
-		Expire         func(ctx context.Context, seriesID string, keep int) error
+		Expire         func(ctx context.Context, seriesID string, keep int, includeRemote bool) error
 		Ctx            context.Context
 		Scheduler      types.DynamicScheduler
 		Admission      *runs.Admission
@@ -444,7 +444,7 @@ func (s *Service) checkRemote(ctx context.Context, policy *backupInternal.Policy
 func (s *Service) retain(ctx context.Context, policy *backupInternal.Policy, projectID, seriesID string) {
 	current, err := s.deps.Policies.Get(ctx, backupInternal.PolicyProject, policy.SubjectID, policy.ID)
 	if err == nil && current != nil && current.RetentionCount > 0 {
-		err = s.deps.Expire(ctx, seriesID, current.RetentionCount)
+		err = s.deps.Expire(ctx, seriesID, current.RetentionCount, current.S3Enabled)
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "Project backup retention failed", "projectId", projectID, "policyId", seriesID, "error", err)
@@ -964,7 +964,7 @@ func (s *Service) retainPolicy(ctx context.Context, policy *backupInternal.Polic
 		return
 	}
 	if policy.RetentionCount > 0 {
-		if err := s.deps.Expire(ctx, series, policy.RetentionCount); err != nil {
+		if err := s.deps.Expire(ctx, series, policy.RetentionCount, policy.S3Enabled); err != nil {
 			slog.ErrorContext(ctx, "Project backup retention failed", "projectId", projectID, "policyId", series, "error", err)
 		}
 	}
