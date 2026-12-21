@@ -81,10 +81,13 @@ function createChangeInvalidator() {
 	const pending = new Map<string, number>();
 	const lastRun = new Map<string, number>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let timerAt = 0;
 
-	function schedule() {
-		if (timer !== undefined || pending.size === 0) return;
-		timer = setTimeout(flush, Math.max(0, Math.min(...pending.values()) - Date.now()));
+	function schedule(at = Math.min(...pending.values())) {
+		if (pending.size === 0 || (timer !== undefined && timerAt <= at)) return;
+		clearTimeout(timer);
+		timerAt = at;
+		timer = setTimeout(flush, Math.max(0, at - Date.now()));
 	}
 
 	function flush() {
@@ -102,8 +105,10 @@ function createChangeInvalidator() {
 			rediscover ||= kind === ALL_KIND;
 			const domains = kindDomains(kind);
 			eventsDue ||= domains.includes(EVENTS_DOMAIN);
-			due.set(environmentId, new Set([...(due.get(environmentId) ?? []), ...domains]));
+			const environmentDomains = due.get(environmentId) ?? new Set<string>();
+			due.set(environmentId, environmentDomains);
 			for (const domain of domains) {
+				environmentDomains.add(domain);
 				if (MANAGER_GLOBAL_DOMAINS.has(domain)) dueGlobal.add(domain);
 			}
 		}
@@ -133,12 +138,15 @@ function createChangeInvalidator() {
 
 	function queue(environmentId: string, kinds: string[]) {
 		const now = Date.now();
+		let earliest = Infinity;
 		for (const kind of kinds) {
 			const key = `${environmentId}${KEY_SEPARATOR}${kind}`;
 			if (pending.has(key)) continue;
-			pending.set(key, Math.max(now + BATCH_MS, (lastRun.get(key) ?? 0) + MIN_GAP_MS));
+			const at = Math.max(now + BATCH_MS, (lastRun.get(key) ?? 0) + MIN_GAP_MS);
+			pending.set(key, at);
+			earliest = Math.min(earliest, at);
 		}
-		schedule();
+		schedule(earliest);
 	}
 
 	function apply(changes: EnvironmentChanges[]) {
