@@ -102,8 +102,9 @@ type (
 
 const (
 	volumeWorkspaceValidatePathScript = `set -e
-rel="$1"
-allow_missing="$2"
+allow_missing="$1"
+shift
+for rel do
 cur=/volume
 remaining=$rel
 while :; do
@@ -116,7 +117,7 @@ while :; do
   if mode=$(stat -c '%A' -- "$cur" 2>/dev/null); then
     case "$mode" in l*) echo ARCANE_SYMLINK >&2; exit 42 ;; esac
   else
-    case "$allow_missing" in 1) exit 0 ;; esac
+    case "$allow_missing" in 1) continue 2 ;; esac
     echo ARCANE_NOT_FOUND >&2
     exit 44
   fi
@@ -124,10 +125,14 @@ while :; do
     '') ;;
     *) case "$mode" in d*) ;; *) echo ARCANE_NOT_DIRECTORY >&2; exit 47 ;; esac ;;
   esac
+done
 done`
 	volumeWorkspaceBackupCreateScript = `set -e
+while :; do
+case $# in 0) break ;; esac
 rel="$1"
 archive="$2"
+shift 2
 cur=/volume
 current=
 remaining=$rel
@@ -143,7 +148,7 @@ while :; do
     case "$mode" in l*) echo ARCANE_SYMLINK >&2; exit 42 ;; esac
   else
     printf 'absent\0%s\0' "$current"
-    exit 0
+    continue 2
   fi
   case "$remaining" in
     '') ;;
@@ -156,7 +161,9 @@ case "$rel" in
 esac
 cd "$parent"
 tar -cf "$archive" "./$entry"
-printf 'present\0'`
+printf 'present\0'
+done`
+	volumeWorkspaceHelperBatchSize = 100
 )
 
 func NewService(deps Dependencies) *Service {
@@ -557,8 +564,8 @@ func (s *Service) UpdateVolumeWorkspace(
 	if err != nil {
 		return common.Classify(common.ErrVolumeWorkspaceBadRequest, err)
 	}
-	for _, relativePath := range scope {
-		if _, stderr, validateErr := s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", volumeWorkspaceValidatePathScript, "sh", relativePath, "1"}); validateErr != nil {
+	for batch := range slices.Chunk(scope, volumeWorkspaceHelperBatchSize) {
+		if _, stderr, validateErr := s.deps.Exec(ctx, containerID, "", append([]string{"sh", "-c", volumeWorkspaceValidatePathScript, "sh", "1"}, batch...)); validateErr != nil {
 			return classifyVolumeWorkspaceExecError(validateErr, stderr, "validate volume workspace path")
 		}
 	}
@@ -812,7 +819,7 @@ func (s *Service) applyVolumeWorkspaceChanges(
 	for index := 0; index < len(changes); {
 		if changes[index].Operation == types.FileOpRestoreFile {
 			rel, _ := kit.NormalizeRelativePath(changes[index].RelativePath)
-			if _, stderr, err := s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", volumeWorkspaceValidatePathScript, "sh", rel, "1"}); err != nil {
+			if _, stderr, err := s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", volumeWorkspaceValidatePathScript, "sh", "1", rel}); err != nil {
 				return rollbackFailure(classifyVolumeWorkspaceExecError(err, stderr, "validate volume workspace path"))
 			}
 			stderr, err := s.deps.RestoreFile(ctx, types.VolumeBackupFileRestoreOptions{
@@ -1037,23 +1044,31 @@ func (s *Service) backupVolumeWorkspaceScope(ctx context.Context, containerID st
 		archives:      make([]volumeWorkspaceBackupArchive, 0, len(scope)),
 		absentEntries: make([]string, 0, len(scope)),
 	}
-	for index, relativePath := range scope {
-		archivePath := fmt.Sprintf("/tmp/arcane-workspace/backup-%d.tar", index)
-		stdout, stderr, err := s.deps.Exec(ctx, containerID, "", []string{"sh", "-c", volumeWorkspaceBackupCreateScript, "sh", relativePath, archivePath})
+	for start := 0; start < len(scope); start += volumeWorkspaceHelperBatchSize {
+		batch := scope[start:min(start+volumeWorkspaceHelperBatchSize, len(scope))]
+		args := []string{"sh", "-c", volumeWorkspaceBackupCreateScript, "sh"}
+		for offset, relativePath := range batch {
+			args = append(args, relativePath, fmt.Sprintf("/tmp/arcane-workspace/backup-%d.tar", start+offset))
+		}
+		stdout, stderr, err := s.deps.Exec(ctx, containerID, "", args)
 		if err != nil {
 			return nil, classifyVolumeWorkspaceExecError(err, stderr, "back up volume workspace path")
 		}
 		fields := strings.Split(stdout, "\x00")
-		switch {
-		case len(fields) >= 1 && fields[0] == "present":
-			backup.archives = append(backup.archives, volumeWorkspaceBackupArchive{
-				relativePath: relativePath,
-				archivePath:  archivePath,
-			})
-		case len(fields) >= 2 && fields[0] == "absent" && fields[1] != "":
-			backup.absentEntries = append(backup.absentEntries, fields[1])
-		default:
-			return nil, errors.New("invalid volume workspace backup path response")
+		for offset, relativePath := range batch {
+			switch {
+			case len(fields) >= 1 && fields[0] == "present":
+				backup.archives = append(backup.archives, volumeWorkspaceBackupArchive{
+					relativePath: relativePath,
+					archivePath:  fmt.Sprintf("/tmp/arcane-workspace/backup-%d.tar", start+offset),
+				})
+				fields = fields[1:]
+			case len(fields) >= 2 && fields[0] == "absent" && fields[1] != "":
+				backup.absentEntries = append(backup.absentEntries, fields[1])
+				fields = fields[2:]
+			default:
+				return nil, errors.New("invalid volume workspace backup path response")
+			}
 		}
 	}
 	backup.absentEntries = normalizeVolumeWorkspaceScope(backup.absentEntries)
