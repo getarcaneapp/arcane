@@ -113,7 +113,7 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 			hasS3 := slices.ContainsFunc(input.Body.Policies, func(policy types.UpdateBackupPolicy) bool {
 				return policy.S3Enabled
 			})
-			h.environmentService.ForgetSyncState(input.EnvironmentID)
+			h.environmentService.RemoteTransport.ForgetSyncState(input.EnvironmentID)
 			if syncErr := h.environmentService.SyncS3DestinationsToEnvironment(activityCtx, input.EnvironmentID); syncErr != nil {
 				if hasS3 {
 					errorStatus = http.StatusBadGateway
