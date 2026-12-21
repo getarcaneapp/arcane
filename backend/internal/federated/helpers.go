@@ -13,6 +13,7 @@ import (
 
 	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
+	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
@@ -73,7 +74,10 @@ func (s *FederatedCredentialService) validateRoleGrant(ctx context.Context, call
 		}
 		return common.Classify(common.ErrFederatedCredentialInvalid, fmt.Errorf("invalid federated credential: %w", err))
 	}
-	return nil
+	if environmentID == nil {
+		return nil
+	}
+	return roleInternal.VerifyIDsExist(s.db.WithContext(ctx).Table("environments"), map[string]struct{}{*environmentID: {}}, "environment")
 }
 
 func toFederatedCredentialDTO(credential *FederatedCredential) types.FederatedCredential {
