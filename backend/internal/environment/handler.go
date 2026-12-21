@@ -262,7 +262,12 @@ func (h *EnvironmentHandler) RunStreamProducer(ctx context.Context, ps *authz.Pe
 	}, func(snapshot environmentStreamSnapshot) bool {
 		envs, fingerprint := snapshot.environments, snapshot.fingerprint
 		if accessibleEnvIDs != nil {
-			envs = slices.DeleteFunc(slices.Clone(envs), func(env types.Environment) bool { return !slices.Contains(accessibleEnvIDs, env.ID) })
+			envs = make([]types.Environment, 0, min(len(accessibleEnvIDs), len(snapshot.environments)))
+			for _, env := range snapshot.environments {
+				if _, ok := slices.BinarySearch(accessibleEnvIDs, env.ID); ok {
+					envs = append(envs, env)
+				}
+			}
 			fingerprint = kit.Fingerprint(envs)
 		}
 		// Re-send unchanged state on a floor so relative UI timestamps keep advancing.
