@@ -92,43 +92,6 @@ func NewService(p ServiceParams) *Service {
 	}
 }
 
-func (s *Service) PruneAll(ctx context.Context, environmentID string, req types.PruneAllRequest) (*types.PruneAllResult, bool, error) {
-	slog.InfoContext(ctx, "Starting selective prune operation",
-		"containers", req.Containers,
-		"images", req.Images,
-		"volumes", req.Volumes,
-		"networks", req.Networks,
-		"buildCache", req.BuildCache,
-	)
-
-	prune := s.beginSystemPrune(ctx, environmentID, req)
-	if prune.started.IsAbsent() {
-		slog.InfoContext(ctx, "System prune already running", "environmentId", environmentID, "activityId", prune.activityID)
-		return &types.PruneAllResult{
-			Success:    true,
-			ActivityID: kit.NonZeroPtr(strings.TrimSpace(prune.activityID)),
-		}, false, nil
-	}
-
-	defer s.finishSystemPrune(environmentID)
-
-	ctx = s.activityService.Track(ctx, prune.activityID)
-	if err := jobcontext.Progress(ctx, types.TargetOutcome{
-		ID:         "scheduled-prune",
-		Status:     types.RunStatusRunning,
-		ActivityID: prune.activityID,
-	}); err != nil {
-		result := &types.PruneAllResult{
-			Success:    false,
-			Errors:     []string{err.Error()},
-			ActivityID: kit.NonZeroPtr(strings.TrimSpace(prune.activityID)),
-		}
-		s.completeSystemPruneActivity(ctx, prune.activityID, result)
-		return result, true, err
-	}
-	return s.runSystemPrune(ctx, req, prune.activityID), true, nil
-}
-
 func (s *Service) StartPruneAll(ctx context.Context, environmentID string, req types.PruneAllRequest) *types.PruneAllResult {
 	prune := s.beginSystemPrune(ctx, environmentID, req)
 	if prune.started.IsAbsent() {
