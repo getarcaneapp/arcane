@@ -16,14 +16,17 @@ import (
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/docker"
+	"kit.getarcane.app/docker/compat"
 
 	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
+	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
@@ -62,7 +65,8 @@ func TestAutoHeal_FilterCandidates_SkipsSelfContainer(t *testing.T) {
 
 func TestAutoHeal_ProcessCandidate_SkipsQuadletContainers(t *testing.T) {
 	job := &AutoHealJob{
-		restarts: make(map[string]*restartRecord),
+		guardQuadletManaged: func(context.Context, map[string]string) error { return common.ErrContainerQuadletManaged },
+		restarts:            make(map[string]*restartRecord),
 		inspectContainerFn: func(context.Context, *mobyClient.Client, string) (mobyContainer.InspectResponse, error) {
 			t.Fatal("quadlet-managed containers must not be inspected")
 			return mobyContainer.InspectResponse{}, nil
@@ -184,6 +188,13 @@ func TestAutoHeal_Run_UsesBoundedConcurrency(t *testing.T) {
 	cfg := &config.Config{}
 	eventSvc := eventInternal.NewEventService(wrappedDB, cfg, nil)
 	job, err := NewAutoHealJob(AutoHealJobParams{
+		PodmanService: podmanInternal.NewService(podmanInternal.Config{
+			Engine: func(context.Context) (compat.EngineCompatibilityInfo, error) {
+				return compat.EngineCompatibilityInfo{Name: "docker"}, nil
+			},
+			Host:         func() (string, error) { return "unix:///var/run/docker.sock", nil },
+			ProbeTimeout: func() time.Duration { return time.Second },
+		}),
 		SettingsService: settingsSvc,
 		EventService:    eventSvc,
 		NotificationService: notificationInternal.NewNotificationService(notificationInternal.NotificationServiceParams{
@@ -213,7 +224,7 @@ func TestAutoHeal_Run_UsesBoundedConcurrency(t *testing.T) {
 	}
 	job.listContainers = func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyContainer.Summary, error) {
 		return []mobyContainer.Summary{
-			{ID: "c1", Names: []string{"/one"}},
+			{ID: "c1", Names: []string{"/one"}, Labels: map[string]string{types.PodmanSystemdUnitLabel: "gone.service"}},
 			{ID: "c2", Names: []string{"/two"}},
 			{ID: "c3", Names: []string{"/three"}, Labels: map[string]string{docker.ComposeProjectLabelKey: "stack"}},
 			{ID: "c4", Names: []string{"/four"}},
