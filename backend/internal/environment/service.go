@@ -842,7 +842,7 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 		var failedGroups []string
 		var unreachable []error
 
-		s.ForgetSyncState(environmentID)
+		s.RemoteTransport.ForgetSyncState(environmentID)
 		for _, resource := range s.resourceSyncs() {
 			if err := resource.sync(ctx, environmentID); err != nil {
 				slog.WarnContext(ctx, "Failed to sync resources", "kind", resource.kind, "environmentId", environmentID, "error", err.Error())
