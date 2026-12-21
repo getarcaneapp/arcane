@@ -22,6 +22,7 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
+	"kit.getarcane.app/concurrency"
 	kitfs "kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -45,6 +46,7 @@ type (
 		forceUpdate      func(ctx context.Context, serviceID string) (*types.SwarmServiceUpdateResponse, error)
 		registryAuth     func(ctx context.Context, imageRef string) (string, error)
 		settingsService  *settingsInternal.SettingsService
+		sourceLocks      concurrency.KeyedMutex
 	}
 
 	ServiceParams struct {
@@ -248,6 +250,11 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 	if err != nil {
 		return nil, err
 	}
+	unlock, err := s.sourceLocks.LockContext(ctx, stackSourceDir)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	overrideContent := reservedFileContent(req.OverrideContent, swarmStackOverrideFilename, req.Files)
 	envContent := reservedFileContent(req.EnvContent, swarmStackEnvFilename, req.Files)
@@ -255,6 +262,10 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		if envContent, err = readStackEnvContent(ctx, stackSourceDir); err != nil {
 			return nil, err
 		}
+	}
+	previous, err := s.GetStackSource(ctx, environmentID, stackName)
+	if err != nil && !errors.Is(err, errdefs.ErrNotFound) {
+		return nil, err
 	}
 	if upsertStackSourceErr := s.upsertStackSource(ctx, environmentID, stackName, req.ComposeContent, overrideContent, envContent, req.Files); upsertStackSourceErr != nil {
 		slog.WarnContext(ctx, "failed to persist swarm stack source", "environmentId", cmp.Or(strings.TrimSpace(environmentID), "0"), "stackName", stackName, "error", upsertStackSourceErr)
@@ -283,6 +294,15 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		ProjectsDirectory:    s.projectsDirectory(ctx),
 	})
 	if deployStackErr != nil {
+		var restoreErr error
+		if previous != nil {
+			restoreErr = s.upsertStackSource(context.WithoutCancel(ctx), environmentID, stackName, previous.ComposeContent, previous.OverrideContent, previous.EnvContent, previous.Files)
+		} else {
+			restoreErr = s.deleteStackSource(context.WithoutCancel(ctx), environmentID, stackName)
+		}
+		if restoreErr != nil {
+			slog.WarnContext(ctx, "failed to restore swarm stack source after deploy failure", "environmentId", cmp.Or(strings.TrimSpace(environmentID), "0"), "stackName", stackName, "error", restoreErr)
+		}
 		return nil, classifySwarmStackError(deployStackErr)
 	}
 
@@ -463,9 +483,9 @@ func (s *Service) UpdateStackSource(ctx context.Context, environmentID, stackNam
 		// was never successfully deployed.
 		var restoreErr error
 		if previous != nil {
-			restoreErr = s.upsertStackSource(ctx, environmentID, stackName, previous.ComposeContent, previous.OverrideContent, previous.EnvContent, previous.Files)
+			restoreErr = s.upsertStackSource(context.WithoutCancel(ctx), environmentID, stackName, previous.ComposeContent, previous.OverrideContent, previous.EnvContent, previous.Files)
 		} else {
-			restoreErr = s.deleteStackSource(ctx, environmentID, stackName)
+			restoreErr = s.deleteStackSource(context.WithoutCancel(ctx), environmentID, stackName)
 		}
 		if restoreErr != nil {
 			slog.WarnContext(ctx, "failed to restore swarm stack source after deploy failure", "environmentId", cmp.Or(strings.TrimSpace(environmentID), "0"), "stackName", stackName, "error", restoreErr)
