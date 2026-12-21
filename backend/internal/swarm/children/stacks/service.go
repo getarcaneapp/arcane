@@ -596,6 +596,9 @@ func (s *Service) DownStack(ctx context.Context, environmentID, stackName string
 		OverrideContent: source.OverrideContent,
 		EnvContent:      source.EnvContent,
 	}); renderErr != nil {
+		if !errors.Is(renderErr, swarm.ErrInvalidStack) {
+			return renderErr
+		}
 		return common.Classify(common.ErrValidation, fmt.Errorf("swarm stack %s cannot be brought back up from its saved source: %s", stackName, renderErr.Error()))
 	}
 	return s.removeStackRuntime(ctx, environmentID, stackName, true)
