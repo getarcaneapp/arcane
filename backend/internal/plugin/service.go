@@ -241,7 +241,7 @@ func (s *Service) List() []types.PluginInfo {
 }
 
 func (m manifest) info(settings pluginSettings, checksum, registryURL string) types.PluginInfo {
-	var roleNames, choices []string
+	var roleNames []string
 	var unsupportedPlatform string
 	if !slices.Contains(m.Targets, currentPlatform) {
 		unsupportedPlatform = currentPlatform
@@ -249,9 +249,13 @@ func (m manifest) info(settings pluginSettings, checksum, registryURL string) ty
 	for _, role := range m.RBAC.Roles {
 		roleNames = append(roleNames, role.Name)
 	}
-	for _, permission := range m.Permissions {
-		if permission != "*" {
-			choices = append(choices, permission)
+	choices := m.Permissions
+	if slices.Contains(m.Permissions, "*") {
+		choices = authz.AllPermissions()
+		for _, permission := range m.Permissions {
+			if permission != "*" && !slices.Contains(choices, permission) {
+				choices = append(choices, permission)
+			}
 		}
 	}
 	//exhaustruct:enforce

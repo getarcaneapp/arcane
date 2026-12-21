@@ -20,7 +20,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
-	pluginSDK "getarcane.dev/types/v3/plugin"
+	"getarcane.dev/types/v3/plugin"
 )
 
 const signInHook = "auth.signIn"
@@ -86,7 +86,7 @@ func (m manifest) checkGrants(settings pluginSettings) error {
 
 func (m manifest) validateHooks() error {
 	for method, title := range m.Activities {
-		if !pluginSDK.ValidID.MatchString(method) || reserved(m.Hooks, method) || strings.TrimSpace(title) == "" || len(title) > 128 {
+		if !plugin.ValidID.MatchString(method) || reserved(m.Hooks, method) || strings.TrimSpace(title) == "" || len(title) > 128 {
 			return fmt.Errorf("invalid activity %q", method)
 		}
 	}
@@ -95,7 +95,7 @@ func (m manifest) validateHooks() error {
 			continue
 		}
 		if method, ok := strings.CutPrefix(name, "schedule."); ok {
-			if !pluginSDK.ValidID.MatchString(method) {
+			if !plugin.ValidID.MatchString(method) {
 				return fmt.Errorf("invalid job method %q", method)
 			}
 			if _, err := schedule.Normalize(value, method); err != nil {
@@ -103,12 +103,12 @@ func (m manifest) validateHooks() error {
 			}
 			continue
 		}
-		if !pluginSDK.ValidID.MatchString(value) || !validHook.MatchString(name) {
+		if !plugin.ValidID.MatchString(value) || !validHook.MatchString(name) {
 			return fmt.Errorf("invalid plugin hook %q", name)
 		}
 	}
 	for _, method := range m.RBAC.Permissions {
-		if !pluginSDK.ValidID.MatchString(method) || reserved(m.Hooks, method) {
+		if !plugin.ValidID.MatchString(method) || reserved(m.Hooks, method) {
 			return fmt.Errorf("invalid permission method %q", method)
 		}
 	}
@@ -133,7 +133,7 @@ func (m manifest) validateFrontend() error {
 		}
 		resource, method, direct := strings.Cut(target, ".actions.")
 		if direct && slices.Contains([]string{"project", "container", "image", "network", "volume"}, resource) {
-			if !pluginSDK.ValidID.MatchString(method) || reserved(m.Hooks, method) {
+			if !plugin.ValidID.MatchString(method) || reserved(m.Hooks, method) {
 				return fmt.Errorf("invalid action %q", name)
 			}
 			continue
@@ -147,12 +147,12 @@ func (m manifest) validateFrontend() error {
 	}
 
 	if form := m.Frontend.Form; form != nil {
-		if m.Frontend.Entry != "" || !pluginSDK.ValidID.MatchString(form.Method) || form.Submit == "" || reserved(m.Hooks, form.Method) {
+		if m.Frontend.Entry != "" || !plugin.ValidID.MatchString(form.Method) || form.Submit == "" || reserved(m.Hooks, form.Method) {
 			return errors.New("frontend.form requires a backend command and submit label, and cannot be combined with frontend.entry")
 		}
 		fields := map[string]bool{}
 		for _, field := range form.Fields {
-			if !pluginSDK.ValidID.MatchString(field.Key) || fields[field.Key] || field.Label == "" || (field.Type != "text" && field.Type != "number") {
+			if !plugin.ValidID.MatchString(field.Key) || fields[field.Key] || field.Label == "" || (field.Type != "text" && field.Type != "number") {
 				return fmt.Errorf("invalid or duplicate form field %q", field.Key)
 			}
 			fields[field.Key] = true
@@ -166,16 +166,16 @@ func (s *Service) registerHooks() {
 		OnStart: func(ctx context.Context) error {
 			s.installMu.Lock()
 			defer s.installMu.Unlock()
-			for _, plugin := range s.plugins {
-				if plugin.worker == nil {
+			for _, p := range s.plugins {
+				if p.worker == nil {
 					continue
 				}
-				if err := s.launch(ctx, plugin); err != nil {
-					slog.ErrorContext(ctx, "Cannot launch plugin", "pluginId", plugin.info.ID, "error", err)
+				if err := s.launch(ctx, p); err != nil {
+					slog.ErrorContext(ctx, "Cannot launch plugin", "pluginId", p.info.ID, "error", err)
 					continue
 				}
-				if err := s.startHooks(ctx, plugin); err != nil {
-					slog.ErrorContext(ctx, "Cannot start plugin", "pluginId", plugin.info.ID, "error", err)
+				if err := s.startHooks(ctx, p); err != nil {
+					slog.ErrorContext(ctx, "Cannot start plugin", "pluginId", p.info.ID, "error", err)
 				}
 			}
 			return nil
@@ -183,49 +183,49 @@ func (s *Service) registerHooks() {
 		OnStop: func(ctx context.Context) error {
 			s.installMu.Lock()
 			defer s.installMu.Unlock()
-			for _, plugin := range s.plugins {
-				s.stopPlugin(ctx, plugin)
+			for _, p := range s.plugins {
+				s.stopPlugin(ctx, p)
 			}
 			return nil
 		},
 	})
 }
 
-func (s *Service) stopPlugin(ctx context.Context, plugin installed) {
-	if plugin.worker == nil {
+func (s *Service) stopPlugin(ctx context.Context, p installed) {
+	if p.worker == nil {
 		return
 	}
-	id := plugin.info.ID
+	id := p.info.ID
 	if stop := s.stops[id]; stop != nil {
 		stop()
 		delete(s.stops, id)
 	}
-	if plugin.background != nil {
-		for name := range plugin.info.Hooks {
+	if p.background != nil {
+		for name := range p.info.Hooks {
 			if method, ok := strings.CutPrefix(name, "schedule."); ok {
 				s.deps.Scheduler.RemoveJob(ctx, "plugin-"+id+"."+method)
 			}
 		}
 	}
-	_, _ = s.runHook(ctx, plugin, "lifecycle.stop", nil)
-	plugin.worker.stop()
+	_, _ = s.runHook(ctx, p, "lifecycle.stop", nil)
+	p.worker.stop()
 }
 
-func (s *Service) registerRoles(plugin installed, settings pluginSettings) {
+func (s *Service) registerRoles(p installed, settings pluginSettings) {
 	if !s.manager {
 		return
 	}
-	id := plugin.info.ID
-	if len(plugin.rbac.Permissions) > 0 {
-		s.deps.Roles.RegisterPluginPermissions(id, plugin.info.Name, plugin.rbac.Permissions)
+	id := p.info.ID
+	if len(p.rbac.Permissions) > 0 {
+		s.deps.Roles.RegisterPluginPermissions(id, p.info.Name, p.rbac.Permissions)
 	}
 	if !settings.AllowRoles {
 		return
 	}
-	for _, role := range plugin.rbac.Roles {
+	for _, role := range p.rbac.Roles {
 		grants := []string{authz.PermPluginsExecute}
 		for _, permission := range role.Permissions {
-			if slices.Contains(plugin.rbac.Permissions, permission) {
+			if slices.Contains(p.rbac.Permissions, permission) {
 				permission = "plugin:" + id + ":" + permission
 			}
 			grants = append(grants, permission)
@@ -237,14 +237,14 @@ func (s *Service) registerRoles(plugin installed, settings pluginSettings) {
 	}
 }
 
-func (s *Service) startHooks(ctx context.Context, plugin installed) error {
-	if plugin.background == nil {
+func (s *Service) startHooks(ctx context.Context, p installed) error {
+	if p.background == nil {
 		return nil
 	}
-	id := plugin.info.ID
-	_, _ = s.runHook(ctx, plugin, "lifecycle.start", nil)
+	id := p.info.ID
+	_, _ = s.runHook(ctx, p, "lifecycle.start", nil)
 	var events bool
-	for name, spec := range plugin.info.Hooks {
+	for name, spec := range p.info.Hooks {
 		if strings.HasPrefix(name, "event.") {
 			events = true
 			continue
@@ -257,7 +257,7 @@ func (s *Service) startHooks(ctx context.Context, plugin installed) error {
 			JobName:    "plugin-" + id + "." + method,
 			ScheduleFn: func(context.Context) string { return spec },
 			RunFn: func(ctx context.Context) (types.SchedulerOutcome, error) {
-				if _, err := s.runHook(ctx, plugin, name, nil); err != nil {
+				if _, err := s.runHook(ctx, p, name, nil); err != nil {
 					return types.SchedulerOutcome{}, err
 				}
 				return types.SchedulerOutcome{Status: types.RunStatusSucceeded}, nil
@@ -273,7 +273,7 @@ func (s *Service) startHooks(ctx context.Context, plugin installed) error {
 	worker, cancel := context.WithCancel(s.deps.Context)
 	unsubscribe := s.deps.Events.Created.Subscribe(func(event *eventInternal.Event) {
 		kind := string(event.Type)
-		if plugin.hook("event."+kind) == "" || strings.HasPrefix(kit.FromPtr(event.UserID), "plugin:") {
+		if p.hook("event."+kind) == "" || strings.HasPrefix(kit.FromPtr(event.UserID), "plugin:") {
 			return
 		}
 		select {
@@ -291,7 +291,7 @@ func (s *Service) startHooks(ctx context.Context, plugin installed) error {
 				return
 			case event := <-queue:
 				kind := string(event.Type)
-				_, _ = s.runHook(worker, plugin, "event."+kind, map[string]any{"type": kind, "id": event.ID, "resourceId": kit.FromPtr(event.ResourceID), "resourceName": kit.FromPtr(event.ResourceName)})
+				_, _ = s.runHook(worker, p, "event."+kind, map[string]any{"type": kind, "id": event.ID, "resourceId": kit.FromPtr(event.ResourceID), "resourceName": kit.FromPtr(event.ResourceName)})
 			}
 		}
 	}()
@@ -309,7 +309,7 @@ func (s *Service) runHook(ctx context.Context, p installed, name string, params 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	result, err := s.execute(ctx, p, pluginSDK.Context{
+	result, err := s.execute(ctx, p, plugin.Context{
 		Method: method,
 		Hook:   name,
 		Params: params,
@@ -321,10 +321,10 @@ func (s *Service) runHook(ctx context.Context, p installed, name string, params 
 	return result, err
 }
 
-func (s *Service) backgroundContext(ctx context.Context, plugin installed) context.Context {
-	id := plugin.info.ID
+func (s *Service) backgroundContext(ctx context.Context, p installed) context.Context {
+	id := p.info.ID
 	ps := authz.NewPermissionSet()
-	for _, permission := range kit.FromPtr(plugin.background) {
+	for _, permission := range kit.FromPtr(p.background) {
 		if authz.IsOrgLevel(permission) {
 			if s.manager {
 				ps.AddGlobal(permission)

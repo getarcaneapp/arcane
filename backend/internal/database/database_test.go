@@ -2112,6 +2112,48 @@ func sqliteQueryPlan(t *testing.T, rawDB *stdsql.DB, query string, args ...any) 
 	return strings.Join(steps, "\n")
 }
 
+func TestMigration00149_CombinedGlobalGrantsUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-plugin-permissions.db")
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 148))
+
+	prior := slices.DeleteFunc(authz.AllPermissions(), func(permission string) bool {
+		return strings.HasPrefix(permission, "plugins:")
+	})
+	permissions, err := json.Marshal(prior)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO roles (id, name, permissions) VALUES
+		('full', 'Full', ?1),
+		('first', 'First', json_array(json_extract(?1, '$[0]'))),
+		('rest', 'Rest', json_remove(?1, '$[0]'))`, string(permissions))
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO users (id, username, password_hash) VALUES
+			('direct','direct',''), ('mixed','mixed',''), ('scoped','scoped',''), ('full','full','');
+		INSERT INTO environments (id, name, api_url) VALUES ('e1','Remote','edge://remote');
+		INSERT INTO groups (id, name) VALUES ('g','Shared');
+		INSERT INTO group_members (id, group_id, user_id) VALUES ('m1','g','mixed'), ('m2','g','scoped');
+		INSERT INTO group_role_assignments (id, group_id, role_id) VALUES ('g1','g','rest');
+		INSERT INTO user_role_assignments (id, user_id, role_id, environment_id) VALUES
+			('a','direct','first',NULL), ('b','direct','rest',NULL), ('c','mixed','first',NULL),
+			('d','scoped','first','e1'), ('e','full','full',NULL);`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 149))
+	var recipients string
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT group_concat(user_id ORDER BY user_id)
+		FROM user_role_assignments WHERE role_id = ? AND environment_id IS NULL`, authz.BuiltInRolePluginUser).Scan(&recipients))
+	assert.Equal(t, "direct,mixed", recipients)
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM roles, json_each(permissions)
+		WHERE roles.id IN ('first','rest') AND value LIKE 'plugins:%'`).Scan(&count))
+	assert.Zero(t, count)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 148))
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_role_assignments`).Scan(&count))
+	assert.Equal(t, 5, count)
+}
+
 func TestMigration00148_ScimGroupsUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-scim-groups.db")

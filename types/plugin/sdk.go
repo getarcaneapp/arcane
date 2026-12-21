@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -85,6 +86,7 @@ func Register(p Plugin) {
 		}
 		hooks[name] = bind(name, p.Hooks.On[name])
 	}
+	permissions := p.Permissions
 	if restart := p.Hooks.BeforeContainerRestart; restart != nil {
 		const name = "action.before.container-action"
 		hooks[name] = bind(name, func(c Context) error {
@@ -94,7 +96,7 @@ func Register(p Plugin) {
 			return nil
 		})
 		if !slices.Contains(p.Permissions, "containers:restart") && !slices.Contains(p.Permissions, "*") {
-			p.Permissions = append(p.Permissions, "containers:restart")
+			permissions = append(slices.Clone(p.Permissions), "containers:restart")
 		}
 	}
 	for _, spec := range slices.Sorted(maps.Keys(p.Hooks.Schedules)) {
@@ -103,6 +105,21 @@ func Register(p Plugin) {
 	}
 	for target, title := range p.Hooks.UI {
 		hooks["ui."+target] = title
+	}
+	//exhaustruct:enforce
+	normalized := Plugin{
+		Run:         p.Run,
+		Activities:  p.Activities,
+		Commands:    p.Commands,
+		Hooks:       p.Hooks,
+		RBAC:        p.RBAC,
+		Frontend:    p.Frontend,
+		ID:          cmp.Or(p.ID, strings.ToLower(strings.Join(strings.Fields(p.Name), "-"))),
+		Name:        p.Name,
+		Version:     p.Version,
+		Author:      p.Author,
+		Description: p.Description,
+		Permissions: permissions,
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--manifest" {
 		for _, method := range p.RBAC.Permissions {
@@ -120,15 +137,12 @@ func Register(p Plugin) {
 				panic("no command registered for action " + method)
 			}
 		}
-		if p.ID == "" {
-			p.ID = strings.ToLower(strings.Join(strings.Fields(p.Name), "-"))
-		}
 		if form := p.Frontend.Form; form != nil && p.Commands[form.Method] == nil {
 			panic("form has no matching command")
 		}
 		if err := json.MarshalWrite(os.Stdout, Manifest{
 			//exhaustruct:enforce
-			Plugin:     p,
+			Plugin:     normalized,
 			Hooks:      hooks,
 			Backend:    "native",
 			APIVersion: 1,
@@ -138,7 +152,7 @@ func Register(p Plugin) {
 		}
 		return
 	}
-	if err := serve(p, handlers); err != nil {
+	if err := serve(normalized, handlers); err != nil {
 		panic(err)
 	}
 }

@@ -132,7 +132,14 @@ func (s *Service) changeRegistry(ctx context.Context, change registryChange) err
 		case "remove":
 			sources = slices.Delete(sources, idx, idx+1)
 		case "enable", "disable":
-			sources[idx].Enabled = change.Action == "enable"
+			//exhaustruct:enforce
+			sources[idx] = types.PluginRegistry{
+				Name:           sources[idx].Name,
+				URL:            sources[idx].URL,
+				Description:    sources[idx].Description,
+				Enabled:        change.Action == "enable",
+				LastFetchError: sources[idx].LastFetchError,
+			}
 		default:
 			return common.Classify(common.ErrValidation, errors.New("invalid registry action"))
 		}
