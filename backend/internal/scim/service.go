@@ -277,8 +277,8 @@ func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types
 		return types.ScimUser{}, err
 	}
 	created, err := s.userService.CreateUser(ctx, &desired)
-	if errors.Is(err, userInternal.ErrUsernameTaken) {
-		created, err = s.linkExistingUser(ctx, desired)
+	if errors.Is(err, userInternal.ErrUsernameTaken) || errors.Is(err, userInternal.ErrEmailTaken) {
+		created, err = s.linkOidcUser(ctx, desired, err)
 	}
 	if err != nil {
 		return types.ScimUser{}, err
@@ -287,18 +287,24 @@ func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types
 	return toResource(created, s.baseURL), nil
 }
 
-func (s *ScimService) linkExistingUser(ctx context.Context, desired userInternal.User) (*userInternal.User, error) {
+func (s *ScimService) linkOidcUser(ctx context.Context, desired userInternal.User, conflict error) (*userInternal.User, error) {
+	subject := kit.FromPtr(desired.ScimExternalID)
+	if subject == "" {
+		return nil, conflict
+	}
 	var ids []string
-	query := userInternal.WhereUsernameEqualFold(s.db.WithContext(ctx).Model(&userInternal.User{}), desired.Username)
-	if err := query.Where("is_service_account = ? AND scim_external_id IS NULL", false).Limit(1).Pluck("id", &ids).Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&userInternal.User{}).
+		Where("oidc_subject_id = ? AND scim_external_id IS NULL AND is_service_account = ?", subject, false).
+		Limit(1).
+		Pluck("id", &ids).Error; err != nil {
 		return nil, fmt.Errorf("failed to look up user to link: %w", err)
 	}
 	if len(ids) == 0 {
-		return nil, userInternal.ErrUsernameTaken
+		return nil, conflict
 	}
 	linked, err := s.userService.UpdateProvisionedUser(ctx, ids[0], func(current *userInternal.User) (userInternal.User, error) {
-		if current.ScimExternalID != nil {
-			return userInternal.User{}, userInternal.ErrUsernameTaken
+		if current.ScimExternalID != nil || kit.FromPtr(current.OidcSubjectId) != subject {
+			return userInternal.User{}, conflict
 		}
 		return desired, nil
 	})

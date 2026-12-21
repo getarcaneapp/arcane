@@ -235,7 +235,7 @@ func (s *GroupService) ProvisionGroup(ctx context.Context, id string, desired Pr
 		}
 		var target Group
 		for _, match := range matches {
-			if match.ID != id && (id != "" || match.ScimExternalID != nil) {
+			if match.ID != id {
 				return common.ErrGroupNameTaken
 			}
 			target = match
