@@ -703,14 +703,19 @@ func targetChecks(
 			return fmt.Errorf("remove the free space check upload on the target environment: %w", deleteErr)
 		}
 	}
+	networkExists := map[string]bool{}
 	for _, key := range slices.Sorted(maps.Keys(project.Networks)) {
 		config := project.Networks[key]
 		if !config.External {
 			continue
 		}
-		_, exists, existsErr := target.Network(ctx, config.Name)
-		if existsErr != nil {
-			return fmt.Errorf("inspect target network %s: %w", config.Name, existsErr)
+		exists, cached := networkExists[config.Name]
+		if !cached {
+			var existsErr error
+			if _, exists, existsErr = target.Network(ctx, config.Name); existsErr != nil {
+				return fmt.Errorf("inspect target network %s: %w", config.Name, existsErr)
+			}
+			networkExists[config.Name] = exists
 		}
 		if !exists {
 			plan.Checks = append(plan.Checks, types.ProjectTransferCheck{
