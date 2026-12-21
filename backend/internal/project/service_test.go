@@ -84,7 +84,8 @@ import (
 
 type (
 	testBuildBuilder struct {
-		err error
+		err       error
+		sourceRef string
 	}
 
 	fakeProjectVolumeRenameMigration struct {
@@ -124,8 +125,8 @@ func (testBuildBuilder) BuildSettings() buildapi.BuildSettings {
 	return buildapi.BuildSettings{}
 }
 
-func (testBuildBuilder) RebuildFromSource(context.Context, string, buildInternal.SourceRebuildOptions) (bool, error) {
-	return false, nil
+func (b testBuildBuilder) RebuildFromSource(_ context.Context, ref string, _ buildInternal.SourceRebuildOptions) (bool, error) {
+	return ref == b.sourceRef, nil
 }
 
 func loadTestConfig(t testing.TB) *config.Config {
@@ -965,6 +966,7 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	require.NoError(t, err)
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
+	sourceRef := "registry.example.com/team/tracked:latest"
 	imageRef := "registry.example.com/team/app:1.2.3"
 	repository := "registry.example.com/team/app"
 	imageID := "sha256:team-app"
@@ -977,7 +979,9 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 			RepoTags:    []string{imageRef},
 			RepoDigests: []string{repository + "@" + imageDigest},
 		},
-	}, nil)
+	}, func(ref, _ string) {
+		assert.Equal(t, imageRef, ref)
+	})
 
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
 	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
@@ -1001,14 +1005,14 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		EventService:             eventInternal.NewEventService(db, &config.Config{}, nil),
 		ImageService:             imageService,
 		DockerService:            dockerService,
-		BuildService:             testBuildBuilder{},
+		BuildService:             testBuildBuilder{sourceRef: sourceRef},
 		Config:                   loadTestConfig(t),
 		KVService:                kvInternal.NewKVService(db),
 		ContainerRegistryService: newProjectTestRegistryService(db, dockerService, settingsService),
 	})
 
 	projectPath := createComposeProjectDir(t, projectsDir, "compose-pull")
-	composeContent := fmt.Sprintf("services:\n  app:\n    image: %s\n  builder:\n    build: .\n", imageRef)
+	composeContent := fmt.Sprintf("services:\n  app:\n    image: %s\n  tracked:\n    image: %s\n  builder:\n    build: .\n", imageRef, sourceRef)
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(composeContent), 0o644))
 
 	dirName := "compose-pull"

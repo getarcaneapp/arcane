@@ -2349,14 +2349,10 @@ func (s *ProjectService) pullProjectImages(
 
 	defer s.eventService.BeginComposeSuppressionWindow(compProj.Name)()
 
+	pull := s.deployment.ImageOperations(&user, credentials, nil).Pull
 	var pullErrs []error
 	for _, imageRef := range imageRefs {
-		if pullErr := s.imageService.Pull(ctx, imageInternal.PullRequest{
-			Ref:         imageRef,
-			Progress:    progressWriter,
-			User:        user,
-			Credentials: credentials,
-		}); pullErr != nil {
+		if pullErr := pull(ctx, imageRef, progressWriter); pullErr != nil {
 			pullErrs = append(pullErrs, fmt.Errorf("pull %s: %w", imageRef, pullErr))
 		}
 	}
