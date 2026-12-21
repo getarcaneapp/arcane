@@ -17,7 +17,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/docker/go-connections v0.8.2
 	github.com/docker/go-units v0.5.0
-	github.com/go-openapi/testify/v2 v2.9.0
+	github.com/go-openapi/testify/v2 v2.9.1
 	github.com/gofrs/flock v0.13.2
 	github.com/mattn/go-runewidth v0.0.33
 	github.com/muesli/cancelreader v0.2.2
@@ -30,7 +30,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	kit.getarcane.app v0.9.0
 	kit.getarcane.app/acfs v0.11.0
-	kit.getarcane.app/docker v0.4.1
+	kit.getarcane.app/docker v0.4.2
 )
 
 require (
@@ -44,6 +44,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.1 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.34.2 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2 // indirect
+	github.com/aws/smithy-go v1.32.0 // indirect
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

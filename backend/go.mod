@@ -17,8 +17,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
-	github.com/aws/smithy-go v1.31.2
-	github.com/cenkalti/backoff/v7 v7.0.3
+	github.com/aws/smithy-go v1.32.0
+	github.com/cenkalti/backoff/v7 v7.1.0
 	github.com/coder/websocket v1.8.17
 	github.com/compose-spec/compose-go/v2 v2.18.0
 	github.com/containerd/errdefs v1.0.0
@@ -33,7 +33,7 @@ require (
 	github.com/go-git/go-billy/v6 v6.0.0-beta.1
 	github.com/go-git/go-git/v6 v6.0.0-beta.2
 	github.com/go-ldap/ldap/v3 v3.4.15
-	github.com/go-openapi/testify/v2 v2.9.0
+	github.com/go-openapi/testify/v2 v2.9.1
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/gofrs/flock v0.13.2
@@ -93,12 +93,12 @@ require (
 	gorm.io/plugin/opentelemetry v0.1.16
 	kit.getarcane.app v0.9.0
 	kit.getarcane.app/acfs v0.11.0
-	kit.getarcane.app/builds v0.7.1
-	kit.getarcane.app/docker v0.4.1
-	kit.getarcane.app/docker/convert v0.5.0
-	kit.getarcane.app/sys/cgroup v0.4.3
+	kit.getarcane.app/builds v0.7.2
+	kit.getarcane.app/docker v0.4.2
+	kit.getarcane.app/docker/convert v0.5.1
+	kit.getarcane.app/sys/cgroup v0.4.4
 	kit.getarcane.app/tripwire v0.2.5
-	kit.getarcane.app/updater v0.15.1
+	kit.getarcane.app/updater v0.15.2
 	modernc.org/sqlite v1.64.0
 )
 
