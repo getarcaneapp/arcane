@@ -143,6 +143,37 @@ func deleteProjectWithTags(tx *gorm.DB, projectID string) error {
 	return nil
 }
 
+func insertProject(tx *gorm.DB, gitOpsSync *GitOpsSync, project *Project) error {
+	if err := tx.Create(project).Error; err != nil {
+		return err
+	}
+	if gitOpsSync == nil {
+		return nil
+	}
+	return linkGitOpsProject(tx, gitOpsSync, project)
+}
+
+func deleteCreatedProject(tx *gorm.DB, projectID string) error {
+	if err := tx.Model(&GitOpsSync{}).Where("project_id = ?", projectID).Update("project_id", nil).Error; err != nil {
+		return fmt.Errorf("unlink GitOps sync: %w", err)
+	}
+	return deleteProjectWithTags(tx, projectID)
+}
+
+func linkGitOpsProject(tx *gorm.DB, gitOpsSync *GitOpsSync, project *Project) error {
+	if kit.FromPtr(gitOpsSync.ProjectID) != project.ID {
+		if err := tx.Model(&GitOpsSync{}).Where("id = ?", gitOpsSync.ID).Update("project_id", project.ID).Error; err != nil {
+			return fmt.Errorf("failed to update sync with project ID: %w", err)
+		}
+	}
+	if kit.FromPtr(project.GitOpsManagedBy) != gitOpsSync.ID {
+		if err := tx.Model(&Project{}).Where("id = ?", project.ID).Update("gitops_managed_by", gitOpsSync.ID).Error; err != nil {
+			return fmt.Errorf("failed to mark project as GitOps-managed: %w", err)
+		}
+	}
+	return nil
+}
+
 func projectRecord(p Project) types.ProjectRecord {
 	return types.ProjectRecord{
 		ID:                 p.ID,

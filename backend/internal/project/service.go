@@ -120,6 +120,7 @@ type (
 
 	CreateProjectOptions struct {
 		EnvContent      *string
+		GitOpsSync      *GitOpsSync
 		Uploads         map[int][]byte
 		TagColors       map[string]types.ProjectTagColor
 		Restore         func(ctx context.Context, projectPath string) error
@@ -225,22 +226,16 @@ func (s *ProjectService) EnsureGitOpsProjectLinked(ctx context.Context, gitOpsSy
 
 	if kit.FromPtr(gitOpsSync.ProjectID) != project.ID || kit.FromPtr(project.GitOpsManagedBy) != gitOpsSync.ID {
 		if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if kit.FromPtr(gitOpsSync.ProjectID) != project.ID {
-				if err := tx.Model(&GitOpsSync{}).Where("id = ?", gitOpsSync.ID).Update("project_id", project.ID).Error; err != nil {
-					return fmt.Errorf("failed to relink GitOps sync %s: %w", gitOpsSync.ID, err)
-				}
-			}
-			if kit.FromPtr(project.GitOpsManagedBy) != gitOpsSync.ID {
-				if err := tx.Model(&Project{}).Where("id = ?", project.ID).Update("gitops_managed_by", gitOpsSync.ID).Error; err != nil {
-					return fmt.Errorf("failed to relink project %s to GitOps sync %s: %w", project.ID, gitOpsSync.ID, err)
-				}
-			}
-			return nil
+			return linkGitOpsProject(tx, gitOpsSync, project)
 		}); err != nil {
 			return err
 		}
 	}
+	s.setGitOpsProjectLinked(gitOpsSync, project)
+	return nil
+}
 
+func (s *ProjectService) setGitOpsProjectLinked(gitOpsSync *GitOpsSync, project *Project) {
 	*gitOpsSync = GitOpsSync{ //exhaustruct:enforce
 		ManagedHashes:          gitOpsSync.ManagedHashes,
 		DeployedServices:       gitOpsSync.DeployedServices,
@@ -314,7 +309,6 @@ func (s *ProjectService) EnsureGitOpsProjectLinked(ctx context.Context, gitOpsSy
 		ArchivedAt:         project.ArchivedAt,
 	}
 	s.composeNames.put(projects.NormalizeProjectName(project.Name), project.ID)
-	return nil
 }
 
 func (s *ProjectService) ValidateComposeDirectory(ctx context.Context, projectName, projectPath, composeFileName string) (int, error) {
@@ -341,23 +335,11 @@ func (s *ProjectService) CreateGitOpsManagedProject(ctx context.Context, req Git
 		return errors.New("GitOps sync and project are required")
 	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(req.Project).Error; err != nil {
-			return fmt.Errorf("failed to create project: %w", err)
-		}
-		if err := tx.Model(&GitOpsSync{}).Where("id = ?", req.Sync.ID).Update("project_id", req.Project.ID).Error; err != nil {
-			return fmt.Errorf("failed to update sync with project ID: %w", err)
-		}
-		if err := tx.Model(&Project{}).Where("id = ?", req.Project.ID).Update("gitops_managed_by", req.Sync.ID).Error; err != nil {
-			return fmt.Errorf("failed to mark project as GitOps-managed: %w", err)
-		}
-		return nil
+		return insertProject(tx, req.Sync, req.Project)
 	}); err != nil {
-		return err
+		return fmt.Errorf("failed to create project: %w", err)
 	}
-
-	if err := s.EnsureGitOpsProjectLinked(ctx, req.Sync, req.Project); err != nil {
-		return err
-	}
+	s.setGitOpsProjectLinked(req.Sync, req.Project)
 	if err := s.reconcileComposeTagsForProject(ctx, req.Project, types.ComposeIdentity{}, nil); err != nil {
 		slog.WarnContext(ctx, "failed to reconcile Compose project tags during GitOps project creation", "projectId", req.Project.ID, "error", err)
 	}
@@ -1829,7 +1811,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 	}
 
 	if transactionErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if createProjectErr := tx.Create(proj).Error; createProjectErr != nil {
+		if createProjectErr := insertProject(tx, opts.GitOpsSync, proj); createProjectErr != nil {
 			return createProjectErr
 		}
 		return tags.AttachInitial(tagStore{tx: tx}, proj.ID, normalizedUITags, normalizedTagColors)
@@ -1840,12 +1822,15 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 	s.refreshProjectImageRefs(ctx, proj, env)
 	if reconcileComposeProjectTagsErr := s.reconcileComposeProjectTags(ctx, proj.ID, kit.Ternary(err == nil, composeMeta.ProjectTags, nil)); reconcileComposeProjectTagsErr != nil {
 		databaseCleanupErr := s.db.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
-			return deleteProjectWithTags(tx, proj.ID)
+			return deleteCreatedProject(tx, proj.ID)
 		})
 		return nil, rollback(errors.Join(
 			fmt.Errorf("reconcile Compose project tags: %w", reconcileComposeProjectTagsErr),
 			kit.Ternary(databaseCleanupErr == nil, nil, fmt.Errorf("rollback project database state after tag reconciliation failure: %w", databaseCleanupErr)),
 		))
+	}
+	if opts.GitOpsSync != nil {
+		s.setGitOpsProjectLinked(opts.GitOpsSync, proj)
 	}
 
 	s.logProjectEvent(

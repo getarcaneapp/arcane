@@ -639,6 +639,7 @@ func (s *Service) syncComposeFile(
 	// The non-suffixing create: a name collision means the binding is broken, never a "-N" duplicate.
 	project, err := s.projectService.CreateProject(ctx, projectInternal.CreateProjectOptions{
 		EnvContent:      source.envContent,
+		GitOpsSync:      sync,
 		Actor:           actor,
 		Name:            sync.ProjectName,
 		ComposeContent:  source.composeContent,
@@ -652,12 +653,6 @@ func (s *Service) syncComposeFile(
 	}
 	if err != nil {
 		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to create project", err)
-	}
-	if err = s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", sync.ID).Update("project_id", project.ID).Error; err != nil {
-		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to update sync with project ID", err)
-	}
-	if err = s.db.WithContext(ctx).Model(&projectInternal.Project{}).Where("id = ?", project.ID).Update("gitops_managed_by", sync.ID).Error; err != nil {
-		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to mark project as GitOps-managed", err)
 	}
 	if _, _, err = s.projectService.ApplyGitSyncProjectFiles(ctx, project.ID, source.composeContent, source.envContent, source.overrideContent, source.overrideFileName, actor); err != nil {
 		return nil, false, s.failSync(ctx, result, sync, actor, "Failed to sync project env files", err)
