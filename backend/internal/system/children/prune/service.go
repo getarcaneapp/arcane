@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,10 +32,8 @@ import (
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/httpx"
-	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
-	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -381,24 +378,6 @@ func (s *Service) pruneContainers(ctx context.Context, options types.PruneContai
 }
 
 func (s *Service) pruneImages(ctx context.Context, options types.PruneImagesOptions) (types.PruneAllResult, error) {
-	filterArgs := make(mobyClient.Filters).Add("label!", volumes.ToolsImageLabel)
-	switch options.Mode {
-	case types.PruneImageModeNone:
-		return types.PruneAllResult{}, errors.New("image prune mode none is not allowed")
-	case types.PruneImageModeDangling:
-		filterArgs = filterArgs.Add("dangling", "true")
-	case types.PruneImageModeAll:
-		filterArgs = filterArgs.Add("dangling", "false")
-	case types.PruneImageModeOlderThan:
-		if strings.TrimSpace(options.Until) == "" {
-			return types.PruneAllResult{}, errors.New("image prune mode olderThan requires until")
-		}
-		filterArgs = filterArgs.Add("dangling", "false")
-		filterArgs = filterArgs.Add("until", options.Until)
-	default:
-		return types.PruneAllResult{}, fmt.Errorf("unsupported image prune mode: %s", options.Mode)
-	}
-
 	cli, err := s.dockerService.GetClient(ctx)
 	if err != nil {
 		return types.PruneAllResult{}, fmt.Errorf("failed to prune images: %w", err)
@@ -412,25 +391,23 @@ func (s *Service) pruneImages(ctx context.Context, options types.PruneImagesOpti
 		existingIDs[item.ID] = struct{}{}
 	}
 
-	report, err := cli.ImagePrune(ctx, mobyClient.ImagePruneOptions{Filters: filterArgs})
+	report, err := s.imageService.PruneImages(ctx, options)
 	if err != nil {
-		return types.PruneAllResult{}, fmt.Errorf("failed to prune images: %w", err)
+		return types.PruneAllResult{}, err
 	}
 
 	var deletedImageIDs []string
-	for _, imgReport := range report.Report.ImagesDeleted {
+	for _, imgReport := range report.ImagesDeleted {
 		if _, isImage := existingIDs[imgReport.Deleted]; imgReport.Deleted != "" && (isImage || listErr != nil) {
 			deletedImageIDs = append(deletedImageIDs, imgReport.Deleted)
 		}
 	}
-	slog.InfoContext(ctx, "Image pruning completed", "imagesDeleted", len(deletedImageIDs), "bytesReclaimed", report.Report.SpaceReclaimed)
-
-	s.imageService.CleanupRemovedImages(ctx, report.Report.ImagesDeleted)
+	slog.InfoContext(ctx, "Image pruning completed", "imagesDeleted", len(deletedImageIDs), "bytesReclaimed", report.SpaceReclaimed)
 
 	return types.PruneAllResult{
 		ImagesDeleted:       deletedImageIDs,
-		SpaceReclaimed:      report.Report.SpaceReclaimed,
-		ImageSpaceReclaimed: report.Report.SpaceReclaimed,
+		SpaceReclaimed:      report.SpaceReclaimed,
+		ImageSpaceReclaimed: report.SpaceReclaimed,
 	}, nil
 }
 
@@ -740,8 +717,7 @@ func (s *Service) selectPruneImages(req types.PruneAllRequest, usage mobyClient.
 	}
 	var resources []pruneResource
 	for _, item := range usage.Images.Items {
-		if item.Containers > int64(imageRefs[item.ID]) || slices.Contains(item.RepoTags, rustic.DefaultImage) ||
-			slices.ContainsFunc(item.RepoTags, volumes.IsToolsImage) ||
+		if item.Containers > int64(imageRefs[item.ID]) || imageInternal.IsHelperImage(item.RepoTags) ||
 			(req.Images.Mode == types.PruneImageModeDangling && len(item.RepoTags) > 0) ||
 			(!until.IsZero() && !time.Unix(item.Created, 0).Before(until)) {
 			continue
@@ -895,18 +871,7 @@ func (s *Service) pruneCutoff(olderThan bool, raw string) (time.Time, error) {
 	if !olderThan {
 		return time.Time{}, nil
 	}
-	if duration, err := time.ParseDuration(raw); err == nil && duration >= 0 {
-		return time.Now().Add(-duration), nil
-	}
-	for _, format := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"} {
-		if value, err := time.ParseInLocation(format, raw, s.location); err == nil {
-			return value, nil
-		}
-	}
-	if seconds, err := strconv.ParseFloat(raw, 64); err == nil {
-		return time.Unix(int64(seconds), int64((seconds-float64(int64(seconds)))*1e9)), nil
-	}
-	return time.Time{}, fmt.Errorf("unsupported prune cutoff %q", raw)
+	return dockerInternal.PruneCutoff(raw, s.location)
 }
 
 func (s *Service) executePrunePlan(

@@ -30,6 +30,7 @@ import (
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
+	"kit.getarcane.app/docker/compat"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
 
@@ -55,7 +56,9 @@ import (
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/registry"
+	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -74,6 +77,7 @@ type (
 		vulnerabilityService *vulnerabilityInternal.VulnerabilityService
 		eventService         *eventInternal.EventService
 		buildService         *buildInternal.BuildService
+		config               *config.Config
 
 		settingsService *settingsInternal.SettingsService
 		patch           *patch.Service
@@ -145,6 +149,7 @@ func NewImageService(p ImageServiceParams) *ImageService {
 		eventService:         p.EventService,
 		settingsService:      p.SettingsService,
 		buildService:         p.BuildService,
+		config:               p.Config,
 		patch: patch.NewService(patch.ServiceParams{
 			DB:                   p.DB,
 			DockerService:        p.DockerService,
@@ -958,38 +963,124 @@ func ShouldRetryAnonymousPull(pullOptions mobyClient.ImagePullOptions, pullErr e
 	}, func(indicator string) bool { return strings.Contains(strings.ToLower(pullErr.Error()), indicator) })
 }
 
+func IsHelperImage(tags []string) bool {
+	return slices.Contains(tags, rustic.DefaultImage) || slices.ContainsFunc(tags, volumes.IsToolsImage)
+}
+
+func agedImageTags(ctx context.Context, dockerClient *mobyClient.Client, until string) (map[string]int, map[string][]string, error) {
+	aged, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{Filters: make(mobyClient.Filters).Add("until", until)})
+	if err != nil {
+		return nil, nil, err
+	}
+	agedCounts := make(map[string]int, len(aged.Items))
+	agedTags := make(map[string][]string, len(aged.Items))
+	for _, img := range aged.Items {
+		agedCounts[img.ID] = len(img.RepoTags)
+		for _, ref := range img.RepoTags {
+			if !strings.Contains(ref, "@") {
+				agedTags[img.ID] = append(agedTags[img.ID], ref)
+			}
+		}
+	}
+	return agedCounts, agedTags, nil
+}
+
+func removeImageRefs(ctx context.Context, dockerClient *mobyClient.Client, names []string) ([]mobyImage.DeleteResponse, error) {
+	var deleted []mobyImage.DeleteResponse
+	for _, ref := range names {
+		removed, err := dockerClient.ImageRemove(ctx, ref, mobyClient.ImageRemoveOptions{PruneChildren: true})
+		if errdefs.IsConflict(err) || errdefs.IsNotFound(err) {
+			slog.WarnContext(ctx, "could not remove image during prune", "image", ref, "error", err)
+			break
+		}
+		if err != nil {
+			return deleted, err
+		}
+		deleted = append(deleted, removed.Items...)
+	}
+	return deleted, nil
+}
+
 func (s *ImageService) PruneImages(ctx context.Context, options types.PruneImagesOptions) (*mobyImage.PruneReport, error) {
-	filterArgs, err := func() (mobyClient.Filters, error) {
+	dockerClient, err := s.dockerService.GetClient(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prune images: %w", err)
+	}
+	serverUntil := options.Mode == types.PruneImageModeOlderThan && compat.IsDockerAPIVersionAtLeast(dockerClient.ClientVersion(), "1.44")
+	cutoff, err := func() (time.Time, error) {
 		switch options.Mode {
 		case types.PruneImageModeNone:
-			return nil, errors.New("image prune mode none is not allowed")
-		case types.PruneImageModeDangling:
-			return make(mobyClient.Filters).Add("dangling", "true"), nil
-		case types.PruneImageModeAll:
-			return make(mobyClient.Filters).Add("dangling", "false"), nil
+			return time.Time{}, errors.New("image prune mode none is not allowed")
+		case types.PruneImageModeDangling, types.PruneImageModeAll:
+			return time.Time{}, nil
 		case types.PruneImageModeOlderThan:
 			if strings.TrimSpace(options.Until) == "" {
-				return nil, errors.New("image prune mode olderThan requires until")
+				return time.Time{}, errors.New("image prune mode olderThan requires until")
 			}
-			return make(mobyClient.Filters).Add("dangling", "false").Add("until", options.Until), nil
+			if serverUntil {
+				return time.Time{}, nil
+			}
+			return dockerInternal.PruneCutoff(options.Until, s.config.GetLocation())
 		default:
-			return nil, fmt.Errorf("unsupported image prune mode: %s", options.Mode)
+			return time.Time{}, fmt.Errorf("unsupported image prune mode: %s", options.Mode)
 		}
 	}()
 	if err != nil {
 		return nil, err
 	}
 
-	dockerClient, err := s.dockerService.GetClient(ctx)
+	listed, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{SharedSize: s.settingsService.IsFeatureEnabled(ctx, types.FeatureDockerDiskUsage)})
 	if err != nil {
 		return nil, fmt.Errorf("failed to prune images: %w", err)
 	}
-	report, err := dockerClient.ImagePrune(ctx, mobyClient.ImagePruneOptions{Filters: filterArgs})
+	var agedCounts map[string]int
+	var agedTags map[string][]string
+	if serverUntil {
+		agedCounts, agedTags, err = agedImageTags(ctx, dockerClient, options.Until)
+		if err != nil {
+			return nil, fmt.Errorf("failed to prune images: %w", err)
+		}
+	}
+	containers, err := s.dockerService.ListContainers(ctx, true)
 	if err != nil {
 		return nil, fmt.Errorf("failed to prune images: %w", err)
+	}
+	inUse := dockerInternal.InUseImageIDs(containers)
+	var report mobyImage.PruneReport
+	for _, img := range listed.Items {
+		var tags []string
+		for _, tag := range img.RepoTags {
+			if tag != "<none>:<none>" {
+				tags = append(tags, tag)
+			}
+		}
+		agedCount, aged := agedCounts[img.ID]
+		if _, used := inUse[img.ID]; used || IsHelperImage(tags) ||
+			(options.Mode == types.PruneImageModeDangling && len(tags) > 0) || (serverUntil && !aged) ||
+			(!cutoff.IsZero() && !time.Unix(img.Created, 0).Before(cutoff)) {
+			continue
+		}
+		removeRefs := kit.Ternary(len(tags) > 1, tags, []string{img.ID})
+		if serverUntil && agedCount < len(tags) {
+			removeRefs = agedTags[img.ID]
+		}
+		removed, removeErr := removeImageRefs(ctx, dockerClient, removeRefs)
+		report.ImagesDeleted = append(report.ImagesDeleted, removed...)
+		for _, deleted := range removed {
+			if deleted.Deleted == img.ID {
+				report.SpaceReclaimed += uint64(img.Size - max(img.SharedSize, 0))
+			}
+		}
+		if removeErr != nil {
+			err = fmt.Errorf("failed to prune images: %w", removeErr)
+			break
+		}
 	}
 
-	s.CleanupRemovedImages(ctx, report.Report.ImagesDeleted)
+	s.CleanupRemovedImages(ctx, report.ImagesDeleted)
+	if err != nil {
+		return nil, err
+	}
 
 	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 		Type:          eventInternal.EventTypeImageDelete,
@@ -1002,14 +1093,14 @@ func (s *ImageService) PruneImages(ctx context.Context, options types.PruneImage
 			"action":         "prune",
 			"mode":           options.Mode,
 			"until":          options.Until,
-			"imagesDeleted":  len(report.Report.ImagesDeleted),
-			"spaceReclaimed": report.Report.SpaceReclaimed,
+			"imagesDeleted":  len(report.ImagesDeleted),
+			"spaceReclaimed": report.SpaceReclaimed,
 		},
 	}); logErr != nil {
 		slog.WarnContext(ctx, "could not log image prune action", "err", logErr)
 	}
 
-	return &report.Report, nil
+	return &report, nil
 }
 
 func (s *ImageService) GetUpdateInfoByImageIDs(ctx context.Context, imageIDs []string) (map[string]*types.ImageUpdateInfo, error) {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -752,6 +753,24 @@ func (s *DockerClientService) GetAllImages(ctx context.Context) ([]mobyImage.Sum
 	}
 
 	return images, CountImageUsage(images, containers, time.Now()), nil
+}
+
+func PruneCutoff(raw string, location *time.Location) (time.Time, error) {
+	if duration, err := time.ParseDuration(raw); raw != "0" && err == nil && duration >= 0 {
+		return time.Now().Add(-duration), nil
+	}
+	for _, format := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02T15", "2006-01-02"} {
+		if value, err := time.ParseInLocation(format, raw, location); err == nil {
+			return value, nil
+		}
+	}
+	seconds, fraction, _ := strings.Cut(raw, ".")
+	secs, secsErr := strconv.ParseInt(seconds, 10, 64)
+	nanos, nanosErr := strconv.ParseInt((fraction + "000000000")[:9], 10, 64)
+	if secsErr == nil && nanosErr == nil {
+		return time.Unix(secs, nanos), nil
+	}
+	return time.Time{}, fmt.Errorf("unsupported prune cutoff %q", raw)
 }
 
 func InUseImageIDs(containers []mobyContainer.Summary) map[string]struct{} {
