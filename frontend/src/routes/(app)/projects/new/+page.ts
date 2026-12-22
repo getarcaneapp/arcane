@@ -2,7 +2,8 @@ import { parse } from 'yaml';
 
 import { containerService } from '#lib/services/container-service.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
-import { loadTemplateAuthoringData, loadTemplateContent, type SelectedTemplateLoad } from '#lib/utils/template-load.js';
+import { userHasPermission } from '#lib/utils/auth.js';
+import { loadTemplateAuthoringData, loadTemplateContent } from '#lib/utils/template-load.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 import type { PageLoad } from './$types';
@@ -16,7 +17,7 @@ async function generateFromContainers(ids: string[], environmentId: string) {
 }
 
 export const load: PageLoad = async ({ url, parent }) => {
-	const { queryClient } = await parent();
+	const { queryClient, user } = await parent();
 
 	const templateId = url.searchParams.get('templateId');
 	const sourceEnvironmentId = url.searchParams.get('fromEnv') ?? '';
@@ -25,15 +26,12 @@ export const load: PageLoad = async ({ url, parent }) => {
 		sourceContainerIds = url.searchParams.get('fromContainers')?.split(',').filter(Boolean) ?? [];
 	}
 
-	const [{ defaultTemplates, templates: allTemplates, globalVariables, permissions, loadErrors }, generated] = await Promise.all([
-		loadTemplateAuthoringData(parent),
-		sourceContainerIds.length ? generateFromContainers(sourceContainerIds, sourceEnvironmentId) : null
-	]);
-
-	let selectedTemplate: SelectedTemplateLoad | null = null;
-	if (templateId) {
-		selectedTemplate = await loadTemplateContent(queryClient, templateId, permissions.canReadTemplates);
-	}
+	const [{ defaultTemplates, templates: allTemplates, globalVariables, permissions, loadErrors }, generated, selectedTemplate] =
+		await Promise.all([
+			loadTemplateAuthoringData(parent),
+			sourceContainerIds.length ? generateFromContainers(sourceContainerIds, sourceEnvironmentId) : null,
+			templateId ? loadTemplateContent(queryClient, templateId, userHasPermission(user, 'templates:read')) : null
+		]);
 
 	return {
 		composeTemplates: allTemplates,
