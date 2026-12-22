@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -55,13 +56,14 @@ func (s *Service) RegisterRoutes(api *authz.OperationRecorder, cfg *config.Confi
 			DefaultStatus: http.StatusNoContent,
 		}), h.removeAgentPlugin)
 		huma.Register(api, middleware.RequireSudo(api, huma.Operation{
-			OperationID:  "receive-plugin",
-			Method:       http.MethodPut,
-			Path:         "/agents/{id}/plugins",
-			Summary:      "Install a plugin from the manager",
-			Tags:         []string{"Plugins"},
-			Security:     handlerutil.DefaultOperationSecurity(),
-			MaxBodyBytes: 44 << 20,
+			OperationID:     "receive-plugin",
+			Method:          http.MethodPut,
+			Path:            "/agents/{id}/plugins",
+			Summary:         "Install a plugin from the manager",
+			Tags:            []string{"Plugins"},
+			Security:        handlerutil.DefaultOperationSecurity(),
+			MaxBodyBytes:    44 << 20,
+			BodyReadTimeout: 10 * time.Minute,
 		}), h.receive)
 		return
 	}
@@ -92,13 +94,14 @@ func (s *Service) RegisterRoutes(api *authz.OperationRecorder, cfg *config.Confi
 		DefaultStatus: http.StatusNoContent,
 	}), h.changeRegistry)
 	huma.Register(api, middleware.RequireGlobalAdmin(api, huma.Operation{
-		OperationID:  "import-plugin",
-		Method:       http.MethodPost,
-		Path:         "/plugins/store",
-		Summary:      "Add a ZIP to the plugin store",
-		Tags:         []string{"Plugins"},
-		Security:     handlerutil.DefaultOperationSecurity(),
-		MaxBodyBytes: plugin.MaxArchive,
+		OperationID:     "import-plugin",
+		Method:          http.MethodPost,
+		Path:            "/plugins/store",
+		Summary:         "Add a ZIP to the plugin store",
+		Tags:            []string{"Plugins"},
+		Security:        handlerutil.DefaultOperationSecurity(),
+		MaxBodyBytes:    plugin.MaxArchive,
+		BodyReadTimeout: 10 * time.Minute,
 	}), h.upload)
 	huma.Register(api, middleware.RequireGlobalAdmin(api, huma.Operation{
 		OperationID: "uninstall-plugin",

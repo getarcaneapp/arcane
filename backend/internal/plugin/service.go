@@ -90,7 +90,7 @@ var (
 )
 
 func NewService(p Params) (*Service, error) {
-	client, clientErr := httpx.NewSafeOutboundHTTPClient(p.HTTPClient, nil)
+	client, clientErr := httpx.NewSafeOutboundHTTPClient(&http.Client{Transport: p.HTTPClient.Transport}, nil)
 	if clientErr != nil {
 		return nil, fmt.Errorf("configure plugin registry client: %w", clientErr)
 	}
